@@ -168,7 +168,7 @@ typedef struct
     int colorMappingMode;             // 0=orbitTrap, 1=iterations, 2=zDepth, 3=angle, 4=normal, 5=blended
     float gradientRepeat;             // How many times gradient repeats (default 1.0)
     float gradientOffset;             // Shifts gradient start (0-1)
-    float gradientSmoothing;          // 0 = sharp, 1 = smooth transitions (default 1.0)
+    float gradientSmoothing;          // 0 = linear, 1 = smoothstep easing (default 1.0)
     int gradientLoopSmooth;           // 0 = hard cut at edges, 1 = smooth wrap (last stop blends to first)
     float _gradPad[1];                // Alignment padding for gradient section
     

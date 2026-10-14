@@ -62,7 +62,8 @@ FORCE_INLINE half3 shadeAdaptiveHit(float3 p, float3 nor, float3 marchOrigin,
     }
 
     col = ColourWithScheme(p, 1.0, uniforms.minDistance, uniforms.fractalScale,
-                uniforms.foldingLimit, uniforms.sphereRadius, int(uniforms.colorIterations), uniforms.colorScheme, hitCache);
+                uniforms.foldingLimit, uniforms.sphereRadius, int(uniforms.colorIterations),
+                uniforms.colorMix, uniforms.colorScheme, hitCache);
 
     float3 V = -marchDir;
     half roomAmb = 1.0h;

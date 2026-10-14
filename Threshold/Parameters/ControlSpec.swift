@@ -242,13 +242,13 @@ enum ControlCatalog {
         defaultValue: 2.0)
 
     /// Was UNCLAMPED in the setter + raw on restore; feeds a per-pixel GPU loop
-    /// (`steps = max(int(colorIters*quality), 2)`), so an out-of-band persisted
-    /// value was a watchdog-hang vector. Clamp = the slider span 4…16.
+    /// (`steps = max(int(colorIters*quality), 1)`), so an out-of-band persisted
+    /// value was a watchdog-hang vector. Early trap samples are selectable from 1.
     static let colorIterations = ControlSpec(
         id: "color.colorIterations",
-        name: "Iterations",
+        name: "Color Iterations",
         icon: "number",
-        range: 4.0...16.0,
+        range: 1.0...16.0,
         defaultValue: 8.0)
 
     /// Render input scale; iOS also supports basic upscaling below MetalFX's limits.
@@ -270,7 +270,7 @@ enum ControlCatalog {
 
     static let gradientSmoothing = ControlSpec(
         id: "color.gradientSmoothing",
-        name: "Gradient Smoothing",
+        name: "Gradient Easing",
         icon: "waveform.path",
         range: 0.0...1.0,
         defaultValue: 1.0)

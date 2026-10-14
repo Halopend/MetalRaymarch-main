@@ -87,7 +87,8 @@ FORCE_INLINE half3 sampleGradient(float t, thread const float4 *stops, int stopC
 // Returns a value in 0-1 that indexes into the gradient
 FORCE_INLINE float computeColorMapping(int mode, float trap, int trapIter, int totalIters,
                                         float3 trapPos, float3 hitPos, float distance,
-                                        float3 normal, float gradientRepeat, float gradientOffset)
+                                        float3 normal, float gradientRepeat, float gradientOffset,
+                                        float colorMix)
 {
     float t = 0.0f;
 
@@ -111,7 +112,7 @@ FORCE_INLINE float computeColorMapping(int mode, float trap, int trapIter, int t
         {
             float trapT = sqrt(saturate(trap));
             float iterT = float(trapIter) / float(max(totalIters, 1));
-            t = trapT * 0.6f + iterT * 0.4f;
+            t = mix(trapT, iterT, saturate(colorMix));
             break;
         }
         default:
@@ -223,7 +224,7 @@ FORCE_INLINE OrbitCache makeEmptyOrbitCache() {
 
 // Unified colour function - uses cached orbit data when available, otherwise iterates
 // Supports all color modes including neon
-half3 ColourWithScheme(float3 pos, float quality, float minRad2Val, float fractalScale, float foldingLimit, float sphereRadius, int colorIters, ColorSchemeParams scheme, OrbitCache cache = {})
+half3 ColourWithScheme(float3 pos, float quality, float minRad2Val, float fractalScale, float foldingLimit, float sphereRadius, int colorIters, float colorMix, ColorSchemeParams scheme, OrbitCache cache = {})
 {
     float4 p;
     float trap;
@@ -258,7 +259,7 @@ half3 ColourWithScheme(float3 pos, float quality, float minRad2Val, float fracta
         trapPos = pos;
 
         // Scale by quality (runtime), but base is specialized per pipeline when FC is defined
-        steps = max(int(float(baseColorIters) * quality), 2);
+        steps = max(int(float(baseColorIters) * quality), 1);
         for (int i = 0; i < steps; i++)
         {
             p.xyz = clamp(p.xyz, -foldingLimit, foldingLimit) * 2.0 - p.xyz;
@@ -293,7 +294,8 @@ half3 ColourWithScheme(float3 pos, float quality, float minRad2Val, float fracta
             trapPos, pos, 0.0f,
             approxNormal,
             scheme.gradientRepeat,
-            scheme.gradientOffset
+            scheme.gradientOffset,
+            colorMix
         );
 
         half3 gradColor = sampleGradient(mappingT, scheme.gradientStops, scheme.gradientStopCount, scheme.gradientSmoothing, scheme.gradientLoopSmooth != 0);
@@ -318,7 +320,7 @@ half3 ColourWithScheme(float3 pos, float quality, float minRad2Val, float fracta
 //
 // Lean orbit tracking: Jacobian + trap values (normals + colors).
 FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params, float foldingLimit,
-                                     int iterations, thread OrbitCache& cache,
+                                     int iterations, int colorIterations, thread OrbitCache& cache,
                                      bool applyWorldFields = true)
 {
     float4 p = float4(pos, 1.0);
@@ -333,6 +335,8 @@ FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params, float fol
     float3x3 J = float3x3(1.0f);
 
     const int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
+    // Limit trap sampling independently of the geometry/Jacobian evaluation.
+    const int trapIterations = clamp(colorIterations, 0, loopCount);
 
     // Sphere projection alters the fold result, so the analytic Jacobian below no
     // longer matches the (projected) distance field. When it's active we run a
@@ -347,7 +351,7 @@ FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params, float fol
         for (int i = 0; i < loopCount; i++) {
             p.xyz = fma(clamp(p.xyz, -foldingLimit, foldingLimit), float3(2.0), -p.xyz);
             float r2 = dot(p.xyz, p.xyz);
-            if (r2 < trap) { trap = r2; trapIter = i; trapPos = p.xyz; }
+            if (i < trapIterations && r2 < trap) { trap = r2; trapIter = i; trapPos = p.xyz; }
             float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq);
             p *= t;
             p.xyz = mix(p.xyz, mapProjectToSphere(p.xyz, projRadius), projBlend);
@@ -367,7 +371,7 @@ FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params, float fol
 
             // --- Sphere fold with Jacobian ---
             float r2 = dot(p.xyz, p.xyz);
-            if (r2 < trap) { trap = r2; trapIter = i; trapPos = p.xyz; }
+            if (i < trapIterations && r2 < trap) { trap = r2; trapIter = i; trapPos = p.xyz; }
 
             float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq);
 
@@ -416,7 +420,7 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params, fl
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
         float d = MapWithOrbitCache(
-            w.point, params, foldingLimit, iterations, cache, false) / w.deScale;
+            w.point, params, foldingLimit, iterations, colorIterations, cache, false) / w.deScale;
         d = applySafetyBubble(d, pos, params);
         d = applyHandAttraction(d, pos, params);
         if (params.spaceWarpStrength > 0.0f || params.spaceWarpCount > 0

@@ -255,7 +255,7 @@ extension ContentView {
                     showToggle: false,
                     musicTargetID: ParameterTargetID.Effect.gradientOffset)
                 Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "waveform.path", label: "Smoothing",
+                EffectSliderRow(icon: "waveform.path", label: "Gradient Easing",
                     value: cacheBinding(\.color.gradientState.gradient.smoothing),
                     range: ControlCatalog.gradientSmoothing.range,
                     enabled: .constant(true),
@@ -269,14 +269,16 @@ extension ContentView {
 
             // Color blend controls
             VStack(spacing: 4) {
-                EffectSliderRow(icon: "circle.lefthalf.filled", label: "Color Mix",
-                    value: cacheBinding(\.color.colorMix),
-                    range: ControlCatalog.colorMix.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.colorMix, value: cache.color.colorMix) },
-                    showToggle: false)
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "number", label: "Iterations",
+                if cache.color.gradientState.gradient.mappingMode == .blended {
+                    EffectSliderRow(icon: "circle.lefthalf.filled", label: "Trap / Iteration Mix",
+                        value: cacheBinding(\.color.colorMix),
+                        range: ControlCatalog.colorMix.range,
+                        enabled: .constant(true),
+                        onChanged: { cache.push(\.colorMix, value: cache.color.colorMix) },
+                        showToggle: false)
+                    Divider().padding(.leading, 159)
+                }
+                EffectSliderRow(icon: "number", label: "Color Iterations",
                     value: cacheBinding(\.color.colorIterations), range: ControlCatalog.colorIterations.range,
                     enabled: .constant(true),
                     onChanged: { cache.push(\.colorIterations, value: cache.color.colorIterations) },

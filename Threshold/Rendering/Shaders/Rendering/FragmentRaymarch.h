@@ -139,7 +139,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             half shaSun = (benchAblate == 12 || !needSunShadow) ? half(1.0h) : half(Shadow(p, sunDir, quality, uniforms.foldingLimit, shadowParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0));
 
             col = (benchAblate == 11) ? half3(0.6h, 0.6h, 0.6h)
-                : ColourWithScheme(p, quality, uniforms.minDistance, uniforms.fractalScale, uniforms.foldingLimit, uniforms.sphereRadius, max(int(uniforms.colorIterations * quality), 2), uniforms.colorScheme, hitCache);
+                : ColourWithScheme(p, quality, uniforms.minDistance, uniforms.fractalScale, uniforms.foldingLimit, uniforms.sphereRadius, max(int(uniforms.colorIterations * quality), 1), uniforms.colorMix, uniforms.colorScheme, hitCache);
 
             float3 V = -marchDir;
             half roomAmb = 1.0h;
