@@ -1,5 +1,4 @@
 # Threshold:
-![pink-blue-fractal](metal-raymarch-demo.gif)
 
 ## Origins
 
@@ -17,7 +16,7 @@ With a focus on control, expanding toolsets, realtime visualizations and standar
 for people to be able to supply their own contributions while being able to cross pollinate their efforts with others in a community output,
 both self organizing through shared files and internally through code contributions. 
 
-Under the hood threshold is a real-time Metal ray marcher for **macOS, iPadOS, and visionOS. 
+Under the hood threshold is a real-time Metal ray marcher for **macOS, iPhone, iPadOS, and visionOS**.
 Other platform support not planned at this time, though a library is in development. DE written in metal may 
 have webgpu compatibility but that has not yet been explored and would likely be subject to limitations.
 
@@ -90,7 +89,7 @@ or [Polychora 24-Cell](<Threshold/Examples/Custom%20Scene%20Example/Polychora%20
 - **Performance:** Threshold is built for responsive, real-time fractal rendering. Rendering quality and performance work are measured on the target device rather than inferred from a simulator.
 - **Scene data that travels:** Manage scenes, animations, music presets, and formulas on-device or in **iCloud Drive**. Exported files use the native share sheet, including **AirDrop** wherever it is available.
 - **Assignable spatial interaction:** On visionOS, assign scalar controls or linked **X/Y/Z** parameter triplets to individual fingers for direct, multi-axis scene interaction.
-- **Platform reach:** Threshold currently supports macOS, iPadOS, and visionOS. If project resources allow, we would like to bring this workflow to more platforms without compromising its real-time focus.
+- **Platform reach:** Threshold currently supports macOS, iPhone, iPadOS, and visionOS. If project resources allow, we would like to bring this workflow to more platforms without compromising its real-time focus.
 - **MIDI (planned):** MIDI control and integration are planned for a future release; they are not supported in the current build.
 - **Interaction shaping (planned):** A future control-mapping layer will let you insert a function between an input and its target, tuning the response and feel of an interaction.
 

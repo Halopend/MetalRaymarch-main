@@ -1,17 +1,19 @@
 # Building & testing Threshold
 
-This project builds for **macOS, iPadOS, and visionOS** (not iPhone). Most local
+This project builds for **macOS, iPhone, iPadOS, and visionOS**. Most local
 iteration happens against the **macOS** target — it compiles all of the Swift and
 Metal in seconds and is the fastest way to catch breakage.
 
 ## TL;DR
 
 ```sh
-Scripts/build.sh mac      # build ThresholdMac (full Swift + Metal compile check)
-Scripts/build.sh test     # run the unit suite (ThresholdTests) on macOS
-Scripts/build.sh vision   # build the visionOS scheme (generic device)
-Scripts/build.sh embeds   # regenerate EmbeddedMetalSources.swift after a shader/header edit
-Scripts/build.sh all      # embeds + mac + vision + test
+Scripts/build.sh mac       # build ThresholdMac (full Swift + Metal compile check)
+Scripts/build.sh test      # trustworthy unit suite (ThresholdTests) on macOS
+Scripts/build.sh testfast  # incremental variant — ⚠️ can run STALE; never cite as green
+Scripts/build.sh ios       # build the iOS scheme (generic device)
+Scripts/build.sh vision    # build the visionOS scheme (generic device)
+Scripts/build.sh embeds    # regenerate EmbeddedMetalSources.swift after a shader/header edit
+Scripts/build.sh all       # embeds + mac + ios + vision + test
 ```
 
 ## The toolchain trap (read this first)
@@ -30,10 +32,10 @@ DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" Scripts/build.sh mac
 
 | Scheme        | Target        | Platform   | Notes                                  |
 |---------------|---------------|------------|----------------------------------------|
-| `Threshold`   | `Threshold`   | visionOS   | The primary app. Owns the test action. |
-| `ThresholdMac`| `ThresholdMac`| macOS      | Fastest full compile; runs the tests.  |
-| `ThresholdiOS`| `ThresholdiOS`| iPadOS     |                                        |
-| —             | `ThresholdTests` | macOS   | Swift Testing unit suite.              |
+| `Threshold`   | `Threshold`   | visionOS   | The primary app. Compile-only: no test action. |
+| `ThresholdMac`| `ThresholdMac`| macOS      | Fastest full compile; owns the test action and runs the suite. |
+| `ThresholdiOS`| `ThresholdiOS`| iPhone+iPad| Compile-only: no test action.                 |
+| —             | `ThresholdTests` | macOS   | Swift Testing unit suite, run on the macOS host. |
 
 Builds pass `CODE_SIGNING_ALLOWED=NO` to avoid provisioning friction locally.
 
@@ -56,9 +58,30 @@ the active progression and completion rules.
 
 ```sh
 Scripts/build.sh test
-# == xcodebuild test -scheme ThresholdMac -configuration Debug \
-#       -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
+# == xcodebuild clean test -scheme ThresholdMac -configuration Debug \
+#       -destination 'platform=macOS' -parallel-testing-enabled NO \
+#       -derivedDataPath .build/DerivedData CODE_SIGNING_ALLOWED=NO
 ```
+
+The clean + serial flags are deliberate: `clean` re-links the test bundle
+against the CURRENT module (incremental runs have produced false-green runs
+against stale `.swiftmodule`s), and `-parallel-testing-enabled NO` avoids
+parallel test hosts crashing under load and sweeping up phantom failures.
+`testfast` skips `clean` for tight iteration only — re-confirm with `test`
+before calling anything green.
+
+### Local build constraints
+
+- **One `xcodebuild` at a time.** Every `build.sh` subcommand shares the repo's
+  `-derivedDataPath .build/DerivedData`, so concurrent invocations contend over
+  build state and can corrupt it. To build in parallel (e.g. mac + ios in two
+  terminals), give one of them its own directory:
+  `THRESHOLD_DERIVED_DATA_PATH=.build/DerivedData-ios Scripts/build.sh ios`.
+- **The suite boots the full macOS app.** `ThresholdTests` uses the app as its
+  test host, so a trustworthy run includes the app build and costs several
+  minutes cold — budget for it instead of killing the timer. `Scripts/build.sh ios`
+  and `Scripts/build.sh vision` are compile-only by design (both schemes' test
+  actions are empty); the tests run on the macOS host via `ThresholdMac`.
 
 The suite uses **Swift Testing** (`import Testing`, `@Suite`/`@Test`/`#expect`),
 not XCTest. Test files live in `ThresholdTests/` and are picked up automatically

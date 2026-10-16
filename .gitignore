@@ -33,5 +33,7 @@ Threshold/uml-generated/Parameters.puml
 Threshold/uml-generated/Rendering.err
 Threshold/uml-generated/Rendering.puml
 Threshold/CLASS_DIAGRAM.md
-Threshold/CLASS_DIAGRAM.md
 Sources/93878A53-B8CC-4913-879F-B44D4556DF1F.mov
+
+# xcodebuild result bundles (retained locally for diagnosis; CI uploads failure bundles as artifacts)
+*.xcresult
