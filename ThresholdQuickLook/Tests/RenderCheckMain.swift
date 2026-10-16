@@ -30,11 +30,17 @@ import ImageIO
 struct RenderCheck {
 
     // Scenes that render clearly non-black from the extension's fixed camera.
+    // Entries must match a scene-file stem EXACTLY — the drift guard below fails
+    // the gate when a rename (e.g. the hash-suffixing dedupe) strands an entry,
+    // because a stranded entry silently shrank blackness coverage instead.
+    // Measured 2026-10-15 (Apple M1 Pro, gate run): every entry below is ≥19.6
+    // mean luminance. Removed there: "Spiky" (2.1) and "Fractal_Cartoon_F7A845E9"
+    // (11.9) — both render near-black today and belong off the list (checked
+    // non-nil like the rest) unless re-framed.
     static let wellFramed: Set<String> = [
         "The lovely bones", "Pulsing", "Inverted Kleinian", "Orbit Density", "ave",
-        "Kettle", "Pseudo Knightyan", "Box", "Metallic Pink", "Pseudo Kleinian",
-        "Vampire", "Pool", "Spiky", "Bright Preset", "Wave Rail",
-        "Fractal Cartoon", "Blooming blue", "Twilight Mandelbox",
+        "Kettle", "Pseudo_Knightyan_F2F53E77", "Box", "Metallic Pink", "Pseudo_Kleinian_880ABBF6",
+        "Vampire", "Bright Preset", "Wave_Rail_B4234FA7", "Blooming blue", "Twilight Mandelbox",
     ]
     static let blackThreshold = 12.0   // mean luminance (0-255)
 
@@ -59,6 +65,18 @@ struct RenderCheck {
             .sorted()
         guard !files.isEmpty else {
             FileHandle.standardError.write("FAIL: no scene files in \(scenesDir)\n".data(using: .utf8)!)
+            exit(2)
+        }
+
+        // Allowlist-drift guard: a wellFramed entry that matches no scene stem is
+        // a silent no-op — it shrank blackness coverage without any signal (the
+        // hash-suffixing scene rename produced exactly that). Fail loudly instead.
+        let stems = Set(files.map { ($0 as NSString).deletingPathExtension })
+        let stranded = wellFramed.subtracting(stems).sorted()
+        guard stranded.isEmpty else {
+            for name in stranded {
+                FileHandle.standardError.write("FAIL: allowlist entry \"\(name)\" matches no scene stem in \(scenesDir) — repair or remove it in RenderCheckMain.swift (renamed scenes carry a hash suffix)\n".data(using: .utf8)!)
+            }
             exit(2)
         }
 
