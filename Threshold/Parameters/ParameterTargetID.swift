@@ -54,6 +54,19 @@ enum ParameterTargetID {
 }
 
 enum ParameterRoutingValidation {
+    /// Catalog-drift tripwire. The invariants below are covered authoritatively
+    /// by the unit suite (ParameterCatalogTests), so in RELEASE a divergence is
+    /// recorded and launch continues with a degraded-but-runnable catalog
+    /// instead of bricking every startup; DEBUG still traps so drift surfaces
+    /// at the moment the change that caused it lands.
+    private static func require(_ condition: Bool, _ message: @autoclosure () -> String) {
+        guard !condition else { return }
+        NSLog("ParameterRoutingValidation: %@", message())
+        #if DEBUG
+        fatalError(message())
+        #endif
+    }
+
     static func validateStartupRouting() {
         let registry = ParameterNodeRegistry.shared
         let nodeIDs = Set(registry.coreNodes.keys).union(registry.effectNodes.keys)
@@ -63,24 +76,24 @@ enum ParameterRoutingValidation {
         // ControlCatalog.allSpecs remains an independently enumerated completeness
         // list, so bidirectional equality catches a spec without a descriptor/node
         // and a descriptor/node omitted from the list.
-        precondition(specIDs == nodeIDs,
-                     "Routed spec/node set mismatch: specs \(specIDs.sorted()) != nodes \(nodeIDs.sorted()).")
-        precondition(mappedMusicTargets.isSubset(of: nodeIDs),
-                     "One or more music-reactive target IDs do not resolve to a routed node.")
+        require(specIDs == nodeIDs,
+                "Routed spec/node set mismatch: specs \(specIDs.sorted()) != nodes \(nodeIDs.sorted()).")
+        require(mappedMusicTargets.isSubset(of: nodeIDs),
+                "One or more music-reactive target IDs do not resolve to a routed node.")
 
         // ControlCatalog is the single source of truth for range/default/name/icon.
         // Guard that the live consumers haven't re-hardcoded a divergent range —
         // this is what caught the Fractal Scale -3...5 vs -5...8 drift.
         for spec in ControlCatalog.allSpecs {
             let node = registry.coreNodes[spec.id] ?? registry.effectNodes[spec.id]
-            precondition(node != nil, "ControlCatalog spec '\(spec.id)' has no matching parameter node.")
+            require(node != nil, "ControlCatalog spec '\(spec.id)' has no matching parameter node.")
             if let node {
-                precondition(node.range == spec.range,
-                             "Range drift: node '\(spec.id)' \(node.range) != ControlCatalog \(spec.range).")
+                require(node.range == spec.range,
+                        "Range drift: node '\(spec.id)' \(node.range) != ControlCatalog \(spec.range).")
             }
             if let target = MusicReactiveTarget.availableCases.first(where: { $0.parameterTargetID == spec.id }) {
-                precondition(target.allowedRange == spec.range,
-                             "Range drift: music target for '\(spec.id)' \(target.allowedRange) != ControlCatalog \(spec.range).")
+                require(target.allowedRange == spec.range,
+                        "Range drift: music target for '\(spec.id)' \(target.allowedRange) != ControlCatalog \(spec.range).")
             }
         }
 
@@ -93,8 +106,8 @@ enum ParameterRoutingValidation {
             let batch = registry.formulaBatch(for: type)
             for param in descriptor.params where !(param.isBool ?? false) && !(param.isHidden ?? false) {
                 if let node = batch.floatNodeByFormulaIndex[param.index] {
-                    precondition(node.range == param.min...param.max,
-                                 "Formula range drift: \(type) param '\(param.name)' node \(node.range) != descriptor \(param.min...param.max).")
+                    require(node.range == param.min...param.max,
+                            "Formula range drift: \(type) param '\(param.name)' node \(node.range) != descriptor \(param.min...param.max).")
                 }
             }
         }

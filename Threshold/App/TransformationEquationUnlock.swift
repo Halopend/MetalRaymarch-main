@@ -701,11 +701,17 @@ struct TransformationEducationLevel: Identifiable, Equatable {
     let requiredToAdvance: Int?
 
     var lessons: [TransformationEquationLesson] {
-        kinds.map { kind in
+        kinds.compactMap { kind in
             guard let lesson = TransformationEquationCatalog.lessons.first(where: {
                 $0.kind == kind
             }) else {
-                preconditionFailure("Education level \(id) references missing lesson \(kind)")
+                // Authored-curriculum drift must never brick a RELEASE build at
+                // layout time; the level simply renders fewer lessons (all
+                // consumers filter/first/reduce over these). The unit suite pins
+                // the curriculum; DEBUG additionally traps on the drift.
+                NSLog("Education level \(id) references missing lesson \(kind)")
+                assertionFailure("Education level \(id) references missing lesson \(kind)")
+                return nil
             }
             return lesson
         }
