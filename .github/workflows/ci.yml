@@ -84,4 +84,16 @@ jobs:
         with:
           persist-credentials: false
       - name: Render bundled scenes
+        env:
+          # Dump each render as a PNG so a black-scene failure ships an artifact
+          # instead of forcing a local rerun (RenderCheckMain consumes this).
+          THRESHOLD_QL_PNG_DIR: ${{ runner.temp }}/ql-renders
         run: Scripts/ql_render_check.sh
+      - name: Upload failure renders
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quick-look-renders
+          path: ${{ runner.temp }}/ql-renders
+          if-no-files-found: ignore
+          retention-days: 7
