@@ -40,8 +40,6 @@ struct SceneQualityState: Codable, Equatable {
     var baseMaxRaySteps: Int = QualityConfig.defaultMaxRaySteps
     var resolutionScale: Float?
     var tileSize: Int?
-    var coneMarchCompatible: Bool = true
-    var recommendedQuality: SceneQualityTarget?
     var shadowsEnabled: Bool = true
     var boundingShapeEnabled: Bool = false
     var boundingShapeRadius: Float = 6.0
@@ -64,15 +62,11 @@ struct SceneQualityState: Codable, Equatable {
 
     init() {}
 
-    init(_ config: QualityConfig,
-         coneMarchCompatible: Bool,
-         recommendedQuality: SceneQualityTarget?) {
+    init(_ config: QualityConfig) {
         baseFractalIterations = config.baseFractalIterations
         baseMaxRaySteps = config.baseMaxRaySteps
         resolutionScale = config.resolutionScale
         tileSize = config.tileSize
-        self.coneMarchCompatible = coneMarchCompatible
-        self.recommendedQuality = recommendedQuality
         shadowsEnabled = config.shadowsEnabled
         boundingShapeEnabled = config.boundingSphereSkipEnabled
         boundingShapeRadius = config.boundingShapeRadius
@@ -96,7 +90,7 @@ struct SceneQualityState: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case baseFractalIterations, baseMaxRaySteps, resolutionScale, tileSize
-        case coneMarchCompatible, recommendedQuality, shadowsEnabled
+        case shadowsEnabled
         case boundingShapeEnabled, boundingShapeRadius, boundingShapeFogMode
         case boundingShapeShadowDepth, boundingShapeType
         case boundToSpaceEnabled, boundToSpaceMode, boundSpaceWidth, boundSpaceDepth, boundSpaceHeight
@@ -112,8 +106,10 @@ struct SceneQualityState: Codable, Equatable {
         baseMaxRaySteps = try c.decodeIfPresent(Int.self, forKey: .baseMaxRaySteps) ?? QualityConfig.defaultMaxRaySteps
         resolutionScale = try c.decodeIfPresent(Float.self, forKey: .resolutionScale)
         tileSize = try c.decodeIfPresent(Int.self, forKey: .tileSize)
-        coneMarchCompatible = try c.decodeIfPresent(Bool.self, forKey: .coneMarchCompatible) ?? true
-        recommendedQuality = try c.decodeIfPresent(SceneQualityTarget.self, forKey: .recommendedQuality)
+        // Legacy scene JSON may still carry "coneMarchCompatible"/"recommendedQuality"
+        // performance-profile keys; they are intentionally ignored (unknown keys
+        // decode away) — scenes render through the same pipeline and user
+        // settings as every other scene.
         shadowsEnabled = try c.decodeIfPresent(Bool.self, forKey: .shadowsEnabled) ?? true
         boundingShapeEnabled = try c.decodeIfPresent(Bool.self, forKey: .boundingShapeEnabled) ?? false
         boundingShapeRadius = try c.decodeIfPresent(Float.self, forKey: .boundingShapeRadius) ?? 6.0
@@ -234,11 +230,7 @@ struct SceneState: Codable, Equatable {
         geometry = settings.geometryConfig
         color = settings.colorConfig
         lighting = settings.lightingConfig
-        quality = SceneQualityState(
-            settings.qualityConfig,
-            coneMarchCompatible: settings.sceneConeMarchCompatible,
-            recommendedQuality: settings.recommendedQuality
-        )
+        quality = SceneQualityState(settings.qualityConfig)
         display = SceneDisplayState(settings.displayConfig)
         safetyBubble = settings.safetyBubbleConfig
         handAttraction = settings.handAttractionConfig
@@ -328,8 +320,6 @@ struct SceneState: Codable, Equatable {
             mergedQuality.envScrunchContainFeather = quality.envScrunchContainFeather
             mergedQuality.zoomFogCompensationEnabled = quality.zoomFogCompensationEnabled
             settings.qualityConfig = mergedQuality
-            settings.sceneConeMarchCompatible = quality.coneMarchCompatible
-            settings.applyRecommendedQuality(quality.recommendedQuality)
             settings.resolutionScale = preservedResolutionScale
 
             settings.colorConfig = color
@@ -489,21 +479,12 @@ struct FractalPreset: Codable, Identifiable {
     var resolutionScale: Float?
     var tileSize: Int?
 
-    // === PER-SCENE PERFORMANCE PROFILE ===
-    // Author HINTS about how this scene renders best. Both optional/backward-
-    // compatible: older files decode to nil and apply() falls back to the safe
-    // default (compatible / no quality opinion). Unlike the rest of the Quality
-    // domain these DO travel with the scene, because they only ever gate or REQUEST
-    // MORE quality — never force a device-local perf technique on (see
-    // RenderSettings.applyRecommendedQuality / the cone-march snapshot gate).
-    //   coneMarchCompatible: nil/true = the device's Cone Marching setting applies
-    //     as usual; false suppresses cone marching for this scene (scenes where it
-    //     inflates silhouettes badly). Never turns cone marching ON.
-    var coneMarchCompatible: Bool?
-    //   recommendedQuality: the render RESOLUTION tier to aim for. high/ultra raise
-    //     resolutionScale (Mac) / renderQuality (visionOS) toward the target and lift
-    //     the adaptive governor's floor so the scene resists downscaling.
-    var recommendedQuality: SceneQualityTarget?
+    // NOTE: the per-scene performance profile (cone-march compatibility gate,
+    // recommended-quality floor) was removed from the scene-load payload:
+    // scenes must render through exactly the same pipeline and the same user
+    // settings as every other scene — a scene-level override creates a silent
+    // disparity between curated scenes and user-authored ones. Legacy scene
+    // files carrying those keys decode them away harmlessly.
     
     // Orientation & detail zoom
     var worldRotationX: Float?
@@ -646,7 +627,6 @@ struct FractalPreset: Codable, Identifiable {
         case minDistance, fractalScale, foldingLimit, sphereRadius, formulaParamValues
         case worldRotationX, worldRotationY, worldRotationZ, worldRotationW, detailScale
         case resolutionScale, tileSize, safetyBubbleEnabled, safetyBubbleRadius, safetyBubbleShape, safetyBubbleBlend
-        case coneMarchCompatible, recommendedQuality  // per-scene performance profile
         // Space module (domain transforms)
         case sphericalInversionMode, sphericalInversionRadius
         case sphereProjectionEnabled, sphereProjectionBlend, sphereProjectionRadius
@@ -793,8 +773,6 @@ struct FractalPreset: Codable, Identifiable {
         resolutionScale = try container.decodeIfPresent(Float.self, forKey: .resolutionScale)
         let decodedTileSize = try container.decodeIfPresent(Int.self, forKey: .tileSize)
         tileSize = decodedTileSize == 2 ? nil : decodedTileSize  // Old "Quad Shared" mode removed → degrade to fragment
-        coneMarchCompatible = try container.decodeIfPresent(Bool.self, forKey: .coneMarchCompatible)
-        recommendedQuality = try container.decodeIfPresent(SceneQualityTarget.self, forKey: .recommendedQuality)
         worldRotationX = try container.decodeIfPresent(Float.self, forKey: .worldRotationX)
         worldRotationY = try container.decodeIfPresent(Float.self, forKey: .worldRotationY)
         worldRotationZ = try container.decodeIfPresent(Float.self, forKey: .worldRotationZ)
@@ -892,17 +870,35 @@ struct FractalPreset: Codable, Identifiable {
             // Only a fractal DE drives FractalModelType.custom; a space-warp
             // effect rides whatever fractalType was decoded.
             if let primitive = formula.bundledConstructionPrimitiveKind {
-                // Migrate scenes saved by the first runtime-compiled primitive
-                // implementation. Both the legacy flat lane and canonical v3
-                // geometry may say `.custom`; rewrite both to the static type
-                // and its new selector/size parameter layout.
-                let params = primitive.bundledFormulaParams
-                fractalType = .constructionPrimitive
-                formulaParamValues = (0..<16).map {
-                    FormulaCatalog.getParam(params, index: $0)
+                // Migration belongs at the decode boundary. Current primitive
+                // slots already contain the selector; never replace authored
+                // dimensions (or rotations) with the bundled defaults.
+                func migrated(_ values: [Float]?) -> FormulaParams {
+                    var result = primitive.bundledFormulaParams
+                    for parameter in formula.params {
+                        let value = values.flatMap { parameter.index < $0.count ? $0[parameter.index] : nil }
+                            ?? parameter.default
+                        FormulaCatalog.setParam(&result, index: parameter.index + 1, value: value)
+                    }
+                    return result
                 }
-                decodedSceneState?.geometry.fractalType = .constructionPrimitive
-                decodedSceneState?.geometry.formulaParams = params
+                if fractalType != .constructionPrimitive {
+                    let params = migrated(formulaParamValues)
+                    formulaParamValues = (0..<16).map { FormulaCatalog.getParam(params, index: $0) }
+                }
+                fractalType = .constructionPrimitive
+                if var geometry = decodedSceneState?.geometry,
+                   geometry.fractalType != .constructionPrimitive {
+                    let old = geometry.formulaParams
+                    let params = migrated((0..<16).map { FormulaCatalog.getParam(old, index: $0) })
+                    // Only the parameter layout changed; preserve shared ABI fields.
+                    for index in 0..<16 {
+                        FormulaCatalog.setParam(&geometry.formulaParams, index: index,
+                                                value: FormulaCatalog.getParam(params, index: index))
+                    }
+                    geometry.fractalType = .constructionPrimitive
+                    decodedSceneState?.geometry = geometry
+                }
             } else if formula.effectKind == .fractal {
                 fractalType = .custom
             }
@@ -993,8 +989,6 @@ struct FractalPreset: Codable, Identifiable {
         try container.encodeIfPresent(formulaParamValues, forKey: .formulaParamValues)
         try container.encodeIfPresent(resolutionScale, forKey: .resolutionScale)
         try container.encodeIfPresent(tileSize, forKey: .tileSize)
-        try container.encodeIfPresent(coneMarchCompatible, forKey: .coneMarchCompatible)
-        try container.encodeIfPresent(recommendedQuality, forKey: .recommendedQuality)
         try container.encodeIfPresent(worldRotationX, forKey: .worldRotationX)
         try container.encodeIfPresent(worldRotationY, forKey: .worldRotationY)
         try container.encodeIfPresent(worldRotationZ, forKey: .worldRotationZ)
@@ -1245,9 +1239,6 @@ struct FractalPreset: Codable, Identifiable {
         preset.maxRaySteps = qual.baseMaxRaySteps
         preset.resolutionScale = qual.resolutionScale
         preset.tileSize = qual.tileSize
-        // Per-scene performance profile (live scene-load state, not part of QualityConfig).
-        preset.coneMarchCompatible = qual.coneMarchCompatible
-        preset.recommendedQuality = qual.recommendedQuality
 
         // ── Color domain (1 lock acquisition) ──
         let col = state.color
@@ -1499,16 +1490,8 @@ struct FractalPreset: Codable, Identifiable {
         }
 
         // Per-scene performance profile — AUTHORITATIVE (applies on every load,
-        // including the scene-switch path where includePerformance is false, so the
-        // gate/floor can't leak from the previously loaded scene):
-        //   • Cone-march gate — absent/true means "compatible" (device setting
-        //     applies); only an explicit false suppresses it for this scene.
-        //   • Recommended quality — high/ultra raise resolution toward target + lift
-        //     the governor floor; nil/standard reset the floor to the global minimum.
-        // Scene recommendations may adjust quality floors, but resolution remains
-        // the last value explicitly chosen by the user across scene switches.
-        settings.sceneConeMarchCompatible = coneMarchCompatible ?? true
-        settings.applyRecommendedQuality(recommendedQuality)
+        // No per-scene overrides: the device's own settings (and the user's
+        // last chosen resolution) apply to every scene identically.
         settings.resolutionScale = preservedResolutionScale
 
         // The safety bubble is user-owned comfort state: users can disable it,

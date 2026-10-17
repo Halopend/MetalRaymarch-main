@@ -3,6 +3,9 @@ struct FractalParams {
     float absScalem1;
     float absScalePow;
     float sphereRadiusSq;   // Squared sphere radius for sphere fold
+    float foldingLimit;     // Box-fold clamp (per-scene shape parameter). A formula
+                             // input like the fields above — marches and DE wrappers
+                             // never carry it as a loose argument.
     float3 bubbleCenter;
     float bubbleRadius;
     int bubbleEnabled;
@@ -1374,6 +1377,7 @@ FORCE_INLINE FractalParams makeFractalParamsFromPrecomputed(
     params.absScalem1 = precomputed.absScalem1;
     params.absScalePow = precomputed.absScalePow;
     params.sphereRadiusSq = precomputed.sphereRadiusSq;
+    params.foldingLimit = precomputed.foldingLimit;
     params.bubbleCenter = bubbleCenter;
     params.bubbleRadius = bubbleRadius;
     params.bubbleEnabled = bubbleEnabled;
@@ -1407,13 +1411,14 @@ FORCE_INLINE FractalParams makeFractalParamsFromPrecomputed(
 // When FC_FRACTAL_ITERATIONS is defined (via function constants), loopCount becomes
 // a compile-time constant and the Metal compiler automatically fully unrolls the loop.
 // No pragma hints needed - the compiler is smart enough to optimize constant-bound loops.
-FORCE_INLINE float Map(float3 pos, FractalParams params, float foldingLimit, int iterations,
+FORCE_INLINE float Map(float3 pos, FractalParams params, int iterations,
                        bool applyWorldFields = true)
 {
     float4 p = float4(pos, 1.0);
     float4 p0 = p;
 
     float invSphereRadiusSq = 1.0f / params.sphereRadiusSq;
+    const float foldingLimit = params.foldingLimit;
 
     // When FC_FRACTAL_ITERATIONS is defined, this becomes a compile-time constant
     // and the compiler will automatically unroll the loop.
@@ -1447,13 +1452,14 @@ FORCE_INLINE float Map(float3 pos, FractalParams params, float foldingLimit, int
 // Removes ALL tracking: no trap, no trapIter, no trapPos, no Jacobian.
 // Just pure box fold → sphere fold → scale, returning distance.
 // This saves ~6 extra ops per iteration vs the full tracking variant.
-FORCE_INLINE float MapDistOnly(float3 pos, FractalParams params, float foldingLimit, int iterations,
+FORCE_INLINE float MapDistOnly(float3 pos, FractalParams params, int iterations,
                                bool applyWorldFields = true)
 {
     float4 p = float4(pos, 1.0);
     float4 p0 = p;
 
     float invSphereRadiusSq = 1.0f / params.sphereRadiusSq;
+    const float foldingLimit = params.foldingLimit;
 
     const int loopCount = is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations;
 
@@ -1497,7 +1503,7 @@ FORCE_INLINE float MapDistOnly(float3 pos, FractalParams params, float foldingLi
 // Runs the fold iteration in half precision since this is only used in
 // coarse passes where distance thresholds are large.
 
-FORCE_INLINE float MapContinuous(float3 pos, FractalParams params, float foldingLimit,
+FORCE_INLINE float MapContinuous(float3 pos, FractalParams params,
                                  float fractionalIterations, bool applyWorldFields = true)
 {
     int itersFloor = int(fractionalIterations);
@@ -1507,7 +1513,7 @@ FORCE_INLINE float MapContinuous(float3 pos, FractalParams params, float folding
     half4 p = half4(half3(pos), 1.0h);
     half4 p0 = p;
 
-    half hFold = half(foldingLimit);
+    half hFold = half(params.foldingLimit);
     half4 hScale = half4(params.scale);
     half hSphRSq = half(params.sphereRadiusSq);
     half hInvSphRSq = 1.0h / hSphRSq;
@@ -1614,12 +1620,12 @@ FORCE_INLINE SpaceTransform applySpaceTransforms(float3 pos, int type, FractalPa
     return r;
 }
 
-FORCE_INLINE float MapUnified(float3 pos, FractalParams params, float foldingLimit,
+FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
                                int iterations, int fractalType, FormulaParams fp) {
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
-        float d = Map(w.point, params, foldingLimit, iterations, false) / w.deScale;
+        float d = Map(w.point, params, iterations, false) / w.deScale;
         d = applySafetyBubble(d, pos, params);
         return applyHandAttraction(d, pos, params);
     }
@@ -1629,12 +1635,12 @@ FORCE_INLINE float MapUnified(float3 pos, FractalParams params, float foldingLim
     return applyHandAttraction(d, pos, params);
 }
 
-FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params, float foldingLimit,
-                                       int iterations, int fractalType, FormulaParams fp) {
+FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params,
+                                      int iterations, int fractalType, FormulaParams fp) {\
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
-        float d = MapDistOnly(w.point, params, foldingLimit, iterations, false) / w.deScale;
+        float d = MapDistOnly(w.point, params, iterations, false) / w.deScale;
         d = applySafetyBubble(d, pos, params);
         return applyHandAttraction(d, pos, params);
     }
@@ -1644,12 +1650,12 @@ FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params, float fo
     return applyHandAttraction(d, pos, params);
 }
 
-FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params, float foldingLimit,
+FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
                                          float fractionalIterations, int fractalType, FormulaParams fp) {
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
-        float d = MapContinuous(w.point, params, foldingLimit, fractionalIterations, false) / w.deScale;
+        float d = MapContinuous(w.point, params, fractionalIterations, false) / w.deScale;
         d = applySafetyBubble(d, pos, params);
         return applyHandAttraction(d, pos, params);
     }

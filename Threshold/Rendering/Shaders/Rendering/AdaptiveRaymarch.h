@@ -131,7 +131,7 @@ kernel void adaptiveHierarchical8x8(
     // miss lanes get harmless placeholders (their shading block never runs).
     float3 p = didHit ? (marchOrigin + adjustedDist * marchDir) : float3(0.0f);
     float3 nor = didHit
-        ? GetNormal(p, adjustedDist, fractalParams, uniforms.foldingLimit, lodIterations, fractalType, uniforms.formulaParams, hitCache)
+        ? GetNormal(p, adjustedDist, fractalParams, lodIterations, fractalType, uniforms.formulaParams, hitCache)
         : float3(0.0f, 1.0f, 0.0f);
 
     // Lighting basis (precomputed on CPU — frame-uniform) + this lane's spotlight.

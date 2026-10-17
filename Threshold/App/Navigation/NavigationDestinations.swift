@@ -318,26 +318,11 @@ enum SaveChoice {
     case presetWithPreview
 }
 
-enum RendererModeOption: String, CaseIterable {
-    case fragment = "Fragment"
-    case adaptiveCompute = "Adaptive Compute"
-
-    var tileSize: Int {
-        switch self {
-        case .fragment: return 0
-        case .adaptiveCompute: return 8
-        }
-    }
-
-    static func from(tileSize: Int) -> RendererModeOption {
-        switch tileSize {
-        case 8:
-            return .adaptiveCompute
-        default:
-            return .fragment
-        }
-    }
-}
+// RendererModeOption was removed with the Renderer Mode picker: the product
+// renders with a single fragment path on every platform, so there is no
+// renderer "mode" left to pick. The old 8×8 compute opt-in (tileSize == 8)
+// was a Vision Pro-only experimental path whose controls were inert
+// everywhere else; tileSize is now pinned to 0 (fragment).
 
 enum QualityGoalPreference: Int, CaseIterable {
     case simplified = 0

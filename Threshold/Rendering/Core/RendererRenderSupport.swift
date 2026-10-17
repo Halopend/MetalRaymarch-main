@@ -1069,8 +1069,7 @@ extension Renderer {
             return nil
         }
 
-        // Phase 1.2: fence is now created eagerly in Renderer.init().
-        // Defensive fallback if construction failed there for any reason.
+        // Allocate the fence only when the MetalFX path actually needs it.
         if metalFXFence == nil {
             metalFXFence = device.makeFence()
             metalFXFence?.label = "MetalFX Fragment→Scaler (lazy)"

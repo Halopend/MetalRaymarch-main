@@ -62,7 +62,7 @@ struct EmbeddedFormulaCompileTests {
         let presetDirectories = ["Scenes", "Mixed", "Custom Scene Example", "Music Presets"]
         for url in files(withExtension: "threshscene", in: presetDirectories)
                  + files(withExtension: "threshmp", in: presetDirectories) {
-            let preset = try decoder.decode(FractalPreset.self, from: Data(contentsOf: url))
+            let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)
             if let formula = preset.embeddedFormula {
                 result.append((url.lastPathComponent, formula))
             }
@@ -233,15 +233,14 @@ struct EmbeddedFormulaCompileTests {
     struct EmbeddedFormulaCompileCase: Sendable, Hashable {
         let sourceName: String
         let fileURL: URL
-        /// `.preset` (scene/music-preset JSON) or `.container` (`.threshfx`).
+        /// `.preset` (JSON or compressed scene/music preset) or `.container` (`.threshfx`).
         let decodeAsKind: Kind
 
         enum Kind: String, Sendable { case preset, container }
     }
 
-    /// Non-throwing best-effort collection for `@Test` arguments: a file that
-    /// fails to decode yields no case here (decode correctness is covered by
-    /// `ExampleSceneDecodeTests`); this test only asserts compilation.
+    /// Collect every file for `@Test` arguments. Decode errors fail their case;
+    /// presets use the production codec for both JSON and compressed envelopes.
     private static func collectCompileCases() -> [EmbeddedFormulaCompileCase] {
         let presetDirectories = ["Scenes", "Mixed", "Custom Scene Example", "Music Presets"]
         var cases: [EmbeddedFormulaCompileCase] = []
@@ -279,7 +278,7 @@ struct EmbeddedFormulaCompileTests {
         let formula: EmbeddedFormula
         switch compileCase.decodeAsKind {
         case .preset:
-            let preset = try Self.iso8601Decoder().decode(FractalPreset.self, from: Data(contentsOf: compileCase.fileURL))
+            let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: compileCase.fileURL), decoder: Self.iso8601Decoder())
             guard let embedded = preset.embeddedFormula else {
                 return // scene without an embedded formula — nothing to compile
             }

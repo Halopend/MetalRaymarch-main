@@ -1,18 +1,16 @@
 // Near-range coarse raymarch (24 steps, max 12 units)
-// Compiler unrolls based on FC_FRACTAL_ITERATIONS when defined
-FORCE_INLINE float SceneCoarse(float3 rO, float3 rD, float foldingLimit, FractalParams params, int iterations, int fractalType = 0, FormulaParams fp = {}, float maxRayDistance = kMaxRayDistanceDefault, float epsilonScale = 1.0f)
+// Compiler unrolls based on FC_FRACTAL_ITERATIONS when defined.
+// Type-blind: start distance and hit threshold come from the formula-declared
+// march profile (PrecomputedFractalParams.deStartDistance/deHitThresholdScale).
+FORCE_INLINE float SceneCoarse(float3 rO, float3 rD, FractalParams params, int iterations, int fractalType = 0, FormulaParams fp = {}, float maxRayDistance = kMaxRayDistanceDefault, float epsilonScale = 1.0f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f)
 {
-    int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
-    bool isMandelbulb = (type == FractalTypeMandelbulb || type == FractalTypeMandelbulbJulia ||
-                         type == FractalTypeBoxFoldMandelbulb);
-
-    // Mandelbulb DE returns much smaller values near the surface; start closer
-    // and use a finer hit threshold to avoid overshooting the thin front face.
     // epsilonScale (=1/effectiveScale) tightens the coarse seed on deep zoom so the
     // fine march starts near the true (sub-unit) surface rather than overshooting it.
-    float t = isMandelbulb ? 0.005f : 0.05f;
-    float hitThreshold = (isMandelbulb ? 0.005f : 0.02f) * epsilonScale;
-    int maxCoarseSteps = isMandelbulb ? 28 : 24;
+    // A DE that reports smaller near-surface values declares a finer scale, so its
+    // coarse seed is proportionally tighter (and gets a slightly larger budget).
+    float t = deStartDistance;
+    float hitThreshold = 0.02f * deHitThresholdScale * epsilonScale;
+    int maxCoarseSteps = deHitThresholdScale < 1.0f ? 28 : 24;
 
     // Use MapContinuous with 0.6× iterations for smooth fractional DE.
     // This preserves thin features better than integer iterations/2 because
@@ -24,7 +22,7 @@ FORCE_INLINE float SceneCoarse(float3 rO, float3 rD, float foldingLimit, Fractal
     for(int j = 0; j < maxCoarseSteps && t <= maxRayDistance; j++)
     {
         float3 p = fma(rD, float3(t), rO);
-        float h = MapContinuousUnified(p, params, foldingLimit, coarseIters, fractalType, fp);
+        float h = MapContinuousUnified(p, params, coarseIters, fractalType, fp);
 
         if(UNLIKELY(h < hitThreshold)) return t;
 

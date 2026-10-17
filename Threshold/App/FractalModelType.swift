@@ -55,6 +55,46 @@ enum FractalModelType: Int32, CaseIterable {
         }
         return descriptor.defaultFormulaParams()
     }
+
+    // ── DE MARCH PROFILE ──────────────────────────────────────────────────────
+    // Numerical tuning for this formula's distance estimator. The march
+    // shaders contain ZERO fractal-type logic — they clamp and scale with these
+    // three floats like they consume any other formula-declared uniform. This
+    // is deliberately a flat, visible data table per formula (the DE's own
+    // properties, like its parameter ranges), not hidden policy in shader code:
+    //   • omegaCap — over-relaxation is hit-identical only when the DE is a
+    //     true lower bound. Box/sphere-fold estimators use 1.6; the log-DE
+    //     bulb family can locally overestimate, where the overstep-failure
+    //     retreat cannot fire, so it stays near 1 (1.1); the fudge-factored
+    //     Kleinian family sits between (1.2).
+    //   • hitThresholdScale — the bulb family's DE reports ~4× smaller values
+    //     near the surface, so it declares a 4× finer acceptance floor.
+    //   • startDistance — likewise, tiny-DE formulas start the march closer to
+    //     the camera so thin near-surface detail is not skipped.
+    // These caps do not prove that an estimator is a lower bound.
+    // Custom .threshfx DEs are arbitrary user code and get the heuristic
+    // default, identical for every user formula — no per-formula favoritism.
+    var deMarchProfile: DEMarchProfile {
+        switch self {
+        case .mandelbox, .menger, .octahedron, .mengerSphere:
+            return DEMarchProfile(omegaCap: 1.6, hitThresholdScale: 1.0, startDistance: 0.05)
+        case .mandelbulb, .mandelbulbJulia, .boxFoldMandelbulb:
+            return DEMarchProfile(omegaCap: 1.1, hitThresholdScale: 0.25, startDistance: 0.005)
+        case .quaternionJulia:
+            return DEMarchProfile(omegaCap: 1.1, hitThresholdScale: 1.0, startDistance: 0.05)
+        case .theliPseudoKleinian, .kleinian, .constructionPrimitive, .custom:
+            return DEMarchProfile(omegaCap: 1.2, hitThresholdScale: 1.0, startDistance: 0.05)
+        }
+    }
+}
+
+/// Formula-specific numerical tuning consumed by the march via
+/// `PrecomputedFractalParams` (deOmegaCap / deHitThresholdScale /
+/// deStartDistance). See `FractalModelType.deMarchProfile`.
+struct DEMarchProfile: Sendable {
+    let omegaCap: Float
+    let hitThresholdScale: Float
+    let startDistance: Float
 }
 
 extension FractalModelType {

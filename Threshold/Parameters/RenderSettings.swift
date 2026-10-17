@@ -286,22 +286,13 @@ final class RenderSettings: @unchecked Sendable {
         loadFloat("coneMarchStrength", default: QualityConfig.defaultConeMarchStrength)
     )  // 0 = off; defaults to 84%, with an extended range up to 200%
     private var _coneCoverageAAEnabled: Bool = loadBool("coneCoverageAAEnabled", default: false)  // CTSS-lite silhouette AA from the cone footprint (fragment path); lets Cone Marching run harder without blobby edges
-    // ── Per-scene performance PROFILE (set by FractalPreset.apply on scene load;
-    // NOT part of the device-local Quality domain / never persisted to UserDefaults).
-    // These let a scene HINT at how it renders best without ever forcing a
-    // device-local perf technique on:
-    //   • _sceneConeMarchCompatible — false suppresses cone marching for the loaded
-    //     scene (the snapshot zeroes the effective strength). true/unset = the
-    //     device's Cone Marching setting applies as usual. It only gates/forbids;
-    //     it never turns cone marching ON.
-    //   • _recommendedQuality / _sceneRenderQualityFloor — a high/ultra scene lifts
-    //     the visionOS adaptive-governor preference (and raises resolution toward
-    //     the target) so it resists FPS-driven downscaling. See applyRecommendedQuality.
-    private var _sceneConeMarchCompatible: Bool = true
-    private var _recommendedQuality: SceneQualityTarget? = nil
-    private var _sceneRenderQualityFloor: Float = QualityConfig.visionMinRenderQuality
+    // NOTE: the per-scene performance overrides that used to live here
+    // (cone-march compatibility gate, recommended-quality governor floor) were
+    // removed: scenes must render through exactly the same pipeline and the
+    // same user settings as every other scene — a scene-level override creates
+    // a silent disparity between curated scenes and user-authored ones.
     private var _overRelaxationMax: Float = loadFloat("overRelaxationMax", default: 1.4)  // Keinert over-relaxation ceiling the auto-ramp may reach (1.0 = conservative)
-    private var _distanceLODStrength: Float = loadFloat("distanceLODStrength", default: 0.0)  // 0 = off; drops fractal iterations on faraway samples
+    private var _distanceLODStrength: Float = 0  // Legacy setting; disabled until specialized geometry agrees with hit caches.
     private var _shadowsEnabled: Bool = loadBool("shadowsEnabled", default: true)  // false skips the two per-pixel shadow marches
     private var _boundingSphereSkipEnabled: Bool = loadBool("boundingSphereSkipEnabled", default: false)  // reject rays that miss the fractal's bounding sphere
     private var _boundingShapeRadius: Float = loadFloat("boundingShapeRadius", default: 6.0)  // bounding shape (sphere) radius, model units
@@ -1496,13 +1487,16 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     // 0 = disabled (standard per-pixel raymarch)
-    // 2 = 2x2 tiles (4x overhead reduction, high quality)
-    // 4 = 4x4 tiles (16x overhead reduction, performance mode)
-    // 8 = 8x8 adaptive hierarchical (3-8x speedup, best performance)
+    // 8 = 8x8 adaptive hierarchical (legacy compute opt-in)
+    // The Renderer Mode UI was removed: one fragment path everywhere, for
+    // consistent behavior across platforms and fractal types. tileSize is
+    // pinned to 0 so restored settings/presets/iCloud state can't resurrect
+    // the legacy compute path. The property stays until the compute renderer
+    // machinery itself is deleted (see the renderer demolition plan).
     var tileSize: Int {
         get { withLock { _tileSize } }
         set {
-            withLock { _tileSize = newValue }
+            withLock { _tileSize = 0 }
             persistQuality()
         }
     }
@@ -1590,64 +1584,6 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
-    /// Per-scene cone-marching compatibility gate (set on scene load). `false`
-    /// suppresses cone marching for the loaded scene — the render snapshot zeroes
-    /// the effective strength — so a scene that looks bad under cone marching opts
-    /// itself out without touching the user's device-local Cone Marching setting.
-    /// `true` (the default / unmarked) lets that setting apply as usual. It NEVER
-    /// turns cone marching on. Not persisted to the Quality domain.
-    var sceneConeMarchCompatible: Bool {
-        get { withLock { _sceneConeMarchCompatible } }
-        set { withLock { _sceneConeMarchCompatible = newValue } }
-    }
-
-    /// The loaded scene's declared render-quality target (nil = no opinion).
-    /// Round-trips through FractalPreset; the visual effect is applied by
-    /// `applyRecommendedQuality`.
-    var recommendedQuality: SceneQualityTarget? {
-        get { withLock { _recommendedQuality } }
-        set { withLock { _recommendedQuality = newValue } }
-    }
-
-    /// Preferred compositor Render Quality for the visionOS adaptive governor
-    /// (see `AdaptiveRenderQualityController`). A high/ultra scene lifts this above
-    /// the global minimum, but sustained low FPS may override the preference.
-    var sceneRenderQualityFloor: Float {
-        get { withLock { _sceneRenderQualityFloor } }
-        set {
-            withLock {
-                _sceneRenderQualityFloor = QualityConfig.clampedVisionRenderQuality(
-                    newValue,
-                    fallback: QualityConfig.visionMinRenderQuality
-                )
-            }
-        }
-    }
-
-    /// Apply a scene's declared render-quality target on load.
-    ///
-    /// AUTHORITATIVE for the governor preference: it is reset every load (so a
-    /// previous high scene's preference never leaks into the next). A high/ultra target also
-    /// raises the render resolution toward its target — `max(current, target)`, so
-    /// it can only ask for MORE sharpness ("aim for at least this"), never less, and
-    /// never past the user's own ceiling on visionOS. `nil`/`.standard` resets the
-    /// preference to the global minimum and leaves resolution untouched.
-    ///
-    /// This only ever RAISES quality, so it can't force a device into a heavier perf
-    /// technique — consistent with the rest of the Quality domain staying device-local.
-    func applyRecommendedQuality(_ target: SceneQualityTarget?) {
-        recommendedQuality = target
-        sceneRenderQualityFloor = target?.visionRenderQualityFloor ?? QualityConfig.visionMinRenderQuality
-        guard let target, target.raisesQuality else { return }
-        #if os(visionOS)
-        // Lift the ceiling toward the target so the scene can actually reach the
-        // higher quality; the governor may still shed below the preference under load.
-        renderQuality = max(renderQuality, target.visionRenderQuality)
-        #else
-        resolutionScale = max(resolutionScale, target.resolutionScale)
-        #endif
-    }
-
     /// Over-relaxation ceiling (Keinert enhanced sphere tracing). The largest
     /// `stepMultiplier` the geometry-settle auto-ramp may reach. 1.0 = plain
     /// conservative sphere tracing; up to 1.6 takes bigger over-relaxed steps
@@ -1662,13 +1598,14 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
-    /// Distance-based iteration LOD (0...1, 0 = off). Drops fractal iterations on
-    /// faraway march samples where the lost detail is already sub-pixel.
+    /// Legacy distance LOD setting. Specialized geometry currently ignores the
+    /// runtime iteration count, so enabling this would disagree with hit caches.
+    /// Ignore old values and writes until all geometry consumers agree.
     var distanceLODStrength: Float {
         get { withLock { _distanceLODStrength } }
         set {
             withLock {
-                _distanceLODStrength = newValue.clamped(to: ControlCatalog.distanceLODStrength)
+                _distanceLODStrength = 0
             }
             persistQuality()
         }
@@ -3329,10 +3266,9 @@ final class RenderSettings: @unchecked Sendable {
                 computeTemporalReprojectionEnabled: _computeTemporalReprojectionEnabled,
                 foveationStrength: _foveationStrength,
                 smartAdvanceEnabled: _smartAdvanceEnabled,
-                // Per-scene gate: a scene marked cone-march-INcompatible zeroes the
-                // effective strength for every render path (single choke point), so
-                // the device's Cone Marching setting simply doesn't apply to it.
-                coneMarchStrength: _sceneConeMarchCompatible ? _coneMarchStrength : 0.0,
+                // No per-scene gate: the user's Cone Marching setting applies
+                // identically to every scene and every fractal type.
+                coneMarchStrength: _coneMarchStrength,
                 coneCoverageAAEnabled: _coneCoverageAAEnabled,
                 distanceLODStrength: _distanceLODStrength,
                 shadowsEnabled: _shadowsEnabled,
@@ -4915,7 +4851,9 @@ final class RenderSettings: @unchecked Sendable {
                 _maxRaySteps = newValue.baseMaxRaySteps
                 _resolutionScale = ControlCatalog.resolutionScale.clamp(newValue.resolutionScale)
                 _renderQuality = QualityConfig.clampedVisionRenderQuality(newValue.renderQuality)
-                _tileSize = newValue.tileSize
+                // Renderer Mode is gone: a restored config carrying the legacy
+                // 8×8 compute request must not resurrect it.
+                _tileSize = 0
                 _debugHierarchical = newValue.debugHierarchical
                 _coherentPacketEnabled = newValue.coherentPacketEnabled
                 _computeTemporalReprojectionEnabled = newValue.computeTemporalReprojectionEnabled
@@ -4927,7 +4865,7 @@ final class RenderSettings: @unchecked Sendable {
                 )
                 _coneCoverageAAEnabled = newValue.coneCoverageAAEnabled
                 _overRelaxationMax = max(1.0, min(1.6, newValue.overRelaxationMax))
-                _distanceLODStrength = max(0.0, min(1.0, newValue.distanceLODStrength))
+                _distanceLODStrength = 0
                 _shadowsEnabled = newValue.shadowsEnabled
                 _boundingSphereSkipEnabled = newValue.boundingSphereSkipEnabled
                 _boundingShapeRadius = max(0.05, min(30.0, newValue.boundingShapeRadius))

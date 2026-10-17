@@ -666,7 +666,6 @@ struct PerformanceMetricsView: View {
 
     var body: some View {
         let m = appModel.renderMetrics
-        let mode = RendererModeOption.from(tileSize: cache.quality.tileSize)
         VStack(alignment: .leading, spacing: 12) {
             // Hero: big FPS + the headline frame numbers beside it.
             HStack(alignment: .center, spacing: 14) {
@@ -682,7 +681,6 @@ struct PerformanceMetricsView: View {
                 Divider().frame(height: 44)
                 VStack(alignment: .leading, spacing: 3) {
                     metricLine("GPU frame", m.gpuFrameMs > 0 ? String(format: "%.1f ms", m.gpuFrameMs) : "—")
-                    metricLine("Mode", mode.rawValue)
                     metricLine("Path", m.renderPath)
                 }
                 .font(.caption.monospacedDigit())

@@ -168,6 +168,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
     private let depthPixelFormat: MTLPixelFormat
     private let vertexDescriptor: MTLVertexDescriptor
     private let cache: ViewportSpecializedPipelineCache
+    private let archive: PipelineBinaryArchive?
     private let state = Mutex(State())
     private let buildQueue = DispatchQueue(
         label: "com.polinate.threshold.viewport-specialized-pipeline",
@@ -186,6 +187,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         self.depthPixelFormat = depthPixelFormat
         self.vertexDescriptor = vertexDescriptor.copy() as! MTLVertexDescriptor
         self.cache = cache
+        self.archive = PipelineBinaryArchive(device: device, purpose: "viewport-render")
     }
 
     func request(_ request: Request) {
@@ -223,7 +225,12 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
                 current.wanted = nil
                 return request
             }
-            guard let request else { return }
+            guard let request else {
+                // Persist after draining a burst, off the render thread. Warm
+                // archive hits do not dirty the archive or rewrite the file.
+                archive?.serializeIfDirty()
+                return
+            }
 
             if let pipeline = autoreleasepool(invoking: { build(request) }) {
                 cache.store(pipeline, ticket: request.ticket)
@@ -281,6 +288,9 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         // Intentionally synchronous on this private serial queue: this keeps
         // Metal from compiling several stale variants concurrently while the
         // generic pipeline continues rendering frames.
+        if let archive {
+            return try? archive.makeRenderPipeline(device: device, descriptor: descriptor)
+        }
         return try? device.makeRenderPipelineState(descriptor: descriptor)
     }
 }

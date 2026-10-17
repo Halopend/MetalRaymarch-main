@@ -18,7 +18,8 @@ let RENDERER_DEBUG = false
 
 actor Renderer {
     let device: MTLDevice
-    let benchySDFAsset: BenchySDFGPUAsset
+    // Cache the asset after first use, including a failed load, to avoid per-frame I/O.
+    var benchySDFAsset: BenchySDFGPUAsset?
     let commandQueue: MTLCommandQueue
     /// Wall-clock anchor for ambient time-motion (light-orbit drift, dither, spring
     /// vibration). Replaces the removed AppClock; mirrors the Mac/iOS path's
@@ -171,6 +172,7 @@ actor Renderer {
     /// slot. Screenshot capture copies those uniforms and must retain this
     /// exact resource rather than whichever grid has since been published.
     var lastSubmittedEnvironmentGrid: EnvironmentSDFGrid?
+    var lastSubmittedBenchyBuffer: MTLBuffer?
     var pendingScreenshotContinuation: CheckedContinuation<Data?, Never>?
     var shouldCaptureScreenshot: Bool = false
     
@@ -399,7 +401,6 @@ actor Renderer {
     ) {
         self.layerRenderer = layerRenderer
         self.device = layerRenderer.device
-        self.benchySDFAsset = BenchySDFGPUAsset(device: layerRenderer.device)
         self.displayEDRHeadroom = layerRenderer.configuration.colorFormat == .rgba16Float
             ? QualityConfig.visionEDRHeadroom
             : 1.0
@@ -463,53 +464,51 @@ actor Renderer {
         }
 
         #if canImport(MetalFX)
-        do {
-            let postProcessVertexDescriptor = MTLVertexDescriptor()
-            metalFXColorResolvePipeline = try Renderer.buildRenderPipelineWithDevice(
-                device: device,
-                layerRenderer: layerRenderer,
-                rasterSampleCount: rasterSampleCount,
-                mtlVertexDescriptor: postProcessVertexDescriptor,
-                depthFormat: .invalid,
-                vertexFunctionName: "formatConversionVertexStereo",
-                fragmentFunctionName: "formatConversionFragmentStereo",
-                archive: self.renderPipelineArchive
-            )
-            metalFXDepthResolvePipeline = try Renderer.buildRenderPipelineWithDevice(
-                device: device,
-                layerRenderer: layerRenderer,
-                rasterSampleCount: rasterSampleCount,
-                mtlVertexDescriptor: postProcessVertexDescriptor,
-                colorFormat: .invalid,
-                vertexFunctionName: "formatConversionVertexStereo",
-                fragmentFunctionName: "depthUpscaleFragmentStereo",
-                archive: self.renderPipelineArchive
-            )
-            // Phase 2.7: Merged single-encoder resolve. Optional — if it fails to
-            // build (e.g. driver mismatch) we fall back to the two-encoder path.
-            metalFXMergedResolvePipeline = try? Renderer.buildRenderPipelineWithDevice(
-                device: device,
-                layerRenderer: layerRenderer,
-                rasterSampleCount: rasterSampleCount,
-                mtlVertexDescriptor: postProcessVertexDescriptor,
-                vertexFunctionName: "formatConversionVertexStereo",
-                fragmentFunctionName: "formatConversionFragmentStereoMerged",
-                archive: self.renderPipelineArchive
-            )
-            if RENDERER_DEBUG { print("✓ MetalFX resolve pipelines ready (color=\(layerRenderer.configuration.colorFormat.rawValue)/depth=invalid, depth=invalid/depth=depth32Float, merged=\(metalFXMergedResolvePipeline != nil ? "ok" : "unavailable"))") }
-        } catch {
-            if RENDERER_DEBUG { print("⚠️ MetalFX resolve pipeline failed: \(error)") }
-            metalFXColorResolvePipeline = nil
-            metalFXDepthResolvePipeline = nil
-            metalFXMergedResolvePipeline = nil
+        // The compositor handles Vision Pro render quality while spatial
+        // MetalFX is disabled. Avoid building unused resolve pipelines during
+        // startup; the fence is created lazily with the MetalFX textures.
+        if Renderer.visionMetalFXSpatialEnabled {
+            do {
+                let postProcessVertexDescriptor = MTLVertexDescriptor()
+                metalFXColorResolvePipeline = try Renderer.buildRenderPipelineWithDevice(
+                    device: device,
+                    layerRenderer: layerRenderer,
+                    rasterSampleCount: rasterSampleCount,
+                    mtlVertexDescriptor: postProcessVertexDescriptor,
+                    depthFormat: .invalid,
+                    vertexFunctionName: "formatConversionVertexStereo",
+                    fragmentFunctionName: "formatConversionFragmentStereo",
+                    archive: self.renderPipelineArchive
+                )
+                metalFXDepthResolvePipeline = try Renderer.buildRenderPipelineWithDevice(
+                    device: device,
+                    layerRenderer: layerRenderer,
+                    rasterSampleCount: rasterSampleCount,
+                    mtlVertexDescriptor: postProcessVertexDescriptor,
+                    colorFormat: .invalid,
+                    vertexFunctionName: "formatConversionVertexStereo",
+                    fragmentFunctionName: "depthUpscaleFragmentStereo",
+                    archive: self.renderPipelineArchive
+                )
+                // Phase 2.7: Merged single-encoder resolve. Optional — if it fails to
+                // build (e.g. driver mismatch) we fall back to the two-encoder path.
+                metalFXMergedResolvePipeline = try? Renderer.buildRenderPipelineWithDevice(
+                    device: device,
+                    layerRenderer: layerRenderer,
+                    rasterSampleCount: rasterSampleCount,
+                    mtlVertexDescriptor: postProcessVertexDescriptor,
+                    vertexFunctionName: "formatConversionVertexStereo",
+                    fragmentFunctionName: "formatConversionFragmentStereoMerged",
+                    archive: self.renderPipelineArchive
+                )
+                if RENDERER_DEBUG { print("✓ MetalFX resolve pipelines ready (color=\(layerRenderer.configuration.colorFormat.rawValue)/depth=invalid, depth=invalid/depth=depth32Float, merged=\(metalFXMergedResolvePipeline != nil ? "ok" : "unavailable"))") }
+            } catch {
+                if RENDERER_DEBUG { print("⚠️ MetalFX resolve pipeline failed: \(error)") }
+                metalFXColorResolvePipeline = nil
+                metalFXDepthResolvePipeline = nil
+                metalFXMergedResolvePipeline = nil
+            }
         }
-
-        // Phase 1.2: Create the MetalFX fragment→scaler fence eagerly so the
-        // first MetalFX-active frame doesn't depend on lazy init order. The
-        // fence cost is negligible and reuse is safe across frames.
-        metalFXFence = device.makeFence()
-        metalFXFence?.label = "MetalFX Fragment→Scaler"
-
         #endif
 
         // Quality-preset specializations are optional accelerators. Building
@@ -1010,9 +1009,9 @@ actor Renderer {
         let effectiveRenderQuality = adaptiveRenderQuality.update(
             smoothedFPS: smoothedFPS,
             ceiling: renderQualityCeiling,
-            // A high/ultra-quality scene lifts the floor so the governor keeps it
-            // sharp under load instead of downscaling it to the global minimum.
-            sceneFloor: appModel.renderSettings.sceneRenderQualityFloor,
+            // No per-scene floor: every scene renders under the same adaptive
+            // policy, so the governor floor is the constant global minimum.
+            sceneFloor: QualityConfig.visionMinRenderQuality,
             now: CACurrentMediaTime(),
             enabled: appModel.renderSettings.adaptiveRenderQualityEnabled
         )
@@ -1217,6 +1216,7 @@ actor Renderer {
         let updateGameStateTraceState = RenderTrace.begin("Update Game State")
         let framePreparation = self.updateGameState(drawable: drawable, settingsSnapshot: settingsSnapshot, evaluationTime: evaluatedFrame.timestamp)
         lastSubmittedEnvironmentGrid = framePreparation.environmentGrid
+        lastSubmittedBenchyBuffer = framePreparation.benchyBuffer
         // `EnvScrunchParams.gridAddress` is a bindless pointer, so Metal cannot
         // infer its owner from an ordinary buffer binding. Hold the frame's exact
         // grid snapshot until GPU completion in addition to declaring it on each
@@ -1339,7 +1339,7 @@ actor Renderer {
         if let envGrid = framePreparation.environmentGrid {
             renderEncoder.useResource(envGrid.buffer, usage: .read, stages: .fragment)
         }
-        if let buffer = benchySDFAsset.buffer {
+        if let buffer = framePreparation.benchyBuffer {
             renderEncoder.useResource(buffer, usage: .read, stages: .fragment)
         }
 
@@ -1781,7 +1781,7 @@ actor Renderer {
             envScrunch: packedSceneFields(
                 base: framePreparation.envScrunch,
                 primitives: settingsSnapshot.scenePrimitives,
-                benchySDFAddress: benchySDFAsset.gpuAddress
+                benchySDFAddress: framePreparation.benchyBuffer?.gpuAddress ?? 0
             ),
             boundingShapeType: settingsSnapshot.boundingShapeType,
             // Pin the Bounding Shape while the Linear Rail slides content through
@@ -1808,7 +1808,7 @@ actor Renderer {
         if let envGrid = framePreparation.environmentGrid {
             computeEncoder.useResource(envGrid.buffer, usage: .read)
         }
-        if let buffer = benchySDFAsset.buffer {
+        if let buffer = framePreparation.benchyBuffer {
             computeEncoder.useResource(buffer, usage: .read)
         }
         computeEncoder.setBuffer(uniformBuffer, offset: uniformOffset, index: 0)

@@ -1,5 +1,6 @@
 @preconcurrency import CompositorServices
 import Foundation
+import Metal
 import QuartzCore
 import simd
 
@@ -32,6 +33,7 @@ struct RendererFramePreparation {
     /// encoder in this frame must declare and retain this same buffer rather
     /// than looking the grid up again.
     var environmentGrid: EnvironmentSDFGrid?
+    var benchyBuffer: MTLBuffer?
 }
 
 /// Hand Attraction (visionOS only): per-hand interaction sphere state, already
@@ -86,6 +88,10 @@ extension Renderer {
         deviceTransform: matrix_float4x4,
         platformRadius: Float
     ) -> (plane: SIMD4<Float>, centerRadius: SIMD4<Float>) {
+        guard platformRadius > 0 else {
+            // Disabled: zero radius makes evaluateFloorCircle bail immediately.
+            return (SIMD4<Float>(0, 1, 0, 0), SIMD4<Float>(0, 0, 0, 0))
+        }
         let headWorldPosition = SIMD3<Float>(
             deviceTransform.columns.3.x,
             deviceTransform.columns.3.y,
@@ -112,10 +118,6 @@ extension Renderer {
             -simd_dot(floorNormalModel, floorCenterModel)
         )
 
-        guard platformRadius > 0 else {
-            // Disabled: zero radius makes evaluateFloorCircle bail immediately.
-            return (SIMD4<Float>(0, 1, 0, 0), SIMD4<Float>(0, 0, 0, 0))
-        }
         let floorRadiusMeters = max(0.5, platformRadius)
         let floorRadiusModel = floorRadiusMeters / max(effectiveScale, 0.001)
         let floorCenterRadius = SIMD4<Float>(floorCenterModel.x, floorCenterModel.y, floorCenterModel.z, floorRadiusModel)
@@ -203,6 +205,13 @@ extension Renderer {
     }
 
     func updateGameState(drawable: LayerRenderer.Drawable, settingsSnapshot: RenderSettingsSnapshot, evaluationTime: TimeInterval) -> RendererFramePreparation {
+        // Match the shader's primitive limit: objects beyond it are not rendered.
+        let usesBenchy = settingsSnapshot.scenePrimitives
+            .prefix(Int(kMaxScenePrimitives)).contains { $0.kind == .benchy }
+        if usesBenchy && benchySDFAsset == nil {
+            benchySDFAsset = BenchySDFGPUAsset(device: device)
+        }
+        let benchyBuffer = usesBenchy ? benchySDFAsset?.buffer : nil
         /// Update any game state before rendering
 
         // Use already-smoothed position from settings (interpolated above)
@@ -436,7 +445,7 @@ extension Renderer {
                 envScrunch: envScrunchParams,
                 // Fractal distance cache is a Mac fragment-path prototype; inert here.
                 distCache: DistanceCacheParams(),
-                benchySDFAddress: benchySDFAsset.gpuAddress)
+                benchySDFAddress: benchyBuffer?.gpuAddress ?? 0)
 
             return assembleUniforms(settings: settingsSnapshot,
                                     effectiveScale: effectiveScale,
@@ -465,7 +474,8 @@ extension Renderer {
             perEye: preparedEyeStates,
             handAttraction: handAttraction,
             envScrunch: envScrunchParams,
-            environmentGrid: environmentGrid
+            environmentGrid: environmentGrid,
+            benchyBuffer: benchyBuffer
         )
     }
 

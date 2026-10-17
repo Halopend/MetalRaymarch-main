@@ -115,12 +115,32 @@ actor CustomShaderCompiler {
 
     private let device: MTLDevice
     private var libraryCache: [String: MTLLibrary] = [:]
+    private struct Compilation {
+        let id: UUID
+        let task: Task<MTLLibrary, Error>
+    }
+    private var compilations: [String: Compilation] = [:]
+    private let compileOverride: (@Sendable (String) async throws -> MTLLibrary)?
     /// Least-recently used key first. The cache is deliberately tiny, so an
     /// array keeps the policy straightforward without meaningful overhead.
     private var libraryCacheRecency: [String] = []
 
+    struct Statistics: Sendable {
+        var builds = 0
+        var cacheHits = 0
+        var coalescedRequests = 0
+    }
+    private(set) var statistics = Statistics()
+
     init(device: MTLDevice) {
         self.device = device
+        self.compileOverride = nil
+    }
+
+    /// Inject the compilation operation for deterministic lifecycle tests.
+    init(device: MTLDevice, compile: @escaping @Sendable (String) async throws -> MTLLibrary) {
+        self.device = device
+        self.compileOverride = compile
     }
 
     // MARK: - Public API
@@ -159,44 +179,57 @@ actor CustomShaderCompiler {
                  warpStackSource: String? = nil, warpStackSignature: String = "s0") async throws -> MTLLibrary {
         let key = Self.combinedHash(fractal: fractal, spaceWarp: spaceWarp, warpStackSignature: warpStackSignature)
         if let cached = libraryCache[key] {
+            statistics.cacheHits += 1
             markLibraryRecentlyUsed(key)
             return cached
         }
-        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, warpStackSource: warpStackSource)
-        let options = MTLCompileOptions()
-        if #available(visionOS 2.0, *) {
-            options.mathMode = .fast
-        } else {
-            options.fastMathEnabled = true
+        if let pending = compilations[key] {
+            statistics.coalescedRequests += 1
+            return try await pending.task.value
         }
-
+        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, warpStackSource: warpStackSource)
         let device = self.device
+        let compileOverride = self.compileOverride
         let formulaName = fractal?.name ?? spaceWarp?.name ?? "effect"
-        do {
-            let lib: MTLLibrary = try await withCheckedThrowingContinuation { continuation in
-                // The completion handler runs on a Metal-owned thread, not this
-                // actor's executor; it only resumes the continuation, so it
-                // touches no actor-isolated state.
-                device.makeLibrary(source: source, options: options) { library, error in
-                    if let library {
-                        continuation.resume(returning: library)
-                    } else {
-                        continuation.resume(throwing: error ?? CustomShaderCompilerError.metalCompileFailed(
-                            formula: formulaName,
-                            detail: "Metal returned no library and no error."
-                        ))
+        let id = UUID()
+        // An unstructured task is shared by all waiters. Cancelling a browse
+        // prewarm must not cancel the same compile needed by scene activation.
+        let task = Task<MTLLibrary, Error> {
+            do {
+                if let compileOverride { return try await compileOverride(source) }
+                let options = MTLCompileOptions()
+                options.mathMode = .fast
+                return try await withCheckedThrowingContinuation { continuation in
+                    device.makeLibrary(source: source, options: options) { library, error in
+                        if let library {
+                            continuation.resume(returning: library)
+                        } else {
+                            continuation.resume(throwing: error ?? CustomShaderCompilerError.metalCompileFailed(
+                                formula: formulaName, detail: "Metal returned no library and no error."))
+                        }
                     }
                 }
+            } catch let error as CustomShaderCompilerError {
+                throw error
+            } catch {
+                throw CustomShaderCompilerError.metalCompileFailed(
+                    formula: formulaName, detail: (error as NSError).localizedDescription)
             }
-            cacheLibrary(lib, for: key)
-            return lib
-        } catch let error as CustomShaderCompilerError {
-            throw error
+        }
+        statistics.builds += 1
+        compilations[key] = Compilation(id: id, task: task)
+        do {
+            let library = try await task.value
+            // Force recompile can invalidate this request while Metal is running.
+            // An old completion must not cache itself or remove a newer request.
+            if compilations[key]?.id == id {
+                compilations.removeValue(forKey: key)
+                cacheLibrary(library, for: key)
+            }
+            return library
         } catch {
-            throw CustomShaderCompilerError.metalCompileFailed(
-                formula: formulaName,
-                detail: (error as NSError).localizedDescription
-            )
+            if compilations[key]?.id == id { compilations.removeValue(forKey: key) }
+            throw error
         }
     }
 
@@ -205,12 +238,14 @@ actor CustomShaderCompiler {
     /// formula otherwise returns the cached `MTLLibrary` and never re-runs the
     /// Metal compiler.
     func evictAll() {
+        compilations.removeAll()
         libraryCache.removeAll()
         libraryCacheRecency.removeAll()
     }
 
     /// Drop one cached library by its `combinedHash` key.
     func evict(combinedHash key: String) {
+        compilations.removeValue(forKey: key)
         libraryCache.removeValue(forKey: key)
         libraryCacheRecency.removeAll { $0 == key }
     }

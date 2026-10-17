@@ -331,10 +331,6 @@ struct ContentView: View {
 
     var effectiveDirectBudgetLabel: String { "Detail Budget" }
 
-    var effectiveDirectBudgetUnavailableText: String {
-        "Detail Budget is unavailable in Adaptive Compute mode. Switch Renderer Mode to Fragment to enable MetalFX spatial upscaling."
-    }
-
     // Developer state
     @State var isProfilerRunning = false
     @State var isTestAnimationPlaying = false

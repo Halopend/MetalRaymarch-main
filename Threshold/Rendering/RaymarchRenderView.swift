@@ -93,7 +93,7 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
         let hasEffect = (formula != nil) || (warpStackSource != nil)
         guard hasEffect else {
             set(library: nil, hash: nil)
-            cache.evict(prefix: "CX")   // drop every custom pipeline → back to default library
+            // Hash-namespaced pipelines remain in the bounded LRU for reuse.
             return
         }
         let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, warpStackSignature: warpStackSignature)
@@ -104,9 +104,8 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
         // newer activation has since started: leave whatever is current alone.
         try Task.checkCancellation()
         guard isCurrentActivation(activation) else { throw CancellationError() }
-        if let old = hash, old != newHash {
-            cache.evict(prefix: "CX\(old)_")   // retire the previous effect's pipelines
-        }
+        // Keep previous formulas in the bounded specialization cache. Selection
+        // uses the active hash, so switching back can reuse their pipelines.
         set(library: compiled, hash: newHash)
     }
 

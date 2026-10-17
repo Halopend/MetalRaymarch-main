@@ -223,6 +223,8 @@ typedef struct
 // === PRECOMPUTED FRACTAL PARAMETERS ===
 // These are frame-uniform values computed once on CPU and shared by all pixels.
 // This eliminates redundant per-pixel calculations like expensive powr() calls.
+// All formula-declared geometry data the DE needs travels here — march and DE
+// signatures never carry formula-specific loose arguments.
 typedef struct
 {
     vector_float4 scale;              // fractalScale / minDistance (xyz), abs(w)
@@ -230,6 +232,15 @@ typedef struct
     float absScalePow;                // powr(abs(fractalScale), 1 - iterations) - EXPENSIVE, precompute!
     float invSphereRadiusSq;          // 1.0 / (sphereRadius * sphereRadius)
     float sphereRadiusSq;             // sphereRadius * sphereRadius
+    float foldingLimit;               // Box-fold clamp (per-scene shape parameter, default 1.0)
+    // ── DE MARCH PROFILE ─────────────────────────────────────────────────────
+    // Numerical facts DECLARED by the active formula (FractalModelType.deMarchProfile;
+    // user .threshfx DEs get the conservative default). The march contains NO
+    // fractal-type logic — these three floats are the only per-formula march
+    // tuning, exactly like the fields above are per-formula geometry data.
+    float deOmegaCap;                 // Heuristic over-relaxation ceiling (1.0 = plain tracing)
+    float deHitThresholdScale;        // Acceptance-floor scale; a DE reporting ~N× smaller near-surface distances declares 1/N
+    float deStartDistance;            // Near-camera march start; tiny-DE formulas declare a smaller start
 } PrecomputedFractalParams;
 
 // === PRECOMPUTED LIGHTING ===

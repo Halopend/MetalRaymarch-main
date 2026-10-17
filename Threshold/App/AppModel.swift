@@ -516,7 +516,8 @@ class AppModel {
     /// It makes rapid open/close/open requests last-writer-wins even though the
     /// renderer calls cross an actor boundary.
     @ObservationIgnored var spatialMenuPresentationGeneration: UInt64 = 0
-    @ObservationIgnored private(set) var activeResetPreset: FractalPreset?
+    /// Also drives the scene browser's selection when navigation happens elsewhere.
+    private(set) var activeResetPreset: FractalPreset?
 
     @ObservationIgnored private let menuWindowRetoggleGuardInterval: CFTimeInterval = 0.45
     @ObservationIgnored private var lastMenuWindowOpenedAt: CFTimeInterval = 0

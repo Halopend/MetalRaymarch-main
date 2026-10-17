@@ -256,11 +256,6 @@ extension ContentView {
 #if !os(visionOS)
             mixedRealityScenesSection
 #endif
-
-            // Experimental display features (kept here, not in Advanced,
-            // because they're visual toggles the user can flip while the
-            // scene is running).
-            experimentalDisplaySection
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -520,40 +515,6 @@ extension ContentView {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.07)))
     }
 #endif
-
-    /// Advanced display tuning controls.
-    private var experimentalDisplaySection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Label("Advanced Display", systemImage: AppIcons.flaskFill)
-                    .font(.headline)
-                Spacer()
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                CompactValueSlider(
-                    title: "Sphere Projection Mismatch (δ)",
-                    value: Binding(
-                        get: { cache.display.deIterationMismatch },
-                        set: {
-                            cache.display.deIterationMismatch = $0
-                            cache.push(\.deIterationMismatch, value: $0)
-                        }
-                    ),
-                    range: ControlCatalog.deIterationMismatch.range,
-                    display: String(format: "%+.2f", cache.display.deIterationMismatch),
-                    tint: .orange
-                )
-                Text("δ biases the geometry fold loop (FC_FRACTAL_ITERATIONS) while the distance estimator stays normalized to the base count — the faithful \"Accidental Sphere Projection\" under-fold. Negative → fewer folds → sphere. 0 = off. Saves with the scene.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.06)))
-    }
 
     // MARK: - Gestures sub-view
 
@@ -942,100 +903,15 @@ extension ContentView {
             Spacer()
         }
     }
-    
-    /// Reusable advanced-feature pill. Single source of truth for the badge that
-    /// previously appeared copy-pasted on each Advanced raymarcher card.
-    private var experimentalBadge: some View {
-        Text("ADVANCED")
-            .font(.caption2.bold())
-            .foregroundStyle(.orange)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
-    }
-
-    /// Grouped raymarcher acceleration controls (Advanced tab). Collects the
-    /// distance-field march knobs — Smart Advance, Coherent Packet, and
-    /// Foveation — into a single card with subtle dividers, replacing the three
-    /// loose, badge-duplicating blocks that used to float in the Advanced list.
-    private var raymarcherSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Image(systemName: AppIcons.boltFill).foregroundStyle(themeColor)
-                Text("Raymarcher").font(.headline)
-                Spacer()
-                experimentalBadge
-            }
-            Text("Acceleration controls for the distance-field raymarcher. Each trades a little detail for speed in a different way — safe to flip while the scene is running.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Divider().opacity(0.4)
-
-            // ── Smart Advance — every render path ────────────────────────
-            Toggle(isOn: Binding(
-                get: { appModel.renderSettings.smartAdvanceEnabled },
-                set: { appModel.renderSettings.smartAdvanceEnabled = $0 }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Smart Advance")
-                    Text("Reads the gradient of the march to spot rays skimming nearly parallel to a surface, then leads ahead with larger steps where plain tracing would creep. Faster through open and grazing regions; can soften fine silhouette detail. Works on every render path.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }.tint(themeColor)
-
-            Divider().opacity(0.4)
-
-            // ── Coherent Packet — 8×8 compute path only ──────────────────
-            Toggle(isOn: Binding(
-                get: { appModel.renderSettings.coherentPacketEnabled },
-                set: { appModel.renderSettings.coherentPacketEnabled = $0 }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Coherent Packet")
-                    Text("Predict-validate warm-start: a single DE-eval safety probe with a normal-coherence shadow gate. Shows a layer-of-acceptance debug overlay while on (magenta = hit, green = tight, red = rejected, cyan = shadow fallback). 8×8 compute path only.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }.tint(themeColor)
-
-            Divider().opacity(0.4)
-
-#if !os(iOS)
-            // ── Foveation — 8×8 compute path only ────────────────────────
-            VStack(alignment: .leading, spacing: 4) {
-                CompactValueSlider(
-                    title: "Foveation",
-                    value: Binding(
-                        get: { appModel.renderSettings.foveationStrength },
-                        set: { appModel.renderSettings.foveationStrength = $0 }
-                    ),
-                    range: ControlCatalog.foveationStrength.range,
-                    display: appModel.renderSettings.foveationStrength < 0.01 ? "Off" : "\(Int((appModel.renderSettings.foveationStrength * 100).rounded()))%",
-                    tint: themeColor
-                )
-                Text("Peripheral 8×8 tiles march fewer ray steps, ramping from the center outward. 0 = off. Cuts GPU cost where peripheral vision can't resolve detail. 8×8 compute path only.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-#endif
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(themeColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-    }
 
     private var settingsAdvancedContent: some View {
         @Bindable var appModel = appModel
         return VStack(alignment: .leading, spacing: 16) {
-            // Raymarcher acceleration toggles — Smart Advance, Coherent Packet,
-            // and Foveation grouped into one card (see `raymarcherSection`).
-            raymarcherSection
+            // Raymarcher acceleration controls were removed from here: they
+            // duplicated Performance → Acceleration through a second binding
+            // mechanism (direct RenderSettings writes that bypassed the UI
+            // cache), so the two surfaces could disagree. Performance →
+            // Acceleration is the single home for march knobs.
 
             VStack(alignment: .leading, spacing: 8) {
                 RenderDiagnosticsView()

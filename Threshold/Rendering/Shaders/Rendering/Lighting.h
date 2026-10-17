@@ -5,7 +5,7 @@
 // (0.35) — zero Map() evaluations, zero ALU cost.
 // Also uses MapDistOnly instead of the full distance estimator — removes all
 // fold/trap tracking from shadow rays, saving ~6 ops per iteration per step.
-FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, float foldingLimit, FractalParams params, int iterations, int fractalType = 0, FormulaParams fp = {}, bool shadowsEnabledRuntime = true)
+FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams params, int iterations, int fractalType = 0, FormulaParams fp = {}, bool shadowsEnabledRuntime = true)
 {
     // === COMPILE-TIME SHADOW ELIMINATION (GMT-fractals technique) ===
     // When FC_SHADOWS_ENABLED is defined as false, the compiler eliminates
@@ -43,7 +43,7 @@ FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, float foldingLimi
         // fold tracking, orbit traps, and Jacobian from shadow rays.
         // Shadow rays only need distance — the ~6 extra ops per iteration
         // the full distance estimator spends on tracking are pure waste here.
-        float h = MapDistOnlyUnified(p, params, foldingLimit, iterations, fractalType, fp);
+        float h = MapDistOnlyUnified(p, params, iterations, fractalType, fp);
 
         // Use rcp for division by t (faster on many GPUs)
         res = min(res, 10.0f * h * (1.0f / t));
@@ -64,7 +64,7 @@ FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, float foldingLimi
 // Shadow() uses — no fold/trap/Jacobian tracking). Gated by FC_QUALITY_MODE
 // the same way Shadow() gates itself, so low-quality tiers skip the march
 // entirely and fall back to a flat (unoccluded) value.
-FORCE_INLINE float computeAO(float3 hitPos, float3 nor, FractalParams params, float foldingLimit,
+FORCE_INLINE float computeAO(float3 hitPos, float3 nor, FractalParams params,
                               int iterations, int fractalType, FormulaParams fp)
 {
     const int qualityMode = is_function_constant_defined(FC_QUALITY_MODE) ? FC_QUALITY_MODE : 0;
@@ -75,7 +75,7 @@ FORCE_INLINE float computeAO(float3 hitPos, float3 nor, FractalParams params, fl
     for (int i = 0; i < 5; i++) {
         float h = 0.01f + 0.02f * float(i * i);
         float3 p = hitPos + nor * h;
-        float d = MapDistOnlyUnified(p, params, foldingLimit, iterations, fractalType, fp);
+        float d = MapDistOnlyUnified(p, params, iterations, fractalType, fp);
         ao -= (h - d) * sca;
         sca *= 0.7f;
     }
@@ -108,7 +108,7 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
                                  float sunDiffuseScale, float lightIntensity, float specPower,
                                  half shaSpot, half shaSun, half3 baseColor,
                                  ColorSchemeParams colorScheme,
-                                 FractalParams params, float foldingLimit,
+                                 FractalParams params,
                                  int iterations, int fractalType, FormulaParams fp,
                                  half roomAmbientOcc = 1.0h)
 {
@@ -125,7 +125,7 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
     half flatAmbient = 0.15h + hemisphereAO * 0.1h;
     half ambient = flatAmbient;
     if (colorScheme.aoStrength > 0.001f) {
-        float aoTerm = computeAO(hitPos, nor, params, foldingLimit, iterations, fractalType, fp);
+        float aoTerm = computeAO(hitPos, nor, params, iterations, fractalType, fp);
         ambient = mix(flatAmbient, flatAmbient * half(aoTerm), half(colorScheme.aoStrength));
     }
     // Bound to Space room ambient: contact occlusion from the bounded room's

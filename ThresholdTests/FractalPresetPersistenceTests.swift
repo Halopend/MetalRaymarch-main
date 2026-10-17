@@ -714,11 +714,54 @@ struct FractalPresetPersistenceTests {
         #expect(six.allSatisfy { $0.effectiveGroupIterations == 6 })
     }
 
+    @Test("Current primitive scenes preserve authored dimensions through file round trips")
+    func primitiveDimensionsRoundTrip() throws {
+        for kind in FractalPrimitiveKind.allCases {
+            let settings = RenderSettings()
+            settings.fractalType = .constructionPrimitive
+            var params = kind.bundledFormulaParams
+            FormulaCatalog.setParam(&params, index: 1, value: 3.25)
+            FormulaCatalog.setParam(&params, index: 2, value: 0.65)
+            settings.formulaParams = params
+            let preset = FractalPreset.fromSettings(settings, name: kind.name, embeddedFormula: kind.formula)
+            let restored = try SceneFileCodec.decode(FractalPreset.self,
+                from: SceneFileCodec.encode(preset, encoder: JSONEncoder()), decoder: JSONDecoder())
+            #expect(restored.formulaParamValues?[0] == Float(kind.selector))
+            #expect(restored.formulaParamValues?[1] == 3.25)
+            #expect(restored.formulaParamValues?[2] == 0.65)
+            #expect(restored.sceneState?.geometry.formulaParams.params.1 == 3.25)
+            #expect(restored.sceneState?.geometry.formulaParams.params.2 == 0.65)
+        }
+    }
+
+    @Test("Legacy primitive dimensions migrate once, including both box dimensions")
+    func legacyPrimitiveDimensionsRoundTrip() throws {
+        let settings = RenderSettings()
+        settings.fractalType = .custom
+        var params = FractalTypeDescriptor.baseFormulaParams()
+        FormulaCatalog.setParam(&params, index: 0, value: 4.5)
+        FormulaCatalog.setParam(&params, index: 1, value: 0.7)
+        settings.formulaParams = params
+        var preset = FractalPreset.fromSettings(settings, name: "Legacy box",
+                                               embeddedFormula: FractalPrimitiveKind.box.formula)
+        // A second decode must preserve the migrated layout rather than shifting it again.
+        for _ in 0..<2 {
+            preset = try JSONDecoder().decode(FractalPreset.self, from: JSONEncoder().encode(preset))
+            #expect(preset.formulaParamValues?[0] == 1)
+            #expect(preset.formulaParamValues?[1] == 4.5)
+            #expect(preset.formulaParamValues?[2] == 0.7)
+            #expect(preset.sceneState?.geometry.formulaParams.params.1 == 4.5)
+            #expect(preset.sceneState?.geometry.formulaParams.params.2 == 0.7)
+        }
+    }
+
     @Test("Legacy runtime-compiled primitive scenes migrate to the precompiled type")
     func constructionPrimitiveSceneMigration() throws {
         let settings = RenderSettings()
-        settings.fractalType = .constructionPrimitive
-        settings.formulaParams = FractalPrimitiveKind.mandelboxSeed.bundledFormulaParams
+        settings.fractalType = .custom
+        var legacyParams = FractalTypeDescriptor.baseFormulaParams()
+        FormulaCatalog.setParam(&legacyParams, index: 0, value: 3.75)
+        settings.formulaParams = legacyParams
         let preset = FractalPreset.fromSettings(
             settings,
             name: "Legacy construction",
@@ -736,7 +779,8 @@ struct FractalPresetPersistenceTests {
         #expect(migrated.fractalType == .constructionPrimitive)
         #expect(migrated.sceneState?.geometry.fractalType == .constructionPrimitive)
         #expect(migrated.formulaParamValues?[0] == 4)
-        #expect(migrated.formulaParamValues?[1] == 2.5)
+        #expect(migrated.formulaParamValues?[1] == 3.75)
+        #expect(migrated.sceneState?.geometry.formulaParams.params.1 == 3.75)
     }
 
     @Test("Primitive scenes embedding an older payload revision restore as the primitive, not .custom")
@@ -1050,72 +1094,13 @@ struct FractalPresetPersistenceTests {
         legacyEdgePreset.apply(to: edgeSettings)
         #expect(edgeSettings.edgeDetectionEffect == .outline)
 
-        // The new per-scene performance profile also decodes to nil for older files.
-        #expect(preset.coneMarchCompatible == nil)
-        #expect(preset.recommendedQuality == nil)
     }
 
-    @Test("Per-scene performance profile (cone-march gate + quality target) round-trips through the scene-load path")
-    func performanceProfileRoundTrip() throws {
-        let settings = RenderSettings()
-        settings.fractalType = .mandelbox
-        settings.sceneConeMarchCompatible = false          // default true → this scene opts OUT
-        settings.applyRecommendedQuality(.high)            // records target + lifts the governor floor
-
-        let preset = FractalPreset.fromSettings(settings, name: "Profile")
-        #expect(preset.coneMarchCompatible == false)
-        #expect(preset.recommendedQuality == .high)
-
-        let decoded = try JSONDecoder().decode(
-            FractalPreset.self, from: try JSONEncoder().encode(preset))
-        #expect(decoded.coneMarchCompatible == false)
-        #expect(decoded.recommendedQuality == .high)
-
-        // Restore through the SCENE-SWITCH path (includePerformance: false) — the
-        // profile applies there too, so a scene switch honors the gate + floor.
-        let fresh = RenderSettings()
-        fresh.fractalType = .mandelbox
-        decoded.apply(to: fresh, includePerformance: false)
-        #expect(fresh.sceneConeMarchCompatible == false)
-        #expect(fresh.recommendedQuality == .high)
-        #expect(abs(fresh.sceneRenderQualityFloor - SceneQualityTarget.high.visionRenderQualityFloor) < 1e-6)
-    }
-
-    @Test("Cone-march gate zeroes the EFFECTIVE march strength for an incompatible scene (device setting untouched)")
-    func coneMarchGateSuppressesStrength() {
-        let settings = RenderSettings()
-        settings.fractalType = .mandelbox
-        settings.coneMarchStrength = 0.8                    // user's device setting
-
-        settings.sceneConeMarchCompatible = true
-        #expect(abs(settings.snapshot().coneMarchStrength - 0.8) < 1e-6)   // compatible → passes through
-
-        settings.sceneConeMarchCompatible = false
-        #expect(settings.snapshot().coneMarchStrength == 0.0)             // incompatible → suppressed
-
-        // Only the effective (snapshot) value is gated; the user's setting is intact.
-        #expect(abs(settings.coneMarchStrength - 0.8) < 1e-6)
-    }
-
-    @Test("Per-scene profile is AUTHORITATIVE: a plain scene resets the gate + governor floor (no leak)")
-    func performanceProfileAuthoritativeReset() {
-        // A live "ultra, cone-march-incompatible" scene…
-        let live = RenderSettings()
-        live.fractalType = .mandelbox
-        live.sceneConeMarchCompatible = false
-        live.applyRecommendedQuality(.ultra)
-        #expect(abs(live.sceneRenderQualityFloor - SceneQualityTarget.ultra.visionRenderQualityFloor) < 1e-6)
-
-        // …then a plain scene carrying neither field must reset both, not inherit them.
-        let plain = FractalPreset(name: "Plain")
-        #expect(plain.coneMarchCompatible == nil)
-        #expect(plain.recommendedQuality == nil)
-        plain.apply(to: live, includePerformance: false)
-
-        #expect(live.sceneConeMarchCompatible == true)     // reset to compatible
-        #expect(live.recommendedQuality == nil)
-        #expect(abs(live.sceneRenderQualityFloor - QualityConfig.visionMinRenderQuality) < 1e-6)  // floor back to global min
-    }
+    // The per-scene performance profile tests (cone-march gate,
+    // recommended-quality floor, round-trip + authoritative reset) were removed
+    // with the feature itself: scenes no longer carry or apply any
+    // performance/quality overrides — every scene renders through the device's
+    // own settings, identically.
 }
 
 @Suite("Transform music field-binding — back-compat + per-field fold")

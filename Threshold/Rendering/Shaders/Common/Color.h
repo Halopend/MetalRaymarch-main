@@ -319,7 +319,7 @@ half3 ColourWithScheme(float3 pos, float quality, float minRad2Val, float fracta
 // === MapWithOrbitCache ===
 //
 // Lean orbit tracking: Jacobian + trap values (normals + colors).
-FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params, float foldingLimit,
+FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params,
                                      int iterations, int colorIterations, thread OrbitCache& cache,
                                      bool applyWorldFields = true)
 {
@@ -327,6 +327,8 @@ FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params, float fol
     float4 p0 = p;
 
     float invSphereRadiusSq = 1.0f / params.sphereRadiusSq;
+
+    const float foldingLimit = params.foldingLimit;
     float trap = 1.0f;
     int trapIter = 0;
     float3 trapPos = pos;
@@ -410,7 +412,7 @@ FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params, float fol
 
 // Unified orbit-tracking dispatch: Mandelbox uses MapWithOrbitCache (with Jacobian),
 // non-Mandelbox uses FractalDE_WithOrbit and populates the OrbitCache from OrbitData.
-FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params, float foldingLimit,
+FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
                                              int iterations, int fractalType, FormulaParams fp,
                                              int colorIterations, thread OrbitCache& cache) {
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
@@ -420,7 +422,7 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params, fl
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
         float d = MapWithOrbitCache(
-            w.point, params, foldingLimit, iterations, colorIterations, cache, false) / w.deScale;
+            w.point, params, iterations, colorIterations, cache, false) / w.deScale;
         d = applySafetyBubble(d, pos, params);
         d = applyHandAttraction(d, pos, params);
         if (params.spaceWarpStrength > 0.0f || params.spaceWarpCount > 0
@@ -472,7 +474,7 @@ FORCE_INLINE int ReducedSecondaryIterations(int iterations, int fractalType, boo
 }
 
 FORCE_INLINE float3 ApproximateMandelbulbNormal(float3 pos, float distance, FractalParams params,
-                                                float foldingLimit, int iterations, FormulaParams fp,
+                                                int iterations, FormulaParams fp,
                                                 float cachedDistance, OrbitCache cache)
 {
     float3 escapeDir = cache.p.xyz;
@@ -495,8 +497,8 @@ FORCE_INLINE float3 ApproximateMandelbulbNormal(float3 pos, float distance, Frac
     float e = max(distance * 0.00075f, 0.00012f);
     float invE = 1.0f / max(e, kPowEpsilon);
 
-    float dX = MapUnified(pos + tangentX * e, params, foldingLimit, normalIters, FractalTypeMandelbulb, fp);
-    float dY = MapUnified(pos + tangentY * e, params, foldingLimit, normalIters, FractalTypeMandelbulb, fp);
+    float dX = MapUnified(pos + tangentX * e, params, normalIters, FractalTypeMandelbulb, fp);
+    float dY = MapUnified(pos + tangentY * e, params, normalIters, FractalTypeMandelbulb, fp);
 
     float3 gradient = baseNormal;
     gradient += tangentX * ((dX - cachedDistance) * invE * 0.35f);
@@ -511,7 +513,7 @@ FORCE_INLINE float3 ApproximateMandelbulbNormal(float3 pos, float distance, Frac
 //      where J = dF/dp0 accumulated during MapWithOrbitCache iteration
 //   2. Cached center distance — 3 extra Map() calls with reduced iterations
 //   3. Standard finite differences — 4 Map() calls with full iterations
-FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, float foldingLimit, int iterations, int fractalType, FormulaParams fp = {}, OrbitCache cache = {})
+FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, int iterations, int fractalType, FormulaParams fp = {}, OrbitCache cache = {})
 {
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     const bool worldFieldsActive = worldFieldsMayAlterDistance(pos, params);
@@ -533,7 +535,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // normal and refine it with only two tangent-space DE probes. Skipped
         // when sphere projection is active so the warped finite-difference path
         // (below) produces correct normals on the projected surface.
-        return ApproximateMandelbulbNormal(pos, distance, params, foldingLimit, iterations, fp, cache.distance, cache);
+        return ApproximateMandelbulbNormal(pos, distance, params, iterations, fp, cache.distance, cache);
     } else if (cache.valid && type == FractalTypeMandelbox) {
         // Fallback: use cached center distance, reduced iterations.
         int normalIters = ReducedSecondaryIterations(iterations, type, false);
@@ -544,12 +546,12 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // Use the same reduced iteration count for center and probes. Comparing
         // reduced probes against the full-iteration cached center injects a
         // constant offset into every gradient component.
-        float d0 = MapUnified(pos, params, foldingLimit, normalIters, type, fp);
-        float dx = MapUnified(pos + float3(e, 0, 0), params, foldingLimit,
+        float d0 = MapUnified(pos, params, normalIters, type, fp);
+        float dx = MapUnified(pos + float3(e, 0, 0), params,
                               normalIters, type, fp);
-        float dy = MapUnified(pos + float3(0, e, 0), params, foldingLimit,
+        float dy = MapUnified(pos + float3(0, e, 0), params,
                               normalIters, type, fp);
-        float dz = MapUnified(pos + float3(0, 0, e), params, foldingLimit,
+        float dz = MapUnified(pos + float3(0, 0, e), params,
                               normalIters, type, fp);
 
         float3 gradient = float3(dx - d0, dy - d0, dz - d0);
@@ -571,11 +573,11 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             // Environment, hand, and safety fields are composed outside the raw
             // formula DE. Probe MapUnified so normals follow their clipped or
             // generated surfaces instead of the underlying fractal alone.
-            float d0 = MapUnified(pos, params, foldingLimit, normalIters, type, fp);
+            float d0 = MapUnified(pos, params, normalIters, type, fp);
             float3 gradient = float3(
-                MapUnified(pos + float3(e,0,0), params, foldingLimit, normalIters, type, fp) - d0,
-                MapUnified(pos + float3(0,e,0), params, foldingLimit, normalIters, type, fp) - d0,
-                MapUnified(pos + float3(0,0,e), params, foldingLimit, normalIters, type, fp) - d0
+                MapUnified(pos + float3(e,0,0), params, normalIters, type, fp) - d0,
+                MapUnified(pos + float3(0,e,0), params, normalIters, type, fp) - d0,
+                MapUnified(pos + float3(0,0,e), params, normalIters, type, fp) - d0
             );
             return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
         }
@@ -606,11 +608,11 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
     } else {
         // Fallback: 4 Map calls with full iterations
         float e = distance * 0.001;
-        float d = MapUnified(pos, params, foldingLimit, iterations, type, fp);
+        float d = MapUnified(pos, params, iterations, type, fp);
         float3 gradient = float3(
-            MapUnified(pos + float3(e,0,0), params, foldingLimit, iterations, type, fp) - d,
-            MapUnified(pos + float3(0,e,0), params, foldingLimit, iterations, type, fp) - d,
-            MapUnified(pos + float3(0,0,e), params, foldingLimit, iterations, type, fp) - d
+            MapUnified(pos + float3(e,0,0), params, iterations, type, fp) - d,
+            MapUnified(pos + float3(0,e,0), params, iterations, type, fp) - d,
+            MapUnified(pos + float3(0,0,e), params, iterations, type, fp) - d
         );
         return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
     }

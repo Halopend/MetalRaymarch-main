@@ -385,7 +385,9 @@ struct SceneListView: View {
         CreateSceneSheet(
             sceneName: $newSceneName,
             onCreate: {
-                let scene = animationManager.createScene(name: newSceneName)
+                let scene = animationManager.createScene(
+                    name: newSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
+                )
                 animationManager.currentScene = scene
                 showingCreateSheet = false
                 if let onEditScene {
@@ -550,7 +552,7 @@ struct CreateSceneSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create", action: onCreate)
-                        .disabled(sceneName.isEmpty)
+                        .disabled(sceneName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }

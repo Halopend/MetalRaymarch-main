@@ -222,12 +222,14 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
     let distanceLODFalloff: Float = settings.distanceLODStrength * 0.5 * zoomOutLODScale
 
     // Scale-relative safety bubble: keep radius/fade constant in world space.
+    // No per-fractal-type exclusion — the shader composes applySafetyBubble
+    // identically for every estimator (MapUnified), so the setting behaves the
+    // same on every fractal type.
     let scaleCorrectedBubbleRadius = platform.safetyBubbleRadiusMeters / max(effectiveScale, 0.001)
     let scaleCorrectedFadeWidth = settings.safetyBubbleFadeWidth / max(effectiveScale, 0.001)
 
-    let isMandelbulb = settings.fractalType == .mandelbulb
-    let safetyBubbleEnabled: Int32 = isMandelbulb ? 0 : (settings.safetyBubbleEnabled ? 1 : 0)
-    let safetyBubbleStrength: Float = isMandelbulb ? 0.0 : settings.safetyBubbleStrength
+    let safetyBubbleEnabled: Int32 = settings.safetyBubbleEnabled ? 1 : 0
+    let safetyBubbleStrength: Float = settings.safetyBubbleStrength
 
     let sphereProjectionBlend: Float = settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0
 

@@ -43,7 +43,7 @@ kernel void distanceCacheBake(device uchar* outGrid [[buffer(0)]],
 
     FractalParams params = makeDistanceCacheFractalParams(uniforms);
 
-    float d = Map(p, params, uniforms.foldingLimit,
+    float d = Map(p, params,
                   max(int(uniforms.fractalIterations), 2),
                   /*world fields excluded*/ false);
     // Store the center DE rounded down. Lookup subtracts the Lipschitz margin
@@ -80,7 +80,7 @@ kernel void distanceCacheValidate(device const uchar* grid [[buffer(0)]],
         for (uint i = 0; i < 8; i++) {
             float3 f = float3(float(i & 1u), float((i >> 1) & 1u), float((i >> 2) & 1u));
             float3 p = dc.originModel.xyz + (float3(tid) + mix(float3(0.05f), float3(0.95f), f)) * cell;
-            float d = Map(p, params, uniforms.foldingLimit,
+            float d = Map(p, params,
                           max(int(uniforms.fractalIterations), 2),
                           /*world fields excluded*/ false);
             float probeBound = distCacheSample(p, dc, grid);
@@ -106,7 +106,7 @@ kernel void distanceCacheValidate(device const uchar* grid [[buffer(0)]],
         if (transformedBound <= 0.0f) continue;
 
         float analytic = MapUnified(
-            p, params, uniforms.foldingLimit,
+            p, params,
             max(int(uniforms.fractalIterations), 2),
             FractalTypeMandelbox, uniforms.formulaParams);
         if (transformedBound > analytic + 1e-4f) {

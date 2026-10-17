@@ -833,20 +833,12 @@ enum ParameterCatalog {
             settingsRead: { Float($0.baseMaxRaySteps) },
             settingsWrite: { $0.baseMaxRaySteps = Int($1.rounded()) }
         ),
-        staticDescriptor(
-            ControlCatalog.overRelaxationMax,
-            route: .quality(.tuning), section: "Acceleration", order: 0,
-            uiRead: { $0.quality.overRelaxationMax },
-            uiWrite: { cache, value in
-                cache.quality.overRelaxationMax = value
-                cache.push(\.overRelaxationMax, value: value)
-            },
-            settingsRead: { $0.overRelaxationMax },
-            settingsWrite: { $0.overRelaxationMax = $1 }
-        ),
+        // Retired controls have no searchable destination: over-relaxation is
+        // internal tuning, foveation requires compute, and Distance Falloff is
+        // withheld until specialized geometry and hit caches agree.
         staticDescriptor(
             ControlCatalog.coneMarchStrength,
-            route: .quality(.tuning), section: "Acceleration", order: 1,
+            route: .quality(.tuning), section: "Acceleration", order: 0,
             uiRead: { $0.quality.coneMarchStrength },
             uiWrite: { cache, value in
                 cache.quality.coneMarchStrength = value
@@ -854,28 +846,6 @@ enum ParameterCatalog {
             },
             settingsRead: { $0.coneMarchStrength },
             settingsWrite: { $0.coneMarchStrength = $1 }
-        ),
-        staticDescriptor(
-            ControlCatalog.distanceLODStrength,
-            route: .quality(.tuning), section: "Acceleration", order: 2,
-            uiRead: { $0.quality.distanceLODStrength },
-            uiWrite: { cache, value in
-                cache.quality.distanceLODStrength = value
-                cache.push(\.distanceLODStrength, value: value)
-            },
-            settingsRead: { $0.distanceLODStrength },
-            settingsWrite: { $0.distanceLODStrength = $1 }
-        ),
-        staticDescriptor(
-            ControlCatalog.foveationStrength,
-            route: .quality(.tuning), section: "Acceleration", order: 3,
-            uiRead: { $0.quality.foveationStrength },
-            uiWrite: { cache, value in
-                cache.quality.foveationStrength = value
-                cache.push(\.foveationStrength, value: value)
-            },
-            settingsRead: { $0.foveationStrength },
-            settingsWrite: { $0.foveationStrength = $1 }
         ),
         staticDescriptor(
             ControlCatalog.boundSpaceWidth,
@@ -1177,7 +1147,39 @@ enum ParameterCatalog {
 
     ]
 
-    static let allDescriptors: [ParameterDescriptor] = routedDescriptors + presentationDescriptors
+    /// Retained engine settings have metadata but no destination or UI binding.
+    /// Keeping them explicit preserves registry completeness without advertising
+    /// controls that the user can no longer edit.
+    private static func internalDescriptor(
+        _ spec: ControlSpec,
+        read: @escaping @Sendable (RenderSettings) -> Float,
+        write: @escaping @Sendable (RenderSettings, Float) -> Void
+    ) -> ParameterDescriptor {
+        ParameterDescriptor(
+            spec: spec,
+            placement: .internalOnly,
+            requiredPlatformCapabilities: [],
+            capability: .universal,
+            gesture: nil,
+            music: nil,
+            ui: UIBinding(read: { _ in spec.defaultValue }, write: { _, _ in }, persists: false),
+            settings: SettingsBinding(
+                read: read, write: write,
+                writeAudioOffset: nil, audioOffsetActiveDuringPlayback: nil
+            )
+        )
+    }
+
+    private static let internalDescriptors: [ParameterDescriptor] = [
+        internalDescriptor(ControlCatalog.overRelaxationMax,
+                           read: { $0.overRelaxationMax }, write: { $0.overRelaxationMax = $1 }),
+        internalDescriptor(ControlCatalog.foveationStrength,
+                           read: { $0.foveationStrength }, write: { $0.foveationStrength = $1 }),
+        internalDescriptor(ControlCatalog.distanceLODStrength,
+                           read: { $0.distanceLODStrength }, write: { $0.distanceLODStrength = $1 })
+    ]
+
+    static let allDescriptors: [ParameterDescriptor] = routedDescriptors + presentationDescriptors + internalDescriptors
 
     static let toggleDescriptors: [ToggleDescriptor] = [
         ToggleDescriptor(
@@ -1337,13 +1339,10 @@ enum ParameterCatalog {
             read: { $0.audioReactive.beatSensitivity > 0 },
             write: { cache, value in cache.audioReactive.beatSensitivity = value ? 1 : 0; cache.push(\.beatSensitivity, value: value ? 1 : 0) }
         ),
-        ToggleDescriptor(
-            controlID: ControlID("toggle.quality.coherentPacket"), name: "Coherent Packet", icon: "square.grid.3x3",
-            placement: .presented(route: .quality(.tuning), section: "Performance", order: 1, presentations: [.fullControls, .quickToggles, .radial2D]),
-            requiredPlatformCapabilities: [],
-            read: { $0.renderSettings?.coherentPacketEnabled ?? false },
-            write: { $0.renderSettings?.coherentPacketEnabled = $1 }
-        ),
+        // Coherent Packet (toggle.quality.coherentPacket) was removed: it only
+        // ever acted on the removed 8×8 compute path and was inert everywhere
+        // else, so exposing it in Quick Toggles / Control Finder surfaced a
+        // no-op.
         ToggleDescriptor(
             controlID: ControlID("toggle.quality.zoomFog"), name: "Zoom Fog Comp", icon: "cloud.fog",
             placement: .presented(route: .quality(.tuning), section: "Performance", order: 3, presentations: [.fullControls, .quickToggles, .radial2D]),

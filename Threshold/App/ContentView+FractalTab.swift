@@ -33,6 +33,7 @@ extension ContentView {
                 FractalGridView(
                     animationManager: appModel.animationManager,
                     presetManager: appModel.presetManager,
+                    activeStaticSceneID: appModel.activeResetPreset?.id,
                     libraryStore: appModel.library,
                     librarySelection: exploreLibrarySelectionBinding,
                     usesListLayout: usesPortraitIPadLayout,
@@ -762,76 +763,29 @@ extension ContentView {
         .help(help)
     }
 
+    /// Controls used by the shared fragment render path. Distance Falloff is
+    /// withheld until geometry, hit caches, and normals honor runtime iterations
+    /// consistently in specialized pipelines.
     private var fractalAccelerationSection: some View {
-        // Two equal columns drive both the slider grid and the toggle ("checkmark")
-        // grid so the whole panel reads side-by-side instead of one tall stack.
+        // Keep the toggle controls in two equal columns.
         let twoCol = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
-        let isCompute = cache.quality.tileSize == 8
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: AppIcons.boltFill).foregroundStyle(.cyan)
                 Text("Acceleration").font(.headline)
-                Spacer()
-                if !isCompute {
-                    Text("Some need Adaptive Compute")
-                        .font(.caption2).foregroundStyle(.tertiary)
-                }
             }
 
-            // ── Sliders, two per row. Foveation is Adaptive-Compute-only. ──
-            LazyVGrid(columns: twoCol, alignment: .leading, spacing: 10) {
-                CompactValueSlider(
-                    title: "Over-Relaxation",
-                    value: Binding(
-                        get: { cache.quality.overRelaxationMax },
-                        set: { cache.quality.overRelaxationMax = $0; cache.push(\.overRelaxationMax, value: $0) }
-                    ),
-                    range: ControlCatalog.overRelaxationMax.range,
-                    display: String(format: "%.2f×", cache.quality.overRelaxationMax),
-                    tint: .cyan,
-                    helpText: "How big a step the march takes in open space (Keinert enhanced sphere tracing). Higher = faster; lower = sharper on thin features. 1.0 = plain conservative tracing."
-                )
-
-                CompactValueSlider(
-                    title: "Cone Marching",
-                    value: Binding(
-                        get: { cache.quality.coneMarchStrength },
-                        set: { cache.quality.coneMarchStrength = $0; cache.push(\.coneMarchStrength, value: $0) }
-                    ),
-                    range: ControlCatalog.coneMarchStrength.range,
-                    display: cache.quality.coneMarchStrength < 0.01 ? "Off" : "\(Int((cache.quality.coneMarchStrength * 100).rounded()))%",
-                    tint: .cyan,
-                    helpText: "Stops each ray within its on-screen pixel footprint, so distant geometry needs far fewer steps. Higher = faster, but inflates distant silhouettes."
-                )
-
-                CompactValueSlider(
-                    title: "Distance Falloff",
-                    value: Binding(
-                        get: { cache.quality.distanceLODStrength },
-                        set: { cache.quality.distanceLODStrength = $0; cache.push(\.distanceLODStrength, value: $0) }
-                    ),
-                    range: ControlCatalog.distanceLODStrength.range,
-                    display: cache.quality.distanceLODStrength < 0.01 ? "Off" : "\(Int((cache.quality.distanceLODStrength * 100).rounded()))%",
-                    tint: .cyan,
-                    helpText: "Faraway geometry uses fewer fractal iterations, where the lost detail is already sub-pixel. Speeds up deep scenes without inflating silhouettes the way cone marching does."
-                )
-
-                #if !os(iOS)
-                CompactValueSlider(
-                    title: "Foveation",
-                    value: Binding(
-                        get: { cache.quality.foveationStrength },
-                        set: { cache.quality.foveationStrength = $0; cache.push(\.foveationStrength, value: $0) }
-                    ),
-                    range: ControlCatalog.foveationStrength.range,
-                    display: cache.quality.foveationStrength < 0.01 ? "Off" : "\(Int((cache.quality.foveationStrength * 100).rounded()))%",
-                    tint: .cyan,
-                    helpText: "Peripheral tiles march fewer steps, ramping from the center outward. Adaptive Compute renderer mode only."
-                )
-                .disabled(!isCompute)
-                .opacity(isCompute ? 1 : 0.45)
-                #endif
-            }
+            CompactValueSlider(
+                title: "Cone Marching",
+                value: Binding(
+                    get: { cache.quality.coneMarchStrength },
+                    set: { cache.quality.coneMarchStrength = $0; cache.push(\.coneMarchStrength, value: $0) }
+                ),
+                range: ControlCatalog.coneMarchStrength.range,
+                display: cache.quality.coneMarchStrength < 0.01 ? "Off" : "\(Int((cache.quality.coneMarchStrength * 100).rounded()))%",
+                tint: .cyan,
+                helpText: "Stops each ray once the distance field fits inside its on-screen pixel footprint, so distant geometry resolves in far fewer steps. Faster in deep scenes; inflates distant silhouettes."
+            )
 
             Divider().opacity(0.4)
 
@@ -839,39 +793,21 @@ extension ContentView {
             LazyVGrid(columns: twoCol, alignment: .leading, spacing: 8) {
                 accelToggleCompact("Smart Advance",
                             isOn: cache.quality.smartAdvanceEnabled,
-                            help: "Leads ahead with larger steps through grazing/receding regions where plain tracing creeps. Faster on open and grazing angles; can soften fine silhouettes.") { v in
+                            help: "Takes larger steps at grazing angles and retreats when an overstep is detected. Can reduce sampling work, but approximate distance estimators may still lose thin features.") { v in
                     cache.quality.smartAdvanceEnabled = v; cache.push(\.smartAdvanceEnabled, value: v)
                 }
 
                 accelToggleCompact("Self-Shadows",
                             isOn: cache.quality.shadowsEnabled,
-                            help: "Soft self-shadowing from the spotlight and sun. Turning it off skips two extra marches on every lit pixel — a large saving — for flatter, faster lighting.") { v in
+                            help: "Approximate self-shadowing from the spotlight and sun. Turning it off reduces lighting samples for flatter lighting. On Vision Pro, the low geometry tier (7 iterations or fewer) already skips these shadows.") { v in
                     cache.quality.shadowsEnabled = v; cache.push(\.shadowsEnabled, value: v)
                 }
 
-                accelToggleCompact("Coherent Packet",
-                            isOn: cache.quality.coherentPacketEnabled,
-                            help: "Predict-validate warm-start probe with a normal-coherence shadow gate; shows a debug overlay while on. Adaptive Compute renderer mode only.") { v in
-                    cache.quality.coherentPacketEnabled = v; cache.push(\.coherentPacketEnabled, value: v)
-                }
-                .disabled(!isCompute)
-                .opacity(isCompute ? 1 : 0.45)
-
-                accelToggleCompact("Temporal Reproject",
-                            isOn: cache.quality.computeTemporalReprojectionEnabled,
-                            help: "Reuses compatible previous-frame depth, then validates each predicted start with the distance field before skipping ahead. Rejected or stale predictions fall back to a full march. On by default; Adaptive Compute renderer mode only.") { v in
-                    cache.quality.computeTemporalReprojectionEnabled = v; cache.push(\.computeTemporalReprojectionEnabled, value: v)
-                }
-                .disabled(!isCompute)
-                .opacity(isCompute ? 1 : 0.45)
-
                 accelToggleCompact("Cone Coverage AA",
                             isOn: cache.quality.coneCoverageAAEnabled,
-                            help: "Anti-aliases silhouettes from the cone footprint so Cone Marching can run harder (fewer steps) without blobby, inflated edges. Softens outer edges only — no sub-pixel thin-feature recovery. Fragment renderer path.") { v in
+                            help: "Blends partial coverage at silhouette edges using the pixel footprint. Can soften outer edges, but does not recover sub-pixel thin features or fully correct silhouette inflation from Cone Marching. Adds shading work at covered edges.") { v in
                     cache.quality.coneCoverageAAEnabled = v; cache.push(\.coneCoverageAAEnabled, value: v)
                 }
-                .disabled(isCompute)
-                .opacity(isCompute ? 0.45 : 1)
             }
         }
         .padding()
@@ -1531,42 +1467,11 @@ extension ContentView {
                 performanceQualityControls
             })
 
-            // ── Renderer Mode card ──
-            AnyView(perfCard {
-                HStack(spacing: 6) {
-                    Image(systemName: "cpu").foregroundStyle(.cyan)
-                    Text("Renderer Mode").font(.headline)
-                    Spacer()
-                    Text(RendererModeOption.from(tileSize: cache.quality.tileSize).rawValue)
-                        .fontWeight(.bold)
-                }
-
-                Picker("Renderer Mode", selection: Binding(
-                    get: { RendererModeOption.from(tileSize: cache.quality.tileSize) },
-                    set: { newMode in
-                        guard cache.quality.tileSize != newMode.tileSize else { return }
-                        cache.quality.tileSize = newMode.tileSize
-                        cache.push(\.tileSize, value: newMode.tileSize)
-
-                        appModel.preparePipeline(
-                            iterations: cache.quality.baseFractalIterations,
-                            raySteps: cache.quality.baseMaxRaySteps
-                        )
-                    }
-                )) {
-                    ForEach(RendererModeOption.allCases, id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            })
-
             // ── Acceleration card (already carries its own card chrome) ──
             AnyView(fractalAccelerationSection)
 
             // Live performance dashboard sits last so the actionable controls —
-            // Budget, Renderer Mode, Acceleration — lead the page on every device.
+            // Budget, Acceleration — lead the page on every device.
             #if os(iOS)
             if usesPhonePerformanceOrdering {
                 AnyView(FPSIndicatorView())
@@ -1681,7 +1586,6 @@ extension ContentView {
                         }
                         .buttonStyle(.bordered)
                         .tint(abs(cache.quality.resolutionScale - scale) < 0.01 ? .blue : .secondary)
-                        .disabled(cache.quality.tileSize == 8)
                     }
                 }
             }
@@ -1702,13 +1606,6 @@ extension ContentView {
                     display: "\(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale))%",
                     tint: .cyan
                 )
-                .disabled(cache.quality.tileSize == 8)
-            }
-
-            if cache.quality.tileSize == 8 {
-                Text(effectiveDirectBudgetUnavailableText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
         #endif

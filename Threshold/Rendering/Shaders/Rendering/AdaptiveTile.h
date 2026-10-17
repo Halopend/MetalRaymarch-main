@@ -124,7 +124,7 @@ FORCE_INLINE AdaptiveTileCullResult evaluateAdaptiveTileBoundsAndStart(
 
         if (!seededFromTileHistory && !seededFromSuperTileHistory) {
             FractalParams coarseParams = makeAdaptiveFractalParams(uniforms, marchOrigin);
-            coarseTCenter = SceneCoarse(marchOrigin, marchDir, uniforms.foldingLimit, coarseParams, lodIterations, fractalType, uniforms.formulaParams, uniforms.maxViewDistance, uniforms.marchEpsilonScale);
+            coarseTCenter = SceneCoarse(marchOrigin, marchDir, coarseParams, lodIterations, fractalType, uniforms.formulaParams, uniforms.maxViewDistance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance);
             ranCoarseMarch = true;
 
             if (coarseTCenter >= kRayMissThreshold) {

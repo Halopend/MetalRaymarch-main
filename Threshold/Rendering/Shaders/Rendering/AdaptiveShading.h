@@ -4,9 +4,9 @@ FORCE_INLINE half2 evaluateAdaptiveSharedShadow(bool didHit, float3 p, float3 sp
     constant TileUniforms& uniforms) {
     if (!didHit) return half2(1.0h);
     return half2(
-        half(Shadow(p, spot, 0.8, uniforms.foldingLimit, params, shadowIterations,
+        half(Shadow(p, spot, 0.8, params, shadowIterations,
                     uniforms.fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)),
-        half(Shadow(p, sunDir, 0.8, uniforms.foldingLimit, params, shadowIterations,
+        half(Shadow(p, sunDir, 0.8, params, shadowIterations,
                     uniforms.fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)));
 }
 
@@ -44,9 +44,9 @@ FORCE_INLINE half3 shadeAdaptiveHit(float3 p, float3 nor, float3 marchOrigin,
             if (!normalsCoherent) {
                 FractalParams shadowParamsLocal = makeAdaptiveFractalParams(uniforms, marchOrigin);
                 shaSpot = needsLightShadow(spot, nor, lightIntensity)
-                    ? half(Shadow(p, spot, 0.8, uniforms.foldingLimit, shadowParamsLocal, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)) : 1.0h;
+                    ? half(Shadow(p, spot, 0.8, shadowParamsLocal, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)) : 1.0h;
                 shaSun = needsLightShadow(sunDir, nor, sunDiffuseScale)
-                    ? half(Shadow(p, sunDir, 0.8, uniforms.foldingLimit, shadowParamsLocal, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)) : 1.0h;
+                    ? half(Shadow(p, sunDir, 0.8, shadowParamsLocal, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)) : 1.0h;
                 // Tag debug overlay layer for shadow fallback (only when not already tagged by warm-start).
                 if (packetLayer == 0) packetLayer = 4;
             }
@@ -56,9 +56,9 @@ FORCE_INLINE half3 shadeAdaptiveHit(float3 p, float3 nor, float3 marchOrigin,
         // pay the per-lane Shadow so silhouette tiles aren't flatly lit.
         FractalParams shadowParams = makeAdaptiveFractalParams(uniforms, marchOrigin);
         shaSpot = needsLightShadow(spot, nor, lightIntensity)
-                    ? half(Shadow(p, spot, 0.8, uniforms.foldingLimit, shadowParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)) : 1.0h;
+                    ? half(Shadow(p, spot, 0.8, shadowParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)) : 1.0h;
         shaSun = needsLightShadow(sunDir, nor, sunDiffuseScale)
-                    ? half(Shadow(p, sunDir, 0.8, uniforms.foldingLimit, shadowParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)) : 1.0h;
+                    ? half(Shadow(p, sunDir, 0.8, shadowParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)) : 1.0h;
     }
 
     col = ColourWithScheme(p, 1.0, uniforms.minDistance, uniforms.fractalScale,
@@ -74,7 +74,7 @@ FORCE_INLINE half3 shadeAdaptiveHit(float3 p, float3 nor, float3 marchOrigin,
     }
     col = ShadeSurface(p, nor, V, spot, atten, sunDir, sunDiffuseScale, lightIntensity,
                         uniforms.precomputedLighting.specPower, shaSpot, shaSun, col,
-                        uniforms.colorScheme, fractalParams, uniforms.foldingLimit,
+                        uniforms.colorScheme, fractalParams,
                         lodIterations, fractalType, uniforms.formulaParams, roomAmb);
     return col;
 }

@@ -108,7 +108,7 @@ FORCE_INLINE AdaptiveReprojectionResult evaluateAdaptiveReprojection(
         float probeBackoffMargin = packetIsMandelbulb ? 0.004f : 0.012f;
 
         float3 probeP = marchOrigin + marchDir * t_pred;
-        float h_probe = MapUnified(probeP, fractalParams, uniforms.foldingLimit, lodIterations, fractalType, uniforms.formulaParams);
+        float h_probe = MapUnified(probeP, fractalParams, lodIterations, fractalType, uniforms.formulaParams);
 
         if (h_probe < probeHitThreshold) {
             // Surface confirmed at the predicted depth. Don't skip the fine march

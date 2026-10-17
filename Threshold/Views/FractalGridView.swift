@@ -71,6 +71,7 @@ struct FractalGridView: View {
     #endif
     let animationManager: AnimationManager?
     let presetManager: PresetManager?
+    let activeStaticSceneID: UUID?
     /// Filesystem-derived folder/category snapshot, so a folder with no scenes
     /// yet still appears as a category. Optional: hosts without one fall back
     /// to folder paths derived from loaded scenes.
@@ -89,7 +90,6 @@ struct FractalGridView: View {
     /// live: `sceneCatalogPresets` re-filters with the current opt-in.
     @AppStorage(MixedRealitySceneCatalogSettings.defaultsKey)
     private var includesMixedRealityScenes = false
-    @SceneStorage("FractalGridView.selectedStaticSceneID") private var selectedStaticSceneIDRaw: String?
     @SceneStorage("FractalGridView.selectedTag") private var selectedTag: String?
     /// Folder-derived category filter (e.g. "Caverns" or "Caverns/Ice Caves"),
     /// "/"-joined for `@SceneStorage`. nil means every category. Any folder
@@ -103,6 +103,7 @@ struct FractalGridView: View {
     init(
         animationManager: AnimationManager?,
         presetManager: PresetManager?,
+        activeStaticSceneID: UUID? = nil,
         libraryStore: LibraryStore? = nil,
         librarySelection: Binding<LibrarySidebarSelection>? = nil,
         usesListLayout: Bool = false,
@@ -114,6 +115,7 @@ struct FractalGridView: View {
     ) {
         self.animationManager = animationManager
         self.presetManager = presetManager
+        self.activeStaticSceneID = activeStaticSceneID
         self.libraryStore = libraryStore
         self.captureCurrentScene = captureCurrentScene
         self.usesListLayout = usesListLayout
@@ -153,17 +155,6 @@ struct FractalGridView: View {
             }
         )
     }
-
-    private var selectedStaticSceneID: UUID? {
-        get {
-            guard let selectedStaticSceneIDRaw else { return nil }
-            return UUID(uuidString: selectedStaticSceneIDRaw)
-        }
-        nonmutating set {
-            selectedStaticSceneIDRaw = newValue?.uuidString
-        }
-    }
-
 
     var body: some View {
         VStack(spacing: 10) {
@@ -769,12 +760,12 @@ struct FractalGridView: View {
         visibleAnimationScenes: [AnimationScene],
         staticScenePresets: [FractalPreset]
     ) -> FractalSceneSelection {
-        if let sceneID = currentScene?.id,
-           visibleAnimationScenes.contains(where: { $0.id == sceneID }) {
-            return .animation(sceneID)
+        if let sceneID = currentScene?.id {
+            return visibleAnimationScenes.contains(where: { $0.id == sceneID })
+                ? .animation(sceneID) : .none
         }
 
-        guard let staticID = selectedStaticSceneID,
+        guard let staticID = activeStaticSceneID,
               staticScenePresets.contains(where: { $0.id == staticID }) else {
             return .none
         }
@@ -799,7 +790,6 @@ struct FractalGridView: View {
     }
 
     private func selectScene(_ scene: AnimationScene, using animationManager: AnimationManager) {
-        selectedStaticSceneID = nil
         animationManager.currentScene = scene
         onLoadAnimationScene?(scene)
 #if os(visionOS)
@@ -818,7 +808,6 @@ struct FractalGridView: View {
     }
 
     private func selectStaticScenePreset(_ preset: FractalPreset, using animationManager: AnimationManager?) {
-        selectedStaticSceneID = preset.id
         animationManager?.clearCurrentSceneSelection()
         onLoadStaticScene?(preset)
     }

@@ -224,7 +224,7 @@ struct ControlFinderDestination: Identifiable {
         // Settings
         settingsDestination(
             .display,
-            description: "Configure handedness, text, touch feedback, the platform, and advanced display options.",
+            description: "Configure handedness, text, touch feedback, and the platform.",
             keywords: ["appearance", "handedness", "text size", "touch indicators", "launcher", "custom scenes"]
         ),
         settingsDestination(

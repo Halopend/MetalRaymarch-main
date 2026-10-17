@@ -131,65 +131,10 @@ enum DetailBudgetPreset: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Author-declared "aim for this render quality" hint carried per-scene
-/// (`FractalPreset.recommendedQuality`). Deliberately distinct from iteration
-/// count: it targets the render RESOLUTION (MetalFX input scale on Mac; the
-/// compositor drawable scale on visionOS), never the fractal DE. A high/ultra
-/// scene lifts the adaptive FPS governor's preferred floor so it resists being downscaled,
-/// and raises the resolution toward the target ("aim for AT LEAST this" — it only
-/// ever raises, never lowers). `standard`/absent = no opinion.
-///
-/// This is a HINT the device consults, not a forced setting: it can only ask for
-/// MORE sharpness, never impose a device-local perf technique — the same rule the
-/// rest of the Quality domain follows (a scene must not force cone-march/foveation
-/// onto another device).
-enum SceneQualityTarget: String, Codable, CaseIterable, Sendable {
-    case standard
-    case high
-    case ultra
-
-    var title: String {
-        switch self {
-        case .standard: return "Standard"
-        case .high:     return "High"
-        case .ultra:    return "Ultra"
-        }
-    }
-
-    /// Render input-scale target, capped by the device's platform budget.
-    var resolutionScale: Float {
-        switch self {
-        case .standard: return QualityConfig.defaultResolutionScale
-        case .high:     return QualityConfig.maximumResolutionScale * 0.75
-        case .ultra:    return QualityConfig.maximumResolutionScale
-        }
-    }
-
-    /// visionOS compositor drawable-scale target (`renderQuality`), within
-    /// `QualityConfig.visionMin…visionMaxRenderQuality`.
-    var visionRenderQuality: Float {
-        switch self {
-        case .standard: return QualityConfig.visionDefaultRenderQuality
-        case .high:     return 0.7
-        case .ultra:    return QualityConfig.visionMaxRenderQuality
-        }
-    }
-
-    /// Preferred compositor Render Quality for the adaptive governor. A high/ultra
-    /// scene declares that it should stay sharp, so downscaling slows at this
-    /// point. Sustained low FPS can still override it down to the global minimum;
-    /// `standard` keeps that minimum (no preference lift).
-    var visionRenderQualityFloor: Float {
-        switch self {
-        case .standard: return QualityConfig.visionMinRenderQuality  // 0.05 (no lift)
-        case .high:     return 0.45
-        case .ultra:    return 0.6
-        }
-    }
-
-    /// Whether this target actually asks for anything beyond the platform default.
-    var raisesQuality: Bool { self != .standard }
-}
+// SceneQualityTarget (the per-scene "aim for this render quality" hint) was
+// removed with the rest of the per-scene performance profile: a scene-level
+// quality override created a silent disparity between curated scenes and
+// user-authored ones. Every scene renders through the device's own settings.
 
 struct QualityConfig: Codable, Equatable, Sendable {
     /// Fresh-install input scale used by the Mac/iOS low-detail preset. The

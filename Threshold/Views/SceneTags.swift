@@ -180,7 +180,7 @@ struct SceneTagEditor: View {
                     Image(systemName: "plus")
                 }
                 .buttonStyle(.bordered)
-                .disabled(SceneTagging.normalized(newTag) == nil)
+                .disabled(tagToAdd == nil)
                 .accessibilityLabel("Add tag")
             }
 
@@ -207,11 +207,16 @@ struct SceneTagEditor: View {
         }
     }
 
-    private func addTag() {
+    private var tagToAdd: String? {
         guard let tag = SceneTagging.normalized(newTag),
               !SceneTagging.isReserved(tag),
               !SceneTagging.contains(tags, tag: tag),
-              tags.count < SceneTagging.maximumTagCount else { return }
+              tags.count < SceneTagging.maximumTagCount else { return nil }
+        return tag
+    }
+
+    private func addTag() {
+        guard let tag = tagToAdd else { return }
         tags = SceneTagging.normalized(tags + [tag])
         newTag = ""
     }

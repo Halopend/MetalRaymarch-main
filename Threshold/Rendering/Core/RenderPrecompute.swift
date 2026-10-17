@@ -121,12 +121,19 @@ enum RenderPrecompute {
                               Float(1 - settings.fractalIterations))
         let sphereRadiusSq = settings.sphereRadius * settings.sphereRadius
 
+        // Formula-declared march profile (march-side tuning data — the shaders
+        // contain no fractal-type logic). See FractalModelType.deMarchProfile.
+        let profile = settings.fractalType.deMarchProfile
         return PrecomputedFractalParams(
             scale: scale,
             absScalem1: absScalem1,
             absScalePow: absScalePow,
             invSphereRadiusSq: 1.0 / sphereRadiusSq,
-            sphereRadiusSq: sphereRadiusSq
+            sphereRadiusSq: sphereRadiusSq,
+            foldingLimit: settings.foldingLimit,
+            deOmegaCap: profile.omegaCap,
+            deHitThresholdScale: profile.hitThresholdScale,
+            deStartDistance: profile.startDistance
         )
     }
 

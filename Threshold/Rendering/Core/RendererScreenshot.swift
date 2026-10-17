@@ -146,7 +146,8 @@ extension Renderer {
                 stages: .fragment
             )
         }
-        if let buffer = benchySDFAsset.buffer {
+        // Use the resource paired with the copied uniforms, even after a scene switch.
+        if let buffer = lastSubmittedBenchyBuffer {
             renderEncoder.useResource(buffer, usage: .read, stages: .fragment)
         }
         // fragmentShader declares the benchmark counter buffer; bind a dummy so
