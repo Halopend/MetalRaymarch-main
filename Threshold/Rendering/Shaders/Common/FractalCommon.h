@@ -502,11 +502,22 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
     float3 p = input.point;
     SpaceTransform r = input;
     switch (op.type) {
-        case 0:
-            r.deScale *= warpTwistDEScale(p, op);
-            r.point = warpTwist(p, op);
+        case 0: {
+            if (op.strength <= 0.0f) return r;
+            float3 axis = warpAxisNorm(op);
+            float along = dot(p, axis);
+            float lever = length(p - axis * along);
+            float angle = op.strength * along * 1.5f;
+            float c; float s = sincos(angle, c);
+            r.point = p * c + cross(axis, p) * s + axis * along * (1.0f - c);
+            float x = 1.5f * op.strength * lever;
+            float x2 = x * x;
+            r.deScale *= max(sqrt(0.5f * (2.0f + x2 + x * sqrt(x2 + 4.0f))), 1.0f);
             return r;
+        }
         case 1:
+            // Keep these separate: sharing intermediates changes Metal's floating-
+            // point contraction and amplified DE rounding in repeated bend groups.
             r.deScale *= warpBendDEScale(p, op);
             r.point = warpBend(p, op);
             return r;
@@ -515,10 +526,20 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
         case 6: r.point = warpKaleido(p, op); return r;
         case 7: r.point = warpRipple(p, op); return r;
         case 9: r.point = warpShells(p, op); return r;
-        case 10:
-            r.deScale *= warpScaleRepeatDEScale(p, op);
-            r.point = warpScaleRepeat(p, op);
+        case 10: {
+            // The point and derivative share the log-radial octave. Preserve
+            // the legacy near-origin contract: the point stays unchanged below
+            // 1e-5, while the derivative evaluates the clamped radius.
+            float radius = length(p);
+            float t = clamp(op.strength, 0.0f, 1.0f);
+            float octave = floor(log(max(radius, 1e-5f)) / op.p1);
+            float scale = exp(-octave * op.p1);
+            if (op.strength > 0.0f)
+                r.deScale *= max(mix(1.0f, scale, t), 1e-3f);
+            if (radius < 1e-5f) return r;
+            r.point = mix(p, p * scale, t);
             return r;
+        }
         case 11: case 18: r.point = warpCoxeter(p, op); return r;
         case 12: r.point = warpPlaneFold(p, op); return r;
         case 13: r.point = warpMengerFold(p, op); return r;

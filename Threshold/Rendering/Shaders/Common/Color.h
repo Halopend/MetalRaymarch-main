@@ -200,6 +200,10 @@ struct OrbitCache {
 
     // === EXTENDED: Trap iteration tracking for neon coloring ===
     int trapIteration;     // Which iteration had the minimum trap
+    // Reuse the hit's transform divisor when recovering its unscaled center DE
+    // for normal probes. Zero means unavailable. This occupies padding before
+    // the aligned float3 below.
+    float transformDEScale;
     float3 trapPosition;   // Position at minimum trap (for angle-based coloring)
 
     // === ANALYTIC JACOBIAN for normal computation ===
@@ -208,6 +212,8 @@ struct OrbitCache {
     float3x3 jacobian;     // dF/dp0 accumulated through iteration chain rule
     bool hasJacobian;      // Whether jacobian was computed
 };
+static_assert(sizeof(OrbitCache) <= 128,
+              "OrbitCache grew beyond its existing aligned footprint");
 
 // Create empty/invalid cache
 FORCE_INLINE OrbitCache makeEmptyOrbitCache() {
@@ -216,6 +222,7 @@ FORCE_INLINE OrbitCache makeEmptyOrbitCache() {
     cache.trap = 1.0f;
     cache.distance = kRayMissThreshold;
     cache.trapIteration = 0;
+    cache.transformDEScale = 0.0f;
     cache.trapPosition = float3(0.0f);
     cache.jacobian = float3x3(1.0f);
     cache.hasJacobian = false;
@@ -330,6 +337,7 @@ FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params,
     cache.trapPosition = orbit.trapPosition; cache.iterationsUsed = orbit.iterationsUsed;
     cache.jacobian = orbit.jacobian; cache.hasJacobian = orbit.hasJacobian;
     cache.distance = d; cache.valid = true;
+    cache.transformDEScale = 0.0f;
     return d;
 }
 
@@ -360,6 +368,7 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         // The base evaluator cached its raw, pre-scale distance. Downstream
         // normal probes must compare against the final composed model-space DE.
         cache.distance = d;
+        cache.transformDEScale = w.deScale;
         return d;
     }
 
@@ -377,6 +386,7 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
     cache.p = float4(orbit.finalP, orbit.derivativeW);
     cache.trap = orbit.trap;
     cache.distance = d;
+    cache.transformDEScale = w.deScale;
     cache.iterationsUsed = orbit.iterationsUsed;
     cache.valid = true;
     cache.trapIteration = orbit.trapIteration;
@@ -520,7 +530,17 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             // formulas converge by `normalIters`, so they keep the cheaper cached
             // d0 path below — no behavior change and no extra DE eval for them.)
             d0 = FractalDE_Dispatch(applySpaceWarp(applySphereProjectionDomain(pos, blend, prad), params), type, fp, normalIters);
-        } else {
+        }
+#ifndef THRESHOLD_CUSTOM_SPACE_WARP
+        else if (blend <= 0.0f && cache.transformDEScale > 0.0f) {
+            // The hit evaluation already walked the built-in transform stack.
+            // With sphere projection off, its divisor is exactly the center
+            // scale needed here; avoid walking that same stack again. Custom
+            // warp hooks retain their independent legacy DEScale contract.
+            d0 = cache.distance * cache.transformDEScale;
+        }
+#endif
+        else {
             d0 = cache.distance * sphereProjectionDEScale(pos, blend, prad)
                  * applySpaceWarpDEScale(applySphereProjectionDomain(pos, blend, prad), params);
         }

@@ -899,11 +899,13 @@ struct FractalPresetPersistenceTests {
         var dead = SpaceWarpOpValue(kind: .mirror); dead.strength = 0
         #expect(SpaceWarpStackSimplifier.simplify([dead, full(.twist)]).count == 1)
 
-        // R2 — idempotent folds collapse at full strength with identical params…
+        // R2 — the full-strength mirror is exactly idempotent, including its DE.
         #expect(SpaceWarpStackSimplifier.simplify([full(.mirror), full(.mirror)]).count == 1)
         #expect(SpaceWarpStackSimplifier.simplify([full(.mirror), full(.mirror), full(.mirror)]).count == 1)
-        #expect(SpaceWarpStackSimplifier.simplify([full(.shells), full(.shells)]).count == 1)
-        #expect(SpaceWarpStackSimplifier.simplify([full(.scaleRepeat, p1: 2), full(.scaleRepeat, p1: 2)]).count == 1)
+        // Radial folds have floating-point boundaries and small-radius behavior
+        // that make real-number idempotence insufficient to remove an evaluation.
+        #expect(SpaceWarpStackSimplifier.simplify([full(.shells), full(.shells)]).count == 2)
+        #expect(SpaceWarpStackSimplifier.simplify([full(.scaleRepeat, p1: 2), full(.scaleRepeat, p1: 2)]).count == 2)
         // …but NOT when blended (mix at t<1 is not idempotent)…
         var half1 = SpaceWarpOpValue(kind: .mirror); half1.strength = 0.5
         var half2 = SpaceWarpOpValue(kind: .mirror); half2.strength = 0.5
@@ -917,12 +919,10 @@ struct FractalPresetPersistenceTests {
         // GUARD: Coxeter's iterative fold isn't exactly idempotent — stays separate.
         #expect(SpaceWarpStackSimplifier.simplify([full(.coxeter), full(.coxeter)]).count == 2)
 
-        // R3 — parallel twists add; non-parallel and cross-kind do not fuse.
+        // Twists must retain both DE updates even when their axes match exactly.
         var tA = SpaceWarpOpValue(kind: .twist); tA.strength = 0.6; tA.axis = SIMD3(0, 1, 0)
         var tB = SpaceWarpOpValue(kind: .twist); tB.strength = 0.6; tB.axis = SIMD3(0, 2, 0)  // same dir, longer
-        let fused = SpaceWarpStackSimplifier.simplify([tA, tB])
-        #expect(fused.count == 1)
-        #expect(abs(fused[0].strength - 1.2) < 1e-4)   // θ₁+θ₂
+        #expect(SpaceWarpStackSimplifier.simplify([tA, tB]) == [tA, tB])
         var tC = SpaceWarpOpValue(kind: .twist); tC.axis = SIMD3(1, 0, 0)
         #expect(SpaceWarpStackSimplifier.simplify([tA, tC]).count == 2)   // different axis
         #expect(types([full(.mirror), full(.twist)]).count == 2)          // different kind
@@ -933,15 +933,17 @@ struct FractalPresetPersistenceTests {
 
         // Idempotent: simplify∘simplify == simplify.
         let once = SpaceWarpStackSimplifier.simplify([full(.mirror), full(.mirror), tA, tB, dead])
-        #expect(SpaceWarpStackSimplifier.simplify(once).map { $0.type } == once.map { $0.type })
+        #expect(SpaceWarpStackSimplifier.simplify(once) == once)
 
-        // End-to-end: the packed GPU buffer reflects the collapse (count + summed twist).
+        // End-to-end: the packed GPU buffer retains both twist evaluations.
         let packedTwist = cSpaceWarpStack(from: [tA, tB])
-        #expect(packedTwist.count == 1)
+        #expect(packedTwist.count == 2)
         withUnsafePointer(to: packedTwist.ops) { tuplePtr in
             tuplePtr.withMemoryRebound(to: SpaceWarpOp.self, capacity: Int(kMaxSpaceWarpOps)) { base in
                 #expect(base[0].type == SpaceWarpKind.twist.rawValue)
-                #expect(abs(base[0].strength - 1.2) < 1e-4)
+                #expect(base[0].strength == tA.strength)
+                #expect(base[1].type == SpaceWarpKind.twist.rawValue)
+                #expect(base[1].strength == tB.strength)
             }
         }
         #expect(cSpaceWarpStack(from: [full(.mirror), full(.mirror)]).count == 1)

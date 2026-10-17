@@ -15,7 +15,7 @@ import Foundation
 import Testing
 @testable import Threshold
 
-@Suite("Space warp stack integrity — split repeat groups")
+@Suite("Space warp stack integrity — groups and live simplification")
 struct SpaceWarpStackIntegrityTests {
 
     /// The editor's invariant: once a groupID's contiguous run ends, that id
@@ -41,6 +41,289 @@ struct SpaceWarpStackIntegrityTests {
         op.groupIterations = iterations
         op.groupMode = mode
         return op
+    }
+
+    private func packedOps(_ stack: SpaceWarpStack) -> [SpaceWarpOp] {
+        withUnsafePointer(to: stack.ops) { tuple in
+            tuple.withMemoryRebound(to: SpaceWarpOp.self, capacity: Int(kMaxSpaceWarpOps)) {
+                Array(UnsafeBufferPointer(start: $0, count: Int(stack.count)))
+            }
+        }
+    }
+
+    // MARK: - Shader-preserving simplification
+
+    @Test("Signed scales preserve zero and tiny factors; only one is identity")
+    func signedScaleIdentityMatchesShader() {
+        let strengths: [Float] = [-0.00005, 0, 0.00005, Float(1).nextDown, 1, Float(1).nextUp]
+        for strength in strengths {
+            var scale = SpaceWarpOpValue(kind: .scale)
+            scale.strength = strength
+            let packed = packedOps(cSpaceWarpStack(from: [scale]))
+            if strength == 1 {
+                #expect(packed.isEmpty)
+            } else {
+                #expect(packed.count == 1)
+                #expect(packed.first?.strength == strength)
+                #expect(packed.first?.type == SpaceWarpKind.scale.rawValue)
+            }
+        }
+    }
+
+    @Test("A zero-scale Mandelbox step must still reset to its origin")
+    func preservesZeroScaleMandelboxFeedback() {
+        var precedingScale = SpaceWarpOpValue(kind: .scale)
+        precedingScale.strength = 2
+        var recurrence = SpaceWarpOpValue(kind: .mandelboxStep)
+        recurrence.strength = 0
+
+        // The preceding scale changes the point; the zero-scale recurrence then
+        // restores p₀ and its derivative. Dropping it would leave the scaled point.
+        let packed = packedOps(cSpaceWarpStack(from: [precedingScale, recurrence]))
+        #expect(packed.map(\.type) == [SpaceWarpKind.scale.rawValue,
+                                      SpaceWarpKind.mandelboxStep.rawValue])
+        #expect(packed.last?.strength == 0)
+    }
+
+    @Test("Nearby radial parameters and twist axes never erase authored steps")
+    func preservesApproximateMatchesAndDistanceBounds() {
+        for kind in [SpaceWarpKind.shells, .scaleRepeat] {
+            var first = SpaceWarpOpValue(kind: kind)
+            first.strength = 1
+            var second = first
+            second.id = UUID()
+            #expect(SpaceWarpStackSimplifier.simplify([first, second]) == [first, second])
+            second.p1 = first.p1.nextUp
+            #expect(SpaceWarpStackSimplifier.simplify([first, second]) == [first, second])
+            first.strength = Float(1).nextDown
+            #expect(SpaceWarpStackSimplifier.simplify([first, second]) == [first, second])
+        }
+
+        var first = SpaceWarpOpValue(kind: .twist)
+        first.strength = 0.6
+        first.axis = SIMD3(0, 1, 0)
+        var second = first
+        second.id = UUID()
+        // Even exact parallel twists accumulate two different DE bounds from a
+        // single summed twist; a near-parallel axis also changes the point map.
+        for axis in [SIMD3<Float>(0, 2, 0), SIMD3<Float>(0.001, 1, 0)] {
+            second.axis = axis
+            #expect(SpaceWarpStackSimplifier.simplify([first, second]) == [first, second])
+        }
+    }
+
+    @Test("Mirror fusion never crosses repeat-group boundaries")
+    func mirrorFusionKeepsGroupBoundaries() {
+        let first = groupedOp(.mirror, groupID: UUID(), iterations: 2, mode: .repeatOutput)
+        let second = groupedOp(.mirror, groupID: UUID(), iterations: 4, mode: .repeatOutput)
+        let packed = packedOps(cSpaceWarpStack(from: [first, second]))
+        #expect(packed.count == 2)
+        #expect(packed.first?.groupControl == Int32(1 | (2 << 8)))
+        #expect(packed.last?.groupControl == Int32(1 | (4 << 8)))
+    }
+
+    @Test("Cached snapshots follow slider, enable and audio edits that change packed count")
+    func cachedSnapshotsFollowLiveStackEdits() {
+        let settings = RenderSettings()
+        settings.setSpaceWarpInteractionAccess(allowsUnmapped: true, mappedKindIDs: [])
+        let groupID = UUID()
+        var first = groupedOp(.mirror, groupID: groupID, iterations: 3, mode: .repeatOutput)
+        var second = groupedOp(.mirror, groupID: groupID, iterations: 3, mode: .repeatOutput)
+        var trailingScale = SpaceWarpOpValue(kind: .scale)
+        trailingScale.strength = -2
+
+        func expectSnapshot(groupStrengths: [Float]) {
+            // Read twice so both cache rebuild and cache-hit snapshots are checked.
+            for _ in 0..<2 {
+                let packed = packedOps(settings.snapshot().spaceWarpStack)
+                #expect(packed.count == groupStrengths.count + 1)
+                #expect(packed.dropLast().map(\.strength) == groupStrengths)
+                #expect(packed.last?.type == SpaceWarpKind.scale.rawValue)
+                #expect(packed.last?.strength == -2)
+                let marker = groupStrengths.isEmpty ? 0 : groupStrengths.count | (3 << 8)
+                #expect(packed.first?.groupControl == Int32(marker))
+            }
+        }
+
+        settings.spaceWarpStack = [first, second, trailingScale]
+        expectSnapshot(groupStrengths: [1])
+        first.strength = 0.5
+        settings.spaceWarpStack = [first, second, trailingScale]
+        expectSnapshot(groupStrengths: [0.5, 1])
+        first.strength = 0
+        settings.spaceWarpStack = [first, second, trailingScale]
+        expectSnapshot(groupStrengths: [1])
+        second.isEnabled = false
+        settings.spaceWarpStack = [first, second, trailingScale]
+        expectSnapshot(groupStrengths: [])
+        first.strength = 1
+        second.isEnabled = true
+        settings.spaceWarpStack = [first, second, trailingScale]
+        expectSnapshot(groupStrengths: [1])
+
+        settings.setSpaceWarpAudioOffsets([SpaceWarpFieldKey(slot: 0, field: .strength): -0.5])
+        expectSnapshot(groupStrengths: [0.5, 1])
+        settings.setSpaceWarpAudioOffsets([:])
+        expectSnapshot(groupStrengths: [1])
+        #expect(settings.spaceWarpStack == [first, second, trailingScale])
+    }
+
+    @Test("A recurrence retains zero-strength children and its feedback marker")
+    func recurrenceSliderAtZeroKeepsFeedback() {
+        let settings = RenderSettings()
+        let groupID = UUID()
+        var children = [SpaceWarpKind.boxFold, .sphereFold, .scale].map {
+            groupedOp($0, groupID: groupID, iterations: 6)
+        }
+        let strengths: [Float] = [1, 0, -0.00005]
+        for strength in strengths {
+            for index in children.indices { children[index].strength = strength }
+            settings.spaceWarpStack = children
+            let packed = packedOps(settings.snapshot().spaceWarpStack)
+            #expect(packed.count == 3)
+            #expect(packed.map(\.strength) == Array(repeating: strength, count: 3))
+            #expect(packed.first?.groupControl == Int32(3 | (6 << 8) | (1 << 16)))
+        }
+    }
+
+    // MARK: - Seed-aware authoring
+
+    @Test("Suggested variations are deterministic, bounded and keep their motif")
+    func recipeVariationsKeepAuthoredStructure() throws {
+        let eligible = Set(SpaceWarpKind.allCases)
+        for recipe in WarpCatalog.recipes {
+            let seed = try #require(recipe.compatibleSeeds.first)
+            let first = try #require(recipe.suggestedStack(
+                for: seed, size: 1, variation: 42, eligibleKinds: eligible
+            ))
+            var second = try #require(recipe.suggestedStack(
+                for: seed, size: 1, variation: 42, eligibleKinds: eligible
+            ))
+            let baseline = try #require(recipe.suggestedStack(
+                for: seed, size: 1, variation: 0, eligibleKinds: eligible
+            ))
+            #expect(Set(first.map(\.id)).isDisjoint(with: Set(second.map(\.id))))
+            for index in second.indices { second[index].id = first[index].id }
+            #expect(first == second)
+            #expect(first.map(\.type) == baseline.map(\.type))
+            #expect(first.map(\.axis) == baseline.map(\.axis))
+            #expect(WarpRecipe.operationCount(first) <= WarpCatalog.suggestedOperationBudget)
+            for parameter in recipe.parameterRanges {
+                let op = first[parameter.operationIndex]
+                let value: Float
+                switch parameter.field {
+                case .strength: value = op.strength
+                case .param1: value = op.p1
+                case .param2: value = op.p2
+                case .axisX: value = op.axis.x
+                case .axisY: value = op.axis.y
+                case .axisZ: value = op.axis.z
+                }
+                #expect(parameter.range.contains(value))
+                #expect(op.kind.range(for: parameter.field).contains(value))
+            }
+        }
+    }
+
+    @Test("Suggestions require compatible seeds, eligible kinds and an executed-step budget")
+    func recipeSuggestionsRespectEligibilityAndBudget() throws {
+        let eligible = Set(SpaceWarpKind.allCases)
+        let recipe = try #require(WarpCatalog.recipes.first { $0.id.rawValue == "core.menger-blocks" })
+        #expect(recipe.suggestedStack(for: .box, size: 1, variation: 0,
+                                     eligibleKinds: eligible, operationBudget: 4) != nil)
+        #expect(recipe.suggestedStack(for: .box, size: 1, variation: 0,
+                                     eligibleKinds: eligible, operationBudget: 3) == nil)
+        #expect(recipe.suggestedStack(for: .box, size: 1, variation: 0,
+                                     eligibleKinds: eligible.subtracting([.scale])) == nil)
+        #expect(recipe.suggestedStack(for: .sphere, size: 1, variation: 0,
+                                     eligibleKinds: eligible) == nil)
+        #expect(recipe.suggestedStack(for: .box, size: .nan, variation: 0,
+                                     eligibleKinds: eligible) == nil)
+        #expect(WarpCatalog.suggestedRecipes(for: .box, size: 30, eligibleKinds: eligible).isEmpty)
+        #expect(WarpCatalog.suggestedRecipes(for: .mandelboxSeed, size: 1,
+                                             eligibleKinds: eligible).isEmpty)
+        #expect(!WarpCatalog.suggestedRecipes(for: .torus, size: 1, secondarySize: 0.25,
+                                              eligibleKinds: eligible).isEmpty)
+        #expect(WarpCatalog.suggestedRecipes(for: .torus, size: 1, secondarySize: 2,
+                                             eligibleKinds: eligible).isEmpty)
+        #expect(WarpCatalog.suggestedRecipes(for: .capsule, size: 1, secondarySize: .nan,
+                                             eligibleKinds: eligible).isEmpty)
+
+        let repeated = WarpRecipe(id: "test.repeated", "Repeated", icon: "repeat", blurb: "",
+                                  compatibleSeeds: [.box]) {
+            warpGroup([warpOp(.mirror), warpOp(.twist)], iterations: 3)
+        }
+        // Two stored operators execute six times: the four-step budget rejects it.
+        #expect(repeated.suggestedStack(for: .box, size: 1, variation: 0,
+                                       eligibleKinds: eligible) == nil)
+        let overCap = WarpRecipe(id: "test.over-cap", "Over cap", icon: "repeat", blurb: "",
+                                 compatibleSeeds: [.box]) {
+            (0...Int(kMaxSpaceWarpOps)).map { _ in warpOp(.mirror) }
+        }
+        #expect(overCap.suggestedStack(for: .box, size: 1, variation: 0,
+                                      eligibleKinds: eligible, operationBudget: .max) == nil)
+    }
+
+    @MainActor
+    @Test("Applying suggestions preserves the seed and dimensions and rejects stale cards")
+    func applyingRecipePreservesUserState() throws {
+        let settings = RenderSettings()
+        let eligible = Set(SpaceWarpKind.allCases)
+        let recipe = try #require(WarpCatalog.recipes.first { $0.id.rawValue == "core.menger-blocks" })
+        settings.withPersistenceSuppressed {
+            settings.fractalType = .constructionPrimitive
+            var params = FractalPrimitiveKind.box.bundledFormulaParams
+            FormulaCatalog.setParam(&params, index: 1, value: 1.1)
+            FormulaCatalog.setParam(&params, index: 2, value: 0.23)
+            settings.formulaParams = params
+            settings.position = SIMD3(0.2, -0.4, 0.6)
+            settings.maxRaySteps = 128
+            settings.colorMix = 0.37
+            let before = settings.snapshot()
+            let cache = ControlStateStore(renderSettings: settings)
+            #expect(!PrimitiveTransformSuggestions.apply(
+                recipe, to: cache, expectedSeed: .box, variation: 7,
+                eligibleKinds: eligible.subtracting([.scale])
+            ))
+            #expect(settings.spaceWarpStack.isEmpty)
+            #expect(settings.fractalType == before.fractalType)
+            #expect(FormulaCatalog.getParam(settings.formulaParams, index: 1) == 1.1)
+            #expect(FormulaCatalog.getParam(settings.formulaParams, index: 2) == 0.23)
+            #expect(PrimitiveTransformSuggestions.apply(recipe, to: cache, expectedSeed: .box,
+                                                        variation: 7, eligibleKinds: eligible))
+            #expect(settings.spaceWarpStack.count == 4)
+            #expect(cache.spaceWarpStack == settings.spaceWarpStack)
+            #expect(settings.fractalType == before.fractalType)
+            for index in 0..<25 {
+                #expect(FormulaCatalog.getParam(settings.formulaParams, index: index)
+                        == FormulaCatalog.getParam(before.formulaParams, index: index))
+            }
+            #expect(settings.position == before.position)
+            #expect(settings.maxRaySteps == before.maxRaySteps)
+            #expect(settings.colorMix == before.colorMix)
+
+            let applied = settings.spaceWarpStack
+            #expect(!PrimitiveTransformSuggestions.apply(recipe, to: cache, expectedSeed: .box,
+                                                         variation: 8, eligibleKinds: eligible))
+            #expect(settings.spaceWarpStack == applied)
+
+            cache.replaceSpaceWarpStack([])
+            // Render state changes before the low-rate UI mirror catches up.
+            settings.spaceWarpStack = [warpOp(.bend)]
+            let authored = settings.spaceWarpStack
+            #expect(cache.spaceWarpStack.isEmpty)
+            #expect(!PrimitiveTransformSuggestions.apply(recipe, to: cache, expectedSeed: .box,
+                                                         variation: 8, eligibleKinds: eligible))
+            #expect(settings.spaceWarpStack == authored)
+            settings.spaceWarpStack = []
+            settings.formulaParams = FractalPrimitiveKind.sphere.bundledFormulaParams
+            #expect(!PrimitiveTransformSuggestions.apply(recipe, to: cache, expectedSeed: .box,
+                                                         variation: 8, eligibleKinds: eligible))
+            #expect(settings.spaceWarpStack.isEmpty)
+            #expect(FractalPrimitiveKind(rawSelector: FormulaCatalog.getParam(
+                settings.formulaParams, index: 0
+            )) == .sphere)
+        }
     }
 
     // MARK: - normalizingGroupContiguity

@@ -430,50 +430,88 @@ enum WarpCatalog {
         byKind[kind] ?? all[0]
     }
 
-    // MARK: - Pack recipes (not exposed by the first-run equation mapper)
+    // MARK: - Seed-aware recipes
 
-    /// Curated stacks retained for a future optional transformations pack. The base
-    /// experience does not surface them: users map individual equations first. Each
-    /// `make()` returns a fresh set of editable ops with new UUIDs.
+    /// Curated motifs. Suggestions vary only the explicitly bounded fields below;
+    /// every application still produces ordinary editable ops with fresh UUIDs.
     static let recipes: [WarpRecipe] = [
         WarpRecipe(id: "core.icosahedral-bloom", "Icosahedral Bloom",
                    icon: "hexagon.fill",
-                   blurb: "A {5,3} icosahedral reflection group with a soft sphere-fold core — dense polyhedral mirror symmetry.") {
+                   blurb: "Polyhedral symmetry with a soft sphere-fold core.",
+                   compatibleSeeds: [.icosahedron, .dodecahedron, .octahedron],
+                   parameterRanges: [
+                    .init(operationIndex: 1, field: .strength, range: 0.5...0.7),
+                    .init(operationIndex: 2, field: .param1, range: 1.8...2.2),
+                   ]) {
             [ warpOp(.icosahedralCut),
               warpOp(.sphereFold, strength: 0.6, p1: 0.5, p2: 1.4),
               warpOp(.scaleRepeat, strength: 1.0, p1: 2.0) ]
         },
         WarpRecipe(id: "core.menger-blocks", "Menger Blocks",
                    icon: "square.grid.3x3.fill",
-                   blurb: "Abs-sort fold → scale → offset → fold: two levels of the Menger sponge's boxy self-similarity.") {
+                   blurb: "Fold, scale and offset for boxy self-similarity.",
+                   compatibleSeeds: [.box, .octahedron, .pyramid],
+                   recommendedSizeRange: 0.75...1.8,
+                   parameterRanges: [
+                    .init(operationIndex: 1, field: .strength, range: 2.4...2.8),
+                   ]) {
             [ warpOp(.mengerFold),
               warpOp(.scale, strength: 2.6),
-              warpOp(.offsetFold, strength: 1.0, axis: SIMD3<Float>(1, 1, 0)),
+              warpOp(.offsetFold, strength: 1.0, axis: SIMD3<Float>(-1, -1, 0)),
               warpOp(.mengerFold) ]
         },
         WarpRecipe(id: "core.kaleido-tunnel", "Kaleido Tunnel",
                    icon: "snowflake",
-                   blurb: "Lattice repeat → 6-fold kaleidoscope → a slow twist: a receding tunnel with rotational symmetry.") {
+                   blurb: "A repeating lattice with six-fold symmetry and a slow twist.",
+                   compatibleSeeds: [.torus, .capsule, .cylinder, .cone, .hexagonalPrism],
+                   parameterRanges: [
+                    .init(operationIndex: 0, field: .param1, range: 2.8...3.2),
+                    .init(operationIndex: 2, field: .strength, range: 0.3...0.5),
+                   ]) {
             [ warpOp(.tiling, strength: 1.0, p1: 3.0),
               warpOp(.kaleidoscope, strength: 1.0, p1: 6.0),
               warpOp(.twist, strength: 0.4, axis: SIMD3<Float>(0, 1, 0)) ]
         },
         WarpRecipe(id: "core.nested-spheres", "Nested Spheres",
                    icon: "circle.circle.fill",
-                   blurb: "Turn space inside-out, then repeat it in concentric shells — Apollonian-flavoured nested bubbles.") {
+                   blurb: "Turn space inside-out, then repeat the seed in concentric shells.",
+                   compatibleSeeds: [.sphere, .torus],
+                   parameterRanges: [
+                    .init(operationIndex: 0, field: .param1, range: 0.9...1.1),
+                    .init(operationIndex: 1, field: .param1, range: 2.8...3.2),
+                   ]) {
             [ warpOp(.inversion, strength: 1.0, p1: 1.0),
-              warpOp(.shells, strength: 1.0, p1: 1.0),
+              warpOp(.shells, strength: 1.0, p1: 3.0),
               warpOp(.mirror, strength: 1.0) ]
         },
         WarpRecipe(id: "core.sierpinski-web", "Sierpinski Web",
                    icon: "triangle.fill",
-                   blurb: "Three aimed plane-fold mirrors then a ×2 scale — the classic tetrahedral kaleidoscopic-IFS step, a couple levels deep.") {
+                   blurb: "Three aimed mirror planes followed by a uniform scale.",
+                   compatibleSeeds: [.tetrahedron, .octahedron, .pyramid],
+                   recommendedSizeRange: 0.75...1.8,
+                   parameterRanges: [
+                    .init(operationIndex: 3, field: .strength, range: 1.8...2.2),
+                   ]) {
             [ warpOp(.planeFold, strength: 1.0, p1: 0.0, axis: SIMD3<Float>(1, -1, 0)),
               warpOp(.planeFold, strength: 1.0, p1: 0.0, axis: SIMD3<Float>(0, 1, -1)),
               warpOp(.planeFold, strength: 1.0, p1: 0.0, axis: SIMD3<Float>(1, 0, -1)),
               warpOp(.scale, strength: 2.0) ]
         },
     ]
+
+    /// This is an executed-operation budget, not a prediction of GPU milliseconds.
+    static let suggestedOperationBudget = 4
+
+    static func suggestedRecipes(for seed: FractalPrimitiveKind, size: Float,
+                                 secondarySize: Float? = nil,
+                                 eligibleKinds: Set<SpaceWarpKind>,
+                                 operationBudget: Int = suggestedOperationBudget) -> [WarpRecipe] {
+        recipes.filter {
+            $0.suggestedStack(for: seed, size: size, secondarySize: secondarySize, variation: 0,
+                             eligibleKinds: eligibleKinds,
+                             operationBudget: operationBudget) != nil
+        }
+    }
 
     /// A random "Surprise Me" stack (2–4 ops) drawn from a palette weighted toward the
     /// structure-forming folds/repeats so the result reliably looks like *something*.
@@ -509,7 +547,7 @@ enum WarpCatalog {
     }
 }
 
-/// A named, curated starting stack reserved for an optional transformations pack.
+/// A named, curated starting stack.
 struct WarpRecipeID: RawRepresentable, Hashable, Codable, Sendable {
     let rawValue: String
 
@@ -523,6 +561,10 @@ struct WarpRecipe: Identifiable, Sendable {
     let name: String
     let icon: String
     let blurb: String
+    let compatibleSeeds: Set<FractalPrimitiveKind>
+    /// Primary seed dimension (slot 1) for which this motif is a useful start.
+    let recommendedSizeRange: ClosedRange<Float>
+    let parameterRanges: [WarpRecipeParameterRange]
     private let build: @Sendable () -> [SpaceWarpOpValue]
 
     /// Ordered unique requirements are derived from the actual constructed stack,
@@ -537,11 +579,17 @@ struct WarpRecipe: Identifiable, Sendable {
     }
 
     init(id: String, _ name: String, icon: String, blurb: String,
+         compatibleSeeds: Set<FractalPrimitiveKind> = [],
+         recommendedSizeRange: ClosedRange<Float> = 0.75...1.25,
+         parameterRanges: [WarpRecipeParameterRange] = [],
          make: @escaping @Sendable () -> [SpaceWarpOpValue]) {
         self.id = WarpRecipeID(rawValue: id)
         self.name = name
         self.icon = icon
         self.blurb = blurb
+        self.compatibleSeeds = compatibleSeeds
+        self.recommendedSizeRange = recommendedSizeRange
+        self.parameterRanges = parameterRanges
         self.build = make
     }
 
@@ -556,6 +604,85 @@ struct WarpRecipe: Identifiable, Sendable {
             return isAllowed(kind)
         }) else { return nil }
         return ops
+    }
+
+    /// Keep the motif's order, axes, discrete folds and recurrence intact. Only
+    /// authored continuous fields vary; variation zero is the curated default.
+    /// Numeric output is stable across launches, while instance IDs stay fresh.
+    func suggestedStack(for seed: FractalPrimitiveKind, size: Float,
+                        secondarySize: Float? = nil,
+                        variation: UInt64, eligibleKinds: Set<SpaceWarpKind>,
+                        operationBudget: Int = WarpCatalog.suggestedOperationBudget) -> [SpaceWarpOpValue]? {
+        guard seed != .mandelboxSeed, compatibleSeeds.contains(seed),
+              size.isFinite, recommendedSizeRange.contains(size),
+              Self.acceptsSecondaryDimension(secondarySize, for: seed),
+              let authored = instantiate(ifAllowed: eligibleKinds.contains),
+              !authored.isEmpty, authored.count <= Int(kMaxSpaceWarpOps),
+              Self.operationCount(authored) <= min(operationBudget, Int(kMaxSpaceWarpOps))
+        else { return nil }
+        var ops = authored
+        if variation > 0 {
+            var random = WarpRecipeVariation(seed: variation, recipeID: id.rawValue)
+            for parameter in parameterRanges {
+                guard ops.indices.contains(parameter.operationIndex) else { return nil }
+                let kind = ops[parameter.operationIndex].kind
+                let allowed = kind.range(for: parameter.field)
+                let lower = max(allowed.lowerBound, parameter.range.lowerBound)
+                let upper = min(allowed.upperBound, parameter.range.upperBound)
+                guard lower.isFinite, upper.isFinite, lower <= upper else { return nil }
+                let value = lower + (upper - lower) * random.nextUnitFloat()
+                switch parameter.field {
+                case .strength: ops[parameter.operationIndex].strength = value
+                case .param1: ops[parameter.operationIndex].p1 = value
+                case .param2: ops[parameter.operationIndex].p2 = value
+                case .axisX: ops[parameter.operationIndex].axis.x = value
+                case .axisY: ops[parameter.operationIndex].axis.y = value
+                case .axisZ: ops[parameter.operationIndex].axis.z = value
+                }
+            }
+        }
+        return ops
+    }
+
+    private static func acceptsSecondaryDimension(_ value: Float?, for seed: FractalPrimitiveKind) -> Bool {
+        let size = value ?? FormulaCatalog.getParam(seed.bundledFormulaParams, index: 2)
+        guard size.isFinite else { return false }
+        // Thick tubes can fill an entire repeated cell. Keep suggestions inside
+        // a useful envelope, without clamping or changing the user's dimensions.
+        switch seed {
+        case .torus, .capsule: return (0.05...0.6).contains(size)
+        case .cylinder, .cone, .hexagonalPrism: return (0.1...1.0).contains(size)
+        case .pyramid: return (0.25...1.2).contains(size)
+        default: return true
+        }
+    }
+
+    static func operationCount(_ ops: [SpaceWarpOpValue]) -> Int {
+        // Each member of a group executes once per pass. Sum per-member work
+        // instead of treating a repeated group as one cheap authored slot.
+        ops.reduce(0) { $0 + ($1.groupID == nil ? 1 : $1.effectiveGroupIterations) }
+    }
+}
+
+struct WarpRecipeParameterRange: Sendable {
+    let operationIndex: Int
+    let field: SpaceWarpField
+    let range: ClosedRange<Float>
+}
+
+private struct WarpRecipeVariation {
+    private var state: UInt64
+
+    init(seed: UInt64, recipeID: String) {
+        // Fixed FNV-1a seed; Swift's Hasher is intentionally process-randomized.
+        state = recipeID.utf8.reduce(UInt64(14695981039346656037)) {
+            ($0 ^ UInt64($1)) &* 1099511628211
+        } ^ seed
+    }
+
+    mutating func nextUnitFloat() -> Float {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return Float(state >> 40) / Float(1 << 24)
     }
 }
 
@@ -781,7 +908,8 @@ extension Array where Element == SpaceWarpOpValue {
 
 /// Convert a model op into a GPU-READY op. All frame-uniform math that the Metal
 /// warp functions used to redo every march step — axis normalization, the `max()`
-/// floor clamps, squared radii, `π/N`, `log(scale)` — is done HERE, once per frame.
+/// floor clamps, squared radii, `π/N`, `log(scale)` — is done HERE when an edit or
+/// audio-offset change invalidates the packed stack cache.
 /// The GPU functions then just read the precomputed scalars (see `SpaceWarpOp` in
 /// ShaderTypes.h). Field meanings become precomputed/type-specific:
 ///   • axisX/Y/Z = normalized axis (twist/bend/ripple)
@@ -885,8 +1013,8 @@ func spaceWarpOpsFittingGPUCap(_ ops: [SpaceWarpOpValue]) -> [SpaceWarpOpValue] 
 func cSpaceWarpStack(from ops: [SpaceWarpOpValue]) -> SpaceWarpStack {
     var stack = SpaceWarpStack()
     let maxN = Int(kMaxSpaceWarpOps)
-    // Same collapse the codegen path applies, so the packed buffer and the unrolled
-    // shader index identical ops (SpaceWarpStackSimplifier is pure → both agree).
+    // The runtime shader reads this live count and ordering on every evaluation;
+    // no compiled slot mapping can become stale when simplification changes it.
     // Group-aware cap: never slice a repeat group across the boundary.
     let active = spaceWarpOpsFittingGPUCap(SpaceWarpStackSimplifier.simplify(ops.filter { $0.isEnabled }))
     withUnsafeMutablePointer(to: &stack.ops) { tuplePtr in

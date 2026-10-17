@@ -288,10 +288,10 @@ typedef struct
 #define kSpaceWarpGroupMandelboxFeedback (1 << 16)
 typedef struct
 {
-    // p1/p2/axis are GPU-READY (precomputed by cSpaceWarpStack each frame so the
+    // p1/p2/axis are GPU-READY (precomputed when the stack or audio offsets change so the
     // per-step Metal warp fns never redo normalize / log / π÷N / squares / clamps).
     int   type;       // SpaceWarpKind raw; 0...19 (19 = multi-scale compression shells)
-    float strength;   // per-op amount (folds treat as 0..1 blend; Twist/Bend/Ripple as magnitude). 0 = this op is a no-op.
+    float strength;   // Fold blend or warp magnitude; signed factor for Scale/Mandelbox Step (zero is meaningful for those two).
     float p1;         // PRECOMPUTED: boxFold L · sphere/circle minR² · inversion R² · kaleido seg(π/N) · ripple freq · shell/base spacing · scaleRepeat log(scale)
     float p2;         // PRECOMPUTED: sphere/circle maxR²
     float axisX;      // PRE-NORMALIZED axis (Twist/Bend/Ripple)

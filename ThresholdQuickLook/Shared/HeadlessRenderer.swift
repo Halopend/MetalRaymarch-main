@@ -298,7 +298,8 @@ final class HeadlessRenderer: @unchecked Sendable {
         return render(snapshot: settings.snapshot(), pixelSize: pixelSize, formula: preset.embeddedFormula)
     }
 
-    func render(snapshot: RenderSettingsSnapshot, pixelSize: CGSize, formula: EmbeddedFormula? = nil) -> CGImage? {
+    func render(snapshot: RenderSettingsSnapshot, pixelSize: CGSize, formula: EmbeddedFormula? = nil,
+                onGPUDuration: ((Double) -> Void)? = nil) -> CGImage? {
         guard let pipeline = resolvePipeline(for: formula) else { return nil }
         let requested = Int(max(pixelSize.width, pixelSize.height).rounded())
         let side = max(minSide, min(maxSide, requested == 0 ? 512 : requested))
@@ -308,7 +309,7 @@ final class HeadlessRenderer: @unchecked Sendable {
             elapsedTime: 0,
             benchySDFAddress: benchySDFAsset.gpuAddress
         )
-        return renderImage(uniforms: uniforms, side: side, pipeline: pipeline)
+        return renderImage(uniforms: uniforms, side: side, pipeline: pipeline, onGPUDuration: onGPUDuration)
     }
 
     /// Live-render a snapshot into an interactive MTKView's current drawable.
@@ -455,7 +456,8 @@ final class HeadlessRenderer: @unchecked Sendable {
         return true
     }
 
-    private func renderImage(uniforms: Uniforms, side: Int, pipeline: MTLRenderPipelineState) -> CGImage? {
+    private func renderImage(uniforms: Uniforms, side: Int, pipeline: MTLRenderPipelineState,
+                             onGPUDuration: ((Double) -> Void)? = nil) -> CGImage? {
         let colorDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
                                                                  width: side, height: side, mipmapped: false)
         colorDesc.usage = [.renderTarget, .shaderRead]
@@ -488,6 +490,11 @@ final class HeadlessRenderer: @unchecked Sendable {
         cmd.commit()
         cmd.waitUntilCompleted()
         if cmd.error != nil { return nil }
+        // The render-check harness can time actual shader work without including
+        // texture allocation, image readback or CPU scheduling in its GPU metric.
+        if cmd.gpuEndTime > cmd.gpuStartTime {
+            onGPUDuration?(cmd.gpuEndTime - cmd.gpuStartTime)
+        }
         return Self.makeCGImage(from: colorTex, side: side)
     }
 
