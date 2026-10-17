@@ -176,7 +176,7 @@ private struct ThresholdControlsWindowView: View {
             .allowsHitTesting(false)
         }
         .frame(minWidth: 980, minHeight: 576)
-        .background(Color(white: 0.09))
+        .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.onParameterSliderInteraction, {
             appModel.requestControlsWindowDismissal()
             dismissWindow(id: AppModel.controlsWindowID)
@@ -394,6 +394,7 @@ private struct ThresholdMacRootView: View {
     /// three explicit navigation modes.
     @AppStorage("MacTabLauncher.enabled") private var legacyLauncherEnabled = true
     @AppStorage("MacTabLauncher.navigationModeMigrated.v1") private var didMigrateNavigationMode = false
+    @State private var sliderPreview = ParameterSliderPreview()
     @AppStorage("MacTabLauncher.style") private var launcherStyle: NavigationPresentationStyle = .controlPanel
     @AppStorage("RadialMenu.enabled") private var radialMenuEnabled = false
     @AppStorage("MacTabLauncher.curvature") private var launcherCurvature: Double = 0.82
@@ -842,46 +843,21 @@ private struct ThresholdMacRootView: View {
             handlesStorageChoice: false
         )
             .environment(appModel)
+            .environment(\.parameterSliderPreview, sliderPreview)
             .frame(maxHeight: .infinity)
+            // An opaque system surface follows the Mac appearance without
+            // sampling the animated viewport behind the controls.
             .background(
-                ZStack {
-                    // Opaque surface instead of an NSVisualEffectView `.withinWindow`
-                    // blur. The blur re-sampled the live Metal fractal view every
-                    // frame on the main thread — that compositing cost was what
-                    // halved the frame rate while the menu was open. These static,
-                    // opaque gradients keep the purple depth without sampling the
-                    // live renderer underneath.
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.045, green: 0.010, blue: 0.075),
-                                    Color(red: 0.095, green: 0.018, blue: 0.145),
-                                    Color(red: 0.17, green: 0.035, blue: 0.25)
-                                ],
-                                startPoint: .bottomLeading,
-                                endPoint: .topTrailing
-                            )
-                        )
-
-                    RadialGradient(
-                        colors: [
-                            Color(red: 0.68, green: 0.16, blue: 0.94).opacity(0.22),
-                            Color.clear
-                        ],
-                        center: .topTrailing,
-                        startRadius: 0,
-                        endRadius: 680
-                    )
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                Color(nsColor: .windowBackgroundColor),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
             .shadow(color: Color.black.opacity(0.32), radius: 22, x: -6, y: 8)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .modifier(ThresholdSliderFocusPresentation(preview: sliderPreview))
             // The panel stays mounted during the press so the isolate gesture
             // receives its release edge, while its visual chrome disappears.
             .opacity(appModel.isAudioReactivityIsolationPreviewActive ? 0 : 1)

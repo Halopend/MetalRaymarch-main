@@ -316,6 +316,22 @@ extension ContentView {
             Label("Post Processing", systemImage: AppIcons.cameraFilters).font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+            Picker("Post Processing Controls", selection: $postProcessingShowsFilters) {
+                Text("Filters").tag(true)
+                Text("Lighting").tag(false)
+            }
+            .pickerStyle(.segmented)
+
+            if postProcessingShowsFilters {
+                postProcessingFiltersContent
+            } else {
+                postProcessingLightingContent
+            }
+        }
+    }
+
+    private var postProcessingLightingContent: some View {
+        VStack(spacing: 12) {
             // Tone controls
             VStack(spacing: 4) {
                 EffectSliderRow(icon: "circle.lefthalf.filled", label: "Contrast",
@@ -409,6 +425,11 @@ extension ContentView {
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.06)))
 
+        }
+    }
+
+    private var postProcessingFiltersContent: some View {
+        VStack(spacing: 12) {
             // Output-space filters are scene-authored and mutually exclusive.
             // MetalFX frames apply them after reconstruction so their footprint
             // is measured in output pixels.

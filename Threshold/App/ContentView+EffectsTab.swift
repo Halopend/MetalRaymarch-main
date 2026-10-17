@@ -65,9 +65,23 @@ extension ContentView {
         VStack(spacing: 12) {
             dynamicPresetDisclosure
 
-            lightVariationControls
+            Picker("Cycling Controls", selection: $cyclingShowsMotion) {
+                Text("Motion").tag(true)
+                Text("Colour & Light").tag(false)
+            }
+            .pickerStyle(.segmented)
 
-            effectSizeAndDefinitionControls
+            if cyclingShowsMotion {
+                cyclingMotionContent
+            } else {
+                cyclingColourContent
+            }
+        }
+    }
+
+    private var cyclingColourContent: some View {
+        VStack(spacing: 12) {
+            lightVariationControls
 
             // ── Color Animation ──
             VStack(spacing: 4) {
@@ -128,7 +142,13 @@ extension ContentView {
             
             // ── Pulse ── (data-driven via LightingModule's pulse section)
             ModuleSectionView(section: .pulse(cache: cache))
+        }
+    }
 
+    private var cyclingMotionContent: some View {
+        VStack(spacing: 12) {
+            orbitControls
+            effectSizeAndDefinitionControls
             linearRailControls
 
             // ── Polar Rotation (fractal-specific) ──
@@ -165,6 +185,33 @@ extension ContentView {
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
+    }
+
+    private var orbitControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Drifting Centre Orbit", isOn: $orbitIsEnabled)
+                .onChange(of: orbitIsEnabled) { _, value in appModel.renderSettings.orbitEnabled = value }
+            orbitSlider("Angular Speed", value: $orbitAngularSpeed, range: 0...1)
+                .onChange(of: orbitAngularSpeed) { _, value in appModel.renderSettings.orbitSpeed = value }
+            orbitSlider("Random Wander", value: $orbitRandomWander, range: 0...1)
+                .onChange(of: orbitRandomWander) { _, value in appModel.renderSettings.orbitWander = value }
+            orbitSlider("Damping", value: $orbitMomentumDamping, range: 0.1...8)
+                .onChange(of: orbitMomentumDamping) { _, value in appModel.renderSettings.orbitDamping = value }
+            Text("Rotates around the scene centre like dragging a ball. Wander changes the rotation axis; higher damping makes momentum change more slowly. Pauses during dragging and keyframe playback.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .moduleCard(.green)
+        .onAppear {
+            orbitIsEnabled = appModel.renderSettings.orbitEnabled
+            orbitAngularSpeed = appModel.renderSettings.orbitSpeed
+            orbitRandomWander = appModel.renderSettings.orbitWander
+            orbitMomentumDamping = appModel.renderSettings.orbitDamping
+        }
+    }
+
+    private func orbitSlider(_ title: String, value: Binding<Float>, range: ClosedRange<Float>) -> some View {
+        EffectSliderRow(icon: "arrow.triangle.2.circlepath", label: title,
+            value: value, range: range, enabled: .constant(true), onChanged: {}, showToggle: false)
     }
 
     /// Master "calm" control — scales how fast all time-based color animation

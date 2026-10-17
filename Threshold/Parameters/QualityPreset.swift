@@ -32,6 +32,12 @@ enum QualityPreset: String, CaseIterable {
         fractalType.descriptor.qualityValues(for: self) ?? (fractalIterations, raySteps)
     }
 
+    /// Scene-authored budgets may raise Mandelbox/Kleinian quality, but never silently
+    /// lower the current budget. Manual controls bypass this scene-load policy.
+    static func sceneRaySteps(_ authored: Int, current: Int, fractalType: FractalModelType) -> Int {
+        (fractalType == .mandelbox || fractalType == .kleinian) ? max(88, max(authored, current)) : authored
+    }
+
     /// Try to detect preset from current settings
     static func detect(fractalIterations: Int, raySteps: Int, fractalType: FractalModelType? = nil) -> QualityPreset? {
         for preset in allCases {

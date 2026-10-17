@@ -31,7 +31,7 @@ enum SceneRestoreScope: Sendable {
 }
 
 /// Scene-owned quality and containment. Device/hardware tuning (foveation,
-/// temporal reprojection, cone-march strength, adaptive resolution, etc.) is
+/// temporal reprojection, adaptive resolution, etc.) is
 /// intentionally absent: those settings belong to the destination device.
 struct SceneQualityState: Codable, Equatable {
     // Scenes that do not author a DE budget open at the Low quality preset —
@@ -40,6 +40,7 @@ struct SceneQualityState: Codable, Equatable {
     var baseMaxRaySteps: Int = QualityConfig.defaultMaxRaySteps
     var resolutionScale: Float?
     var tileSize: Int?
+    var coneMarchStrength: Float?
     var shadowsEnabled: Bool = true
     var boundingShapeEnabled: Bool = false
     var boundingShapeRadius: Float = 6.0
@@ -66,6 +67,7 @@ struct SceneQualityState: Codable, Equatable {
         baseFractalIterations = config.baseFractalIterations
         baseMaxRaySteps = config.baseMaxRaySteps
         resolutionScale = config.resolutionScale
+        coneMarchStrength = config.coneMarchStrength
         tileSize = config.tileSize
         shadowsEnabled = config.shadowsEnabled
         boundingShapeEnabled = config.boundingSphereSkipEnabled
@@ -89,7 +91,7 @@ struct SceneQualityState: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case baseFractalIterations, baseMaxRaySteps, resolutionScale, tileSize
+        case baseFractalIterations, baseMaxRaySteps, resolutionScale, tileSize, coneMarchStrength
         case shadowsEnabled
         case boundingShapeEnabled, boundingShapeRadius, boundingShapeFogMode
         case boundingShapeShadowDepth, boundingShapeType
@@ -106,6 +108,7 @@ struct SceneQualityState: Codable, Equatable {
         baseMaxRaySteps = try c.decodeIfPresent(Int.self, forKey: .baseMaxRaySteps) ?? QualityConfig.defaultMaxRaySteps
         resolutionScale = try c.decodeIfPresent(Float.self, forKey: .resolutionScale)
         tileSize = try c.decodeIfPresent(Int.self, forKey: .tileSize)
+        coneMarchStrength = try c.decodeIfPresent(Float.self, forKey: .coneMarchStrength)
         // Legacy scene JSON may still carry "coneMarchCompatible"/"recommendedQuality"
         // performance-profile keys; they are intentionally ignored (unknown keys
         // decode away) — scenes render through the same pipeline and user
@@ -292,11 +295,16 @@ struct SceneState: Codable, Equatable {
             let preservedResolutionScale = settings.resolutionScale
             var mergedQuality = settings.qualityConfig
             mergedQuality.baseFractalIterations = quality.baseFractalIterations
-            mergedQuality.baseMaxRaySteps = quality.baseMaxRaySteps
+            mergedQuality.baseMaxRaySteps = scope == .scene
+                ? QualityPreset.sceneRaySteps(quality.baseMaxRaySteps, current: mergedQuality.baseMaxRaySteps, fractalType: geometry.fractalType)
+                : quality.baseMaxRaySteps
             if includePerformance {
                 if let tileSize = quality.tileSize {
                     mergedQuality.tileSize = tileSize
                 }
+            }
+            if let strength = quality.coneMarchStrength {
+                mergedQuality.coneMarchStrength = ControlCatalog.coneMarchStrength.clamp(strength)
             }
             mergedQuality.shadowsEnabled = quality.shadowsEnabled
             mergedQuality.boundingSphereSkipEnabled = quality.boundingShapeEnabled
@@ -1365,6 +1373,7 @@ struct FractalPreset: Codable, Identifiable {
                resetEnvironment: Bool = false,
                scope: SceneRestoreScope = .scene) {
         settings.withSceneReplacement {
+            let previousRaySteps = settings.baseMaxRaySteps
             applyWithoutPersistence(
                 to: settings,
                 includePerformance: includePerformance,
@@ -1372,6 +1381,10 @@ struct FractalPreset: Codable, Identifiable {
                 scope: scope
             )
             settings.selectFormulaShader(embeddedFormula)
+            if scope == .scene {
+                settings.baseMaxRaySteps = QualityPreset.sceneRaySteps(
+                    settings.baseMaxRaySteps, current: previousRaySteps, fractalType: settings.fractalType)
+            }
         }
     }
 

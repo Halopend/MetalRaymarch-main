@@ -168,6 +168,9 @@ enum StorePlaceholderReadPolicy {
 @Observable
 class PresetManager {
     private(set) var presets: [FractalPreset] = []
+    private(set) var hiddenBundledSceneIDs: Set<UUID>
+    private(set) var bundledCatalogLoaded = false
+    private static let hiddenBundledSceneIDsDefaultsKey = "Threshold.hiddenBundledSceneIDs"
     /// True only while a detached store scan is enumerating and decoding preset
     /// files. Debounce time and the idle metadata watcher are intentionally not
     /// included, so UI activity reflects work that is actually executing.
@@ -324,6 +327,8 @@ class PresetManager {
     }
 
     init() {
+        let storedHiddenIDs = UserDefaults.standard.stringArray(forKey: Self.hiddenBundledSceneIDsDefaultsKey) ?? []
+        hiddenBundledSceneIDs = Set(storedHiddenIDs.compactMap(UUID.init(uuidString:)))
         // Bundle enumeration and decoding can touch dozens of resources. Keep
         // it off the main actor so the first window and onboarding controls are
         // interactive while the catalog warms up.
@@ -333,6 +338,7 @@ class PresetManager {
                 BundledPresetCollection(presets: Self.loadBundledPresets())
             }.value
             Self.bundledPresetsCache = bundled.presets
+            self.bundledCatalogLoaded = true
             self.loadPresets(immediate: true)
         }
         // The folder store is the source of truth: reload whenever the active root
@@ -415,6 +421,40 @@ class PresetManager {
         Self.bundledPresetsCache = bundled.presets
     }
 
+    func isBundledPreset(_ preset: FractalPreset) -> Bool {
+        Self.bundledPresetsCache?.contains(where: { $0.id == preset.id }) == true
+    }
+
+    func storedFileURL(for presetID: UUID) -> URL? {
+        presetFileCache.first { $0.value.preset.id == presetID }?.key
+    }
+
+    var hiddenBundledPresets: [FractalPreset] {
+        _ = bundledCatalogLoaded
+        return (Self.bundledPresetsCache ?? []).filter { hiddenBundledSceneIDs.contains($0.id) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func hideBundledPreset(_ preset: FractalPreset) {
+        guard isBundledPreset(preset) else { return }
+        hiddenBundledSceneIDs.insert(preset.id)
+        persistHiddenBundledSceneIDs()
+    }
+
+    func restoreBundledPreset(id: UUID) {
+        hiddenBundledSceneIDs.remove(id)
+        persistHiddenBundledSceneIDs()
+    }
+
+    func restoreAllBundledPresets() {
+        hiddenBundledSceneIDs.removeAll()
+        persistHiddenBundledSceneIDs()
+    }
+
+    private func persistHiddenBundledSceneIDs() {
+        UserDefaults.standard.set(hiddenBundledSceneIDs.map(\.uuidString).sorted(), forKey: Self.hiddenBundledSceneIDsDefaultsKey)
+    }
+
     /// Stable, process-local bundled catalog for deterministic headless runs.
     /// Benchmarking must not depend on whether File Provider has hydrated the
     /// seeded copies in the active store; user/store entries are overlaid by ID
@@ -437,7 +477,7 @@ class PresetManager {
             catalogByID[preset.id] = preset
         }
         return Self.filterSceneCatalogPresets(
-            Array(catalogByID.values).sorted { $0.createdAt > $1.createdAt },
+            Array(catalogByID.values).filter { !hiddenBundledSceneIDs.contains($0.id) }.sorted { $0.createdAt > $1.createdAt },
             // If a view asks before the background bundle load completes, show
             // store results now; the load's following scan publishes the full
             // catalog. A UI read must never decode every bundled asset.
@@ -1617,7 +1657,7 @@ extension PresetManager {
         // (no saved last state), and its DE budget would otherwise stomp the
         // device's Low first-launch defaults back up to a heavier budget.
         preset.fractalIterations = QualityPreset.low.fractalIterations
-        preset.maxRaySteps = QualityPreset.low.raySteps
+        preset.maxRaySteps = QualityPreset.low.values(for: .mandelbox).raySteps
         return preset
     }
     

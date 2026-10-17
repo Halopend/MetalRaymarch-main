@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import Synchronization
 import Testing
 @testable import Threshold
@@ -156,5 +157,64 @@ struct AtomicSceneStateTests {
         }
         #expect(group.wait(timeout: .now() + 10) == .success)
         #expect(failures.withLock { $0 } == 0)
+    }
+}
+
+@Suite("Scene transition and cycling motion")
+struct SceneMotionTests {
+    @Test func curvesReachEndpoints() {
+        for style in SceneTransitionStyle.allCases where style != .instant {
+            #expect(style.progress(0) == 0)
+            #expect(style.progress(1) == 1)
+            #expect(style.progress(-1) == 0)
+            #expect(style.progress(2) == 1)
+        }
+        #expect(SceneTransitionStyle.easeIn.progress(0.5) < 0.5)
+        #expect(SceneTransitionStyle.easeOut.progress(0.5) > 0.5)
+    }
+
+    @Test func instantTransitionKeepsLoadedRotation() {
+        let settings = RenderSettings()
+        settings.sceneTransitionDuration = 3
+        settings.sceneTransitionStyle = .instant
+        settings.beginSceneTransitionSnapshot()
+        let destination = simd_quatf(angle: 1, axis: SIMD3<Float>(0, 1, 0))
+        settings.worldRotation = destination
+        settings.targetWorldRotation = destination
+        settings.commitSceneTransition()
+        #expect(abs(settings.worldRotation.angle - 1) < 0.001)
+        settings.interpolateToTargets(deltaTime: 0.1)
+        #expect(abs(settings.worldRotation.angle - 1) < 0.001)
+    }
+
+    @Test func rotationOnlyTransitionHonoursDuration() {
+        let settings = RenderSettings()
+        settings.sceneTransitionDuration = 1
+        settings.sceneTransitionStyle = .linear
+        settings.worldRotation = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
+        settings.beginSceneTransitionSnapshot()
+        let destination = simd_quatf(angle: 1, axis: SIMD3<Float>(0, 1, 0))
+        settings.worldRotation = destination
+        settings.targetWorldRotation = destination
+        settings.commitSceneTransition()
+        for _ in 0..<5 { settings.interpolateToTargets(deltaTime: 0.1) }
+        #expect(abs(settings.worldRotation.angle - 0.5) < 0.001)
+        for _ in 0..<6 { settings.interpolateToTargets(deltaTime: 0.1) }
+        #expect(abs(settings.worldRotation.angle - 1) < 0.001)
+    }
+
+    @Test func orbitMovesWithoutChangingFramingAndStopsWhenDisabled() {
+        let settings = RenderSettings()
+        let position = settings.position
+        settings.orbitWander = 0
+        settings.orbitEnabled = true
+        for _ in 0..<60 { settings.interpolateToTargets(deltaTime: 1.0 / 60) }
+        #expect(settings.worldRotation.angle > 0.01)
+        #expect(abs(simd_length(settings.worldRotation.vector) - 1) < 0.0001)
+        #expect(settings.position == position)
+        settings.orbitEnabled = false
+        let rotation = settings.worldRotation
+        for _ in 0..<60 { settings.interpolateToTargets(deltaTime: 1.0 / 60) }
+        #expect(abs(simd_dot(rotation.vector, settings.worldRotation.vector)) > 0.99999)
     }
 }

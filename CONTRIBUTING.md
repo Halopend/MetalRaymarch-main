@@ -142,3 +142,20 @@ Do **not** cite a performance number (an `N×` speedup, a `<1 ms`, an fps, a
 - When a PR or commit message needs to justify a perf change, measure it on
   device and quote the `PERF_LOG` figure. "Should be faster" with no number is
   better than an invented one.
+
+## Curating built-in scenes
+
+In Explore, open a scene’s editor, choose a rating, and use **Use Current Tweaks**
+to capture live settings (including Cone Marching). **Save** updates that scene
+without changing its ID. Built-in edits live in the user library.
+
+Choose **Prepare Scene Export**, then **Share Exported Snapshot** to save the draft
+as a `.threshscene` file. Add it to `Threshold/Examples/Scenes` to ship it with
+the app; synchronized resources are discovered automatically. When replacing a
+bundled scene, replace its existing file and retain its ID rather than adding a
+second file with the same ID. Rebuild with `Scripts/build.sh mac`.
+
+Explore labels bundled IDs **Built-in**, including locally edited copies;
+other scenes show **External / Personal**. Existing user copies are preserved
+when a new app build ships, so verify revised defaults in a fresh library.
+Older scene files without cone strength preserve the destination’s setting.

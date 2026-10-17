@@ -202,13 +202,13 @@ struct QualityConfigCodableTests {
         // budget, and applying it must leave the device at Low.
         let opening = PresetManager.mandelboxDefaultPreset()
         #expect(opening.fractalIterations == QualityPreset.low.fractalIterations)
-        #expect(opening.maxRaySteps == QualityPreset.low.raySteps)
+        #expect(opening.maxRaySteps == 88)
 
         let fresh = RenderSettings()
         #expect(fresh.baseFractalIterations == QualityPreset.low.fractalIterations)
         opening.apply(to: fresh, scope: .session)
         #expect(fresh.baseFractalIterations == QualityPreset.low.fractalIterations)
-        #expect(fresh.baseMaxRaySteps == QualityPreset.low.raySteps)
+        #expect(fresh.baseMaxRaySteps == 88)
 
         // A preset created without explicit quality carries the same Low budget
         // (FractalPreset's placeholder defaults), so scene captures from a fresh
@@ -316,5 +316,33 @@ struct QualityConfigCodableTests {
         let json = Data("{}".utf8)
         let decoded = try JSONDecoder().decode(QualityConfig.self, from: json)
         #expect(decoded.coneCoverageAAEnabled == false)
+    }
+}
+
+@Suite("Mandelbox and Kleinian scene ray-step floors")
+struct MandelboxRayStepFloorTests {
+    @Test(arguments: [FractalModelType.mandelbox, .kleinian]) func tiers(fractalType: FractalModelType) {
+        #expect(QualityPreset.allCases.map { $0.values(for: fractalType).raySteps } == [88, 97, 107, 150])
+        #expect(QualityPreset.low.values(for: .mandelbulb).raySteps == 68)
+    }
+
+    @Test(arguments: [FractalModelType.mandelbox, .kleinian]) @MainActor
+    func sceneFloorAndManualOverride(fractalType: FractalModelType) {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            var preset = FractalPreset(name: "Low-budget scene")
+            preset.fractalType = fractalType
+            preset.maxRaySteps = 64
+            settings.baseMaxRaySteps = 68
+            preset.apply(to: settings)
+            #expect(settings.baseMaxRaySteps == 88)
+            settings.baseMaxRaySteps = 150
+            preset.apply(to: settings)
+            #expect(settings.baseMaxRaySteps == 150)
+            settings.baseMaxRaySteps = 64
+            #expect(settings.baseMaxRaySteps == 64)
+            preset.apply(to: settings, scope: .session)
+            #expect(settings.baseMaxRaySteps == 64)
+        }
     }
 }

@@ -96,8 +96,10 @@ struct FractalGridView: View {
     /// created under Scenes/ (or the legacy Music Presets/) becomes a category
     /// here — see CONTENT_MODEL_PROPOSAL.md §2.4.
     @SceneStorage("FractalGridView.selectedCategory") private var selectedCategoryPathRaw: String?
-    @SceneStorage("FractalGridView.embeddedFormulaOnly") private var embeddedFormulaOnly = false
+    @SceneStorage("FractalGridView.sceneSourceFilter") private var sceneSourceFilter = "all"
     @State private var selectedStaticSceneForEdit: FractalPreset?
+    @State private var pendingSceneDeletion: FractalPreset?
+    @State private var isSceneDeleteConfirmationPresented = false
     private let sceneColumns = [GridItem(.adaptive(minimum: 170, maximum: 280), spacing: 12)]
 
     init(
@@ -204,6 +206,24 @@ struct FractalGridView: View {
                 StaticSceneSettingsView(preset: preset, presetManager: presetManager, captureCurrentScene: captureCurrentScene)
             }
         }
+        .confirmationDialog("Remove Scene?", isPresented: $isSceneDeleteConfirmationPresented, presenting: pendingSceneDeletion) { preset in
+            let isBundled = presetManager?.isBundledPreset(preset) == true
+            Button(isBundled ? "Hide Scene" : "Delete Scene", role: .destructive) {
+                if isBundled {
+                    presetManager?.hideBundledPreset(preset)
+                } else {
+                    presetManager?.deletePreset(preset)
+                }
+                pendingSceneDeletion = nil
+            }
+            Button("Cancel", role: .cancel) { pendingSceneDeletion = nil }
+        } message: { preset in
+            if presetManager?.isBundledPreset(preset) == true {
+                Text("\(preset.name) will be hidden from the scene library. You can restore it in Settings.")
+            } else {
+                Text("\(preset.name) will be permanently removed from your scene library.")
+            }
+        }
     }
 
     @ViewBuilder
@@ -219,9 +239,7 @@ struct FractalGridView: View {
             browserHeader(
                 title: libraryScopeLabel,
                 systemImage: selectedCategoryPath == nil ? "square.grid.2x2" : "folder",
-                description: embeddedFormulaOnly
-                    ? "Scenes in this folder with an embedded formula."
-                    : "Scenes stored in this folder and its subfolders.",
+                description: "Scenes stored in this folder and its subfolders.",
                 current: currentSceneSelectionLabel(
                     selection: activeSelection,
                     visibleAnimationScenes: [],
@@ -248,9 +266,18 @@ struct FractalGridView: View {
                             systemImage: "photo",
                             thumbnailData: preset.thumbnailData,
                             tags: preset.tags,
-                            hasEmbeddedEffect: preset.embeddedFormula != nil,
+                            hasCustomDistanceEstimator: preset.embeddedFormula != nil,
+                            rating: preset.rating,
+                            onRate: { value in
+                                var rated = preset
+                                rated.rating = value
+                                _ = presetManager?.updatePreset(rated)
+                            },
                             isSelected: activeSelection == .staticPreset(preset.id),
-                            onEdit: staticSceneEditAction(for: preset)
+                            onEdit: staticSceneEditAction(for: preset),
+                            deleteTitle: sceneDeleteTitle(for: preset),
+                            onDelete: { requestSceneDeletion(preset) },
+                            revealURL: presetManager?.storedFileURL(for: preset.id)
                         ) {
                             selectStaticScenePreset(preset, using: animationManager)
                         }
@@ -313,7 +340,7 @@ struct FractalGridView: View {
                             systemImage: scene.attachedSong == nil ? AppIcons.sparklesRectangleStack : AppIcons.musicNote,
                             tags: scene.tags,
                             showsFlashingWarning: scene.name.localizedCaseInsensitiveContains("ambient blur"),
-                            hasEmbeddedEffect: scene.embeddedFormula != nil,
+                            hasCustomDistanceEstimator: scene.embeddedFormula != nil,
                             isSelected: activeSelection == .animation(scene.id),
                             onEdit: onEditScene.map { editScene in
                                 { editScene(scene) }
@@ -365,9 +392,14 @@ struct FractalGridView: View {
                             systemImage: AppIcons.photo,
                             thumbnailData: preset.thumbnailData,
                             tags: preset.tags,
-                            hasEmbeddedEffect: preset.embeddedFormula != nil,
+                            hasCustomDistanceEstimator: preset.embeddedFormula != nil,
+                            rating: preset.rating,
+                            onRate: rateSceneAction(for: preset),
                             isSelected: activeSelection == .staticPreset(preset.id),
-                            onEdit: staticSceneEditAction(for: preset)
+                            onEdit: staticSceneEditAction(for: preset),
+                            deleteTitle: sceneDeleteTitle(for: preset),
+                            onDelete: { requestSceneDeletion(preset) },
+                            revealURL: presetManager?.storedFileURL(for: preset.id)
                         ) {
                             selectStaticScenePreset(preset, using: animationManager)
                         }
@@ -419,9 +451,14 @@ struct FractalGridView: View {
                             systemImage: AppIcons.photo,
                             thumbnailData: preset.thumbnailData,
                             tags: preset.tags,
-                            hasEmbeddedEffect: preset.embeddedFormula != nil,
+                            hasCustomDistanceEstimator: preset.embeddedFormula != nil,
+                            rating: preset.rating,
+                            onRate: rateSceneAction(for: preset),
                             isSelected: activeSelection == .staticPreset(preset.id),
-                            onEdit: staticSceneEditAction(for: preset)
+                            onEdit: staticSceneEditAction(for: preset),
+                            deleteTitle: sceneDeleteTitle(for: preset),
+                            onDelete: { requestSceneDeletion(preset) },
+                            revealURL: presetManager?.storedFileURL(for: preset.id)
                         ) {
                             selectStaticScenePreset(preset, using: animationManager)
                         }
@@ -467,9 +504,14 @@ struct FractalGridView: View {
                             systemImage: AppIcons.musicNote,
                             thumbnailData: preset.thumbnailData,
                             tags: preset.tags,
-                            hasEmbeddedEffect: preset.embeddedFormula != nil,
+                            hasCustomDistanceEstimator: preset.embeddedFormula != nil,
+                            rating: preset.rating,
+                            onRate: rateSceneAction(for: preset),
                             isSelected: activeSelection == .staticPreset(preset.id),
-                            onEdit: staticSceneEditAction(for: preset)
+                            onEdit: staticSceneEditAction(for: preset),
+                            deleteTitle: sceneDeleteTitle(for: preset),
+                            onDelete: { requestSceneDeletion(preset) },
+                            revealURL: presetManager?.storedFileURL(for: preset.id)
                         ) {
                             selectStaticScenePreset(preset, using: animationManager)
                         }
@@ -492,7 +534,8 @@ struct FractalGridView: View {
         allStaticPresets().filter {
             matchesSelectedTag($0.tags)
                 && matchesSelectedCategory($0)
-                && (!embeddedFormulaOnly || $0.embeddedFormula != nil)
+                && (sceneSourceFilter == "all"
+                    || (sceneSourceFilter == "builtIn") == (presetManager?.isBundledPreset($0) == true))
         }
     }
 
@@ -537,6 +580,27 @@ struct FractalGridView: View {
             }
             #endif
             selectedStaticSceneForEdit = preset
+        }
+    }
+
+    private func rateSceneAction(for preset: FractalPreset) -> ((Int) -> Void)? {
+        guard let presetManager else { return nil }
+        return { value in
+            var rated = preset
+            rated.rating = value
+            _ = presetManager.updatePreset(rated)
+        }
+    }
+
+    private func sceneDeleteTitle(for preset: FractalPreset) -> String {
+        presetManager?.isBundledPreset(preset) == true ? "Hide Built-in Scene…" : "Delete Scene…"
+    }
+
+    private func requestSceneDeletion(_ preset: FractalPreset) {
+        pendingSceneDeletion = preset
+        // Let the context menu finish dismissing before presenting its follow-up.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            isSceneDeleteConfirmationPresented = true
         }
     }
 
@@ -646,17 +710,13 @@ struct FractalGridView: View {
         if currentKind == .scene || currentKind == .animation || !availableTags.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 if currentKind == .scene {
-                    Button {
-                        embeddedFormulaOnly.toggle()
-                    } label: {
-                        Label("Embedded Formula", systemImage: "chevron.left.forwardslash.chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(embeddedFormulaOnly ? Color.white : Color.secondary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(embeddedFormulaOnly ? Color.accentColor : Color.secondary.opacity(0.12)))
+                    Picker("Scene Source", selection: $sceneSourceFilter) {
+                        Text("All").tag("all")
+                        Text("Built-in").tag("builtIn")
+                        Text("Custom").tag("custom")
                     }
-                    .buttonStyle(.plain)
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("Switch between built-in and custom scenes")
                 }
 
                 if currentKind == .scene || currentKind == .animation {
@@ -813,16 +873,13 @@ struct FractalGridView: View {
     }
 
     private func staticSceneDetail(for preset: FractalPreset) -> String {
-        if preset.mixedModeScene == true {
-            return "Mixed immersion scene"
-        }
-        if preset.isCustomScenePreset {
-            return "Embedded formula"
-        }
-        if preset.hasMusicReactiveMappings {
-            return "Music-reactive preset"
-        }
-        return "Static starting scene"
+        let origin = presetManager?.isBundledPreset(preset) == true ? "Built-in" : "Custom"
+        let detail: String
+        if preset.mixedModeScene == true { detail = "Mixed immersion scene" }
+        else if preset.isCustomScenePreset { detail = "Embedded formula" }
+        else if preset.hasMusicReactiveMappings { detail = "Music-reactive preset" }
+        else { detail = "Static starting scene" }
+        return origin + " · " + detail
     }
 
     private func browserHeader(title: String, systemImage: String, description: String, current: String, accentColor: Color) -> some View {
@@ -871,7 +928,7 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, thumbnailData: Data? = nil, tags: [String] = [], showsFlashingWarning: Bool = false, hasEmbeddedEffect: Bool = false, isSelected: Bool, onEdit: (() -> Void)? = nil, action: @escaping () -> Void) -> some View {
+    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, thumbnailData: Data? = nil, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, revealURL: URL? = nil, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
                 if usesListLayout {
@@ -880,11 +937,11 @@ struct FractalGridView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                if hasEmbeddedEffect { EmbeddedEffectBadge() }
                                 if showsFlashingWarning { FlashingLightIndicator() }
                             }
                             Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            Text(cardDetail(detail, hasCustomDistanceEstimator: hasCustomDistanceEstimator))
+                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                             SceneTagRow(tags: tags)
                             if isSelected {
                                 Label("Selected", systemImage: AppIcons.checkmarkCircleFill)
@@ -903,7 +960,6 @@ struct FractalGridView: View {
                             Text(title)
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(2)
-                            if hasEmbeddedEffect { EmbeddedEffectBadge() }
                             if showsFlashingWarning {
                                 FlashingLightIndicator()
                                     .help("Contains flashing or rapidly changing light.")
@@ -917,7 +973,7 @@ struct FractalGridView: View {
                     }
                 }
 
-                Text(detail)
+                Text(cardDetail(detail, hasCustomDistanceEstimator: hasCustomDistanceEstimator))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -949,17 +1005,55 @@ struct FractalGridView: View {
         .contentShape(Rectangle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
 
-        if let onEdit {
-            card
+        VStack(alignment: .leading, spacing: 5) {
+            if onEdit != nil || onDelete != nil {
+                card
                 .contextMenu {
-                    Button("Edit Scene…", systemImage: "slider.horizontal.3", action: onEdit)
+                    if let onEdit {
+                        Button("Edit Scene…", systemImage: "slider.horizontal.3", action: onEdit)
+                    }
+                    if let onDelete {
+                        if onEdit != nil { Divider() }
+                        Button(deleteTitle, systemImage: "trash", role: .destructive, action: onDelete)
+                    }
+#if os(macOS)
+                    if let revealURL {
+                        Button("Reveal in Finder", systemImage: "folder") {
+                            _ = PlatformFilePresentationAdapter.revealIfSupported(revealURL)
+                        }
+                    }
+#endif
                 }
                 .accessibilityAction(named: Text("Edit Scene")) {
-                    onEdit()
+                    onEdit?()
                 }
-        } else {
-            card
+            } else {
+                card
+            }
+            if let rating, let onRate {
+                HStack(spacing: 2) {
+                    ForEach(1...5, id: \.self) { value in
+                        Button {
+                            onRate(value)
+                        } label: {
+                            Image(systemName: value <= min(5, max(0, rating)) ? "star.fill" : "star")
+                                .font(.caption)
+                                .foregroundStyle(value <= rating ? Color.yellow : Color.secondary.opacity(0.65))
+                                .frame(minWidth: 22, minHeight: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Rate \(value) out of 5 stars")
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Scene rating")
+            }
         }
+    }
+
+    private func cardDetail(_ detail: String, hasCustomDistanceEstimator: Bool) -> String {
+        hasCustomDistanceEstimator ? "Custom DE · \(detail)" : detail
     }
 
     @ViewBuilder
@@ -1004,12 +1098,42 @@ private struct StaticSceneSettingsView: View {
     var captureCurrentScene: ((FractalPreset) -> FractalPreset)?
     @State private var parameterJSON = ""
     @State private var saveError: String?
+    @State private var exportURL: URL?
+    @State private var isExporting = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Scene") {
                     TextField("Name", text: $preset.name)
+                    LabeledContent("Source", value: presetManager.isBundledPreset(preset) ? "Built-in" : "External / Personal")
+                    Picker("Rating", selection: $preset.rating) {
+                        Text("Unrated").tag(0)
+                        ForEach(1...5, id: \.self) { value in
+                            Text(String(repeating: "★", count: value)).tag(value)
+                        }
+                    }
+                    Button("Prepare Scene Export", systemImage: "square.and.arrow.up") {
+                        do {
+                            try applyParameterDraft()
+                            let snapshot = preset
+                            isExporting = true
+                            Task {
+                                exportURL = await Task.detached(priority: .userInitiated) {
+                                    PresetManager.exportPresetFile(snapshot)
+                                }.value
+                                isExporting = false
+                                if exportURL == nil { saveError = "Could not export the scene." }
+                            }
+                        } catch { saveError = error.localizedDescription }
+                    }
+                    .disabled(isExporting)
+                    if let exportURL {
+                        ShareLink("Share Exported Snapshot", item: exportURL)
+                    }
+                    Text("Export includes this draft’s settings and rating. Changes to built-in scenes are saved in your library.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     if let captureCurrentScene {
                         Button("Use Current Tweaks", systemImage: "arrow.down.doc") {
                             do {
@@ -1132,6 +1256,7 @@ private struct StaticSceneSettingsView: View {
             throw NSError(domain: "SceneEditor", code: 1, userInfo: [NSLocalizedDescriptionKey: "The scene ID cannot be changed."])
         }
         edited.name = preset.name
+        edited.rating = min(5, max(0, preset.rating))
         edited.tags = preset.tags
         edited.platformVisibility = preset.platformVisibility
         edited.jumpingOff = preset.jumpingOff

@@ -907,6 +907,42 @@ extension ContentView {
     private var settingsAdvancedContent: some View {
         @Bindable var appModel = appModel
         return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Hidden Built-in Scenes", systemImage: "eye.slash")
+                        .font(.headline)
+                    Spacer()
+                    if !appModel.presetManager.hiddenBundledPresets.isEmpty {
+                        Button("Restore All") {
+                            appModel.presetManager.restoreAllBundledPresets()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                Text("Hidden scenes are removed from the scene library on this device. Restore any scene here.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if appModel.presetManager.hiddenBundledPresets.isEmpty {
+                    Text("No hidden built-in scenes.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(appModel.presetManager.hiddenBundledPresets) { preset in
+                        HStack {
+                            Text(preset.name).lineLimit(1)
+                            Spacer()
+                            Button("Restore") {
+                                appModel.presetManager.restoreBundledPreset(id: preset.id)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .background(themeColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+
             // Raymarcher acceleration controls were removed from here: they
             // duplicated Performance → Acceleration through a second binding
             // mechanism (direct RenderSettings writes that bypassed the UI

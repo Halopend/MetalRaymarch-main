@@ -303,6 +303,9 @@ private final class MandelboxDescriptor: FractalTypeDescriptor, @unchecked Senda
         super.init(rawValue: 0, displayName: "Mandelbox", icon: "cube.transparent",
                    category: "Box Folds", codableString: "mandelbox", isSelectableInUI: true)
     }
+    override func qualityValues(for preset: QualityPreset) -> (fractalIterations: Int, raySteps: Int)? {
+        (preset.fractalIterations, max(88, preset.raySteps))
+    }
     override func primaryEquation() -> String? { "p_{n+1} = scale * sphereFold(boxFold(p_n)) + c" }
     override var geometryBindings: FormulaGeometryBindings? {
         .init(minDistance: 0, foldingLimit: 1, sphereRadius: 2)
@@ -501,6 +504,9 @@ private final class KleinianDescriptor: FractalTypeDescriptor, @unchecked Sendab
     init() {
         super.init(rawValue: 17, displayName: "Kleinian", icon: "wand.and.stars",
                    category: "Hybrid Folds", codableString: "kleinian", isSelectableInUI: true)
+    }
+    override func qualityValues(for preset: QualityPreset) -> (fractalIterations: Int, raySteps: Int)? {
+        (preset.fractalIterations, max(88, preset.raySteps))
     }
     override func primaryEquation() -> String? { "z_{n+1} = fold(z_n) + c" }
     override var defaultTripletBindings: [(slot: GestureSlot, groupName: String)] {

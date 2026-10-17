@@ -649,8 +649,8 @@ struct ContentView: View {
     @ViewBuilder
     private var menuSurfaceBackground: some View {
         if parameterSliderPreview != nil {
-            // The iPad side panel owns one continuous material surface from
-            // the status bar to the home indicator, including its toolbar.
+            // The host panel owns the continuous background, including its
+            // toolbar, so slider focus can fade the entire surface together.
             Color.clear
         } else if usesCompactWorkspaceLayout {
             // The iPad inspector is already a bounded system surface. Extending
@@ -667,11 +667,18 @@ struct ContentView: View {
 
     @ViewBuilder
     private var menuSurfaceBorder: some View {
-        if !usesCompactWorkspaceLayout {
+        if !usesCompactWorkspaceLayout && parameterSliderPreview == nil {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(menuSurfaceStroke, lineWidth: 1)
         }
     }
+
+    @State var postProcessingShowsFilters = true
+    @State var cyclingShowsMotion = true
+    @State var orbitIsEnabled = false
+    @State var orbitAngularSpeed: Float = 0.15
+    @State var orbitRandomWander: Float = 0.5
+    @State var orbitMomentumDamping: Float = 2
 
     private func motionSensitiveAnimation(_ animation: Animation) -> Animation? {
         reduceMotion ? nil : animation

@@ -225,12 +225,3 @@ struct SceneTagEditor: View {
 /// Marks a scene that carries its own embedded effect definition rather than
 /// referencing a reusable library `.threshfx`. See CONTENT_MODEL_PROPOSAL.md
 /// §2.7.1 — it makes the source of the effect obvious at a glance.
-struct EmbeddedEffectBadge: View {
-    var body: some View {
-        Image(systemName: "link")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .help("This scene carries its own embedded effect — not a shared library effect.")
-            .accessibilityLabel("Embedded effect")
-    }
-}

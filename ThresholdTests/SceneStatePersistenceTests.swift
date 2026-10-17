@@ -13,6 +13,18 @@ struct SceneStatePersistenceTests {
         let sceneState: SceneState
     }
 
+    @Test("Legacy scenes leave cone marching unchanged")
+    func legacyConeMarching() throws {
+        let quality = try JSONDecoder().decode(SceneQualityState.self, from: Data("{}".utf8))
+        #expect(quality.coneMarchStrength == nil)
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed { settings.coneMarchStrength = 0.42 }
+        var state = SceneState()
+        state.quality = quality
+        state.apply(to: settings, includePerformance: false, scope: .session)
+        #expect(abs(settings.coneMarchStrength - 0.42) < 1e-5)
+    }
+
     @Test("Scene transitions never restore geometry from another formula")
     func crossFormulaSceneTransitionUsesAuthoredFraming() {
         let settings = RenderSettings()
@@ -57,6 +69,7 @@ struct SceneStatePersistenceTests {
     func capturesCompleteSceneOwnedState() throws {
         let source = RenderSettings()
         source.withPersistenceSuppressed {
+            source.coneMarchStrength = 0.27
             source.fractalType = .mandelbulb
             source.spaceWarpStrength = 1.25
             source.spaceWarpOrigin = SIMD3<Float>(0.4, -0.3, 0.8)
@@ -116,7 +129,7 @@ struct SceneStatePersistenceTests {
 
         #expect(destination.showMusicShortcuts)
         #expect(abs(destination.foveationStrength - 0.73) < 1e-5)
-        #expect(abs(destination.coneMarchStrength - 0.61) < 1e-5)
+        #expect(abs(destination.coneMarchStrength - 0.27) < 1e-5)
         #expect(destination.adaptiveRenderQualityEnabled == false)
     }
 

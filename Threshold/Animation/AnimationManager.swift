@@ -669,6 +669,13 @@ final class AnimationManager {
     /// behavior). The actual easing is performed by `RenderSettings` when a new
     /// scene/preset is loaded; this property is the persisted slider value and
     /// is forwarded to the render settings so the smoothing knows the duration.
+    var sceneTransitionStyle: SceneTransitionStyle = SceneTransitionStyle(rawValue: UserDefaults.standard.string(forKey: "AnimationManager.sceneTransitionStyle") ?? "") ?? .smooth {
+        didSet {
+            UserDefaults.standard.set(sceneTransitionStyle.rawValue, forKey: "AnimationManager.sceneTransitionStyle")
+            renderSettings?.sceneTransitionStyle = sceneTransitionStyle
+        }
+    }
+
     var sceneTransitionDuration: TimeInterval = {
         if UserDefaults.standard.object(forKey: AnimationManager.sceneTransitionDurationKey) == nil {
             return 0.5
@@ -677,6 +684,7 @@ final class AnimationManager {
     }() {
         didSet {
             UserDefaults.standard.set(sceneTransitionDuration, forKey: Self.sceneTransitionDurationKey)
+            renderSettings?.sceneTransitionStyle = sceneTransitionStyle
             renderSettings?.sceneTransitionDuration = Float(sceneTransitionDuration)
         }
     }
@@ -1490,6 +1498,7 @@ final class AnimationManager {
     
     init(renderSettings: RenderSettings? = nil) {
         self.renderSettings = renderSettings
+        renderSettings?.sceneTransitionStyle = sceneTransitionStyle
         renderSettings?.sceneTransitionDuration = Float(sceneTransitionDuration)
         loadScenes()
         rebuildScenes()

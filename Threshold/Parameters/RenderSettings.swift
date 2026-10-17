@@ -2,6 +2,21 @@
 import os
 import simd
 
+enum SceneTransitionStyle: String, CaseIterable, Identifiable {
+    case instant = "Instant", smooth = "Smooth", linear = "Linear", easeIn = "Ease In", easeOut = "Ease Out"
+    var id: String { rawValue }
+    func progress(_ value: Float) -> Float {
+        let t = max(0, min(1, value))
+        switch self {
+        case .instant: return 1
+        case .smooth: return t * t * (3 - 2 * t)
+        case .linear: return t
+        case .easeIn: return t * t * t
+        case .easeOut: return 1 - pow(1 - t, 3)
+        }
+    }
+}
+
 struct GestureConfigurationSnapshot: Sendable {
     let version: UInt64
     let menuToggleEnabled: Bool
@@ -3900,6 +3915,35 @@ final class RenderSettings: @unchecked Sendable {
     // ═══════════════════════════════════════════════════════════════════════════
 
     /// Configured transition time in seconds (slider-driven). `0` = instant.
+    private var _sceneTransitionStyle: SceneTransitionStyle = .smooth
+    var sceneTransitionStyle: SceneTransitionStyle {
+        get { withLock { _sceneTransitionStyle } }
+        set { withLock { _sceneTransitionStyle = newValue } }
+    }
+    private var _orbitEnabled = false
+    private var _orbitSpeed: Float = 0.15
+    private var _orbitWander: Float = 0.5
+    private var _orbitDamping: Float = 2
+    private var _orbitVelocity = SIMD3<Float>.zero
+    private var _orbitDirection = SIMD3<Float>(0, 1, 0)
+    private var _orbitCountdown: Float = 0
+    var orbitEnabled: Bool {
+        get { withLock { _orbitEnabled } }
+        set { withLock { _orbitEnabled = newValue; _orbitVelocity = .zero } }
+    }
+    var orbitSpeed: Float {
+        get { withLock { _orbitSpeed } }
+        set { withLock { _orbitSpeed = max(0, min(1, newValue)) } }
+    }
+    var orbitWander: Float {
+        get { withLock { _orbitWander } }
+        set { withLock { _orbitWander = max(0, min(1, newValue)) } }
+    }
+    var orbitDamping: Float {
+        get { withLock { _orbitDamping } }
+        set { withLock { _orbitDamping = max(0.1, min(8, newValue)) } }
+    }
+    private var _stRotation = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
     private var _sceneTransitionDuration: Float = 0
     /// Snapshot taken before a preset load is applied.
     private var _sceneTransitionArmed = false
@@ -3916,7 +3960,7 @@ final class RenderSettings: @unchecked Sendable {
     /// populated while audio reactivity is enabled, so the set stays bounded.
     private var _musicRecenterRequests: Set<String> = []
 
-    /// Configured "Same Scene Transition Time" in seconds. Clamped to 0...10.
+    /// Configured scene transition time in seconds. Clamped to 0...10.
     var sceneTransitionDuration: Float {
         get { withLock { _sceneTransitionDuration } }
         set { withLock { _sceneTransitionDuration = max(0, min(10, newValue)) } }
@@ -3954,6 +3998,7 @@ final class RenderSettings: @unchecked Sendable {
     /// Pair with `commitSceneTransition()`.
     func beginSceneTransitionSnapshot() {
         withLock {
+            _stRotation = _worldRotation
             _stMinDistance = _minDistance
             _stFoldingLimit = _foldingLimit
             _stSphereRadius = _sphereRadius
@@ -3974,7 +4019,7 @@ final class RenderSettings: @unchecked Sendable {
 
             // Skip when disabled or while the keyframe animation system owns the
             // displayed values (it drives them directly, bypassing this path).
-            guard _sceneTransitionDuration > 0, !_isAnimationPlaying else {
+            guard _sceneTransitionStyle != .instant, _sceneTransitionDuration > 0, !_isAnimationPlaying else {
                 _sceneTransitionActive = false
                 return
             }
@@ -3984,14 +4029,13 @@ final class RenderSettings: @unchecked Sendable {
             // viewport empty until smoothing catches up. Custom formulas share
             // one enum case despite having unrelated estimators, so treat every
             // custom-formula load as a cross-formula switch as well.
-            guard _stFractalType == _fractalType, _fractalType != .custom else {
-                _sceneTransitionActive = false
-                return
+            if _stFractalType == _fractalType, _fractalType != .custom {
+                _minDistance = _stMinDistance
+                _foldingLimit = _stFoldingLimit
+                _sphereRadius = _stSphereRadius
             }
+            _worldRotation = _stRotation
 
-            _minDistance = _stMinDistance
-            _foldingLimit = _stFoldingLimit
-            _sphereRadius = _stSphereRadius
             _velocityMinDistance = 0
             _velocityFoldingLimit = 0
             _velocitySphereRadius = 0
@@ -4121,7 +4165,8 @@ final class RenderSettings: @unchecked Sendable {
             _fractalIterations = clamped
         }
         if let raySteps = batch.baseMaxRaySteps {
-            let clamped = raySteps.clamped(to: ControlCatalog.maxRaySteps.integerRange)
+            let clamped = QualityPreset.sceneRaySteps(raySteps, current: _baseMaxRaySteps, fractalType: _fractalType)
+                .clamped(to: ControlCatalog.maxRaySteps.integerRange)
             _baseMaxRaySteps = clamped
             _maxRaySteps = clamped
         }
@@ -4212,6 +4257,42 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     private func _interpolateToTargets_locked(deltaTime: Float) {
+            guard deltaTime.isFinite, deltaTime > 0 else { return }
+            if _isAnimationPlaying || _isGeometryGestureActive { _sceneTransitionActive = false }
+            // Apply transition curves after ordinary target smoothing so convergence
+            // cannot cancel a rotation-only transition on its first frame.
+            defer {
+                if _sceneTransitionActive {
+                    _sceneTransitionElapsed += max(0, min(0.1, deltaTime))
+                    let t = _sceneTransitionStyle.progress(_sceneTransitionElapsed / max(0.001, _sceneTransitionDuration))
+                    if _stFractalType == _fractalType, _fractalType != .custom {
+                        _minDistance = _stMinDistance + (_targetMinDistance - _stMinDistance) * t
+                        _foldingLimit = _stFoldingLimit + (_targetFoldingLimit - _stFoldingLimit) * t
+                        _sphereRadius = _stSphereRadius + (_targetSphereRadius - _stSphereRadius) * t
+                    }
+                    _worldRotation = simd_slerp(_stRotation, _targetWorldRotation, t)
+                    if t >= 1 { _sceneTransitionActive = false }
+                }
+                // Same centre rotation channel as dragging. Pause while direct
+                // manipulation, playback or a scene transition owns the transform.
+                if _orbitEnabled && !_isAnimationPlaying && !_isGeometryGestureActive && !_sceneTransitionActive {
+                    let dt = max(0, min(0.1, deltaTime)) * _animationActivityFactor
+                    _orbitCountdown -= dt
+                    if _orbitCountdown <= 0 {
+                        let random = SIMD3<Float>(Float.random(in: -1...1), Float.random(in: -1...1), Float.random(in: -1...1))
+                        _orbitDirection = simd_length_squared(random) > 0.001 ? simd_normalize(random) : SIMD3<Float>(0, 1, 0)
+                        _orbitCountdown = Float.random(in: 1...3)
+                    }
+                    let desired = (SIMD3<Float>(0, 1, 0) * (1 - _orbitWander) + _orbitDirection * _orbitWander) * _orbitSpeed
+                    _orbitVelocity += (desired - _orbitVelocity) * (1 - exp(-dt / _orbitDamping))
+                    let speed = simd_length(_orbitVelocity)
+                    if speed > 0.00001 {
+                        let rotation = simd_quatf(angle: speed * dt, axis: _orbitVelocity / speed)
+                        _worldRotation = (rotation * _worldRotation).normalized
+                        _targetWorldRotation = (rotation * _targetWorldRotation).normalized
+                    }
+                } else { _orbitVelocity = .zero }
+            }
             // Guard against bad deltaTime values that could cause instability
             let clampedDT = max(0.001, min(0.1, deltaTime))  // 10ms to 100ms range
 
@@ -4243,13 +4324,6 @@ final class RenderSettings: @unchecked Sendable {
             // a minimum rate so direct-manipulation grab never feels frozen at high smoothing.
             let minGrabRate: Float = 10.0  // floor on the exponential rate (≈0.1s settle)
             let rotRate: Float = stActive ? (2.0 / effSmoothTime) : max(2.0 / max(effSmoothTime, 0.001), minGrabRate)
-            if stActive {
-                _sceneTransitionElapsed += clampedDT
-                // Safety timeout so the override always releases.
-                if _sceneTransitionElapsed >= max(0.1, _sceneTransitionDuration) * 2.0 {
-                    _sceneTransitionActive = false
-                }
-            }
             
             // ═══════════════════════════════════════════════════════════════════════════
             // ANIMATION OFFSET DECAY: When animation is playing and no gesture is
@@ -4325,7 +4399,6 @@ final class RenderSettings: @unchecked Sendable {
             
             if isConverged {
                 // Transition (if any) has settled — release the override.
-                _sceneTransitionActive = false
                 // Snap to exact targets and zero velocities to prevent micro-drift
                 _minDistance = _targetMinDistance
                 _foldingLimit = _targetFoldingLimit
