@@ -320,93 +320,16 @@ half3 ColourWithScheme(float3 pos, float quality, float minRad2Val, float fracta
 //
 // Lean orbit tracking: Jacobian + trap values (normals + colors).
 FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params,
-                                     int iterations, int colorIterations, thread OrbitCache& cache,
-                                     bool applyWorldFields = true)
-{
-    float4 p = float4(pos, 1.0);
-    float4 p0 = p;
-
-    float invSphereRadiusSq = 1.0f / params.sphereRadiusSq;
-
-    const float foldingLimit = params.foldingLimit;
-    float trap = 1.0f;
-    int trapIter = 0;
-    float3 trapPos = pos;
-
-    // Analytic Jacobian for zero-cost normals
-    float3x3 J = float3x3(1.0f);
-
-    const int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
-    // Limit trap sampling independently of the geometry/Jacobian evaluation.
-    const int trapIterations = clamp(colorIterations, 0, loopCount);
-
-    // Sphere projection alters the fold result, so the analytic Jacobian below no
-    // longer matches the (projected) distance field. When it's active we run a
-    // projection-aware loop without Jacobian accumulation and flag the cache so
-    // GetNormal falls back to finite differences over THIS now-projected map —
-    // keeping normals/colors consistent with the rendered silhouette. The
-    // no-projection path is byte-for-byte unchanged (same Jacobian, zero cost).
-    bool useProj = FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f;
-    if (useProj) {
-        float projBlend = params.sphereProjBlend;
-        float projRadius = params.sphereProjRadius;
-        for (int i = 0; i < loopCount; i++) {
-            p.xyz = fma(clamp(p.xyz, -foldingLimit, foldingLimit), float3(2.0), -p.xyz);
-            float r2 = dot(p.xyz, p.xyz);
-            if (i < trapIterations && r2 < trap) { trap = r2; trapIter = i; trapPos = p.xyz; }
-            float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq);
-            p *= t;
-            p.xyz = mix(p.xyz, mapProjectToSphere(p.xyz, projRadius), projBlend);
-            p = fma(p, params.scale, p0);
-        }
-    } else {
-        for (int i = 0; i < loopCount; i++) {
-            // --- Box fold with Jacobian ---
-            float3 pOld = p.xyz;
-            p.xyz = fma(clamp(p.xyz, -foldingLimit, foldingLimit), float3(2.0), -p.xyz);
-
-            float3 boxDiag = select(float3(-1.0f), float3(1.0f),
-                                   abs(pOld.xyz) < float3(foldingLimit));
-            J[0] *= boxDiag;
-            J[1] *= boxDiag;
-            J[2] *= boxDiag;
-
-            // --- Sphere fold with Jacobian ---
-            float r2 = dot(p.xyz, p.xyz);
-            if (i < trapIterations && r2 < trap) { trap = r2; trapIter = i; trapPos = p.xyz; }
-
-            float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq);
-
-            J *= t;
-            p *= t;
-
-            // --- Scale + translate with Jacobian ---
-            float s = params.scale.x;
-            p = fma(p, params.scale, p0);
-            J = s * J;
-            J[0][0] += 1.0f;
-            J[1][1] += 1.0f;
-            J[2][2] += 1.0f;
-        }
-    }
-
-    float d = (length(p.xyz) - params.absScalem1) / p.w - params.absScalePow;
-
-    if (applyWorldFields) {
-        d = applySafetyBubble(d, pos, params);
-        d = applyHandAttraction(d, pos, params);
-    }
-
-    cache.p = p;
-    cache.trap = trap;
-    cache.distance = d;
-    cache.iterationsUsed = loopCount;
-    cache.valid = true;
-    cache.trapIteration = trapIter;
-    cache.trapPosition = trapPos;
-    cache.jacobian = J;
-    cache.hasJacobian = !useProj;
-
+    int iterations, int colorIterations, thread OrbitCache& cache, bool applyWorldFields = true) {
+    OrbitData orbit;
+    int count = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
+    float d = BundledFormulas::MandelboxOrbit(pos, formulaContext(params), count, colorIterations, orbit);
+    if (applyWorldFields) d = applyHandAttraction(applySafetyBubble(d, pos, params), pos, params);
+    cache.p = float4(orbit.finalP, orbit.derivativeW);
+    cache.trap = orbit.trap; cache.trapIteration = orbit.trapIteration;
+    cache.trapPosition = orbit.trapPosition; cache.iterationsUsed = orbit.iterationsUsed;
+    cache.jacobian = orbit.jacobian; cache.hasJacobian = orbit.hasJacobian;
+    cache.distance = d; cache.valid = true;
     return d;
 }
 
@@ -442,23 +365,25 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
 
     // Non-Mandelbox: use formula orbit tracking.
     OrbitData orbit;
-    float d = FractalDE_WithOrbit(w.point, type, fp, iterations, colorIterations, orbit) / w.deScale;
+    float d = FractalDE_WithOrbit(w.point, type, fp,
+        is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations,
+        colorIterations, orbit, formulaContext(params)) / w.deScale;
 
     // Apply safety bubble to non-Mandelbox fractals
     d = applySafetyBubble(d, pos, params);
     d = applyHandAttraction(d, pos, params);
 
     // Populate OrbitCache from OrbitData for compatibility with coloring/normals
-    cache.p = float4(orbit.finalP, 1.0f);
+    cache.p = float4(orbit.finalP, orbit.derivativeW);
     cache.trap = orbit.trap;
     cache.distance = d;
     cache.iterationsUsed = orbit.iterationsUsed;
     cache.valid = true;
     cache.trapIteration = orbit.trapIteration;
     cache.trapPosition = orbit.trapPosition;
-    // No analytic Jacobian for formula types — normals will use finite differences
-    cache.jacobian = float3x3(1.0f);
-    cache.hasJacobian = false;
+    cache.jacobian = orbit.jacobian;
+    cache.hasJacobian = orbit.hasJacobian && params.spaceWarpStrength <= 0.0f
+        && params.spaceWarpCount <= 0 && !worldFieldsMayAlterDistance(pos, params);
 
     return d;
 }
@@ -518,7 +443,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     const bool worldFieldsActive = worldFieldsMayAlterDistance(pos, params);
 
-    if (cache.hasJacobian && type == FractalTypeMandelbox && !worldFieldsActive) {
+    if (cache.hasJacobian && !worldFieldsActive) {
         // === ANALYTIC JACOBIAN PATH — no extra Map() calls ===
         float3 pDir = cache.p.xyz * rsqrt(dot(cache.p.xyz, cache.p.xyz) + kPowEpsilon);
         float3 gradient = float3(
@@ -536,7 +461,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // when sphere projection is active so the warped finite-difference path
         // (below) produces correct normals on the projected surface.
         return ApproximateMandelbulbNormal(pos, distance, params, iterations, fp, cache.distance, cache);
-    } else if (cache.valid && type == FractalTypeMandelbox) {
+    } else if (cache.valid && formulaUsesContext(type)) {
         // Fallback: use cached center distance, reduced iterations.
         int normalIters = ReducedSecondaryIterations(iterations, type, false);
         float e = max(distance * 0.0005f, 0.0001f);

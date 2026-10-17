@@ -489,6 +489,7 @@ class AppModel {
     @ObservationIgnored var externalImportDecodeTask: Task<Void, Never>?
     @ObservationIgnored var externalImportDecodeGeneration: UInt64 = 0
     @ObservationIgnored var externalPreviewRestorePreset: FractalPreset?
+    @ObservationIgnored var externalPreviewRestoreShader: SceneShaderBinding?
     @ObservationIgnored var externalPreviewRestoreScene: AnimationScene?
     @ObservationIgnored var externalPreviewRestoreEmbeddedFormula: EmbeddedFormula?
     @ObservationIgnored var externalPreviewCapturedScene = false
@@ -549,6 +550,7 @@ class AppModel {
     var activateEmbeddedFormulaHandler: ((EmbeddedFormula?) async throws -> Void)? {
         didSet {
             guard let handler = activateEmbeddedFormulaHandler else { return }
+            let generation = embeddedFormulaActivationGeneration
             let formula = activeEmbeddedFormula
             let rendererFormula = formula?.isBundledConstructionPrimitive == true ? nil : formula
             let queuedPreset = pendingPresetForActivation
@@ -562,12 +564,14 @@ class AppModel {
                 )
             }
             Task { @MainActor in
+                guard generation == embeddedFormulaActivationGeneration else { return }
                 // Cleared here (inside the detached task) rather than at
                 // didSet scope exit: the status must outlive this synchronous
                 // body for the whole duration of the compile.
                 defer { if customFormulaCompileStatus?.id == autoCompileStatusID { customFormulaCompileStatus = nil } }
                 do {
                     try await handler(rendererFormula)
+                    guard generation == embeddedFormulaActivationGeneration else { return }
                     // If a preset was queued behind a deferred activation,
                     // apply it now. This is the late-binding path that
                     // handles imports that happened *before* the user
@@ -577,6 +581,7 @@ class AppModel {
                     // triggered this didSet, so the formula is now compiled
                     // and we can apply the preset.
                     if let queued = queuedPreset,
+                       pendingPresetForActivation?.id == queued.id,
                        queued.embeddedFormula?.shortHash == formula?.shortHash {
                         let navigationRequest = pendingPresetSceneNavigationRequest
                         pendingPresetForActivation = nil
@@ -598,6 +603,7 @@ class AppModel {
                     // slot; tearing the registration down here would destroy
                     // its install and kill its self-heal.
                 } catch {
+                    guard generation == embeddedFormulaActivationGeneration else { return }
                     self.errorReporter.report(.preset(.importFailed(
                         "Failed to compile custom shader: \(error.localizedDescription)"
                     )))
@@ -616,6 +622,7 @@ class AppModel {
     /// Stored so preview cancellation and save/export paths can restore the
     /// previous custom formula rather than only its hash.
     @ObservationIgnored var activeEmbeddedFormula: EmbeddedFormula?
+    @ObservationIgnored var embeddedFormulaActivationGeneration: UInt64 = 0
 
     /// Embedded-formula PREWARM handler (set by Renderer / ViewportRenderer).
     /// Compiles a `.threshfx` formula's MTLLibrary into the renderer's compiler
@@ -1200,52 +1207,13 @@ class AppModel {
     /// Nudge `spaceWarpStrength` up so the loaded warp is visible.
     @MainActor
     func installSpaceWarp(_ warp: EmbeddedFormula) {
-        do { try warp.validate() } catch {
-            errorReporter.report(.preset(.importFailed("Invalid space warp: \(error.localizedDescription)")))
-            return
-        }
-        // A warp and a custom fractal share the single `activeEmbeddedFormula`
-        // slot. Overwriting a custom fractal with a warp compiles a warp-only
-        // library whose `FractalTypeCustom` dispatch returns 1e10 — fog/sky
-        // forever with no self-heal (the library is present, so the slot looks
-        // alive). Detach the custom-DE registration first: a kind switch, not
-        // an overwrite.
-        let previousFormula = activeEmbeddedFormula
-        let switchKinds = (previousFormula != nil) && (previousFormula?.effectKind != .spaceWarp)
-        if switchKinds {
-            FormulaCatalog.shared.unregisterEphemeral()
-            FractalTypeRegistry.unregisterCustom()
-            activeEmbeddedFormula = nil
-            activeEmbeddedFormulaHash = nil
-        }
-        activeEmbeddedFormula = warp
-        // Set the hash too, so `uninstallEmbeddedFormula()` (whose guard is
-        // `activeEmbeddedFormulaHash != nil`) can detach the warp when a plain
-        // scene is later loaded.
-        activeEmbeddedFormulaHash = warp.shortHash
-        if renderSettings.spaceWarpStrength <= 0 {
-            renderSettings.spaceWarpStrength = 0.6
-        }
-        // Activate now if the renderer is up; otherwise the handler's didSet
-        // re-activates `activeEmbeddedFormula` when it binds (cold-start opens).
-        if let handler = activateEmbeddedFormulaHandler {
-            Task { @MainActor in
-                // Sequence the outgoing formula's detach before the warp
-                // activation so the warp's compiled library can't be clobbered
-                // by a late handler(nil) deactivation.
-                if switchKinds { try? await handler(nil) }
-                do { try await handler(warp) }
-                catch is CancellationError {
-                    // Superseded by a newer activation: it owns the slot now;
-                    // clearing state here would destroy the winner's install.
-                }
-                catch {
-                    self.errorReporter.report(.preset(.importFailed("Failed to compile space warp: \(error.localizedDescription)")))
-                    // Clear stale state so a failed warp doesn't linger.
-                    self.activeEmbeddedFormula = nil
-                    self.activeEmbeddedFormulaHash = nil
-                    self.renderSettings.spaceWarpStrength = 0
-                }
+        Task { @MainActor in
+            let result = await installEmbeddedFormulaIfNeededAndWait(warp)
+            guard result != .failed else { return }
+            renderSettings.withSceneReplacement {
+                if renderSettings.fractalType == .custom { renderSettings.fractalType = .mandelbox }
+                if renderSettings.spaceWarpStrength <= 0 { renderSettings.spaceWarpStrength = 0.6 }
+                renderSettings.selectFormulaShader(warp)
             }
         }
     }
@@ -1478,16 +1446,19 @@ class AppModel {
     func switchFractalType(_ type: FractalModelType) {
         guard renderSettings.fractalType != type else { return }
 
-        // A custom distance estimator is tied to `.custom`; detach it before
-        // selecting a built-in type. Custom space warps intentionally survive
-        // type changes because they apply to every fractal.
-        if type != .custom, activeEmbeddedFormula?.effectKind == .fractal {
-            uninstallEmbeddedFormula()
-        }
+        renderSettings.withSceneReplacement {
+            // A custom distance estimator is tied to `.custom`; detach it before
+            // selecting a built-in type. Custom space warps intentionally survive
+            // type changes because they apply to every fractal.
+            if type != .custom, activeEmbeddedFormula?.effectKind == .fractal {
+                uninstallEmbeddedFormula()
+            }
 
-        renderSettings.fractalType = type
-        parameterPipeline.clearFormulaStacks()
-        applyFractalDefaults()
+            renderSettings.fractalType = type
+            parameterPipeline.clearFormulaStacks()
+            applyFractalDefaults()
+            renderSettings.selectFormulaShader(activeEmbeddedFormula)
+        }
         rememberActiveResetPresetFromCurrent()
         NotificationCenter.default.post(
             name: AppModel.fractalSettingsDidChangeNotification,

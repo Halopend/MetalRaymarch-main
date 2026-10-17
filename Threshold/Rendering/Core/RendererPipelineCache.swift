@@ -76,11 +76,11 @@ struct ComputePipelineRequest {
 
 extension Renderer {
     /// Effective safety-bubble state for exact-pipeline specialization. Mirrors
-    /// the uniform derivation in Renderer (mandelbulb force-disables the bubble),
+    /// the shared uniform derivation for every formula,
     /// so the baked FC always matches what the uniform would have said.
     @inline(__always)
     fileprivate func effectiveSafetyBubbleEnabled(for fractalType: FractalModelType) -> Bool {
-        fractalType != .mandelbulb && appModel.renderSettings.safetyBubbleEnabled
+        appModel.renderSettings.safetyBubbleEnabled
     }
 
     /// Scene-stable feature bakes for exact compute-pipeline keys
@@ -236,7 +236,7 @@ extension Renderer {
         let library = renderingLibrary()
 
         if preset.fractalType == .custom {
-            customSceneDiagnostic("🔬 [CSDiag] getPipeline(forPreset) FT=custom name='\(preset.name)' libraryPresent=\(library != nil) hash=\(customShaderHash ?? "nil") key=\(cacheKey) cacheHit=\(pipelineCache[cacheKey] != nil)")
+            customSceneDiagnostic("🔬 [CSDiag] getPipeline(forPreset) FT=custom name='\(preset.name)' libraryPresent=\(library != nil) hash=\(frameShaderBinding?.hash ?? "nil") key=\(cacheKey) cacheHit=\(pipelineCache[cacheKey] != nil)")
         }
 
         if preset.fractalType == .custom, library == nil {
@@ -288,7 +288,7 @@ extension Renderer {
         let qualityMode: Int32 = iterations <= 7 ? 2 : (iterations <= 9 ? 1 : 0)
         let powerKey = mandelbulbPower.map { "_P\($0)" } ?? ""
         let bubbleEnabled = effectiveSafetyBubbleEnabled(for: fractalType)
-        let hasSpaceWarp = !appModel.renderSettings.spaceWarpStack.isEmpty || customShaderHash != nil
+        let hasSpaceWarp = !appModel.renderSettings.spaceWarpStack.isEmpty || frameShaderBinding?.hash != nil
         #if os(macOS)
         let hasEnvScrunch: Bool? = false
         let hasHandField: Bool? = false
@@ -439,10 +439,11 @@ extension Renderer {
                         neonMode: Bool = false,
                         request: RenderPipelineRequest? = nil) -> MTLRenderPipelineState {
         let frameSettings = request?.settings ?? appModel.renderSettings.snapshot()
+        bindFrameShader(frameSettings.shaderBinding)
         let fractalType = frameSettings.fractalType
         let formulaParams = frameSettings.formulaParams
-        let features = PipelineFeatureSnapshot(settings: frameSettings, hasCustomLibrary: customShaderHash != nil)
-        let activeCustomHash = customShaderHash
+        let features = PipelineFeatureSnapshot(settings: frameSettings, hasCustomLibrary: frameShaderBinding?.hash != nil)
+        let activeCustomHash = frameShaderBinding?.hash
         let mandelbulbPower = FormulaCatalog.specializedMandelbulbPower(
             fractalType: fractalType,
             formulaParams: formulaParams
@@ -567,117 +568,17 @@ extension Renderer {
                 mandelbulbPower: mandelbulbPower
             )
 
-            if fractalType == .custom {
-                customSceneDiagnostic("🔬 [CSDiag] selectPipeline FT=custom CACHE MISS — hash=\(activeCustomHash ?? "nil") libraryPresent=\(renderingLibrary() != nil) key=\(cacheKey)")
-                guard let library = renderingLibrary() else {
-                    recordPipelineTelemetry(renderSource: "custom-missing-library")
-                    print("⚠️ [CustomScene] Missing active custom shader library for render pipeline build")
-                    customSceneDiagnostic("🔬 [CSDiag] ⚠️ selectPipeline FT=custom → returning DEFAULT pipelineState (library == nil) — this WILL render as fog/sky only because FractalDE_Dispatch lacks FractalTypeCustom arm in default library")
-                    // Self-heal: re-activate the registered formula so this
-                    // sky-only state lasts frames, not forever (any ordering
-                    // race between preset apply and activation lands here).
-                    scheduleCustomLibrarySelfHeal()
-                    isSpecialized = false
-                    result = pipelineState
-                    return cacheSelectedRenderPipeline(
-                        result,
-                        iterations: iterations,
-                        raySteps: raySteps,
-                        neonMode: neonMode,
-                        colorIterations: colorIterations,
-                        fractalTypeRawValue: fractalType.rawValue,
-                        mandelbulbPower: mandelbulbPower,
-                        activeCustomHash: activeCustomHash,
-                        bubbleEnabled: bubbleEnabled,
-                        isSpecialized: false
-                    )
-                }
-                // A pipeline already cached for THIS formula (same hash, possibly
-                // different FI/RS) is a near-perfect visual match — same fractal,
-                // just a slightly different iteration/step count. When one exists,
-                // build the exact specialization OFF the render thread and serve the
-                // near-match this frame: no 50–500 ms render-thread stall, and —
-                // unlike the default-library fallback chain below, which renders
-                // sky-only for custom because it lacks the FractalTypeCustom arm —
-                // the fractal stays correct on screen. `insertBuiltRenderPipeline`
-                // clears the fast-path when the async build lands, so the exact
-                // pipeline is picked up within a frame of completion.
-                //
-                // Hashes are fixed-length, so the "CX<hash>_" prefix can't
-                // cross-match a different formula.
-                let nearMatchCustomPipeline: MTLRenderPipelineState? = customShaderHash.flatMap { hash in
-                    let prefix = "CX\(hash)_FT\(fractalType.rawValue)_"
-                    guard let key = pipelineCache.keys.first(where: {
-                        $0.hasPrefix(prefix) && $0.contains(sceneFeatureKey + "_N")
-                    }) else {
-                        return nil
-                    }
-                    return pipelineCache[key]
-                }
-
-                if let nearMatch = nearMatchCustomPipeline {
-                    enqueueBackgroundPipelineBuild(
-                        cacheKey: cacheKey,
-                        config: exactConfig
-                    )
-                    recordPipelineTelemetry(renderSource: "custom-async-near-match")
-                    lastLoggedPipelineKey = cacheKey
-                    customSceneDiagnostic("🔬 [CSDiag] selectPipeline FT=custom ASYNC enqueued, serving same-formula near-match — key=\(cacheKey)")
-                    return cacheSelectedRenderPipeline(
-                        nearMatch,
-                        iterations: iterations,
-                        raySteps: raySteps,
-                        neonMode: neonMode,
-                        colorIterations: colorIterations,
-                        fractalTypeRawValue: fractalType.rawValue,
-                        mandelbulbPower: mandelbulbPower,
-                        activeCustomHash: activeCustomHash,
-                        bubbleEnabled: bubbleEnabled,
-                        isSpecialized: true
-                    )
-                }
-
-                // No pipeline cached for this formula yet — build the FIRST one
-                // synchronously so the first frame after activation is correct (a
-                // one-time cost per formula switch, not per slider tick).
-                do {
-                    let pipeline = try Renderer.buildSpecializedPipeline(
-                        device: device,
-                        layerRenderer: layerRenderer,
-                        rasterSampleCount: rasterSampleCount,
-                        mtlVertexDescriptor: mtlVertexDescriptor,
-                        config: exactConfig,
-                        fragmentFunctionName: "fragmentShader",
-                        library: library,
-                        archive: renderPipelineArchive
-                    )
-                    pipelineCache[cacheKey] = pipeline
-                    lastLoggedPipelineKey = cacheKey
-                    result = pipeline
-                    recordPipelineTelemetry(renderSource: "custom-exact-build-sync-first")
-                    customSceneDiagnostic("🔬 [CSDiag] ✅ selectPipeline FT=custom built specialized pipeline (sync, first build) — key=\(cacheKey)")
-                    return cacheSelectedRenderPipeline(
-                        result,
-                        iterations: iterations,
-                        raySteps: raySteps,
-                        neonMode: neonMode,
-                        colorIterations: colorIterations,
-                        fractalTypeRawValue: fractalType.rawValue,
-                        mandelbulbPower: mandelbulbPower,
-                        activeCustomHash: activeCustomHash,
-                        bubbleEnabled: bubbleEnabled,
-                        isSpecialized: true
-                    )
-                } catch {
-                    print("❌ [CustomScene] Exact render pipeline build failed: \(error)")
-                    customSceneDiagnostic("🔬 [CSDiag] ⚠️ selectPipeline FT=custom build FAILED → falling through to default-library fallback chain (will render fog/sky only) — error=\(error)")
-                }
-            } else {
-                enqueueBackgroundPipelineBuild(
-                    cacheKey: cacheKey,
-                    config: exactConfig
-                )
+            enqueueBackgroundPipelineBuild(cacheKey: cacheKey, config: exactConfig)
+            if let generic = frameShaderBinding?.pipeline {
+                recordPipelineTelemetry(renderSource: "custom-generic-ready")
+                return cacheSelectedRenderPipeline(
+                    generic, iterations: iterations, raySteps: raySteps,
+                    neonMode: neonMode, colorIterations: colorIterations,
+                    fractalTypeRawValue: fractalType.rawValue,
+                    mandelbulbPower: mandelbulbPower, activeCustomHash: activeCustomHash,
+                    bubbleEnabled: bubbleEnabled, isSpecialized: false)
             }
+            if fractalType == .custom { scheduleCustomLibrarySelfHeal() }
 
             // 3. Try FT-specific neon=off quality-preset fallback.
             let fallbackKey = keyContext.exactKey(neonEnabled: false)
@@ -909,10 +810,11 @@ extension Renderer {
                                maxRaySteps: Int,
                                request: ComputePipelineRequest? = nil) -> MTLComputePipelineState? {
         let frameSettings = request?.settings ?? appModel.renderSettings.snapshot()
+        bindFrameShader(frameSettings.shaderBinding)
         let fractalType = frameSettings.fractalType
         let formulaParams = frameSettings.formulaParams
-        let features = PipelineFeatureSnapshot(settings: frameSettings, hasCustomLibrary: customShaderHash != nil)
-        let activeCustomHash = customShaderHash
+        let features = PipelineFeatureSnapshot(settings: frameSettings, hasCustomLibrary: frameShaderBinding?.hash != nil)
+        let activeCustomHash = frameShaderBinding?.hash
         let mbPowerInt = FormulaCatalog.specializedMandelbulbPower(
             fractalType: fractalType,
             formulaParams: formulaParams
@@ -1139,7 +1041,7 @@ extension Renderer {
 
     private func acceptsCompletedCustomPipelineBuild(forKey key: String) -> Bool {
         guard key.hasPrefix("CX") else { return true }
-        guard let activeHash = customShaderHash else { return false }
+        guard let activeHash = frameShaderBinding?.hash else { return false }
         return key.hasPrefix("CX\(activeHash)_")
     }
 
@@ -1296,7 +1198,7 @@ extension Renderer {
         // Snapshot the active custom library at enqueue time so the eventual
         // build matches the cache key prefix. `MTLLibrary` is thread-safe.
         let customLibrary: MTLLibrary? =
-            cacheKey.hasPrefix("CX") ? customShaderLibrary : nil
+            cacheKey.hasPrefix("CX") ? frameShaderBinding?.library : nil
         // PipelineBinaryArchive is Sendable + internally locked, so it crosses
         // safely into the detached build.
         let archiveRef = renderPipelineArchive
@@ -1349,7 +1251,7 @@ extension Renderer {
         let device = self.device
         // Resolve the appropriate library: custom library for `.custom`, else default.
         let library: MTLLibrary?
-        if cacheKey.hasPrefix("CX"), let custom = customShaderLibrary {
+        if cacheKey.hasPrefix("CX"), let custom = frameShaderBinding?.library {
             library = custom
         } else {
             library = Renderer.bundledDefaultLibrary(device: device)

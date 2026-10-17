@@ -30,14 +30,22 @@ struct ThresholdMacApp: App {
         }
     }
 
+    private var isHeadlessTestHost: Bool {
+        ProcessInfo.processInfo.environment["THRESHOLD_HEADLESS_TEST_HOST"] == "1"
+    }
+
     var body: some Scene {
         Window("Threshold", id: appModel.menuWindowID) {
-            ThresholdMacRootView()
-                .environment(appModel)
-                .onOpenURL { url in
-                    appModel.openExternalFile(url)
-                }
+            if !isHeadlessTestHost {
+                ThresholdMacRootView()
+                    .environment(appModel)
+                    .onOpenURL { url in
+                        appModel.openExternalFile(url)
+                    }
+            }
         }
+        .defaultLaunchBehavior(isHeadlessTestHost ? .suppressed : .automatic)
+        .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 1780, height: 920)
         .windowResizability(.contentMinSize)
         .onChange(of: scenePhase) { _, newPhase in
@@ -54,6 +62,8 @@ struct ThresholdMacApp: App {
             ThresholdControlsWindowView()
                 .environment(appModel)
         }
+        .defaultLaunchBehavior(isHeadlessTestHost ? .suppressed : .automatic)
+        .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 1040, height: 820)
         .windowResizability(.contentMinSize)
 
@@ -65,6 +75,8 @@ struct ThresholdMacApp: App {
             AnimationEditorWindowView()
                 .environment(appModel)
         }
+        .defaultLaunchBehavior(isHeadlessTestHost ? .suppressed : .automatic)
+        .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 1120, height: 760)
         .windowResizability(.contentMinSize)
 
@@ -72,6 +84,8 @@ struct ThresholdMacApp: App {
             FirstLaunchWindowView()
                 .environment(appModel)
         }
+        .defaultLaunchBehavior(isHeadlessTestHost ? .suppressed : .automatic)
+        .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 780, height: 600)
         .windowResizability(.contentSize)
         // On first launch the safety flow is already presented as a mandatory
@@ -86,6 +100,8 @@ struct ThresholdMacApp: App {
             FormulaEditorWindowView()
                 .environment(appModel)
         }
+        .defaultLaunchBehavior(isHeadlessTestHost ? .suppressed : .automatic)
+        .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 1180, height: 720)
         .windowResizability(.contentMinSize)
 
@@ -161,6 +177,10 @@ private struct ThresholdControlsWindowView: View {
         }
         .frame(minWidth: 980, minHeight: 576)
         .background(Color(white: 0.09))
+        .environment(\.onParameterSliderInteraction, {
+            appModel.requestControlsWindowDismissal()
+            dismissWindow(id: AppModel.controlsWindowID)
+        })
         .onAppear {
             // A Window-menu request (or an in-flight open request) must not
             // punch through recording mode after its hide transition has won.

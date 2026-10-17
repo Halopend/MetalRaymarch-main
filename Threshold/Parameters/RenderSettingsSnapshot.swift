@@ -1,8 +1,27 @@
 import Foundation
 import simd
+@preconcurrency import Metal
+
+/// Immutable GPU resources retained by the scene snapshot that selected them.
+final class SceneShaderBinding: @unchecked Sendable {
+    let id = UUID()
+    let library: MTLLibrary
+    let hash: String
+    let pipeline: MTLRenderPipelineState
+    let formula: EmbeddedFormula?
+
+    init(library: MTLLibrary, hash: String, pipeline: MTLRenderPipelineState, formula: EmbeddedFormula?) {
+        self.library = library; self.hash = hash; self.pipeline = pipeline; self.formula = formula
+    }
+}
+
+
+
 
 /// Immutable render input captured at a completed scene transaction.
 struct RenderSettingsSnapshot: Sendable {
+    var formulaDefinition: EmbeddedFormula? = nil
+    var shaderBinding: SceneShaderBinding? = nil
     let minDistance: Float
     let scale: Float
     let position: SIMD3<Float>
@@ -259,7 +278,7 @@ struct PipelineFeatureSnapshot: Equatable, Sendable {
     let hasHandField: Bool
 
     init(settings: RenderSettingsSnapshot, hasCustomLibrary: Bool) {
-        safetyBubble = settings.fractalType != .mandelbulb && settings.safetyBubbleEnabled
+        safetyBubble = settings.safetyBubbleEnabled
         coherentPacket = settings.coherentPacketEnabled
         hasSpaceWarp = settings.spaceWarpStack.count > 0 || hasCustomLibrary
         hasEnvScrunch = settings.envScrunchEnabled

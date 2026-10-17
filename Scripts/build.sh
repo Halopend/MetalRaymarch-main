@@ -80,6 +80,9 @@ build_mac()      { xcodebuild build "${COMMON_FLAGS[@]}" -scheme ThresholdMac  -
 build_vision()   { xcodebuild build "${COMMON_FLAGS[@]}" -scheme Threshold     -destination 'generic/platform=visionOS'; }
 build_ios()      { xcodebuild build "${COMMON_FLAGS[@]}" -scheme ThresholdiOS  -destination 'generic/platform=iOS'; }
 run_xcode_tests() {
+    # Hosted unit tests exercise Metal explicitly; avoid a competing live viewport
+    # and foreground app windows while the test runner owns the process.
+    export TEST_RUNNER_THRESHOLD_HEADLESS_TEST_HOST=1
     if [[ -n "${THRESHOLD_RESULT_BUNDLE_PATH:-}" ]]; then
         xcodebuild "$@" "${COMMON_FLAGS[@]}" "${TEST_FLAGS[@]}" \
             -resultBundlePath "$THRESHOLD_RESULT_BUNDLE_PATH" \

@@ -82,7 +82,9 @@ enum FractalModelType: Int32, CaseIterable {
             return DEMarchProfile(omegaCap: 1.1, hitThresholdScale: 0.25, startDistance: 0.005)
         case .quaternionJulia:
             return DEMarchProfile(omegaCap: 1.1, hitThresholdScale: 1.0, startDistance: 0.05)
-        case .theliPseudoKleinian, .kleinian, .constructionPrimitive, .custom:
+        case .custom:
+            return descriptor.declaredMarchProfile ?? DEMarchProfile(omegaCap: 1.2, hitThresholdScale: 1.0, startDistance: 0.05)
+        case .theliPseudoKleinian, .kleinian, .constructionPrimitive:
             return DEMarchProfile(omegaCap: 1.2, hitThresholdScale: 1.0, startDistance: 0.05)
         }
     }
@@ -91,7 +93,7 @@ enum FractalModelType: Int32, CaseIterable {
 /// Formula-specific numerical tuning consumed by the march via
 /// `PrecomputedFractalParams` (deOmegaCap / deHitThresholdScale /
 /// deStartDistance). See `FractalModelType.deMarchProfile`.
-struct DEMarchProfile: Sendable {
+struct DEMarchProfile: Codable, Equatable, Sendable {
     let omegaCap: Float
     let hitThresholdScale: Float
     let startDistance: Float

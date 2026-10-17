@@ -18,6 +18,7 @@
 #include "Shaders/Post/PostEffects.h"
 #include "Shaders/Rendering/Lighting.h"
 #include "Shaders/Common/RayReconstruction.h"
+#ifndef THRESHOLD_FRAGMENT_ONLY
 #include "Shaders/Temporal/Reprojection.h"
 #include "Shaders/Post/ComputeOutput.h"
 #include "Shaders/Common/AdaptiveTypes.h"
@@ -27,12 +28,15 @@
 #include "Shaders/Rendering/AdaptiveMarch.h"
 #include "Shaders/Rendering/AdaptiveShading.h"
 #include "Shaders/Rendering/AdaptiveRaymarch.h"
+#endif
 #include "Shaders/Overlays/SpringBlob.h"
 #include "Shaders/Rendering/FragmentRaymarch.h"
 #include "Shaders/Post/EdgeDetection.h"
 #include "Shaders/Rendering/FragmentShaders.h"
+#ifndef THRESHOLD_FRAGMENT_ONLY
 #include "Shaders/Post/RCAS.h"
 #include "Shaders/Post/MetalFXResolve.h"
 #include "Shaders/Temporal/MotionVectors.h"
 #include "Shaders/Cache/DistanceCache.h"
 #include "Shaders/Overlays/SpatialRadialMenu.h"
+#endif

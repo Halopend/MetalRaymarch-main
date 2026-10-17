@@ -153,6 +153,7 @@ actor Renderer {
     var lastCustomLibrarySelfHealAttempt: TimeInterval = 0
     /// Invalidates an older async formula compile when a newer scene/formula
     /// activation starts before it finishes.
+    var frameShaderBinding: SceneShaderBinding?
     var customShaderActivationGeneration: UInt64 = 0
 
     // MRU list of custom-formula hashes whose specialized pipelines stay
@@ -749,10 +750,11 @@ actor Renderer {
                 // the composable transform-stack codegen (read from RenderSettings)
                 // so a built-in fractal + stack compiles a specialized library.
                 appModel.activateEmbeddedFormulaHandler = { [renderSettings = appModel.renderSettings] formula in
-                    try await renderer.activateEmbeddedFormula(
+                    let prepared = try await renderer.activateEmbeddedFormula(
                         formula,
                         warpStackSource: renderSettings.warpStackCodegenSource,
                         warpStackSignature: renderSettings.warpStackCodegenSignature)
+                    if let formula, let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
                 }
 
                 // Browse-tab prewarm: compile a formula's library into the
@@ -837,31 +839,7 @@ actor Renderer {
             // `scheduleCustomLibrarySelfHeal` swaps the custom DE in once the
             // library is ready). The compile itself is also off-thread now
             // (CustomShaderCompiler.library uses the async makeLibrary API).
-            let (pendingFormula, pendingWarpStackSource, pendingWarpStackSignature) = await MainActor.run {
-                (
-                    appModel.activeEmbeddedFormula,
-                    appModel.renderSettings.warpStackCodegenSource,
-                    appModel.renderSettings.warpStackCodegenSignature
-                )
-            }
-            if let pending = pendingFormula, !pending.isBundledConstructionPrimitive {
-                customSceneDiagnostic("🔬 [CSDiag] Handler ready — scheduling deferred activation for '\(pending.name)' hash=\(pending.shortHash) (concurrent; does NOT block first frame)")
-                Task {
-                    do {
-                        // Keep cold-start activation aligned with the normal
-                        // scene-load handler. Omitting the live transform-stack
-                        // source/signature can overwrite the correct library
-                        // with an s0/default-stack variant.
-                        try await renderer.activateEmbeddedFormula(
-                            pending,
-                            warpStackSource: pendingWarpStackSource,
-                            warpStackSignature: pendingWarpStackSignature
-                        )
-                    } catch {
-                        customSceneDiagnostic("🔬 [CSDiag] ❌ Deferred activation failed: \(error)")
-                    }
-                }
-            }
+            // The handler didSet owns startup preparation and deferred scene commits.
 
             guard !Task.isCancelled else {
                 await MainActor.run {
@@ -1210,6 +1188,7 @@ actor Renderer {
         let evaluatedFrame = sceneFrameCoordinator?.frame(input)
             ?? EvaluatedSceneFrame.capture(settings, at: input.timestamp)
         let settingsSnapshot = evaluatedFrame.settings
+        bindFrameShader(settingsSnapshot.shaderBinding)
         frameBreakdown.settingsUpdateMs = (CACurrentMediaTime() - settingsUpdateStart) * 1000.0
 
         let updateGameStateStart = CACurrentMediaTime()

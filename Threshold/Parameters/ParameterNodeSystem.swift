@@ -598,12 +598,7 @@ final class ParameterNodeRegistry: @unchecked Sendable {
 
     private static func formulaMotionStrategy(for type: FractalModelType,
                                               index: Int) -> ParameterMotionStrategy {
-        switch (type, index) {
-        case (.mandelbox, 0...2):
-            return .smoothDamp
-        default:
-            return .layerLerp
-        }
+        type.descriptor.geometryBindings?.indices.contains(index) == true ? .smoothDamp : .layerLerp
     }
 
     /// Slice 7: generate a `ParameterDescriptor` for a formula param so formula nodes

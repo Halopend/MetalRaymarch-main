@@ -1411,35 +1411,20 @@ FORCE_INLINE FractalParams makeFractalParamsFromPrecomputed(
 // When FC_FRACTAL_ITERATIONS is defined (via function constants), loopCount becomes
 // a compile-time constant and the Metal compiler automatically fully unrolls the loop.
 // No pragma hints needed - the compiler is smart enough to optimize constant-bound loops.
-FORCE_INLINE float Map(float3 pos, FractalParams params, int iterations,
-                       bool applyWorldFields = true)
-{
-    float4 p = float4(pos, 1.0);
-    float4 p0 = p;
+FORCE_INLINE FormulaEvaluationContext formulaContext(FractalParams p) {
+    return {p.scale, p.absScalem1, p.absScalePow, p.sphereRadiusSq,
+            p.foldingLimit, p.sphereProjBlend, p.sphereProjRadius, 0.0f, false};
+}
+FORCE_INLINE bool formulaUsesContext(int type) {
+#ifdef THRESHOLD_CONTEXT_FORMULA
+    if (type == FractalTypeCustom) return true;
+#endif
+    return type == FractalTypeMandelbox;
+}
 
-    float invSphereRadiusSq = 1.0f / params.sphereRadiusSq;
-    const float foldingLimit = params.foldingLimit;
-
-    // When FC_FRACTAL_ITERATIONS is defined, this becomes a compile-time constant
-    // and the compiler will automatically unroll the loop.
-    const int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
-
-    if (FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f) {
-        for (int i = 0; i < loopCount; i++) {
-            MAP_ITERATION_PROJ(p, p0, foldingLimit, params, invSphereRadiusSq, params.sphereProjBlend, params.sphereProjRadius);
-        }
-    } else {
-        for (int i = 0; i < loopCount; i++) {
-            MAP_ITERATION_BASIC(p, p0, foldingLimit, params, invSphereRadiusSq);
-        }
-    }
-
-    // Final distance estimate
-    float d = (length(p.xyz) - params.absScalem1) / p.w - params.absScalePow;
-
+FORCE_INLINE float Map(float3 pos, FractalParams params, int iterations, bool applyWorldFields = true) {
+    float d = BundledFormulas::MandelboxDistance(pos, formulaContext(params), (is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations));
     if (applyWorldFields) {
-        // Camera/environment fields live in model space, outside any fractal
-        // domain warp. Unified callers pass false and compose them afterward.
         d = applySafetyBubble(d, pos, params);
         d = applyHandAttraction(d, pos, params);
     }
@@ -1452,29 +1437,8 @@ FORCE_INLINE float Map(float3 pos, FractalParams params, int iterations,
 // Removes ALL tracking: no trap, no trapIter, no trapPos, no Jacobian.
 // Just pure box fold → sphere fold → scale, returning distance.
 // This saves ~6 extra ops per iteration vs the full tracking variant.
-FORCE_INLINE float MapDistOnly(float3 pos, FractalParams params, int iterations,
-                               bool applyWorldFields = true)
-{
-    float4 p = float4(pos, 1.0);
-    float4 p0 = p;
-
-    float invSphereRadiusSq = 1.0f / params.sphereRadiusSq;
-    const float foldingLimit = params.foldingLimit;
-
-    const int loopCount = is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations;
-
-    if (FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f) {
-        for (int i = 0; i < loopCount; i++) {
-            MAP_ITERATION_PROJ(p, p0, foldingLimit, params, invSphereRadiusSq, params.sphereProjBlend, params.sphereProjRadius);
-        }
-    } else {
-        for (int i = 0; i < loopCount; i++) {
-            MAP_ITERATION_BASIC(p, p0, foldingLimit, params, invSphereRadiusSq);
-        }
-    }
-
-    float d = (length(p.xyz) - params.absScalem1) / p.w - params.absScalePow;
-
+FORCE_INLINE float MapDistOnly(float3 pos, FractalParams params, int iterations, bool applyWorldFields = true) {
+    float d = BundledFormulas::MandelboxDistance(pos, formulaContext(params), (is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations));
     if (applyWorldFields) {
         d = applySafetyBubble(d, pos, params);
         d = applyHandAttraction(d, pos, params);
@@ -1503,61 +1467,8 @@ FORCE_INLINE float MapDistOnly(float3 pos, FractalParams params, int iterations,
 // Runs the fold iteration in half precision since this is only used in
 // coarse passes where distance thresholds are large.
 
-FORCE_INLINE float MapContinuous(float3 pos, FractalParams params,
-                                 float fractionalIterations, bool applyWorldFields = true)
-{
-    int itersFloor = int(fractionalIterations);
-    float frac = fractionalIterations - float(itersFloor);
-    itersFloor = max(itersFloor, 1);
-
-    half4 p = half4(half3(pos), 1.0h);
-    half4 p0 = p;
-
-    half hFold = half(params.foldingLimit);
-    half4 hScale = half4(params.scale);
-    half hSphRSq = half(params.sphereRadiusSq);
-    half hInvSphRSq = 1.0h / hSphRSq;
-    // Coarse pass must mirror the fine Map's sphere projection, else the
-    // over-relaxed marcher seeds startT from the un-projected (box) silhouette
-    // and tunnels through the projected surface.
-    bool useProj = FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f;
-    half hProjBlend = half(params.sphereProjBlend);
-    half hProjRadius = half(params.sphereProjRadius);
-
-    // Run floor(N) iterations
-    if (useProj) {
-        for (int i = 0; i < itersFloor; i++) {
-            MAP_ITERATION_HALF_PROJ(p, p0, hFold, hScale, hSphRSq, hInvSphRSq, hProjBlend, hProjRadius);
-        }
-    } else {
-        for (int i = 0; i < itersFloor; i++) {
-            MAP_ITERATION_HALF(p, p0, hFold, hScale, hSphRSq, hInvSphRSq);
-        }
-    }
-
-    // Distance after floor(N) iterations
-    float dFloor = (length(float3(p.xyz)) - params.absScalem1) / float(p.w) - params.absScalePow;
-
-    // If fractional part is negligible, skip the extra iteration
-    if (frac < 0.01f) {
-        if (applyWorldFields) {
-            dFloor = applySafetyBubble(dFloor, pos, params);
-            dFloor = applyHandAttraction(dFloor, pos, params);
-        }
-        return dFloor;
-    }
-
-    // Run one more iteration for ceil(N)
-    if (useProj) {
-        MAP_ITERATION_HALF_PROJ(p, p0, hFold, hScale, hSphRSq, hInvSphRSq, hProjBlend, hProjRadius);
-    } else {
-        MAP_ITERATION_HALF(p, p0, hFold, hScale, hSphRSq, hInvSphRSq);
-    }
-    float dCeil = (length(float3(p.xyz)) - params.absScalem1) / float(p.w) - params.absScalePow;
-
-    // Smooth interpolation between floor and ceil distance estimates
-    float d = mix(dFloor, dCeil, frac);
-
+FORCE_INLINE float MapContinuous(float3 pos, FractalParams params, float fractionalIterations, bool applyWorldFields = true) {
+    float d = BundledFormulas::MandelboxContinuous(pos, formulaContext(params), fractionalIterations);
     if (applyWorldFields) {
         d = applySafetyBubble(d, pos, params);
         d = applyHandAttraction(d, pos, params);
@@ -1604,7 +1515,7 @@ FORCE_INLINE SpaceTransform applySpaceTransforms(float3 pos, int type, FractalPa
     SpaceTransform r;
     r.point = pos;
     r.deScale = 1.0f;
-    if (type != FractalTypeMandelbox) {
+    if (!formulaUsesContext(type)) {
         // One fused sphere-projection eval (point + DE divisor) instead of two calls.
         if (FC_SPHERE_PROJECTION_ON) {
             SpaceTransform sp = sphereProjectionTransform(pos, params.sphereProjBlend, params.sphereProjRadius);
@@ -1630,7 +1541,7 @@ FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
-    float d = FractalDE_Dispatch(w.point, type, fp, loopCount) / w.deScale;
+    float d = FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)) / w.deScale;
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }
@@ -1645,7 +1556,7 @@ FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params,
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations;
-    float d = FractalDE_Dispatch(w.point, type, fp, loopCount) / w.deScale;
+    float d = FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)) / w.deScale;
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }
@@ -1659,6 +1570,15 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
         d = applySafetyBubble(d, pos, params);
         return applyHandAttraction(d, pos, params);
     }
+#ifdef THRESHOLD_CONTEXT_FORMULA
+    if (type == FractalTypeCustom) {
+        FormulaEvaluationContext context = formulaContext(params);
+        context.fractional = true;
+        context.fractionalIterations = fractionalIterations;
+        float d = FractalDE_Dispatch(w.point, type, fp, max(int(fractionalIterations), 1), context) / w.deScale;
+        return applyHandAttraction(applySafetyBubble(d, pos, params), pos, params);
+    }
+#endif
     // Formula DEs do not support Mandelbox-style fractional interpolation yet.
     // For Mandelbulb/MandelbulbJulia, rounding up keeps the coarse pass
     // conservative and avoids underestimating surface complexity near the front shell.
@@ -1667,7 +1587,7 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
     int loopCount = max(isMB
                         ? int(ceil(fractionalIterations))
                         : int(fractionalIterations), 1);
-    float d = FractalDE_Dispatch(w.point, type, fp, loopCount) / w.deScale;
+    float d = FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)) / w.deScale;
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }

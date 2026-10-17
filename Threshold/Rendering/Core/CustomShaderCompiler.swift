@@ -7,10 +7,10 @@
 //  Strategy
 //  --------
 //  Apple's `MTLDevice.makeLibrary(source:)` cannot resolve `#include "..."` for
-//  bundled headers. To produce a self-contained Metal source we concatenate every
-//  header that the static build relies on (`ShaderTypes.h`, `FractalFormulaCommon.h`,
-//  every per-formula header, and `Shaders.metal`) — these source bodies live in the
-//  build-generated `EmbeddedMetalSources` enum.
+//  bundled headers. The self-contained compilation unit uses the shared ABI,
+//  renderer assembly and declared formula dependencies from EmbeddedMetalSources.
+//  Legacy formulas retain their implicit access to all bundled helpers. A
+//  fragment profile preprocesses out compute-only modules for viewport/Quick Look.
 //  The user's DE source from `EmbeddedFormula.metalSource` is spliced in before
 //  `FractalFormulas.h`, and the dispatch switches gain a `case FractalTypeCustom`
 //  arm via the marker comments `// __CUSTOM_DISPATCH_DIST__` and
@@ -91,28 +91,14 @@ actor CustomShaderCompiler {
         // Formula type declarations + helpers.
         pieces.append(stripLocalIncludes(EmbeddedMetalSources.fractalFormulaCommonH))
 
-        // Built-in formula headers — Shaders.metal still references their dispatch
-        // arms even though only the custom case runs on this pipeline.
-        let builtIns: [String] = [
-            EmbeddedMetalSources.mandelbulbH,
-            EmbeddedMetalSources.mengerH,
-            EmbeddedMetalSources.quaternionJuliaH,
-            EmbeddedMetalSources.octahedronH,
-            EmbeddedMetalSources.mengerSphereH,
-            EmbeddedMetalSources.theliPseudoKleinianH,
-            EmbeddedMetalSources.kleinianH,
-            EmbeddedMetalSources.boxFoldMandelbulbH,
-        ]
-        for body in builtIns {
-            pieces.append(stripLocalIncludes(body))
-        }
-
         return pieces.joined(separator: "\n\n")
     }()
 
     private static let strippedDispatchTemplate = stripLocalIncludes(EmbeddedMetalSources.fractalFormulasH)
     private static let synthesizedSourceSuffix = shaderSections.body
 
+    enum Profile: Sendable { case full, fragment }
+    private let profile: Profile
     private let device: MTLDevice
     private var libraryCache: [String: MTLLibrary] = [:]
     private struct Compilation {
@@ -134,12 +120,20 @@ actor CustomShaderCompiler {
 
     init(device: MTLDevice) {
         self.device = device
+        self.profile = .full
+        self.compileOverride = nil
+    }
+
+    init(device: MTLDevice, profile: Profile) {
+        self.device = device
+        self.profile = profile
         self.compileOverride = nil
     }
 
     /// Inject the compilation operation for deterministic lifecycle tests.
     init(device: MTLDevice, compile: @escaping @Sendable (String) async throws -> MTLLibrary) {
         self.device = device
+        self.profile = .full
         self.compileOverride = compile
     }
 
@@ -187,7 +181,7 @@ actor CustomShaderCompiler {
             statistics.coalescedRequests += 1
             return try await pending.task.value
         }
-        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, warpStackSource: warpStackSource)
+        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, warpStackSource: warpStackSource, profile: profile)
         let device = self.device
         let compileOverride = self.compileOverride
         let formulaName = fractal?.name ?? spaceWarp?.name ?? "effect"
@@ -273,7 +267,7 @@ actor CustomShaderCompiler {
     /// injected at `// __CUSTOM_SPACE_WARP__`. Either may be nil (the corresponding
     /// markers keep their built-in defaults).
     static func synthesizeSource(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?,
-                                 warpStackSource: String? = nil) throws -> String {
+                                 warpStackSource: String? = nil, profile: Profile = .full) throws -> String {
         // The pieces preceding the user's DE source come from ONE helper shared
         // with `fractalUserSourceStartLine`, so compile-log line mapping can
         // never drift from the actual layout.
@@ -290,7 +284,7 @@ actor CustomShaderCompiler {
         // present; otherwise the markers stay as comments (FractalTypeCustom → far).
         let dispatchH: String
         if let fractal {
-            dispatchH = try injectCustomDispatch(Self.strippedDispatchTemplate, stem: fractal.functionStem)
+            dispatchH = try injectCustomDispatch(Self.strippedDispatchTemplate, stem: fractal.functionStem, usesContext: fractal.shaderContract?.version == 2)
         } else {
             dispatchH = Self.strippedDispatchTemplate
         }
@@ -309,6 +303,7 @@ actor CustomShaderCompiler {
         if let warpStackSource {
             suffix = try injectSpaceWarpStack(suffix, generated: warpStackSource)
         }
+        if profile == .fragment { pieces.append("#define THRESHOLD_FRAGMENT_ONLY 1") }
         pieces.append(suffix)
 
         return pieces.joined(separator: "\n\n")
@@ -325,6 +320,11 @@ actor CustomShaderCompiler {
         if let fractal { pieces.append("// Fractal: \(fractal.id) — \(fractal.name) [\(fractal.shortHash)]") }
         if let spaceWarp { pieces.append("// Space warp: \(spaceWarp.id) — \(spaceWarp.name) [\(spaceWarp.shortHash)]") }
         pieces.append(Self.synthesizedSourcePrefix)
+        pieces.append("namespace BundledFormulas {\n" + stripLocalIncludes(EmbeddedMetalSources.mandelboxH) + "\n}")
+        if fractal?.shaderContract?.version == 2 { pieces.append("#define THRESHOLD_CONTEXT_FORMULA 1") }
+        let modules = FormulaSourceModule.resolve(fractal?.shaderContract?.dependencies ?? FormulaSourceModule.allCases)
+        for module in modules { pieces.append(stripLocalIncludes(module.source)) }
+        if fractal?.shaderContract != nil { pieces.append("#define THRESHOLD_SELECTED_FORMULA 1") }
         if let fractal { pieces.append("// === Embedded fractal source — '\(fractal.id)' ===") }
         return pieces
     }
@@ -414,20 +414,21 @@ actor CustomShaderCompiler {
     /// Inject `case FractalTypeCustom: return DE_<stem>...` arms into both
     /// dispatch switches by replacing the `// __CUSTOM_DISPATCH_*__` markers
     /// embedded in `FractalFormulas.h`.
-    static func injectCustomDispatch(_ src: String, stem: String) throws -> String {
+    static func injectCustomDispatch(_ src: String, stem: String, usesContext: Bool = false) throws -> String {
         let distMarker  = "// __CUSTOM_DISPATCH_DIST__"
         let orbitMarker = "// __CUSTOM_DISPATCH_ORBIT__"
 
         guard src.contains(distMarker)  else { throw CustomShaderCompilerError.missingDispatchMarker(distMarker) }
         guard src.contains(orbitMarker) else { throw CustomShaderCompilerError.missingDispatchMarker(orbitMarker) }
 
+        let contextArgument = usesContext ? ", context" : ""
         let distArm = """
             case FractalTypeCustom:
-                return DE_\(stem)_Dist(pos, fp, fp.rotMatrix1, iterations);
+                return DE_\(stem)_Dist(pos, fp, fp.rotMatrix1, iterations\(contextArgument));
         """
         let orbitArm = """
             case FractalTypeCustom:
-                return DE_\(stem)(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
+                return DE_\(stem)(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit\(contextArgument));
         """
 
         return src

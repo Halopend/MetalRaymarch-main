@@ -44,6 +44,70 @@ final class RenderSettings: @unchecked Sendable {
     // A scene transaction nests existing property accessors. One recursive lock
     // protects both individual accesses and complete scene/evaluation commits;
     // readers cannot capture the middle of a preset or keyframe application.
+    private var preparedShaders: [String: SceneShaderBinding] = [:]
+    private var preparedShaderOrder: [String] = []
+    private var requestedShaderHash: String?
+    private var selectedShader: SceneShaderBinding?
+    private var selectedFormula: EmbeddedFormula?
+    private var selectedFormulaDescriptor = CustomFractalDescriptor.placeholder
+
+    /// Preparation cannot change the visible scene. Rebinding the same formula
+    /// after renderer startup is safe: its settings already request that formula.
+    func registerPreparedShader(_ binding: SceneShaderBinding, for formula: EmbeddedFormula) {
+        withSceneTransaction {
+            let key = formula.sourceHash
+            preparedShaders[key] = binding
+            preparedShaderOrder.removeAll { $0 == key }
+            preparedShaderOrder.append(key)
+            while preparedShaderOrder.count > 8 {
+                preparedShaders.removeValue(forKey: preparedShaderOrder.removeFirst())
+            }
+            if requestedShaderHash == key,
+               selectedShader?.library !== binding.library || selectedShader?.pipeline !== binding.pipeline {
+                selectedShader = binding
+                _sceneLoadGeneration &+= 1
+            }
+        }
+    }
+
+    /// Call within the transaction that applies this formula's parameters.
+    func selectFormulaShader(_ formula: EmbeddedFormula?) {
+        withSceneTransaction {
+            selectedFormula = formula
+            selectedFormulaDescriptor = formula.map { CustomFractalDescriptor(formula: $0) } ?? .placeholder
+            requestedShaderHash = formula?.isBundledConstructionPrimitive == true ? nil : formula?.sourceHash
+            selectedShader = requestedShaderHash.flatMap { preparedShaders[$0] }
+            if _fractalType == .custom, let bindings = geometryBindingsLocked {
+                if let index = bindings.minDistance { _minDistance = FormulaCatalog.getParam(_formulaParams, index: index); _targetMinDistance = _minDistance }
+                if let index = bindings.foldingLimit { _foldingLimit = FormulaCatalog.getParam(_formulaParams, index: index); _targetFoldingLimit = _foldingLimit }
+                if let index = bindings.sphereRadius { _sphereRadius = FormulaCatalog.getParam(_formulaParams, index: index); _targetSphereRadius = _sphereRadius }
+                if let index = bindings.fractalScale { _fractalScale = FormulaCatalog.getParam(_formulaParams, index: index); _targetFractalScale = _fractalScale }
+            }
+        }
+    }
+
+    private var geometryBindingsLocked: FormulaGeometryBindings? {
+        (_fractalType == .custom ? selectedFormulaDescriptor : _fractalType.descriptor).geometryBindings
+    }
+
+    var geometryBindings: FormulaGeometryBindings? { withLock { geometryBindingsLocked } }
+
+    private func writeBoundGeometryParamLocked(_ index: Int?, _ value: Float) {
+        guard let index else { return }
+        FormulaCatalog.setParam(&_formulaParams, index: index, value: value)
+        if !_isAnimationPlaying { _animationBaseFormulaParams[index] = value }
+    }
+
+    /// Formula slots are authored targets; dedicated geometry channels own smoothing.
+    /// Both internal and portable formulas use this mapping.
+    private func syncBoundGeometryTargetsLocked() {
+        guard let bindings = geometryBindingsLocked else { return }
+        if let index = bindings.minDistance { _targetMinDistance = FormulaCatalog.getParam(_formulaParams, index: index) }
+        if let index = bindings.foldingLimit { _targetFoldingLimit = FormulaCatalog.getParam(_formulaParams, index: index) }
+        if let index = bindings.sphereRadius { _targetSphereRadius = FormulaCatalog.getParam(_formulaParams, index: index) }
+        if let index = bindings.fractalScale { _targetFractalScale = FormulaCatalog.getParam(_formulaParams, index: index) }
+    }
+
     private let _lock = NSRecursiveLock()
     private var _persistenceSuppressionDepth: Int = 0
     private var _sceneReplacementDepth = 0
@@ -588,7 +652,7 @@ final class RenderSettings: @unchecked Sendable {
 
     var minDistance: Float {
         get { withLock { _minDistance } }
-        set { withLock { _minDistance = newValue } }
+        set { withLock { _minDistance = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.minDistance, newValue) } }
     }
     
     var scale: Float {
@@ -647,7 +711,7 @@ final class RenderSettings: @unchecked Sendable {
 
     var fractalScale: Float {
         get { withLock { _fractalScale } }
-        set { withLock { _fractalScale = newValue } }
+        set { withLock { _fractalScale = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.fractalScale, newValue) } }
     }
     
     /// Current effective fractal iterations
@@ -1222,12 +1286,12 @@ final class RenderSettings: @unchecked Sendable {
     
     var foldingLimit: Float {
         get { withLock { _foldingLimit } }
-        set { withLock { _foldingLimit = newValue } }
+        set { withLock { _foldingLimit = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.foldingLimit, newValue) } }
     }
     
     var sphereRadius: Float {
         get { withLock { _sphereRadius } }
-        set { withLock { _sphereRadius = newValue } }
+        set { withLock { _sphereRadius = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.sphereRadius, newValue) } }
     }
     
     var colorIterations: Float {
@@ -3184,18 +3248,20 @@ final class RenderSettings: @unchecked Sendable {
     /// Get a snapshot of render-critical settings in a single lock.
     func snapshot() -> RenderSettingsSnapshot {
         return withLock {
+            let frameDescriptor = _fractalType == .custom
+                ? selectedFormulaDescriptor : _fractalType.descriptor
             // Apply animated polar rotation offset into a local copy of formulaParams
             var fp = _formulaParams
             // Per-type polar-rotation animation now lives on the fractal type
             // (FractalTypeDescriptor.applyPolarRotation — Stage 3 step 5). The guard
             // (effect enabled + capability) stays here; only the per-type math moved.
-            if _polarRotationEffect.enabled && _fractalType.supports(.polarRotation) {
-                _fractalType.descriptor.applyPolarRotation(into: &fp, accum: _polarRotationAccum)
+            if _polarRotationEffect.enabled && frameDescriptor.supportedEffectTags.contains(.polarRotation) {
+                frameDescriptor.applyPolarRotation(into: &fp, accum: _polarRotationAccum)
             }
 
             // Apply Julia C drift — orbit Julia C vector around diagonal axis (1,1,1)/√3
             // using Rodrigues rotation so all three components evolve smoothly.
-            if _juliaDriftEffect.enabled && _fractalType.supports(.juliaDrift) {
+            if _juliaDriftEffect.enabled && frameDescriptor.supportedEffectTags.contains(.juliaDrift) {
                 let cx = FormulaCatalog.getParam(fp, index: 9)
                 let cy = FormulaCatalog.getParam(fp, index: 10)
                 let cz = FormulaCatalog.getParam(fp, index: 11)
@@ -3221,7 +3287,15 @@ final class RenderSettings: @unchecked Sendable {
             // so the Bounding Shape can stay pinned while content slides past it).
             let railOffset = railPosition - _position
 
+            if let bindings = frameDescriptor.geometryBindings {
+                if let index = bindings.minDistance { FormulaCatalog.setParam(&fp, index: index, value: _minDistance) }
+                if let index = bindings.foldingLimit { FormulaCatalog.setParam(&fp, index: index, value: _foldingLimit) }
+                if let index = bindings.sphereRadius { FormulaCatalog.setParam(&fp, index: index, value: _sphereRadius) }
+                if let index = bindings.fractalScale { FormulaCatalog.setParam(&fp, index: index, value: _fractalScale) }
+            }
             return RenderSettingsSnapshot(
+                formulaDefinition: selectedFormula,
+                shaderBinding: selectedShader,
                 minDistance: _minDistance,
                 scale: _scale,
                 position: railPosition,
@@ -3411,30 +3485,29 @@ final class RenderSettings: @unchecked Sendable {
     //    for critically-damped spring physics — the smoothest possible motion.
     //  • Effect params (glow, fog, bloom, hue, saturation) use LayerStack's
     //    exponential lerp directly — adequate for non-positional values.
-    //  • Mandelbox bridge: formulaParams[0-2] → _target{MinDist,Fold,Sphere}
-    //    because the shader reads dedicated uniform fields, not formulaParams.
+    //  • Declared geometry bindings map formula slots onto shared spring targets.
     //  • Animation offset decay: when animation plays, gesture perturbations
     //    exponentially decay to zero so animation reasserts as source of truth.
     // ═══════════════════════════════════════════════════════════════════════════
     
     var targetMinDistance: Float {
         get { withLock { _targetMinDistance } }
-        set { withLock { _targetMinDistance = newValue } }
+        set { withLock { _targetMinDistance = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.minDistance, newValue) } }
     }
     
     var targetFoldingLimit: Float {
         get { withLock { _targetFoldingLimit } }
-        set { withLock { _targetFoldingLimit = newValue } }
+        set { withLock { _targetFoldingLimit = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.foldingLimit, newValue) } }
     }
     
     var targetSphereRadius: Float {
         get { withLock { _targetSphereRadius } }
-        set { withLock { _targetSphereRadius = newValue } }
+        set { withLock { _targetSphereRadius = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.sphereRadius, newValue) } }
     }
     
     var targetFractalScale: Float {
         get { withLock { _targetFractalScale } }
-        set { withLock { _targetFractalScale = newValue } }
+        set { withLock { _targetFractalScale = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.fractalScale, newValue) } }
     }
     
     var targetPosition: SIMD3<Float> {
@@ -3656,13 +3729,13 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Store the per-frame music delta for a formula param while a scene animates, so the
     /// rebuild composes it on top of the animation base instead of the dispatcher's
-    /// absolute write (which the rebuild would stomp). For mandelbox the shape params are
-    /// read from dedicated uniforms, so also mirror the offset into those.
+    /// absolute write (which the rebuild would stomp). Bound geometry channels
+    /// compose the same offset through their shared smoothing state.
     func setAudioFormulaParamOffset(index: Int, offset: Float) {
         withLock {
             guard index >= 0 && index < 16 else { return }
             _audioOffsetFormulaParams[index] = offset
-            _syncMandelboxAudioShapeOffset_locked(index: index, offset: offset)
+            _syncBoundGeometryAudioOffset_locked(index: index, offset: offset)
             _rebuildFormulaParamsFromAnimationState_locked()
         }
     }
@@ -3734,7 +3807,7 @@ final class RenderSettings: @unchecked Sendable {
 
             if _isAnimationPlaying {
                 _manualOffsetFormulaParams[index] = clamped - _animationBaseFormulaParams[index]
-                _syncMandelboxAnimationShapeOffset_locked(index: index, value: clamped)
+                _syncBoundGeometryAnimationOffset_locked(index: index, value: clamped)
                 _rebuildFormulaParamsFromAnimationState_locked()
             } else {
                 FormulaCatalog.setParam(&_formulaParams, index: index, value: clamped)
@@ -3750,7 +3823,7 @@ final class RenderSettings: @unchecked Sendable {
                 let next = index < values.count ? values[index] : current
                 let clamped = _clampFormulaParamValue_locked(next, index: index)
                 _manualOffsetFormulaParams[index] = clamped - _animationBaseFormulaParams[index]
-                _syncMandelboxAnimationShapeOffset_locked(index: index, value: clamped)
+                _syncBoundGeometryAnimationOffset_locked(index: index, value: clamped)
             }
             _rebuildFormulaParamsFromAnimationState_locked()
         }
@@ -3776,42 +3849,26 @@ final class RenderSettings: @unchecked Sendable {
         _formulaParams = params
     }
 
-    private func _syncMandelboxAnimationShapeOffset_locked(index: Int, value: Float) {
-        guard _fractalType == .mandelbox else { return }
-
-        switch index {
-        case 0:
-            _manualOffsetMinDistance = value - _animationBaseMinDistance
-        case 1:
-            _manualOffsetFoldingLimit = value - _animationBaseFoldingLimit
-        case 2:
-            _manualOffsetSphereRadius = value - _animationBaseSphereRadius
-        default:
-            break
-        }
+    private func _syncBoundGeometryAnimationOffset_locked(index: Int, value: Float) {
+        guard let bindings = geometryBindingsLocked else { return }
+        if bindings.minDistance == index { _manualOffsetMinDistance = value - _animationBaseMinDistance }
+        if bindings.foldingLimit == index { _manualOffsetFoldingLimit = value - _animationBaseFoldingLimit }
+        if bindings.sphereRadius == index { _manualOffsetSphereRadius = value - _animationBaseSphereRadius }
+        if bindings.fractalScale == index { _manualOffsetFractalScale = value - _animationBaseFractalScale }
     }
 
-    /// Mandelbox reads minDistance/foldingLimit/sphereRadius from dedicated uniforms (not
-    /// formulaParams), so mirror the music offset (already a pure delta from the dispatcher)
-    /// into the matching dedicated-shape audio offset that applyKeyframe composes.
-    private func _syncMandelboxAudioShapeOffset_locked(index: Int, offset: Float) {
-        guard _fractalType == .mandelbox else { return }
-
-        switch index {
-        case 0:
-            _audioOffsetMinDistance = offset
-        case 1:
-            _audioOffsetFoldingLimit = offset
-        case 2:
-            _audioOffsetSphereRadius = offset
-        default:
-            break
-        }
+    /// Route a formula's audio delta through its declared shared geometry channel.
+    private func _syncBoundGeometryAudioOffset_locked(index: Int, offset: Float) {
+        guard let bindings = geometryBindingsLocked else { return }
+        if bindings.minDistance == index { _audioOffsetMinDistance = offset }
+        if bindings.foldingLimit == index { _audioOffsetFoldingLimit = offset }
+        if bindings.sphereRadius == index { _audioOffsetSphereRadius = offset }
+        if bindings.fractalScale == index { _audioOffsetFractalScale = offset }
     }
 
     private func _clampFormulaParamValue_locked(_ value: Float, index: Int) -> Float {
-        guard let descriptor = FormulaCatalog.shared.descriptor(for: _fractalType),
-              let param = descriptor.params.first(where: { $0.index == index }) else {
+        let params = _fractalType == .custom ? selectedFormula?.params : FormulaCatalog.shared.descriptor(for: _fractalType)?.params
+        guard let param = params?.first(where: { $0.index == index }) else {
             return value
         }
 
@@ -4036,6 +4093,13 @@ final class RenderSettings: @unchecked Sendable {
     private func _applyAnimationKeyframeBatch_locked(_ batch: AnimationKeyframeBatch) {
         // Statement order mirrors the pre-batch applyKeyframeWithoutPersistence
         // exactly; later writes must not observe reordered earlier ones.
+        var batch = batch
+        if let values = batch.formulaParamValues, let bindings = geometryBindingsLocked {
+            if let index = bindings.minDistance, values.indices.contains(index) { batch.minDistance = _clampFormulaParamValue_locked(values[index], index: index) }
+            if let index = bindings.foldingLimit, values.indices.contains(index) { batch.foldingLimit = _clampFormulaParamValue_locked(values[index], index: index) }
+            if let index = bindings.sphereRadius, values.indices.contains(index) { batch.sphereRadius = _clampFormulaParamValue_locked(values[index], index: index) }
+            if let index = bindings.fractalScale, values.indices.contains(index) { batch.fractalScale = _clampFormulaParamValue_locked(values[index], index: index) }
+        }
         _animationBaseMinDistance = batch.minDistance
         _animationBaseFoldingLimit = batch.foldingLimit
         _animationBaseSphereRadius = batch.sphereRadius
@@ -4232,20 +4296,9 @@ final class RenderSettings: @unchecked Sendable {
             }
 
             // ═══════════════════════════════════════════════════════════════════════════
-            // MANDELBOX BRIDGE: Sync formula params → target properties
-            // Mandelbox's shader reads minDistance / foldingLimit / sphereRadius from
-            // dedicated uniform fields (not formulaParams).  All user-facing write paths
-            // now go through formulaParams, so we bridge into the target* properties
-            // here so the existing smoothDamp → snapshot → shader pipeline works.
-            // During animation playback the AnimationManager drives targets directly,
-            // so skip the bridge to avoid overwriting the animation's values.
-            // ═══════════════════════════════════════════════════════════════════════════
-            if _fractalType == .mandelbox && !_isAnimationPlaying {
-                _targetMinDistance   = FormulaCatalog.getParam(_formulaParams, index: 0)
-                _targetFoldingLimit  = FormulaCatalog.getParam(_formulaParams, index: 1)
-                _targetSphereRadius  = FormulaCatalog.getParam(_formulaParams, index: 2)
-            }
-            
+            // Bound geometry uses the same spring targets for every formula.
+            if !_isAnimationPlaying { syncBoundGeometryTargetsLocked() }
+
             // ═══════════════════════════════════════════════════════════════════════════
             // GMT-FRACTALS PATTERN: Convergence Lock
             // Like VirtualSpace.updateSmoothing which skips computation when distSq < 1e-21,
@@ -4512,6 +4565,14 @@ final class RenderSettings: @unchecked Sendable {
             _targetFoldingLimit = _foldingLimit
             _targetSphereRadius = _sphereRadius
             _targetFractalScale = _fractalScale
+            // Retain the visible value through both aliases; otherwise the next
+            // non-playing smoothing pass would restore a stale formula target.
+            if let bindings = geometryBindingsLocked {
+                writeBoundGeometryParamLocked(bindings.minDistance, _minDistance)
+                writeBoundGeometryParamLocked(bindings.foldingLimit, _foldingLimit)
+                writeBoundGeometryParamLocked(bindings.sphereRadius, _sphereRadius)
+                writeBoundGeometryParamLocked(bindings.fractalScale, _fractalScale)
+            }
             _targetPosition = _position
             // Bake the live (already overridden) rotation/zoom into the targets so the
             // grab override survives when playback stops, then clear the overrides.

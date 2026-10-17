@@ -1708,6 +1708,7 @@ final class AnimationManager {
                 // constants. The legacy flat fields remain compatibility overrides.
                 if let settings = renderSettings, let scene = currentScene {
                     settings.withPersistenceSuppressed {
+                        settings.selectFormulaShader(scene.embeddedFormula)
                         settings.clearAnimationManualOffsets()
                         settings.clearAudioPlaybackOffsets()
                         settings.setSpaceWarpAudioOffsets([:])

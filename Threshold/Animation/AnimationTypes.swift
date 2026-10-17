@@ -279,6 +279,20 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable {
 
         // Capture audio-reactive controls and mappings for keyframe-level recall.
         self.musicReactiveConfig = settings.audioReactiveConfig
+        synchronizeGeometryParameters(settings.geometryBindings)
+    }
+
+    /// Store one captured geometry value under both aliases. Runtime playback
+    /// uses the formula slot whenever it is explicitly present.
+    mutating func synchronizeGeometryParameters(_ bindings: FormulaGeometryBindings?) {
+        guard let bindings, var values = formulaParamValues else { return }
+        for (index, value) in [(bindings.minDistance, minDistance),
+                               (bindings.foldingLimit, foldingLimit),
+                               (bindings.sphereRadius, sphereRadius),
+                               (bindings.fractalScale, fractalScale)] {
+            if let index, values.indices.contains(index) { values[index] = value }
+        }
+        formulaParamValues = values
     }
     
     /// Create with explicit values
@@ -726,6 +740,9 @@ struct SongAttachment: Codable, Equatable {
 /// A scene is a sequence of keyframes that play in order.
 /// Think of it like a CSS @keyframes animation.
 struct AnimationScene: Codable, Identifiable, Equatable {
+    /// Version 1 uses explicit formula slots as the canonical bound geometry
+    /// values. Older built-in animations used the dedicated geometry fields.
+    var geometryParameterVersion: Int = 1
     let id: UUID
     var name: String
     /// User-authored labels used to build flexible collections in Explore.
@@ -818,6 +835,7 @@ struct AnimationScene: Codable, Identifiable, Equatable {
     /// `legacyMandelboxSphereProjection` flag stays out of the on-disk format
     /// (the synthesized init/encode reference these only).
     private enum CodingKeys: String, CodingKey {
+        case geometryParameterVersion
         case id, name, tags, platformVisibility, categoryPath, keyframes, isLooping, playbackMode, createdAt, modifiedAt
         case fractalType, baseline, gradientPreset, colorMappingMode, gradientRepeat
         case gradientOffset, gradientSmoothing
@@ -971,6 +989,16 @@ struct AnimationScene: Codable, Identifiable, Equatable {
             embeddedFormula = formula
         } else {
             embeddedFormula = nil
+        }
+        // Normalize the old storage convention once at the file boundary;
+        // playback then uses the same parameter contract for every formula.
+        if (try c.decodeIfPresent(Int.self, forKey: .geometryParameterVersion) ?? 0) < 1,
+           embeddedFormula?.effectKind != .fractal,
+           let type = fractalType ?? baseline?.geometry.fractalType, type != .custom,
+           let bindings = type.descriptor.geometryBindings {
+            for index in keyframes.indices {
+                keyframes[index].synchronizeGeometryParameters(bindings)
+            }
         }
     }
     

@@ -86,12 +86,7 @@ struct FormulaEditorWindowView: View {
                     guard let appModel else { return .rendererUnavailable }
                     let outcome = await appModel.installEmbeddedFormulaForLiveEdit(draft)
                     if case .ready = outcome {
-                        // First success flips the viewport onto the draft;
-                        // until then the previous fractal keeps rendering.
-                        if appModel.renderSettings.fractalType != .custom {
-                            appModel.renderSettings.fractalType = .custom
-                            appModel.controlStateStore.loadFromSettings()
-                        }
+                        appModel.controlStateStore.loadFromSettings()
                     }
                     return outcome
                 },

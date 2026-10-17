@@ -36,6 +36,7 @@ struct EmbedFreshnessTests {
         ("shaderTypesH",          EmbeddedMetalSources.shaderTypesH,          "Threshold/Rendering/ShaderTypes.h"),
         ("fractalFormulaCommonH", EmbeddedMetalSources.fractalFormulaCommonH, "Threshold/Formulas/FractalFormulaCommon.h"),
         ("fractalFormulasH",      EmbeddedMetalSources.fractalFormulasH,      "Threshold/Formulas/FractalFormulas.h"),
+        ("mandelboxH",            EmbeddedMetalSources.mandelboxH,            "Threshold/Formulas/Mandelbox/Mandelbox.h"),
         ("mandelbulbH",           EmbeddedMetalSources.mandelbulbH,           "Threshold/Formulas/Mandelbulb/Mandelbulb.h"),
         ("mengerH",               EmbeddedMetalSources.mengerH,               "Threshold/Formulas/Menger/Menger.h"),
         ("quaternionJuliaH",      EmbeddedMetalSources.quaternionJuliaH,      "Threshold/Formulas/QuaternionJulia/QuaternionJulia.h"),

@@ -47,12 +47,8 @@ extension AppModel {
                 if self.staticSceneLoadGeneration == generation { self.staticSceneLoadTask = nil }
             }
             customSceneDiagnostic("🔬 [CSDiag] AppModel.loadStaticScene source=\(source) name='\(preset.name)' ft=\(preset.fractalType.rawValue) embeddedFormula=\(preset.embeddedFormula?.name ?? "nil")")
-            if let formula = preset.embeddedFormula, formula.effectKind == .spaceWarp {
-                // A space warp rides the preset's built-in fractalType — install it
-                // and fall through to apply the rest of the scene normally.
-                installSpaceWarp(formula)
-            } else if let formula = preset.embeddedFormula {
-                let installResult = await installEmbeddedFormulaIfNeededAndWait(formula)
+            if let formula = preset.embeddedFormula {
+                let installResult = await installEmbeddedFormulaIfNeededAndWait(formula, selectForRendering: false)
                 guard !Task.isCancelled, staticSceneLoadGeneration == generation else { return }
                 customSceneDiagnostic("🔬 [CSDiag] AppModel.loadStaticScene installEmbeddedFormula returned \(installResult)")
                 if installResult == .failed { return }
@@ -76,7 +72,7 @@ extension AppModel {
                     return
                 }
             } else {
-                uninstallEmbeddedFormula()
+                uninstallEmbeddedFormula(selectForRendering: false)
             }
             // Direct (non-deferred) load: clear any leftover queued preset /
             // scene from a previous deferred import, so a stale queued apply
@@ -230,29 +226,14 @@ extension AppModel {
         manualSceneNavigationRequest: ManualSceneNavigationRequest? = nil,
         loadGeneration: UInt64? = nil
     ) async {
-        // Custom and built-in scenes wait here alike: a custom formula has no
-        // usable pipeline until its specialized one is compiled, and a built-in
-        // one may be specialized from the very settings this function is about
-        // to mutate, so neither may overlap the mutation below.
-        //
-        // NOTE: only the visionOS compositor renderer installs
-        // `preparePipelineHandler` (see `Renderer.startRenderLoop`;
-        // `Rendering/Renderer.swift` is excluded from the ThresholdMac and
-        // ThresholdiOS targets). On iPad/Mac this is a no-op, and prewarming is
-        // not needed there: `ViewportRenderer.selectPipeline` builds the
-        // specialized pipeline in the background and draws the current frame
-        // with the generic one. Rapid scene taps are made safe by the
-        // generation/cancellation guards in `loadStaticScene`, including the
-        // post-await guard below.
-        await preparePipelineHandler?(preset)
-        // Pipeline preparation is renderer-owned and may not observe Task
-        // cancellation while it awaits a Metal build. A newer scene can
-        // therefore supersede this task during the await; do not let the old
-        // scene apply after the newer selection, or scene switching becomes
-        // intermittent and appears to leave a stale look stuck on screen.
+        // Activation already prepared a correct generic pipeline. Commit scene
+        // parameters without another specialization await: otherwise the new
+        // formula could render for seconds with the outgoing scene's settings.
+        // Exact variants are optimized lazily by the renderer for both bundled
+        // and external scenes.
         guard !Task.isCancelled,
               loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return }
-        customSceneDiagnostic("🔬 [CSDiag] applyLoadedScene preparePipelineHandler completed; loading preset NOW")
+        customSceneDiagnostic("🔬 [CSDiag] applyLoadedScene committing prepared scene")
         // Snapshot the currently displayed parameters so the load can ease
         // from them toward the new preset.
         renderSettings.withSceneTransaction {

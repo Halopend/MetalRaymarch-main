@@ -135,11 +135,7 @@ FORCE_INLINE float3 sphericalInvertPoint(float3 point, float radius) {
 // optional sphere-projection iteration macros (post-sphere-fold). This is the
 // canonical projection used by the Space-tab "Sphere Projection" control on the
 // base Mandelbox fast path.
-FORCE_INLINE float3 mapProjectToSphere(float3 p, float radius) {
-    float len = length(p);
-    if (len <= 1e-6f) { return float3(radius, 0.0f, 0.0f); }
-    return p * (radius / len);
-}
+
 
 // === SPACE MODULE: cross-fractal sphere projection (domain warp) ============
 // Mandelbox applies sphere projection per-fold inside Map(). For every other

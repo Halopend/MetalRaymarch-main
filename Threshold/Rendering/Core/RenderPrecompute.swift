@@ -123,7 +123,9 @@ enum RenderPrecompute {
 
         // Formula-declared march profile (march-side tuning data — the shaders
         // contain no fractal-type logic). See FractalModelType.deMarchProfile.
-        let profile = settings.fractalType.deMarchProfile
+        let profile = settings.fractalType == .custom
+            ? (settings.formulaDefinition?.shaderContract?.marchProfile ?? DEMarchProfile(omegaCap: 1.2, hitThresholdScale: 1.0, startDistance: 0.05))
+            : settings.fractalType.deMarchProfile
         return PrecomputedFractalParams(
             scale: scale,
             absScalem1: absScalem1,

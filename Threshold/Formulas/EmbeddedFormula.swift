@@ -74,6 +74,88 @@ enum EffectKind: String, Codable, Equatable, Sendable {
     static let libraryOrder: [EffectKind] = [.fractal, .spaceWarp]
 }
 
+/// Shared source-module names for bundled and portable formula compilation.
+/// Dependencies are explicit; the compiler never guesses them from source text.
+enum FormulaSourceModule: String, Codable, CaseIterable, Sendable {
+    case mandelbulb, menger, quaternionJulia, octahedron, mengerSphere
+    case theliPseudoKleinian, kleinian, boxFoldMandelbulb
+
+    var source: String {
+        switch self {
+        case .mandelbulb: return EmbeddedMetalSources.mandelbulbH
+        case .menger: return EmbeddedMetalSources.mengerH
+        case .quaternionJulia: return EmbeddedMetalSources.quaternionJuliaH
+        case .octahedron: return EmbeddedMetalSources.octahedronH
+        case .mengerSphere: return EmbeddedMetalSources.mengerSphereH
+        case .theliPseudoKleinian: return EmbeddedMetalSources.theliPseudoKleinianH
+        case .kleinian: return EmbeddedMetalSources.kleinianH
+        case .boxFoldMandelbulb: return EmbeddedMetalSources.boxFoldMandelbulbH
+        }
+    }
+
+    static func resolve(_ requested: [Self]) -> [Self] {
+        var selected = Set(requested)
+        if selected.contains(.boxFoldMandelbulb) { selected.insert(.mandelbulb) }
+        return allCases.filter { selected.contains($0) }
+    }
+}
+
+/// Parameter motion is part of the portable formula definition, not a
+/// built-in type switch. Both catalog descriptors execute this same operation.
+enum FormulaPolarRotation: Codable, Equatable, Sendable {
+    case angle(index: Int)
+    case plane(x: Int, y: Int)
+
+    var indices: [Int] {
+        switch self {
+        case .angle(let index): return [index]
+        case .plane(let x, let y): return [x, y]
+        }
+    }
+
+    func apply(to params: inout FormulaParams, angle: Float) {
+        switch self {
+        case .angle(let index):
+            FormulaCatalog.setParam(&params, index: index,
+                value: FormulaCatalog.getParam(params, index: index) + angle)
+        case .plane(let x, let y):
+            let a = FormulaCatalog.getParam(params, index: x)
+            let b = FormulaCatalog.getParam(params, index: y)
+            FormulaCatalog.setParam(&params, index: x, value: a * cos(angle) - b * sin(angle))
+            FormulaCatalog.setParam(&params, index: y, value: a * sin(angle) + b * cos(angle))
+        }
+    }
+}
+
+/// Versioned equation ABI: both DE entry points use FormulaParams and OrbitData.
+/// A missing contract identifies the original format's implicit access to every
+/// bundled helper. New documents declare just the modules they use.
+struct FormulaGeometryBindings: Codable, Equatable, Sendable {
+    var minDistance: Int? = nil
+    var foldingLimit: Int? = nil
+    var sphereRadius: Int? = nil
+    var fractalScale: Int? = nil
+    var indices: [Int] { [minDistance, foldingLimit, sphereRadius, fractalScale].compactMap { $0 } }
+
+    func index(for action: FingerGestureAction) -> Int? {
+        switch action {
+        case .minDistance: return minDistance
+        case .foldingLimit: return foldingLimit
+        case .sphereRadius: return sphereRadius
+        case .fractalScale: return fractalScale
+        default: return nil
+        }
+    }
+}
+
+struct FormulaShaderContract: Codable, Equatable, Sendable {
+    var version: Int = 1
+    var dependencies: [FormulaSourceModule] = []
+    var polarRotation: FormulaPolarRotation?
+    var marchProfile: DEMarchProfile?
+    var geometryBindings: FormulaGeometryBindings?
+}
+
 // MARK: - Embedded formula payload
 
 /// A self-contained fractal distance estimator: Metal source + parameter metadata.
@@ -85,6 +167,7 @@ enum EffectKind: String, Codable, Equatable, Sendable {
 ///   3. Synthesizes a Metal source that wraps the embedded DE in the standard render
 ///      kernels and compiles a separate MTLLibrary keyed by `sourceHash`.
 struct EmbeddedFormula: Codable, Equatable {
+    static let currentSchemaVersion = 2
 
     /// Two embedded formulas are considered equal when their `id` and
     /// `sourceHash` (SHA-256 of stem + Metal source) match. We avoid synthesized
@@ -130,6 +213,7 @@ struct EmbeddedFormula: Codable, Equatable {
     /// Must define both DE variants and may rely on declarations from
     /// `FractalFormulaCommon.h` (which is prepended automatically at compile time).
     var metalSource: String
+    var shaderContract: FormulaShaderContract?
 
     /// Catalog-style parameter metadata (reuses `FormulaParamDescriptor`).
     /// Indexes must be in 0...15 and unique.
@@ -155,6 +239,10 @@ struct EmbeddedFormula: Codable, Equatable {
         hasher.update(data: Data(functionStem.utf8))
         hasher.update(data: Data("|".utf8))
         hasher.update(data: Data(metalSource.utf8))
+        if let shaderContract {
+            let modules = FormulaSourceModule.resolve(shaderContract.dependencies).map(\.rawValue).joined(separator: ",")
+            hasher.update(data: Data("|abi:\(shaderContract.version)|modules:\(modules)".utf8))
+        }
         let digest = hasher.finalize()
         return digest.map { String(format: "%02x", $0) }.joined()
     }
@@ -205,6 +293,7 @@ struct EmbeddedFormula: Codable, Equatable {
         case formulaDescription = "description"
         case functionStem
         case metalSource
+        case shaderContract
         case params
         case defaultIterations
         case defaultColorIterations
@@ -224,7 +313,8 @@ struct EmbeddedFormula: Codable, Equatable {
         params: [FormulaParamDescriptor],
         defaultIterations: Int? = nil,
         defaultColorIterations: Int? = nil,
-        supportedEffectTagsRaw: [String]? = nil
+        supportedEffectTagsRaw: [String]? = nil,
+        shaderContract: FormulaShaderContract? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.kind = kind
@@ -235,6 +325,7 @@ struct EmbeddedFormula: Codable, Equatable {
         self.formulaDescription = formulaDescription
         self.functionStem = functionStem
         self.metalSource = metalSource
+        self.shaderContract = shaderContract
         self.params = params
         self.defaultIterations = defaultIterations
         self.defaultColorIterations = defaultColorIterations
@@ -246,9 +337,8 @@ struct EmbeddedFormula: Codable, Equatable {
 
 extension EmbeddedFormula {
     /// Makes an editable Studio copy of a built-in distance estimator. The
-    /// runtime compiler already prepends every built-in header, so the copied
-    /// entry points (and the two headers with private helpers) are renamed to
-    /// avoid duplicate Metal symbols.
+    /// source contract declares its dependencies, so the standard headers keep
+    /// their original entry points and helpers in both compilation paths.
     static func studioDraft(
         for type: FractalModelType,
         parameterValues: FormulaParams,
@@ -262,65 +352,53 @@ extension EmbeddedFormula {
         let source: String
         let originalStem: String
         let studioStem: String
-        var extraRenames: [(String, String)] = []
 
         switch type {
         case .mandelbox:
             originalStem = "Mandelbox"
-            studioStem = "StudioMandelbox"
-            source = studioMandelboxSource
+            studioStem = "Mandelbox"
+            source = EmbeddedMetalSources.mandelboxH
         case .mandelbulb:
             originalStem = "Mandelbulb"
-            studioStem = "StudioMandelbulb"
+            studioStem = "Mandelbulb"
             source = EmbeddedMetalSources.mandelbulbH
-            extraRenames = [("MB_POWER_CONST", "STUDIO_MB_POWER_CONST")]
         case .mandelbulbJulia:
             originalStem = "Mandelbulb"
-            studioStem = "StudioMandelbulbJulia"
+            studioStem = "Mandelbulb"
             source = EmbeddedMetalSources.mandelbulbH
-            extraRenames = [("MB_POWER_CONST", "STUDIO_MB_JULIA_POWER_CONST")]
         case .menger:
             originalStem = "Menger"
-            studioStem = "StudioMenger"
+            studioStem = "Menger"
             source = EmbeddedMetalSources.mengerH
         case .quaternionJulia:
             originalStem = "QuaternionJulia"
-            studioStem = "StudioQuaternionJulia"
+            studioStem = "QuaternionJulia"
             source = EmbeddedMetalSources.quaternionJuliaH
         case .octahedron:
             originalStem = "Octahedron"
-            studioStem = "StudioOctahedron"
+            studioStem = "Octahedron"
             source = EmbeddedMetalSources.octahedronH
         case .mengerSphere:
             originalStem = "MengerSphere"
-            studioStem = "StudioMengerSphere"
+            studioStem = "MengerSphere"
             source = EmbeddedMetalSources.mengerSphereH
         case .theliPseudoKleinian:
             originalStem = "TheliPseudoKleinian"
-            studioStem = "StudioTheliPseudoKleinian"
+            studioStem = "TheliPseudoKleinian"
             source = EmbeddedMetalSources.theliPseudoKleinianH
-            extraRenames = [("DE_TheliHybridMengerShape", "DE_StudioTheliHybridMengerShape")]
         case .kleinian:
             originalStem = "Kleinian"
-            studioStem = "StudioKleinian"
+            studioStem = "Kleinian"
             source = EmbeddedMetalSources.kleinianH
         case .boxFoldMandelbulb:
             originalStem = "BoxFoldMandelbulb"
-            studioStem = "StudioBoxFoldMandelbulb"
+            studioStem = "BoxFoldMandelbulb"
             source = EmbeddedMetalSources.boxFoldMandelbulbH
-            extraRenames = [("BoxFoldMandelbulbDomain", "StudioBoxFoldMandelbulbDomain")]
         case .constructionPrimitive, .custom:
             return nil
         }
 
-        var editableSource = stripOuterHeaderGuard(source, stem: originalStem)
-        editableSource = editableSource.replacingOccurrences(
-            of: "DE_\(originalStem)",
-            with: "DE_\(studioStem)"
-        )
-        for (old, new) in extraRenames {
-            editableSource = editableSource.replacingOccurrences(of: old, with: new)
-        }
+        let editableSource = stripOuterHeaderGuard(source, stem: originalStem)
 
         var params = descriptor.params.map { param in
             FormulaParamDescriptor(
@@ -336,12 +414,13 @@ extension EmbeddedFormula {
         }
         if type == .mandelbox {
             params.append(FormulaParamDescriptor(
-                index: 3, name: "Scale", default: mandelboxScale,
-                min: -3, max: 5, step: 0.01
+                index: 3, name: ControlCatalog.fractalScale.name, default: mandelboxScale,
+                min: ControlCatalog.fractalScale.range.lowerBound, max: ControlCatalog.fractalScale.range.upperBound, step: 0.01
             ))
         }
 
         return EmbeddedFormula(
+            schemaVersion: Self.currentSchemaVersion,
             id: "studio.builtin.\(descriptor.id).\(UUID().uuidString.lowercased())",
             name: descriptor.name,
             category: descriptor.category,
@@ -350,7 +429,11 @@ extension EmbeddedFormula {
             functionStem: studioStem,
             metalSource: editableSource,
             params: params,
-            supportedEffectTagsRaw: type.descriptor.supportedEffectTags.map(\.rawValue).sorted()
+            supportedEffectTagsRaw: type.descriptor.supportedEffectTags.map(\.rawValue).sorted(),
+            shaderContract: FormulaShaderContract(version: type == .mandelbox ? 2 : 1, dependencies: type == .boxFoldMandelbulb ? [.mandelbulb] : [],
+                                                   polarRotation: type.descriptor.polarRotation,
+                                                   marchProfile: type.deMarchProfile,
+                                                   geometryBindings: type == .mandelbox ? .init(minDistance: 0, foldingLimit: 1, sphereRadius: 2, fractalScale: 3) : nil)
         )
     }
 
@@ -367,69 +450,6 @@ extension EmbeddedFormula {
             .joined(separator: "\n")
     }
 
-    /// Editable counterpart of the renderer's Mandelbox fast path. Its four
-    /// parameters preserve the currently visible fold values when the Studio
-    /// opens; the built-in renderer itself remains selected until compilation.
-    private static let studioMandelboxSource = """
-    FORCE_INLINE float DE_StudioMandelbox_Dist(float3 pos, FormulaParams fp,
-                                                float3x3 rot, int iterations) {
-        (void)rot;
-        float minDistance = max(abs(fp.params[0]), 1e-4f);
-        float foldingLimit = max(abs(fp.params[1]), 1e-4f);
-        float sphereRadiusSquared = max(fp.params[2] * fp.params[2], 1e-4f);
-        float fractalScale = fp.params[3];
-        float4 scale = float4(fractalScale / minDistance);
-        scale.w = abs(scale.w);
-        float4 z = float4(pos, 1.0f);
-        float4 c = z;
-        for (int i = 0; i < iterations; ++i) {
-            z.xyz = fma(clamp(z.xyz, -foldingLimit, foldingLimit), float3(2.0f), -z.xyz);
-            float radiusSquared = dot(z.xyz, z.xyz);
-            float sphereScale = clamp(1.0f / max(radiusSquared, sphereRadiusSquared),
-                                      1.0f, 1.0f / sphereRadiusSquared);
-            z *= sphereScale;
-            z = fma(z, scale, c);
-        }
-        return (length(z.xyz) - abs(fractalScale - 1.0f)) / max(z.w, 1e-6f)
-             - powr(max(abs(fractalScale), 1e-6f), float(1 - iterations));
-    }
-
-    FORCE_INLINE float DE_StudioMandelbox(float3 pos, FormulaParams fp,
-                                           float3x3 rot, int iterations,
-                                           int colorIterations,
-                                           thread OrbitData& orbit) {
-        (void)rot;
-        float minDistance = max(abs(fp.params[0]), 1e-4f);
-        float foldingLimit = max(abs(fp.params[1]), 1e-4f);
-        float sphereRadiusSquared = max(fp.params[2] * fp.params[2], 1e-4f);
-        float fractalScale = fp.params[3];
-        float4 scale = float4(fractalScale / minDistance);
-        scale.w = abs(scale.w);
-        float4 z = float4(pos, 1.0f);
-        float4 c = z;
-        float trap = 1e20f;
-        int trapIteration = 0;
-        float3 trapPosition = pos;
-        int i = 0;
-        for (; i < iterations; ++i) {
-            z.xyz = fma(clamp(z.xyz, -foldingLimit, foldingLimit), float3(2.0f), -z.xyz);
-            float radiusSquared = dot(z.xyz, z.xyz);
-            float sphereScale = clamp(1.0f / max(radiusSquared, sphereRadiusSquared),
-                                      1.0f, 1.0f / sphereRadiusSquared);
-            z *= sphereScale;
-            z = fma(z, scale, c);
-            UpdateTrapMinR2(trap, trapIteration, trapPosition,
-                            dot(z.xyz, z.xyz), i, colorIterations, z.xyz);
-        }
-        orbit.trap = trap;
-        orbit.trapIteration = trapIteration;
-        orbit.trapPosition = trapPosition;
-        orbit.finalP = z.xyz;
-        orbit.iterationsUsed = i;
-        return (length(z.xyz) - abs(fractalScale - 1.0f)) / max(z.w, 1e-6f)
-             - powr(max(abs(fractalScale), 1e-6f), float(1 - iterations));
-    }
-    """
 }
 
 // MARK: - Bundled construction primitives
@@ -926,6 +946,8 @@ extension EmbeddedFormula {
     /// Reasons an embedded formula payload may be rejected before compilation.
     enum ValidationError: Error, Equatable, CustomStringConvertible {
         case unsupportedSchemaVersion(Int)
+        case invalidGeometryBindings
+        case invalidMarchProfile
         case emptyId
         case invalidFunctionStem(String)
         case emptyMetalSource
@@ -937,6 +959,10 @@ extension EmbeddedFormula {
 
         var description: String {
             switch self {
+            case .invalidGeometryBindings:
+                return "Geometry bindings must reference distinct, declared numeric parameters."
+            case .invalidMarchProfile:
+                return "The formula march profile requires finite values: omega in 1...2, positive hit scale, and nonnegative start distance."
             case .unsupportedSchemaVersion(let v):
                 return "Embedded formula schema version \(v) is not supported by this build."
             case .emptyId:
@@ -984,7 +1010,31 @@ extension EmbeddedFormula {
 
     /// Validates the payload. Throws on first failure.
     func validate() throws {
-        guard schemaVersion <= EmbeddedFormulaContainer.currentVersion else {
+        for index in shaderContract?.geometryBindings?.indices ?? [] where !(0..<16).contains(index) {
+            throw ValidationError.paramIndexOutOfRange(index)
+        }
+        if let bindings = shaderContract?.geometryBindings {
+            guard Set(bindings.indices).count == bindings.indices.count,
+                  bindings.indices.allSatisfy({ index in params.contains { $0.index == index && $0.isBool != true } }) else {
+                throw ValidationError.invalidGeometryBindings
+            }
+        }
+        if let profile = shaderContract?.marchProfile {
+            guard profile.omegaCap.isFinite, (1...2).contains(profile.omegaCap),
+                  profile.hitThresholdScale.isFinite, profile.hitThresholdScale > 0,
+                  profile.startDistance.isFinite, profile.startDistance >= 0 else {
+                throw ValidationError.invalidMarchProfile
+            }
+        }
+        if let motion = shaderContract?.polarRotation {
+            for index in motion.indices where !(0..<16).contains(index) {
+                throw ValidationError.paramIndexOutOfRange(index)
+            }
+        }
+        if let shaderContract, !(1...2).contains(shaderContract.version) {
+            throw ValidationError.unsupportedSchemaVersion(shaderContract.version)
+        }
+        guard schemaVersion >= 1, schemaVersion <= Self.currentSchemaVersion else {
             throw ValidationError.unsupportedSchemaVersion(schemaVersion)
         }
         guard !id.trimmingCharacters(in: .whitespaces).isEmpty else {

@@ -299,32 +299,18 @@ enum FormulaPragmaParser {
     // MARK: - Function stem derivation
 
     /// Derive the `functionStem` from the source: the unique `X` for which
-    /// both `DE_X` and `DE_X_Dist` appear. Removes a whole class of "stem
+    /// both `DE_X` and `DE_X_Dist` are defined. Removes a whole class of "stem
     /// doesn't match the functions" user error.
     static func deriveFunctionStem(from source: String) -> FormulaStemDerivation {
-        var tokens: Set<String> = []
-        let scalars = Array(source.unicodeScalars)
-        var i = 0
-        while i < scalars.count {
-            // Find "DE_" at a non-identifier boundary.
-            if scalars[i] == "D",
-               i + 2 < scalars.count,
-               scalars[i + 1] == "E", scalars[i + 2] == "_",
-               (i == 0 || !isIdentifierScalar(scalars[i - 1])) {
-                var j = i + 3
-                var body = ""
-                while j < scalars.count, isIdentifierScalar(scalars[j]) {
-                    body.unicodeScalars.append(scalars[j])
-                    j += 1
-                }
-                if !body.isEmpty {
-                    tokens.insert(body)
-                }
-                i = j
-            } else {
-                i += 1
-            }
-        }
+        // Match definitions, not calls into declared source modules. A portable
+        // equation can call another DE pair without defining a second entry point.
+        let nonCode = #"//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*""#
+        let code = source.replacingOccurrences(of: nonCode, with: " ", options: .regularExpression)
+        let pattern = #"\bfloat(?:2)?\s+DE_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return .missing }
+        let tokens = Set(regex.matches(in: code, range: NSRange(code.startIndex..., in: code)).compactMap {
+            Range($0.range(at: 1), in: code).map { String(code[$0]) }
+        })
 
         let stems = tokens
             .filter { !$0.hasSuffix("_Dist") && tokens.contains("\($0)_Dist") }
@@ -334,11 +320,6 @@ enum FormulaPragmaParser {
         case 1: return .derived(stems[0])
         default: return .ambiguous(stems)
         }
-    }
-
-    private static func isIdentifierScalar(_ scalar: Unicode.Scalar) -> Bool {
-        (scalar >= "a" && scalar <= "z") || (scalar >= "A" && scalar <= "Z")
-            || (scalar >= "0" && scalar <= "9") || scalar == "_"
     }
 
     // MARK: - Serialization

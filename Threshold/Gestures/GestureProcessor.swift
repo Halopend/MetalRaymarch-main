@@ -341,11 +341,11 @@ actor GestureProcessor {
                 if grabEngine.isActive { activeDigit = digit }
                 
             case .minDistance, .foldingLimit, .sphereRadius:
-                guard settings.fractalType == .mandelbox else {
+                guard settings.geometryBindings?.index(for: action) != nil else {
                     twoHandScalarEngine.deactivate(digit: digit)
                     continue
                 }
-                processMandelboxShapeGesture(digit: digit, action: action, ranges: ranges, settings: settings, activeDigit: &activeDigit)
+                processBoundShapeGesture(digit: digit, action: action, ranges: ranges, settings: settings, activeDigit: &activeDigit)
 
             case .fractalScale:
                 processCoreScaleGesture(digit: digit, ranges: ranges, settings: settings, activeDigit: &activeDigit)
@@ -390,14 +390,6 @@ actor GestureProcessor {
     
     // MARK: - Shape & Scale Gesture Dispatch
     
-    /// Maps a FingerGestureAction (.minDistance / .foldingLimit / .sphereRadius)
-    /// to its formula-param index, current target, range, and animation-offset writer.
-    private static let shapeActionToFormulaIndex: [FingerGestureAction: Int] = [
-        .minDistance:   0,
-        .foldingLimit:  1,
-        .sphereRadius:  2
-    ]
-
     private typealias ShapeInfo = (
         target: @Sendable (RenderSettings) -> Float,
         range: @Sendable (GestureParamRanges) -> ClosedRange<Float>,
@@ -422,20 +414,20 @@ actor GestureProcessor {
         ),
     ]
 
-    /// Dispatches a two-hand gesture for Mandelbox shape params through the unified
+    /// Dispatches a two-hand gesture for bound geometry params through the unified
     /// formula-param dispatcher.  Preserves animation-offset blending so gestures
     /// during animation playback behave identically to the legacy core path.
-    private func processMandelboxShapeGesture(
+    private func processBoundShapeGesture(
         digit: Int,
         action: FingerGestureAction,
         ranges: GestureParamRanges,
         settings: RenderSettings,
         activeDigit: inout Int
     ) {
-        guard let formulaIndex = Self.shapeActionToFormulaIndex[action],
+        guard let formulaIndex = settings.geometryBindings?.index(for: action),
               let info = Self.shapeActionInfo[action] else { return }
 
-        let batch = ParameterNodeRegistry.shared.formulaBatch(for: .mandelbox)
+        let batch = ParameterNodeRegistry.shared.formulaBatch(for: settings.fractalType)
         guard let node = batch.floatNodeByFormulaIndex[formulaIndex] else { return }
         let result = twoHandScalarEngine.process(
             digit: digit,

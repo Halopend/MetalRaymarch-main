@@ -1140,10 +1140,10 @@ struct FractalPreset: Codable, Identifiable {
     }
     
     /// Effective safety-bubble bake for this preset. Mirrors the renderer's
-    /// `effectiveSafetyBubbleEnabled` (mandelbulb force-disables the bubble) so the
+    /// `effectiveSafetyBubbleEnabled` for every formula so the
     /// preset-built pipeline and `selectPipeline` agree on the baked FC and key.
     var effectiveSafetyBubbleEnabled: Bool {
-        fractalType != .mandelbulb && (safetyBubbleEnabled ?? true)
+        safetyBubbleEnabled ?? true
     }
 
     /// Whether this preset needs the space-warp seam compiled in (FC_HAS_SPACEWARP).
@@ -1371,6 +1371,7 @@ struct FractalPreset: Codable, Identifiable {
                 resetEnvironment: resetEnvironment,
                 scope: scope
             )
+            settings.selectFormulaShader(embeddedFormula)
         }
     }
 

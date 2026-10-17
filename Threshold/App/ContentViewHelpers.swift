@@ -43,6 +43,17 @@ extension EnvironmentValues {
     }
 }
 
+private struct ParameterSliderInteractionKey: EnvironmentKey {
+    static let defaultValue: @Sendable @MainActor () -> Void = {}
+}
+
+extension EnvironmentValues {
+    var onParameterSliderInteraction: @Sendable @MainActor () -> Void {
+        get { self[ParameterSliderInteractionKey.self] }
+        set { self[ParameterSliderInteractionKey.self] = newValue }
+    }
+}
+
 /// Tracks individual touches so overlapping drags and disappearing controls
 /// cannot leave the full controls panel stuck in its preview appearance.
 @Observable
@@ -94,6 +105,7 @@ extension EnvironmentValues {
 struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: BinaryFloatingPoint {
     @Environment(\.parameterSliderPreview) private var preview
     @Environment(\.menuAdjustmentActions) private var menuActions
+    @Environment(\.onParameterSliderInteraction) private var onSliderInteraction
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -212,7 +224,10 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         guard editing != isEditing else { return }
         isEditing = editing
         preview?.setEditing(editing, for: controlID)
-        if editing { menuActions.begin() } else { menuActions.end() }
+        if editing {
+            onSliderInteraction()
+            menuActions.begin()
+        } else { menuActions.end() }
         onEditingChanged(editing)
     }
 }

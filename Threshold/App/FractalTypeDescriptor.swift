@@ -153,7 +153,12 @@ class FractalTypeDescriptor: @unchecked Sendable {
     // ── Overridable capability / default members (universal defaults) ─────
     // Subclasses override only what differs; everything else is inherited.
 
-    var supportedCoreGestureActions: [FingerGestureAction] { Self.standardCoreGestureActions }
+    var geometryBindings: FormulaGeometryBindings? { nil }
+    var supportedCoreGestureActions: [FingerGestureAction] {
+        let shape: [FingerGestureAction] = [.minDistance, .foldingLimit, .sphereRadius]
+        guard let geometryBindings else { return Self.standardCoreGestureActions }
+        return [.none, .grab] + shape.filter { geometryBindings.index(for: $0) != nil } + [.fractalScale, .translate]
+    }
     var supportedEffectTags: Set<EffectTag> { Self.universalEffectTags }
     /// Space-domain transforms this fractal supports (e.g. sphere projection).
     var supportedSpaceTransforms: Set<SpaceTransform> { Self.universalSpaceTransforms }
@@ -173,7 +178,11 @@ class FractalTypeDescriptor: @unchecked Sendable {
     /// params. Default no-op (the type doesn't animate polar rotation). Absorbs
     /// the per-type switch that lived in `RenderSettings.snapshot()` — runs in the
     /// per-frame snapshot path, so subclasses must preserve their param indices.
-    func applyPolarRotation(into fp: inout FormulaParams, accum: Float) {}
+    var declaredMarchProfile: DEMarchProfile? { nil }
+    var polarRotation: FormulaPolarRotation? { nil }
+    func applyPolarRotation(into fp: inout FormulaParams, accum: Float) {
+        polarRotation?.apply(to: &fp, angle: accum)
+    }
 
     // Gesture configuration
     var gestureRanges: GestureParamRanges { .standard }
@@ -295,8 +304,8 @@ private final class MandelboxDescriptor: FractalTypeDescriptor, @unchecked Senda
                    category: "Box Folds", codableString: "mandelbox", isSelectableInUI: true)
     }
     override func primaryEquation() -> String? { "p_{n+1} = scale * sphereFold(boxFold(p_n)) + c" }
-    override var supportedCoreGestureActions: [FingerGestureAction] {
-        [.none, .grab, .minDistance, .foldingLimit, .sphereRadius, .fractalScale, .translate]
+    override var geometryBindings: FormulaGeometryBindings? {
+        .init(minDistance: 0, foldingLimit: 1, sphereRadius: 2)
     }
     override var defaultColorScheme: ColorScheme? { .rainbow }
     override func defaultFormulaParams() -> FormulaParams {
@@ -330,11 +339,7 @@ private final class MandelbulbDescriptor: FractalTypeDescriptor, @unchecked Send
                    category: "Power / Quaternion", codableString: "mandelbulb", isSelectableInUI: true)
     }
     override func primaryEquation() -> String? { "z_{n+1} = z_n^p + c" }
-    override func applyPolarRotation(into fp: inout FormulaParams, accum: Float) {
-        // params[4] = PolarRotation — add the accumulated offset to the user's static value.
-        let base = FormulaCatalog.getParam(fp, index: 4)
-        FormulaCatalog.setParam(&fp, index: 4, value: base + accum)
-    }
+    override var polarRotation: FormulaPolarRotation? { .angle(index: 4) }
     override func qualityValues(for preset: QualityPreset) -> (fractalIterations: Int, raySteps: Int)? {
         switch preset {
         case .low:    return (4, 68)
@@ -382,11 +387,7 @@ private final class MandelbulbJuliaDescriptor: FractalTypeDescriptor, @unchecked
                    category: "Power / Quaternion", codableString: "mandelbulbJulia", isSelectableInUI: true)
     }
     override func primaryEquation() -> String? { "z_{n+1} = z_n^p + c_{julia}" }
-    override func applyPolarRotation(into fp: inout FormulaParams, accum: Float) {
-        // params[4] = PolarRotation — same as Mandelbulb.
-        let base = FormulaCatalog.getParam(fp, index: 4)
-        FormulaCatalog.setParam(&fp, index: 4, value: base + accum)
-    }
+    override var polarRotation: FormulaPolarRotation? { .angle(index: 4) }
     override func qualityValues(for preset: QualityPreset) -> (fractalIterations: Int, raySteps: Int)? {
         switch preset {
         case .low:    return (4, 68)
@@ -431,15 +432,7 @@ private final class QuaternionJuliaDescriptor: FractalTypeDescriptor, @unchecked
                    category: "Power / Quaternion", codableString: "quaternionJulia", isSelectableInUI: true)
     }
     override func primaryEquation() -> String? { "q_{n+1} = q_n^2 + c" }
-    override func applyPolarRotation(into fp: inout FormulaParams, accum: Float) {
-        // Rotate the C-constant through the (x,y) plane of quaternion space.
-        let cx = FormulaCatalog.getParam(fp, index: 0)
-        let cy = FormulaCatalog.getParam(fp, index: 1)
-        let cosA = cos(accum)
-        let sinA = sin(accum)
-        FormulaCatalog.setParam(&fp, index: 0, value: cx * cosA - cy * sinA)
-        FormulaCatalog.setParam(&fp, index: 1, value: cx * sinA + cy * cosA)
-    }
+    override var polarRotation: FormulaPolarRotation? { .plane(x: 0, y: 1) }
     override var supportedEffectTags: Set<EffectTag> { Self.universalEffectTags.union([.polarRotation]) }
     override func defaultFormulaParams() -> FormulaParams {
         var fp = Self.baseFormulaParams()
@@ -533,10 +526,7 @@ private final class BoxFoldMandelbulbDescriptor: FractalTypeDescriptor, @uncheck
                    category: "Hybrid Folds", codableString: "boxFoldMandelbulb", isSelectableInUI: true)
     }
     override func primaryEquation() -> String? { "d(p) = DE_bulb(boxFold(p))" }
-    override func applyPolarRotation(into fp: inout FormulaParams, accum: Float) {
-        let base = FormulaCatalog.getParam(fp, index: 4)
-        FormulaCatalog.setParam(&fp, index: 4, value: base + accum)
-    }
+    override var polarRotation: FormulaPolarRotation? { .angle(index: 4) }
     override func qualityValues(for preset: QualityPreset) -> (fractalIterations: Int, raySteps: Int)? {
         switch preset {
         case .low:    return (4, 68)
@@ -597,6 +587,18 @@ final class CustomFractalDescriptor: FractalTypeDescriptor, @unchecked Sendable 
 
     /// Empty descriptor used until an embedded formula is registered.
     static let placeholder = CustomFractalDescriptor()
+
+    override var geometryBindings: FormulaGeometryBindings? { formula?.shaderContract?.geometryBindings }
+
+    override var declaredMarchProfile: DEMarchProfile? { formula?.shaderContract?.marchProfile }
+    override var polarRotation: FormulaPolarRotation? { formula?.shaderContract?.polarRotation }
+
+    override var supportedEffectTags: Set<EffectTag> {
+        var tags = Self.universalEffectTags.union((formula?.supportedEffectTagsRaw ?? []).compactMap(EffectTag.init(rawValue:)))
+        if polarRotation != nil { tags.insert(.polarRotation) }
+        else { tags.remove(.polarRotation) }
+        return tags
+    }
 
     override func defaultFormulaParams() -> FormulaParams {
         var fp = Self.baseFormulaParams()

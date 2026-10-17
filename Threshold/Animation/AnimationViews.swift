@@ -1308,6 +1308,7 @@ struct SceneEditorView: View {
         var vals = [Float](repeating: 0, count: 16)
         for i in 0..<16 { vals[i] = FormulaCatalog.getParam(fp, index: i) }
         scene.keyframes[index].formulaParamValues = vals
+        scene.keyframes[index].synchronizeGeometryParameters(settings.geometryBindings)
         scene.keyframes[index].musicReactiveConfig = settings.audioReactiveConfig
     }
     

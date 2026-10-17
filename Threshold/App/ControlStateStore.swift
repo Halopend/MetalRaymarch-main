@@ -507,10 +507,13 @@ final class ControlStateStore {
         Task { @MainActor in
             let result = await appModel.installEmbeddedFormulaIfNeededAndWait(formula)
             guard result != .failed else { return }
-            settings?.fractalType = .custom
-            activeCustomFormulaHash = formula.shortHash
-            parameterPipeline?.clearFormulaStacks()
-            appModel.applyFractalDefaults()
+            appModel.renderSettings.withSceneReplacement {
+                settings?.fractalType = .custom
+                activeCustomFormulaHash = formula.shortHash
+                parameterPipeline?.clearFormulaStacks()
+                appModel.applyFractalDefaults()
+                appModel.renderSettings.selectFormulaShader(formula)
+            }
             loadFromSettings()
             appModel.rememberActiveResetPresetFromCurrent()
         }

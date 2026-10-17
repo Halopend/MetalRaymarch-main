@@ -81,6 +81,22 @@ struct PipelineCacheLifecycleTests {
         #expect(cache.count == 0)
     }
 
+    @Test("Built-in and custom specializations preserve the same authored bounding setting")
+    func sharedBoundingContract() {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            for enabled in [false, true] {
+                settings.safetyBubbleEnabled = enabled
+                for type in [FractalModelType.mandelbulb, .custom, .mandelbox] {
+                    settings.fractalType = type
+                    #expect(PipelineFeatureSnapshot(settings: settings.snapshot(), hasCustomLibrary: type == .custom).safetyBubble == enabled)
+                    let preset = FractalPreset.fromSettings(settings, name: "Bounding parity")
+                    #expect(preset.effectiveSafetyBubbleEnabled == enabled)
+                }
+            }
+        }
+    }
+
     @Test("Specialization features remain paired with their captured frame")
     func capturedFeatures() {
         let settings = RenderSettings()

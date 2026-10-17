@@ -1,6 +1,5 @@
 import Foundation
 import Synchronization
-
 /// Platform input is a value, never a view, tracking session, or application model.
 struct SceneFrameInput: Sendable {
     let timestamp: TimeInterval

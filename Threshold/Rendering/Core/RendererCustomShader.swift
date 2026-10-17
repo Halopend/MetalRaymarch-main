@@ -47,7 +47,8 @@ extension Renderer {
             }
             if formula != nil || stackSrc != nil {
                 do {
-                    try await self.activateEmbeddedFormula(formula, warpStackSource: stackSrc, warpStackSignature: stackSig)
+                    let prepared = try await self.activateEmbeddedFormula(formula, warpStackSource: stackSrc, warpStackSignature: stackSig)
+                    if let formula, let prepared { self.appModel.renderSettings.registerPreparedShader(prepared, for: formula) }
                     print("🔧 [CustomScene] Self-heal: recompiled effect set after a frame requested it with no library installed")
                 } catch {
                     print("❌ [CustomScene] Self-heal activation failed: \(error)")
@@ -83,7 +84,7 @@ extension Renderer {
         // Namespace whenever ANY custom library is active — a custom fractal OR a
         // custom space warp riding a built-in — so warp-on-built-in pipelines do
         // not collide with the default-library built-in pipelines.
-        guard let h = customShaderHash else { return "" }
+        guard let h = frameShaderBinding?.hash else { return "" }
         return "CX\(h)_"
     }
 
@@ -95,7 +96,17 @@ extension Renderer {
         // renders its own DE; a built-in with an active space warp renders the
         // built-in DE (present in the superset library) with the warp injected.
         // nil → the bundled default library.
-        return customShaderLibrary
+        return frameShaderBinding?.library
+    }
+
+    /// Every draw/compute request binds the resources carried by its own settings,
+    /// including captures made between display frames.
+    func bindFrameShader(_ binding: SceneShaderBinding?) {
+        if frameShaderBinding?.id != binding?.id {
+            resetPipelineFastPaths()
+            computeWarmStartGate.invalidate()
+        }
+        frameShaderBinding = binding
     }
 
     // MARK: - Activation / deactivation
@@ -111,9 +122,11 @@ extension Renderer {
     /// caller and baked into the combined hash so distinct stacks compile + cache
     /// distinct libraries. A built-in fractal with a non-empty stack rides a custom
     /// library exactly as a `.threshfx` warp on a built-in does.
+    @discardableResult
     func activateEmbeddedFormula(_ formula: EmbeddedFormula?,
                                  warpStackSource: String? = nil,
-                                 warpStackSignature: String = "s0") async throws {
+                                 warpStackSignature: String = "s0",
+                                 force: Bool = false) async throws -> SceneShaderBinding? {
         customShaderActivationGeneration &+= 1
         let activationGeneration = customShaderActivationGeneration
         customSceneDiagnostic("🔬 [CSDiag] activateEmbeddedFormula ENTRY formula=\(formula?.name ?? "nil") stackSig=\(warpStackSignature) currentHash=\(customShaderHash ?? "nil") libraryPresent=\(customShaderLibrary != nil)")
@@ -130,19 +143,19 @@ extension Renderer {
                 customSceneDiagnostic("🔬 [CSDiag] activateEmbeddedFormula DEACTIVATE — library detached, pipelines retained")
                 resetPipelineFastPaths()
                 computeWarmStartGate.invalidate()
-                customShaderLibrary = nil
-                customShaderHash = nil
+                Renderer.customShaderState.update(library: nil, hash: nil)
             }
-            return
+            return nil
         }
 
         let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, warpStackSignature: warpStackSignature)
 
         // Already active and unchanged — no work (self-heal retries, startup
         // re-activations, and stack slider tweaks that didn't change structure).
-        if customShaderHash == newHash, customShaderLibrary != nil {
+        if !force, customShaderHash == newHash, let library = customShaderLibrary,
+           let pipeline = Renderer.customShaderState.currentPipeline() {
             customSceneDiagnostic("🔬 [CSDiag] activateEmbeddedFormula NO-OP (hash unchanged + library present)")
-            return
+            return SceneShaderBinding(library: library, hash: newHash, pipeline: pipeline, formula: formula)
         }
 
         // Compile (cached internally by combined hash). While this runs the default
@@ -152,24 +165,45 @@ extension Renderer {
         let library = try await compiler.library(forFractal: fractalEffect, spaceWarp: warpEffect,
                                                  warpStackSource: warpStackSource, warpStackSignature: warpStackSignature)
 
+        let device = self.device
+        // These renderer configuration objects are immutable after setup, as
+        // in enqueueBackgroundPipelineBuild; only pipeline construction runs here.
+        nonisolated(unsafe) let layerRenderer = self.layerRenderer
+        let sampleCount = rasterSampleCount
+        nonisolated(unsafe) let vertexDescriptor = mtlVertexDescriptor
+        let archive = renderPipelineArchive
+        let genericKey = "CX\(newHash)_GENERIC"
+        let genericPipeline: MTLRenderPipelineState
+        if let cached = pipelineCache[genericKey] {
+            genericPipeline = cached
+        } else {
+            genericPipeline = try await Task.detached(priority: .userInitiated) {
+                try Renderer.buildSpecializedPipeline(device: device, layerRenderer: layerRenderer,
+                    rasterSampleCount: sampleCount, mtlVertexDescriptor: vertexDescriptor,
+                    config: FunctionConstantConfig(), library: library, archive: archive)
+            }.value
+        }
+        try Task.checkCancellation()
+
         // Actor methods are re-entrant across the compiler await. A previous
         // activation may finish after a newer scene was selected; never let
         // that stale library replace the current scene's shader.
         guard activationGeneration == customShaderActivationGeneration else {
-            return
+            throw CancellationError()
         }
 
         // Install atomically with compute-history invalidation: an outgoing
         // custom field must not seed the incoming field's march predictions.
         computeWarmStartGate.invalidate()
-        customShaderLibrary = library
-        customShaderHash = newHash
+        pipelineCache[genericKey] = genericPipeline
+        Renderer.customShaderState.install(library: library, hash: newHash, pipeline: genericPipeline)
         retainCustomShaderPipelines(mostRecentHash: newHash)
 
         customSceneDiagnostic("🔬 [CSDiag] ✅ activateEmbeddedFormula INSTALLED hash=\(newHash) — library now present")
         if RENDERER_DEBUG {
             print("🧪 [CustomShader] Activated effect set hash=\(newHash)")
         }
+        return SceneShaderBinding(library: library, hash: newHash, pipeline: genericPipeline, formula: formula)
     }
 
     // MARK: - Force recompile (debug)
@@ -212,16 +246,16 @@ extension Renderer {
         computeWarmStartGate.invalidate()
 
         // If a custom formula is active, recompile it from source. Evicting the
-        // compiler's library cache and detaching the live library forces
+        // compiler's library cache and bypassing the unchanged guard forces
         // `activateEmbeddedFormula` past its no-op guard and re-runs the Metal
         // compiler instead of returning the cached `MTLLibrary`.
         let formula = await MainActor.run { appModel.activeEmbeddedFormula }
         if let formula {
             await ensureCompiler().evictAll()
-            customShaderLibrary = nil
-            customShaderHash = nil
             do {
-                try await activateEmbeddedFormula(formula)
+                if let prepared = try await activateEmbeddedFormula(formula, force: true) {
+                    appModel.renderSettings.registerPreparedShader(prepared, for: formula)
+                }
                 return "Recompiled '\(formula.name)' and cleared \(renderCount) render / \(computeCount) compute pipelines."
             } catch {
                 return "⚠️ Recompile of '\(formula.name)' failed: \(error.localizedDescription)"
@@ -302,6 +336,7 @@ extension Renderer {
         private let lock = NSLock()
         private var library: MTLLibrary?
         private var hash: String?
+        private var genericPipeline: MTLRenderPipelineState?
         private var compiler: CustomShaderCompiler?
 
         func currentLibrary() -> MTLLibrary? {
@@ -316,10 +351,23 @@ extension Renderer {
             return hash
         }
 
+        func currentPipeline() -> MTLRenderPipelineState? {
+            lock.lock(); defer { lock.unlock() }
+            return genericPipeline
+        }
+
+        func install(library: MTLLibrary, hash: String, pipeline: MTLRenderPipelineState) {
+            lock.lock(); defer { lock.unlock() }
+            self.library = library
+            self.hash = hash
+            self.genericPipeline = pipeline
+        }
+
         func update(library: MTLLibrary?, hash: String?) {
             lock.lock()
             self.library = library
             self.hash = hash
+            if library == nil { genericPipeline = nil }
             lock.unlock()
         }
 

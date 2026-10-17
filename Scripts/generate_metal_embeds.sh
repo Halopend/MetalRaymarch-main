@@ -66,6 +66,8 @@ HEADER
     emit_block "fractalFormulaCommonH"      "Threshold/Formulas/FractalFormulaCommon.h"
     emit_block "fractalFormulasH"           "Threshold/Formulas/FractalFormulas.h"
 
+    emit_block "mandelboxH"                 "Threshold/Formulas/Mandelbox/Mandelbox.h"
+
     # Per-formula headers — must be embedded so FractalFormulas.h can reference them.
     emit_block "mandelbulbH"                "Threshold/Formulas/Mandelbulb/Mandelbulb.h"
     emit_block "mengerH"                    "Threshold/Formulas/Menger/Menger.h"

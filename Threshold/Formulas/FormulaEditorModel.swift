@@ -87,6 +87,7 @@ final class FormulaEditorModel {
     // MARK: - Compile-loop state
 
     private var debounceTask: Task<Void, Never>?
+    private var loadedDefinition: EmbeddedFormula?
     private var compileTask: Task<Void, Never>?
     private var compileInFlight = false
     private var pendingCompile = false
@@ -177,6 +178,7 @@ final class FormulaEditorModel {
     /// Reset to a fresh draft (New Formula) — new identity, template source,
     /// same handlers — and activate it.
     func startNewDraft() {
+        loadedDefinition = nil
         setAutomaticallyCompilesEdits(true)
         formulaID = "user.\(UUID().uuidString.lowercased())"
         name = "New Formula"
@@ -213,6 +215,7 @@ final class FormulaEditorModel {
         isInvalidated = false
         publishedDefinitionGeneration = nil // force a fresh publish
 
+        loadedDefinition = formula
         formulaID = formula.id
         name = formula.name
         let parsed = FormulaPragmaParser.parse(formula.metalSource)
@@ -302,20 +305,17 @@ final class FormulaEditorModel {
     /// source doesn't define a unique DE pair (registration tolerates it; the
     /// compile pre-flight blocks it with a diagnostic instead).
     func currentDraft() -> EmbeddedFormula {
-        EmbeddedFormula(
-            kind: .fractal,
-            id: formulaID,
-            name: name,
-            category: "My Formulas",
-            author: nil,
-            formulaDescription: nil,
-            functionStem: stemDerivation.stem ?? "PendingStem",
-            metalSource: source,
-            params: parsedParams,
-            defaultIterations: nil,
-            defaultColorIterations: nil,
-            supportedEffectTagsRaw: []
-        )
+        var draft = loadedDefinition ?? EmbeddedFormula(
+            schemaVersion: EmbeddedFormula.currentSchemaVersion,
+            kind: .fractal, id: formulaID, name: name, category: "My Formulas",
+            functionStem: "PendingStem", metalSource: source, params: [],
+            supportedEffectTagsRaw: [], shaderContract: FormulaShaderContract())
+        draft.id = formulaID
+        draft.name = name
+        draft.functionStem = stemDerivation.stem ?? "PendingStem"
+        draft.metalSource = source
+        draft.params = parsedParams
+        return draft
     }
 
     // MARK: - Compile loop (debounced path)

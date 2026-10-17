@@ -367,7 +367,7 @@ final class HeadlessRenderer: @unchecked Sendable {
         let source: String
         do {
             source = try CustomShaderCompiler.synthesizeSource(
-                fractal: isWarp ? nil : formula, spaceWarp: isWarp ? formula : nil)
+                fractal: isWarp ? nil : formula, spaceWarp: isWarp ? formula : nil, profile: .fragment)
         } catch {
             Self.reportCustomCompileFailure(formula, stage: "synthesize", error)
             return nil

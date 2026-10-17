@@ -190,6 +190,47 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         self.archive = PipelineBinaryArchive(device: device, purpose: "viewport-render")
     }
 
+    /// Prepare the correctness fallback before publishing a custom library.
+    /// It leaves scene-dependent constants unset so slider changes never need
+    /// an approximate pipeline or the unrelated bundled formula dispatch.
+    func prepareGeneric(library: MTLLibrary, hash: String) async throws -> MTLRenderPipelineState {
+        try await withCheckedThrowingContinuation { continuation in
+            buildQueue.async { [self] in
+                let key = "CX\(hash)_GENERIC"
+                if let cached = cache.pipeline(for: key) {
+                    continuation.resume(returning: cached)
+                    return
+                }
+                let ticket = cache.beginBuildIfNeeded(key)
+                do {
+                    let constants = MTLFunctionConstantValues()
+                    var disabled = false
+                    constants.setConstantValue(&disabled, type: .bool, index: FunctionConstantIndex.hasEnvScrunch.rawValue)
+                    constants.setConstantValue(&disabled, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
+                    let descriptor = MTLRenderPipelineDescriptor()
+                    descriptor.vertexFunction = library.makeFunction(name: "screenshotVertexShader")
+                    descriptor.fragmentFunction = try library.makeFunction(name: "fragmentShaderMono", constantValues: constants)
+                    descriptor.vertexDescriptor = vertexDescriptor
+                    descriptor.colorAttachments[0].pixelFormat = colorPixelFormat
+                    descriptor.depthAttachmentPixelFormat = depthPixelFormat
+                    descriptor.rasterSampleCount = 1
+                    let pipeline: MTLRenderPipelineState
+                    if let archive {
+                        pipeline = try archive.makeRenderPipeline(device: device, descriptor: descriptor)
+                    } else {
+                        pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+                    }
+                    if let ticket { cache.store(pipeline, ticket: ticket) }
+                    archive?.serializeIfDirty()
+                    continuation.resume(returning: pipeline)
+                } catch {
+                    if let ticket { cache.failBuild(ticket) }
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     func request(_ request: Request) {
         let (supersededTicket, shouldStart): (PipelineBuildTicket?, Bool) = state.withLock { current in
             let supersededTicket = current.wanted?.ticket == request.ticket
