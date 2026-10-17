@@ -139,7 +139,7 @@ final class AnimationManager {
         var didProbePlaceholder = false
         var failedPlaceholderProbeURLs = request.failedPlaceholderProbeURLs
         let sceneURLs = files
-            .filter { exts.contains($0.pathExtension) }
+            .filter { exts.contains($0.pathExtension.lowercased()) }
             .sorted { $0.path < $1.path }
 
         for rawURL in sceneURLs {
@@ -344,7 +344,7 @@ final class AnimationManager {
         guard let enumerator = FileManager.default.enumerator(
             at: dir, includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return }
-        for case let url as URL in enumerator where exts.contains(url.pathExtension) {
+        for case let url as URL in enumerator where exts.contains(url.pathExtension.lowercased()) {
             guard !excluded.contains(url.standardizedFileURL) else { continue }
             if let data = try? Data(contentsOf: url),
                let scene = try? SceneFileCodec.decode(AnimationScene.self, from: data, decoder: sceneDecoder), ids.contains(scene.id) {
@@ -1311,7 +1311,7 @@ final class AnimationManager {
         query.searchScopes = [animDir]
         // Restrict to files inside our Animations subfolder.
         query.predicate = NSPredicate(
-            format: "%K BEGINSWITH %@ AND (%K ENDSWITH '.threshanim' OR %K ENDSWITH '.threshanimv')",
+            format: "%K BEGINSWITH %@ AND (%K ENDSWITH[c] '.threshanim' OR %K ENDSWITH[c] '.threshanimv')",
             NSMetadataItemPathKey, animDir.path,
             NSMetadataItemFSNameKey,
             NSMetadataItemFSNameKey

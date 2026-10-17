@@ -371,7 +371,7 @@ class PresetManager {
         // aliases), so a folder drop of any readable scene type refreshes.
         let presetExts = ThresholdExportFormat.extensions(in: .preset)
         query.predicate = NSCompoundPredicate(orPredicateWithSubpredicates: presetExts.map {
-            NSPredicate(format: "%K ENDSWITH %@", NSMetadataItemFSNameKey, ".\($0)")
+            NSPredicate(format: "%K ENDSWITH[c] %@", NSMetadataItemFSNameKey, ".\($0)")
         })
         // File Provider can emit a burst of metadata events while iCloud is
         // hydrating the folder. Keep query gathering/notification delivery off
@@ -583,7 +583,7 @@ class PresetManager {
                 includingPropertiesForKeys: Array(resourceKeys),
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]
             ) else { continue }
-            for case let url as URL in enumerator where exts.contains(url.pathExtension) {
+            for case let url as URL in enumerator where exts.contains(url.pathExtension.lowercased()) {
                 allURLs.append(url)
             }
         }
@@ -984,7 +984,7 @@ class PresetManager {
                 // `while let nextObject()` rather than `for … in enumerator`:
                 // NSEnumerator's iterator is unavailable from async contexts.
                 while let item = enumerator.nextObject() {
-                    guard let url = item as? URL, exts.contains(url.pathExtension) else { continue }
+                    guard let url = item as? URL, exts.contains(url.pathExtension.lowercased()) else { continue }
                     guard !excluded.contains(url.standardizedFileURL) else { continue }
                     if Self.isUnmaterializedPlaceholder(url) { continue }
                     if let data = try? Data(contentsOf: url),

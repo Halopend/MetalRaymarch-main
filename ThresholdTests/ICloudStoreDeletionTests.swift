@@ -27,6 +27,47 @@ import Foundation
 @Suite(.serialized)
 struct ICloudStoreDeletionTests {
 
+    @Test("Preset scans and deletion accept mixed-case canonical and legacy extensions")
+    func mixedCasePresetFiles() async throws {
+        let root = makeStoreRoot()
+        defer { teardown(root) }
+        try markPresetStoreAsSeeded(root)
+        let manager = PresetManager()
+
+        for ext in ["THRESH", "ThreshScene", "THRESHMP"] {
+            let preset = FractalPreset(name: "Mixed-case \(ext)")
+            let url = StorageLocation.scenesDir(root).appendingPathComponent("\(preset.id).\(ext)")
+            try SceneFileCodec.encode(preset, encoder: isoEncoder).write(to: url)
+            await manager.loadPresetsNow()
+            #expect(manager.presets.contains { $0.id == preset.id })
+
+            manager.deletePreset(preset)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            while FileManager.default.fileExists(atPath: url.path), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
+    @Test("Animation scans and deletion accept mixed-case canonical and legacy extensions")
+    func mixedCaseAnimationFiles() async throws {
+        let root = makeStoreRoot()
+        defer { teardown(root) }
+        let manager = AnimationManager()
+
+        for ext in ["THRESHANIM", "ThreshAnimV"] {
+            let scene = AnimationScene(name: "Mixed-case \(ext)")
+            let url = StorageLocation.animationsDir(root).appendingPathComponent("\(scene.id).\(ext)")
+            try SceneFileCodec.encode(scene, encoder: isoEncoder).write(to: url)
+            await manager.reloadUserScenesFromStoreNow()
+            #expect(manager.userScenes.contains { $0.id == scene.id })
+
+            manager.deleteScene(scene)
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
     @Test("Unknown File Provider status is hydrated without blocking on large placeholders")
     func unknownFileProviderStatusPolicy() {
         #expect(StorePlaceholderReadPolicy.requiresHydration(
