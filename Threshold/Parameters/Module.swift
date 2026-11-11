@@ -234,6 +234,7 @@ private func lightingMode(from s: String) -> LightingMode? {
     case "animated":              return .animated
     case "audioReactive":         return .audioReactive
     case "visualizer":            return .visualizer
+    case "simple":                return .simple
     default:                      return nil
     }
 }

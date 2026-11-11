@@ -254,7 +254,7 @@ typedef struct
     vector_float3 sunDir;             // Blended sun direction (soft ↔ sharp by vibrance/softness)
     float sunDiffuseScale;            // Blended sun diffuse scale
     float specPower;                  // mix(20, 110, saturate(1 - lightingSoftness))
-    vector_float2 _padLighting;       // Pad struct to a 16-byte multiple
+    vector_float2 surfaceLighting;    // x: simple lighting enabled; y: ambient fill (reuses padding)
 } PrecomputedLighting;
 
 // === PRECOMPUTED AUDIO ===

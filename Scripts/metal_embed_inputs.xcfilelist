@@ -37,6 +37,7 @@ $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/CoarseRaymarch.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/FragmentRaymarch.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/FragmentShaders.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/Lighting.h
+$(SRCROOT)/Threshold/Rendering/Shaders/Rendering/SimpleLighting.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/SceneRaymarch.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/VertexShaders.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Temporal/AdaptiveReprojection.h

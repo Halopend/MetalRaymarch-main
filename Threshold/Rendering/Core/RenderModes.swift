@@ -20,6 +20,7 @@ enum LightingMode: Int32, CaseIterable {
     case animated = 1       // Original animated lighting (pulsing, moving spotlight)
     case audioReactive = 2  // Lights respond to audio/music input
     case visualizer = 3     // Dedicated audio visualizer mode (dramatic, beat-synced)
+    case simple = 4         // Web-style directional diffuse and ambient fill
 
     var displayName: String {
         switch self {
@@ -27,6 +28,7 @@ enum LightingMode: Int32, CaseIterable {
         case .animated: return "Animated"
         case .audioReactive: return "Audio Reactive"
         case .visualizer: return "Visualizer"
+        case .simple: return "Simple"
         }
     }
 }
@@ -52,6 +54,7 @@ extension LightingMode: Codable {
         case .animated:     return "animated"
         case .audioReactive: return "audioReactive"
         case .visualizer:   return "visualizer"
+        case .simple:       return "simple"
         }
     }
 

@@ -165,7 +165,7 @@ enum RenderPrecompute {
         let lightIntensity: Float
 
         switch lightingMode {
-        case .staticLight:
+        case .staticLight, .simple:
             spotLightPosition = SIMD3<Float>(2.0, 1.5, 2.0)
             lightIntensity = 1.0
         case .audioReactive:
@@ -225,7 +225,7 @@ enum RenderPrecompute {
             sunDir: sunDir,
             sunDiffuseScale: sunDiffuseScale,
             specPower: specPower,
-            _padLighting: .zero
+            surfaceLighting: SIMD2<Float>(lightingMode == .simple ? 1 : 0, 0.16)
         )
     }
 

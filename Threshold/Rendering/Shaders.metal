@@ -17,6 +17,7 @@
 #include "Shaders/Rendering/SceneRaymarch.h"
 #include "Shaders/Post/PostEffects.h"
 #include "Shaders/Rendering/Lighting.h"
+#include "Shaders/Rendering/SimpleLighting.h"
 #include "Shaders/Common/RayReconstruction.h"
 #ifndef THRESHOLD_FRAGMENT_ONLY
 #include "Shaders/Temporal/Reprojection.h"

@@ -106,7 +106,9 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         float3 nor = (benchAblate == 13) ? -marchDir
                    : GetNormal(p, hitDist, fractalParams, lodIterations, fractalType, uniforms.formulaParams, hitCache);
 
-        {
+        if (uniforms.precomputedLighting.surfaceLighting.x > 0.5f) {
+            col = ShadeSimpleSurface(p, nor, uniforms.precomputedLighting.surfaceLighting.y);
+        } else {
             // Use precomputed spotlight position and intensity from CPU
             float4 spotData = computeSpotlight(p, uniforms.precomputedLighting.spotLightPosition);
             float3 spot = spotData.xyz;
