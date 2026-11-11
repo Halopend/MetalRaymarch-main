@@ -331,8 +331,6 @@ bundled scenes:
 
 - [`Accidental Sphere Projection`](Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.threshscene)
   — a custom Mandelbox reconstruction with five exposed controls.
-- [`Newton Heightfield`](Threshold/Examples/Scenes/Newton%20Heightfield.threshscene)
-  — a very different, terrain-like distance field.
 - [`Polychora 24-Cell`](<Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.threshscene>)
   — a 4D polychoron DE rendered through stereographic projection.
 - [`Sphere Fold (Sample)`](Threshold/Examples/Formulas/SampleSphereFold.threshfx)

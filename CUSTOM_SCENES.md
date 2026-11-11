@@ -57,8 +57,6 @@ it in Threshold to render and edit it.
      — an embedded Mandelbox reconstruction with five controls.
    - [`Polychora 24-Cell.threshscene`](<Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.threshscene>)
      — a richer 4D, stereographic-projection DE.
-   - [`Newton Heightfield.threshscene`](Threshold/Examples/Scenes/Newton%20Heightfield.threshscene)
-     — a different, terrain-like distance field.
 
 On macOS or iPadOS, open **Shape → Fractal Formula → Metal DE Studio** to create
 a formula or edit the active one. The editor parses parameter
