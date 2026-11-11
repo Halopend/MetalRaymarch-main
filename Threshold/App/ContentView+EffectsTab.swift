@@ -210,17 +210,30 @@ extension ContentView {
 
     private var orbitControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle("Drifting Centre Orbit", isOn: Binding(
+            Toggle("Auto Rotation", isOn: Binding(
                 get: { cache.orbitEnabled },
                 set: { cache.setOrbitEnabled($0) }
             ))
+            Picker("Rotation Mode", selection: Binding(
+                get: { cache.orbitMode },
+                set: { cache.setOrbitMode($0) }
+            )) {
+                ForEach(RenderSettings.OrbitMode.allCases, id: \.self) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text(cache.orbitMode == .origin
+                 ? "Rotates around the scene origin."
+                 : "Turns the view in place without moving through the scene.")
+                .font(.caption).foregroundStyle(.secondary)
             orbitSlider("Angular Speed", value: $orbitAngularSpeed, range: 0...1)
                 .onChange(of: orbitAngularSpeed) { _, value in appModel.renderSettings.orbitSpeed = value }
             orbitSlider("Random Wander", value: $orbitRandomWander, range: 0...1)
                 .onChange(of: orbitRandomWander) { _, value in appModel.renderSettings.orbitWander = value }
             orbitSlider("Damping", value: $orbitMomentumDamping, range: 0.1...8)
                 .onChange(of: orbitMomentumDamping) { _, value in appModel.renderSettings.orbitDamping = value }
-            Text("Rotates around the scene centre like dragging a ball. Wander changes the rotation axis; higher damping makes momentum change more slowly. Pauses during dragging and keyframe playback.")
+            Text("Wander changes the rotation axis; higher damping makes momentum change more slowly. Pauses during dragging and keyframe playback.")
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .moduleCard(.green)

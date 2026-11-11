@@ -255,6 +255,7 @@ extension Renderer {
         // drops below baseViewDistance. No-op while effectiveScale >= the floor.
         // Use raw device anchor transform (no smoothing) to ensure compositor-predicted pose is used
         let deviceTransform = drawable.deviceAnchor?.originFromAnchorTransform ?? matrix_identity_float4x4
+        appModel.renderSettings.orbitCameraPosition = SIMD3<Float>(deviceTransform.columns.3.x, deviceTransform.columns.3.y, deviceTransform.columns.3.z)
         let safeScale = max(effectiveScale, 1e-4)
         if effectiveScale < traceScaleFloor {
             // Cover camera→model distance too (position offsets eat into the

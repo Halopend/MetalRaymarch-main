@@ -120,6 +120,11 @@ final class ControlStateStore {
     var livePosition: SIMD3<Float> = .zero
     var liveDetailScale: Float = 1.0
     var liveWorldRotation: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+    var orbitMode: RenderSettings.OrbitMode = .origin
+    func setOrbitMode(_ mode: RenderSettings.OrbitMode) {
+        orbitMode = mode
+        settings?.orbitMode = mode
+    }
     var orbitEnabled = false
 
     func setOrbitEnabled(_ enabled: Bool) {
@@ -216,6 +221,7 @@ final class ControlStateStore {
         if color != newColor { color = newColor }
         let newLighting = settings.lightingConfig
         if lighting != newLighting { lighting = newLighting }
+        if orbitMode != settings.orbitMode { orbitMode = settings.orbitMode }
         if orbitEnabled != settings.orbitEnabled { orbitEnabled = settings.orbitEnabled }
         let newAudioReactive = settings.audioReactiveConfig
         if audioReactive != newAudioReactive { audioReactive = newAudioReactive }

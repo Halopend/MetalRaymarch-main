@@ -151,7 +151,11 @@ final class RenderSettings: @unchecked Sendable {
             _sceneReplacementDepth += 1
             defer {
                 _sceneReplacementDepth -= 1
-                if _sceneReplacementDepth == 0 { _sceneLoadGeneration &+= 1 }
+                if _sceneReplacementDepth == 0 {
+                    _sceneLoadGeneration &+= 1
+                    _orbitEnabled = false
+                    _orbitVelocity = .zero
+                }
             }
             return try body()
         }
@@ -3920,6 +3924,20 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { _sceneTransitionStyle } }
         set { withLock { _sceneTransitionStyle = newValue } }
     }
+    enum OrbitMode: String, CaseIterable {
+        case origin = "Around Origin"
+        case inPlace = "In Place"
+    }
+    private var _orbitMode: OrbitMode = .origin
+    var orbitMode: OrbitMode {
+        get { withLock { _orbitMode } }
+        set { withLock { _orbitMode = newValue; _orbitVelocity = .zero } }
+    }
+    private var _orbitCameraPosition = SIMD3<Float>(0, 0, 3)
+    var orbitCameraPosition: SIMD3<Float> {
+        get { withLock { _orbitCameraPosition } }
+        set { withLock { _orbitCameraPosition = newValue } }
+    }
     private var _orbitEnabled = false
     private var _orbitSpeed: Float = 0.15
     private var _orbitWander: Float = 0.5
@@ -4288,6 +4306,12 @@ final class RenderSettings: @unchecked Sendable {
                     let speed = simd_length(_orbitVelocity)
                     if speed > 0.00001 {
                         let rotation = simd_quatf(angle: speed * dt, axis: _orbitVelocity / speed)
+                        if _orbitMode == .inPlace {
+                            // Rotate the model about the eye: its inverse rotates the
+                            // view direction while preserving the eye in model space.
+                            _position = _orbitCameraPosition + rotation.act(_position - _orbitCameraPosition)
+                            _targetPosition = _orbitCameraPosition + rotation.act(_targetPosition - _orbitCameraPosition)
+                        }
                         _worldRotation = (rotation * _worldRotation).normalized
                         _targetWorldRotation = (rotation * _targetWorldRotation).normalized
                     }
