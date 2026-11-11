@@ -30,6 +30,27 @@ extension ContentView {
     
     private var effectsStaticContent: some View {
         VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Surface Lighting", systemImage: "lightbulb")
+                    .font(.headline)
+                Picker("Lighting Mode", selection: Binding(
+                    get: { cache.display.lightingMode },
+                    set: { mode in
+                        cache.display.lightingMode = mode
+                        cache.push(\.lightingMode, value: mode)
+                    })) {
+                    ForEach(LightingMode.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                Text(cache.display.lightingMode.description)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .moduleCard(.blue)
+
             // ── Atmosphere ──
             VStack(spacing: 4) {
                 EffectSliderRow(icon: "light.max", label: "Glow",

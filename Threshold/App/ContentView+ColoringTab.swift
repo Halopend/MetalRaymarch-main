@@ -332,26 +332,6 @@ extension ContentView {
 
     private var postProcessingLightingContent: some View {
         VStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                Picker("Lighting Mode", selection: Binding(
-                    get: { cache.display.lightingMode },
-                    set: { mode in
-                        cache.display.lightingMode = mode
-                        cache.push(\.lightingMode, value: mode)
-                    })) {
-                    ForEach(LightingMode.allCases, id: \.self) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                if cache.display.lightingMode == .simple {
-                    Text("Fixed directional light, ambient fill and a height-based palette, matching the web renderer. Grading and atmosphere still apply.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.blue.opacity(0.06)))
-
             // Tone controls
             VStack(spacing: 4) {
                 EffectSliderRow(icon: "circle.lefthalf.filled", label: "Contrast",
