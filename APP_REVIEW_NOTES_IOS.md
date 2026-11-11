@@ -47,22 +47,33 @@ or programming environment for the built-in content.
 
 ## 3. Setup and access to features
 
-No account, login credentials, subscription, or purchase is required. The main
-features are available after the first-launch introduction. Choose **On This
-Device** for local storage; iCloud Drive can be selected where available.
+No account, login credentials, subscription, or purchase is required.
 
-- Open **Explore** and select a bundled scene to begin.
-- Use touch gestures in the viewport to navigate the scene.
-- Open **Controls** to adjust the fractal, geometry, color, lighting, and other
-  scene settings.
-- Save a preset or export a scene from the library/share controls.
-- For an import demonstration, use the bundled sample scene
-  `Accidental Sphere Projection.threshscene` or the standalone formula
-  `SampleSphereFold.threshfx`, available in the app's example resources. No
-  external sample file is needed for the typical first session.
-- Microphone-reactive visuals and Apple Music integration are optional. Their
-  permissions are requested only when the associated feature is used. The app
-  can be reviewed without granting either permission.
+1. Launch Threshold and follow the first-launch introduction.
+2. On the final setup page, choose **On This Device** for local storage, then
+   tap **Start** to complete the introduction. **iCloud Drive** is also available
+   where supported. Leave **Start microphone at launch** off and skip
+   **Connect to Apple Music** to use the core app without either permission.
+3. Open **Explore** and select a bundled scene.
+4. Use touch gestures in the viewport to navigate: drag with one finger to
+   orbit, drag with two fingers to pan, and pinch to zoom.
+5. Open **Controls** to adjust the fractal, geometry, color, lighting, and other
+   scene settings.
+6. Use **Save** to create a named preset in the library, or use the library/share
+   controls to export a scene. **Settings → Export → Export Scene
+   (.thresh)** exports the current scene through the system share sheet.
+
+Microphone-reactive visuals and Apple Music integration are optional features
+for audio-reactive visualization and music playback. The core app can be used
+without granting either permission. Microphone access is requested only when
+the user enables microphone input, including opting into it during setup;
+Apple Music access is requested when the user connects or uses its library or
+playback features.
+
+For an import demonstration, use the bundled sample scene
+`Accidental Sphere Projection.threshscene` or the standalone formula
+`SampleSphereFold.threshfx`, available in the app's example resources. No
+external sample file is needed for the typical first session.
 
 ## 4. External services, tools, and platforms
 

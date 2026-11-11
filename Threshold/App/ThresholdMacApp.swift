@@ -629,6 +629,12 @@ private struct ThresholdMacRootView: View {
                 instruction: "Arrow keys · Swipe card",
                 bottomPadding: panelPadding
             )
+            .overlay(alignment: .top) {
+                if let status = appModel.libraryLoadingStatus {
+                    LibraryLoadingBanner(status: status)
+                        .padding(.top, panelPadding)
+                }
+            }
             .frame(minWidth: minimumWindowSize.width, minHeight: minimumWindowSize.height)
             .onReceive(
                 NotificationCenter.default.publisher(

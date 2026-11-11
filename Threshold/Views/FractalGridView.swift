@@ -248,7 +248,11 @@ struct FractalGridView: View {
                 accentColor: .teal
             )
 
-            if presets.isEmpty {
+            if presets.isEmpty, let status = presetManager?.loadingStatus {
+                LibraryLoadingBanner(status: status)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+            } else if presets.isEmpty {
                 ContentUnavailableView {
                     Label("No Scenes Here", systemImage: "folder")
                 } description: {
@@ -315,7 +319,11 @@ struct FractalGridView: View {
                 accentColor: .purple
             )
 
-            if animatedScenes.isEmpty {
+            if animatedScenes.isEmpty, let status = animationManager?.loadingStatus {
+                LibraryLoadingBanner(status: status)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+            } else if animatedScenes.isEmpty {
                 ContentUnavailableView {
                     Label("No Animated Scenes", systemImage: AppIcons.sparklesRectangleStack)
                 } description: {

@@ -170,6 +170,8 @@ class PresetManager {
     private(set) var presets: [FractalPreset] = []
     private(set) var hiddenBundledSceneIDs: Set<UUID>
     private(set) var bundledCatalogLoaded = false
+    private(set) var loadingStatus: LibraryLoadingStatus? = .init(title: "Loading built-in scenes…")
+    @ObservationIgnored private var bundledLoadTask: Task<BundledPresetCollection, Never>?
     private static let hiddenBundledSceneIDsDefaultsKey = "Threshold.hiddenBundledSceneIDs"
     /// True only while a detached store scan is enumerating and decoding preset
     /// files. Debounce time and the idle metadata watcher are intentionally not
@@ -257,8 +259,15 @@ class PresetManager {
     @ObservationIgnored private var activeScheduledScan: (root: URL, generation: UInt64)?
     @ObservationIgnored private var needsFollowupPresetScan = false
     @ObservationIgnored private var activePresetScanCount = 0
+    @ObservationIgnored private var activeScanProgressToken: UUID?
     @ObservationIgnored private var failedPlaceholderProbeURLs: Set<URL> = []
     @ObservationIgnored private var mostRecentWriteError: String?
+    private struct PresetMutationKey: Hashable {
+        let root: URL
+        let id: UUID
+    }
+    @ObservationIgnored private var presetMutationTokens: [PresetMutationKey: UUID] = [:]
+    @ObservationIgnored private var presetCleanupTasks: [UUID: Task<Void, Never>] = [:]
     /// Saves made while iCloud/root discovery is unresolved. They are flushed
     /// before the first reload from that root so the folder-as-truth scan cannot
     /// discard an in-memory scene the user just created.
@@ -334,14 +343,16 @@ class PresetManager {
         // Bundle enumeration and decoding can touch dozens of resources. Keep
         // it off the main actor so the first window and onboarding controls are
         // interactive while the catalog warms up.
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let bundled = await Task.detached(priority: .utility) {
-                BundledPresetCollection(presets: Self.loadBundledPresets())
-            }.value
-            Self.bundledPresetsCache = bundled.presets
-            self.bundledCatalogLoaded = true
-            self.loadPresets(immediate: true)
+        if storeRoot != nil {
+            // Register startup in the same generation as every other reload.
+            // An explicit reload can then cancel it before either scan starts.
+            loadPresets(immediate: true)
+        } else {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.ensureBundledPresetsLoaded()
+                if self.storeRoot == nil { self.loadingStatus = nil }
+            }
         }
         // The folder store is the source of truth: reload whenever the active root
         // resolves (iCloud discovery finishes) or the user switches storage mode,
@@ -416,11 +427,16 @@ class PresetManager {
     }
 
     private func ensureBundledPresetsLoaded() async {
-        guard Self.bundledPresetsCache == nil else { return }
-        let bundled = await Task.detached(priority: .utility) {
-            BundledPresetCollection(presets: Self.loadBundledPresets())
-        }.value
-        Self.bundledPresetsCache = bundled.presets
+        if Self.bundledPresetsCache == nil {
+            if bundledLoadTask == nil {
+                bundledLoadTask = Task.detached(priority: .utility) {
+                    BundledPresetCollection(presets: Self.loadBundledPresets())
+                }
+            }
+            if let bundledLoadTask { Self.bundledPresetsCache = await bundledLoadTask.value.presets }
+            bundledLoadTask = nil
+        }
+        bundledCatalogLoaded = true
     }
 
     func isBundledPreset(_ preset: FractalPreset) -> Bool {
@@ -605,7 +621,10 @@ class PresetManager {
 
     /// Decode changed preset files under Scenes/ + Music Presets/. Directory I/O,
     /// iCloud hydration checks, reads, and JSON decoding all run off MainActor.
-    private nonisolated static func scanStorePresets(_ request: PresetScanRequest) -> PresetScanResult {
+    private nonisolated static func scanStorePresets(
+        _ request: PresetScanRequest,
+        progress: @Sendable (Int, Int) -> Void = { _, _ in }
+    ) -> PresetScanResult {
         StorageLocation.ensureStoreLayout(at: request.root)
         let exts = ThresholdExportFormat.extensions(in: .preset)
         let resourceKeys: Set<URLResourceKey> = [
@@ -643,7 +662,15 @@ class PresetManager {
         var failedPlaceholderProbeURLs = request.failedPlaceholderProbeURLs
         let presetURLs = allURLs.sorted { $0.path < $1.path }
 
-        for rawURL in presetURLs {
+        var lastProgress = ContinuousClock.now
+        progress(0, presetURLs.count)
+        for (index, rawURL) in presetURLs.enumerated() {
+            defer {
+                if index == presetURLs.count - 1 || lastProgress.duration(to: .now) >= .milliseconds(150) {
+                    progress(index + 1, presetURLs.count)
+                    lastProgress = .now
+                }
+            }
             if Task.isCancelled {
                 return PresetScanResult(
                     presets: [], bundledPlaceholderFallbacks: [],
@@ -1030,32 +1057,55 @@ class PresetManager {
     /// Runs OFF the main actor: the sweep decodes EVERY store file, and an
     /// iCloud placeholder can synchronously materialize mid-read — a
     /// multi-second main-actor stall on every save/rename/delete/replaceAll
-    /// (same treatment as the store scan). Callers already updated the
-    /// in-memory set, so the async file removal races nothing: the reload
-    /// invalidation hides the deleted ids until the removal completes.
+    /// (same treatment as the store scan). Only the final, generation-checked
+    /// removals hop to MainActor, serialized with newer saves. Folder reloads
+    /// wait for these commits before reconciling the library.
     private func removePresetFiles(ids: Set<UUID>, root: URL, excluding: Set<URL> = []) {
         guard !ids.isEmpty else { return }
+        let token = UUID()
+        for id in ids { presetMutationTokens[.init(root: root, id: id)] = token }
         let excluded = Set(excluding.map(\.standardizedFileURL))
         let exts = ThresholdExportFormat.extensions(in: .preset)
-        let decoder = presetDecoder
-        Task.detached(priority: .utility) {
-            for dir in [StorageLocation.scenesDir(root), StorageLocation.musicPresetsDir(root)] {
-                guard let enumerator = FileManager.default.enumerator(
-                    at: dir, includingPropertiesForKeys: Self.fileResourceKeys,
-                    options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
-                // `while let nextObject()` rather than `for … in enumerator`:
-                // NSEnumerator's iterator is unavailable from async contexts.
-                while let item = enumerator.nextObject() {
-                    guard let url = item as? URL, exts.contains(url.pathExtension.lowercased()) else { continue }
-                    guard !excluded.contains(url.standardizedFileURL) else { continue }
-                    if Self.isUnmaterializedPlaceholder(url) { continue }
-                    if let data = try? Data(contentsOf: url),
-                       let preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder), ids.contains(preset.id) {
-                        try? FileManager.default.removeItem(at: url)
+        presetCleanupTasks[token] = Task { [weak self] in
+            let candidates = await Task.detached(priority: .utility) {
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                var candidates: [UUID: [URL]] = [:]
+                for dir in [StorageLocation.scenesDir(root), StorageLocation.musicPresetsDir(root)] {
+                    guard let enumerator = FileManager.default.enumerator(
+                        at: dir, includingPropertiesForKeys: Self.fileResourceKeys,
+                        options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+                    // `while let nextObject()` rather than `for … in enumerator`:
+                    // NSEnumerator's iterator is unavailable from async contexts.
+                    while let item = enumerator.nextObject() {
+                        guard let url = item as? URL, exts.contains(url.pathExtension.lowercased()) else { continue }
+                        guard !excluded.contains(url.standardizedFileURL) else { continue }
+                        if Self.isUnmaterializedPlaceholder(url) { continue }
+                        if let data = try? Data(contentsOf: url),
+                           let preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder), ids.contains(preset.id) {
+                            candidates[preset.id, default: []].append(url)
+                        }
                     }
                 }
+                return candidates
+            }.value
+            guard let self else { return }
+            // Writes and this short commit are serialized on MainActor. A scan
+            // from an earlier rename/delete must never remove a later save.
+            for (id, urls) in candidates {
+                guard presetMutationTokens[.init(root: root, id: id)] == token else { continue }
+                for url in urls { try? FileManager.default.removeItem(at: url) }
             }
+            for id in ids where presetMutationTokens[.init(root: root, id: id)] == token {
+                presetMutationTokens.removeValue(forKey: .init(root: root, id: id))
+            }
+            presetCleanupTasks.removeValue(forKey: token)
         }
+    }
+
+    /// Await outstanding filesystem mutations before an explicit reconciliation.
+    func waitForPendingFileOperations() async {
+        while let task = presetCleanupTasks.values.first { await task.value }
     }
 
     /// Resource keys fetched with directory enumerations (shared by the
@@ -1121,12 +1171,13 @@ class PresetManager {
         presetReloadGeneration &+= 1
         presetReloadTask?.cancel()
         presetReloadTask = nil
+        loadingStatus = nil
     }
 
     /// Schedule a folder mirror. Watcher, foreground, and startup bursts are
     /// debounced into a single detached scan.
     func loadPresets(forceRefreshBundled: Bool = false, immediate: Bool = false) {
-        if forceRefreshBundled { _ = Self.bundledPresets(forceRefresh: true) }
+        if forceRefreshBundled { Self.bundledPresetsCache = nil; bundledLoadTask = nil }
         guard let root = storeRoot else {
             // iCloud chosen but not resolved yet. Keep saves queued during
             // discovery visible; rootResolved flushes them before the disk scan.
@@ -1138,6 +1189,7 @@ class PresetManager {
             presets = pendingRootWrites.values
                 .filter { !pendingRootDeletions.contains($0.id) }
                 .sorted { $0.createdAt > $1.createdAt }
+            loadingStatus = nil
             return
         }
         schedulePresetReload(
@@ -1151,22 +1203,25 @@ class PresetManager {
     /// Immediate off-main reload for storage-mode merges, where the merge must
     /// consume the newly selected store before writing the union back.
     func loadPresetsNow(forceRefreshBundled: Bool = false) async {
+        if forceRefreshBundled { Self.bundledPresetsCache = nil; bundledLoadTask = nil }
         await ensureBundledPresetsLoaded()
-        if forceRefreshBundled { _ = Self.bundledPresets(forceRefresh: true) }
+        await waitForPendingFileOperations()
         presetReloadGeneration &+= 1
+        let generation = presetReloadGeneration
         presetReloadTask?.cancel()
         guard let root = storeRoot else {
             presetFileCache = [:]
             bundledPlaceholderFallbacks = []
             failedPlaceholderProbeURLs = []
             presets = []
+            loadingStatus = nil
             return
         }
         let result = await performPresetScan(makePresetScanRequest(
             root: root,
             allowsPlaceholderProbe: false
         ))
-        guard !result.cancelled else { return }
+        guard !result.cancelled, generation == presetReloadGeneration, storeRoot == root else { return }
         await applyPresetScanResult(result, root: root, reason: "immediate")
     }
 
@@ -1213,11 +1268,8 @@ class PresetManager {
         needsFollowupPresetScan = false
         presetReloadGeneration &+= 1
         let generation = presetReloadGeneration
+        loadingStatus = .init(title: "Opening scene library…")
         presetReloadTask?.cancel()
-        let request = makePresetScanRequest(
-            root: root,
-            allowsPlaceholderProbe: allowsPlaceholderProbe
-        )
         presetReloadTask = Task { [weak self] in
             if !immediate {
                 do {
@@ -1227,6 +1279,11 @@ class PresetManager {
                 }
             }
             guard !Task.isCancelled, let self else { return }
+            await self.ensureBundledPresetsLoaded()
+            await self.waitForPendingFileOperations()
+            guard !Task.isCancelled, generation == self.presetReloadGeneration,
+                  self.storeRoot == root else { return }
+            let request = self.makePresetScanRequest(root: root, allowsPlaceholderProbe: allowsPlaceholderProbe)
             self.activeScheduledScan = (root, generation)
             let result = await self.performPresetScan(request)
             defer {
@@ -1235,7 +1292,7 @@ class PresetManager {
                 }
             }
             guard !Task.isCancelled, !result.cancelled,
-                  generation == self.presetReloadGeneration else { return }
+                  generation == self.presetReloadGeneration, self.storeRoot == root else { return }
             await self.applyPresetScanResult(result, root: root, reason: reason)
             let needsFollowup = self.needsFollowupPresetScan
             self.needsFollowupPresetScan = false
@@ -1255,17 +1312,27 @@ class PresetManager {
     private func performPresetScan(_ request: PresetScanRequest) async -> PresetScanResult {
         activePresetScanCount += 1
         isIndexingPresetFiles = true
+        loadingStatus = .init(title: "Finding scenes…")
+        let generation = presetReloadGeneration
+        let progressToken = UUID()
+        activeScanProgressToken = progressToken
         defer {
             activePresetScanCount -= 1
             isIndexingPresetFiles = activePresetScanCount > 0
+            if activeScanProgressToken == progressToken { activeScanProgressToken = nil }
         }
 
         let worker = Task.detached(priority: .utility) {
             let started = ContinuousClock.now
-            let result = Self.scanStorePresets(request)
-            if !Task.isCancelled {
-                FractalPreset.prewarmThumbnailCache(for: result.presets)
+            let result = Self.scanStorePresets(request) { [weak self] completed, total in
+                Task { @MainActor in
+                    guard let self, generation == self.presetReloadGeneration,
+                          self.activeScanProgressToken == progressToken,
+                          self.storeRoot == request.root else { return }
+                    self.loadingStatus = .init(title: "Loading scenes…", completed: completed, total: total)
+                }
             }
+            if !Task.isCancelled { FractalPreset.prewarmThumbnailCache(for: result.presets) }
             print("📂 Preset filesystem scan: files=\(result.fileCount), decoded=\(result.decodedCount), reused=\(result.reusedCount), elapsed=\(started.duration(to: .now)), cancelled=\(result.cancelled)")
             return result
         }
@@ -1277,6 +1344,7 @@ class PresetManager {
     }
 
     private func applyPresetScanResult(_ result: PresetScanResult, root: URL, reason: String) async {
+        let generation = presetReloadGeneration
         // Keep the activity indicator true through first-install migration and
         // seeding. All filesystem work stays on utility workers.
         activePresetScanCount += 1
@@ -1304,14 +1372,17 @@ class PresetManager {
 
         // Migration/seeding is evaluated only after the detached scan, so its
         // presence checks never perform a second synchronous directory decode.
-        let bundled = Self.bundledPresets()
+        // Never synchronously decode the bundle if a watcher beats startup.
+        await ensureBundledPresetsLoaded()
+        guard !Task.isCancelled, generation == presetReloadGeneration, storeRoot == root else { return }
+        let bundled = Self.bundledPresetsCache ?? []
         // Resolving this path must not create/read a directory on MainActor.
         let legacyURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("FractalPresets/presets.json")
         let wSceneURLs = result.cachedFiles.compactMap { url, entry in
             entry.preset.id == Self.wSceneID ? url : nil
         }
-        let generation = presetReloadGeneration
+        loadingStatus = .init(title: "Preparing scene library…")
         let worker = Task.detached(priority: .utility) {
             let wroteSeeds = Self.migrateAndSeedIfNeeded(
                 root: root,
@@ -1343,6 +1414,9 @@ class PresetManager {
                 immediate: false,
                 allowsPlaceholderProbe: true
             )
+        } else {
+            loadingStatus = nil
+            presetReloadTask = nil
         }
     }
 
@@ -1592,8 +1666,7 @@ class PresetManager {
     }
 
     @discardableResult
-    func importPreset(_ preset: FractalPreset) -> FractalPreset {
-        var preset = preset
+    func importPreset(_ preset: FractalPreset) -> PresetSaveResult {
         let existingIndex = presets.firstIndex(where: { $0.id == preset.id })
         let previous = existingIndex.map { presets[$0] }
         if let existingIndex {
@@ -1617,18 +1690,20 @@ class PresetManager {
             } else {
                 presets.removeAll { $0.id == preset.id }
             }
-            return preset
+            return result
         }
         scheduleBackup()
         FractalPreset.clearThumbnailCache(for: preset.id)
         UsageAnalytics.shared.trackPresetSaved(preset: preset)
-        return preset
+        return result
     }
 
     @discardableResult
     func importPreset(from url: URL) -> FractalPreset? {
         do {
-            return importPreset(try decodePreset(from: url))
+            let preset = try decodePreset(from: url)
+            guard case .failed = importPreset(preset) else { return preset }
+            return nil
         } catch {
             print("Failed to import preset from \(url.lastPathComponent): \(error)")
             return nil

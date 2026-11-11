@@ -206,6 +206,36 @@ struct AnimationSceneStateTests {
         manager.stop()
     }
 
+    @MainActor
+    @Test("Reverse and returning ping-pong playback resume without a position jump", arguments: [AnimationPlaybackMode.reverse, .pingPong])
+    func resumePreservesDirectionAndPosition(mode: AnimationPlaybackMode) {
+        let settings = RenderSettings()
+        let manager = AnimationManager(renderSettings: settings)
+        var animation = scene()
+        animation.playbackMode = mode
+        animation.isLooping = true
+        for index in animation.keyframes.indices { animation.keyframes[index].easingType = .linear }
+        manager.currentScene = animation
+        manager.playbackSpeed = 1
+        manager.play()
+        if mode == .reverse { #expect(abs(settings.scale - 4) < 0.0001) }
+        manager.update(deltaTime: mode == .pingPong ? 1.25 : 0.25)
+        manager.pause()
+        let index = manager.playhead.currentKeyframeIndex
+        let elapsed = manager.playhead.elapsedInSegment
+        let direction = manager.playhead.isGoingForward
+        let scale = settings.scale
+        #expect(!direction)
+        manager.play()
+        #expect(manager.playhead.currentKeyframeIndex == index)
+        #expect(manager.playhead.elapsedInSegment == elapsed)
+        #expect(manager.playhead.isGoingForward == direction)
+        #expect(abs(settings.scale - scale) < 0.0001)
+        manager.update(deltaTime: 0.1)
+        #expect(settings.scale < scale)
+        manager.stop()
+    }
+
     @Test("Embedded space warp preserves fractal type; fractal payload selects custom")
     func embeddedEffectKindControlsFractalType() throws {
         var warpScene = scene(fractalType: .mandelbox)

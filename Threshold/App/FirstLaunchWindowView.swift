@@ -256,7 +256,7 @@ struct FirstLaunchWindowView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Live audio input")
                                 .font(.headline)
-                            Text("Use microphone levels to drive audio-reactive scenes.")
+                            Text("Optional microphone input for audio-reactive visuals.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -266,7 +266,9 @@ struct FirstLaunchWindowView: View {
                         .tint(.cyan)
                         .help("Automatically start microphone input when Threshold opens.")
 
-                    Text("Threshold will request microphone access when you finish setup. You can change this anytime in the Music controls.")
+                    Text(microphoneStartsAtLaunch
+                         ? "When you tap Start, Threshold will request microphone access if needed. You can turn this off anytime in the Music controls."
+                         : "Explore, edit, save, and export scenes without microphone access. Enable this only if you want microphone-reactive visuals.")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)

@@ -43,6 +43,20 @@ struct NavigationStoreTests {
         #expect(Array(ShapeRailSection.allCases.prefix(3)) == [.primitives, .transformations, .space])
     }
 
+    @Test("Saved pins for retired sections migrate instead of disappearing")
+    func retiredPinsSurviveRestore() throws {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let state = NavigationState(pinnedRouteIDs: ["shape.Formula", "shape.Performance", "look.Reactive"])
+        defaults.set(try JSONEncoder().encode(state), forKey: NavigationStore.snapshotKey)
+        let store = NavigationStore(profile: .visionOS, defaults: defaults, allowsCustomScenes: true)
+        #expect(store.pinnedRouteIDs == [
+            AppRoute.shape(.primitives).stableID,
+            AppRoute.quality(.tuning).stableID,
+            AppRoute.input(.reactive).stableID
+        ])
+    }
+
     @Test("Quality opens on its sole Tuning section")
     func qualityDefaultsToTuning() {
         let (defaults, name) = isolatedDefaults()

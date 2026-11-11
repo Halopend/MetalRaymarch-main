@@ -282,6 +282,24 @@ struct ICloudStoreDeletionTests {
         #expect(!sceneFileExists(id: a.id, in: root))
     }
 
+    @Test("Animation startup yields while the bundle is loading and clears its status")
+    func animationStartupIsAsynchronous() async throws {
+        let root = makeStoreRoot()
+        defer { teardown(root) }
+        let gate = LibraryTestGate<BundledAnimationCollection>()
+        let manager = AnimationManager(loadBundledScenes: { await gate.wait() })
+        #expect(manager.loadingStatus != nil)
+        await gate.waitUntilRequested()
+        // This main-actor work runs while loading is suspended, just like UI input.
+        let authored = manager.createScene(name: "Created during loading")
+        #expect(manager.userScenes.contains { $0.id == authored.id })
+        await gate.release(BundledAnimationCollection(scenes: []))
+        await manager.waitForLibraryLoad()
+        await manager.reloadUserScenesFromStoreNow()
+        #expect(manager.loadingStatus == nil)
+        #expect(manager.userScenes.contains { $0.id == authored.id })
+    }
+
     // MARK: - Presets
 
     @Test("A successful preset save reports durable storage")
@@ -329,8 +347,10 @@ struct ICloudStoreDeletionTests {
         defer { teardown(root) }
 
         let mgr = PresetManager()
-        let keep = mgr.importPreset(FractalPreset(name: "Keep"))
-        let drop = mgr.importPreset(FractalPreset(name: "Drop"))
+        let keep = FractalPreset(name: "Keep")
+        let drop = FractalPreset(name: "Drop")
+        #expect(mgr.importPreset(keep) == .saved)
+        #expect(mgr.importPreset(drop) == .saved)
         let foreign = FractalPreset(name: "FromOtherDevice")
         try plantPreset(foreign, in: root)
 
@@ -347,6 +367,81 @@ struct ICloudStoreDeletionTests {
         #expect(presetFileExists(id: keep.id, in: root))
         #expect(!presetFileExists(id: drop.id, in: root), "an explicitly dropped preset's file is removed")
         #expect(presetFileExists(id: foreign.id, in: root), "an unknown store file is never removed by replaceAll")
+    }
+
+    @Test("Overlapping rename cleanups keep the newest file, including a reused name")
+    func latestPresetWriteSurvivesCleanup() async throws {
+        let root = makeStoreRoot()
+        try markPresetStoreAsSeeded(root)
+        defer { teardown(root) }
+        let manager = PresetManager()
+        await manager.loadPresetsNow()
+        var preset = FractalPreset(name: "Original")
+        #expect(manager.importPreset(preset) == .saved)
+        let foreign = FractalPreset(name: "Other device")
+        try plantPreset(foreign, in: root)
+        for index in 0..<30 {
+            preset.name = index.isMultiple(of: 2) ? "Renamed" : "Original"
+            #expect(manager.updatePreset(preset) == .saved)
+        }
+        await manager.waitForPendingFileOperations()
+        await manager.loadPresetsNow()
+        #expect(manager.presets.first { $0.id == preset.id }?.name == "Original")
+        #expect(presetFileExists(id: preset.id, in: root))
+        #expect(presetFileExists(id: foreign.id, in: root))
+
+        manager.deletePreset(preset)
+        preset.name = "Restored"
+        #expect(manager.importPreset(preset) == .saved)
+        await manager.waitForPendingFileOperations()
+        await manager.loadPresetsNow()
+        #expect(manager.presets.first { $0.id == preset.id }?.name == "Restored")
+        #expect(presetFileExists(id: preset.id, in: root))
+        #expect(manager.loadingStatus == nil)
+    }
+
+    @Test("Import failure is reported without a saved-looking preset")
+    func presetImportFailureIsVisible() throws {
+        let blocker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("not a directory".utf8).write(to: blocker)
+        StorageLocation.shared.testRootOverride = blocker
+        defer {
+            StorageLocation.shared.testRootOverride = nil
+            try? FileManager.default.removeItem(at: blocker)
+        }
+        let manager = PresetManager()
+        let preset = FractalPreset(name: "Cannot import")
+        guard case .failed(let detail) = manager.importPreset(preset) else {
+            Issue.record("Expected import to report the failed write")
+            return
+        }
+        #expect(!detail.isEmpty)
+        #expect(!manager.presets.contains { $0.id == preset.id })
+    }
+
+    @Test("Failed external imports keep their sheet open on direct and deferred paths")
+    func failedExternalImportKeepsSheetOpen() async throws {
+        let blocker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("not a directory".utf8).write(to: blocker)
+        StorageLocation.shared.testRootOverride = blocker
+        defer {
+            StorageLocation.shared.testRootOverride = nil
+            try? FileManager.default.removeItem(at: blocker)
+        }
+        let app = AppModel()
+        let preset = FractalPreset(name: "Cannot import")
+        let request = ExternalFileImportRequest(fileName: "test.thresh", fileExtension: "thresh", payload: .preset(preset))
+        let options: AppModel.StaticSceneLoadOptions = [.saveToLibrary, .closeExternalSheet]
+        app.pendingExternalImport = request
+        let previousScale = app.renderSettings.scale
+        await app.applyLoadedScene(preset, options: options)
+        #expect(app.pendingExternalImport?.id == request.id)
+        #expect(app.errorReporter.currentError != nil)
+        #expect(app.renderSettings.scale == previousScale)
+        app.queuePresetApplyAfterFormulaActivation(preset, options: options)
+        #expect(app.pendingExternalImport?.id == request.id)
+        #expect(app.pendingPresetForActivation == nil)
+        #expect(!app.presetManager.presets.contains { $0.id == preset.id })
     }
 
     @Test("New bundled presets are discovered automatically and seed only once")

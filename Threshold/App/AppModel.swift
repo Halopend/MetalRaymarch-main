@@ -470,6 +470,9 @@ class AppModel {
 
     // Preset management
     let presetManager = PresetManager()
+    var libraryLoadingStatus: LibraryLoadingStatus? {
+        presetManager.loadingStatus ?? animationManager?.loadingStatus
+    }
     /// Drives the on-device performance sweep that writes the per-build perf log.
     let perfSweepRunner = PerfSweepRunner()
     /// Receives OS-delivered MetricKit payloads without adding work to the

@@ -14,7 +14,8 @@ import Foundation
 import Observation
 
 /// One saved formula file: the decoded payload plus the URL it came from.
-struct FormulaLibraryEntry: Identifiable, Equatable {
+// Immutable value graph transferred from the filesystem worker to MainActor.
+struct FormulaLibraryEntry: Identifiable, Equatable, @unchecked Sendable {
     let url: URL
     let formula: EmbeddedFormula
 
@@ -133,14 +134,18 @@ final class FormulaLibraryStore {
     // while its generation is still current, so a root change mid-scan can
     // never install a stale snapshot. `scanTask` lets tests await the flight.
     @ObservationIgnored private var scanGeneration: UInt64 = 0
-    @ObservationIgnored private var scanTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var scanTask: Task<Void, Never>?
+    @ObservationIgnored private var entriesRoot: URL?
+    private let scan: @Sendable (URL) async -> [FormulaLibraryEntry]
     /// True once any scan (sync or async) has applied. Guards the mutation
     /// fast path: before the first apply, `entries` is not yet disk truth, so
     /// `save` falls back to a synchronous rescan to locate overwrite targets.
     @ObservationIgnored private var initialScanApplied = false
 
-    init(storage: StorageLocation = .shared) {
+    init(storage: StorageLocation = .shared,
+         scan: @escaping @Sendable (URL) async -> [FormulaLibraryEntry] = FormulaLibraryStore.scanOffMain) {
         self.storage = storage
+        self.scan = scan
         reload()
         for name in [StorageLocation.rootResolvedNotification, StorageLocation.modeChangedNotification] {
             observers.append(NotificationCenter.default.addObserver(
@@ -173,27 +178,42 @@ final class FormulaLibraryStore {
     /// loop (and the music-reactive visuals) while the library was indexing.
     /// A stale scan is discarded by generation.
     func reload() {
+        invalidateScan()
+        if entriesRoot != formulasDirectory {
+            entries = []
+            initialScanApplied = false
+            entriesRoot = formulasDirectory
+        }
         guard let dir = formulasDirectory else {
-            scanGeneration &+= 1
-            scanTask = nil
             initialScanApplied = true
             entries = []
             return
         }
-        scanGeneration &+= 1
         let generation = scanGeneration
-        scanTask = Task.detached(priority: .utility) { [weak self] in
-            let scanned = Self.scanFormulaLibrary(directory: dir)
-            await self?.apply(scanned, generation: generation)
+        let scan = self.scan
+        scanTask = Task { [weak self] in
+            let scanned = await scan(dir)
+            guard !Task.isCancelled else { return }
+            self?.apply(scanned, generation: generation, directory: dir)
         }
+    }
+
+    private func invalidateScan() {
+        scanGeneration &+= 1
+        scanTask?.cancel()
+        scanTask = nil
+    }
+
+    nonisolated private static func scanOffMain(_ directory: URL) async -> [FormulaLibraryEntry] {
+        await Task.detached(priority: .utility) { scanFormulaLibrary(directory: directory) }.value
     }
 
     /// Synchronous rescan — for tests and callers that need the snapshot now.
     /// Same trade-off as `PresetManager.loadPresetsNow`: does the full decode
     /// on the calling actor, so reserve it for tooling and one-shot flows.
     func reloadNow() {
-        scanGeneration &+= 1
-        scanTask = nil
+        invalidateScan()
+        entriesRoot = formulasDirectory
         guard let dir = formulasDirectory else {
             initialScanApplied = true
             entries = []
@@ -209,9 +229,10 @@ final class FormulaLibraryStore {
         await scanTask?.value
     }
 
-    private func apply(_ scanned: [FormulaLibraryEntry], generation: UInt64) {
-        guard generation == scanGeneration else { return }
+    private func apply(_ scanned: [FormulaLibraryEntry], generation: UInt64, directory: URL) {
+        guard generation == scanGeneration, directory == formulasDirectory else { return }
         entries = scanned
+        entriesRoot = directory
         initialScanApplied = true
     }
 
@@ -285,7 +306,7 @@ final class FormulaLibraryStore {
         // Until the first scan applies, `entries` is not disk truth, so fall
         // back to a synchronous rescan (first save after launch only — the
         // case where an async init scan is still in flight).
-        if !initialScanApplied { reloadNow() }
+        if !initialScanApplied || entriesRoot != dir { reloadNow() }
         let existing = entries.first { $0.formula.id == formula.id }?.url
         let url = existing ?? uniqueURL(for: formula.name, in: dir)
 
@@ -298,6 +319,7 @@ final class FormulaLibraryStore {
 
     /// Rename the entry's display name; the file moves to match.
     func rename(_ entry: FormulaLibraryEntry, to newName: String) throws {
+        try requireActiveEntry(entry)
         var formula = entry.formula
         formula.name = newName
         let dir = entry.url.deletingLastPathComponent()
@@ -323,6 +345,7 @@ final class FormulaLibraryStore {
     }
 
     func delete(_ entry: FormulaLibraryEntry) throws {
+        try requireActiveEntry(entry)
         try FileManager.default.removeItem(at: entry.url)
         if !initialScanApplied { reloadNow(); return }
         entries.removeAll { $0.url == entry.url }
@@ -336,12 +359,19 @@ final class FormulaLibraryStore {
     /// newest content wins — exactly what a full scan would conclude, without
     /// rescanning (and re-decoding) the whole library on the main actor.
     private func upsert(_ entry: FormulaLibraryEntry) {
+        invalidateScan()
         entries.removeAll { $0.formula.id == entry.formula.id || $0.url == entry.url }
         entries.append(entry)
         entries.sort { $0.formula.name.localizedCaseInsensitiveCompare($1.formula.name) == .orderedAscending }
     }
 
     // MARK: - Helpers
+
+    private func requireActiveEntry(_ entry: FormulaLibraryEntry) throws {
+        guard let dir = formulasDirectory, StorageLocation.contains(entry.url, in: dir) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+    }
 
     private func uniqueURL(for name: String, in dir: URL, excluding: URL? = nil) -> URL {
         let stem = PresetManager.sanitizedExportFileNameStem(name)

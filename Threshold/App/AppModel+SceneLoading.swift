@@ -108,9 +108,7 @@ extension AppModel {
         // visual feedback that the import succeeded. The *visual* scene
         // application (parameters, gesture overrides, eased transition) is
         // what waits for the renderer to come up.
-        if options.contains(.saveToLibrary) {
-            _ = presetManager.importPreset(preset)
-        }
+        guard persistImportedPreset(preset, options: options) else { return }
         if options.contains(.persistLastState) {
             saveLastState()
         }
@@ -233,6 +231,7 @@ extension AppModel {
         // and external scenes.
         guard !Task.isCancelled,
               loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return }
+        guard persistImportedPreset(preset, options: options) else { return }
         customSceneDiagnostic("🔬 [CSDiag] applyLoadedScene committing prepared scene")
         // Snapshot the currently displayed parameters so the load can ease
         // from them toward the new preset.
@@ -255,9 +254,6 @@ extension AppModel {
         }
         syncGestureProcessor()
         rememberActiveResetPreset(preset)
-        if options.contains(.saveToLibrary) {
-            _ = presetManager.importPreset(preset)
-        }
         if options.contains(.persistLastState) {
             saveLastState()
         }
@@ -273,6 +269,15 @@ extension AppModel {
                 sceneName: preset.name
             )
         }
+    }
+
+    private func persistImportedPreset(_ preset: FractalPreset, options: StaticSceneLoadOptions) -> Bool {
+        guard options.contains(.saveToLibrary) else { return true }
+        if case .failed(let detail) = presetManager.importPreset(preset) {
+            errorReporter.report(.preset(.importFailed("Could not save \(preset.name): \(detail)")))
+            return false
+        }
+        return true
     }
 
     /// Wait for the renderer's custom-shader activation handler to bind, then

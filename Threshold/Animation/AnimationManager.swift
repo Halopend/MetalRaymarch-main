@@ -13,6 +13,11 @@ import QuartzCore
 import UIKit
 #endif
 
+/// Immutable value graph transferred from the bundle worker to MainActor.
+struct BundledAnimationCollection: @unchecked Sendable {
+    let scenes: [AnimationScene]
+}
+
 @MainActor
 @Observable
 final class AnimationManager {
@@ -70,6 +75,12 @@ final class AnimationManager {
     @ObservationIgnored private var userSceneReloadGeneration: UInt64 = 0
     @ObservationIgnored private var failedPlaceholderProbeURLs: Set<URL> = []
     @ObservationIgnored private var pendingRootWrites: [UUID: AnimationScene] = [:]
+    private(set) var loadingStatus: LibraryLoadingStatus? = .init(title: "Loading animations…")
+    @ObservationIgnored private var bundledScenes: [AnimationScene] = []
+    @ObservationIgnored private var bundledSceneIDs: Set<UUID> = []
+    @ObservationIgnored private var libraryLoadTask: Task<Void, Never>?
+    @ObservationIgnored private var libraryLoadGeneration: UInt64 = 0
+    private let loadBundledScenes: @Sendable () async -> BundledAnimationCollection
     private static let sceneReloadDebounce: Duration = .milliseconds(350)
 
     // MARK: - Folder store (user scenes are files under <root>/Animations)
@@ -326,6 +337,7 @@ final class AnimationManager {
         userSceneReloadGeneration &+= 1
         userSceneReloadTask?.cancel()
         userSceneReloadTask = nil
+        if libraryLoadTask == nil { loadingStatus = nil }
     }
 
     /// Delete every store file whose decoded id matches `id`.
@@ -363,7 +375,9 @@ final class AnimationManager {
     /// before continuing (notably storage-mode merge). Regular watcher and
     /// foreground notifications should use the debounced method above.
     func reloadUserScenesFromStoreNow() async {
+        await libraryLoadTask?.value
         userSceneReloadGeneration &+= 1
+        let generation = userSceneReloadGeneration
         userSceneReloadTask?.cancel()
         guard let request = makeSceneScanRequest() else {
             applySceneScanResult(.init(
@@ -376,7 +390,8 @@ final class AnimationManager {
             return
         }
         let result = await performSceneScan(request)
-        guard !result.cancelled else { return }
+        guard !result.cancelled, generation == userSceneReloadGeneration,
+              request.root == storeRoot else { return }
         applySceneScanResult(result, reason: "immediate")
     }
 
@@ -391,6 +406,7 @@ final class AnimationManager {
         userSceneReloadGeneration &+= 1
         let generation = userSceneReloadGeneration
         userSceneReloadTask?.cancel()
+        loadingStatus = .init(title: "Loading animations…")
 
         userSceneReloadTask = Task { [weak self] in
             if !immediate {
@@ -400,13 +416,16 @@ final class AnimationManager {
                     return
                 }
             }
-            guard !Task.isCancelled, let self,
-                  let request = self.makeSceneScanRequest(
+            guard !Task.isCancelled, let self else { return }
+            await self.libraryLoadTask?.value
+            guard !Task.isCancelled, generation == self.userSceneReloadGeneration else { return }
+            guard let request = self.makeSceneScanRequest(
                     allowsPlaceholderProbe: allowsPlaceholderProbe
-                  ) else { return }
+                  ) else { self.loadingStatus = nil; return }
             let result = await self.performSceneScan(request)
             guard !Task.isCancelled, !result.cancelled,
-                  generation == self.userSceneReloadGeneration else { return }
+                  generation == self.userSceneReloadGeneration,
+                  request.root == self.storeRoot else { return }
             self.applySceneScanResult(result, reason: reason)
         }
     }
@@ -451,31 +470,38 @@ final class AnimationManager {
                 reason: "placeholder-probe",
                 allowsPlaceholderProbe: true
             )
+        } else {
+            loadingStatus = nil
         }
     }
 
     /// One-time migration of the legacy single-blob animation_scenes.json into the
     /// per-file store layout. Deferred until a store root exists so nothing is lost.
-    private func migrateLegacyUserScenesIfNeeded() {
-        guard storeRoot != nil else { return }
+    private nonisolated static func migrateLegacyUserScenes(root: URL, legacyURL: URL, defaultIDs: Set<UUID>) {
         let key = "Scene.legacyMigrated"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
-        var migrationSucceeded = true
-        if FileManager.default.fileExists(atPath: scenesFileURL.path) {
-            guard let data = try? Data(contentsOf: scenesFileURL),
-                  let legacy = try? sceneDecoder.decode([AnimationScene].self, from: data) else {
-                print("❌ Legacy animation migration deferred: animation_scenes.json could not be decoded")
-                return
-            }
-            let migratable = legacy.filter { !DefaultScenes.isDefault($0.id) }
-            let written = writeUserSceneFiles(migratable)
-            if written.count != migratable.count {
-                migrationSucceeded = false
-            }
-            print("📦 Migrated \(legacy.count) user scene(s) from legacy animation_scenes.json")
-        }
-        if migrationSucceeded {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: legacyURL.path) else {
             UserDefaults.standard.set(true, forKey: key)
+            return
+        }
+        do {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let legacy = try decoder.decode([AnimationScene].self, from: Data(contentsOf: legacyURL))
+            let existing = scanUserScenes(.init(root: root, cachedFiles: [:], allowsPlaceholderProbe: false,
+                                               failedPlaceholderProbeURLs: []))
+            let present = Set(existing.scenes.map(\.id)).union(defaultIDs)
+            let dir = StorageLocation.animationsDir(root)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            for scene in legacy where !present.contains(scene.id) {
+                let url = dir.appendingPathComponent(sanitizedSceneFileName(
+                    scene.name, id: scene.id, ext: ThresholdExportFormat.animationScene.ext))
+                try SceneFileCodec.encode(scene, encoder: makePrettySceneEncoder()).write(to: url, options: .atomic)
+            }
+            UserDefaults.standard.set(true, forKey: key)
+        } catch {
+            print("❌ Legacy animation migration deferred: \(error)")
         }
     }
 
@@ -492,6 +518,8 @@ final class AnimationManager {
     // ═══════════════════════════════════════════════════════════════════════════
     
     // Coalesced persistence — avoids redundant UserDefaults writes during rapid edits
+    @ObservationIgnored private var hiddenDefaultsRevision: UInt64 = 0
+    @ObservationIgnored private var defaultOverridesRevision: UInt64 = 0
     @ObservationIgnored private var pendingSaveHidden = false
     @ObservationIgnored private var pendingSaveOverrides = false
     @ObservationIgnored private var saveCoalesceTask: Task<Void, Never>?
@@ -505,14 +533,14 @@ final class AnimationManager {
     
     /// Default scene IDs the user has hidden (persisted via UserDefaults)
     private(set) var hiddenDefaultSceneIDs: Set<UUID> = [] {
-        didSet { pendingSaveHidden = true; scheduleSaveFlush(); sceneInputsDidChange() }
+        didSet { hiddenDefaultsRevision &+= 1; pendingSaveHidden = true; scheduleSaveFlush(); sceneInputsDidChange() }
     }
     
     /// User-edited copies of default scenes (persisted alongside user scenes).
     /// Key = default scene ID → Value = the user's edited version.
     /// When present, this overlay replaces the built-in original in the list.
     private(set) var editedDefaultOverrides: [UUID: AnimationScene] = [:] {
-        didSet { pendingSaveOverrides = true; scheduleSaveFlush(); sceneInputsDidChange() }
+        didSet { defaultOverridesRevision &+= 1; pendingSaveOverrides = true; scheduleSaveFlush(); sceneInputsDidChange() }
     }
     
     /// The merged list exposed to the UI: visible defaults (possibly overridden) + user scenes.
@@ -549,7 +577,7 @@ final class AnimationManager {
 
     private func rebuildScenes() {
         var result: [AnimationScene] = []
-        for defaultScene in DefaultScenes.all() {
+        for defaultScene in bundledScenes {
             guard !hiddenDefaultSceneIDs.contains(defaultScene.id) else { continue }
             if let override = editedDefaultOverrides[defaultScene.id] {
                 result.append(override)
@@ -595,7 +623,7 @@ final class AnimationManager {
     
     /// Check whether a scene is a built-in default (original or edited overlay)
     func isDefaultScene(_ scene: AnimationScene) -> Bool {
-        DefaultScenes.isDefault(scene.id)
+        bundledSceneIDs.contains(scene.id)
     }
     
     /// Check whether a default scene has been edited by the user
@@ -605,7 +633,7 @@ final class AnimationManager {
     
     /// Any default scenes that are currently hidden
     var hiddenDefaultScenes: [AnimationScene] {
-        DefaultScenes.all().filter { hiddenDefaultSceneIDs.contains($0.id) }
+        bundledScenes.filter { hiddenDefaultSceneIDs.contains($0.id) }
     }
     
     /// Currently selected scene for editing/playback
@@ -1496,8 +1524,10 @@ final class AnimationManager {
     // INITIALIZATION
     // ═══════════════════════════════════════════════════════════════════════════
     
-    init(renderSettings: RenderSettings? = nil) {
+    init(renderSettings: RenderSettings? = nil,
+         loadBundledScenes: @escaping @Sendable () async -> BundledAnimationCollection = AnimationManager.loadBundledScenesOffMain) {
         self.renderSettings = renderSettings
+        self.loadBundledScenes = loadBundledScenes
         renderSettings?.sceneTransitionStyle = sceneTransitionStyle
         renderSettings?.sceneTransitionDuration = Float(sceneTransitionDuration)
         loadScenes()
@@ -1516,8 +1546,18 @@ final class AnimationManager {
     }
 
     deinit {
+        libraryLoadTask?.cancel()
+        userSceneReloadTask?.cancel()
         storageObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
+
+    nonisolated private static func loadBundledScenesOffMain() async -> BundledAnimationCollection {
+        await Task.detached(priority: .utility) {
+            BundledAnimationCollection(scenes: DefaultScenes.all())
+        }.value
+    }
+
+    func waitForLibraryLoad() async { await libraryLoadTask?.value }
 
     // ═══════════════════════════════════════════════════════════════════════════
     // SCENE MANAGEMENT
@@ -1583,7 +1623,7 @@ final class AnimationManager {
     /// Default scenes are hidden (not destroyed) — they can be restored.
     /// User scenes are permanently removed.
     func deleteScene(_ scene: AnimationScene) {
-        if DefaultScenes.isDefault(scene.id) {
+        if bundledSceneIDs.contains(scene.id) {
             // Hide the default; also discard any edited overlay
             withSceneRebuildBatch {
                 hiddenDefaultSceneIDs.insert(scene.id)
@@ -1617,7 +1657,7 @@ final class AnimationManager {
         editedDefaultOverrides.removeValue(forKey: id)
         // If this scene is currently selected, update it to the original
         if currentScene?.id == id {
-            currentScene = DefaultScenes.all().first { $0.id == id }
+            currentScene = bundledScenes.first { $0.id == id }
         }
         print("🔄 Reset default scene to original")
     }
@@ -1629,7 +1669,7 @@ final class AnimationManager {
         updated.tags = SceneTagging.normalized(updated.tags)
         updated.modifiedAt = Date()
         
-        if DefaultScenes.isDefault(scene.id) {
+        if bundledSceneIDs.contains(scene.id) {
             // Store as an edited overlay — the original stays intact
             editedDefaultOverrides[scene.id] = updated
             print("💾 Saved edited overlay for default scene '\(scene.name)'")
@@ -1648,9 +1688,9 @@ final class AnimationManager {
     
     /// Remove a keyframe from scene
     func removeKeyframe(at keyframeIndex: Int, from sceneID: UUID) {
-        if DefaultScenes.isDefault(sceneID) {
+        if bundledSceneIDs.contains(sceneID) {
             var overlay = editedDefaultOverrides[sceneID]
-                ?? DefaultScenes.all().first { $0.id == sceneID }
+                ?? bundledScenes.first { $0.id == sceneID }
                 ?? AnimationScene(name: "Unknown")
             overlay.removeKeyframe(at: keyframeIndex)
             editedDefaultOverrides[sceneID] = overlay
@@ -1707,8 +1747,22 @@ final class AnimationManager {
         // persisting effect setters, so a stale cache would skip the initial write).
         resetKeyframeEffectCaches()
 
+        let isResuming = playhead.state == .paused
         let isStartingFromBeginning = playhead.state == .stopped ||
             (playhead.currentKeyframeIndex == 0 && playhead.elapsedInSegment <= 0.0001)
+
+        // Establish the initial direction before evaluating the first frame.
+        // A pause preserves the entire segment, including a ping-pong return leg.
+        if !isResuming {
+            switch currentScene?.playbackMode ?? .forward {
+            case .forward, .pingPong:
+                playhead.isGoingForward = true
+            case .reverse:
+                playhead.currentKeyframeIndex = (currentScene?.keyframes.count ?? 2) - 1
+                playhead.elapsedInSegment = 0
+                playhead.isGoingForward = false
+            }
+        }
         
         if let settings = renderSettings {
             settings.withSceneReplacement {
@@ -1846,19 +1900,6 @@ final class AnimationManager {
             }
         }
         precompilePipelinesForCurrentScene()
-
-        // Initialise playhead direction for the current scene's playback mode.
-        let mode = currentScene?.playbackMode ?? .forward
-        switch mode {
-        case .forward, .pingPong:
-            playhead.isGoingForward = true
-        case .reverse:
-            // Start at the last segment so the first tick runs N-1 → N-2.
-            let kfCount = currentScene?.keyframes.count ?? 2
-            playhead.currentKeyframeIndex = kfCount - 1
-            playhead.elapsedInSegment = 0
-            playhead.isGoingForward = false
-        }
 
         playhead.state = .playing
         uiPlayhead = playhead
@@ -2380,12 +2421,17 @@ final class AnimationManager {
 
         let keyframeCount = keyframes.count
         let fromIndex = min(max(playhead.currentKeyframeIndex, 0), keyframeCount - 1)
-        var toIndex = fromIndex + 1
-        if toIndex >= keyframeCount {
-            toIndex = scene.isLooping ? 0 : keyframeCount - 1
+        let goingForward = scene.playbackMode == .forward ? true
+            : (scene.playbackMode == .reverse ? false : playhead.isGoingForward)
+        let toIndex: Int
+        switch SegmentAdvancer.advance(fromIndex: fromIndex, goingForward: goingForward,
+                                       mode: scene.playbackMode, isLooping: scene.isLooping,
+                                       keyframeCount: keyframeCount) {
+        case .stop: return keyframes[fromIndex]
+        case .next(let next, _): toIndex = next
         }
 
-        let segmentDuration = segmentDuration(for: keyframes, toIndex: toIndex)
+        let segmentDuration = segmentDuration(for: keyframes, toIndex: max(fromIndex, toIndex))
         let rawProgress: Float
         if segmentDuration > 0 {
             rawProgress = Float(min(max(playhead.elapsedInSegment / segmentDuration, 0.0), 1.0))
@@ -2423,41 +2469,60 @@ final class AnimationManager {
     // PERSISTENCE
     // ═══════════════════════════════════════════════════════════════════════════
     
+    private struct StoredAnimationOverrides: @unchecked Sendable {
+        let hiddenIDs: Set<UUID>
+        let overrides: [UUID: AnimationScene]
+    }
+
     private func loadScenes() {
-        withSceneRebuildBatch {
-            // User scenes now live as individual files under <root>/Animations.
-            // Migrate the legacy blob once, then mirror the folder (source of truth).
-            migrateLegacyUserScenesIfNeeded()
-
-            // Load hidden default IDs
-            if let ids = UserDefaults.standard.array(forKey: "hiddenDefaultSceneIDs") as? [String] {
-                hiddenDefaultSceneIDs = Set(ids.compactMap { UUID(uuidString: $0) })
-            }
-
-            // Load edited default overrides
-            if let data = UserDefaults.standard.data(forKey: "editedDefaultOverrides") {
-                do {
-                    let overrides = try sceneDecoder.decode([AnimationScene].self, from: data)
-                    let deduplicatedOverrides = Dictionary(
-                        overrides.map { ($0.id, $0) },
-                        uniquingKeysWith: { _, replacement in replacement }
-                    )
-                    if deduplicatedOverrides.count != overrides.count {
-                        print("⚠️ Deduplicated \(overrides.count - deduplicatedOverrides.count) edited default scene overrides with repeated IDs")
-                    }
-                    editedDefaultOverrides = deduplicatedOverrides
-                } catch {
-                    print("❌ Failed to load default overrides: \(error)")
+        userSceneReloadGeneration &+= 1
+        userSceneReloadTask?.cancel()
+        libraryLoadGeneration &+= 1
+        let generation = libraryLoadGeneration
+        libraryLoadTask?.cancel()
+        loadingStatus = .init(title: "Loading animations…")
+        let loader = loadBundledScenes
+        let root = storeRoot
+        let legacyURL = scenesFileURL
+        let hiddenRevision = hiddenDefaultsRevision
+        let overridesRevision = defaultOverridesRevision
+        let hadPendingHiddenSave = pendingSaveHidden
+        let hadPendingOverridesSave = pendingSaveOverrides
+        libraryLoadTask = Task { [weak self] in
+            let bundled = await loader()
+            let stored = await Task.detached(priority: .utility) {
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                let ids = UserDefaults.standard.stringArray(forKey: "hiddenDefaultSceneIDs") ?? []
+                let overrides = UserDefaults.standard.data(forKey: "editedDefaultOverrides")
+                    .flatMap { try? decoder.decode([AnimationScene].self, from: $0) } ?? []
+                if let root {
+                    Self.migrateLegacyUserScenes(root: root, legacyURL: legacyURL,
+                                                defaultIDs: Set(bundled.scenes.map(\.id)))
                 }
+                return StoredAnimationOverrides(
+                    hiddenIDs: Set(ids.compactMap(UUID.init(uuidString:))),
+                    overrides: Dictionary(overrides.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+                )
+            }.value
+            guard !Task.isCancelled, let self, generation == libraryLoadGeneration,
+                  root == storeRoot else { return }
+            bundledScenes = bundled.scenes
+            bundledSceneIDs = Set(bundled.scenes.map(\.id))
+            withSceneRebuildBatch {
+                // A user may edit defaults while a root-switch load is running.
+                // Never replace those newer changes with the disk snapshot.
+                if hiddenDefaultsRevision == hiddenRevision, !hadPendingHiddenSave {
+                    hiddenDefaultSceneIDs = stored.hiddenIDs
+                }
+                if defaultOverridesRevision == overridesRevision, !hadPendingOverridesSave {
+                    editedDefaultOverrides = stored.overrides
+                }
+                sceneInputsDidChange()
             }
+            libraryLoadTask = nil
+            scheduleUserSceneReload(reason: "manager load", immediate: true)
         }
-
-        // File enumeration and JSON decoding can involve hundreds of megabytes
-        // of iCloud-backed data. Schedule it after the synchronous defaults and
-        // overrides are ready so app launch never waits for the store.
-        scheduleUserSceneReload(reason: "manager load", immediate: true)
-
-        print("📂 Defaults: \(DefaultScenes.allIDs.count) built-in, \(hiddenDefaultSceneIDs.count) hidden, \(editedDefaultOverrides.count) edited")
     }
 
     /// Mirror `userScenes` into the store's Animations/ folder in a single pass:

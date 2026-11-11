@@ -133,8 +133,8 @@ private struct ThresholdiOSRootView: View {
                 .background(Color.black)
                 .overlay(alignment: .bottom) {
                     VStack(spacing: 8) {
-                        if appModel.presetManager.isIndexingPresetFiles {
-                            fileIndexingBanner
+                        if let status = appModel.libraryLoadingStatus {
+                            LibraryLoadingBanner(status: status)
                                 .transition(.opacity)
                         }
                         if !appModel.rendererStartupWarmupComplete && !isPhone {
@@ -145,7 +145,7 @@ private struct ThresholdiOSRootView: View {
                     .padding(.bottom, max(24, safeAreaInsets.bottom + 12))
                 }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: appModel.rendererStartupWarmupComplete)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: appModel.presetManager.isIndexingPresetFiles)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: appModel.libraryLoadingStatus != nil)
                 .modifier(ThresholdiOSControlsPresentation(
                     isShowingControls: $isShowingControls,
                     isPhone: isPhone,
@@ -377,22 +377,6 @@ private struct ThresholdiOSRootView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var fileIndexingBanner: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-                .controlSize(.small)
-            Text("Indexing files…")
-                .font(.footnote.weight(.medium))
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.cyan.opacity(0.35), lineWidth: 1))
-        .foregroundStyle(.primary)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Indexing preset files")
-    }
-
     /// App-owned half of the launch handoff. The system launch storyboard is
     /// necessarily brief; this cover remains visible while the first Metal
     /// pipeline and drawable become ready, which is the interval users
@@ -412,6 +396,11 @@ private struct ThresholdiOSRootView: View {
 
                 ProgressView()
                     .tint(.white.opacity(0.82))
+
+                Text(appModel.libraryLoadingStatus?.title ?? "Preparing your first frame…")
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.82))
+                    .multilineTextAlignment(.center)
             }
         }
         .allowsHitTesting(false)

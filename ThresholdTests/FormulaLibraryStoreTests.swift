@@ -194,4 +194,73 @@ struct FormulaLibraryStoreTests {
         #expect(store.entries[0].formula.metalSource.contains("2.0f *") == true
                 || store.entries[0].formula.metalSource.contains("Radius 2.0"))
     }
+    @Test("An older scan cannot replace a formula saved while it was suspended")
+    func saveInvalidatesInFlightScan() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = StorageLocation()
+        storage.testRootOverride = root
+        let gate = LibraryTestGate<[FormulaLibraryEntry]>()
+        let store = FormulaLibraryStore(storage: storage, scan: { _ in await gate.wait() })
+        await gate.waitUntilRequested()
+        await gate.release([])
+        await store.waitForScan()
+        let old = try store.save(makeFormula(id: "user.test.new", name: "Old"))
+        store.reload()
+        await gate.waitUntilRequested()
+        let pendingScan = store.scanTask
+        let saved = try store.save(makeFormula(id: "user.test.new", name: "New", radius: 2))
+        await gate.release([old])
+        await pendingScan?.value
+        #expect(store.entries == [saved])
+        #expect(FileManager.default.fileExists(atPath: saved.url.path))
+    }
+
+    @Test("Saving immediately after a root switch never overwrites the old library")
+    func rootSwitchIsolatesMutations() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let otherRoot = root.appendingPathComponent("Other")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = StorageLocation()
+        storage.testRootOverride = root
+        let store = FormulaLibraryStore(storage: storage)
+        let original = try store.save(makeFormula(id: "user.test.switch", name: "Original"))
+        let originalData = try Data(contentsOf: original.url)
+        storage.testRootOverride = otherRoot
+        store.reload()
+        #expect(store.entries.isEmpty)
+        let replacement = try store.save(makeFormula(id: "user.test.switch", name: "Edited", radius: 2))
+        #expect(StorageLocation.contains(replacement.url, in: StorageLocation.formulasDir(otherRoot)))
+        #expect(try Data(contentsOf: original.url) == originalData)
+        #expect(throws: (any Error).self) { try store.rename(original, to: "Stale") }
+        #expect(throws: (any Error).self) { try store.delete(original) }
+        #expect(try Data(contentsOf: original.url) == originalData)
+        await store.waitForScan()
+        #expect(store.entries == [replacement])
+    }
+
+}
+
+/// Deterministically suspend background loading without sleeps or disk timing assumptions.
+actor LibraryTestGate<Value: Sendable> {
+    private var continuation: CheckedContinuation<Value, Never>?
+    private var observer: CheckedContinuation<Void, Never>?
+
+    func wait() async -> Value {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            observer?.resume()
+            observer = nil
+        }
+    }
+
+    func waitUntilRequested() async {
+        if continuation != nil { return }
+        await withCheckedContinuation { observer = $0 }
+    }
+
+    func release(_ value: Value) {
+        continuation?.resume(returning: value)
+        continuation = nil
+    }
 }

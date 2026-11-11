@@ -174,8 +174,16 @@ enum AppRoute: Codable, Hashable, Sendable {
         + PerformanceRailSection.allCases.map(AppRoute.quality)
 
     static func route(withStableID id: String) -> AppRoute? {
-        allWorkspaceRoutes.first { $0.stableID == id }
-            ?? (id == "shape.Parameters" ? .shape(.parameters) : nil)
+        if let current = allWorkspaceRoutes.first(where: { $0.stableID == id }) { return current }
+        // Decode retired IDs before NavigationStore canonicalizes them. They
+        // remain valid persisted pins even though they are no longer menu rows.
+        switch id {
+        case "shape.Formula": return .shape(.formula)
+        case "shape.Parameters": return .shape(.parameters)
+        case "shape.Performance": return .shape(.performance)
+        case "look.Reactive": return .look(.reactive)
+        default: return nil
+        }
     }
 }
 
