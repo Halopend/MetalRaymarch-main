@@ -22,10 +22,11 @@ struct MusicTabContent: View {
     /// `MusicReactiveMappingKey` distinguishes the individual fields.
     private struct TransformAudioAssignment: Identifiable {
         let slot: Int
+        let opID: UUID
         let kind: SpaceWarpKind
         let fields: [SpaceWarpMusicFieldDescriptor]
 
-        var id: Int { slot }
+        var id: UUID { opID }
         var target: MusicReactiveTarget { MusicReactiveTarget.allSpaceWarpCases[slot] }
 
         func mappingKey(for field: SpaceWarpField) -> MusicReactiveMappingKey {
@@ -33,6 +34,7 @@ struct MusicTabContent: View {
         }
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.menuAdjustmentActions) private var menuAdjustmentActions
@@ -54,6 +56,7 @@ struct MusicTabContent: View {
     @AppStorage(AudioInputLaunchPreference.microphoneStartsAtLaunchDefaultsKey)
     private var microphoneStartsAtLaunch = false
     @State private var isShowingVisualizationAddPopover = false
+    @State private var isQuickMixExpanded = false
     @State private var isHoldingVisualizationAddAdjustment = false
     /// The mapping currently being pressed for a temporary isolation preview.
     /// Keeping the identity locally prevents a cancelled or overlapping gesture
@@ -211,10 +214,20 @@ struct MusicTabContent: View {
 
     private var inputReactivePage: some View {
         VStack(spacing: 10) {
-            visualizationHeaderSection
+            if !isIPhone {
+                visualizationHeaderSection
+            }
 
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 10) {
+                    // Share the mappings' scroll on phone: the audio controls
+                    // and Quick Mix move away as the user focuses on a mapping.
+                    if isIPhone {
+                        visualizationHeaderSection
+                    }
+                    if !transformAudioAssignments.isEmpty {
+                        transformAudioAssignmentsSection
+                    }
                     reactivitySection
                     presetsSection
                     #if !os(macOS)
@@ -390,13 +403,15 @@ struct MusicTabContent: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Audio Reactivity")
                 .font(.subheadline.bold())
-            Text("Enable response, tune the mix, and map audio to scene controls")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            if !isIPhone {
+                Text("Tune the mix and map audio to scene controls")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
 
             if isIPhone {
-                // Keep the primary action row immediately reachable on phone,
-                // then let the mixing controls use the pane's full width.
+                // Keep the action row and full-width mix at the top of the
+                // shared scroll, without reserving space above the mappings.
                 visualizationControlTile
 
                 if cache.audioReactive.fractalAudioReactiveEnabled {
@@ -515,24 +530,42 @@ struct MusicTabContent: View {
 
     private var quickMixTile: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Quick Mix")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+            if isIPhone {
+                Button {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
+                        isQuickMixExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Label("Quick Mix", systemImage: "slider.horizontal.3")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 0)
+                        if !isQuickMixExpanded {
+                            Text(cache.audioReactive.fractalAudioAmount, format: .percent.precision(.fractionLength(0)))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .rotationEffect(.degrees(isQuickMixExpanded ? 180 : 0))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityValue(isQuickMixExpanded ? "Expanded" : "Collapsed")
+                .accessibilityHint("Show or hide Amount, Drop, and Damping")
+            } else {
+                Text("Quick Mix")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
 
-            sliderRow(label: "Amount", value: Binding(
-                get: { cache.audioReactive.fractalAudioAmount },
-                set: { v in cache.audioReactive.fractalAudioAmount = v; cache.push(\.fractalAudioAmount, value: v) }
-            ), range: 0...1, showsFlashingWarning: hasFlashingVisualMappings)
-
-            sliderRow(label: "Drop", value: Binding(
-                get: { cache.audioReactive.fractalBeatPunch },
-                set: { v in cache.audioReactive.fractalBeatPunch = v; cache.push(\.fractalBeatPunch, value: v) }
-            ), range: 0...1)
-
-            sliderRow(label: "Damping", value: Binding(
-                get: { cache.audioReactive.fractalAudioDamping },
-                set: { v in cache.audioReactive.fractalAudioDamping = v; cache.push(\.fractalAudioDamping, value: v) }
-            ), range: 0...3)
+            if !isIPhone || isQuickMixExpanded {
+                quickMixControls
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
         .padding(12)
         #if os(iOS)
@@ -551,6 +584,25 @@ struct MusicTabContent: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.blue.opacity(0.18), lineWidth: 1)
         )
+    }
+
+    private var quickMixControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sliderRow(label: "Amount", value: Binding(
+                get: { cache.audioReactive.fractalAudioAmount },
+                set: { v in cache.audioReactive.fractalAudioAmount = v; cache.push(\.fractalAudioAmount, value: v) }
+            ), range: 0...1, showsFlashingWarning: hasFlashingVisualMappings)
+
+            sliderRow(label: "Drop", value: Binding(
+                get: { cache.audioReactive.fractalBeatPunch },
+                set: { v in cache.audioReactive.fractalBeatPunch = v; cache.push(\.fractalBeatPunch, value: v) }
+            ), range: 0...1)
+
+            sliderRow(label: "Damping", value: Binding(
+                get: { cache.audioReactive.fractalAudioDamping },
+                set: { v in cache.audioReactive.fractalAudioDamping = v; cache.push(\.fractalAudioDamping, value: v) }
+            ), range: 0...3)
+        }
     }
 
     private var visualizationControlTile: some View {
@@ -1400,10 +1452,6 @@ struct MusicTabContent: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    if !transformAudioAssignments.isEmpty {
-                        transformAudioAssignmentsSection
-                    }
-
                     // Flowed directly into the outer ScrollView (line ~161) — no nested
                     // same-axis scroll. LazyVStack, NOT VStack: users can add many mappings,
                     // and a plain VStack hosts every card's segmented Pickers synchronously
@@ -1590,6 +1638,7 @@ struct MusicTabContent: View {
             guard canEditMappingTarget(target) else { return nil }
             return TransformAudioAssignment(
                 slot: slot,
+                opID: op.id,
                 kind: op.kind,
                 fields: op.kind.musicFieldDescriptors
             )
@@ -1603,12 +1652,12 @@ struct MusicTabContent: View {
                 Label("Transformation Inputs", systemImage: "circle.hexagongrid")
                     .font(.caption.weight(.semibold))
                 Spacer()
-                Text("Tap fields to map")
+                Text("Adjust or map controls")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
-            Text("Each selected field receives its own audio mapping.")
+            Text("Adjust your scene’s transformations here. Enable Audio for a control to map it to sound.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
@@ -1632,25 +1681,60 @@ struct MusicTabContent: View {
                 Spacer(minLength: 0)
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(assignment.fields) { field in
-                        Toggle(isOn: transformMappingBinding(for: assignment, field: field.field)) {
-                            Label(field.label, systemImage: field.icon)
-                                .lineLimit(1)
-                        }
+            ForEach(assignment.fields) { field in
+                HStack(spacing: 8) {
+                    EffectSliderRow(
+                        icon: field.icon, label: field.label,
+                        value: transformControlBinding(for: assignment, field: field.field),
+                        range: field.range,
+                        enabled: .constant(true), onChanged: {}, showToggle: false,
+                        valueFormat: { String(format: "%.2f", $0) })
+                    Toggle("Audio", isOn: transformMappingBinding(for: assignment, field: field.field))
                         .toggleStyle(.button)
                         .controlSize(.small)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .fixedSize()
                         .accessibilityLabel("Map \(assignment.kind.displayName) \(field.label) to audio")
-                        .help("Map \(field.label) to audio")
-                    }
                 }
-                .padding(.vertical, 1)
+            }
+            if let option = assignment.kind.toggle {
+                Toggle(option.label, isOn: Binding(
+                    get: { cache.spaceWarpStack.first { $0.id == assignment.opID }?.p2 ?? 0 > 0.5 },
+                    set: { value in
+                        cache.updateSpaceWarpOp(id: assignment.opID) { $0.p2 = value ? 1 : 0 }
+                    }))
+                    .font(.caption)
             }
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 7).fill(.quaternary.opacity(0.25)))
+    }
+
+    private func transformControlBinding(for assignment: TransformAudioAssignment,
+                                         field: SpaceWarpField) -> Binding<Float> {
+        Binding(
+            get: {
+                guard let op = cache.spaceWarpStack.first(where: { $0.id == assignment.opID }) else { return 0 }
+                switch field {
+                case .strength: return op.strength
+                case .param1: return op.p1
+                case .param2: return op.p2
+                case .axisX: return op.axis.x
+                case .axisY: return op.axis.y
+                case .axisZ: return op.axis.z
+                }
+            },
+            set: { value in
+                cache.updateSpaceWarpOp(id: assignment.opID) { op in
+                    switch field {
+                    case .strength: op.strength = value
+                    case .param1: op.p1 = value
+                    case .param2: op.p2 = value
+                    case .axisX: op.axis.x = value
+                    case .axisY: op.axis.y = value
+                    case .axisZ: op.axis.z = value
+                    }
+                }
+            })
     }
 
     private func transformMappingBinding(for assignment: TransformAudioAssignment,

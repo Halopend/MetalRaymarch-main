@@ -19,6 +19,12 @@ struct ParameterNodeGroup: Identifiable {
     let nodes: [AnyParameterNodeBase]
 }
 
+private struct FormulaParameterSection: Identifiable {
+    let id: String
+    let title: String?
+    let groups: [ParameterNodeGroup]
+}
+
 struct FormulaParamsEditor: View {
     @Bindable var cache: ControlStateStore
     @State private var cachedGroups: [ParameterNodeGroup] = []
@@ -36,15 +42,15 @@ struct FormulaParamsEditor: View {
         let triplets = ParameterNodeRegistry.shared.gestureBindableTriplets(for: fractalType)
         var groups: [ParameterNodeGroup] = []
         var processedIDs: Set<String> = []
-        
+
         for node in batch.allNodes {
             if processedIDs.contains(node.id) { continue }
-            
-            if let triplet = triplets.first(where: { 
-                $0.xNodeID == node.id || $0.yNodeID == node.id || $0.zNodeID == node.id 
+
+            if let triplet = triplets.first(where: {
+                $0.xNodeID == node.id || $0.yNodeID == node.id || $0.zNodeID == node.id
             }) {
-                let tripletNodes = batch.allNodes.filter { 
-                    $0.id == triplet.xNodeID || $0.id == triplet.yNodeID || $0.id == triplet.zNodeID 
+                let tripletNodes = batch.allNodes.filter {
+                    $0.id == triplet.xNodeID || $0.id == triplet.yNodeID || $0.id == triplet.zNodeID
                 }
                 groups.append(ParameterNodeGroup(id: triplet.groupName, triplet: triplet, nodes: tripletNodes))
                 for tNode in tripletNodes {
@@ -56,6 +62,49 @@ struct FormulaParamsEditor: View {
             }
         }
         return groups
+    }
+
+    private var editorSections: [FormulaParameterSection] {
+        guard cache.fractalType == .theliPseudoKleinian else {
+            return [FormulaParameterSection(id: "parameters", title: nil, groups: cachedGroups)]
+        }
+
+        let layout: [(String, [Int])] = [
+            ("Shape", [0]),
+            ("Box Fold", [1, 2, 3]),
+            ("Julia Offset", [4, 5, 6]),
+            ("Distance Estimate", [7]),
+            ("Base Shape Position", [8, 9, 10]),
+            ("Menger Base", [11, 12, 13, 14, 15])
+        ]
+        var remaining = cachedGroups
+        var sections: [FormulaParameterSection] = []
+        for (title, indices) in layout {
+            let nodeIDs = Set(indices.compactMap { parameterBatch.floatNodeByFormulaIndex[$0]?.id })
+            let groups = remaining.filter { group in group.nodes.contains { nodeIDs.contains($0.id) } }
+            remaining.removeAll { group in groups.contains { $0.id == group.id } }
+            if !groups.isEmpty {
+                sections.append(FormulaParameterSection(id: title, title: title, groups: groups))
+            }
+        }
+        if !remaining.isEmpty {
+            sections.append(FormulaParameterSection(id: "additional", title: "Additional Parameters", groups: remaining))
+        }
+        return sections
+    }
+
+    private func displayName(for node: AnyParameterNodeBase) -> String? {
+        guard cache.fractalType == .theliPseudoKleinian else { return nil }
+        let names = [
+            "Size", "Box Size X", "Box Size Y", "Box Size Z",
+            "Julia X", "Julia Y", "Julia Z", "Distance Offset",
+            "Offset X", "Offset Y", "Offset Z", "Menger Iterations",
+            "Menger Scale", "Menger Offset X", "Menger Offset Y", "Menger Offset Z"
+        ]
+        guard let index = names.indices.first(where: {
+            parameterBatch.floatNodeByFormulaIndex[$0]?.id == node.id
+        }) else { return nil }
+        return names[index]
     }
 
     var body: some View {
@@ -82,37 +131,47 @@ struct FormulaParamsEditor: View {
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                ForEach(cachedGroups) { group in
-                    if let triplet = group.triplet {
-                        VStack(spacing: 6) {
-                            TripletRow(cache: cache, triplet: triplet)
+                ForEach(editorSections) { section in
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let title = section.title, section.groups.count != 1 || section.groups.first?.triplet == nil {
+                            Text(title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.top, 6)
+                        }
+                        ForEach(section.groups) { group in
+                            if let triplet = group.triplet {
+                                VStack(spacing: 6) {
+                                    TripletRow(cache: cache, triplet: triplet, displayTitle: section.title == "Menger Base" ? "Menger Offset" : section.title)
 
-                            VStack(spacing: 6) {
-                                ForEach(group.nodes) { node in
-                                    ParameterNodeRow(cache: cache, node: node)
-                                        .id(node.id)
-                                    if node.id == "formula.1.0.Power" {
-                                        PowerQuickPicker(cache: cache, node: node)
+                                    VStack(spacing: 6) {
+                                        ForEach(group.nodes) { node in
+                                            ParameterNodeRow(cache: cache, node: node, displayName: displayName(for: node))
+                                                .id(node.id)
+                                            if node.id == "formula.1.0.Power" {
+                                                PowerQuickPicker(cache: cache, node: node)
+                                            }
+                                        }
+                                    }
+                                    .padding(.top, 2)
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
+                            } else {
+                                VStack(spacing: 6) {
+                                    ForEach(group.nodes) { node in
+                                        ParameterNodeRow(cache: cache, node: node, displayName: displayName(for: node))
+                                            .id(node.id)
+
+                                        if node.id == "formula.1.0.Power" {
+                                            PowerQuickPicker(cache: cache, node: node)
+                                        }
                                     }
                                 }
-                            }
-                            .padding(.top, 2)
-                        }
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
-                    } else {
-                        VStack(spacing: 6) {
-                            ForEach(group.nodes) { node in
-                                ParameterNodeRow(cache: cache, node: node)
-                                    .id(node.id)
-
-                                if node.id == "formula.1.0.Power" {
-                                    PowerQuickPicker(cache: cache, node: node)
-                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
                             }
                         }
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
                     }
                 }
             }
@@ -133,6 +192,7 @@ private struct ParameterNodeRow: View {
     private var operationFrameIndex: UInt64 { UInt64(Date().timeIntervalSince1970 * 1000) }
     @Bindable var cache: ControlStateStore
     let node: AnyParameterNodeBase
+    var displayName: String? = nil
 
     /// When true, shows the sensitivity slider instead of the parameter slider.
     @Environment(\.scrollProxy) private var scrollProxy
@@ -254,7 +314,7 @@ private struct ParameterNodeRow: View {
         HStack(spacing: 4) {
             EffectSliderRow(
                 icon: floatNode.icon,
-                label: floatNode.name,
+                label: displayName ?? floatNode.name,
                 value: Binding<Float>(
                     get: { floatNode.readValue(cache) },
                     set: { value in
@@ -495,6 +555,7 @@ private struct PowerQuickPicker: View {
 private struct TripletRow: View {
     @Bindable var cache: ControlStateStore
     let triplet: GestureBindableTriplet
+    var displayTitle: String? = nil
 
     private var binding: GestureActionBinding { .parameterTriplet(triplet) }
 
@@ -547,7 +608,7 @@ private struct TripletRow: View {
                     .foregroundStyle(.purple)
                     .frame(width: 16)
 
-                Text(triplet.display.title)
+                Text(displayTitle ?? triplet.display.title)
                     .font(.subheadline)
                     .lineLimit(1)
 

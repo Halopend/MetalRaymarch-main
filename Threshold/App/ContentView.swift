@@ -285,6 +285,7 @@ struct ContentView: View {
         if cache.lighting.fogEffect.hueRotateEnabled { count += 1 }
         if cache.lighting.pulseEffect.enabled { count += 1 }
         if cache.lighting.linearRailEffect.enabled { count += 1 }
+        if cache.orbitEnabled { count += 1 }
         if cache.lighting.beatFlashEffect.enabled { count += 1 }
         if cache.fractalType.supports(.polarRotation), cache.lighting.polarRotationEffect.enabled { count += 1 }
         if cache.fractalType.supports(.juliaDrift), cache.lighting.juliaDriftEffect.enabled { count += 1 }
@@ -675,7 +676,6 @@ struct ContentView: View {
 
     @State var postProcessingShowsFilters = true
     @State var cyclingShowsMotion = true
-    @State var orbitIsEnabled = false
     @State var orbitAngularSpeed: Float = 0.15
     @State var orbitRandomWander: Float = 0.5
     @State var orbitMomentumDamping: Float = 2
@@ -988,7 +988,12 @@ struct ContentView: View {
                             activateNavigationNode(node)
                         }
                     } label: {
-                        Label(node.title, systemImage: node.systemImage)
+                        HStack(spacing: 6) {
+                            Label(node.title, systemImage: node.systemImage)
+                            if case .route(let route) = node.target, isFilterActive(route) {
+                                filterIndicator(isActive: true)
+                            }
+                        }
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
                             .padding(.horizontal, 10)
@@ -1004,6 +1009,7 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(isNavigationNodeSelected(node) ? .primary : .secondary)
                     .accessibilityAddTraits(isNavigationNodeSelected(node) ? .isSelected : [])
+                    .accessibilityValue(isFilterActiveNode(node) ? "Active" : "")
                 }
             }
             .padding(.horizontal, 8)
@@ -1112,6 +1118,7 @@ struct ContentView: View {
                                 title: node.title,
                                 systemImage: node.systemImage,
                                 isSelected: isNavigationNodeSelected(node),
+                                isActive: isFilterActiveNode(node),
                                 fillsGridCell: true
                             ) { activateNavigationNode(node) }
                         }
@@ -1125,7 +1132,8 @@ struct ContentView: View {
                             compactSectionButton(
                                 title: node.title,
                                 systemImage: node.systemImage,
-                                isSelected: isNavigationNodeSelected(node)
+                                isSelected: isNavigationNodeSelected(node),
+                                isActive: isFilterActiveNode(node)
                             ) { activateNavigationNode(node) }
                         }
 
@@ -1136,7 +1144,8 @@ struct ContentView: View {
                             compactSectionButton(
                                 title: node.title,
                                 systemImage: node.systemImage,
-                                isSelected: isNavigationNodeSelected(node)
+                                isSelected: isNavigationNodeSelected(node),
+                                isActive: isFilterActiveNode(node)
                             ) { activateNavigationNode(node) }
                         }
                     }
@@ -1156,11 +1165,15 @@ struct ContentView: View {
         title: String,
         systemImage: String,
         isSelected: Bool,
+        isActive: Bool = false,
         fillsGridCell: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
+            HStack(spacing: 6) {
+                Label(title, systemImage: systemImage)
+                if isActive { filterIndicator(isActive: true) }
+            }
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 11)
@@ -1176,6 +1189,7 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .foregroundStyle(isSelected ? .primary : .secondary)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityValue(isActive ? "Active" : "")
     }
 
     private var compactBottomBar: some View {
@@ -1196,7 +1210,7 @@ struct ContentView: View {
                 compactUtilityButton("Animate", systemImage: AppIcons.pencilAndListClipboard) {
                     openAnimationEditor()
                 }
-                compactUtilityButton("Quick Toggles", systemImage: "switch.2") {
+                compactUtilityButton("Quick Toggles", systemImage: "switch.2", isEmphasized: true) {
                     withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
                         appModel.navigationStore.select(.quickToggles)
                     }
@@ -1219,17 +1233,18 @@ struct ContentView: View {
     private func compactUtilityButton(
         _ title: String,
         systemImage: String,
+        isEmphasized: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 15, weight: .semibold))
                 .frame(width: 38, height: 38)
-                .background(Circle().fill(Color.secondary.opacity(0.10)))
-                .overlay(Circle().strokeBorder(Color.secondary.opacity(0.16), lineWidth: 1))
+                .background(Circle().fill(isEmphasized ? Color.orange.opacity(0.38) : Color.secondary.opacity(0.10)))
+                .overlay(Circle().strokeBorder(isEmphasized ? Color.orange.opacity(0.70) : Color.secondary.opacity(0.16), lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(isEmphasized ? .primary : .secondary)
         .accessibilityLabel(title)
         .help(title)
     }
@@ -1358,16 +1373,13 @@ struct ContentView: View {
         )
 #else
         topDockBar
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(colorScheme == .dark ? Color.black.opacity(0.82) : Color.white.opacity(0.72))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.14), lineWidth: 1)
-            )
+            .padding(.horizontal, 4)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
 #endif
     }
 
@@ -1404,7 +1416,8 @@ struct ContentView: View {
                     railButton(
                         title: node.title,
                         systemImage: node.systemImage,
-                        isSelected: isNavigationNodeSelected(node)
+                        isSelected: isNavigationNodeSelected(node),
+                        isEmphasized: node.target == .route(.quickToggles)
                     ) {
                         activateNavigationNode(node)
                     }
@@ -1451,7 +1464,8 @@ struct ContentView: View {
                     railButton(
                         title: node.title,
                         systemImage: node.systemImage,
-                        isSelected: isNavigationNodeSelected(node)
+                        isSelected: isNavigationNodeSelected(node),
+                        isEmphasized: node.target == .route(.quickToggles)
                     ) {
                         activateNavigationNode(node)
                     }
@@ -1542,6 +1556,44 @@ struct ContentView: View {
         .foregroundStyle(isSelected ? .primary : .secondary)
     }
 
+    private func isFilterActiveNode(_ node: NavigationHierarchy.Node) -> Bool {
+        guard case .route(let route) = node.target else { return false }
+        return isFilterActive(route)
+    }
+
+    /// Enabled scene effects, independent of the currently selected page.
+    private func isFilterActive(_ route: AppRoute?) -> Bool {
+        switch route {
+        case .shape(.transformations):
+            _ = cache.spaceWarpStructureRevision
+            return cache.spaceWarpStack.contains { $0.isEnabled } || isSphericalInversionActive
+        case .shape(.bounding):
+            return cache.quality.boundingSphereSkipEnabled || cache.quality.boundToSpaceEnabled
+                || cache.quality.envScrunchEnabled
+        case .look(.grading):
+            return cache.lighting.edgeDetectionEffect.enabled || cache.lighting.convolutionEffect.enabled
+                || cache.color.cellShadingEnabled || cache.color.vignetteStrength > 0
+                || cache.color.tonemapStrength > 0 || cache.color.aoStrength > 0
+        case .look(.atmosphere):
+            return cache.lighting.glowEffect.enabled || cache.lighting.bloomEffect.enabled
+                || cache.lighting.fogEffect.enabled
+        case .look(.motion):
+            return activeDynamicEffectCount > 0
+        case .input(.reactive):
+            return cache.audioReactive.fractalAudioReactiveEnabled
+        default:
+            return false
+        }
+    }
+
+    private func filterIndicator(isActive: Bool) -> some View {
+        Circle()
+            .fill(Color.green)
+            .frame(width: 7, height: 7)
+            .opacity(isActive ? 1 : 0)
+            .accessibilityHidden(true)
+    }
+
     @ViewBuilder
     private func topDockBadge(for root: WorkspaceRoot) -> some View {
         switch root {
@@ -1557,7 +1609,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func railButton(title: String, systemImage: String, isSelected: Bool, pinControl: AppRoute? = nil, action: @escaping () -> Void) -> some View {
+    private func railButton(title: String, systemImage: String, isSelected: Bool, isEmphasized: Bool = false, pinControl: AppRoute? = nil, action: @escaping () -> Void) -> some View {
         let isPinned = pinControl.map { pinnedRailControls.contains($0) } ?? false
 
         HStack(spacing: 2) {
@@ -1572,6 +1624,7 @@ struct ContentView: View {
                         .lineLimit(1)
 
                     Spacer(minLength: 0)
+                    if isFilterActive(pinControl) { filterIndicator(isActive: true) }
                 }
                 .padding(.leading, 10)
                 .padding(.vertical, 10)
@@ -1580,6 +1633,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityValue(isFilterActive(pinControl) ? "Active" : "")
 
             if let pinControl {
                 Button {
@@ -1600,13 +1654,13 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, minHeight: 44)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(isSelected ? Color.blue.opacity(0.18) : Color.clear)
+                .fill(isSelected ? Color.blue.opacity(0.18) : (isEmphasized ? Color.orange.opacity(0.30) : Color.clear))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(isSelected ? Color.blue.opacity(0.22) : Color.secondary.opacity(0.10), lineWidth: 1)
+                .strokeBorder(isSelected ? Color.blue.opacity(0.22) : (isEmphasized ? Color.orange.opacity(0.65) : Color.secondary.opacity(0.10)), lineWidth: 1)
         )
-        .foregroundStyle(isSelected ? .primary : .secondary)
+        .foregroundStyle(isSelected || isEmphasized ? .primary : .secondary)
     }
 
     private func pinnedRailButton(title: String, systemImage: String, isSelected: Bool, pinControl: AppRoute, action: @escaping () -> Void) -> some View {
@@ -1626,8 +1680,14 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(isSelected ? .primary : .secondary)
+        .overlay(alignment: .topTrailing) {
+            if isFilterActive(pinControl) {
+                filterIndicator(isActive: true).padding(5)
+            }
+        }
         .help(title)
         .accessibilityLabel(title)
+        .accessibilityValue(isFilterActive(pinControl) ? "Active" : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction(named: Text("Remove from Quick Access")) {
             togglePinnedRoute(pinControl)

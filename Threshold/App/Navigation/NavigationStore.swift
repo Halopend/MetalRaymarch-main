@@ -92,7 +92,7 @@ enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .explore: return .explore(.jumpingOff)
         case .input: return .input(.playback)
-        case .shape: return .shape(.formula)
+        case .shape: return .shape(.primitives)
         case .look: return .look(.color)
         case .quality: return .quality(.tuning)
         }
@@ -452,10 +452,12 @@ final class NavigationStore {
         // back to the explore root so a hidden section is never restored.
         case .explore(.mixed) where !includesMixedRealityScenes:
             return .explore(.jumpingOff)
+        case .shape(.formula):
+            return .shape(.primitives)
         case .shape(.parameters):
             return .input(.parameters)
         case .shape(.hands) where !profile.supports(.handTracking):
-            return .shape(.formula)
+            return .shape(.primitives)
         case .shape(.performance):
             return .quality(.tuning)
         case .look(.reactive):
@@ -513,7 +515,7 @@ final class NavigationStore {
                 case .shape:
                     switch value("ContentView.shapeInnerTab", as: LegacyShapeInnerTab.self) ?? .parameters {
                     case .parameters: return .input(.parameters)
-                    case .formula: return .shape(.formula)
+                    case .formula: return .shape(.primitives)
                     case .primitives: return .shape(.primitives)
                     case .hands: return .shape(.hands)
                     }
@@ -595,7 +597,7 @@ final class NavigationStore {
         case "exploreMixed": return .explore(.mixed)
         case "exploreCustomScenes": return .explore(.customScenes)
         case "shapeParameters": return .input(.parameters)
-        case "shapeFormula": return .shape(.formula)
+        case "shapeFormula": return .shape(.primitives)
         case "shapePrimitives": return .shape(.primitives)
         case "shapeHands": return .shape(.hands)
         case "shapeSpace": return .shape(.space)

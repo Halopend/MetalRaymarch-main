@@ -107,6 +107,19 @@ struct UsageSnapshot: Codable, Sendable {
     var appVersion: String
 }
 
+/// A rating change for a shipped scene; no personal scene metadata or user identifier.
+struct SceneRatingSubmission: Codable, Sendable {
+    let id: UUID
+    let sceneID: UUID
+    let rating: Int
+    let timestamp: Date
+
+    static func make(sceneID: UUID, rating: Int, isBundled: Bool) -> Self? {
+        guard isBundled, (0...5).contains(rating) else { return nil }
+        return Self(id: UUID(), sceneID: sceneID, rating: rating, timestamp: Date())
+    }
+}
+
 /// Owns every potentially blocking CloudKit operation away from MainActor.
 /// CloudKit's first account/container lookup can synchronously initialize iCloud
 /// services, so doing it here prevents a first background upload from stalling UI.
@@ -158,6 +171,23 @@ private actor UsageCloudKitUploader {
         guard let database = database() else { return true }
         do {
             _ = try await database.save(record)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func uploadRating(_ rating: SceneRatingSubmission) async -> Bool {
+        guard let database = database() else { return false }
+        // Reuse the event ID on retry so a lost response cannot duplicate a vote.
+        let record = CKRecord(recordType: "SceneRating", recordID: CKRecord.ID(recordName: rating.id.uuidString))
+        record["sceneID"] = rating.sceneID.uuidString
+        record["rating"] = rating.rating as NSNumber
+        record["timestamp"] = rating.timestamp as NSDate
+        do {
+            _ = try await database.save(record)
+            return true
+        } catch let error as CKError where error.code == .serverRecordChanged {
             return true
         } catch {
             return false
@@ -270,9 +300,56 @@ final class UsageAnalytics {
         }
     }
 
+    private let pendingRatingsKey = "PendingSceneRatings"
+    private var uploadingRatings = false
+    var ratingSharingEnabled: Bool = UserDefaults.standard.bool(forKey: "SceneRatingSharingEnabled") {
+        didSet {
+            UserDefaults.standard.set(ratingSharingEnabled, forKey: "SceneRatingSharingEnabled")
+            if ratingSharingEnabled {
+                Task { await uploadPendingRatings() }
+            } else {
+                UserDefaults.standard.removeObject(forKey: pendingRatingsKey)
+            }
+        }
+    }
+
+    func trackSceneRating(sceneID: UUID, rating: Int, isBundled: Bool) {
+        guard ratingSharingEnabled,
+              let submission = SceneRatingSubmission.make(sceneID: sceneID, rating: rating, isBundled: isBundled) else { return }
+        var pending = pendingRatings()
+        pending.append(submission)
+        savePendingRatings(Array(pending.suffix(100)))
+        Task { await uploadPendingRatings() }
+    }
+
+    private func pendingRatings() -> [SceneRatingSubmission] {
+        guard let data = UserDefaults.standard.data(forKey: pendingRatingsKey) else { return [] }
+        return (try? JSONDecoder().decode([SceneRatingSubmission].self, from: data)) ?? []
+    }
+
+    private func savePendingRatings(_ ratings: [SceneRatingSubmission]) {
+        if let data = try? JSONEncoder().encode(ratings) {
+            UserDefaults.standard.set(data, forKey: pendingRatingsKey)
+        }
+    }
+
+    private func uploadPendingRatings() async {
+        guard ratingSharingEnabled, !uploadingRatings else { return }
+        uploadingRatings = true
+        defer { uploadingRatings = false }
+        for rating in pendingRatings() {
+            guard ratingSharingEnabled else { return }
+            guard await cloudKitUploader.uploadRating(rating) else { return }
+            // Re-read after suspension to preserve changes made during an upload.
+            guard ratingSharingEnabled else { return }
+            savePendingRatings(pendingRatings().filter { $0.id != rating.id })
+        }
+    }
+
     private init() {
         // Default to disabled; setup and Settings can explicitly enable it.
         self.analyticsEnabled = Self.persistedAnalyticsEnabled
+        if ratingSharingEnabled { Task { await uploadPendingRatings() } }
         // Display names are no longer part of sharing. Remove a value saved by
         // an older release instead of retaining an unused user identifier.
         UserDefaults.standard.removeObject(forKey: "CommunityDisplayName")
@@ -562,6 +639,7 @@ final class UsageAnalytics {
     
     /// Call when app goes to background or terminates
     func endSession() async {
+        await uploadPendingRatings()
         guard analyticsEnabled else { return }
         await uploadSnapshot()
     }

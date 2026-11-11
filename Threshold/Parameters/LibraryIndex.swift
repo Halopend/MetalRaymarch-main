@@ -251,6 +251,14 @@ extension LibraryIndex {
         itemPaths: [[String]]
     ) -> [LibraryCategory] {
         var childNamesByParent: [String: Set<String>] = [:]
+        var countsByPath: [[String]: Int] = [:]
+        // Count ancestors once per item instead of rescanning every item for
+        // every category (quadratic in a library with many folders).
+        for itemPath in itemPaths {
+            for end in 0...itemPath.count {
+                countsByPath[Array(itemPath.prefix(end)), default: 0] += 1
+            }
+        }
         func key(_ path: [String]) -> String { path.joined(separator: "/") }
 
         for path in categoryPaths {
@@ -265,9 +273,7 @@ extension LibraryIndex {
             let children = names
                 .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                 .map { makeNode(path + [$0]) }
-            let count = itemPaths.reduce(0) { partial, itemPath in
-                partial + (path.isEmpty || itemPath.starts(with: path) ? 1 : 0)
-            }
+            let count = countsByPath[path, default: 0]
             return LibraryCategory(path: path, children: children, itemCount: count)
         }
 

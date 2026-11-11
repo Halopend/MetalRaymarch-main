@@ -539,8 +539,9 @@ private struct ThresholdMacRootView: View {
                     floatingToggle(windowSize: proxy.size)
                         .padding(.top, panelPadding)
                         .padding(.trailing, panelPadding)
-                        .opacity(isViewportHUDVisible ? 1 : 0)
-                        .allowsHitTesting(isViewportHUDVisible)
+                        .opacity(isViewportHUDVisible && !shouldShowControls ? 1 : 0)
+                        .allowsHitTesting(isViewportHUDVisible && !shouldShowControls)
+                        .accessibilityHidden(shouldShowControls)
                         .animation(viewportHUDAnimation, value: isViewportHUDVisible)
                 }
 
@@ -855,7 +856,6 @@ private struct ThresholdMacRootView: View {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(0.32), radius: 22, x: -6, y: 8)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .modifier(ThresholdSliderFocusPresentation(preview: sliderPreview))
             // The panel stays mounted during the press so the isolate gesture
@@ -903,7 +903,6 @@ private struct ThresholdMacRootView: View {
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
         .foregroundStyle(.primary)
-        .shadow(color: Color.black.opacity(0.35), radius: 10, x: 0, y: 4)
         .accessibilityLabel(title)
         .accessibilityHint("Opens the Threshold control surface")
         .contextMenu {

@@ -120,6 +120,13 @@ final class ControlStateStore {
     var livePosition: SIMD3<Float> = .zero
     var liveDetailScale: Float = 1.0
     var liveWorldRotation: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+    var orbitEnabled = false
+
+    func setOrbitEnabled(_ enabled: Bool) {
+        orbitEnabled = enabled
+        settings?.orbitEnabled = enabled
+    }
+
     var liveFPS: Double = 0  // Mirrors renderMetrics.fps without observing RenderMetrics directly
     
     private weak var _appModel: AppModel?
@@ -209,6 +216,7 @@ final class ControlStateStore {
         if color != newColor { color = newColor }
         let newLighting = settings.lightingConfig
         if lighting != newLighting { lighting = newLighting }
+        if orbitEnabled != settings.orbitEnabled { orbitEnabled = settings.orbitEnabled }
         let newAudioReactive = settings.audioReactiveConfig
         if audioReactive != newAudioReactive { audioReactive = newAudioReactive }
         let newIsolatedMappingID = settings.isolatedMusicReactiveMappingID

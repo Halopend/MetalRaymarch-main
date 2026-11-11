@@ -101,14 +101,9 @@ struct ControlFinderDestination: Identifiable {
     private static let routeCatalog: [ControlFinderDestination] = [
         // Shape
         destination(
-            ShapeRailSection.formula,
-            description: "Choose the distance-estimator formula that defines the fractal.",
-            keywords: ["fractal type", "distance estimator", "mandelbox", "mandelbulb", "menger", "julia"]
-        ),
-        destination(
             ShapeRailSection.primitives,
-            description: "Choose and size analytic base solids independently of the transformation stack.",
-            keywords: ["primitive", "solid", "sphere", "box", "torus", "capsule", "cylinder", "cone", "hex prism", "pyramid"]
+            description: "Choose a fractal formula or size analytic base solids independently of the transformation stack.",
+            keywords: ["formula", "fractal type", "distance estimator", "mandelbox", "mandelbulb", "menger", "julia", "primitive", "solid", "sphere", "box", "torus", "capsule", "cylinder", "cone", "hex prism", "pyramid"]
         ),
         destination(
             ShapeRailSection.hands,

@@ -176,17 +176,17 @@ class PresetManager {
     /// included, so UI activity reflects work that is actually executing.
     private(set) var isIndexingPresetFiles = false
     private static var bundledPresetsCache: [FractalPreset]?
-    static let bundledCatalogMarkerFileName = ".seeded-bundled.json"
+    nonisolated static let bundledCatalogMarkerFileName = ".seeded-bundled.json"
     /// Older releases wrote incremental catalog snapshots to separate markers.
     /// Discover those files by prefix so their recorded IDs can be folded into
     /// the automatic manifest without carrying a hard-coded catalog ledger.
-    private static let legacyBundledCatalogMarkerPrefix = ".seeded-official-scenes-"
+    private nonisolated static let legacyBundledCatalogMarkerPrefix = ".seeded-official-scenes-"
     /// Existing installs seeded the original `w` asset with a near-max edge
     /// detector. Keep this correction independent from catalog seeding: it must
     /// update that exact bad payload without recreating a scene the user deleted.
-    static let wSceneEdgeDetectionFixMarkerFileName = ".migrated-w-edge-detection-v1.json"
-    static let wSceneID = UUID(uuidString: "35AB0B54-3FCB-4CB0-A7D2-D6F7FFDAD1D1")!
-    private static let legacyWSceneEdgeDetection = EdgeDetectionEffect(
+    nonisolated static let wSceneEdgeDetectionFixMarkerFileName = ".migrated-w-edge-detection-v1.json"
+    nonisolated static let wSceneID = UUID(uuidString: "35AB0B54-3FCB-4CB0-A7D2-D6F7FFDAD1D1")!
+    private nonisolated static let legacyWSceneEdgeDetection = EdgeDetectionEffect(
         enabled: true,
         strength: 0.98378974,
         threshold: 0.10392282,
@@ -254,6 +254,8 @@ class PresetManager {
     @ObservationIgnored private var presetFileCache: [URL: CachedPresetFile] = [:]
     @ObservationIgnored private var presetReloadTask: Task<Void, Never>?
     @ObservationIgnored private var presetReloadGeneration: UInt64 = 0
+    @ObservationIgnored private var activeScheduledScan: (root: URL, generation: UInt64)?
+    @ObservationIgnored private var needsFollowupPresetScan = false
     @ObservationIgnored private var activePresetScanCount = 0
     @ObservationIgnored private var failedPlaceholderProbeURLs: Set<URL> = []
     @ObservationIgnored private var mostRecentWriteError: String?
@@ -604,6 +606,7 @@ class PresetManager {
     /// Decode changed preset files under Scenes/ + Music Presets/. Directory I/O,
     /// iCloud hydration checks, reads, and JSON decoding all run off MainActor.
     private nonisolated static func scanStorePresets(_ request: PresetScanRequest) -> PresetScanResult {
+        StorageLocation.ensureStoreLayout(at: request.root)
         let exts = ThresholdExportFormat.extensions(in: .preset)
         let resourceKeys: Set<URLResourceKey> = [
             .contentModificationDateKey,
@@ -654,7 +657,7 @@ class PresetManager {
             }
 
             let url = rawURL.standardizedFileURL
-            let values = try? url.resourceValues(forKeys: resourceKeys)
+            let values = try? rawURL.resourceValues(forKeys: resourceKeys)
             let signature = PresetFileSignature(
                 fileSize: values?.fileSize,
                 modificationDate: values?.contentModificationDate
@@ -762,20 +765,13 @@ class PresetManager {
         )
     }
 
-    /// Legacy single-blob presets (migration source), or nil if none.
-    private func loadLegacyPresetsBlob() -> [FractalPreset]? {
-        guard FileManager.default.fileExists(atPath: legacyPresetsFileURL.path),
-              let data = try? Data(contentsOf: legacyPresetsFileURL),
-              let arr = try? presetDecoder.decode([FractalPreset].self, from: data) else { return nil }
-        return arr
-    }
-
     /// Migrate the legacy blob and merge newly bundled presets into this store.
     /// The seed marker is a monotonic, automatically generated manifest of bundle
     /// IDs the store has already seen. A set difference discovers new assets while
     /// preserving deletions of older bundled presets.
     @discardableResult
-    private func migrateAndSeedIfNeeded(root: URL, presentPresetIDs: Set<UUID>) async -> Bool {
+    private nonisolated static func migrateAndSeedIfNeeded(root: URL, presentPresetIDs: Set<UUID>,
+                                                          bundled: [FractalPreset], legacyPresetsFileURL: URL) -> Bool {
         let marker = root.appendingPathComponent(Self.bundledCatalogMarkerFileName)
 
         // The off-main scan supplies the IDs actually present in this root. Do not
@@ -790,18 +786,20 @@ class PresetManager {
         if !UserDefaults.standard.bool(forKey: legacyMigratedKey) {
             var migrationSucceeded = true
             if FileManager.default.fileExists(atPath: legacyPresetsFileURL.path) {
-                guard let legacy = loadLegacyPresetsBlob() else {
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                guard let data = try? Data(contentsOf: legacyPresetsFileURL),
+                      let legacy = try? decoder.decode([FractalPreset].self, from: data) else {
                     print("❌ Legacy preset migration deferred: presets.json could not be decoded")
                     return wroteFiles
                 }
-                for (index, preset) in legacy.enumerated() where !present.contains(preset.id) {
-                    if writeNewPresetFile(preset, root: root) != nil {
+                for preset in legacy where !present.contains(preset.id) {
+                    if (try? writeMigrationPresetFile(preset, root: root)) != nil {
                         present.insert(preset.id)
                         wroteFiles = true
                     } else {
                         migrationSucceeded = false
                     }
-                    if index.isMultiple(of: 3) { await Task.yield() }
                 }
                 print("📦 Migrated \(legacy.count) preset(s) from legacy presets.json")
             }
@@ -810,7 +808,6 @@ class PresetManager {
             }
         }
 
-        let bundled = Self.bundledPresets()
         let catalogMarkerURLs = bundledCatalogMarkerURLs(root: root, primary: marker)
         guard let seenIDs = readSeenBundledPresetIDs(from: catalogMarkerURLs) else {
             // A dataless iCloud marker must never be mistaken for an empty
@@ -824,18 +821,20 @@ class PresetManager {
 
         let additions = bundled.filter { !seenIDs.contains($0.id) }
         var seedSucceeded = true
-        for (index, preset) in additions.enumerated() where !present.contains(preset.id) {
-            if writeNewPresetFile(preset, root: root) != nil {
+        for preset in additions where !present.contains(preset.id) {
+            if (try? writeMigrationPresetFile(preset, root: root)) != nil {
                 present.insert(preset.id)
                 wroteFiles = true
             } else {
                 seedSucceeded = false
             }
-            if index.isMultiple(of: 3) { await Task.yield() }
         }
 
         guard seedSucceeded else { return wroteFiles }
         let updatedSeenIDs = seenIDs.union(bundled.map(\.id))
+        guard updatedSeenIDs != seenIDs || !FileManager.default.fileExists(atPath: marker.path) else {
+            return wroteFiles
+        }
         guard writeSeenBundledPresetIDs(updatedSeenIDs, to: marker) else {
             return wroteFiles
         }
@@ -845,7 +844,7 @@ class PresetManager {
         return wroteFiles
     }
 
-    private func bundledCatalogMarkerURLs(root: URL, primary: URL) -> [URL] {
+    private nonisolated static func bundledCatalogMarkerURLs(root: URL, primary: URL) -> [URL] {
         var urls: [URL] = []
         if FileManager.default.fileExists(atPath: primary.path) {
             urls.append(primary)
@@ -860,20 +859,20 @@ class PresetManager {
         return Array(Set(urls))
     }
 
-    private func readSeenBundledPresetIDs(from markerURLs: [URL]) -> Set<UUID>? {
+    private nonisolated static func readSeenBundledPresetIDs(from markerURLs: [URL]) -> Set<UUID>? {
         var result = Set<UUID>()
         for url in markerURLs {
             guard let data = try? Data(contentsOf: url),
-                  let ids = try? presetDecoder.decode([UUID].self, from: data)
+                  let ids = try? JSONDecoder().decode([UUID].self, from: data)
             else { return nil }
             result.formUnion(ids)
         }
         return result
     }
 
-    private func writeSeenBundledPresetIDs(_ seenIDs: Set<UUID>, to marker: URL) -> Bool {
+    private nonisolated static func writeSeenBundledPresetIDs(_ seenIDs: Set<UUID>, to marker: URL) -> Bool {
         let ids = seenIDs.sorted { $0.uuidString < $1.uuidString }
-        guard let data = try? presetEncoder.encode(ids) else { return false }
+        guard let data = try? JSONEncoder().encode(ids) else { return false }
         do {
             try data.write(to: marker, options: .atomic)
             return true
@@ -889,9 +888,11 @@ class PresetManager {
     /// `w`, or tuned its edge detector themselves. Only the original dual
     /// representation is changed, and a missing scene remains missing.
     @discardableResult
-    private func migrateLegacyWSceneEdgeDetectionIfNeeded(
+    private nonisolated static func migrateLegacyWSceneEdgeDetectionIfNeeded(
         root: URL,
-        placeholderPresetIDs: Set<UUID>
+        placeholderPresetIDs: Set<UUID>,
+        presets: [FractalPreset],
+        storedURLs: [URL]
     ) -> Bool {
         let marker = root.appendingPathComponent(Self.wSceneEdgeDetectionFixMarkerFileName)
         guard !FileManager.default.fileExists(atPath: marker.path) else { return false }
@@ -929,14 +930,18 @@ class PresetManager {
         sceneState.lighting.edgeDetectionEffect = correctedCanonicalEffect
         preset.sceneState = sceneState
 
-        guard writePresetFile(preset, root: root) else { return false }
-        presets[index] = preset
+        guard let writtenURL = try? writeMigrationPresetFile(
+            preset, root: root, preferredDirectory: storedURLs.first?.deletingLastPathComponent()
+        ) else { return false }
+        for url in storedURLs where url != writtenURL {
+            try? FileManager.default.removeItem(at: url)
+        }
         _ = markLegacyWSceneEdgeDetectionFixApplied(at: marker)
         return true
     }
 
-    private func markLegacyWSceneEdgeDetectionFixApplied(at marker: URL) -> Bool {
-        guard let data = try? presetEncoder.encode([Self.wSceneID]) else { return false }
+    private nonisolated static func markLegacyWSceneEdgeDetectionFixApplied(at marker: URL) -> Bool {
+        guard let data = try? JSONEncoder().encode([Self.wSceneID]) else { return false }
         do {
             try data.write(to: marker, options: .atomic)
             return true
@@ -944,6 +949,23 @@ class PresetManager {
             print("❌ Failed to write w edge-detection migration marker: \(error)")
             return false
         }
+    }
+
+    /// Migration workers own their codecs and never touch observable UI state.
+    private nonisolated static func writeMigrationPresetFile(
+        _ preset: FractalPreset, root: URL, preferredDirectory: URL? = nil
+    ) throws -> URL {
+        let dir = preferredDirectory ?? StorageLocation.scenesDir(root)
+        let url = dir.appendingPathComponent(sanitizedFileName(
+            preset.name, id: preset.id, ext: ThresholdExportFormat.scenePreset.ext))
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var stored = preset
+        stored.categoryPath = LibraryIndex.categoryPath(for: url, root: root)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try SceneFileCodec.encode(stored, encoder: encoder).write(to: url, options: .atomic)
+        return url
     }
 
     // MARK: - Folder store: per-file write / remove
@@ -1118,7 +1140,6 @@ class PresetManager {
                 .sorted { $0.createdAt > $1.createdAt }
             return
         }
-        StorageLocation.shared.ensureLayout(at: root)
         schedulePresetReload(
             root: root,
             reason: immediate ? "initial" : "coalesced",
@@ -1141,7 +1162,6 @@ class PresetManager {
             presets = []
             return
         }
-        StorageLocation.shared.ensureLayout(at: root)
         let result = await performPresetScan(makePresetScanRequest(
             root: root,
             allowsPlaceholderProbe: false
@@ -1178,9 +1198,19 @@ class PresetManager {
         immediate: Bool,
         allowsPlaceholderProbe: Bool
     ) {
+        // Let a scan publish its decoded cache before reacting to another
+        // watcher event. Cancelling here repeatedly discarded useful work
+        // during iCloud hydration bursts and could starve the visible library.
+        if reason == "coalesced",
+           let active = activeScheduledScan,
+           active.root == root, active.generation == presetReloadGeneration {
+            needsFollowupPresetScan = true
+            return
+        }
         if !allowsPlaceholderProbe {
             failedPlaceholderProbeURLs = []
         }
+        needsFollowupPresetScan = false
         presetReloadGeneration &+= 1
         let generation = presetReloadGeneration
         presetReloadTask?.cancel()
@@ -1197,10 +1227,28 @@ class PresetManager {
                 }
             }
             guard !Task.isCancelled, let self else { return }
+            self.activeScheduledScan = (root, generation)
             let result = await self.performPresetScan(request)
+            defer {
+                if self.activeScheduledScan?.generation == generation {
+                    self.activeScheduledScan = nil
+                }
+            }
             guard !Task.isCancelled, !result.cancelled,
                   generation == self.presetReloadGeneration else { return }
             await self.applyPresetScanResult(result, root: root, reason: reason)
+            let needsFollowup = self.needsFollowupPresetScan
+            self.needsFollowupPresetScan = false
+            if self.activeScheduledScan?.generation == generation {
+                self.activeScheduledScan = nil
+            }
+            // Migration or placeholder recovery can already have scheduled a
+            // newer pass. Otherwise reconcile the coalesced filesystem changes
+            // against the cache just published by this pass.
+            if needsFollowup, generation == self.presetReloadGeneration {
+                self.schedulePresetReload(root: root, reason: "coalesced",
+                                          immediate: false, allowsPlaceholderProbe: false)
+            }
         }
     }
 
@@ -1213,7 +1261,13 @@ class PresetManager {
         }
 
         let worker = Task.detached(priority: .utility) {
-            Self.scanStorePresets(request)
+            let started = ContinuousClock.now
+            let result = Self.scanStorePresets(request)
+            if !Task.isCancelled {
+                FractalPreset.prewarmThumbnailCache(for: result.presets)
+            }
+            print("📂 Preset filesystem scan: files=\(result.fileCount), decoded=\(result.decodedCount), reused=\(result.reusedCount), elapsed=\(started.duration(to: .now)), cancelled=\(result.cancelled)")
+            return result
         }
         return await withTaskCancellationHandler {
             await worker.value
@@ -1224,7 +1278,7 @@ class PresetManager {
 
     private func applyPresetScanResult(_ result: PresetScanResult, root: URL, reason: String) async {
         // Keep the activity indicator true through first-install migration and
-        // seeding. Those writes are cooperative so they don't starve UI input.
+        // seeding. All filesystem work stays on utility workers.
         activePresetScanCount += 1
         isIndexingPresetFiles = true
         defer {
@@ -1240,16 +1294,6 @@ class PresetManager {
         bundledPlaceholderFallbacks = result.bundledPlaceholderFallbacks
         if cacheChanged || presets.map(\.id) != result.presets.map(\.id) {
             presets = result.presets
-            // Thumbnail cache keys are content digests, so unchanged
-            // payloads stay warm across scans; clearing the whole cache here
-            // re-decoded every visible scene card on the main actor after
-            // each hydration pass — a multi-frame hitch under the
-            // "Indexing files…" banner. Prewarm off-main instead so grid
-            // body evaluations hit the cache.
-            let scannedPresets = result.presets
-            Task.detached(priority: .utility) {
-                FractalPreset.prewarmThumbnailCache(for: scannedPresets)
-            }
         }
         print(
             "📂 Preset scan [\(reason)]: files=\(result.fileCount), " +
@@ -1260,20 +1304,32 @@ class PresetManager {
 
         // Migration/seeding is evaluated only after the detached scan, so its
         // presence checks never perform a second synchronous directory decode.
-        var wroteFiles = await migrateAndSeedIfNeeded(
-            root: root,
-            presentPresetIDs: Set(
-                (result.presets + result.bundledPlaceholderFallbacks).map(\.id)
-            )
-        )
-        if !wroteFiles {
-            wroteFiles = migrateLegacyWSceneEdgeDetectionIfNeeded(
-                root: root,
-                placeholderPresetIDs: Set(result.bundledPlaceholderFallbacks.map(\.id))
-            )
+        let bundled = Self.bundledPresets()
+        // Resolving this path must not create/read a directory on MainActor.
+        let legacyURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FractalPresets/presets.json")
+        let wSceneURLs = result.cachedFiles.compactMap { url, entry in
+            entry.preset.id == Self.wSceneID ? url : nil
         }
+        let generation = presetReloadGeneration
+        let worker = Task.detached(priority: .utility) {
+            let wroteSeeds = Self.migrateAndSeedIfNeeded(
+                root: root,
+                presentPresetIDs: Set((result.presets + result.bundledPlaceholderFallbacks).map(\.id)),
+                bundled: bundled, legacyPresetsFileURL: legacyURL)
+            if wroteSeeds { return true }
+            return Self.migrateLegacyWSceneEdgeDetectionIfNeeded(
+                root: root,
+                placeholderPresetIDs: Set(result.bundledPlaceholderFallbacks.map(\.id)),
+                presets: result.presets, storedURLs: wSceneURLs)
+        }
+        let wroteFiles = await worker.value
+        // A root switch or local mutation while disk work was running must not
+        // schedule an old-root scan over the user's current library.
+        guard !Task.isCancelled, storeRoot == root, generation == presetReloadGeneration else { return }
         if wroteFiles {
-            presetFileCache = [:]
+            // Signatures invalidate only files that migration actually changed.
+            // Keep the other decoded scenes warm for the reconciliation pass.
             schedulePresetReload(
                 root: root,
                 reason: "post-migration",
@@ -1447,6 +1503,10 @@ class PresetManager {
 
         FractalPreset.clearThumbnailCache(for: updated.id)
         scheduleBackup()
+        let priorRating = previous?.rating ?? Self.bundledPresetsCache?.first(where: { $0.id == updated.id })?.rating
+        if priorRating != updated.rating {
+            UsageAnalytics.shared.trackSceneRating(sceneID: updated.id, rating: updated.rating, isBundled: isBundledPreset(updated))
+        }
         return result
     }
 

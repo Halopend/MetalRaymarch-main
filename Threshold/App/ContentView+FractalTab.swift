@@ -70,10 +70,12 @@ extension ContentView {
                 ScrollView(.vertical, showsIndicators: true) {
                     Group {
                         switch currentRoute {
-                        case .shape(.formula):
-                            fractalFormulaContent
-                        case .shape(.primitives):
-                            PrimitivesSection(cache: cache)
+                        case .shape(.formula), .shape(.primitives):
+                            VStack(alignment: .leading, spacing: 20) {
+                                fractalFormulaContent
+                                Divider()
+                                PrimitivesSection(cache: cache)
+                            }
                         case .shape(.hands):
                             fractalHandsContent
                         default:
@@ -121,9 +123,13 @@ extension ContentView {
     /// sit beside the sources and reactivity controls that can drive them.
     var parameterTabContent: some View {
         ScrollView(.vertical, showsIndicators: true) {
-            fractalShapeContent
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+            LazyVStack(alignment: .leading, spacing: 20) {
+                fractalShapeContent
+                TransformationsSection(renderSettings: appModel.renderSettings,
+                                       cache: cache, parametersOnly: true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
     }
     

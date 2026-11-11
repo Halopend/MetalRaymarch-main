@@ -29,7 +29,18 @@ struct NavigationStoreTests {
         #expect(store.currentRoute == .look(.motion))
 
         store.selectRoot(.shape)
-        #expect(store.currentRoute == .shape(.formula))
+        #expect(store.currentRoute == .shape(.primitives))
+    }
+
+    @Test("Formula routes migrate to the combined Primitives page")
+    func formulaMigratesToPrimitives() {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NavigationStore(profile: .visionOS, defaults: defaults, allowsCustomScenes: true)
+        store.select(.shape(.formula))
+        #expect(store.currentRoute == .shape(.primitives))
+        #expect(!ShapeRailSection.allCases.contains(.formula))
+        #expect(Array(ShapeRailSection.allCases.prefix(3)) == [.primitives, .transformations, .space])
     }
 
     @Test("Quality opens on its sole Tuning section")
@@ -76,7 +87,7 @@ struct NavigationStoreTests {
         defaults.set("Formula", forKey: "ContentView.shapeInnerTab")
 
         let store = NavigationStore(profile: .visionOS, defaults: defaults, allowsCustomScenes: true)
-        #expect(store.currentRoute == .shape(.formula))
+        #expect(store.currentRoute == .shape(.primitives))
         #expect(defaults.data(forKey: NavigationStore.snapshotKey) != nil)
         #expect(defaults.object(forKey: "ContentView.selectedTab") == nil)
         #expect(defaults.object(forKey: "ContentView.topDockTab") == nil)
@@ -118,7 +129,7 @@ struct NavigationStoreTests {
         let mac = NavigationStore(profile: .macOS, defaults: macDefaults, allowsCustomScenes: false)
 
         mac.select(.shape(.hands))
-        #expect(mac.currentRoute == .shape(.formula))
+        #expect(mac.currentRoute == .shape(.primitives))
         mac.select(.input(.songs))
         #expect(mac.currentRoute == .input(.playback))
         mac.select(.explore(.customScenes))

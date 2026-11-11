@@ -57,7 +57,7 @@ final class StorageLocation {
     nonisolated static let settingsSubdir     = "Settings"
     nonisolated static let formulasSubdir     = "Formulas"
 
-    static let allStoreSubdirs = [scenesSubdir, musicPresetsSubdir, animationsSubdir, settingsSubdir, formulasSubdir]
+    nonisolated static let allStoreSubdirs = [scenesSubdir, musicPresetsSubdir, animationsSubdir, settingsSubdir, formulasSubdir]
 
     // MARK: - Notifications
 
@@ -188,6 +188,10 @@ final class StorageLocation {
 
     /// Create the store subfolders under `root` if missing (idempotent).
     func ensureLayout(at root: URL) {
+        Self.ensureStoreLayout(at: root)
+    }
+
+    nonisolated static func ensureStoreLayout(at root: URL) {
         let fm = FileManager.default
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         for sub in Self.allStoreSubdirs {

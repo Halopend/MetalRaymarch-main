@@ -189,8 +189,10 @@ extension ContentView {
 
     private var orbitControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle("Drifting Centre Orbit", isOn: $orbitIsEnabled)
-                .onChange(of: orbitIsEnabled) { _, value in appModel.renderSettings.orbitEnabled = value }
+            Toggle("Drifting Centre Orbit", isOn: Binding(
+                get: { cache.orbitEnabled },
+                set: { cache.setOrbitEnabled($0) }
+            ))
             orbitSlider("Angular Speed", value: $orbitAngularSpeed, range: 0...1)
                 .onChange(of: orbitAngularSpeed) { _, value in appModel.renderSettings.orbitSpeed = value }
             orbitSlider("Random Wander", value: $orbitRandomWander, range: 0...1)
@@ -202,7 +204,6 @@ extension ContentView {
         }
         .moduleCard(.green)
         .onAppear {
-            orbitIsEnabled = appModel.renderSettings.orbitEnabled
             orbitAngularSpeed = appModel.renderSettings.orbitSpeed
             orbitRandomWander = appModel.renderSettings.orbitWander
             orbitMomentumDamping = appModel.renderSettings.orbitDamping

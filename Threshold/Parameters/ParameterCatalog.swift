@@ -1265,8 +1265,15 @@ enum ParameterCatalog {
             write: { cache, value in cache.lighting.gradientCycleEffect.enabled = value; cache.commitGradientCycleEffect() }
         ),
         ToggleDescriptor(
+            controlID: ControlID("toggle.motion.orbit"), name: "Motion Orbiting", icon: "circle.dotted",
+            placement: .presented(route: .look(.motion), section: "Motion", order: 0, presentations: [.fullControls, .quickToggles, .radial2D]),
+            requiredPlatformCapabilities: [],
+            read: { $0.orbitEnabled },
+            write: { cache, value in cache.setOrbitEnabled(value) }
+        ),
+        ToggleDescriptor(
             controlID: ControlID("toggle.effect.linearRail"), name: "Linear Rail", icon: "slider.horizontal.below.rectangle",
-            placement: .presented(route: .look(.motion), section: "Lighting & Color", order: 6, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.motion), section: "Motion", order: 1, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             read: { $0.lighting.linearRailEffect.enabled },
             write: { cache, value in cache.lighting.linearRailEffect.enabled = value; cache.commitLinearRailEffect() }

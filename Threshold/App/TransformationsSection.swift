@@ -31,6 +31,8 @@ struct TransformationsSection: View {
     /// flags in `body` auto-subscribes this view — the system cards below track the
     /// same state the Space tab / quick toggles drive (DisplayConfig, scene-persisted).
     let cache: ControlStateStore
+    /// Input shows live values; Shape retains stack management.
+    var parametersOnly: Bool = false
 
     // Local redraw token for presentation-only changes such as enable switches and
     // discrete steppers. Stack structure has its own revision in ControlStateStore;
@@ -214,6 +216,40 @@ struct TransformationsSection: View {
     private var sphereProjectionActive: Bool { cache.display.sphereProjectionEnabled }
 
     var body: some View {
+        if parametersOnly {
+            parameterControls
+        } else {
+            managementContent
+        }
+    }
+
+    private var parameterControls: some View {
+        LazyVStack(alignment: .leading, spacing: 12) {
+            if sphericalInversionActive { sphericalInversionCard }
+            if sphereProjectionActive { sphereProjectionCard }
+            ForEach(ops) { op in
+                VStack(alignment: .leading, spacing: 8) {
+                    parameterHeader(title: op.kind.displayName, icon: op.kind.icon)
+                    operationEditor(op)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))
+            }
+        }
+    }
+
+    private func parameterHeader(title: String, icon: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Label(title, systemImage: icon)
+                .font(.headline)
+            Spacer(minLength: 8)
+            Text("Transformations")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var managementContent: some View {
         // LazyVStack, NOT VStack: users can stack many transforms, and a plain VStack
         // builds/hosts every op card (DisclosureGroup + sliders + toggles) synchronously
         // when the tab opens — which HANGS on a long stack. Lazy hosts only visible cards.
@@ -368,7 +404,7 @@ struct TransformationsSection: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Full Catalog")
                     .font(.caption.weight(.semibold))
-                Text("Add a transformation, then open only the card you want to tune.")
+                Text("Add a transformation. Use the sliders button to tune it or ƒ to reveal its equation.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1404,21 +1440,11 @@ struct TransformationsSection: View {
             .font(.caption)
 
             if isOpRevealed(op) {
-                if insideGroup {
+                if insideGroup || expandedOperationIDs.contains(op.id) {
                     operationEditor(op)
-                } else {
-                    DisclosureGroup(isExpanded: operationExpandedBinding(op.id)) {
-                        // DisclosureGroup may evaluate its content builder while
-                        // closed. Keep slider rows and technical source genuinely lazy.
-                        if expandedOperationIDs.contains(op.id) {
-                            operationEditor(op)
-                                .padding(.top, 6)
-                        }
-                    } label: {
-                        Label("Edit parameters", systemImage: "slider.horizontal.3")
-                            .font(.caption.weight(.semibold))
-                            .transformationActionHitTarget()
-                    }
+                }
+                if expandedTechnicalDetailIDs.contains(op.id) {
+                    underTheHood(op)
                 }
             } else {
                 Label("Complete the \(op.kind.displayName) lesson to edit its controls and add another",
@@ -1515,7 +1541,6 @@ struct TransformationsSection: View {
         .opacity(enabled ? 1.0 : 0.4)
         .disabled(!enabled)
 
-        underTheHood(op)
     }
 
     private func operationExpandedBinding(_ id: UUID) -> Binding<Bool> {
@@ -1608,6 +1633,32 @@ struct TransformationsSection: View {
                                  isLast: Bool, insideGroup: Bool) -> some View {
         let subject = stackOpSubject(op, index: index)
         if isOpRevealed(op) {
+            if !insideGroup {
+                Button {
+                    let binding = operationExpandedBinding(op.id)
+                    binding.wrappedValue.toggle()
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .foregroundStyle(expandedOperationIDs.contains(op.id) ? Color.accentColor : .secondary)
+                }
+                .buttonStyle(.borderless)
+                .transformationActionHitTarget()
+                .help(expandedOperationIDs.contains(op.id) ? "Hide parameters" : "Show parameters")
+                .accessibilityLabel("\(subject) parameters")
+                .accessibilityValue(expandedOperationIDs.contains(op.id) ? "Shown" : "Hidden")
+            }
+            Button {
+                let binding = technicalDetailExpandedBinding(op.id)
+                binding.wrappedValue.toggle()
+            } label: {
+                Image(systemName: "function")
+                    .foregroundStyle(expandedTechnicalDetailIDs.contains(op.id) ? Color.accentColor : .secondary)
+            }
+            .buttonStyle(.borderless)
+            .transformationActionHitTarget()
+            .help(expandedTechnicalDetailIDs.contains(op.id) ? "Hide equation" : "Show equation")
+            .accessibilityLabel("\(subject) equation")
+            .accessibilityValue(expandedTechnicalDetailIDs.contains(op.id) ? "Shown" : "Hidden")
             Toggle("", isOn: Binding(
                 get: { liveOp(op.id)?.isEnabled ?? op.isEnabled },
                 set: { value in
@@ -1922,34 +1973,25 @@ struct TransformationsSection: View {
     private func underTheHood(_ op: SpaceWarpOpValue) -> some View {
         let kind = op.kind
         let d = kind.descriptor
-        DisclosureGroup(isExpanded: technicalDetailExpandedBinding(op.id)) {
-            if expandedTechnicalDetailIDs.contains(op.id) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(d.blurb)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(kind.formula)
-                        .font(.caption2.monospaced())
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let src = WarpSource.metalFunction(named: d.gpuApplyFn) {
-                        codeBlock(src)
-                    }
-                    if let de = d.gpuDEScaleFn, let src = WarpSource.metalFunction(named: de) {
-                        Text("Distance-estimator correction")
-                            .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                        codeBlock(src)
-                    }
-                }
-                .padding(.top, 6)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(kind.formula)
+                .font(.caption2.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(d.blurb)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let src = WarpSource.metalFunction(named: d.gpuApplyFn) {
+                codeBlock(src)
             }
-        } label: {
-            Label("Under the hood — ƒ \(d.gpuApplyFn)", systemImage: "function")
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.tint)
-                .transformationActionHitTarget()
+            if let de = d.gpuDEScaleFn, let src = WarpSource.metalFunction(named: de) {
+                Text("Distance-estimator correction")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                codeBlock(src)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func technicalDetailExpandedBinding(_ id: UUID) -> Binding<Bool> {
@@ -2104,21 +2146,25 @@ struct TransformationsSection: View {
         remove: @escaping () -> Void,
         @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
-                    Spacer(minLength: 4)
-                    spaceSystemHeaderActions(title: title, remove: remove)
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
+            if parametersOnly {
+                parameterHeader(title: title, icon: icon)
+            } else {
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        Spacer()
+                        spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
+                        Spacer(minLength: 4)
                         spaceSystemHeaderActions(title: title, remove: remove)
                     }
+                    VStack(alignment: .leading, spacing: 5) {
+                        spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
+                        HStack(spacing: 8) {
+                            Spacer()
+                            spaceSystemHeaderActions(title: title, remove: remove)
+                        }
+                    }
                 }
+                .font(.caption)
             }
-            .font(.caption)
 
             content()
         }

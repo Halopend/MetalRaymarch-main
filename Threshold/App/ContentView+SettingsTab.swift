@@ -617,6 +617,15 @@ extension ContentView {
                     .foregroundStyle(.tertiary)
             }
 
+            Toggle("Share built-in scene ratings", isOn: Binding(
+                get: { UsageAnalytics.shared.ratingSharingEnabled },
+                set: { UsageAnalytics.shared.ratingSharingEnabled = $0 }
+            ))
+            .tint(.blue)
+            Text("Share future star-rating changes for built-in scenes to help improve the collection. Includes only the built-in scene ID, rating (0 means cleared), and date. Personal scenes are excluded. Works independently of analytics sharing.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
             Link("Privacy Policy", destination: URL(string: "https://github.com/Halopend/MetalRaymarch-main/blob/main/PRIVACY_POLICY.md")!)
                 .font(.caption)
         }

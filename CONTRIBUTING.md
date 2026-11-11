@@ -159,3 +159,20 @@ Explore labels bundled IDs **Built-in**, including locally edited copies;
 other scenes show **External / Personal**. Existing user copies are preserved
 when a new app build ships, so verify revised defaults in a fresh library.
 Older scene files without cone strength preserve the destination’s setting.
+
+## Collecting built-in scene ratings
+
+Users can enable **Settings → Sharing → Share built-in scene ratings** separately
+from usage analytics. Future successful rating edits to bundled scenes queue a
+`SceneRating` event in the CloudKit public database. Personal scene IDs, names,
+and contents are excluded. A rating of 0 means the user cleared the stars.
+Events represent changes, not unique-user votes; do not interpret their counts
+as a count of people. Failed uploads retry on the next rating edit, launch, or
+session end; the local queue is limited to the most recent 100 events.
+
+Before shipping, create the `SceneRating` record type in CloudKit Console with
+optional fields `sceneID` (String), `rating` (Int64), and `timestamp` (Date/Time).
+Configure the public database roles to let signed-in users create records,
+with read access restricted to the creator/administrators, and deploy the schema
+to Production. Inspect or export events through CloudKit Console. Unsigned local
+builds cannot upload; verify delivery with a signed build and an iCloud account.
