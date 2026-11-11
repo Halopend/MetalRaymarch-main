@@ -258,6 +258,9 @@ extension ContentView {
                 .onChange(of: orbitAngularSpeed) { _, value in appModel.renderSettings.orbitSpeed = value }
             orbitSlider("Random Wander", value: $orbitRandomWander, range: 0...1)
                 .onChange(of: orbitRandomWander) { _, value in appModel.renderSettings.orbitWander = value }
+                .disabled(orbitBeatReactive)
+            Toggle("Change direction on beat", isOn: $orbitBeatReactive)
+                .onChange(of: orbitBeatReactive) { _, value in appModel.renderSettings.orbitBeatReactive = value }
             orbitSlider("Damping", value: $orbitMomentumDamping, range: 0.1...8)
                 .onChange(of: orbitMomentumDamping) { _, value in appModel.renderSettings.orbitDamping = value }
             Text("Wander changes the rotation axis; higher damping makes momentum change more slowly. Pauses during dragging and keyframe playback.")
@@ -268,6 +271,7 @@ extension ContentView {
             orbitAngularSpeed = appModel.renderSettings.orbitSpeed
             orbitRandomWander = appModel.renderSettings.orbitWander
             orbitMomentumDamping = appModel.renderSettings.orbitDamping
+            orbitBeatReactive = appModel.renderSettings.orbitBeatReactive
         }
     }
 

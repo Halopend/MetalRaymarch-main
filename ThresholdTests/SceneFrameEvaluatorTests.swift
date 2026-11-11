@@ -217,4 +217,26 @@ struct SceneMotionTests {
         for _ in 0..<60 { settings.interpolateToTargets(deltaTime: 1.0 / 60) }
         #expect(abs(simd_dot(rotation.vector, settings.worldRotation.vector)) > 0.99999)
     }
+
+    @Test func orbitBeatReversesOncePerOnset() {
+        let settings = RenderSettings()
+        settings.orbitEnabled = true
+        settings.orbitBeatReactive = true
+        settings.orbitDamping = 0.1
+        settings.orbitSpeed = 1
+        for _ in 0..<20 { settings.interpolateToTargets(deltaTime: 0.05) }
+        let beforeBeat = settings.worldRotation.imag.y
+        settings.beatIntensity = 1
+        for _ in 0..<20 { settings.interpolateToTargets(deltaTime: 0.05) }
+        let afterBeat = settings.worldRotation.imag.y
+        #expect(afterBeat < beforeBeat)
+        for _ in 0..<10 { settings.interpolateToTargets(deltaTime: 0.05) }
+        #expect(settings.worldRotation.imag.y < afterBeat)
+        settings.beatIntensity = 0
+        settings.interpolateToTargets(deltaTime: 0.05)
+        settings.beatIntensity = 1
+        let beforeSecondBeat = settings.worldRotation.imag.y
+        for _ in 0..<20 { settings.interpolateToTargets(deltaTime: 0.05) }
+        #expect(settings.worldRotation.imag.y > beforeSecondBeat)
+    }
 }

@@ -3960,6 +3960,8 @@ final class RenderSettings: @unchecked Sendable {
     private var _orbitSpeed: Float = 0.15
     private var _orbitWander: Float = 0.5
     private var _orbitDamping: Float = 2
+    private var _orbitBeatReactive = false
+    private var _orbitBeatLatched = false
     private var _orbitVelocity = SIMD3<Float>.zero
     private var _orbitDirection = SIMD3<Float>(0, 1, 0)
     private var _orbitCountdown: Float = 0
@@ -3978,6 +3980,10 @@ final class RenderSettings: @unchecked Sendable {
     var orbitDamping: Float {
         get { withLock { _orbitDamping } }
         set { withLock { _orbitDamping = max(0.1, min(8, newValue)) } }
+    }
+    var orbitBeatReactive: Bool {
+        get { withLock { _orbitBeatReactive } }
+        set { withLock { _orbitBeatReactive = newValue; _orbitBeatLatched = false } }
     }
     private var _stRotation = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
     private var _sceneTransitionDuration: Float = 0
@@ -4313,13 +4319,24 @@ final class RenderSettings: @unchecked Sendable {
                 // manipulation, playback or a scene transition owns the transform.
                 if _orbitEnabled && !_isAnimationPlaying && !_isGeometryGestureActive && !_sceneTransitionActive {
                     let dt = max(0, min(0.1, deltaTime)) * _animationActivityFactor
-                    _orbitCountdown -= dt
-                    if _orbitCountdown <= 0 {
+                    if _orbitBeatReactive {
+                        if _beatIntensity < 0.1 { _orbitBeatLatched = false }
+                        if _beatIntensity >= 0.2 && !_orbitBeatLatched {
+                            _orbitDirection = -_orbitDirection
+                            _orbitBeatLatched = true
+                        }
+                    } else {
+                        _orbitBeatLatched = false
+                        _orbitCountdown -= dt
+                    }
+                    if !_orbitBeatReactive && _orbitCountdown <= 0 {
                         let random = SIMD3<Float>(Float.random(in: -1...1), Float.random(in: -1...1), Float.random(in: -1...1))
                         _orbitDirection = simd_length_squared(random) > 0.001 ? simd_normalize(random) : SIMD3<Float>(0, 1, 0)
                         _orbitCountdown = Float.random(in: 1...3)
                     }
-                    let desired = (SIMD3<Float>(0, 1, 0) * (1 - _orbitWander) + _orbitDirection * _orbitWander) * _orbitSpeed
+                    let direction = _orbitBeatReactive ? _orbitDirection :
+                        SIMD3<Float>(0, 1, 0) * (1 - _orbitWander) + _orbitDirection * _orbitWander
+                    let desired = direction * _orbitSpeed
                     _orbitVelocity += (desired - _orbitVelocity) * (1 - exp(-dt / _orbitDamping))
                     let speed = simd_length(_orbitVelocity)
                     if speed > 0.00001 {

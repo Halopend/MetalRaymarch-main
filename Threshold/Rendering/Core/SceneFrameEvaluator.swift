@@ -137,6 +137,7 @@ final class SceneFrameEvaluator: @unchecked Sendable {
                              deltaTime: Float, timestamp: TimeInterval) {
         let isAudioMode = settings.lightingMode == .audioReactive
             || settings.lightingMode == .visualizer || settings.fractalAudioReactiveEnabled
+            || (settings.orbitEnabled && settings.orbitBeatReactive)
         let hasAudio = isAudioMode && audio.isActive && audio.mixed.isFinite
         var bands = input.fingers ?? BandLevels()
         func pinch(_ value: Float) -> Float { value.isFinite ? min(1, max(0, value)) : 0 }

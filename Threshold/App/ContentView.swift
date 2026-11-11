@@ -678,6 +678,7 @@ struct ContentView: View {
     @State var cyclingShowsMotion = true
     @State var orbitAngularSpeed: Float = 0.15
     @State var orbitRandomWander: Float = 0.5
+    @State var orbitBeatReactive = false
     @State var orbitMomentumDamping: Float = 2
 
     private func motionSensitiveAnimation(_ animation: Animation) -> Animation? {
