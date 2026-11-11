@@ -2334,7 +2334,10 @@ final class ViewportRenderer {
                                                                trebleLevel: safeTrebleLevel,
                                                                beatIntensity: safeBeatIntensity,
                                                                vibrance: settings.colorSchemeParams.vibrance,
-                                                               lightingSoftness: settings.lightingSoftness)
+                                                               lightingSoftness: settings.lightingSoftness,
+            spotlightBrightness: settings.spotlightBrightness,
+            lightMotionSpeed: settings.lightMotionSpeed,
+            simpleAmbientFill: settings.simpleAmbientFill)
         let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settings)
         var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settings)
         // Zoom fog compensation (Settings toggle, default off): fog operates on

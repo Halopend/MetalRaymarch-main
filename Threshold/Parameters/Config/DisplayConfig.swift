@@ -10,6 +10,9 @@ import Foundation
 
 struct DisplayConfig: Codable, Equatable, Sendable {
     var showMusicShortcuts: Bool = false
+    var spotlightBrightness: Float = 1
+    var lightMotionSpeed: Float = 1
+    var simpleAmbientFill: Float = 0.16
     var lightingPlay: Bool = false
     var lightingMode: LightingMode = .animated
     var sphericalInversionMode: SphericalInversionMode = .off
@@ -32,6 +35,9 @@ struct DisplayConfig: Codable, Equatable, Sendable {
     var platformEnabled: Bool = true
 
     enum CodingKeys: String, CodingKey {
+        case spotlightBrightness
+        case lightMotionSpeed
+        case simpleAmbientFill
         case showMusicShortcuts, lightingPlay, lightingMode
         case sphericalInversionMode, sphericalInversionRadius, platformRadius
         case sphereProjectionEnabled, sphereProjectionBlend, sphereProjectionRadius
@@ -44,6 +50,9 @@ struct DisplayConfig: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         showMusicShortcuts = try container.decodeIfPresent(Bool.self, forKey: .showMusicShortcuts) ?? false
+        spotlightBrightness = try container.decodeIfPresent(Float.self, forKey: .spotlightBrightness) ?? 1
+        lightMotionSpeed = try container.decodeIfPresent(Float.self, forKey: .lightMotionSpeed) ?? 1
+        simpleAmbientFill = try container.decodeIfPresent(Float.self, forKey: .simpleAmbientFill) ?? 0.16
         lightingPlay = try container.decodeIfPresent(Bool.self, forKey: .lightingPlay) ?? false
         lightingMode = try container.decodeIfPresent(LightingMode.self, forKey: .lightingMode) ?? .animated
         sphericalInversionMode = try container.decodeIfPresent(SphericalInversionMode.self, forKey: .sphericalInversionMode) ?? .off

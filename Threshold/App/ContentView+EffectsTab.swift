@@ -28,6 +28,19 @@ extension ContentView {
         }
     }
     
+    private func surfaceLightingSlider(_ title: String, keyPath: WritableKeyPath<DisplayConfig, Float>, range: ClosedRange<Float>) -> some View {
+        EffectSliderRow(icon: "lightbulb", label: title,
+            value: Binding(
+                get: { cache.display[keyPath: keyPath] },
+                set: { value in
+                    cache.display[keyPath: keyPath] = value
+                    var config = appModel.renderSettings.displayConfig
+                    config[keyPath: keyPath] = value
+                    appModel.renderSettings.displayConfig = config
+                }),
+            range: range, enabled: .constant(true), onChanged: {}, showToggle: false)
+    }
+
     private var effectsStaticContent: some View {
         VStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
@@ -41,6 +54,20 @@ extension ContentView {
                     })) {
                     ForEach(LightingMode.allCases, id: \.self) { mode in
                         Text(mode.displayName).tag(mode)
+                    }
+                }
+                if cache.display.lightingMode == .simple {
+                    surfaceLightingSlider("Ambient Fill", keyPath: \.simpleAmbientFill, range: 0...1)
+                    Text("Raises the light on surfaces facing away from the directional light. At 1, shading becomes flat.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                } else {
+                    surfaceLightingSlider("Spotlight Brightness", keyPath: \.spotlightBrightness, range: 0...3)
+                    Text("Scales the spotlight only; sunlight and atmosphere remain independent. 1 is the original brightness.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                    if cache.display.lightingMode != .staticLight {
+                        surfaceLightingSlider("Movement Speed", keyPath: \.lightMotionSpeed, range: 0...3)
+                        Text("Scales the light's animation clock. 0 stops timed movement; audio can still change its position and brightness.")
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 Text(cache.display.lightingMode.description)

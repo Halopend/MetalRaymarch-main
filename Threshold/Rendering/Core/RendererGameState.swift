@@ -347,7 +347,10 @@ extension Renderer {
             trebleLevel: settingsSnapshot.trebleLevel,
             beatIntensity: settingsSnapshot.beatIntensity,
             vibrance: settingsSnapshot.colorSchemeParams.vibrance,
-            lightingSoftness: settingsSnapshot.lightingSoftness
+            lightingSoftness: settingsSnapshot.lightingSoftness,
+            spotlightBrightness: settingsSnapshot.spotlightBrightness,
+            lightMotionSpeed: settingsSnapshot.lightMotionSpeed,
+            simpleAmbientFill: settingsSnapshot.simpleAmbientFill
         )
         let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settingsSnapshot)
         var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settingsSnapshot)

@@ -158,8 +158,11 @@ enum RenderPrecompute {
                                         trebleLevel: Float = 0,
                                         beatIntensity: Float = 0,
                                         vibrance: Float = 0,
-                                        lightingSoftness: Float = 0) -> PrecomputedLighting {
-        let gTime = time * 0.01 + 15.00
+                                        lightingSoftness: Float = 0,
+                                        spotlightBrightness: Float = 1,
+                                        lightMotionSpeed: Float = 1,
+                                        simpleAmbientFill: Float = 0.16) -> PrecomputedLighting {
+        let gTime = time * lightMotionSpeed * 0.01 + 15.00
 
         let spotLightPosition: SIMD3<Float>
         let lightIntensity: Float
@@ -221,11 +224,11 @@ enum RenderPrecompute {
 
         return PrecomputedLighting(
             spotLightPosition: spotLightPosition,
-            lightIntensity: lightIntensity * intensityScale,
+            lightIntensity: lightIntensity * intensityScale * spotlightBrightness,
             sunDir: sunDir,
             sunDiffuseScale: sunDiffuseScale,
             specPower: specPower,
-            surfaceLighting: SIMD2<Float>(lightingMode == .simple ? 1 : 0, 0.16)
+            surfaceLighting: SIMD2<Float>(lightingMode == .simple ? 1 : 0, simpleAmbientFill)
         )
     }
 

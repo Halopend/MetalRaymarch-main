@@ -36,6 +36,9 @@ struct RenderSettingsSnapshot: Sendable {
     let maxRaySteps: Int
     let colorMix: Float
     let lightingPlay: Bool
+    let spotlightBrightness: Float
+    let lightMotionSpeed: Float
+    let simpleAmbientFill: Float
     let lightingMode: LightingMode
     let convolutionEffect: ConvolutionEffect
     /// Navier Strokes — the 2D fluid-simulation post-process layer. The sim

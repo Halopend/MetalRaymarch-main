@@ -788,6 +788,21 @@ final class RenderSettings: @unchecked Sendable {
         set { withLock { _lightingPlay = newValue } }
     }
     
+    private var _spotlightBrightness: Float = 1
+    var spotlightBrightness: Float {
+        get { withLock { _spotlightBrightness } }
+        set { withLock { _spotlightBrightness = newValue.isFinite ? max(0, min(3, newValue)) : 1 } }
+    }
+    private var _lightMotionSpeed: Float = 1
+    var lightMotionSpeed: Float {
+        get { withLock { _lightMotionSpeed } }
+        set { withLock { _lightMotionSpeed = newValue.isFinite ? max(0, min(3, newValue)) : 1 } }
+    }
+    private var _simpleAmbientFill: Float = 0.16
+    var simpleAmbientFill: Float {
+        get { withLock { _simpleAmbientFill } }
+        set { withLock { _simpleAmbientFill = newValue.isFinite ? max(0, min(1, newValue)) : 0.16 } }
+    }
     var lightingMode: LightingMode {
         get { withLock { _lightingMode } }
         set { withLock { _lightingMode = newValue } }
@@ -3325,6 +3340,9 @@ final class RenderSettings: @unchecked Sendable {
                 maxRaySteps: _maxRaySteps,
                 colorMix: _colorMix,
                 lightingPlay: _lightingPlay,
+                spotlightBrightness: _spotlightBrightness,
+                lightMotionSpeed: _lightMotionSpeed,
+                simpleAmbientFill: _simpleAmbientFill,
                 lightingMode: _lightingMode,
                 convolutionEffect: _convolutionEffect,
                 navierStrokesEffect: _navierStrokesEffect,
@@ -5307,6 +5325,9 @@ final class RenderSettings: @unchecked Sendable {
                 var c = DisplayConfig()
                 c.showMusicShortcuts = _showMusicShortcuts
                 c.lightingPlay = _lightingPlay
+                c.spotlightBrightness = _spotlightBrightness
+                c.lightMotionSpeed = _lightMotionSpeed
+                c.simpleAmbientFill = _simpleAmbientFill
                 c.lightingMode = _lightingMode
                 c.sphericalInversionMode = _sphericalInversionMode
                 c.sphericalInversionRadius = _sphericalInversionRadius
@@ -5323,6 +5344,9 @@ final class RenderSettings: @unchecked Sendable {
             withLock {
                 _showMusicShortcuts = newValue.showMusicShortcuts
                 _lightingPlay = newValue.lightingPlay
+                spotlightBrightness = newValue.spotlightBrightness
+                lightMotionSpeed = newValue.lightMotionSpeed
+                simpleAmbientFill = newValue.simpleAmbientFill
                 _lightingMode = newValue.lightingMode
                 _sphericalInversionMode = newValue.sphericalInversionMode
                 _sphericalInversionRadius = max(0.2, min(12.0, newValue.sphericalInversionRadius))

@@ -139,6 +139,9 @@ struct SceneQualityState: Codable, Equatable {
 /// it is application chrome, not part of a rendered scene.
 struct SceneDisplayState: Codable, Equatable {
     var lightingPlay: Bool = false
+    var spotlightBrightness: Float = 1
+    var lightMotionSpeed: Float = 1
+    var simpleAmbientFill: Float = 0.16
     var lightingMode: LightingMode = .animated
     var sphericalInversionMode: SphericalInversionMode = .off
     var sphericalInversionRadius: Float = 2.0
@@ -153,6 +156,9 @@ struct SceneDisplayState: Codable, Equatable {
 
     init(_ config: DisplayConfig) {
         lightingPlay = config.lightingPlay
+        spotlightBrightness = config.spotlightBrightness
+        lightMotionSpeed = config.lightMotionSpeed
+        simpleAmbientFill = config.simpleAmbientFill
         lightingMode = config.lightingMode
         sphericalInversionMode = config.sphericalInversionMode
         sphericalInversionRadius = config.sphericalInversionRadius
@@ -165,6 +171,9 @@ struct SceneDisplayState: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case spotlightBrightness
+        case lightMotionSpeed
+        case simpleAmbientFill
         case lightingPlay, lightingMode, sphericalInversionMode, sphericalInversionRadius
         case sphereProjectionEnabled, sphereProjectionBlend, sphereProjectionRadius
         case deIterationMismatch, platformRadius, platformEnabled
@@ -173,6 +182,9 @@ struct SceneDisplayState: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         lightingPlay = try c.decodeIfPresent(Bool.self, forKey: .lightingPlay) ?? false
+        spotlightBrightness = try c.decodeIfPresent(Float.self, forKey: .spotlightBrightness) ?? 1
+        lightMotionSpeed = try c.decodeIfPresent(Float.self, forKey: .lightMotionSpeed) ?? 1
+        simpleAmbientFill = try c.decodeIfPresent(Float.self, forKey: .simpleAmbientFill) ?? 0.16
         lightingMode = try c.decodeIfPresent(LightingMode.self, forKey: .lightingMode) ?? .animated
         sphericalInversionMode = try c.decodeIfPresent(SphericalInversionMode.self, forKey: .sphericalInversionMode) ?? .off
         sphericalInversionRadius = try c.decodeIfPresent(Float.self, forKey: .sphericalInversionRadius) ?? 2.0
@@ -335,6 +347,9 @@ struct SceneState: Codable, Equatable {
 
             var mergedDisplay = settings.displayConfig
             mergedDisplay.lightingPlay = display.lightingPlay
+            mergedDisplay.spotlightBrightness = display.spotlightBrightness
+            mergedDisplay.lightMotionSpeed = display.lightMotionSpeed
+            mergedDisplay.simpleAmbientFill = display.simpleAmbientFill
             mergedDisplay.lightingMode = display.lightingMode
             mergedDisplay.sphericalInversionMode = display.sphericalInversionMode
             mergedDisplay.sphericalInversionRadius = display.sphericalInversionRadius
@@ -530,6 +545,9 @@ struct FractalPreset: Codable, Identifiable {
 
     // === MODULAR LIGHTING EFFECTS (v2.0) ===
     // Card-based lighting system with presets
+    var spotlightBrightness: Float?
+    var lightMotionSpeed: Float?
+    var simpleAmbientFill: Float?
     var lightingMode: LightingMode?
     var lightingPreset: LightingPreset?
     var hueRotationEffect: HueRotationEffect?
@@ -641,6 +659,9 @@ struct FractalPreset: Codable, Identifiable {
         case deIterationMismatch
         case spaceWarpOps
         // v2.0 modular lighting effects
+        case spotlightBrightness
+        case lightMotionSpeed
+        case simpleAmbientFill
         case lightingMode, lightingPreset, hueRotationEffect, pulseEffect, glowEffect, bloomEffect, edgeDetectionEffect, convolutionEffect, navierStrokesEffect, fogEffect, gradientCycleEffect, linearRailEffect
         // Color scheme auto-transition
         case colorSchemeAutoTransition, colorSchemeAutoInterval, colorSchemeTransitionDuration
@@ -834,6 +855,9 @@ struct FractalPreset: Codable, Identifiable {
         }
 
         // v2.0 modular lighting effects
+        spotlightBrightness = try container.decodeIfPresent(Float.self, forKey: .spotlightBrightness)
+        lightMotionSpeed = try container.decodeIfPresent(Float.self, forKey: .lightMotionSpeed)
+        simpleAmbientFill = try container.decodeIfPresent(Float.self, forKey: .simpleAmbientFill)
         lightingMode = try container.decodeIfPresent(LightingMode.self, forKey: .lightingMode)
         lightingPreset = try container.decodeIfPresent(LightingPreset.self, forKey: .lightingPreset)
         hueRotationEffect = try container.decodeIfPresent(HueRotationEffect.self, forKey: .hueRotationEffect)
@@ -1017,6 +1041,9 @@ struct FractalPreset: Codable, Identifiable {
         try container.encodeIfPresent(spaceWarpOps, forKey: .spaceWarpOps)
 
         // v2.0 modular lighting effects
+        try container.encodeIfPresent(spotlightBrightness, forKey: .spotlightBrightness)
+        try container.encodeIfPresent(lightMotionSpeed, forKey: .lightMotionSpeed)
+        try container.encodeIfPresent(simpleAmbientFill, forKey: .simpleAmbientFill)
         try container.encodeIfPresent(lightingMode, forKey: .lightingMode)
         try container.encodeIfPresent(lightingPreset, forKey: .lightingPreset)
         try container.encodeIfPresent(hueRotationEffect, forKey: .hueRotationEffect)
@@ -1292,6 +1319,9 @@ struct FractalPreset: Codable, Identifiable {
 
         // ── Display domain (1 lock acquisition) ──
         let disp = state.display
+        preset.spotlightBrightness = disp.spotlightBrightness
+        preset.lightMotionSpeed = disp.lightMotionSpeed
+        preset.simpleAmbientFill = disp.simpleAmbientFill
         preset.lightingMode = disp.lightingMode
         // Space-module transforms live in DisplayConfig — capture them so they
         // round-trip through save/load (previously dropped).
@@ -1632,6 +1662,9 @@ struct FractalPreset: Codable, Identifiable {
         // older scene loads to a defined look instead of inheriting whatever
         // the previous scene left live. (The effect setters force
         // lightingPreset = .custom, matching the pre-existing restore order.)
+        settings.spotlightBrightness = spotlightBrightness ?? 1
+        settings.lightMotionSpeed = lightMotionSpeed ?? 1
+        settings.simpleAmbientFill = simpleAmbientFill ?? 0.16
         settings.lightingMode = lightingMode ?? .animated
         settings.lightingPreset = lightingPreset ?? .off
         settings.hueRotationEffect = hueRotationEffect ?? .off
