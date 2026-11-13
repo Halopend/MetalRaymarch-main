@@ -141,6 +141,7 @@ struct SceneDisplayState: Codable, Equatable {
     var lightingPlay: Bool = false
     var spotlightBrightness: Float = 1
     var lightMotionSpeed: Float = 1
+    var surfaceEffect: SurfaceEffectConfig?
     var simpleAmbientFill: Float = 0.16
     var lightingMode: LightingMode = .animated
     var sphericalInversionMode: SphericalInversionMode = .off
@@ -158,6 +159,7 @@ struct SceneDisplayState: Codable, Equatable {
         lightingPlay = config.lightingPlay
         spotlightBrightness = config.spotlightBrightness
         lightMotionSpeed = config.lightMotionSpeed
+        surfaceEffect = config.surfaceEffect
         simpleAmbientFill = config.simpleAmbientFill
         lightingMode = config.lightingMode
         sphericalInversionMode = config.sphericalInversionMode
@@ -173,6 +175,7 @@ struct SceneDisplayState: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case spotlightBrightness
         case lightMotionSpeed
+        case surfaceEffect
         case simpleAmbientFill
         case lightingPlay, lightingMode, sphericalInversionMode, sphericalInversionRadius
         case sphereProjectionEnabled, sphereProjectionBlend, sphereProjectionRadius
@@ -184,6 +187,7 @@ struct SceneDisplayState: Codable, Equatable {
         lightingPlay = try c.decodeIfPresent(Bool.self, forKey: .lightingPlay) ?? false
         spotlightBrightness = try c.decodeIfPresent(Float.self, forKey: .spotlightBrightness) ?? 1
         lightMotionSpeed = try c.decodeIfPresent(Float.self, forKey: .lightMotionSpeed) ?? 1
+        surfaceEffect = try c.decodeIfPresent(SurfaceEffectConfig.self, forKey: .surfaceEffect)
         simpleAmbientFill = try c.decodeIfPresent(Float.self, forKey: .simpleAmbientFill) ?? 0.16
         lightingMode = try c.decodeIfPresent(LightingMode.self, forKey: .lightingMode) ?? .animated
         sphericalInversionMode = try c.decodeIfPresent(SphericalInversionMode.self, forKey: .sphericalInversionMode) ?? .off
@@ -349,6 +353,7 @@ struct SceneState: Codable, Equatable {
             mergedDisplay.lightingPlay = display.lightingPlay
             mergedDisplay.spotlightBrightness = display.spotlightBrightness
             mergedDisplay.lightMotionSpeed = display.lightMotionSpeed
+            mergedDisplay.surfaceEffect = display.surfaceEffect
             mergedDisplay.simpleAmbientFill = display.simpleAmbientFill
             mergedDisplay.lightingMode = display.lightingMode
             mergedDisplay.sphericalInversionMode = display.sphericalInversionMode
@@ -547,6 +552,7 @@ struct FractalPreset: Codable, Identifiable {
     // Card-based lighting system with presets
     var spotlightBrightness: Float?
     var lightMotionSpeed: Float?
+    var surfaceEffect: SurfaceEffectConfig?
     var simpleAmbientFill: Float?
     var lightingMode: LightingMode?
     var lightingPreset: LightingPreset?
@@ -661,6 +667,7 @@ struct FractalPreset: Codable, Identifiable {
         // v2.0 modular lighting effects
         case spotlightBrightness
         case lightMotionSpeed
+        case surfaceEffect
         case simpleAmbientFill
         case lightingMode, lightingPreset, hueRotationEffect, pulseEffect, glowEffect, bloomEffect, edgeDetectionEffect, convolutionEffect, navierStrokesEffect, fogEffect, gradientCycleEffect, linearRailEffect
         // Color scheme auto-transition
@@ -857,6 +864,7 @@ struct FractalPreset: Codable, Identifiable {
         // v2.0 modular lighting effects
         spotlightBrightness = try container.decodeIfPresent(Float.self, forKey: .spotlightBrightness)
         lightMotionSpeed = try container.decodeIfPresent(Float.self, forKey: .lightMotionSpeed)
+        surfaceEffect = try container.decodeIfPresent(SurfaceEffectConfig.self, forKey: .surfaceEffect)
         simpleAmbientFill = try container.decodeIfPresent(Float.self, forKey: .simpleAmbientFill)
         lightingMode = try container.decodeIfPresent(LightingMode.self, forKey: .lightingMode)
         lightingPreset = try container.decodeIfPresent(LightingPreset.self, forKey: .lightingPreset)
@@ -1043,6 +1051,7 @@ struct FractalPreset: Codable, Identifiable {
         // v2.0 modular lighting effects
         try container.encodeIfPresent(spotlightBrightness, forKey: .spotlightBrightness)
         try container.encodeIfPresent(lightMotionSpeed, forKey: .lightMotionSpeed)
+        try container.encodeIfPresent(surfaceEffect, forKey: .surfaceEffect)
         try container.encodeIfPresent(simpleAmbientFill, forKey: .simpleAmbientFill)
         try container.encodeIfPresent(lightingMode, forKey: .lightingMode)
         try container.encodeIfPresent(lightingPreset, forKey: .lightingPreset)
@@ -1240,6 +1249,10 @@ struct FractalPreset: Codable, Identifiable {
     }
     
     /// Create a preset from current render settings
+    var resolvedSurfaceEffect: SurfaceEffectConfig {
+        surfaceEffect ?? sceneState?.display.surfaceEffect ?? ((lightingMode ?? sceneState?.display.lightingMode) == .simple ? .simple(ambient: simpleAmbientFill ?? sceneState?.display.simpleAmbientFill ?? 0.16) : .standard)
+    }
+
     static func fromSettings(_ settings: RenderSettings, name: String, id: UUID = UUID(), createdAt: Date = Date(), thumbnailData: Data? = nil, embeddedFormula: EmbeddedFormula? = nil) -> FractalPreset {
         var preset = FractalPreset(id: id, name: name, createdAt: createdAt, thumbnailData: thumbnailData)
         // Capture each authored lane once, then derive the legacy projection from
@@ -1321,6 +1334,7 @@ struct FractalPreset: Codable, Identifiable {
         let disp = state.display
         preset.spotlightBrightness = disp.spotlightBrightness
         preset.lightMotionSpeed = disp.lightMotionSpeed
+        preset.surfaceEffect = settings.surfaceEffect
         preset.simpleAmbientFill = disp.simpleAmbientFill
         preset.lightingMode = disp.lightingMode
         // Space-module transforms live in DisplayConfig — capture them so they
@@ -1410,6 +1424,7 @@ struct FractalPreset: Codable, Identifiable {
                 resetEnvironment: resetEnvironment,
                 scope: scope
             )
+            settings.surfaceEffect = resolvedSurfaceEffect
             settings.selectFormulaShader(embeddedFormula)
             if scope == .scene {
                 settings.baseMaxRaySteps = QualityPreset.sceneRaySteps(

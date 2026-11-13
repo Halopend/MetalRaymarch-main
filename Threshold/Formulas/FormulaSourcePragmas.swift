@@ -301,19 +301,21 @@ enum FormulaPragmaParser {
     /// Derive the `functionStem` from the source: the unique `X` for which
     /// both `DE_X` and `DE_X_Dist` are defined. Removes a whole class of "stem
     /// doesn't match the functions" user error.
-    static func deriveFunctionStem(from source: String) -> FormulaStemDerivation {
+    static func deriveFunctionStem(from source: String, kind: EffectKind = .fractal) -> FormulaStemDerivation {
         // Match definitions, not calls into declared source modules. A portable
         // equation can call another DE pair without defining a second entry point.
         let nonCode = #"//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*""#
         let code = source.replacingOccurrences(of: nonCode, with: " ", options: .regularExpression)
-        let pattern = #"\bfloat(?:2)?\s+DE_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
+        let pattern = kind == .surface
+            ? #"\bfloat3\s+Surface_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
+            : #"\bfloat(?:2)?\s+DE_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return .missing }
         let tokens = Set(regex.matches(in: code, range: NSRange(code.startIndex..., in: code)).compactMap {
             Range($0.range(at: 1), in: code).map { String(code[$0]) }
         })
 
         let stems = tokens
-            .filter { !$0.hasSuffix("_Dist") && tokens.contains("\($0)_Dist") }
+            .filter { kind == .surface || (!$0.hasSuffix("_Dist") && tokens.contains("\($0)_Dist")) }
             .sorted()
         switch stems.count {
         case 0: return .missing

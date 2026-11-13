@@ -636,11 +636,15 @@ final class AnimationManager {
         bundledScenes.filter { hiddenDefaultSceneIDs.contains($0.id) }
     }
     
+    private var surfacePreparationTask: Task<Void, Never>?
+
     /// Currently selected scene for editing/playback
     var currentScene: AnimationScene? {
         didSet {
             // Reset playhead when scene changes
             if currentScene?.id != oldValue?.id {
+                surfacePreparationTask?.cancel()
+                surfacePreparationTask = nil
                 let wasPlaying = playhead.state == .playing
                 playhead.reset()
                 playhead.sceneID = currentScene?.id
@@ -1743,6 +1747,28 @@ final class AnimationManager {
             return
         }
 
+        if let scene = currentScene, let settings = renderSettings,
+           let surface = scene.baseline?.display.surfaceEffect,
+           surface.customEffect != nil,
+           !settings.hasPreparedShader(for: scene.embeddedFormula, surface: surface) {
+            guard surfacePreparationTask == nil,
+                  let appModel = AppModel.shared,
+                  let prepare = appModel.prepareSurfaceEffectHandler else { return }
+            surfacePreparationTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                defer { self.surfacePreparationTask = nil }
+                do {
+                    try await prepare(scene.embeddedFormula, surface)
+                    guard !Task.isCancelled, self.currentScene?.id == scene.id,
+                          self.currentScene?.baseline?.display.surfaceEffect == surface else { return }
+                    self.play()
+                } catch is CancellationError {} catch {
+                    appModel.errorReporter.report(.preset(.importFailed("Failed to compile surface effect: \(error.localizedDescription)")))
+                }
+            }
+            return
+        }
+
         // Force the first keyframe to re-assert every effect (the caches gate the
         // persisting effect setters, so a stale cache would skip the initial write).
         resetKeyframeEffectCaches()
@@ -1940,6 +1966,8 @@ final class AnimationManager {
     
     /// Stop playback and reset to beginning
     func stop() {
+        surfacePreparationTask?.cancel()
+        surfacePreparationTask = nil
         playhead.state = .stopped
         playhead.reset()
         uiPlayhead = playhead

@@ -2,7 +2,7 @@
 FORCE_INLINE half2 evaluateAdaptiveSharedShadow(bool didHit, float3 p, float3 spot,
     float3 sunDir, FractalParams params, int shadowIterations,
     constant TileUniforms& uniforms) {
-    if (!didHit || uniforms.precomputedLighting.surfaceLighting.x > 0.5f) return half2(1.0h);
+    if (!didHit || uniforms.surfaceEffect.mode != 0) return half2(1.0h);
     return half2(
         half(Shadow(p, spot, 0.8, params, shadowIterations,
                     uniforms.fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0)),
@@ -16,8 +16,12 @@ FORCE_INLINE half3 shadeAdaptiveHit(float3 p, float3 nor, float3 marchOrigin,
     bool shareShadows, bool coherentPacketOn, uint localIndex, half sharedSpot,
     half sharedSun, float3 anchorPos, float3 anchorNormal, int anchorHasHit,
     thread int& packetLayer) {
-    if (uniforms.precomputedLighting.surfaceLighting.x > 0.5f) {
-        return ShadeSimpleSurface(p, nor, uniforms.precomputedLighting.surfaceLighting.y);
+    if (uniforms.surfaceEffect.mode != 0) {
+        return ShadeSurfaceEffect(p, nor, -marchDir,
+                uniforms.surfaceEffect.useSceneColors != 0 ? ColourWithScheme(p, 1.0, uniforms.minDistance,
+                    uniforms.fractalScale, uniforms.foldingLimit, uniforms.sphereRadius,
+                    int(uniforms.colorIterations), uniforms.colorMix, uniforms.colorScheme, hitCache) : half3(0),
+                uniforms.precomputedLighting, uniforms.time, uniforms.surfaceEffect);
     }
     half3 col;
     int fractalType = uniforms.fractalType;

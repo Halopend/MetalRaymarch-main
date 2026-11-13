@@ -43,6 +43,8 @@ enum EffectKind: String, Codable, Equatable, Sendable {
     /// A space-domain warp: defines `customSpaceWarp` + `customSpaceWarpDEScale`,
     /// injected at `// __CUSTOM_SPACE_WARP__`; applies to any fractal.
     case spaceWarp
+    /// Surface color/shading evaluated after a ray hit, independently of geometry.
+    case surface
 
     /// Library section title for this kind. A future effect kind (e.g. a 2D
     /// filter) slots in here without touching the picker: add the case, its
@@ -51,6 +53,7 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         switch self {
         case .fractal: return "Distance Estimators"
         case .spaceWarp: return "Space Warps"
+        case .surface: return "Surface Effects"
         }
     }
 
@@ -59,6 +62,7 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         switch self {
         case .fractal: return "Distance Estimator"
         case .spaceWarp: return "Space Warp"
+        case .surface: return "Surface Effect"
         }
     }
 
@@ -67,11 +71,12 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         switch self {
         case .fractal: return "function"
         case .spaceWarp: return "arrow.triangle.2.circlepath"
+        case .surface: return "lightbulb"
         }
     }
 
     /// Stable display order for grouped library sections.
-    static let libraryOrder: [EffectKind] = [.fractal, .spaceWarp]
+    static let libraryOrder: [EffectKind] = [.fractal, .spaceWarp, .surface]
 }
 
 /// Shared source-module names for bundled and portable formula compilation.
@@ -954,6 +959,7 @@ extension EmbeddedFormula {
         case metalSourceTooLong(Int)
         case forbiddenToken(String)
         case missingFunctionDefinition(String)
+        case invalidSurfaceParameter(String)
         case duplicateParamIndex(Int)
         case paramIndexOutOfRange(Int)
 
@@ -975,6 +981,8 @@ extension EmbeddedFormula {
                 return "Embedded formula Metal source is too long (\(n) bytes; max \(EmbeddedFormula.maxSourceBytes))."
             case .forbiddenToken(let tok):
                 return "Embedded formula contains forbidden token '\(tok)'."
+            case .invalidSurfaceParameter(let name):
+                return "Surface parameter \(name) needs finite bounds and a positive step."
             case .missingFunctionDefinition(let name):
                 return "Embedded formula source does not appear to define '\(name)'."
             case .duplicateParamIndex(let i):
@@ -1069,11 +1077,19 @@ extension EmbeddedFormula {
             // Bare names: the compiler's `#define THRESHOLD_CUSTOM_SPACE_WARP`
             // skips the built-in defaults, so there is no symbol collision.
             requiredFunctions = ["customSpaceWarp", "customSpaceWarpDEScale"]
+        case .surface:
+            requiredFunctions = ["Surface_\(functionStem)"]
         }
         for fn in requiredFunctions where !Self.containsFunctionDefinition(in: metalSource, named: fn) {
             throw ValidationError.missingFunctionDefinition(fn)
         }
 
+        if effectKind == .surface {
+            for p in params where !p.default.isFinite || !p.min.isFinite || !p.max.isFinite
+                || !p.step.isFinite || p.min > p.max || p.step <= 0 {
+                throw ValidationError.invalidSurfaceParameter(p.name)
+            }
+        }
         // Parameter index bounds + uniqueness.
         var seen = Set<Int>()
         for p in params {

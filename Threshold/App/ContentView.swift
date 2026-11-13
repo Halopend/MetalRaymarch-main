@@ -1563,6 +1563,8 @@ struct ContentView: View {
             return cache.lighting.edgeDetectionEffect.enabled || cache.lighting.convolutionEffect.enabled
                 || cache.color.cellShadingEnabled || cache.color.vignetteStrength > 0
                 || cache.color.tonemapStrength > 0 || cache.color.aoStrength > 0
+        case .look(.surface):
+            return cache.display.surfaceEffect?.effect != nil || cache.display.lightingMode == .simple
         case .look(.atmosphere):
             return cache.lighting.glowEffect.enabled || cache.lighting.bloomEffect.enabled
                 || cache.lighting.fogEffect.enabled
@@ -1856,7 +1858,7 @@ struct ContentView: View {
                     animateTabContent
                 case .look(.color), .look(.mapping), .look(.grading):
                     coloringTabContent
-                case .look(.motion), .look(.atmosphere):
+                case .look(.motion), .look(.surface), .look(.atmosphere):
                     effectsTabContent
                 case .input, .look(.reactive):
                     MusicTabContent(cache: cache,

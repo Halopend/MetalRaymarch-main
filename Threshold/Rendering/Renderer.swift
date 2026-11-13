@@ -749,12 +749,17 @@ actor Renderer {
                 // Setup custom-shader (.threshfx) activation handler. Also carries
                 // the composable transform-stack codegen (read from RenderSettings)
                 // so a built-in fractal + stack compiles a specialized library.
+                appModel.prepareSurfaceEffectHandler = { [renderSettings = appModel.renderSettings] formula, surface in
+                    let prepared = try await renderer.activateEmbeddedFormula(formula?.isBundledConstructionPrimitive == true ? nil : formula, surfaceEffect: surface)
+                    if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
+                }
                 appModel.activateEmbeddedFormulaHandler = { [renderSettings = appModel.renderSettings] formula in
                     let prepared = try await renderer.activateEmbeddedFormula(
                         formula,
+                        surfaceEffect: renderSettings.surfaceEffect,
                         warpStackSource: renderSettings.warpStackCodegenSource,
                         warpStackSignature: renderSettings.warpStackCodegenSignature)
-                    if let formula, let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
+                    if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
                 }
 
                 // Browse-tab prewarm: compile a formula's library into the
@@ -763,6 +768,7 @@ actor Renderer {
                 appModel.warmCustomFormulaLibraryHandler = { [renderSettings = appModel.renderSettings] formula in
                     try await renderer.prewarmCustomFormula(
                         formula,
+                        surfaceEffect: renderSettings.surfaceEffect,
                         warpStackSource: renderSettings.warpStackCodegenSource,
                         warpStackSignature: renderSettings.warpStackCodegenSignature)
                 }
@@ -1746,6 +1752,7 @@ actor Renderer {
             previousViewProjMatrix: previousViewProjMatrices[viewIndex],
             currentInvViewProjMatrix: currentViewProj.inverse,
             precomputedFractal: framePreparation.precomputedFractal,
+            surfaceEffect: settingsSnapshot.surfaceEffect.uniforms,
             precomputedLighting: framePreparation.precomputedLighting,
             precomputedAudio: framePreparation.precomputedAudio,
             precomputedFog: framePreparation.precomputedFog,

@@ -9,9 +9,11 @@ final class SceneShaderBinding: @unchecked Sendable {
     let hash: String
     let pipeline: MTLRenderPipelineState
     let formula: EmbeddedFormula?
+    let surfaceEffect: SurfaceEffectConfig
 
-    init(library: MTLLibrary, hash: String, pipeline: MTLRenderPipelineState, formula: EmbeddedFormula?) {
+    init(library: MTLLibrary, hash: String, pipeline: MTLRenderPipelineState, formula: EmbeddedFormula?, surfaceEffect: SurfaceEffectConfig = .standard) {
         self.library = library; self.hash = hash; self.pipeline = pipeline; self.formula = formula
+        self.surfaceEffect = surfaceEffect
     }
 }
 
@@ -20,6 +22,7 @@ final class SceneShaderBinding: @unchecked Sendable {
 
 /// Immutable render input captured at a completed scene transaction.
 struct RenderSettingsSnapshot: Sendable {
+    var surfaceEffect: SurfaceEffectConfig = .standard
     var formulaDefinition: EmbeddedFormula? = nil
     var shaderBinding: SceneShaderBinding? = nil
     let minDistance: Float

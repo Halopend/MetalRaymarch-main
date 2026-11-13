@@ -287,15 +287,15 @@ struct EmbeddedFormulaCompileTests {
             formula = try EmbeddedFormulaContainer.decode(fromContainerAt: compileCase.fileURL).formula
         }
 
-        let isWarp = formula.effectKind == .spaceWarp
-        let kind = isWarp ? "space-warp" : "DE"
+        let kind = formula.effectKind.rawValue
         do {
             // Route exactly as Renderer.activateEmbeddedFormula does: a warp
             // rides the built-in DEs (spaceWarp slot), a fractal supplies its
             // own DE (fractal slot).
             _ = try await compiler.library(
-                forFractal: isWarp ? nil : formula,
-                spaceWarp: isWarp ? formula : nil
+                forFractal: formula.effectKind == .fractal ? formula : nil,
+                spaceWarp: formula.effectKind == .spaceWarp ? formula : nil,
+                surface: formula.effectKind == .surface ? formula : nil
             )
         } catch {
             // The error carries the exact Metal compiler diagnostic (file:line +

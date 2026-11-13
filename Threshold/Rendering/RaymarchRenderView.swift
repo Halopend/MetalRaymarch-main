@@ -82,6 +82,7 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
     /// tab prewarms formulas so taps can hit the compiler's cache.
     @discardableResult
     func activate(_ formula: EmbeddedFormula?,
+                  surfaceEffect: SurfaceEffectConfig = .standard,
                   warpStackSource: String? = nil,
                   warpStackSignature: String = "s0",
                   device: MTLDevice,
@@ -95,19 +96,19 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
         let isWarp = (formula?.effectKind == .spaceWarp)
         let fractalEffect = isWarp ? nil : formula
         let warpEffect = isWarp ? formula : nil
-        let hasEffect = (formula != nil) || (warpStackSource != nil)
+        let hasEffect = (formula != nil) || (warpStackSource != nil) || surfaceEffect.customEffect != nil
         guard hasEffect else {
             try publish(library: nil, hash: nil, pipeline: nil, generation: activation)
             // Hash-namespaced pipelines remain in the bounded LRU for reuse.
             return nil
         }
-        let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, warpStackSignature: warpStackSignature)
+        let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
         let current = snapshot()
         if !force, current.hash == newHash, let library = current.library, let pipeline = current.pipeline {
-            return SceneShaderBinding(library: library, hash: newHash, pipeline: pipeline, formula: formula)
+            return SceneShaderBinding(library: library, hash: newHash, pipeline: pipeline, formula: formula, surfaceEffect: surfaceEffect)
         }
         let compiled = try await sharedCompiler(device: device).library(forFractal: fractalEffect, spaceWarp: warpEffect,
-                                                                        warpStackSource: warpStackSource, warpStackSignature: warpStackSignature)
+                                                                        warpStackSource: warpStackSource, warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
         let pipeline = try await builder.prepareGeneric(library: compiled, hash: newHash)
         // The caller was cancelled (e.g. the formula editor was dismissed) or a
         // newer activation has since started: leave whatever is current alone.
@@ -115,7 +116,7 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
         // Keep previous formulas in the bounded specialization cache. Selection
         // uses the active hash, so switching back can reuse their pipelines.
         try publish(library: compiled, hash: newHash, pipeline: pipeline, generation: activation)
-        return SceneShaderBinding(library: compiled, hash: newHash, pipeline: pipeline, formula: formula)
+        return SceneShaderBinding(library: compiled, hash: newHash, pipeline: pipeline, formula: formula, surfaceEffect: surfaceEffect)
     }
 
     /// Compile `formula`'s MTLLibrary and its generic fallback pipeline into
@@ -127,6 +128,7 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
     /// produced combined hash — and therefore the cached entry — is the one
     /// the eventual activation reuses.
     func prewarm(_ formula: EmbeddedFormula,
+                 surfaceEffect: SurfaceEffectConfig = .standard,
                  warpStackSource: String?,
                  warpStackSignature: String,
                  device: MTLDevice,
@@ -138,11 +140,11 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
             forFractal: fractalEffect,
             spaceWarp: warpEffect,
             warpStackSource: warpStackSource,
-            warpStackSignature: warpStackSignature)
+            warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
         let hash = CustomShaderCompiler.combinedHash(
             fractal: fractalEffect,
             spaceWarp: warpEffect,
-            warpStackSignature: warpStackSignature)
+            warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
         _ = try await builder.prepareGeneric(library: library, hash: hash)
     }
 
@@ -159,16 +161,16 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
         cache.evict(prefix: "")                       // drop ALL specialized pipelines
         await sharedCompiler(device: device).evictAll()  // force a true source recompile
 
-        guard let formula else {
+        guard formula != nil || renderSettings.surfaceEffect.customEffect != nil else {
             return "Cleared the pipeline cache — rebuilding on next frames."
         }
         do {
-            if let prepared = try await activate(formula, device: device, builder: builder, force: true) {
+            if let prepared = try await activate(formula, surfaceEffect: renderSettings.surfaceEffect, device: device, builder: builder, force: true) {
                 renderSettings.registerPreparedShader(prepared, for: formula)
             }
-            return "Recompiled '\(formula.name)' and cleared the pipeline cache."
+            return "Recompiled '\(formula?.name ?? renderSettings.surfaceEffect.effect?.name ?? "Surface")' and cleared the pipeline cache."
         } catch {
-            return "⚠️ Recompile of '\(formula.name)' failed: \(error.localizedDescription)"
+            return "⚠️ Recompile of '\(formula?.name ?? "Surface")' failed: \(error.localizedDescription)"
         }
     }
 }
@@ -274,6 +276,7 @@ struct ThresholdMacRenderView: NSViewRepresentable {
             // visionOS-only). Binding here triggers the handler's didSet, which
             // re-activates any formula loaded before the view existed.
             if let renderer {
+                appModel.prepareSurfaceEffectHandler = renderer.surfaceEffectPreparer(renderSettings: appModel.renderSettings)
                 appModel.activateEmbeddedFormulaHandler = renderer.embeddedFormulaActivator(renderSettings: appModel.renderSettings)
                 appModel.forceShaderRecompileHandler = renderer.shaderRecompiler(appModel: appModel)
                 // Browse-tab prewarm: compile custom formulas into the SAME
@@ -300,6 +303,7 @@ struct ThresholdMacRenderView: NSViewRepresentable {
                 // lifts, with no input reaching it.
                 guard appModel.viewportCoordinatorID == ownerID else { return }
                 appModel.viewportCoordinatorID = nil
+                appModel.prepareSurfaceEffectHandler = nil
                 appModel.activateEmbeddedFormulaHandler = nil
                 appModel.forceShaderRecompileHandler = nil
                 appModel.warmCustomFormulaLibraryHandler = nil
@@ -1709,12 +1713,24 @@ final class ViewportRenderer {
         // into the compiled library so a built-in fractal + stack runs unrolled.
         return { formula in
             let prepared = try await box.activate(formula,
+                                   surfaceEffect: renderSettings.surfaceEffect,
                                    warpStackSource: renderSettings.warpStackCodegenSource,
                                    warpStackSignature: renderSettings.warpStackCodegenSignature,
                                    device: device, builder: builder)
-            if let formula, let prepared {
+            if let prepared {
                 renderSettings.registerPreparedShader(prepared, for: formula)
             }
+        }
+    }
+
+    func surfaceEffectPreparer(renderSettings: RenderSettings) -> @Sendable (EmbeddedFormula?, SurfaceEffectConfig) async throws -> Void {
+        let box = customShaderBox
+        let builder = specializedPipelineBuilder
+        let device = self.device
+        return { formula, surface in
+            let prepared = try await box.activate(formula?.isBundledConstructionPrimitive == true ? nil : formula,
+                surfaceEffect: surface, device: device, builder: builder)
+            if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
         }
     }
 
@@ -1744,6 +1760,7 @@ final class ViewportRenderer {
         let builder = specializedPipelineBuilder
         return { formula in
             try await box.prewarm(formula,
+                                  surfaceEffect: renderSettings.surfaceEffect,
                                   warpStackSource: renderSettings.warpStackCodegenSource,
                                   warpStackSignature: renderSettings.warpStackCodegenSignature,
                                   device: device,
@@ -2725,6 +2742,7 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
             // visionOS-only). Binding here triggers the handler's didSet, which
             // re-activates any formula loaded before the view existed.
             if let renderer {
+                appModel.prepareSurfaceEffectHandler = renderer.surfaceEffectPreparer(renderSettings: appModel.renderSettings)
                 appModel.activateEmbeddedFormulaHandler = renderer.embeddedFormulaActivator(renderSettings: appModel.renderSettings)
                 appModel.forceShaderRecompileHandler = renderer.shaderRecompiler(appModel: appModel)
                 // Browse-tab prewarm: compile custom formulas into the SAME
@@ -2852,6 +2870,7 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
                 // lifts, with no input reaching it.
                 guard appModel.viewportCoordinatorID == ownerID else { return }
                 appModel.viewportCoordinatorID = nil
+                appModel.prepareSurfaceEffectHandler = nil
                 appModel.activateEmbeddedFormulaHandler = nil
                 appModel.forceShaderRecompileHandler = nil
                 appModel.warmCustomFormulaLibraryHandler = nil

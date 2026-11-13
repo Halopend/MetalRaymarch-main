@@ -106,8 +106,12 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         float3 nor = (benchAblate == 13) ? -marchDir
                    : GetNormal(p, hitDist, fractalParams, lodIterations, fractalType, uniforms.formulaParams, hitCache);
 
-        if (uniforms.precomputedLighting.surfaceLighting.x > 0.5f) {
-            col = ShadeSimpleSurface(p, nor, uniforms.precomputedLighting.surfaceLighting.y);
+        if (uniforms.surfaceEffect.mode != 0) {
+            col = ShadeSurfaceEffect(p, nor, -marchDir,
+                uniforms.surfaceEffect.useSceneColors != 0 ? ColourWithScheme(p, 1.0, uniforms.minDistance,
+                    uniforms.fractalScale, uniforms.foldingLimit, uniforms.sphereRadius,
+                    int(uniforms.colorIterations), uniforms.colorMix, uniforms.colorScheme, hitCache) : half3(0),
+                uniforms.precomputedLighting, uniforms.time, uniforms.surfaceEffect);
         } else {
             // Use precomputed spotlight position and intensity from CPU
             float4 spotData = computeSpotlight(p, uniforms.precomputedLighting.spotLightPosition);

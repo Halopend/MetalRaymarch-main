@@ -68,9 +68,14 @@ extension AppModel {
     /// `.deferred` when the renderer isn't up yet (caller must wait and retry),
     /// or `.failed` on validation / compile errors.
     @discardableResult
-    func installEmbeddedFormulaIfNeededAndWait(_ formula: EmbeddedFormula?, selectForRendering: Bool = false) async -> EmbeddedFormulaInstallResult {
+    func installEmbeddedFormulaIfNeededAndWait(_ formula: EmbeddedFormula?, selectForRendering: Bool = false, surfaceEffect: SurfaceEffectConfig? = nil) async -> EmbeddedFormulaInstallResult {
         customSceneDiagnostic("🔬 [CSDiag] installEmbeddedFormulaIfNeededAndWait ENTRY formula=\(formula?.name ?? "nil") hash=\(formula?.shortHash ?? "nil") activeHash=\(activeEmbeddedFormulaHash ?? "nil") handlerReady=\(activateEmbeddedFormulaHandler != nil)")
         guard let formula else { return .ready }
+        if formula.effectKind == .surface {
+            let outcome = await installSurfaceEffectForLiveEdit(formula)
+            if case .ready = outcome { return .ready }
+            return .failed
+        }
 
         do {
             try formula.validate()
@@ -99,7 +104,13 @@ extension AppModel {
         customFormulaCompileStatus = .init(id: compileStatusID, formulaName: formula.name)
         defer { if customFormulaCompileStatus?.id == compileStatusID { customFormulaCompileStatus = nil } }
         do {
-            try await handler(rendererFormula)
+            if let surfaceEffect, let prepare = prepareSurfaceEffectHandler {
+                // Validate the whole incoming effect set before publishing the
+                // new formula. A bad surface must not replace its saved metadata.
+                try await prepare(rendererFormula, surfaceEffect)
+            } else {
+                try await handler(rendererFormula)
+            }
             try Task.checkCancellation()
             guard generation == embeddedFormulaActivationGeneration else { return .failed }
             publishEmbeddedFormula(formula)
@@ -149,6 +160,7 @@ extension AppModel {
     ///    so the renderer's self-heal can never hot-loop a broken draft;
     ///  - successful publication refreshes metadata even when shader code is unchanged.
     func installEmbeddedFormulaForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
+        if draft.effectKind == .surface { return await installSurfaceEffectForLiveEdit(draft) }
         do {
             try draft.validate()
         } catch {
@@ -226,6 +238,7 @@ extension AppModel {
                 if wasWarp { renderSettings.spaceWarpStrength = 0 }
             }
         }
+        guard selectForRendering else { return }
         let handler = activateEmbeddedFormulaHandler
         Task { @MainActor in
             guard generation == embeddedFormulaActivationGeneration else { return }

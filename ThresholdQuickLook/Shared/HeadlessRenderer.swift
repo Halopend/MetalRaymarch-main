@@ -300,7 +300,7 @@ final class HeadlessRenderer: @unchecked Sendable {
 
     func render(snapshot: RenderSettingsSnapshot, pixelSize: CGSize, formula: EmbeddedFormula? = nil,
                 onGPUDuration: ((Double) -> Void)? = nil) -> CGImage? {
-        guard let pipeline = resolvePipeline(for: formula) else { return nil }
+        guard let pipeline = resolvePipeline(for: formula, surface: snapshot.surfaceEffect.customEffect) else { return nil }
         let requested = Int(max(pixelSize.width, pixelSize.height).rounded())
         let side = max(minSide, min(maxSide, requested == 0 ? 512 : requested))
         let uniforms = packUniforms(
@@ -317,7 +317,7 @@ final class HeadlessRenderer: @unchecked Sendable {
     /// match the shared pipeline. Presents and commits; safe to call from the
     /// main thread on demand. Pass the scene's `formula` for embedded-DE scenes.
     func render(snapshot: RenderSettingsSnapshot, in view: MTKView, formula: EmbeddedFormula? = nil) {
-        guard let pipeline = resolvePipeline(for: formula),
+        guard let pipeline = resolvePipeline(for: formula, surface: snapshot.surfaceEffect.customEffect),
               let rpd = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
               let cmd = commandQueue.makeCommandBuffer() else { return }
@@ -345,14 +345,14 @@ final class HeadlessRenderer: @unchecked Sendable {
 
     // MARK: Pipeline resolution (built-in vs embedded-DE)
 
-    private func resolvePipeline(for formula: EmbeddedFormula?) -> MTLRenderPipelineState? {
-        guard let formula else { return pipelineState }
-        let key = formula.sourceHash
+    private func resolvePipeline(for formula: EmbeddedFormula?, surface: EmbeddedFormula? = nil) -> MTLRenderPipelineState? {
+        guard formula != nil || surface != nil else { return pipelineState }
+        let key = (formula?.sourceHash ?? "0") + ":" + (surface?.sourceHash ?? "0")
         cacheLock.lock()
         let cached = customPipelines[key]
         cacheLock.unlock()
         if let cached { return cached }
-        guard let built = compileCustomPipeline(formula) else { return nil }
+        guard let built = compileCustomPipeline(formula, surface: surface) else { return nil }
         cacheLock.lock()
         customPipelines[key] = built
         cacheLock.unlock()
@@ -363,14 +363,15 @@ final class HeadlessRenderer: @unchecked Sendable {
     /// spliced in, via the app's `CustomShaderCompiler`), compile it, and build a
     /// pipeline on the same entry points. Compilation can take a second or two;
     /// callers cache the result.
-    private func compileCustomPipeline(_ formula: EmbeddedFormula) -> MTLRenderPipelineState? {
-        let isWarp = formula.effectKind == .spaceWarp
+    private func compileCustomPipeline(_ formula: EmbeddedFormula?, surface: EmbeddedFormula?) -> MTLRenderPipelineState? {
+        guard let diagnosticFormula = formula ?? surface else { return nil }
+        let isWarp = formula?.effectKind == .spaceWarp
         let source: String
         do {
             source = try CustomShaderCompiler.synthesizeSource(
-                fractal: isWarp ? nil : formula, spaceWarp: isWarp ? formula : nil, profile: .fragment)
+                fractal: isWarp ? nil : formula, spaceWarp: isWarp ? formula : nil, profile: .fragment, surface: surface)
         } catch {
-            Self.reportCustomCompileFailure(formula, stage: "synthesize", error)
+            Self.reportCustomCompileFailure(diagnosticFormula, stage: "synthesize", error)
             return nil
         }
         let options = MTLCompileOptions()
@@ -381,18 +382,18 @@ final class HeadlessRenderer: @unchecked Sendable {
         do {
             lib = try device.makeLibrary(source: source, options: options)
         } catch {
-            Self.reportCustomCompileFailure(formula, stage: "makeLibrary", error)
+            Self.reportCustomCompileFailure(diagnosticFormula, stage: "makeLibrary", error)
             return nil
         }
         guard let vfn = lib.makeFunction(name: "screenshotVertexShader") else {
-            Self.reportCustomCompileFailure(formula, stage: "vertex function", nil)
+            Self.reportCustomCompileFailure(diagnosticFormula, stage: "vertex function", nil)
             return nil
         }
         let ffn: MTLFunction
         do {
             ffn = try lib.makeFunction(name: "fragmentShaderMono", constantValues: MTLFunctionConstantValues())
         } catch {
-            Self.reportCustomCompileFailure(formula, stage: "fragment function", error)
+            Self.reportCustomCompileFailure(diagnosticFormula, stage: "fragment function", error)
             return nil
         }
         let pd = MTLRenderPipelineDescriptor()
@@ -406,7 +407,7 @@ final class HeadlessRenderer: @unchecked Sendable {
         do {
             return try device.makeRenderPipelineState(descriptor: pd)
         } catch {
-            Self.reportCustomCompileFailure(formula, stage: "pipeline", error)
+            Self.reportCustomCompileFailure(diagnosticFormula, stage: "pipeline", error)
             return nil
         }
     }

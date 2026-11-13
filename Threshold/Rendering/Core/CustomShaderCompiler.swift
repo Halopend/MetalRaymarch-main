@@ -149,8 +149,8 @@ actor CustomShaderCompiler {
     /// via the bundled count-driven runtime loop). It is now always "s0", kept only
     /// so the cache key shape is unchanged for the custom-FORMULA path.
     static func combinedHash(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?,
-                             warpStackSignature: String = "s0") -> String {
-        "f\(fractal?.shortHash ?? "0")w\(spaceWarp?.shortHash ?? "0")\(warpStackSignature)"
+                             warpStackSignature: String = "s0", surface: EmbeddedFormula? = nil) -> String {
+        "f\(fractal?.shortHash ?? "0")w\(spaceWarp?.shortHash ?? "0")\(warpStackSignature)" + (surface.map { "u\($0.shortHash)" } ?? "")
     }
 
     /// Compile (or return cached) the combined library for an effect set.
@@ -170,8 +170,8 @@ actor CustomShaderCompiler {
     /// hands the work to Metal's own compile queue and suspends the actor,
     /// freeing the cooperative thread so frames keep flowing.
     func library(forFractal fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?,
-                 warpStackSource: String? = nil, warpStackSignature: String = "s0") async throws -> MTLLibrary {
-        let key = Self.combinedHash(fractal: fractal, spaceWarp: spaceWarp, warpStackSignature: warpStackSignature)
+                 warpStackSource: String? = nil, warpStackSignature: String = "s0", surface: EmbeddedFormula? = nil) async throws -> MTLLibrary {
+        let key = Self.combinedHash(fractal: fractal, spaceWarp: spaceWarp, warpStackSignature: warpStackSignature, surface: surface)
         if let cached = libraryCache[key] {
             statistics.cacheHits += 1
             markLibraryRecentlyUsed(key)
@@ -181,10 +181,10 @@ actor CustomShaderCompiler {
             statistics.coalescedRequests += 1
             return try await pending.task.value
         }
-        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, warpStackSource: warpStackSource, profile: profile)
+        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, warpStackSource: warpStackSource, profile: profile, surface: surface)
         let device = self.device
         let compileOverride = self.compileOverride
-        let formulaName = fractal?.name ?? spaceWarp?.name ?? "effect"
+        let formulaName = fractal?.name ?? spaceWarp?.name ?? surface?.name ?? "effect"
         let id = UUID()
         // An unstructured task is shared by all waiters. Cancelling a browse
         // prewarm must not cancel the same compile needed by scene activation.
@@ -267,7 +267,7 @@ actor CustomShaderCompiler {
     /// injected at `// __CUSTOM_SPACE_WARP__`. Either may be nil (the corresponding
     /// markers keep their built-in defaults).
     static func synthesizeSource(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?,
-                                 warpStackSource: String? = nil, profile: Profile = .full) throws -> String {
+                                 warpStackSource: String? = nil, profile: Profile = .full, surface: EmbeddedFormula? = nil) throws -> String {
         // The pieces preceding the user's DE source come from ONE helper shared
         // with `fractalUserSourceStartLine`, so compile-log line mapping can
         // never drift from the actual layout.
@@ -293,6 +293,15 @@ actor CustomShaderCompiler {
         // Render kernels + helpers (Shaders.metal body) — inject the space warp at
         // its marker when present (replaces the built-in Twist default).
         var suffix = Self.synthesizedSourceSuffix
+        if let surface {
+            try surface.validate()
+            // A stable virtual filename gives the editor exact diagnostics even
+            // when a custom fractal changes the number of preceding source lines.
+            let injected = "#define THRESHOLD_CUSTOM_SURFACE_EFFECT 1\n#line 1 \"surface_effect.metal\"\n"
+                + surface.metalSource + "\n#line 1 \"surface_dispatch.metal\"\n"
+                + "FORCE_INLINE float3 customSurfaceEffect(SurfaceInput input, FormulaParams fp) { return Surface_\(surface.functionStem)(input, fp); }\n"
+            suffix = suffix.replacingOccurrences(of: "// __CUSTOM_SURFACE_EFFECT__", with: injected)
+        }
         if let spaceWarp {
             suffix = try injectCustomSpaceWarp(suffix, warpSource: spaceWarp.metalSource)
         }

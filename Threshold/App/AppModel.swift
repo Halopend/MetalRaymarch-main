@@ -550,6 +550,7 @@ class AppModel {
     // Embedded-formula activation handler (set by Renderer).
     // When non-nil, AppModel can ask the renderer to compile + install a custom
     // MTLLibrary for a `.threshfx` formula. Pass `nil` to detach.
+    var prepareSurfaceEffectHandler: ((EmbeddedFormula?, SurfaceEffectConfig) async throws -> Void)?
     var activateEmbeddedFormulaHandler: ((EmbeddedFormula?) async throws -> Void)? {
         didSet {
             guard let handler = activateEmbeddedFormulaHandler else { return }

@@ -57,7 +57,8 @@ struct SimpleLightingTests {
     @Test func metalSurfaceMatchesBrowserEquation() throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let header = try String(contentsOf: root.appendingPathComponent("Threshold/Rendering/Shaders/Rendering/SimpleLighting.h"), encoding: .utf8)
+        let fullHeader = try String(contentsOf: root.appendingPathComponent("Threshold/Rendering/Shaders/Rendering/SimpleLighting.h"), encoding: .utf8)
+        let header = String(fullHeader.components(separatedBy: "struct SurfaceInput")[0]) + "\n#endif\n"
         let source = "#include <metal_stdlib>\nusing namespace metal;\n#define FORCE_INLINE inline\n" + header + """
 
         kernel void checkSimple(device float4* output [[buffer(0)]], uint index [[thread_position_in_grid]]) {

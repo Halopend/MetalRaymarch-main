@@ -200,6 +200,11 @@ extension AppModel {
             ensureWindowContentVisible()
 
         case .formula(let container):
+            if container.formula.effectKind == .surface {
+                importSurfaceEffect(container.formula)
+                ensureWindowContentVisible()
+                return
+            }
             if container.formula.effectKind == .spaceWarp {
                 // A space-warp effect applies to the current fractal — install
                 // it directly rather than routing through the custom-fractal
@@ -234,6 +239,11 @@ extension AppModel {
             openManagedAnimationScene(scene)
 
         case .formula(let container):
+            if container.formula.effectKind == .surface {
+                importSurfaceEffect(container.formula)
+                ensureWindowContentVisible()
+                return
+            }
             if container.formula.effectKind == .spaceWarp {
                 installSpaceWarp(container.formula)
                 saveLastState()
@@ -433,8 +443,8 @@ extension AppModel {
 
     func clearExternalPreview(restorePreviewedState: Bool) {
         if restorePreviewedState {
-            if let binding = externalPreviewRestoreShader, let formula = externalPreviewRestoreEmbeddedFormula {
-                renderSettings.registerPreparedShader(binding, for: formula)
+            if let binding = externalPreviewRestoreShader {
+                renderSettings.registerPreparedShader(binding, for: externalPreviewRestoreEmbeddedFormula)
             }
             if externalPreviewCapturedEmbeddedFormula {
                 if let formula = externalPreviewRestoreEmbeddedFormula {

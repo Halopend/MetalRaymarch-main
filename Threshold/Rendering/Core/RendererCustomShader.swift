@@ -45,10 +45,10 @@ extension Renderer {
                  self.appModel.renderSettings.warpStackCodegenSource,
                  self.appModel.renderSettings.warpStackCodegenSignature)
             }
-            if formula != nil || stackSrc != nil {
+            if formula != nil || stackSrc != nil || self.appModel.renderSettings.surfaceEffect.customEffect != nil {
                 do {
-                    let prepared = try await self.activateEmbeddedFormula(formula, warpStackSource: stackSrc, warpStackSignature: stackSig)
-                    if let formula, let prepared { self.appModel.renderSettings.registerPreparedShader(prepared, for: formula) }
+                    let prepared = try await self.activateEmbeddedFormula(formula, surfaceEffect: self.appModel.renderSettings.surfaceEffect, warpStackSource: stackSrc, warpStackSignature: stackSig)
+                    if let prepared { self.appModel.renderSettings.registerPreparedShader(prepared, for: formula) }
                     print("🔧 [CustomScene] Self-heal: recompiled effect set after a frame requested it with no library installed")
                 } catch {
                     print("❌ [CustomScene] Self-heal activation failed: \(error)")
@@ -124,6 +124,7 @@ extension Renderer {
     /// library exactly as a `.threshfx` warp on a built-in does.
     @discardableResult
     func activateEmbeddedFormula(_ formula: EmbeddedFormula?,
+                                 surfaceEffect: SurfaceEffectConfig = .standard,
                                  warpStackSource: String? = nil,
                                  warpStackSignature: String = "s0",
                                  force: Bool = false) async throws -> SceneShaderBinding? {
@@ -134,7 +135,7 @@ extension Renderer {
         let isWarp = (formula?.effectKind == .spaceWarp)
         let fractalEffect = isWarp ? nil : formula
         let warpEffect = isWarp ? formula : nil
-        let hasEffect = (formula != nil) || (warpStackSource != nil)
+        let hasEffect = (formula != nil) || (warpStackSource != nil) || surfaceEffect.customEffect != nil
 
         guard hasEffect else {
             // Nothing active (no formula, empty stack) → detach, fall back to the
@@ -148,14 +149,14 @@ extension Renderer {
             return nil
         }
 
-        let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, warpStackSignature: warpStackSignature)
+        let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
 
         // Already active and unchanged — no work (self-heal retries, startup
         // re-activations, and stack slider tweaks that didn't change structure).
         if !force, customShaderHash == newHash, let library = customShaderLibrary,
            let pipeline = Renderer.customShaderState.currentPipeline() {
             customSceneDiagnostic("🔬 [CSDiag] activateEmbeddedFormula NO-OP (hash unchanged + library present)")
-            return SceneShaderBinding(library: library, hash: newHash, pipeline: pipeline, formula: formula)
+            return SceneShaderBinding(library: library, hash: newHash, pipeline: pipeline, formula: formula, surfaceEffect: surfaceEffect)
         }
 
         // Compile (cached internally by combined hash). While this runs the default
@@ -163,7 +164,7 @@ extension Renderer {
         customSceneDiagnostic("🔬 [CSDiag] activateEmbeddedFormula compiling library… stackSig=\(warpStackSignature)")
         let compiler = ensureCompiler()
         let library = try await compiler.library(forFractal: fractalEffect, spaceWarp: warpEffect,
-                                                 warpStackSource: warpStackSource, warpStackSignature: warpStackSignature)
+                                                 warpStackSource: warpStackSource, warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
 
         let device = self.device
         // These renderer configuration objects are immutable after setup, as
@@ -203,7 +204,7 @@ extension Renderer {
         if RENDERER_DEBUG {
             print("🧪 [CustomShader] Activated effect set hash=\(newHash)")
         }
-        return SceneShaderBinding(library: library, hash: newHash, pipeline: genericPipeline, formula: formula)
+        return SceneShaderBinding(library: library, hash: newHash, pipeline: genericPipeline, formula: formula, surfaceEffect: surfaceEffect)
     }
 
     // MARK: - Force recompile (debug)
@@ -215,6 +216,7 @@ extension Renderer {
     /// The effect-set split and stack arguments must match `activateEmbeddedFormula`'s
     /// so the combined hash — and therefore the cached entry — is reused.
     func prewarmCustomFormula(_ formula: EmbeddedFormula,
+                                             surfaceEffect: SurfaceEffectConfig = .standard,
                               warpStackSource: String?,
                               warpStackSignature: String) async throws {
         let isWarp = (formula.effectKind == .spaceWarp)
@@ -222,7 +224,7 @@ extension Renderer {
             forFractal: isWarp ? nil : formula,
             spaceWarp: isWarp ? formula : nil,
             warpStackSource: warpStackSource,
-            warpStackSignature: warpStackSignature)
+            warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
     }
 
     // MARK: - Force recompile (debug)
@@ -250,15 +252,16 @@ extension Renderer {
         // `activateEmbeddedFormula` past its no-op guard and re-runs the Metal
         // compiler instead of returning the cached `MTLLibrary`.
         let formula = await MainActor.run { appModel.activeEmbeddedFormula }
-        if let formula {
+        let surface = appModel.renderSettings.surfaceEffect
+        if formula != nil || surface.customEffect != nil {
             await ensureCompiler().evictAll()
             do {
-                if let prepared = try await activateEmbeddedFormula(formula, force: true) {
+                if let prepared = try await activateEmbeddedFormula(formula, surfaceEffect: surface, force: true) {
                     appModel.renderSettings.registerPreparedShader(prepared, for: formula)
                 }
-                return "Recompiled '\(formula.name)' and cleared \(renderCount) render / \(computeCount) compute pipelines."
+                return "Recompiled '\(formula?.name ?? surface.effect?.name ?? "Surface")' and cleared \(renderCount) render / \(computeCount) compute pipelines."
             } catch {
-                return "⚠️ Recompile of '\(formula.name)' failed: \(error.localizedDescription)"
+                return "⚠️ Recompile of '\(formula?.name ?? "Surface")' failed: \(error.localizedDescription)"
             }
         }
 

@@ -48,7 +48,7 @@ extension AppModel {
             }
             customSceneDiagnostic("🔬 [CSDiag] AppModel.loadStaticScene source=\(source) name='\(preset.name)' ft=\(preset.fractalType.rawValue) embeddedFormula=\(preset.embeddedFormula?.name ?? "nil")")
             if let formula = preset.embeddedFormula {
-                let installResult = await installEmbeddedFormulaIfNeededAndWait(formula, selectForRendering: false)
+                let installResult = await installEmbeddedFormulaIfNeededAndWait(formula, selectForRendering: false, surfaceEffect: preset.resolvedSurfaceEffect)
                 guard !Task.isCancelled, staticSceneLoadGeneration == generation else { return }
                 customSceneDiagnostic("🔬 [CSDiag] AppModel.loadStaticScene installEmbeddedFormula returned \(installResult)")
                 if installResult == .failed { return }
@@ -231,6 +231,19 @@ extension AppModel {
         // and external scenes.
         guard !Task.isCancelled,
               loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return }
+        if let prepare = prepareSurfaceEffectHandler {
+            do {
+                try await prepare(preset.embeddedFormula, preset.resolvedSurfaceEffect)
+            } catch is CancellationError { return }
+            catch {
+                errorReporter.report(.preset(.importFailed("Failed to compile surface effect: \(error.localizedDescription)")))
+                return
+            }
+        } else if preset.resolvedSurfaceEffect.customEffect != nil {
+            queuePresetApplyAfterFormulaActivation(preset, options: options, manualSceneNavigationRequest: manualSceneNavigationRequest)
+            return
+        }
+        guard !Task.isCancelled, loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return }
         guard persistImportedPreset(preset, options: options) else { return }
         customSceneDiagnostic("🔬 [CSDiag] applyLoadedScene committing prepared scene")
         // Snapshot the currently displayed parameters so the load can ease

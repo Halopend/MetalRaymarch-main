@@ -1380,7 +1380,7 @@ struct FractalFormulaGrid: View {
 
     /// Reusable effects: library files only.
     private var libraryEntries: [EffectPickerEntry] {
-        EffectPickerCatalog.libraryEntries(formulaLibrary?.entries ?? [])
+        EffectPickerCatalog.libraryEntries((formulaLibrary?.entries ?? []).filter { $0.formula.effectKind != .surface })
     }
 
     private var sections: [EffectPickerSection] {

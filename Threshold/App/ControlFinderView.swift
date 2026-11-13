@@ -161,6 +161,11 @@ struct ControlFinderDestination: Identifiable {
             keywords: ["dynamic color", "cycling", "hue rotation", "pulse", "gradient cycle", "linear rail"]
         ),
         destination(
+            VisualizationsRailSection.surface,
+            description: "Choose, import, and edit surface shaders and light animation.",
+            keywords: ["surface", "lighting", "simple", "visualizer", "threshfx", "shader", "light animation"]
+        ),
+        destination(
             VisualizationsRailSection.atmosphere,
             description: "Shape the scene's glow, bloom, fog, and atmospheric lighting.",
             keywords: ["static effects", "glow", "bloom", "fog", "lighting", "atmosphere"]

@@ -259,6 +259,12 @@ typedef struct
 
 // === PRECOMPUTED AUDIO ===
 // Packs per-band audio energy plus aggregate meters for reuse across shaders.
+typedef struct {
+    FormulaParams parameters;
+    int mode; // 0: standard, 1: bundled Simple, 2: external surface shader
+    int useSceneColors;
+} SurfaceEffectUniforms;
+
 typedef struct
 {
     vector_float4 bands;   // x=bass, y=mid, z=treble, w=beat intensity
@@ -513,6 +519,7 @@ typedef struct
     
     // === PRECOMPUTED VALUES (frame-uniform, computed on CPU) ===
     PrecomputedFractalParams precomputedFractal;  // Eliminates per-pixel powr() and division
+    SurfaceEffectUniforms surfaceEffect;
     PrecomputedLighting precomputedLighting;      // Eliminates per-pixel CameraPath() and trig
     PrecomputedAudio precomputedAudio;            // Aggregated audio energy
     PrecomputedFog precomputedFog;                // Fog helpers
@@ -672,6 +679,7 @@ typedef struct
     
     // === PRECOMPUTED VALUES (frame-uniform, computed on CPU) ===
     PrecomputedFractalParams precomputedFractal;  // Eliminates per-pixel powr() and division
+    SurfaceEffectUniforms surfaceEffect;
     PrecomputedLighting precomputedLighting;      // Eliminates per-pixel CameraPath() and trig
     PrecomputedAudio precomputedAudio;            // Aggregated audio energy
     PrecomputedFog precomputedFog;                // Fog helpers
@@ -782,9 +790,10 @@ static_assert(sizeof(NavierStrokesCompositeParams) == 48,
 // 2026-07-26: both +272 B — eight fixed scene-SDF records + shared Benchy
 // volume address. The hot FractalParams struct is unchanged; records remain
 // behind its existing EnvScrunchParams pointer.
-static_assert(sizeof(Uniforms) <= 2336,
+// 2026-11-12: +192 B — independent surface effect parameter bank and selectors.
+static_assert(sizeof(Uniforms) <= 2528,
               "Uniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
-static_assert(sizeof(TileUniforms) <= 2336,
+static_assert(sizeof(TileUniforms) <= 2528,
               "TileUniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
 static_assert(sizeof(FormulaParams) <= 176,
               "FormulaParams grew — bump this bound consciously (TECH_DEBT.md #8d)");

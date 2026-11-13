@@ -88,6 +88,7 @@
 		A6C001000000000000000001 /* Threshold/Parameters/RenderParameterCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6C001000000000000000003 /* Threshold/Parameters/RenderParameterCatalog.swift */; };
 		A6C001000000000000000002 /* Threshold/Parameters/RenderParameterCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6C001000000000000000003 /* Threshold/Parameters/RenderParameterCatalog.swift */; };
 		A9FCB5B990EE53439ED9FE83 /* Module.swift in Sources */ = {isa = PBXBuildFile; fileRef = A92085A1D3050F75ED8A6181 /* Module.swift */; };
+		AA305DC5C3E94676B7CC90F9 /* SurfaceEffectConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E1B24C603E642FBBB76E299 /* SurfaceEffectConfig.swift */; };
 		AAD15F51E358FB97079A964D /* FormulaCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCC942C32813788F2922D732 /* FormulaCatalog.swift */; };
 		AC4F16D232DF53817715103D /* GestureDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF71849134C54AACB11F7F79 /* GestureDefaults.swift */; };
 		B3B10A08624C8235966A1502 /* RenderModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C25693012876FFF4B8B66CA3 /* RenderModes.swift */; };
@@ -98,6 +99,7 @@
 		C1F735C7CF3E52333F476B7B /* GradientColorSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C4C2711EDD0ADF31E98102F /* GradientColorSystem.swift */; };
 		C4807A89ECEEE04A95C69465 /* SettingsPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 702BDF3FED9D3E9316D3A869 /* SettingsPersistence.swift */; };
 		C7EC1C4AB7FDCD9B54A5402B /* FormulaCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3899E6341BEADA0FA5D0C8 /* FormulaCatalog.swift */; };
+		CBF78D04C03C4253B533DC22 /* SurfaceEffectConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51146AEA695F456C8EF12895 /* SurfaceEffectConfig.swift */; };
 		CD73E29F1A58F4F38FB12DD6 /* RenderModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71859076C8DB47B09E21D82A /* RenderModes.swift */; };
 		D367EA7C7D517BB304CEEF32 /* SpaceWarpStackModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D3E7246F6CB0F47DC18ED2B /* SpaceWarpStackModel.swift */; };
 		DAE738BAB47FB196A01860F6 /* MenuToggleGestureMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A9D8FADF5AEC88F8AD9BEB3 /* MenuToggleGestureMode.swift */; };
@@ -184,6 +186,7 @@
 		0C5C7E2D7B294CB5BAC955F4 /* HandAttractionConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HandAttractionConfig.swift; path = Threshold/Parameters/Config/HandAttractionConfig.swift; sourceTree = SOURCE_ROOT; };
 		0CD407A50A4FE37188F833F4 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
 		0CDDB2DC7FC5EB734A23428C /* SettingsPersistence.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SettingsPersistence.swift; path = Threshold/Parameters/SettingsPersistence.swift; sourceTree = SOURCE_ROOT; };
+		0E1B24C603E642FBBB76E299 /* SurfaceEffectConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SurfaceEffectConfig.swift; path = Threshold/Parameters/SurfaceEffectConfig.swift; sourceTree = SOURCE_ROOT; };
 		0E518000454DB9D83F3344A0 /* ThresholdQLThumbnail.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = ThresholdQLThumbnail.entitlements; path = ThresholdQuickLook/Thumbnail/ThresholdQLThumbnail.entitlements; sourceTree = SOURCE_ROOT; };
 		0E6BB73C659675040DDD03FF /* DisplayConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DisplayConfig.swift; path = Threshold/Parameters/Config/DisplayConfig.swift; sourceTree = SOURCE_ROOT; };
 		11AA65335B2C07FEACA59B69 /* ThresholdQLPreview.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ThresholdQLPreview.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -202,6 +205,7 @@
 		4DA7785505659F31A7C4B3A4 /* ThumbnailProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ThumbnailProvider.swift; path = ThresholdQuickLook/Thumbnail/ThumbnailProvider.swift; sourceTree = SOURCE_ROOT; };
 		4EB143FF43656CF526FFDFB2 /* ParameterTargetID.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ParameterTargetID.swift; path = Threshold/Parameters/ParameterTargetID.swift; sourceTree = SOURCE_ROOT; };
 		4FD7A7927E0894DDBB99805F /* FractalPreset.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FractalPreset.swift; path = Threshold/Parameters/FractalPreset.swift; sourceTree = SOURCE_ROOT; };
+		51146AEA695F456C8EF12895 /* SurfaceEffectConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SurfaceEffectConfig.swift; path = Threshold/Parameters/SurfaceEffectConfig.swift; sourceTree = SOURCE_ROOT; };
 		53952F29F6202ECF606B2D07 /* MusicReactiveTypes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MusicReactiveTypes.swift; path = Threshold/Audio/MusicReactiveTypes.swift; sourceTree = SOURCE_ROOT; };
 		5452116D4975BC87388B1C02 /* GradientColorSystem.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GradientColorSystem.swift; path = Threshold/Parameters/GradientColorSystem.swift; sourceTree = SOURCE_ROOT; };
 		592A3385CBE68CE5E0CE2736 /* SafetyBubbleConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SafetyBubbleConfig.swift; path = Threshold/Parameters/Config/SafetyBubbleConfig.swift; sourceTree = SOURCE_ROOT; };
@@ -446,6 +450,7 @@
 				8C5071304A573C4CD0927CB1 /* AudioReactiveConfig.swift */,
 				8CF999AB55321EF1A29B2E81 /* ColorConfig.swift */,
 				CC2F260C2CC12A247CE2D6A2 /* DisplayConfig.swift */,
+				51146AEA695F456C8EF12895 /* SurfaceEffectConfig.swift */,
 				33032499041741A6DAF070F8 /* GeometryConfig.swift */,
 				9B0A7A32EE19CCC9BA56E223 /* GestureConfig.swift */,
 				A6098FB1FAC140F981B15B41 /* GestureDefaults.swift */,
@@ -506,6 +511,7 @@
 				9824E07E16D25804B68E737E /* AudioReactiveConfig.swift */,
 				A7C77DE10DC1B71A0E493B68 /* ColorConfig.swift */,
 				0E6BB73C659675040DDD03FF /* DisplayConfig.swift */,
+				0E1B24C603E642FBBB76E299 /* SurfaceEffectConfig.swift */,
 				FD5243FEDAC8E703AEED4600 /* GeometryConfig.swift */,
 				C5033E2BFD21479F5C5DD621 /* GestureConfig.swift */,
 				BF71849134C54AACB11F7F79 /* GestureDefaults.swift */,
@@ -1000,6 +1006,7 @@
 				FCE029F5DBCF2DF1E35858EF /* AudioReactiveConfig.swift in Sources */,
 				49BC12B5450C58391BAE94F0 /* ColorConfig.swift in Sources */,
 				7F879C27C7EA06C8218D36C1 /* DisplayConfig.swift in Sources */,
+				AA305DC5C3E94676B7CC90F9 /* SurfaceEffectConfig.swift in Sources */,
 				30DE456B4145A819D936F2B1 /* GeometryConfig.swift in Sources */,
 				65FBF0B95462B50150340873 /* GestureConfig.swift in Sources */,
 				AC4F16D232DF53817715103D /* GestureDefaults.swift in Sources */,
@@ -1082,6 +1089,7 @@
 				12F0366CA391F2B1BB85989A /* AudioReactiveConfig.swift in Sources */,
 				96D8C7C1BB7F302AE4AD8BC6 /* ColorConfig.swift in Sources */,
 				19B79F332D334628ECF85242 /* DisplayConfig.swift in Sources */,
+				CBF78D04C03C4253B533DC22 /* SurfaceEffectConfig.swift in Sources */,
 				11261C08D81602E020D17A9E /* GeometryConfig.swift in Sources */,
 				251F5AFB0627D464E989C1C3 /* GestureConfig.swift in Sources */,
 				F03C71847F6FC9D5E0872985 /* GestureDefaults.swift in Sources */,

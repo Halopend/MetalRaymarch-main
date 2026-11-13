@@ -337,3 +337,50 @@ Pass `quaternion-julia`, `theli-pseudo-kleinian`, or `sphere` as the fixture
 name to measure another formula. The output reports source synthesis, library,
 function, and PSO stages separately. The measured host results and limits are
 in [`Context/SCENE_ACTIVATION_BENCHMARK.md`](Context/SCENE_ACTIVATION_BENCHMARK.md).
+
+## Surface effects (`kind: "surface"`)
+
+Open **Look → Surface Effects** to choose Standard or the bundled Simple effect,
+import a `.threshfx`, or open **Surface Effect Studio** with New/Edit on macOS
+and iOS. Save in the Studio to add the effect to the reusable library. Prepare
+an export and use Share to write a standalone `.threshfx`.
+
+Surface effects have their own sixteen parameter slots. They coexist with a
+custom fractal or space warp without changing its equation or parameters.
+**Mapping** still selects the scene's gradient coordinates; **Light Animation**
+controls the scene's spotlight movement and audio response. A surface shader
+receives those light values and chooses how to shade the surface.
+
+The required entry point is:
+
+```metal
+// @param 0 "Ambient Fill" default=0.16 min=0 max=1 step=0.01
+FORCE_INLINE float3 Surface_Matte(SurfaceInput input, FormulaParams fp) {
+    float diffuse = max(dot(input.normal, input.lighting.sunDir), 0.0f);
+    return input.baseColor * (fp.params[0] + diffuse);
+}
+```
+
+Package it using the existing `.threshfx` container, with `kind: "surface"`,
+`functionStem: "Matte"`, the source above in `metalSource`, and matching `params`
+metadata. No distance-estimator functions are required.
+
+`SurfaceInput` supplies model-space `position`, `normal`, `viewDirection`, the
+mapped `baseColor`, `lighting` (`PrecomputedLighting`), `time`, and
+`useSceneColors`. With **Use Scene Colors** enabled, `baseColor` comes from the
+scene's palette and Mapping Mode. When disabled, `baseColor` is zero and the
+shader should supply its own palette. The return value replaces surface shading;
+fog, glow, grading, and other downstream processing still apply. The custom path
+does not run the standard renderer's shadow or ambient-occlusion marches.
+
+[`Simple Surface.threshfx`](<Threshold/Examples/Formulas/Simple Surface.threshfx>)
+preserves the original Simple equation: its height palette, fixed directional
+light, ambient fill, and square-root brightness curve. It defaults to its own
+colors; enable Use Scene Colors to combine its shading with any Mapping Mode.
+Its light is deliberately fixed, so Light Animation does not move it. Old scenes
+with `lightingMode: "simple"` resolve to this effect with their saved ambient fill.
+
+Scenes store the complete definition and instance parameters in `surfaceEffect`
+(and the canonical display domain), so reopening does not require installing the
+library file. Parameter edits use uniforms; source edits compile a new combined
+shader. A failed compile keeps the previous working effect and scene visible.

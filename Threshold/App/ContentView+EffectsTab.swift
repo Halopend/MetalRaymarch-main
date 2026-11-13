@@ -18,6 +18,7 @@ extension ContentView {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 12) {
                     switch currentRoute {
+                    case .look(.surface): surfaceEffectsContent
                     case .look(.atmosphere): effectsStaticContent
                     case .look(.motion): effectsDynamicContent
                     default: EmptyView()
@@ -41,43 +42,40 @@ extension ContentView {
             range: range, enabled: .constant(true), onChanged: {}, showToggle: false)
     }
 
-    private var effectsStaticContent: some View {
+    private var surfaceEffectsContent: some View {
         VStack(spacing: 12) {
+            SurfaceEffectsControls(appModel: appModel)
             VStack(alignment: .leading, spacing: 8) {
-                Label("Surface Lighting", systemImage: "lightbulb")
+                Label("Light Animation", systemImage: "lightbulb")
                     .font(.headline)
-                Picker("Lighting Mode", selection: Binding(
-                    get: { cache.display.lightingMode },
-                    set: { mode in
-                        cache.display.lightingMode = mode
-                        cache.push(\.lightingMode, value: mode)
-                    })) {
-                    ForEach(LightingMode.allCases, id: \.self) { mode in
-                        Text(mode.displayName).tag(mode)
+                LabeledContent("Animation") {
+                    Menu {
+                        ForEach([LightingMode.staticLight, .visualizer], id: \.self) { mode in
+                            Button(mode.displayName) {
+                                // Freeze a legacy Simple surface before changing the light animation.
+                                appModel.renderSettings.surfaceEffect = appModel.renderSettings.surfaceEffect
+                                cache.display.surfaceEffect = appModel.renderSettings.surfaceEffect
+                                cache.display.lightingMode = mode
+                                cache.push(\.lightingMode, value: mode)
+                            }
+                        }
+                    } label: {
+                        // Saved retired modes remain visible and keep their behavior.
+                        Text((cache.display.lightingMode == .simple ? LightingMode.staticLight : cache.display.lightingMode).displayName)
                     }
                 }
-                if cache.display.lightingMode == .simple {
-                    surfaceLightingSlider("Ambient Fill", keyPath: \.simpleAmbientFill, range: 0...1)
-                    Text("Raises the light on surfaces facing away from the directional light. At 1, shading becomes flat.")
-                        .font(.caption2).foregroundStyle(.secondary)
-                } else {
-                    surfaceLightingSlider("Spotlight Brightness", keyPath: \.spotlightBrightness, range: 0...3)
-                    Text("Scales the spotlight only; sunlight and atmosphere remain independent. 1 is the original brightness.")
-                        .font(.caption2).foregroundStyle(.secondary)
-                    if cache.display.lightingMode != .staticLight {
-                        surfaceLightingSlider("Movement Speed", keyPath: \.lightMotionSpeed, range: 0...3)
-                        Text("Scales the light's animation clock. 0 stops timed movement; audio can still change its position and brightness.")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                Text(cache.display.lightingMode.description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                surfaceLightingSlider("Spotlight Brightness", keyPath: \.spotlightBrightness, range: 0...3)
+                surfaceLightingSlider("Movement Speed", keyPath: \.lightMotionSpeed, range: 0...3)
+                Text("Controls the scene lights. Surface effects choose how to use them; Simple uses its own fixed directional light.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .moduleCard(.blue)
 
+        }
+    }
+
+    private var effectsStaticContent: some View {
+        VStack(spacing: 12) {
             // ── Atmosphere ──
             VStack(spacing: 4) {
                 EffectSliderRow(icon: "light.max", label: "Glow",

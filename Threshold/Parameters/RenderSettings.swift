@@ -63,14 +63,27 @@ final class RenderSettings: @unchecked Sendable {
     private var preparedShaderOrder: [String] = []
     private var requestedShaderHash: String?
     private var selectedShader: SceneShaderBinding?
+    private var _surfaceEffect: SurfaceEffectConfig?
+    var surfaceEffect: SurfaceEffectConfig {
+        get { withLock { _surfaceEffect ?? (_lightingMode == .simple ? .simple(ambient: _simpleAmbientFill) : .standard) } }
+        set { withSceneTransaction {
+            _surfaceEffect = newValue
+            selectFormulaShader(selectedFormula)
+        } }
+    }
+    private func shaderSelectionKey(_ formula: EmbeddedFormula?, surface: SurfaceEffectConfig) -> String? {
+        let formulaHash = formula?.isBundledConstructionPrimitive == true ? nil : formula?.sourceHash
+        guard formulaHash != nil || surface.customEffect != nil else { return nil }
+        return (formulaHash ?? "0") + ":" + surface.shaderKey
+    }
     private var selectedFormula: EmbeddedFormula?
     private var selectedFormulaDescriptor = CustomFractalDescriptor.placeholder
 
     /// Preparation cannot change the visible scene. Rebinding the same formula
     /// after renderer startup is safe: its settings already request that formula.
-    func registerPreparedShader(_ binding: SceneShaderBinding, for formula: EmbeddedFormula) {
+    func registerPreparedShader(_ binding: SceneShaderBinding, for formula: EmbeddedFormula?) {
         withSceneTransaction {
-            let key = formula.sourceHash
+            guard let key = shaderSelectionKey(formula, surface: binding.surfaceEffect) else { return }
             preparedShaders[key] = binding
             preparedShaderOrder.removeAll { $0 == key }
             preparedShaderOrder.append(key)
@@ -85,12 +98,19 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
+    func hasPreparedShader(for formula: EmbeddedFormula?, surface: SurfaceEffectConfig) -> Bool {
+        withLock {
+            guard let key = shaderSelectionKey(formula, surface: surface) else { return true }
+            return preparedShaders[key] != nil
+        }
+    }
+
     /// Call within the transaction that applies this formula's parameters.
     func selectFormulaShader(_ formula: EmbeddedFormula?) {
         withSceneTransaction {
             selectedFormula = formula
             selectedFormulaDescriptor = formula.map { CustomFractalDescriptor(formula: $0) } ?? .placeholder
-            requestedShaderHash = formula?.isBundledConstructionPrimitive == true ? nil : formula?.sourceHash
+            requestedShaderHash = shaderSelectionKey(formula, surface: surfaceEffect)
             selectedShader = requestedShaderHash.flatMap { preparedShaders[$0] }
             if _fractalType == .custom, let bindings = geometryBindingsLocked {
                 if let index = bindings.minDistance { _minDistance = FormulaCatalog.getParam(_formulaParams, index: index); _targetMinDistance = _minDistance }
@@ -3328,6 +3348,7 @@ final class RenderSettings: @unchecked Sendable {
                 if let index = bindings.fractalScale { FormulaCatalog.setParam(&fp, index: index, value: _fractalScale) }
             }
             return RenderSettingsSnapshot(
+                surfaceEffect: surfaceEffect,
                 formulaDefinition: selectedFormula,
                 shaderBinding: selectedShader,
                 minDistance: _minDistance,
@@ -5345,6 +5366,7 @@ final class RenderSettings: @unchecked Sendable {
                 c.spotlightBrightness = _spotlightBrightness
                 c.lightMotionSpeed = _lightMotionSpeed
                 c.simpleAmbientFill = _simpleAmbientFill
+                c.surfaceEffect = _surfaceEffect
                 c.lightingMode = _lightingMode
                 c.sphericalInversionMode = _sphericalInversionMode
                 c.sphericalInversionRadius = _sphericalInversionRadius
@@ -5365,6 +5387,8 @@ final class RenderSettings: @unchecked Sendable {
                 lightMotionSpeed = newValue.lightMotionSpeed
                 simpleAmbientFill = newValue.simpleAmbientFill
                 _lightingMode = newValue.lightingMode
+                _surfaceEffect = newValue.surfaceEffect
+                selectFormulaShader(selectedFormula)
                 _sphericalInversionMode = newValue.sphericalInversionMode
                 _sphericalInversionRadius = max(0.2, min(12.0, newValue.sphericalInversionRadius))
                 _sphereProjectionEnabled = newValue.sphereProjectionEnabled

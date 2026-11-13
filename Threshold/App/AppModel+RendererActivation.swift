@@ -55,6 +55,7 @@ extension AppModel {
         preparePipelineForValuesHandler = nil
         triggerProfilerHandler = nil
         forceShaderRecompileHandler = nil
+        prepareSurfaceEffectHandler = nil
         activateEmbeddedFormulaHandler = nil
         warmCustomFormulaLibraryHandler = nil
         presentSpatialMenuHandler = nil
