@@ -1,12 +1,38 @@
 #!/usr/bin/env python3
 """Copy Finder-selected scenes into the examples used by future builds."""
-import os
+from contextlib import contextmanager
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 DESTINATION = Path(__file__).resolve().parents[2] / 'Threshold' / 'Examples' / 'Scenes'
+ACCESS_HELPER = Path(__file__).with_name('authorize-scene.swift')
+
+
+@contextmanager
+def open_scene(source):
+    try:
+        stream = source.open('rb')
+    except PermissionError:
+        # The process presenting NSOpenPanel must also read the selected file:
+        # passing its path back to Python does not transfer the access grant.
+        with tempfile.TemporaryDirectory(prefix='threshold-scene-access-') as directory:
+            staged = Path(directory) / source.name
+            result = subprocess.run(
+                ['/usr/bin/swift', str(ACCESS_HELPER), str(source.absolute()), str(staged)],
+                capture_output=True, text=True, check=False)
+            if result.returncode == 2:
+                raise OSError('File selection cancelled; scene was not added.')
+            if result.returncode:
+                detail = result.stderr.strip() or 'The file access helper failed.'
+                raise OSError(f'Could not authorize scene access: {detail}')
+            with staged.open('rb') as stream:
+                yield stream
+    else:
+        with stream:
+            yield stream
 
 
 def dialog(message, error=False):
@@ -22,13 +48,17 @@ def main(paths):
         return 1
     for name in paths:
         source = Path(name)
-        if not source.is_file() or source.suffix.lower() not in ('.threshscene', '.thresh'):
+        if source.suffix.lower() not in ('.threshscene', '.thresh'):
             skipped.append(f'{source.name}: not a Threshold scene file')
             continue
         target = DESTINATION / source.name
         try:
+            # Avoid requesting source access when this example is already present.
+            if target.exists():
+                skipped.append(f'{source.name}: already exists')
+                continue
             # Exclusive creation protects existing examples, including concurrent copies.
-            with source.open('rb') as src, target.open('xb') as dst:
+            with open_scene(source) as src, target.open('xb') as dst:
                 try:
                     shutil.copyfileobj(src, dst)
                 except Exception:
@@ -40,7 +70,9 @@ def main(paths):
             skipped.append(f'{source.name}: already exists')
         except OSError as exc:
             skipped.append(f'{source.name}: {exc}')
-    summary = f'Added {len(copied)} scene(s) to {DESTINATION}.\nRebuild Threshold to include them.'
+    summary = f'Added {len(copied)} scene(s) to {DESTINATION}.'
+    if copied:
+        summary += '\nRebuild Threshold to include them.'
     if skipped:
         summary += '\n\nSkipped:\n' + '\n'.join(skipped)
     dialog(summary, bool(skipped))

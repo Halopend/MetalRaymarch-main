@@ -29,6 +29,7 @@ struct RendererFragmentPassPlan {
     let renderPassDescriptor: MTLRenderPassDescriptor
     let viewports: [MTLViewport]
     let resolutionScale: Float
+    var postProcessSource: MTLTexture? = nil
 #if canImport(MetalFX)
     let metalFXBundle: RendererMetalFXBundle?
 #endif

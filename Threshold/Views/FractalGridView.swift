@@ -68,6 +68,7 @@ struct FractalGridView: View {
     #if os(macOS)
     @Environment(AppModel.self) private var appModel
     @State private var isHoldingSceneEditorAdjustment = false
+    @State private var isHoldingSceneDeletionAdjustment = false
     #endif
     let animationManager: AnimationManager?
     let presetManager: PresetManager?
@@ -100,6 +101,7 @@ struct FractalGridView: View {
     @State private var selectedStaticSceneForEdit: FractalPreset?
     @State private var pendingSceneDeletion: FractalPreset?
     @State private var isSceneDeleteConfirmationPresented = false
+    @State private var sceneDeletionPresentationTask: Task<Void, Never>?
     private let sceneColumns = [GridItem(.adaptive(minimum: 170, maximum: 280), spacing: 12)]
 
     init(
@@ -200,7 +202,10 @@ struct FractalGridView: View {
             }
             if !stillExists { selectedCategoryPath = nil }
         }
-        .onDisappear { releaseSceneEditorAdjustment() }
+        .onDisappear {
+            releaseSceneEditorAdjustment()
+            finishSceneDeletion()
+        }
         .sheet(item: $selectedStaticSceneForEdit, onDismiss: releaseSceneEditorAdjustment) { preset in
             if let presetManager {
                 StaticSceneSettingsView(preset: preset, presetManager: presetManager, captureCurrentScene: captureCurrentScene)
@@ -214,15 +219,20 @@ struct FractalGridView: View {
                 } else {
                     presetManager?.deletePreset(preset)
                 }
-                pendingSceneDeletion = nil
+                finishSceneDeletion()
             }
-            Button("Cancel", role: .cancel) { pendingSceneDeletion = nil }
+            Button("Cancel", role: .cancel) { finishSceneDeletion() }
         } message: { preset in
             if presetManager?.isBundledPreset(preset) == true {
                 Text("\(preset.name) will be hidden from the scene library. You can restore it in Settings.")
             } else {
                 Text("\(preset.name) will be permanently removed from your scene library.")
             }
+        }
+        .onChange(of: isSceneDeleteConfirmationPresented) { _, isPresented in
+            // Also release the panel when the dialog is dismissed with Escape
+            // or by clicking outside it, without choosing either button.
+            if !isPresented { finishSceneDeletion() }
         }
     }
 
@@ -605,11 +615,38 @@ struct FractalGridView: View {
     }
 
     private func requestSceneDeletion(_ preset: FractalPreset) {
+        sceneDeletionPresentationTask?.cancel()
+        #if os(macOS)
+        // The context menu stops holding the auto-hiding panel open when it
+        // closes. Keep the dialog's host mounted until confirmation finishes.
+        if !isHoldingSceneDeletionAdjustment {
+            isHoldingSceneDeletionAdjustment = true
+            appModel.beginMenuAdjustment()
+        }
+        #endif
         pendingSceneDeletion = preset
         // Let the context menu finish dismissing before presenting its follow-up.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        sceneDeletionPresentationTask = Task { @MainActor in
+            do {
+                try await Task.sleep(for: .milliseconds(200))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
             isSceneDeleteConfirmationPresented = true
         }
+    }
+
+    private func finishSceneDeletion() {
+        sceneDeletionPresentationTask?.cancel()
+        sceneDeletionPresentationTask = nil
+        isSceneDeleteConfirmationPresented = false
+        pendingSceneDeletion = nil
+        #if os(macOS)
+        guard isHoldingSceneDeletionAdjustment else { return }
+        isHoldingSceneDeletionAdjustment = false
+        appModel.endMenuAdjustment()
+        #endif
     }
 
     private func releaseSceneEditorAdjustment() {
@@ -1106,8 +1143,7 @@ private struct StaticSceneSettingsView: View {
     var captureCurrentScene: ((FractalPreset) -> FractalPreset)?
     @State private var parameterJSON = ""
     @State private var saveError: String?
-    @State private var exportURL: URL?
-    @State private var isExporting = false
+    @State private var currentTweaksApplied = false
 
     var body: some View {
         NavigationStack {
@@ -1121,45 +1157,38 @@ private struct StaticSceneSettingsView: View {
                             Text(String(repeating: "★", count: value)).tag(value)
                         }
                     }
-                    Button("Prepare Scene Export", systemImage: "square.and.arrow.up") {
-                        do {
-                            try applyParameterDraft()
-                            let snapshot = preset
-                            isExporting = true
-                            Task {
-                                exportURL = await Task.detached(priority: .userInitiated) {
-                                    PresetManager.exportPresetFile(snapshot)
-                                }.value
-                                isExporting = false
-                                if exportURL == nil { saveError = "Could not export the scene." }
-                            }
-                        } catch { saveError = error.localizedDescription }
-                    }
-                    .disabled(isExporting)
-                    if let exportURL {
-                        ShareLink("Share Exported Snapshot", item: exportURL)
-                    }
-                    Text("Export includes this draft’s settings and rating. Changes to built-in scenes are saved in your library.")
+                    Text("Changes to built-in scenes are saved in your library.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if let captureCurrentScene {
-                        Button("Use Current Tweaks", systemImage: "arrow.down.doc") {
+                        Button(currentTweaksApplied ? "Current Tweaks Applied" : "Use Current Tweaks",
+                               systemImage: currentTweaksApplied ? "checkmark.circle.fill" : "arrow.down.doc") {
+                            currentTweaksApplied = false
                             do {
                                 try applyParameterDraft()
                                 preset = captureCurrentScene(preset)
                                 try refreshParameterDraft()
+                                currentTweaksApplied = true
                             } catch {
                                 saveError = error.localizedDescription
                             }
                         }
-                        Text("Copies the current live parameters into this draft. Save overwrites this scene; Cancel discards the draft.")
+                        Text(currentTweaksApplied
+                             ? "Current tweaks copied to this draft. Choose Save to keep them, or Cancel to discard them."
+                             : "Copies the current live parameters into this draft. Save overwrites this scene; Cancel discards the draft.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 Section("Parameters (JSON)") {
-                    TextEditor(text: $parameterJSON)
+                    TextEditor(text: Binding(
+                        get: { parameterJSON },
+                        set: {
+                            parameterJSON = $0
+                            currentTweaksApplied = false
+                        }
+                    ))
                         .font(.system(.caption, design: .monospaced))
                         .frame(height: 260)
                         .padding(6)

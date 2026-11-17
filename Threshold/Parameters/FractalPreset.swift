@@ -1904,7 +1904,18 @@ enum SceneFileCodec {
     }
 
     static func encode<T: Encodable>(_ value: T, encoder: JSONEncoder) throws -> Data {
-        try compressJSON(encoder.encode(value))
+        // Indentation makes repeated compatibility fields differ by nesting
+        // depth and noticeably worsens LZFSE's output. Keep the full document,
+        // but encode it compactly before compression. Copy the configuration:
+        // callers also reuse their encoder for human-readable JSON backups.
+        let compact = JSONEncoder()
+        compact.outputFormatting = encoder.outputFormatting.subtracting(.prettyPrinted)
+        compact.dateEncodingStrategy = encoder.dateEncodingStrategy
+        compact.dataEncodingStrategy = encoder.dataEncodingStrategy
+        compact.keyEncodingStrategy = encoder.keyEncodingStrategy
+        compact.nonConformingFloatEncodingStrategy = encoder.nonConformingFloatEncodingStrategy
+        compact.userInfo = encoder.userInfo
+        return try compressJSON(compact.encode(value))
     }
 
     static func decode<T: Decodable>(_ type: T.Type, from data: Data, decoder: JSONDecoder) throws -> T {

@@ -16,7 +16,7 @@ extension ContentView {
     var effectsTabContent: some View {
         VStack(spacing: 0) {
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
                     switch currentRoute {
                     case .look(.surface): surfaceEffectsContent
                     case .look(.atmosphere): effectsStaticContent
@@ -24,6 +24,7 @@ extension ContentView {
                     default: EmptyView()
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.vertical, 8)
             }
         }
@@ -42,36 +43,59 @@ extension ContentView {
             range: range, enabled: .constant(true), onChanged: {}, showToggle: false)
     }
 
+    private var selectedLightAnimation: LightingMode {
+        cache.display.lightingMode == .simple ? .staticLight : cache.display.lightingMode
+    }
+
     private var surfaceEffectsContent: some View {
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             SurfaceEffectsControls(appModel: appModel)
             VStack(alignment: .leading, spacing: 8) {
-                Label("Light Animation", systemImage: "lightbulb")
-                    .font(.headline)
-                LabeledContent("Animation") {
+                HStack {
+                    Label("Light Animation", systemImage: "lightbulb")
+                        .font(.headline)
+                    Spacer(minLength: 8)
                     Menu {
-                        ForEach([LightingMode.staticLight, .visualizer], id: \.self) { mode in
-                            Button(mode.displayName) {
+                        // Simple is a surface shader now; all four scene-light
+                        // behaviors remain independently available.
+                        ForEach(LightingMode.allCases.filter { $0 != .simple }, id: \.self) { mode in
+                            Button {
                                 // Freeze a legacy Simple surface before changing the light animation.
                                 appModel.renderSettings.surfaceEffect = appModel.renderSettings.surfaceEffect
                                 cache.display.surfaceEffect = appModel.renderSettings.surfaceEffect
                                 cache.display.lightingMode = mode
                                 cache.push(\.lightingMode, value: mode)
+                            } label: {
+                                if selectedLightAnimation == mode {
+                                    Label(mode.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(mode.displayName)
+                                }
                             }
                         }
                     } label: {
-                        // Saved retired modes remain visible and keep their behavior.
-                        Text((cache.display.lightingMode == .simple ? LightingMode.staticLight : cache.display.lightingMode).displayName)
+                        Text(selectedLightAnimation.displayName)
                     }
+                    .accessibilityLabel("Light Animation")
+                    .accessibilityValue(selectedLightAnimation.displayName)
                 }
-                surfaceLightingSlider("Spotlight Brightness", keyPath: \.spotlightBrightness, range: 0...3)
-                surfaceLightingSlider("Movement Speed", keyPath: \.lightMotionSpeed, range: 0...3)
-                Text("Controls the scene lights. Surface effects choose how to use them; Simple uses its own fixed directional light.")
+                Text(selectedLightAnimation.description)
                     .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                surfaceLightingSlider("Spotlight Brightness", keyPath: \.spotlightBrightness, range: 0...3)
+                if selectedLightAnimation != .staticLight {
+                    surfaceLightingSlider("Movement Speed", keyPath: \.lightMotionSpeed, range: 0...3)
+                }
+                if appModel.renderSettings.surfaceEffect.effect?.sourceHash == BundledSurfaceEffects.simple.sourceHash {
+                    Text("Simple uses a fixed light. Choose Standard above to see moving and audio-reactive lights.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .moduleCard(.blue)
-
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var effectsStaticContent: some View {

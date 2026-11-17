@@ -114,15 +114,16 @@ actor Renderer {
     // Stateful sim fields + pipelines live in `NavierStrokesRenderer`; this
     // renderer only routes the frame: compute path — sim on the raymarch
     // output then a kernel composite before the blit; fragment path — the
-    // primary pass renders into `strokesFragmentSourceTexture` while the layer
+    // primary pass renders into `postProcessFragmentSourceTexture` while the layer
     // is active (same format/size as the drawable, drawable depth still
     // attached), then the same sim + composite + blit chain runs. The layer is
     // a blend OVER the composed image: `appliedAmount == 0` (gust gate closed)
     // blits the untouched source — the identity bypass.
     // ═══════════════════════════════════════════════════════════════════════════
     private var navierStrokesRenderer: NavierStrokesRenderer?
-    private var strokesFragmentSourceTexture: MTLTexture?
-    private var hasLoggedStrokesSkip = false
+    private var postProcessFragmentSourceTexture: MTLTexture?
+    private lazy var convolutionFilter = StereoConvolutionFilter(device: device)
+    private var hasLoggedPostProcessSkip = false
     /// A recoverable command-buffer failure on the adaptive kernel disables that
     /// path for the rest of this renderer session. Repeating a known GPU fault on
     /// every frame can escalate into a device reset or compositor termination.
@@ -1422,42 +1423,23 @@ actor Renderer {
             settingsSnapshot: settingsSnapshot
         )
 
-        // ── Navier Strokes (post-process layer, fragment path) ──
-        // While the layer is active the primary pass rendered into the
-        // offscreen fluid source; the sim + kernel composite chain runs here
-        // and the blit presents the fluid result. When the layer is bypassed
-        // this frame (gust gate closed) `strokesOutput` is nil and the blit
-        // presents the untouched source instead — the identity bypass.
-        // MetalFX frames resolve directly into the drawable (the resolver owns
-        // the drawable that turn), so the fluid layer skips them entirely —
-        // MetalFX spatial upscaling is disabled on visionOS today, so this
-        // guard is the dormant-case safety net.
-#if canImport(MetalFX)
-        let strokesFragmentSource: MTLTexture? = fragmentPassPlan.metalFXBundle == nil
-            ? strokesFragmentSourceTextureIfActive(settingsSnapshot, drawable: drawable)
-            : nil
-#else
-        let strokesFragmentSource = strokesFragmentSourceTextureIfActive(
-            settingsSnapshot,
-            drawable: drawable
-        )
-#endif
-        var strokesOutput: MTLTexture? = nil
-        if let strokesFragmentSource {
-            strokesOutput = encodeNavierStrokes(
+        // Present the offscreen source even when the fluid gust is closed or
+        // the composite fails. Convolution also uses this source independently
+        // of Navier Strokes, on the normal native-resolution fragment path.
+        if let source = fragmentPassPlan.postProcessSource {
+            let strokesOutput = encodeNavierStrokes(
                 commandBuffer: commandBuffer,
                 drawable: drawable,
-                source: strokesFragmentSource,
+                source: source,
                 settingsSnapshot: settingsSnapshot,
                 renderExtent: nil
             )
-        }
-        if let strokesOutput {
             blitComputeOutputToDrawable(
                 commandBuffer: commandBuffer,
                 drawable: drawable,
                 useEdgeOutput: false,
-                explicitSource: strokesOutput
+                explicitSource: strokesOutput ?? source,
+                convolution: settingsSnapshot.convolutionEffect
             )
         }
 
@@ -1896,15 +1878,14 @@ actor Renderer {
         return renderer
     }
 
-    /// Offscreen color the fragment path renders into while the fluid layer is
-    /// active (drawable format/size, per-view slices, `.renderTarget` because
+    /// Offscreen color used by convolution and the fluid layer when active (drawable format/size, per-view slices, `.renderTarget` because
     /// the primary fragment pass writes it). Gated by the same working-set
     /// reasoning as the compute path's auxiliary textures: rgba16Float is
     /// 8 B/px, and the blit/composite chain adds one full-size color target.
-    private func ensureStrokesFragmentSource(for drawable: LayerRenderer.Drawable) -> MTLTexture? {
+    private func ensurePostProcessFragmentSource(for drawable: LayerRenderer.Drawable) -> MTLTexture? {
         let source = drawable.colorTextures[0]
         let viewCount = max(1, drawable.views.count)
-        if let existing = strokesFragmentSourceTexture,
+        if let existing = postProcessFragmentSourceTexture,
            existing.width == source.width,
            existing.height == source.height,
            existing.arrayLength == viewCount,
@@ -1915,9 +1896,9 @@ actor Renderer {
         // estimate exceeds the compute path's budget (identity fallback).
         let estimatedBytes = source.width * source.height * viewCount * 8
         guard estimatedBytes <= 192 * 1024 * 1024 else {
-            if !hasLoggedStrokesSkip {
-                hasLoggedStrokesSkip = true
-                print("⚠️ Navier Strokes skipped: fragment-path source would use \(Int(Double(estimatedBytes) / 1048576.0)) MB")
+            if !hasLoggedPostProcessSkip {
+                hasLoggedPostProcessSkip = true
+                print("⚠️ Post processing skipped: fragment-path source would use \(Int(Double(estimatedBytes) / 1048576.0)) MB")
             }
             return nil
         }
@@ -1928,33 +1909,31 @@ actor Renderer {
         descriptor.height = source.height
         descriptor.arrayLength = viewCount
         descriptor.storageMode = .private
-        descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
+        descriptor.usage = [.shaderRead, .renderTarget]
         guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
-        texture.label = "NavierStrokes Fragment Source"
-        strokesFragmentSourceTexture = texture
+        texture.label = "Post Processing Fragment Source"
+        postProcessFragmentSourceTexture = texture
         return texture
     }
 
-    /// The fragment path's color override for this frame — the fluid layer's
-    /// offscreen source while the effect is active (allocated lazily), nil
-    /// otherwise (byte-identical direct rendering).
-    func strokesFragmentSourceTextureIfActive(
+    /// Allocate a shared readable source only when an output effect is ready.
+    /// Inactive effects use direct rendering without an extra color target.
+    func postProcessFragmentSourceTextureIfActive(
         _ settingsSnapshot: RenderSettingsSnapshot,
         drawable: LayerRenderer.Drawable
     ) -> MTLTexture? {
         let effect = settingsSnapshot.navierStrokesEffect
-        guard effect.isActive,
-              let strokes = ensureNavierStrokesRenderer(),
-              strokes.isReady(effect: effect) else {
-            // Inactive: drop the sim's allocations so the working set follows
-            // the effect (same policy as edgeOutputTexture).
-            if !effect.isActive {
-                navierStrokesRenderer?.releaseSimTextures()
-                strokesFragmentSourceTexture = nil
-            }
+        if !effect.isActive {
+            navierStrokesRenderer?.releaseSimTextures()
+        }
+        let strokesReady = effect.isActive && ensureNavierStrokesRenderer()?.isReady(effect: effect) == true
+        let convolutionReady = settingsSnapshot.convolutionEffect.isActive
+            && convolutionFilter.pipeline(for: drawable.colorTextures[0].pixelFormat) != nil
+        guard strokesReady || convolutionReady else {
+            postProcessFragmentSourceTexture = nil
             return nil
         }
-        return ensureStrokesFragmentSource(for: drawable)
+        return ensurePostProcessFragmentSource(for: drawable)
     }
 
     /// The physical/viewport region (pixels) the upstream path wrote this
@@ -2029,7 +2008,6 @@ actor Renderer {
             // follows the effect (same policy as edgeOutputTexture).
             if !effect.isActive {
                 navierStrokesRenderer?.releaseSimTextures()
-                strokesFragmentSourceTexture = nil
             }
             return nil
         }
@@ -2157,19 +2135,65 @@ actor Renderer {
         return (read: tex0, write: tex0)  // First frame: read=write (will be marked invalid)
     }
 
-    /// Copies compute output texture to drawable using blit encoder.
+    /// Applies convolution in physical pixel space, without changing scene depth.
+    /// Failure falls back to the normal copy for every eye.
+    private func encodeConvolutionToDrawable(
+        commandBuffer: MTLCommandBuffer,
+        drawable: LayerRenderer.Drawable,
+        source: MTLTexture,
+        effect: ConvolutionEffect
+    ) -> Bool {
+        for (eye, view) in drawable.views.enumerated() {
+            let mapping = view.textureMap
+            let destination = drawable.colorTextures[mapping.textureIndex]
+            var originX = max(0, Int(mapping.viewport.originX))
+            var originY = max(0, Int(mapping.viewport.originY))
+            var width = min(source.width, destination.width) - originX
+            var height = min(source.height, destination.height) - originY
+            let rateMaps = drawable.rasterizationRateMaps
+            if !rateMaps.isEmpty {
+                let perEye = rateMaps.count == drawable.views.count
+                let map = perEye ? rateMaps[eye] : rateMaps[0]
+                let physical = map.physicalSize(layer: perEye ? 0 : eye)
+                originX = 0
+                originY = 0
+                width = min(source.width, destination.width, physical.width)
+                height = min(source.height, destination.height, physical.height)
+            } else {
+                width = min(width, Int(mapping.viewport.width))
+                height = min(height, Int(mapping.viewport.height))
+            }
+            guard convolutionFilter.encode(
+                commandBuffer: commandBuffer,
+                source: source,
+                sourceSlice: eye,
+                destination: destination,
+                destinationSlice: mapping.sliceIndex,
+                region: MTLRegionMake2D(originX, originY, width, height),
+                effect: effect
+            ) else { return false }
+        }
+        return true
+    }
+
+    /// Copies compute or offscreen fragment output to the drawable.
     /// `explicitSource` (when set) is the Navier-Strokes composite output — the
     /// fluid layer's result replaces the raymarch/edge source for this frame.
     private func blitComputeOutputToDrawable(
         commandBuffer: MTLCommandBuffer,
         drawable: LayerRenderer.Drawable,
         useEdgeOutput: Bool,
-        explicitSource: MTLTexture? = nil
+        explicitSource: MTLTexture? = nil,
+        convolution: ConvolutionEffect = .off
     ) {
         let sourceTexture = explicitSource
             ?? ((useEdgeOutput && edgeDetectionPipeline != nil && edgeOutputTexture != nil)
                 ? edgeOutputTexture : computeOutputTexture)
         guard let sourceTexture else { return }
+        if convolution.isActive, encodeConvolutionToDrawable(
+            commandBuffer: commandBuffer, drawable: drawable,
+            source: sourceTexture, effect: convolution
+        ) { return }
         guard let blitEncoder = commandBuffer.makeBlitCommandEncoder() else { return }
         blitEncoder.label = "Copy Compute Output to Drawable"
         
@@ -2375,7 +2399,8 @@ actor Renderer {
             commandBuffer: commandBuffer,
             drawable: drawable,
             useEdgeOutput: edgeAppliedToEveryView && strokesOutput == nil,
-            explicitSource: strokesOutput
+            explicitSource: strokesOutput,
+            convolution: settingsSnapshot.convolutionEffect
         )
 
         return true

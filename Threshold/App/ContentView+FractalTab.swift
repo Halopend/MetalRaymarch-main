@@ -43,7 +43,7 @@ extension ContentView {
                             name: original.name,
                             id: original.id,
                             createdAt: original.createdAt,
-                            thumbnailData: generatedPresetPreviewData(named: original.name),
+                            thumbnailData: original.thumbnailData,
                             embeddedFormula: appModel.activeEmbeddedFormula
                         )
                         updated.tags = original.tags

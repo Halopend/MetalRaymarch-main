@@ -150,6 +150,34 @@ inline float macConvolutionWeight(constant MacBlitParams& params, int index) {
     return params.convolutionWeights[index / 4][index % 4];
 }
 
+// Vision Pro's offscreen source already contains foveated physical pixels.
+// Read those pixels directly; a second rate map or normalized full-texture UV
+// mapping would distort the image or sample the unwritten backing-texture tail.
+fragment float4 stereoConvolutionFragment(MacBlitVertexOut in [[stage_in]],
+                                          texture2d_array<float> source [[texture(0)]],
+                                          constant MacBlitParams& params [[buffer(0)]],
+                                          constant uint4& region [[buffer(1)]],
+                                          constant uint& eye [[buffer(2)]]) {
+    int2 p = int2(in.position.xy);
+    int2 lo = int2(region.xy);
+    int2 hi = lo + int2(region.zw) - 1;
+    float4 center = source.read(uint2(p), eye);
+    int size = clamp(int(params.convolution.z), 1, 5);
+    int radius = (size - 1) / 2;
+    float3 filtered = float3(0.0f);
+    for (int y = -2; y <= 2; ++y) {
+        for (int x = -2; x <= 2; ++x) {
+            if (abs(x) > radius || abs(y) > radius) continue;
+            int index = (y + radius) * size + x + radius;
+            filtered += source.read(uint2(clamp(p + int2(x, y), lo, hi)), eye).rgb
+                * macConvolutionWeight(params, index);
+        }
+    }
+    // Preserve passthrough coverage and linear EDR energy. Render attachments
+    // perform sRGB encoding when required by the drawable format.
+    return float4(mix(center.rgb, max(filtered, float3(0.0f)), params.convolution.y), center.a);
+}
+
 fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
                                 texture2d<float> source [[texture(0)]],
                                 constant MacBlitParams& params [[buffer(0)]]) {

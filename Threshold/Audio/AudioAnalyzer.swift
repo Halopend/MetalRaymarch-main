@@ -115,6 +115,39 @@ struct IOSMicrophoneAudioSessionPolicy: Equatable, Sendable {
     ])
 }
 
+/// Route notifications can describe session bookkeeping, not a disconnected
+/// microphone. Only spend the recovery budget when capture has actually stalled.
+struct MicrophoneRecoveryPolicy {
+    enum Decision: Equatable {
+        case keepRunning
+        case restart
+        case stop
+    }
+
+    private var attempts: [TimeInterval] = []
+    private static let attemptWindow: TimeInterval = 10
+    private static let maxAttempts = 3
+
+    mutating func reset() {
+        attempts.removeAll()
+    }
+
+    mutating func decision(at now: TimeInterval, changeTime: TimeInterval,
+                           engineIsRunning: Bool, lastSampleTime: TimeInterval) -> Decision {
+        // A fresh buffer AFTER the notification proves this route survived it.
+        // Do not mistake a recent buffer from the old route for healthy capture.
+        if engineIsRunning, lastSampleTime > changeTime,
+           now - lastSampleTime < 1 {
+            reset()
+            return .keepRunning
+        }
+        attempts.removeAll { now - $0 > Self.attemptWindow }
+        guard attempts.count < Self.maxAttempts else { return .stop }
+        attempts.append(now)
+        return .restart
+    }
+}
+
 #if !os(macOS)
 private enum IOSAudioSessionActivationResult: Sendable {
     case activated
@@ -165,11 +198,16 @@ private enum IOSAudioSessionController {
         }
 
         do {
-            try session.setCategory(
-                .playAndRecord,
-                mode: .default,
-                options: categoryOptions
-            )
+            // Reapplying the category can itself cause a route notification.
+            // Engine recovery normally already has the desired session policy.
+            if session.category != .playAndRecord || session.mode != .default
+                || session.categoryOptions != categoryOptions {
+                try session.setCategory(
+                    .playAndRecord,
+                    mode: .default,
+                    options: categoryOptions
+                )
+            }
             try session.setActive(true)
 
             guard session.isInputAvailable,
@@ -264,12 +302,10 @@ class AudioAnalyzer {
     // coalesces into one restart; repeated failures give up and surface an
     // error instead of looping.
     @ObservationIgnored private var restartTask: Task<Void, Never>?
-    @ObservationIgnored private var restartAttempts: [TimeInterval] = []
+    @ObservationIgnored private var recoveryPolicy = MicrophoneRecoveryPolicy()
     /// Invalidates an activation that completes after Stop or a newer restart.
     @ObservationIgnored private var captureTransitionGeneration: UInt64 = 0
     private static let restartDebounce: Duration = .milliseconds(500)
-    private static let maxRestartAttempts = 3
-    private static let restartAttemptWindow: TimeInterval = 10
 
     // Envelope smoothing state (MainActor only; applied in tickEnvelopes).
     @ObservationIgnored private var lastTickTime: TimeInterval = 0
@@ -296,9 +332,16 @@ class AudioAnalyzer {
     @discardableResult
     func startCaptureIfNeeded() async -> Bool {
         guard !isMicrophoneCapturing else { return true }
+        restartTask?.cancel()
+        restartTask = nil
+        recoveryPolicy.reset()
+        captureTransitionGeneration &+= 1
+        let generation = captureTransitionGeneration
         errorMessage = nil
 
-        guard await checkMicrophonePermission() else {
+        let hasPermission = await checkMicrophonePermission()
+        guard generation == captureTransitionGeneration else { return false }
+        guard hasPermission else {
             #if os(macOS)
             errorMessage = "Microphone access denied. Enable Threshold in System Settings -> Privacy & Security -> Microphone. If you recently changed the bundle identifier, macOS treats it as a new app and you must re-enable access."
             #else
@@ -307,10 +350,8 @@ class AudioAnalyzer {
             return false
         }
 
-        captureTransitionGeneration &+= 1
-        let generation = captureTransitionGeneration
         await setupAudioCapture(expectedGeneration: generation)
-        return isMicrophoneCapturing
+        return generation == captureTransitionGeneration && isMicrophoneCapturing
     }
 
     /// Stop capturing audio
@@ -318,10 +359,8 @@ class AudioAnalyzer {
         captureTransitionGeneration &+= 1
         restartTask?.cancel()
         restartTask = nil
+        recoveryPolicy.reset()
         teardownEngine()
-        #if !os(macOS)
-        removeSessionObservers()
-        #endif
         if !isExternalCapturing {
             core.deactivate()
         }
@@ -440,12 +479,13 @@ class AudioAnalyzer {
         guard sessionObservers.isEmpty else { return }
         let center = NotificationCenter.default
         let session = AVAudioSession.sharedInstance()
+        let generation = captureTransitionGeneration
         sessionObservers.append(center.addObserver(
             forName: AVAudioSession.interruptionNotification, object: session, queue: .main
         ) { [weak self] notification in
             let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             MainActor.assumeIsolated {
-                guard let self, let rawType,
+                guard let self, self.captureTransitionGeneration == generation, let rawType,
                       let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
                 if type == .ended {
                     self.scheduleEngineRestart()
@@ -455,7 +495,10 @@ class AudioAnalyzer {
         sessionObservers.append(center.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: session, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleEngineRestart() }
+            MainActor.assumeIsolated {
+                guard let self, self.captureTransitionGeneration == generation else { return }
+                self.scheduleEngineRestart()
+            }
         })
     }
 
@@ -551,6 +594,11 @@ class AudioAnalyzer {
     }
 
     private func teardownEngine() {
+        #if !os(macOS)
+        // Do not observe the route changes caused by our own teardown/activation.
+        // Successful setup installs fresh observers for the new generation.
+        removeSessionObservers()
+        #endif
         if let configurationChangeObserver {
             NotificationCenter.default.removeObserver(configurationChangeObserver)
         }
@@ -568,40 +616,50 @@ class AudioAnalyzer {
     /// this observer the tap silently dies while the UI still claims the mic
     /// is live.
     private func installConfigurationChangeObserver(for engine: AVAudioEngine) {
+        let generation = captureTransitionGeneration
         configurationChangeObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleEngineRestart() }
+            MainActor.assumeIsolated {
+                guard let self, self.captureTransitionGeneration == generation else { return }
+                self.scheduleEngineRestart()
+            }
         }
     }
 
     private func scheduleEngineRestart() {
         guard isMicrophoneCapturing, restartTask == nil else { return }
+        let changeTime = ProcessInfo.processInfo.systemUptime
         restartTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.restartDebounce)
             guard let self, !Task.isCancelled else { return }
-            self.restartTask = nil
-            await self.restartCaptureAfterConfigurationChange()
+            // Keep coalescing notifications while asynchronous activation runs.
+            await self.restartCaptureAfterConfigurationChange(changeTime: changeTime)
+            if !Task.isCancelled { self.restartTask = nil }
         }
     }
 
-    private func restartCaptureAfterConfigurationChange() async {
+    private func restartCaptureAfterConfigurationChange(changeTime: TimeInterval) async {
         guard isMicrophoneCapturing else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        restartAttempts.removeAll { now - $0 > Self.restartAttemptWindow }
+        let decision = recoveryPolicy.decision(at: now, changeTime: changeTime,
+            engineIsRunning: audioEngine?.isRunning == true, lastSampleTime: lastSampleTime)
+        guard decision != .keepRunning else { return }
 
+        captureTransitionGeneration &+= 1
+        let generation = captureTransitionGeneration
         teardownEngine()
         isMicrophoneCapturing = false
 
-        guard restartAttempts.count < Self.maxRestartAttempts else {
+        guard decision == .restart else {
             core.deactivate()
             refreshCaptureState(resetLevelsWhenIdle: true)
-            errorMessage = "Audio input stopped after repeated device changes. Press Start to try again."
+            errorMessage = "Microphone capture could not recover after repeated interruptions. Press Start to try again."
+            #if !os(macOS)
+            await IOSAudioSessionController.deactivate()
+            #endif
             return
         }
-        restartAttempts.append(now)
-        captureTransitionGeneration &+= 1
-        let generation = captureTransitionGeneration
 
         // Re-reads the (possibly new) device format and re-locks band indices.
         await setupAudioCapture(expectedGeneration: generation)

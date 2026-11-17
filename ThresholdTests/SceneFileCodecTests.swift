@@ -20,7 +20,10 @@ struct SceneFileCodecTests {
         let compressed = try SceneFileCodec.encode(scene, encoder: encoder)
         #expect(SceneFileCodec.isCompressed(compressed))
         #expect(compressed.count < json.count / 2)
-        #expect(try SceneFileCodec.jsonData(from: compressed) == json)
+        #expect(try SceneFileCodec.jsonData(from: compressed).count < json.count)
+        // The raw-data API is still byte-preserving, including whitespace.
+        #expect(try SceneFileCodec.jsonData(from: SceneFileCodec.compressJSON(json)) == json)
+        #expect(encoder.outputFormatting == [.prettyPrinted, .sortedKeys])
         #expect(try SceneFileCodec.decode(Document.self, from: compressed, decoder: decoder) == scene)
         #expect(try SceneFileCodec.decode(Document.self, from: json, decoder: decoder) == scene)
     }
@@ -30,6 +33,65 @@ struct SceneFileCodecTests {
         #expect(try SceneFileCodec.compressJSON(json) == json)
         #expect(!SceneFileCodec.isCompressed(json))
         #expect(try SceneFileCodec.jsonData(from: json) == json)
+    }
+
+    @Test func encodingStrategiesAndStringWhitespaceArePreserved() throws {
+        struct Payload: Encodable {
+            var createdAt = Date(timeIntervalSince1970: 12345)
+            var binaryData = Data([0, 1, 2, 255])
+            var nonFinite = Double.infinity
+            var shaderSource = "float3 shade() {\n    return float3(1);\n}\n"
+            func encode(to encoder: Encoder) throws {
+                #expect(encoder.userInfo[CodingUserInfoKey(rawValue: "test")!] as? String == "present")
+                var c = encoder.container(keyedBy: Keys.self)
+                try c.encode(createdAt, forKey: .createdAt)
+                try c.encode(binaryData, forKey: .binaryData)
+                try c.encode(nonFinite, forKey: .nonFinite)
+                try c.encode(shaderSource, forKey: .shaderSource)
+            }
+            enum Keys: String, CodingKey { case createdAt, binaryData, nonFinite, shaderSource }
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .secondsSince1970
+        encoder.dataEncodingStrategy = .custom { data, encoder in
+            var c = encoder.singleValueContainer()
+            try c.encode(Array(data))
+        }
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        encoder.userInfo[CodingUserInfoKey(rawValue: "test")!] = "present"
+        let payload = Payload()
+        let before = try encoder.encode(payload)
+        let compact = try SceneFileCodec.jsonData(from: SceneFileCodec.encode(payload, encoder: encoder))
+        let beforeObject = try #require(JSONSerialization.jsonObject(with: before) as? NSDictionary)
+        let afterObject = try #require(JSONSerialization.jsonObject(with: compact) as? NSDictionary)
+        #expect(beforeObject == afterObject)
+        #expect(afterObject["shader_source"] as? String == payload.shaderSource)
+        #expect(try encoder.encode(payload) == before)
+    }
+
+    @Test func savedSceneIsSmallerWithoutDroppingFields() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let original = try Data(contentsOf: root.appendingPathComponent("Threshold/Examples/Scenes/Whisp_F2466BAD.thresh"))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let scene = try SceneFileCodec.decode(FractalPreset.self, from: original, decoder: decoder)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let prettyJSON = try encoder.encode(scene)
+        let previous = try SceneFileCodec.compressJSON(prettyJSON)
+        let compact = try SceneFileCodec.encode(scene, encoder: encoder)
+        let compactJSON = try SceneFileCodec.jsonData(from: compact)
+        #expect(compact.count < previous.count * 3 / 4)
+        #expect(try #require(JSONSerialization.jsonObject(with: prettyJSON) as? NSDictionary)
+            == #require(JSONSerialization.jsonObject(with: compactJSON) as? NSDictionary))
+        let restored = try SceneFileCodec.decode(FractalPreset.self, from: compact, decoder: decoder)
+        #expect(restored.sceneState == scene.sceneState)
+        #expect(restored.tags == scene.tags)
+        #expect(restored.resolvedSurfaceEffect == scene.resolvedSurfaceEffect)
+        print("Scene compression (Whisp): existing file \(original.count) bytes; previous encoder \(previous.count); compact encoder \(compact.count)")
     }
 
     @Test func damagedAndTruncatedFilesAreRejected() throws {
