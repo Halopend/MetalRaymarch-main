@@ -121,7 +121,6 @@ struct ParameterDescriptor: Sendable, Identifiable {
 
     var id: String { spec.id }
     var controlID: ControlID { spec.controlID }
-    func clamp(_ value: Float) -> Float { spec.clamp(value) }
 }
 
 struct ToggleDescriptor: Sendable, Identifiable {
@@ -284,7 +283,7 @@ enum ParameterCatalog {
                 commit: { $0.push(\.safetyBubbleRadius, value: $0.safetyBubble.radius) })),
 
         // Gradient phase offset ("Color Offset"). Routed like saturation but without
-        // the animation-playback offset path (no writeAudioOffset), matching colorMix.
+        // the animation-playback offset path (no playback binding), matching colorMix.
         routedDescriptor(
             ControlCatalog.gradientOffset,
             placement: .presented(route: .look(.mapping), section: "Gradient Mapping", order: 1, presentations: .all),
@@ -423,9 +422,7 @@ enum ParameterCatalog {
             ui: UIBinding(read: uiRead, write: uiWrite, persists: true),
             settings: SettingsBinding(
                 read: settingsRead,
-                write: settingsWrite,
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil
+                write: settingsWrite
             )
         )
     }
@@ -792,8 +789,7 @@ enum ParameterCatalog {
             music: nil,
             ui: UIBinding(read: { _ in spec.defaultValue }, write: { _, _ in }, persists: false),
             settings: SettingsBinding(
-                read: read, write: write,
-                writeAudioOffset: nil, audioOffsetActiveDuringPlayback: nil
+                read: read, write: write
             )
         )
     }

@@ -731,7 +731,6 @@ extension ContentView {
     // Spherical Inversion + Sphere Projection now render inside the Transformations
     // section (Shape → Transform) as active "SPACE" cards, add-able from its ✚ menu.
     // See `TransformationsSection.sphericalInversionCard` / `sphereProjectionCard`.
-    // The `ModuleUISection.sphereProjection(cache:)` factory is retained there.
 
     // ── Acceleration panel: the gamut of march speedup techniques ──
     // Each control trades a little quality for frame rate in a different way.

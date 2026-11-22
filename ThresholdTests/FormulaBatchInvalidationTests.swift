@@ -46,12 +46,18 @@ struct FormulaBatchInvalidationTests {
 
         let original = makeFormula(id: "test.invalidation.same-id", params: [
             FormulaParamDescriptor(index: 0, name: "Alpha", default: 1.0,
-                                   min: 0.0, max: 2.0, step: 0.01)
+                                   min: 0.0, max: 2.0, step: 0.01),
+            FormulaParamDescriptor(index: 2, name: "Flag", default: 1,
+                                   min: 0, max: 1, step: 1, isBool: true),
+            FormulaParamDescriptor(index: 3, name: "Hidden", default: 0,
+                                   min: 0, max: 1, step: 0.01, isHidden: true)
         ])
         FormulaCatalog.shared.registerEphemeral(original)
         let batchBefore = ParameterNodeRegistry.shared.formulaBatch(for: .custom)
         #expect(batchBefore.floatNodeByFormulaIndex[0]?.range == 0.0...2.0)
         #expect(batchBefore.floatNodeByFormulaIndex[1] == nil)
+        #expect(batchBefore.allNodes.map(\.name) == ["Alpha", "Flag"])
+        #expect(batchBefore.boolNodes.count == 1)
 
         // Live edit: SAME id, new param set (renamed slot 0 with a new range,
         // plus a brand-new slot 1).
@@ -59,13 +65,17 @@ struct FormulaBatchInvalidationTests {
             FormulaParamDescriptor(index: 0, name: "Beta", default: 3.0,
                                    min: 0.5, max: 4.0, step: 0.01),
             FormulaParamDescriptor(index: 1, name: "Gamma", default: 0.25,
-                                   min: 0.0, max: 1.0, step: 0.01)
+                                   min: 0.0, max: 1.0, step: 0.01),
+            FormulaParamDescriptor(index: 2, name: "Continuous Flag", default: 0.5,
+                                   min: -1, max: 1, step: 0.01)
         ])
         FormulaCatalog.shared.registerEphemeral(edited)
 
         let batchAfter = ParameterNodeRegistry.shared.formulaBatch(for: .custom)
         #expect(batchAfter.floatNodeByFormulaIndex[0]?.range == 0.5...4.0)
         #expect(batchAfter.floatNodeByFormulaIndex[1] != nil)
+        #expect(batchAfter.boolNodes.isEmpty)
+        #expect(batchAfter.floatNodeByFormulaIndex[2]?.range == -1...1)
     }
 
     @Test("Unregistering the ephemeral formula empties the custom batch")

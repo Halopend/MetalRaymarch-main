@@ -101,16 +101,12 @@ The iPad app intentionally does not declare `NSAppIntentsUsageDescription` or
 automatically. The older visionOS plist still contains those legacy, unused keys.
 The microphone usage description is required separately for live audio input.
 
-## Quarantined WIP — do not use as reference
+## Implementation reference
 
-`Threshold/App/Intents/ThresholdAppIntents.swift` contains an **older, unfinished**
-App Intents design (mood presets, lighting/tempo intents, `SceneEntity` /
-`MusicPresetEntity`, `ThresholdAppShortcuts`). It is wrapped in
-`#if ENABLE_WIP_APP_INTENTS` — a flag that is **not defined anywhere**, so none of
-it compiles or registers. It was quarantined 2026-07-01 because its folder is
-auto-included in every target by the synchronized group and its errors were
-breaking all builds. Ignore it unless you intend to finish and un-gate it; the
-shipping surface is entirely in `AppIntents.swift`.
+The shipping App Intents and shortcuts are implemented in `AppIntents.swift`.
+The unfinished, compile-disabled alternate design was removed during the Swift
+architecture refactor; it never registered intents or shortcuts. Its historical
+source remains available in Git before that refactor.
 
 ## Requirements
 

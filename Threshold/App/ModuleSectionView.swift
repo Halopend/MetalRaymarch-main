@@ -18,7 +18,7 @@
 //  hand-written section is: declare its `ModuleUISection` factory + render it.
 //
 //  Closures are `@MainActor` (the live store, ControlStateStore, is MainActor-
-//  isolated) — mirroring the FloatParameterNode read/write closure pattern.
+//  isolated) — mirroring the ParameterNode read/write closure pattern.
 //
 
 import SwiftUI
@@ -133,73 +133,10 @@ struct ModuleSectionView: View {
     }
 }
 
-// MARK: - Space-module section factories
-//
-// These declare the live bindings for the SpaceModule's UI boxes. They render the
-// same params SpaceModule routes on scene-load (sphereProjection*, spaceWarpStrength)
-// at its declared route — the UI and the module now describe the same controls.
+// MARK: - Lighting section factory
 
 extension ModuleUISection {
 
-    /// Sphere Projection box — capability-gated on `.sphereProjection`, with an
-    /// enable toggle and two sliders shown once enabled. Behavior-identical to the
-    /// former hand-written `sphereProjectionSection`.
-    @MainActor
-    static func sphereProjection(cache: ControlStateStore) -> ModuleUISection {
-        let isMandelbox = cache.fractalType == .mandelbox
-        return ModuleUISection(
-            title: "Sphere Projection",
-            icon: AppIcons.globeAsiaAustralia,
-            description: isMandelbox
-                ? "Radially projects each fold onto a sphere right after the sphere-fold step — the \u{201C}accidental sphere\u{201D} look. Box detail melts into a glowing spherical shell."
-                : "Warps space radially toward a sphere before the fractal is evaluated — pulls this shape\u{2019}s detail onto a spherical shell. Blend low for a subtle bulge, high for a full sphere melt.",
-            isAvailable: { cache.fractalType.supports(.sphereProjection) },
-            enabled: ModuleToggle(get: { cache.display.sphereProjectionEnabled },
-                                  set: { newValue in
-                                      cache.display.sphereProjectionEnabled = newValue
-                                      cache.commitSphereProjection()
-                                  }),
-            controls: [
-                ModuleSliderControl(
-                    label: "Projection", icon: "circle.lefthalf.filled",
-                    range: ControlCatalog.sphereProjectionBlend.range,
-                    get: { cache.display.sphereProjectionBlend },
-                    set: { cache.display.sphereProjectionBlend = $0 },
-                    commit: { cache.commitSphereProjection() },
-                    isVisible: { cache.display.sphereProjectionEnabled },
-                    musicTargetID: ParameterTargetID.Space.sphereProjectionBlend),
-                ModuleSliderControl(
-                    label: "Projection Radius", icon: "circle",
-                    range: ControlCatalog.sphereProjectionRadius.range,
-                    get: { cache.display.sphereProjectionRadius },
-                    set: { cache.display.sphereProjectionRadius = $0 },
-                    commit: { cache.commitSphereProjection() },
-                    isVisible: { cache.display.sphereProjectionEnabled },
-                    musicTargetID: ParameterTargetID.Space.sphereProjectionRadius),
-            ],
-            accent: .teal)
-    }
-
-    /// Space Warp box — the cross-platform space-module seam (built-in "Twist";
-    /// loadable `.threshfx` space effects override the GPU function). Binds the
-    /// warp strength straight to RenderSettings.
-    @MainActor
-    static func spaceWarp(renderSettings: RenderSettings) -> ModuleUISection {
-        ModuleUISection(
-            title: "Space Warp",
-            icon: "tornado",
-            description: "A domain-space twist applied to this fractal before it is evaluated. The built-in default twists about the vertical axis; loadable space-effect plugins replace it. 0 = off.",
-            controls: [
-                ModuleSliderControl(
-                    label: "Twist", icon: "tornado",
-                    range: ControlCatalog.spaceWarpStrength.range,
-                    get: { renderSettings.spaceWarpStrength },
-                    set: { renderSettings.spaceWarpStrength = $0 }),
-            ],
-            accent: .purple)
-    }
-
-    // MARK: - Lighting-module section factories
 
     /// Pulse box (Effects → Dynamic): two sliders sharing the pulse enable. The
     /// "Pulse Speed" slider shows the enable switch; "Pulse Amount" greys with it.

@@ -185,15 +185,18 @@ closing that row. Target-platform input and signed services need device checks.
 
 ## Progress
 
+Implementation and validation are tracked separately in the
+[implementation checklist](SWIFT_REFACTOR_CHECKLIST.md).
+
 - Phase 0: branch and baseline captured; original macOS source builds successfully.
 - Phase 1, checkpoint 1A: shared key-path bindings for 55 presentation scalars
   and 11 routed UI bindings; routed descriptors obtain their engine facets once.
   Scene modules are immutable, compiler-checked Sendable values instead of a
   base class and two unchecked-Sendable subclasses. All 16 routed IDs, 58
   presentation IDs, and 50 module parameter names retain declaration order.
-- Measured checkpoint: **96,045 production lines**, **361 net lines removed
-  (0.37%)**. Phase 1 remains in progress; its remaining allocation is 1,139 lines.
-  Another 38,202 lines must be removed to reach the 40% threshold.
+- Measured checkpoint 1A: **96,045 production lines**, **361 net lines removed
+  (0.37%)**. At that checkpoint 1,139 lines remained in the phase allocation.
+  See the checklist for current counts and remaining work.
 - Validation: macOS, iOS, and visionOS Debug builds passed. One clean serial
   focused run passed **27 tests in 3 suites**: ParameterCatalogTests,
   ParameterCompositionTests, and SpaceModuleTests. The added parameterized
@@ -202,7 +205,9 @@ closing that row. Target-platform input and signed services need device checks.
 - Validation limits: the full suite, Release builds, Quick Look render gate,
   manual/device behavior, signed iCloud, and performance checks have not run for
   this checkpoint. They remain phase/final acceptance obligations above.
-- Phases 2–6: planned; their reduction budgets have not been achieved.
+- Checkpoint 1B/2A: node/binding consolidation is implemented and domain-backed
+  storage has started. Phase 1 budget reconciliation and Phase 2 canonical-state
+  work remain open; Phases 3–6 have not started. Current status is in the checklist.
 
 The focused run used the selected developer directory and headless host
 environment from `Scripts/build.sh`, with `xcodebuild clean test`, the macOS

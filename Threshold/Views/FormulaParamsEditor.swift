@@ -16,7 +16,7 @@ extension EnvironmentValues {
 struct ParameterNodeGroup: Identifiable {
     let id: String
     let triplet: GestureBindableTriplet?
-    let nodes: [AnyParameterNodeBase]
+    let nodes: [ParameterNode]
 }
 
 private struct FormulaParameterSection: Identifiable {
@@ -93,7 +93,7 @@ struct FormulaParamsEditor: View {
         return sections
     }
 
-    private func displayName(for node: AnyParameterNodeBase) -> String? {
+    private func displayName(for node: ParameterNode) -> String? {
         guard cache.fractalType == .theliPseudoKleinian else { return nil }
         let names = [
             "Size", "Box Size X", "Box Size Y", "Box Size Z",
@@ -191,7 +191,7 @@ struct FormulaParamsEditor: View {
 private struct ParameterNodeRow: View {
     private var operationFrameIndex: UInt64 { UInt64(Date().timeIntervalSince1970 * 1000) }
     @Bindable var cache: ControlStateStore
-    let node: AnyParameterNodeBase
+    let node: ParameterNode
     var displayName: String? = nil
 
     /// When true, shows the sensitivity slider instead of the parameter slider.
@@ -240,7 +240,8 @@ private struct ParameterNodeRow: View {
     }
 
     var body: some View {
-        if let boolNode = node as? BoolParameterNode {
+        if node.kind == .toggle {
+            let boolNode = node
             HStack(spacing: 8) {
                 Image(systemName: boolNode.icon).font(.caption).frame(width: 16)
                 Text(boolNode.name)
@@ -249,7 +250,7 @@ private struct ParameterNodeRow: View {
                     .lineLimit(1)
                 Spacer()
                 Toggle("", isOn: Binding<Bool>(
-                    get: { boolNode.readValue(cache) },
+                    get: { boolNode.readValue(cache) > 0.5 },
                     set: { value in
                         cache.dispatchParameterOperation(
                             ParameterOperation(
@@ -268,7 +269,8 @@ private struct ParameterNodeRow: View {
             .frame(height: 32)
         }
 
-        if let floatNode = node as? FloatParameterNode {
+        if node.kind == .scalar {
+            let floatNode = node
             ZStack {
                 // ── FRONT: Normal parameter slider ──
                 if !isFlipped {
@@ -302,7 +304,7 @@ private struct ParameterNodeRow: View {
     // MARK: - Front Face (Parameter Slider)
 
     @ViewBuilder
-    private func frontFace(floatNode: FloatParameterNode) -> some View {
+    private func frontFace(floatNode: ParameterNode) -> some View {
         // The live music-modulated value is shown by the DerivedValueGhost marker
         // overlaid on the slider track (EffectSliderRow `musicTargetID`), so no
         // separate diagnostic bar is needed here.
@@ -310,7 +312,7 @@ private struct ParameterNodeRow: View {
     }
 
     @ViewBuilder
-    private func frontFaceControls(floatNode: FloatParameterNode) -> some View {
+    private func frontFaceControls(floatNode: ParameterNode) -> some View {
         HStack(spacing: 4) {
             EffectSliderRow(
                 icon: floatNode.icon,
@@ -394,7 +396,7 @@ private struct ParameterNodeRow: View {
     // MARK: - Back Face (Gesture Sensitivity + Music Shortcuts)
 
     @ViewBuilder
-    private func backFace(floatNode: FloatParameterNode) -> some View {
+    private func backFace(floatNode: ParameterNode) -> some View {
         VStack(spacing: 4) {
             // ── Row 1: Gesture sensitivity ──
             HStack(spacing: 8) {
@@ -464,7 +466,8 @@ private struct ParameterNodeRow: View {
     }
 
     private var floatGestureBinding: GestureActionBinding? {
-        guard let floatNode = node as? FloatParameterNode else { return nil }
+        guard node.kind == .scalar else { return nil }
+        let floatNode = node
         let pieces = floatNode.id.split(separator: ".")
         guard pieces.count >= 3, let index = Int(pieces[2]) else { return nil }
         return .parameter(GestureBindableParameter(
@@ -492,7 +495,7 @@ private struct ParameterNodeRow: View {
 /// Segmented control for quickly selecting common Mandelbulb integer power values.
 private struct PowerQuickPicker: View {
     @Bindable var cache: ControlStateStore
-    let node: AnyParameterNodeBase
+    let node: ParameterNode
 
     private static let presets: [(label: String, value: Float)] = [
         ("2", 2), ("3", 3), ("4", 4), ("5", 5),
@@ -500,7 +503,7 @@ private struct PowerQuickPicker: View {
     ]
 
     private var currentPower: Float {
-        (node as? FloatParameterNode)?.readValue(cache) ?? 8
+        node.kind == .scalar ? node.readValue(cache) : 8
     }
 
     /// Selected index matching one of the presets, or nil if the slider is at a custom value.
@@ -534,7 +537,8 @@ private struct PowerQuickPicker: View {
     }
 
     private func applyPower(_ value: Float) {
-        guard let floatNode = node as? FloatParameterNode else { return }
+        guard node.kind == .scalar else { return }
+        let floatNode = node
         // Write directly to cache so the slider binding refreshes immediately
         floatNode.writeValue(cache, value)
         // Also dispatch through the parameter operation system for render settings

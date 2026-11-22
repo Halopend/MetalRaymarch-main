@@ -14,120 +14,34 @@ struct ParameterGroup: Hashable, Codable, Sendable {
     let title: String
 }
 
-// MARK: - Core Node Protocol
+// MARK: - Parameter projection
 
-/// @unchecked Sendable justification: immutable metadata only.
-class AnyParameterNodeBase: @unchecked Sendable, Identifiable {
-    let id: String
-    let name: String
+/// UI projection of one parameter. Both controls use Float operations at the
+/// engine boundary; toggle presentation reads/writes normalized 0/1 values.
+/// Mutable layer history remains exclusively in ParameterPipeline.
+struct ParameterNode: Sendable, Identifiable {
+    enum Kind: Sendable { case scalar, toggle }
+
+    let spec: ControlSpec
     let group: ParameterGroup?
-    let icon: String
     let isGestureMappable: Bool
-    let motionStrategy: ParameterMotionStrategy
+    let kind: Kind
+    let ui: UIBinding
 
-    init(id: String,
-         name: String,
-         group: ParameterGroup?,
-         icon: String,
-         isGestureMappable: Bool,
-         motionStrategy: ParameterMotionStrategy) {
-        self.id = id
-        self.name = name
-        self.group = group
-        self.icon = icon
-        self.isGestureMappable = isGestureMappable
-        self.motionStrategy = motionStrategy
-    }
+    var id: String { spec.id }
+    var name: String { spec.name }
+    var icon: String { spec.icon }
+    var range: ClosedRange<Float> { spec.range }
+    var motionStrategy: ParameterMotionStrategy { spec.motionStrategy }
+    var readValue: @MainActor @Sendable (ControlStateStore) -> Float { ui.read }
+    var writeValue: @MainActor @Sendable (ControlStateStore, Float) -> Void { ui.write }
 }
 
-/// Immutable parameter metadata and MainActor-isolated UI projections.
-/// ParameterPipeline is the sole owner of mutable parameter layer state.
-class FloatParameterNode: AnyParameterNodeBase, @unchecked Sendable {
-    let range: ClosedRange<Float>
-    let readValue: @MainActor (ControlStateStore) -> Float
-    let writeValue: @MainActor (ControlStateStore, Float) -> Void
-
-    init(id: String,
-         name: String,
-         group: ParameterGroup?,
-         icon: String,
-         defaultValue: Float,
-         range: ClosedRange<Float>,
-         isGestureMappable: Bool,
-         motionStrategy: ParameterMotionStrategy = .layerLerp,
-         readValue: @MainActor @escaping (ControlStateStore) -> Float,
-         writeValue: @MainActor @escaping (ControlStateStore, Float) -> Void) {
-        self.range = range
-        self.readValue = readValue
-        self.writeValue = writeValue
-        super.init(id: id,
-                   name: name,
-                   group: group,
-                   icon: icon,
-                   isGestureMappable: isGestureMappable,
-                   motionStrategy: motionStrategy)
-    }
-
-
-}
-
-extension FloatParameterNode {
-    /// Build a live node from a canonical `ControlSpec`, supplying only the
-    /// consumer-specific bits (grouping, gesture-mappability, and the read/write
-    /// closures). Range/default/name/icon/motion come from the spec — the single
-    /// source of truth — so the node cannot drift from the dispatcher, music, or
-    /// UI layers.
-    convenience init(spec: ControlSpec,
-                     group: ParameterGroup?,
-                     isGestureMappable: Bool,
-                     readValue: @MainActor @escaping (ControlStateStore) -> Float,
-                     writeValue: @MainActor @escaping (ControlStateStore, Float) -> Void) {
-        self.init(id: spec.id,
-                  name: spec.name,
-                  group: group,
-                  icon: spec.icon,
-                  defaultValue: spec.defaultValue,
-                  range: spec.range,
-                  isGestureMappable: isGestureMappable,
-                  motionStrategy: spec.motionStrategy,
-                  readValue: readValue,
-                  writeValue: writeValue)
-    }
-
-    /// Build a live node straight from an authored `ParameterDescriptor`: spec, gesture
-    /// flag, and the @MainActor UI read/write pair all come from one place. Only the
-    /// display `group` is supplied by the caller (Slice 4).
-    convenience init(descriptor: ParameterDescriptor, group: ParameterGroup?) {
-        self.init(spec: descriptor.spec,
-                  group: group,
+extension ParameterNode {
+    init(descriptor: ParameterDescriptor, group: ParameterGroup?) {
+        self.init(spec: descriptor.spec, group: group,
                   isGestureMappable: descriptor.gesture?.isMappable ?? false,
-                  readValue: descriptor.ui.read,
-                  writeValue: descriptor.ui.write)
-    }
-}
-
-/// @unchecked Sendable justification: stores immutable metadata plus MainActor-only closures.
-final class BoolParameterNode: AnyParameterNodeBase, @unchecked Sendable {
-    let readValue: @MainActor (ControlStateStore) -> Bool
-    let writeValue: @MainActor (ControlStateStore, Bool) -> Void
-
-    init(id: String,
-         name: String,
-         group: ParameterGroup?,
-         icon: String,
-         defaultValue: Bool,
-         isGestureMappable: Bool,
-         motionStrategy: ParameterMotionStrategy = .none,
-         readValue: @MainActor @escaping (ControlStateStore) -> Bool,
-         writeValue: @MainActor @escaping (ControlStateStore, Bool) -> Void) {
-        self.readValue = readValue
-        self.writeValue = writeValue
-        super.init(id: id,
-                   name: name,
-                   group: group,
-                   icon: icon,
-                   isGestureMappable: isGestureMappable,
-                   motionStrategy: motionStrategy)
+                  kind: .scalar, ui: descriptor.ui)
     }
 }
 
@@ -296,19 +210,19 @@ struct ParameterLayerStack: Sendable {
 
 struct ParameterNodeBatch: Sendable {
     let fractalType: FractalModelType
-    let floatNodes: [FloatParameterNode]
-    let boolNodes: [BoolParameterNode]
-    let floatNodeByFormulaIndex: [Int: FloatParameterNode]
+    let floatNodes: [ParameterNode]
+    let boolNodes: [ParameterNode]
+    let floatNodeByFormulaIndex: [Int: ParameterNode]
 
     /// Combined view for UI iteration (float + bool nodes in original order).
-    var allNodes: [AnyParameterNodeBase] {
-        (floatNodes as [AnyParameterNodeBase]) + (boolNodes as [AnyParameterNodeBase])
+    var allNodes: [ParameterNode] {
+        floatNodes + boolNodes
     }
 
     init(fractalType: FractalModelType,
-         floatNodes: [FloatParameterNode] = [],
-         boolNodes: [BoolParameterNode] = [],
-         floatNodeByFormulaIndex: [Int: FloatParameterNode] = [:]) {
+         floatNodes: [ParameterNode] = [],
+         boolNodes: [ParameterNode] = [],
+         floatNodeByFormulaIndex: [Int: ParameterNode] = [:]) {
         self.fractalType = fractalType
         self.floatNodes = floatNodes
         self.boolNodes = boolNodes
@@ -317,85 +231,51 @@ struct ParameterNodeBatch: Sendable {
 }
 
 /// Startup-built registry of parameter nodes shared across UI and rendering.
-/// @unchecked Sendable justification: mutable custom-formula batches are rebuilt
-/// on demand behind `formulaBatchLock`; the singleton is otherwise read-mostly.
-final class ParameterNodeRegistry: @unchecked Sendable {
+/// Formula batches are rebuilt behind a Mutex; all published nodes are values.
+final class ParameterNodeRegistry: Sendable {
     static let shared = ParameterNodeRegistry()
 
-    private var formulaBatches: [FractalModelType: ParameterNodeBatch]
-    /// Registration token (id + revision) the cached `.custom` batch was built
-    /// from — NOT the bare descriptor id: a live formula edit re-registers the
-    /// same id with different params, which must invalidate the batch.
-    private var customBatchToken: String?
-    private let formulaBatchLock = NSLock()
-    /// Core parameter nodes (fractalScale, colorMix).
-    /// Keyed by their canonical targetID string (e.g. "core.fractalScale").
-    let coreNodes: [String: FloatParameterNode]
-    /// Effect parameter nodes (glow, fog, bloom, hueSpeed, saturation).
-    let effectNodes: [String: FloatParameterNode]
+    private struct FormulaState: Sendable {
+        var batches: [FractalModelType: ParameterNodeBatch]
+        // Revision, not just formula ID: editing the same formula must rebuild.
+        var customBatchToken: String?
+    }
+    private let formulaState: Mutex<FormulaState>
+    let routedNodes: [String: ParameterNode]
 
     private init() {
-        let coreAndEffectNodes = Self.buildCoreAndEffectNodes()
-        self.coreNodes = coreAndEffectNodes.core
-        self.effectNodes = coreAndEffectNodes.effect
+        routedNodes = Dictionary(uniqueKeysWithValues: ParameterCatalog.routedDescriptors.map { descriptor in
+            let title = descriptor.id.hasPrefix("effect.") ? "Post-Processing"
+                : descriptor.id.hasPrefix("space.") ? "Space Transform" : "Fractal Geometry"
+            return (descriptor.id, ParameterNode(descriptor: descriptor, group: ParameterGroup(title: title)))
+        })
 
         var batches: [FractalModelType: ParameterNodeBatch] = [:]
         for type in FractalModelType.allCases {
             batches[type] = Self.buildFormulaBatch(for: type)
         }
-        self.formulaBatches = batches
-        self.customBatchToken = FormulaCatalog.shared.customRegistrationToken()
-    }
-
-    /// One-time build of engine-level parameter nodes for core geometry and effects.
-    /// IDs and ranges mirror the descriptors in ParameterPipeline.
-    /// NOTE: minDistance / foldingLimit / sphereRadius are now catalog-driven formula
-    /// params (built per-type in buildFormulaBatch) rather than hard-coded core nodes.
-    private static func buildCoreAndEffectNodes() -> (core: [String: FloatParameterNode], effect: [String: FloatParameterNode]) {
-        // Range/default/name/icon/motion + the @MainActor UI read/write pair + the
-        // gesture flag all come from the authored ParameterCatalog (single source).
-        // Only the display grouping is decided here, keyed off the id namespace
-        // (`core.` → geometry, `effect.` → post-processing, `space.` → space transform);
-        // core + space ids share the `coreNodes` dict, effects get `effectNodes`.
-        let coreGroup = ParameterGroup(title: "Fractal Geometry")
-        let effectGroup = ParameterGroup(title: "Post-Processing")
-        let spaceGroup = ParameterGroup(title: "Space Transform")
-
-        var coreNodes: [String: FloatParameterNode] = [:]
-        var effectNodes: [String: FloatParameterNode] = [:]
-
-        for descriptor in ParameterCatalog.routedDescriptors {
-            let id = descriptor.id
-            if id.hasPrefix("effect.") {
-                effectNodes[id] = FloatParameterNode(descriptor: descriptor, group: effectGroup)
-            } else if id.hasPrefix("space.") {
-                coreNodes[id] = FloatParameterNode(descriptor: descriptor, group: spaceGroup)
-            } else {
-                coreNodes[id] = FloatParameterNode(descriptor: descriptor, group: coreGroup)
-            }
-        }
-
-        return (coreNodes, effectNodes)
+        self.formulaState = Mutex(FormulaState(
+            batches: batches,
+            customBatchToken: FormulaCatalog.shared.customRegistrationToken()
+        ))
     }
 
     func formulaBatch(for type: FractalModelType) -> ParameterNodeBatch {
-        formulaBatchLock.lock()
-        defer { formulaBatchLock.unlock() }
-
-        if type == .custom {
-            let currentToken = FormulaCatalog.shared.customRegistrationToken()
-            if currentToken != customBatchToken {
-                formulaBatches[type] = currentToken == nil
-                    ? ParameterNodeBatch(fractalType: type)
-                    : Self.buildFormulaBatch(for: type)
-                customBatchToken = currentToken
+        formulaState.withLock { state in
+            if type == .custom {
+                let token = FormulaCatalog.shared.customRegistrationToken()
+                if token != state.customBatchToken {
+                    state.batches[type] = token == nil
+                        ? ParameterNodeBatch(fractalType: type)
+                        : Self.buildFormulaBatch(for: type)
+                    state.customBatchToken = token
+                }
             }
+            return state.batches[type] ?? ParameterNodeBatch(fractalType: type)
         }
-
-        return formulaBatches[type] ?? ParameterNodeBatch(fractalType: type)
     }
 
-    func node(for type: FractalModelType, formulaIndex: Int) -> FloatParameterNode? {
+    func node(for type: FractalModelType, formulaIndex: Int) -> ParameterNode? {
         formulaBatch(for: type).floatNodeByFormulaIndex[formulaIndex]
     }
 
@@ -405,7 +285,7 @@ final class ParameterNodeRegistry: @unchecked Sendable {
 
         // Detect xyz groups by looking for params with names ending in .x, .y, .z
         // that share the same prefix (e.g. "Mins.x", "Mins.y", "Mins.z")
-        var prefixGroups: [String: [(FormulaParamDescriptor, FloatParameterNode)]] = [:]
+        var prefixGroups: [String: [(FormulaParamDescriptor, ParameterNode)]] = [:]
         for param in descriptor.params {
             guard !(param.isBool ?? false) else { continue }
             let name = param.name
@@ -483,7 +363,7 @@ final class ParameterNodeRegistry: @unchecked Sendable {
         ParameterCatalog.routedDescriptors
             .filter { $0.gesture?.surfacesAsScalarGesture == true }
             .compactMap { descriptor -> GestureBindableParameter? in
-                guard let node = coreNodes[descriptor.id] ?? effectNodes[descriptor.id],
+                guard let node = routedNodes[descriptor.id],
                       node.isGestureMappable else { return nil }
                 return GestureBindableParameter(
                     fractalType: type,
@@ -498,13 +378,13 @@ final class ParameterNodeRegistry: @unchecked Sendable {
             }
     }
 
-    func node(for binding: GestureBindableParameter) -> FloatParameterNode? {
+    func node(for binding: GestureBindableParameter) -> ParameterNode? {
         if let formulaNode = formulaBatch(for: binding.fractalType).floatNodes.first(where: { $0.id == binding.parameterNodeID }) {
             return formulaNode
         }
         // Universal core/effect scalars (sphere projection) live outside the
         // per-fractal formula batch.
-        return coreNodes[binding.parameterNodeID] ?? effectNodes[binding.parameterNodeID]
+        return routedNodes[binding.parameterNodeID]
     }
 
     private static func buildFormulaBatch(for type: FractalModelType) -> ParameterNodeBatch {
@@ -514,9 +394,9 @@ final class ParameterNodeRegistry: @unchecked Sendable {
 
         let group = ParameterGroup(title: descriptor.name)
         var seenFormulaIndices: Set<Int> = []
-        var floatNodes: [FloatParameterNode] = []
-        var boolNodes: [BoolParameterNode] = []
-        var floatNodeByFormulaIndex: [Int: FloatParameterNode] = [:]
+        var floatNodes: [ParameterNode] = []
+        var boolNodes: [ParameterNode] = []
+        var floatNodeByFormulaIndex: [Int: ParameterNode] = [:]
 
         for param in descriptor.params {
             guard !(param.isHidden ?? false) else { continue }
@@ -525,34 +405,11 @@ final class ParameterNodeRegistry: @unchecked Sendable {
                 "Duplicate formula parameter index \(param.index) for fractal type \(type.rawValue)"
             )
 
-            let label = Self.displayLabel(for: param.name)
-            let icon = Self.icon(for: param.name)
-            let id = ParameterTargetID.formula(fractalType: type, formulaIndex: param.index, name: param.name)
-
-            if param.isBool == true {
-                boolNodes.append(BoolParameterNode(
-                    id: id,
-                    name: label,
-                    group: group,
-                    icon: icon,
-                    defaultValue: param.default > 0.5,
-                    isGestureMappable: false,
-                    readValue: { cache in FormulaCatalog.getParam(cache.formulaParams, index: param.index) > 0.5 },
-                    writeValue: { cache, value in
-                        FormulaCatalog.setParam(&cache.formulaParams, index: param.index, value: value ? 1 : 0)
-                        cache.renderSettings?.formulaParams = cache.formulaParams
-                    }
-                ))
+            let node = Self.makeFormulaNode(for: type, param: param, group: group)
+            if node.kind == .toggle {
+                boolNodes.append(node)
                 continue
             }
-
-            // Slice 7: build through the unified descriptor path (the same convenience
-            // init core/effect use since Slice 4). The node is byte-identical to the
-            // prior inline build; the assert documents the spec→node range invariant.
-            let descriptor = Self.makeFormulaDescriptor(for: type, param: param)
-            let node = FloatParameterNode(descriptor: descriptor, group: group)
-            assert(node.range == descriptor.spec.range,
-                   "Formula node range drift: \(id) on \(type.rawValue)")
 
             floatNodes.append(node)
             floatNodeByFormulaIndex[param.index] = node
@@ -601,54 +458,37 @@ final class ParameterNodeRegistry: @unchecked Sendable {
         type.descriptor.geometryBindings?.indices.contains(index) == true ? .smoothDamp : .layerLerp
     }
 
-    /// Slice 7: generate a `ParameterDescriptor` for a formula param so formula nodes
-    /// build through the SAME `FloatParameterNode(descriptor:)` path as core/effect,
-    /// unifying construction. The produced node is byte-identical to the prior inline
-    /// build (id/name/icon/range/default/motion + the cache.formulaParams read/write
-    /// pair reproduced exactly), so there is no behavior change.
-    ///
-    /// `route`/`capability`/`music` are inert on the formula node path — the dispatcher
-    /// resolves formula range/motion from the LIVE node, not the catalog (byID is empty
-    /// for formula ids), and triplet grouping is re-derived in `gestureBindableTriplets`.
-    /// `settings` carries the real FormulaCatalog get/set pair for completeness.
-    private static func makeFormulaDescriptor(for type: FractalModelType,
-                                              param: FormulaParamDescriptor) -> ParameterDescriptor {
+    private static func makeFormulaNode(for type: FractalModelType,
+                                        param: FormulaParamDescriptor,
+                                        group: ParameterGroup) -> ParameterNode {
         let index = param.index
+        let isToggle = param.isBool == true
         let spec = ControlSpec(
             id: ParameterTargetID.formula(fractalType: type, formulaIndex: index, name: param.name),
             name: Self.displayLabel(for: param.name),
             icon: Self.icon(for: param.name),
             range: param.min...param.max,
             defaultValue: param.default,
-            motionStrategy: Self.formulaMotionStrategy(for: type, index: index))
-        return ParameterDescriptor(
-            spec: spec,
-            placement: .internalOnly,
-            requiredPlatformCapabilities: [],
-            capability: .universal,
-            gesture: GestureFacet(isMappable: true),
-            music: nil,
+            motionStrategy: isToggle ? .none : Self.formulaMotionStrategy(for: type, index: index))
+        return ParameterNode(
+            spec: spec, group: group, isGestureMappable: !isToggle,
+            kind: isToggle ? .toggle : .scalar,
             ui: UIBinding(
-                read: { cache in FormulaCatalog.getParam(cache.formulaParams, index: index) },
+                read: { cache in
+                    let value = FormulaCatalog.getParam(cache.formulaParams, index: index)
+                    return isToggle ? (value > 0.5 ? 1 : 0) : value
+                },
                 write: { cache, value in
-                    if let settings = cache.renderSettings, settings.isAnimationPlaying {
+                    if !isToggle, let settings = cache.renderSettings, settings.isAnimationPlaying {
                         settings.setManualFormulaParamOverride(index: index, value: value)
                         cache.formulaParams = settings.formulaParams
                     } else {
+                        let value = isToggle ? (value > 0.5 ? Float(1) : 0) : value
                         FormulaCatalog.setParam(&cache.formulaParams, index: index, value: value)
                         cache.renderSettings?.formulaParams = cache.formulaParams
                     }
                 },
-                persists: true),
-            settings: SettingsBinding(
-                read: { settings in FormulaCatalog.getParam(settings.formulaParams, index: index) },
-                write: { settings, value in
-                    var fp = settings.formulaParams
-                    FormulaCatalog.setParam(&fp, index: index, value: value)
-                    settings.formulaParams = fp
-                },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil))
+                persists: true))
     }
 
 }

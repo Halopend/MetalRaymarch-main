@@ -299,13 +299,13 @@ final class ParameterPipeline: @unchecked Sendable {
         recordLiveValue(operation.targetID, base: outcome.base, resolved: resolved)
 
         let isAnimated = settings.isAnimationPlaying
-            && binding.audioOffsetActiveDuringPlayback?(settings) == true
-        if layer == .music, isAnimated, let writeAudioOffset = binding.writeAudioOffset {
-            writeAudioOffset(settings, resolved - outcome.base)
+            && binding.playback?.isActive(settings) == true
+        if layer == .music, isAnimated, let playback = binding.playback {
+            settings[keyPath: playback.audio] = resolved - outcome.base
         } else {
             // Manual input changes the base, never a value that already includes
             // music. Preserve that adjustment as the animation advances.
-            if isAnimated { binding.writeManualBase?(settings, outcome.base) }
+            if isAnimated { binding.playback?.writeManualBase(settings, outcome.base) }
             binding.write(settings, resolved)
         }
 

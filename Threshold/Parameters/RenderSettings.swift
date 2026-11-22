@@ -63,11 +63,10 @@ final class RenderSettings: @unchecked Sendable {
     private var preparedShaderOrder: [String] = []
     private var requestedShaderHash: String?
     private var selectedShader: SceneShaderBinding?
-    private var _surfaceEffect: SurfaceEffectConfig?
     var surfaceEffect: SurfaceEffectConfig {
-        get { withLock { _surfaceEffect ?? (_lightingMode == .simple ? .simple(ambient: _simpleAmbientFill) : .standard) } }
+        get { withLock { displayValues.surfaceEffect ?? (displayValues.lightingMode == .simple ? .simple(ambient: displayValues.simpleAmbientFill) : .standard) } }
         set { withSceneTransaction {
-            _surfaceEffect = newValue
+            displayValues.surfaceEffect = newValue
             selectFormulaShader(selectedFormula)
         } }
     }
@@ -112,24 +111,24 @@ final class RenderSettings: @unchecked Sendable {
             selectedFormulaDescriptor = formula.map { CustomFractalDescriptor(formula: $0) } ?? .placeholder
             requestedShaderHash = shaderSelectionKey(formula, surface: surfaceEffect)
             selectedShader = requestedShaderHash.flatMap { preparedShaders[$0] }
-            if _fractalType == .custom, let bindings = geometryBindingsLocked {
-                if let index = bindings.minDistance { _minDistance = FormulaCatalog.getParam(_formulaParams, index: index); _targetMinDistance = _minDistance }
-                if let index = bindings.foldingLimit { _foldingLimit = FormulaCatalog.getParam(_formulaParams, index: index); _targetFoldingLimit = _foldingLimit }
-                if let index = bindings.sphereRadius { _sphereRadius = FormulaCatalog.getParam(_formulaParams, index: index); _targetSphereRadius = _sphereRadius }
-                if let index = bindings.fractalScale { _fractalScale = FormulaCatalog.getParam(_formulaParams, index: index); _targetFractalScale = _fractalScale }
+            if geometryValues.fractalType == .custom, let bindings = geometryBindingsLocked {
+                if let index = bindings.minDistance { geometryValues.minDistance = FormulaCatalog.getParam(geometryValues.formulaParams, index: index); _targetMinDistance = geometryValues.minDistance }
+                if let index = bindings.foldingLimit { geometryValues.foldingLimit = FormulaCatalog.getParam(geometryValues.formulaParams, index: index); _targetFoldingLimit = geometryValues.foldingLimit }
+                if let index = bindings.sphereRadius { geometryValues.sphereRadius = FormulaCatalog.getParam(geometryValues.formulaParams, index: index); _targetSphereRadius = geometryValues.sphereRadius }
+                if let index = bindings.fractalScale { geometryValues.fractalScale = FormulaCatalog.getParam(geometryValues.formulaParams, index: index); _targetFractalScale = geometryValues.fractalScale }
             }
         }
     }
 
     private var geometryBindingsLocked: FormulaGeometryBindings? {
-        (_fractalType == .custom ? selectedFormulaDescriptor : _fractalType.descriptor).geometryBindings
+        (geometryValues.fractalType == .custom ? selectedFormulaDescriptor : geometryValues.fractalType.descriptor).geometryBindings
     }
 
     var geometryBindings: FormulaGeometryBindings? { withLock { geometryBindingsLocked } }
 
     private func writeBoundGeometryParamLocked(_ index: Int?, _ value: Float) {
         guard let index else { return }
-        FormulaCatalog.setParam(&_formulaParams, index: index, value: value)
+        FormulaCatalog.setParam(&geometryValues.formulaParams, index: index, value: value)
         if !_isAnimationPlaying { _animationBaseFormulaParams[index] = value }
     }
 
@@ -137,10 +136,10 @@ final class RenderSettings: @unchecked Sendable {
     /// Both internal and portable formulas use this mapping.
     private func syncBoundGeometryTargetsLocked() {
         guard let bindings = geometryBindingsLocked else { return }
-        if let index = bindings.minDistance { _targetMinDistance = FormulaCatalog.getParam(_formulaParams, index: index) }
-        if let index = bindings.foldingLimit { _targetFoldingLimit = FormulaCatalog.getParam(_formulaParams, index: index) }
-        if let index = bindings.sphereRadius { _targetSphereRadius = FormulaCatalog.getParam(_formulaParams, index: index) }
-        if let index = bindings.fractalScale { _targetFractalScale = FormulaCatalog.getParam(_formulaParams, index: index) }
+        if let index = bindings.minDistance { _targetMinDistance = FormulaCatalog.getParam(geometryValues.formulaParams, index: index) }
+        if let index = bindings.foldingLimit { _targetFoldingLimit = FormulaCatalog.getParam(geometryValues.formulaParams, index: index) }
+        if let index = bindings.sphereRadius { _targetSphereRadius = FormulaCatalog.getParam(geometryValues.formulaParams, index: index) }
+        if let index = bindings.fractalScale { _targetFractalScale = FormulaCatalog.getParam(geometryValues.formulaParams, index: index) }
     }
 
     private let _lock = NSRecursiveLock()
@@ -278,24 +277,43 @@ final class RenderSettings: @unchecked Sendable {
         withLock { _recomputeFingerMappingFlag_locked() }
     }
 
-    private var _minDistance: Float = 0.8           // 80% of max (1.0) for quality
-    private var _scale: Float = 1.0
-    private var _position: SIMD3<Float> = SIMD3<Float>(0.1, 0.1, 0.1)
-    private var _scenePrimitives: [ScenePrimitive] = []
-    private var _fractalScale: Float = 2.8
     private var _fractalIterations: Int = QualityConfig.defaultFractalIterations   // Low preset default on first launch
     private var _maxRaySteps: Int = QualityConfig.defaultMaxRaySteps               // Low preset default on first launch
-    private var _baseFractalIterations: Int = QualityConfig.defaultFractalIterations  // User-set base
-    private var _baseMaxRaySteps: Int = QualityConfig.defaultMaxRaySteps              // User-set base
-    private var _colorMix: Float = 0.5
-    private var _lightingPlay: Bool = false         // Play/pause lighting effects
-    private var _lightingMode: LightingMode = .animated  // Static, animated, or audio-reactive
-    private var _sphericalInversionMode: SphericalInversionMode = .off
-    private var _sphericalInversionRadius: Float = 2.0
-    private var _sphereProjectionEnabled: Bool = false
-    private var _sphereProjectionBlend: Float = 1.0
-    private var _sphereProjectionRadius: Float = 1.0
-    private var _deIterationMismatch: Float = ControlCatalog.deIterationMismatch.defaultValue
+    private var qualityValues: QualityConfig = {
+        var value = QualityConfig()
+        #if os(visionOS)
+        value.resolutionScale = 1.0
+        #endif
+        value.foveationStrength = loadFloat("foveationStrength", default: 0.0)
+        value.smartAdvanceEnabled = loadBool("smartAdvanceEnabled", default: false)
+        value.adaptiveRenderQualityEnabled = loadBool("adaptiveRenderQualityEnabled", default: true)
+        value.coneMarchStrength = ControlCatalog.coneMarchStrength.clamp(
+            loadFloat("coneMarchStrength", default: QualityConfig.defaultConeMarchStrength)
+        )  // 0 = off; defaults to 84%, with an extended range up to 200%
+        value.coneCoverageAAEnabled = loadBool("coneCoverageAAEnabled", default: false)
+        value.overRelaxationMax = loadFloat("overRelaxationMax", default: 1.4)
+        value.distanceLODStrength = 0
+        value.shadowsEnabled = loadBool("shadowsEnabled", default: true)
+        value.boundingSphereSkipEnabled = loadBool("boundingSphereSkipEnabled", default: false)
+        value.boundingShapeRadius = loadFloat("boundingShapeRadius", default: 6.0)
+        value.boundingShapeFogMode = loadInt("boundingShapeFogMode", default: loadBool("boundingShapeFogEnabled", default: false) ? 1 : 0)
+        value.boundingShapeShadowDepth = loadFloat("boundingShapeShadowDepth", default: 0.35)
+        value.boundingShapeType = loadFloat("boundingShapeType", default: 0.0)
+        value.boundToSpaceEnabled = loadBool("boundToSpaceEnabled", default: false)
+        value.boundToSpaceMode = loadInt("boundToSpaceMode", default: 0)
+        value.boundSpaceWidth = loadFloat("boundSpaceWidth", default: 4.0)
+        value.boundSpaceDepth = loadFloat("boundSpaceDepth", default: 4.0)
+        value.boundSpaceHeight = loadFloat("boundSpaceHeight", default: 2.5)
+        value.boundAmbientStrength = loadFloat("boundAmbientStrength", default: 0.5)
+        value.envScrunchEnabled = loadBool("envScrunchEnabled", default: false)
+        value.envScrunchMode = loadInt("envScrunchMode", default: 0)
+        value.envScrunchStrength = loadFloat("envScrunchStrength", default: 0.8)
+        value.envScrunchReach = loadFloat("envScrunchReach", default: 0.75)
+        value.envScrunchContain = loadInt("envScrunchContain", default: 0)
+        value.envScrunchContainFeather = loadFloat("envScrunchContainFeather", default: 0.1)
+        value.zoomFogCompensationEnabled = loadBool("zoomFogCompensationEnabled", default: false)
+        return value
+    }()
     // Custom space warp (built-in "Twist" by default; a loaded .threshfx warp can
     // override the GPU function). Strength 0 = off (dead-code-eliminated).
     private var _spaceWarpStrength: Float = 0.0
@@ -325,138 +343,99 @@ final class RenderSettings: @unchecked Sendable {
     // in snapshot() re-ran the simplifier + sin/cos/log/sqrt precompute (plus 2–3 heap
     // array allocs) for a STATIC stack; this caches the result across frames.
     private var _cachedPackedSpaceWarpStack: SpaceWarpStack?
-    private var _platformRadius: Float = ControlCatalog.platformRadius.defaultValue
-    private var _platformEnabled: Bool = true
     private var _audioLevel: Float = 0.0            // Current audio level (0-1) for reactive lighting
     private var _bassLevel: Float = 0.0             // Bass frequency energy (0-1)
     private var _midLevel: Float = 0.0              // Mid frequency energy (0-1)
     private var _trebleLevel: Float = 0.0           // Treble frequency energy (0-1)
     private var _beatIntensity: Float = 0.0         // Beat onset intensity (0-1)
-    private var _bassSensitivity: Float = 1.0        // Multiplier for bass band (0-2)
-    private var _midSensitivity: Float = 1.0         // Multiplier for mid band (0-2)
-    private var _trebleSensitivity: Float = 1.0      // Multiplier for treble band (0-2)
-    private var _beatSensitivity: Float = 1.0        // Multiplier for beat intensity (0-2)
-    private var _fractalAudioReactiveEnabled: Bool = loadBool("fractalAudioReactiveEnabled", default: true)
-    private var _fractalAudioAmount: Float              = loadFloat("fractalAudioAmount", default: 0.6)
-    private var _fractalBeatPunch: Float                = loadFloat("fractalBeatPunch", default: 0.7)
-    private var _fractalAudioDamping: Float             = loadFloat("fractalAudioDamping", default: 0.0)
-    private var _musicReactiveMappings: [MusicReactiveMapping] = loadMusicReactiveMappings("musicReactiveMappings")
+    private var audioReactiveValues: AudioReactiveConfig = {
+        var value = AudioReactiveConfig()
+        value.fractalAudioReactiveEnabled = loadBool("fractalAudioReactiveEnabled", default: true)
+        value.fractalAudioAmount = loadFloat("fractalAudioAmount", default: 0.6)
+        value.fractalBeatPunch = loadFloat("fractalBeatPunch", default: 0.7)
+        value.fractalAudioDamping = loadFloat("fractalAudioDamping", default: 0.0)
+        value.musicReactiveMappings = loadMusicReactiveMappings("musicReactiveMappings")
+        return value
+    }()
     /// Runtime-only audition state. The persisted mapping array remains untouched
     /// so ending isolation restores every prior enabled flag exactly.
     private var _isolatedMusicReactiveMappingID: UUID?
-    /// Derived from `_musicReactiveMappings`; recomputed by
+    /// Derived from `audioReactiveValues.musicReactiveMappings`; recomputed by
     /// `_recomputeFingerMappingFlag_locked()` at every mutation site (init,
     /// setter, audio-reactive config restore).
     private var _hasEnabledFingerInputMapping: Bool = false
-    private var _tripletMusicGains: [String: Float] = [:]
     
-    private var _foldingLimit: Float = 1.0
-    private var _sphereRadius: Float = 0.5
-    private var _colorIterations: Float = 8.0       // Lower = faster (was 10)
-    #if os(macOS)
-    // Mac renders into a full native Retina drawable; at 1.0 the MetalFX upscale
-    // path is bypassed entirely (`resolutionScale < 0.985` gate in the renderer),
-    // so the raymarch pays for every backing-store pixel and the GPU is pixel-bound.
-    // Default to the Low input scale and let MetalFX reconstruct
-    // to native. This value is the exact manual target; automatic resolution remains
-    // a separate, explicitly labelled visionOS compositor option.
-    private var _resolutionScale: Float = QualityConfig.defaultResolutionScale
-    #elseif os(visionOS)
-    private var _resolutionScale: Float = 1.0       // Vision Pro: unused; compositor Render Quality is the resolution control
-    #else
-    private var _resolutionScale: Float = QualityConfig.defaultResolutionScale
-    #endif
-    private var _renderQuality: Float = QualityConfig.visionDefaultRenderQuality // visionOS compositor drawable scale (first-launch Low parity, 0.33; 1.0 = native)
 
-    private var _fractalType: FractalModelType = .mandelbox  // Current fractal type
-    private var _formulaParams: FormulaParams = FractalModelType.mandelbox.defaultFormulaParams()  // Generic formula params
-    private var _tileSize: Int = 0                   // 0=disabled (fragment), 8=8x8 adaptive hierarchical compute
-    private var _debugHierarchical: Bool = false     // Visualize adaptive hierarchy levels
-    private var _foveationStrength: Float = loadFloat("foveationStrength", default: 0.0)  // Peripheral step reduction on the 8x8 compute path (0 = off)
-    private var _smartAdvanceEnabled: Bool = loadBool("smartAdvanceEnabled", default: false)  // Experimental grazing-aware lead-ahead sphere tracing
-    private var _adaptiveRenderQualityEnabled: Bool = loadBool("adaptiveRenderQualityEnabled", default: true)  // visionOS: auto-lower compositor Render Quality to hold FPS (slider = ceiling)
-    private var _coneMarchStrength: Float = ControlCatalog.coneMarchStrength.clamp(
-        loadFloat("coneMarchStrength", default: QualityConfig.defaultConeMarchStrength)
-    )  // 0 = off; defaults to 84%, with an extended range up to 200%
-    private var _coneCoverageAAEnabled: Bool = loadBool("coneCoverageAAEnabled", default: false)  // CTSS-lite silhouette AA from the cone footprint (fragment path); lets Cone Marching run harder without blobby edges
+    private var geometryValues: GeometryConfig = {
+        var value = GeometryConfig()
+        value.position = SIMD3<Float>(0.1, 0.1, 0.1)
+        return value
+    }()
     // NOTE: the per-scene performance overrides that used to live here
     // (cone-march compatibility gate, recommended-quality governor floor) were
     // removed: scenes must render through exactly the same pipeline and the
     // same user settings as every other scene — a scene-level override creates
     // a silent disparity between curated scenes and user-authored ones.
-    private var _overRelaxationMax: Float = loadFloat("overRelaxationMax", default: 1.4)  // Keinert over-relaxation ceiling the auto-ramp may reach (1.0 = conservative)
-    private var _distanceLODStrength: Float = 0  // Legacy setting; disabled until specialized geometry agrees with hit caches.
-    private var _shadowsEnabled: Bool = loadBool("shadowsEnabled", default: true)  // false skips the two per-pixel shadow marches
-    private var _boundingSphereSkipEnabled: Bool = loadBool("boundingSphereSkipEnabled", default: false)  // reject rays that miss the fractal's bounding sphere
-    private var _boundingShapeRadius: Float = loadFloat("boundingShapeRadius", default: 6.0)  // bounding shape (sphere) radius, model units
     // Bounding-edge treatment: 0 = off, 1 = Ghost Fade (translucent, the original
     // combined RGB+alpha fade), 2 = Inner Shadow (opaque RGB-only darken). Migrates
     // the old "boundingShapeFogEnabled" Bool (true → Ghost Fade) when unset.
-    private var _boundingShapeFogMode: Int = loadInt("boundingShapeFogMode", default: loadBool("boundingShapeFogEnabled", default: false) ? 1 : 0)
-    private var _boundingShapeShadowDepth: Float = loadFloat("boundingShapeShadowDepth", default: 0.35)  // Inner Shadow band width, fraction of boundingShapeRadius
     // Bounding Shape family/preset — same encoding as safetyBubbleShape (0...1 =
     // sphere/cube morph, 2...6 = discrete platonic solids).
-    private var _boundingShapeType: Float = loadFloat("boundingShapeType", default: 0.0)
     // Bound to Space: clip the fractal to an assumed rectangular room in WORLD
     // meters (floor at y = 0, centered on the user's starting position). Mode:
     // 0 = Match Space (closed box), 1 = Ceiling Open, 2 = Walls Open.
-    private var _boundToSpaceEnabled: Bool = loadBool("boundToSpaceEnabled", default: false)
-    private var _boundToSpaceMode: Int = loadInt("boundToSpaceMode", default: 0)
-    private var _boundSpaceWidth: Float = loadFloat("boundSpaceWidth", default: 4.0)
-    private var _boundSpaceDepth: Float = loadFloat("boundSpaceDepth", default: 4.0)
-    private var _boundSpaceHeight: Float = loadFloat("boundSpaceHeight", default: 2.5)
-    private var _boundAmbientStrength: Float = loadFloat("boundAmbientStrength", default: 0.5)  // room-derived ambient occlusion, 0 = off
     // Object Cutouts: projected see-through windows around nearby real objects
     // (visionOS plane detection). Device-local comfort setting — not scene state.
-    private var _envScrunchEnabled: Bool = loadBool("envScrunchEnabled", default: false)
-    private var _envScrunchMode: Int = loadInt("envScrunchMode", default: 0)
-    private var _envScrunchStrength: Float = loadFloat("envScrunchStrength", default: 0.8)
-    private var _envScrunchReach: Float = loadFloat("envScrunchReach", default: 0.75)
-    private var _envScrunchContain: Int = loadInt("envScrunchContain", default: 0)             // 0 = off, 1 = hard clip to scanned room box, 2 = soft blend
-    private var _envScrunchContainFeather: Float = loadFloat("envScrunchContainFeather", default: 0.1) // soft-blend feather half-width, meters
-    private var _zoomFogCompensationEnabled: Bool = loadBool("zoomFogCompensationEnabled", default: false)  // scale fog intensity down on zoom-out so the fog sphere's world radius stays constant (was hardcoded on for Kleinian)
     private var _limitFlash: Float = 0.0             // Flash intensity when gesture hits parameter limit (0-1, decays)
     
     // HUD display
-    private var _showMusicShortcuts: Bool = loadBool("showMusicShortcuts", default: false)
+    private var displayValues: DisplayConfig = {
+        var value = DisplayConfig()
+        value.showMusicShortcuts = loadBool("showMusicShortcuts", default: false)
+        return value
+    }()
     private var _isMenuInteractionActive: Bool = false // True while interacting with menu UI (hover/drag)
     private var _activeGestureIndex: Int = 0         // Currently active gesture (0=none, 1=index, 2=middle, 3=ring)
-    private var _useRelativeGestures: Bool = loadBool("useRelativeGestures", default: GestureDefaults.useRelativeGestures)
-    private var _menuToggleGestureEnabled: Bool = loadBool("menuToggleGestureEnabled", default: GestureDefaults.menuToggleGestureEnabled)
-    private var _menuToggleGestureMode: MenuToggleGestureMode = {
-        let key = "menuToggleGestureMode"
-        guard UserDefaults.standard.object(forKey: key) != nil else { return GestureDefaults.menuToggleGestureMode }
-        let raw = UserDefaults.standard.integer(forKey: key)
-        return MenuToggleGestureMode(rawValue: Int32(raw)) ?? GestureDefaults.menuToggleGestureMode
-    }()
 
     // ── Per-hand × per-finger × direction gesture binding slots ──────────
-    private var _gestureBindings: [String: GestureActionBinding] = {
-        var bindings: [String: GestureActionBinding] = [:]
-        let defaults = GestureDefaults.defaultBindings
+    private var gestureValues: GestureConfig = {
+        var value = GestureConfig()
+        value.gestureBindings = {
+            var bindings: [String: GestureActionBinding] = [:]
+            let defaults = GestureDefaults.defaultBindings
 
-        func handMode(for key: String) -> GestureHandMode {
-            if key.hasPrefix("left")  { return .left }
-            if key.hasPrefix("right") { return .right }
-            return .both
-        }
+            func handMode(for key: String) -> GestureHandMode {
+                if key.hasPrefix("left")  { return .left }
+                if key.hasPrefix("right") { return .right }
+                return .both
+            }
 
-        for (key, fallback) in defaults {
-            let loaded = loadGestureBinding(key, default: fallback)
-            bindings[key] = RenderSettings.validated(loaded, forHandMode: handMode(for: key))
-        }
+            for (key, fallback) in defaults {
+                let loaded = loadGestureBinding(key, default: fallback)
+                bindings[key] = RenderSettings.validated(loaded, forHandMode: handMode(for: key))
+            }
 
-        return bindings
+            return bindings
+        }()
+        value.useRelativeGestures = loadBool("useRelativeGestures", default: GestureDefaults.useRelativeGestures)
+        value.menuToggleGestureEnabled = loadBool("menuToggleGestureEnabled", default: GestureDefaults.menuToggleGestureEnabled)
+        value.menuToggleGestureMode = {
+            let key = "menuToggleGestureMode"
+            guard UserDefaults.standard.object(forKey: key) != nil else { return GestureDefaults.menuToggleGestureMode }
+            let raw = UserDefaults.standard.integer(forKey: key)
+            return MenuToggleGestureMode(rawValue: Int32(raw)) ?? GestureDefaults.menuToggleGestureMode
+        }()
+        value.perFingerTapGestureEnabled = loadBool("perFingerTapGestureEnabled", default: GestureDefaults.perFingerTapGestureEnabled)
+        value.perFingerTapLeftActions = GestureDefaults.loadPerFingerTapActions(keyPrefix: "perFingerTapLeft")
+        value.perFingerTapRightActions = GestureDefaults.loadPerFingerTapActions(keyPrefix: "perFingerTapRight")
+        value.perFingerTapActivateThreshold = loadFloat("perFingerTapActivateThreshold", default: GestureDefaults.perFingerTapActivateThreshold)
+        value.perFingerTapReleaseThreshold = loadFloat("perFingerTapReleaseThreshold", default: GestureDefaults.perFingerTapReleaseThreshold)
+        value.perFingerTapHoldDuration = loadFloat("perFingerTapHoldDuration", default: GestureDefaults.perFingerTapHoldDuration)
+        value.perFingerTapCooldown = loadFloat("perFingerTapCooldown", default: GestureDefaults.perFingerTapCooldown)
+        return value
     }()
 
     // Per-finger tap-to-palm gesture layer
-    private var _perFingerTapGestureEnabled: Bool = loadBool("perFingerTapGestureEnabled", default: GestureDefaults.perFingerTapGestureEnabled)
-    private var _perFingerTapLeftActions: [PerFingerTapAction] = GestureDefaults.loadPerFingerTapActions(keyPrefix: "perFingerTapLeft")
-    private var _perFingerTapRightActions: [PerFingerTapAction] = GestureDefaults.loadPerFingerTapActions(keyPrefix: "perFingerTapRight")
-    private var _perFingerTapActivateThreshold: Float = loadFloat("perFingerTapActivateThreshold", default: GestureDefaults.perFingerTapActivateThreshold)
-    private var _perFingerTapReleaseThreshold: Float = loadFloat("perFingerTapReleaseThreshold", default: GestureDefaults.perFingerTapReleaseThreshold)
-    private var _perFingerTapHoldDuration: Float = loadFloat("perFingerTapHoldDuration", default: GestureDefaults.perFingerTapHoldDuration)
-    private var _perFingerTapCooldown: Float = loadFloat("perFingerTapCooldown", default: GestureDefaults.perFingerTapCooldown)
     private var _gestureConfigurationVersion: UInt64 = 1
 
     private var _leftHandedMode: Bool = UserDefaults.standard.bool(forKey: "leftHandedMode")
@@ -472,62 +451,31 @@ final class RenderSettings: @unchecked Sendable {
 
     // Safety bubble controls (defaults live on SafetyBubbleConfig: on for
     // visionOS comfort, off on desktop)
-    private var _safetyBubbleEnabled: Bool = SafetyBubbleConfig.defaultEnabled  // Cut out a small safe sphere
-    private var _safetyBubbleRadius: Float = 1.8    // Radius of the safe bubble (meters)
-    private var _safetyBubbleShape: Float = 0.0     // 0...1 = sphere/cube morph (no rotation); 2...6 select discrete platonic solids
-    private var _safetyBubbleFadeEnabled: Bool = true
-    private var _safetyBubbleFadeWidth: Float = 0.1
-    private var _safetyBubbleStrength: Float = ControlCatalog.safetyBubbleBlend.defaultValue
-    private var _safetyBubbleMixedAutoShrink: Bool = true
-    private var _safetyBubbleMixedRadius: Float = ControlCatalog.safetyBubbleMixedRadius.defaultValue
+    private var safetyBubbleValues = SafetyBubbleConfig()
 
     // Hand Attraction: a per-hand interaction sphere (visionOS only) that pulls
     // the fractal surface toward each tracked palm — the inverse of the safety
     // bubble's push-away carve. ON by default (out of beta 2026-07-06). Defaults
     // mirror HandAttractionConfig (tuned 2026-07-02).
-    private var _handAttractionEnabled: Bool = true
-    private var _handAttractionRadius: Float = 0.36
-    private var _handAttractionStrength: Float = 0.39
-    private var _handAttractionPocketEnabled: Bool = true
-    private var _handAttractionBallScale: Float = 0.5
-    private var _handAttractionSoftness: Float = 0.73
-    private var _handAttractionPocketSize: Float = 0.77
-    private var _handAttractionPocketSoftness: Float = 0.18
-    private var _handAttractionProjectionDistance: Float = 0.08
-    private var _handAttractionForearmEnabled: Bool = false
-    private var _handAttractionForearmRadius: Float = 0.06
-    private var _handPredictionOffsetMs: Float = 0.0
+    private var handAttractionValues: HandAttractionConfig = {
+        var value = HandAttractionConfig()
+        value.predictionOffsetMs = 0.0
+        return value
+    }()
 
     // === COLOR SCHEME ===
     // Controls the color palette and post-processing for fractal coloring
     private var _colorScheme: ColorScheme = .classic      // Current color scheme
-    private var _targetColorScheme: ColorScheme = .classic // Target for transitions
+    private var colorValues = ColorConfig()
     private var _colorSchemeTransitionProgress: Float = 1.0 // 0 = previous, 1 = current (complete)
-    private var _colorSchemeTransitionDuration: Float = 2.0 // Seconds to transition between schemes
-    private var _colorSchemeAutoTransition: Bool = false    // Auto-cycle through schemes
-    private var _colorSchemeAutoInterval: Float = 30.0      // Seconds between auto-transitions
     private var _colorSchemeAutoTimer: Float = 0.0          // Timer for auto-transitions
     private var _colorSchemeCycleIndex: Int = 0             // Tracked index for O(1) cycle advance
     static let colorSchemeCycle: [ColorScheme] = ColorScheme.allCases
-    private var _colorSchemeSaturation: Float = 1.7         // Color saturation override
-    private var _colorSchemeContrast: Float = 1.08          // Contrast override (deeper baseline contrast)
-    private var _colorSchemeGamma: Float = 0.85             // Gamma override (lower = brighter, 1.0 = linear)
-    private var _colorSchemeVibrance: Float = 0.8           // Vibrance boost (0-1)
-    private var _colorSchemeCurve: Float = 0.0              // Midtone curve adjustment (-1 to 1)
-    private var _colorSchemeShadows: Float = -0.018         // Shadow lift/crush (-0.05 to 0.05)
-    private var _colorSchemeHighlights: Float = 0.02        // Highlight boost/reduction (-0.5 to 1.0)
-    private var _lightingSoftness: Float = 0.35              // 0 = sharp vibrance-driven, 1 = classic soft lighting
-    private var _cellShadingEnabled: Bool = false
-    private var _cellShadingLevels: Float = 4.0
-    private var _aoStrength: Float = 0.0                     // Ambient-occlusion blend (0 = old flat ambient, default)
-    private var _tonemapStrength: Float = 0.0                // Filmic (ACES) tonemap blend (0 = old plain clamp, default)
-    private var _vignetteStrength: Float = 1.0               // 1 = historical vignette, 0 = off
     
     // === MODULAR LIGHTING EFFECTS ===
     // Card-based lighting system with presets and individual effect toggles
     private var _colorAnimTime: Float = 0.0                 // Running animation time (raw — drives position effects like Linear Rail)
-    private var _lightAnimTime: Float = 0.0                 // Light-variation time, scaled by _lightVariationRate (reserved / general light clock)
-    private var _lightVariationRate: Float = 0.5            // Master speed for color/brightness light variation (0 = hold steady, 1 = full speed). Default 0.5 keeps presets from sweeping colours too fast.
+    private var _lightAnimTime: Float = 0.0                 // Light-variation time, scaled by lightingValues.lightVariationRate (reserved / general light clock)
     // Integrated cycle phases. Each is ∫ rate·dt rather than clock·speed, so changing a
     // speed slider (or an audio transient nudging the rate) only bends the future curve —
     // it never rescales the accumulated phase, which is what used to snap the colours.
@@ -539,26 +487,29 @@ final class RenderSettings: @unchecked Sendable {
     private var _animationKillSwitchActive: Bool = false
     private var _animationKillSwitchRemaining: Float = 0.0
     private var _animationKillSwitchDuration: Float = 0.7
-    private var _lightingPreset: LightingPreset = .off      // Current preset package
-    private var _hueRotationEffect: HueRotationEffect = .off
-    private var _pulseEffect: PulseEffect = .off
-    private var _glowEffect: GlowEffect = .off
-    private var _bloomEffect: BloomEffect = .off
-    private var _edgeDetectionEffect: EdgeDetectionEffect = .off
-    private var _convolutionEffect: ConvolutionEffect = .off
-    private var _fogEffect: FogEffect = .off
+    private var lightingValues: LightingConfig = {
+        var value = LightingConfig()
+        value.hueRotationEffect = .off
+        value.pulseEffect = .off
+        value.glowEffect = .off
+        value.bloomEffect = .off
+        value.edgeDetectionEffect = .off
+        value.convolutionEffect = .off
+        value.fogEffect = .off
+        value.gradientCycleEffect = .off
+        value.linearRailEffect = .off
+        value.beatFlashEffect = .off
+        value.polarRotationEffect = .off
+        value.juliaDriftEffect = .off
+        return value
+    }()
     /// Eased mixed-immersion fog attenuation applied at pack time (1.0 = full
     /// authored fog). Fog reads heavy against passthrough, so in .mixed the
     /// packed intensity is scaled down by a band-based factor. Not persisted —
     /// re-derived each frame by `updateMixedFogMultiplierLocked`.
     private var _mixedFogMultiplier: Float = 1.0
     private var _mixedFogMultiplierPrimed = false
-    private var _gradientCycleEffect: GradientCycleEffect = .off
-    private var _linearRailEffect: LinearRailEffect = .off
-    private var _polarRotationEffect: PolarRotationEffect = .off
-    private var _beatFlashEffect: BeatFlashEffect = .off
     private var _polarRotationAccum: Float = 0.0              // Accumulated polar rotation angle (radians)
-    private var _juliaDriftEffect: JuliaDriftEffect = .off
     private var _juliaDriftAccum: Float = 0.0                 // Accumulated Julia C drift angle (radians)
     
     // === GEOMETRY STABILITY STATE ===
@@ -575,7 +526,6 @@ final class RenderSettings: @unchecked Sendable {
     
     // === GRADIENT COLORING SYSTEM ===
     // Replaces hardcoded palettes with user-editable gradient stops.
-    private var _gradientState: GradientState = GradientState()
     
     // === GESTURE TARGET VALUES ===
     // These are set by gestures asynchronously. Renderer interpolates from current to target each frame.
@@ -589,12 +539,10 @@ final class RenderSettings: @unchecked Sendable {
     // === TWO-POINT GRAB GESTURE: World rotation + scale ===
     // Driven by two-hand middle-finger pinch grab gesture.
     // worldRotation is a unit quaternion applied in the model matrix.
-    // detailScale is a multiplier applied on top of the base `_scale`.
+    // detailScale is a multiplier applied on top of the base `geometryValues.scale`.
     // Driven by two-hand grab gesture (pulling hands apart/together).
     // Named "detail" to distinguish from Mandelbox `fractalScale` parameter.
-    private var _worldRotation: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)  // identity
     private var _targetWorldRotation: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
-    private var _detailScale: Float = 1.0         // Two-point grab scale factor (multiplied with _scale)
     private var _targetDetailScale: Float = 1.0
 
     // Infinite zoom: when enabled, the per-frame smoothing pass advances the
@@ -679,36 +627,36 @@ final class RenderSettings: @unchecked Sendable {
     
 
     var minDistance: Float {
-        get { withLock { _minDistance } }
-        set { withLock { _minDistance = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.minDistance, newValue) } }
+        get { withLock { geometryValues.minDistance } }
+        set { withLock { geometryValues.minDistance = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.minDistance, newValue) } }
     }
     
     var scale: Float {
-        get { withLock { _scale } }
-        set { withLock { _scale = newValue } }
+        get { withLock { geometryValues.scale } }
+        set { withLock { geometryValues.scale = newValue } }
     }
     
     var position: SIMD3<Float> {
-        get { withLock { _position } }
-        set { withLock { _position = newValue } }
+        get { withLock { geometryValues.position } }
+        set { withLock { geometryValues.position = newValue } }
     }
 
     /// Independently placed scene-level SDF objects. The renderer has a fixed
     /// eight-record ABI; enforce that cap at the settings boundary so UI,
     /// persistence, previews, and the GPU always agree.
     var scenePrimitives: [ScenePrimitive] {
-        get { withLock { _scenePrimitives } }
+        get { withLock { geometryValues.scenePrimitives } }
         set {
             withLock {
-                _scenePrimitives = Array(newValue.prefix(ScenePrimitive.maximumCount))
+                geometryValues.scenePrimitives = Array(newValue.prefix(ScenePrimitive.maximumCount))
             }
         }
     }
     
     // --- Two-point grab world rotation (unit quaternion) ---
     var worldRotation: simd_quatf {
-        get { withLock { _worldRotation } }
-        set { withLock { _worldRotation = newValue } }
+        get { withLock { geometryValues.worldRotation } }
+        set { withLock { geometryValues.worldRotation = newValue } }
     }
     var targetWorldRotation: simd_quatf {
         get { withLock { _targetWorldRotation } }
@@ -716,8 +664,8 @@ final class RenderSettings: @unchecked Sendable {
     }
     /// Detail scale factor (multiplied with base scale) — driven by grab gesture
     var detailScale: Float {
-        get { withLock { _detailScale } }
-        set { withLock { _detailScale = newValue } }
+        get { withLock { geometryValues.detailScale } }
+        set { withLock { geometryValues.detailScale = newValue } }
     }
     var targetDetailScale: Float {
         get { withLock { _targetDetailScale } }
@@ -738,8 +686,8 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var fractalScale: Float {
-        get { withLock { _fractalScale } }
-        set { withLock { _fractalScale = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.fractalScale, newValue) } }
+        get { withLock { geometryValues.fractalScale } }
+        set { withLock { geometryValues.fractalScale = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.fractalScale, newValue) } }
     }
     
     /// Current effective fractal iterations
@@ -760,11 +708,11 @@ final class RenderSettings: @unchecked Sendable {
     
     /// Base fractal iterations set by user
     var baseFractalIterations: Int {
-        get { withLock { _baseFractalIterations } }
+        get { withLock { qualityValues.baseFractalIterations } }
         set {
             withLock {
                 let clamped = newValue.clamped(to: ControlCatalog.iterations.integerRange)
-                _baseFractalIterations = clamped
+                qualityValues.baseFractalIterations = clamped
                 _fractalIterations = clamped  // Also update current
             }
             persistQuality()
@@ -773,11 +721,11 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Base ray steps set by user
     var baseMaxRaySteps: Int {
-        get { withLock { _baseMaxRaySteps } }
+        get { withLock { qualityValues.baseMaxRaySteps } }
         set {
             withLock {
                 let clamped = newValue.clamped(to: ControlCatalog.maxRaySteps.integerRange)
-                _baseMaxRaySteps = clamped
+                qualityValues.baseMaxRaySteps = clamped
                 _maxRaySteps = clamped  // Also update current
             }
             persistQuality()
@@ -785,74 +733,71 @@ final class RenderSettings: @unchecked Sendable {
     }
     
     var colorMix: Float {
-        get { withLock { _colorMix } }
+        get { withLock { colorValues.colorMix } }
         set {
-            withLock { _colorMix = newValue }
+            withLock { colorValues.colorMix = newValue }
             persistColor()
         }
     }
 
     var lightingPlay: Bool {
-        get { withLock { _lightingPlay } }
-        set { withLock { _lightingPlay = newValue } }
+        get { withLock { displayValues.lightingPlay } }
+        set { withLock { displayValues.lightingPlay = newValue } }
     }
     
-    private var _spotlightBrightness: Float = 1
     var spotlightBrightness: Float {
-        get { withLock { _spotlightBrightness } }
-        set { withLock { _spotlightBrightness = newValue.isFinite ? max(0, min(3, newValue)) : 1 } }
+        get { withLock { displayValues.spotlightBrightness } }
+        set { withLock { displayValues.spotlightBrightness = newValue.isFinite ? max(0, min(3, newValue)) : 1 } }
     }
-    private var _lightMotionSpeed: Float = 1
     var lightMotionSpeed: Float {
-        get { withLock { _lightMotionSpeed } }
-        set { withLock { _lightMotionSpeed = newValue.isFinite ? max(0, min(3, newValue)) : 1 } }
+        get { withLock { displayValues.lightMotionSpeed } }
+        set { withLock { displayValues.lightMotionSpeed = newValue.isFinite ? max(0, min(3, newValue)) : 1 } }
     }
-    private var _simpleAmbientFill: Float = 0.16
     var simpleAmbientFill: Float {
-        get { withLock { _simpleAmbientFill } }
-        set { withLock { _simpleAmbientFill = newValue.isFinite ? max(0, min(1, newValue)) : 0.16 } }
+        get { withLock { displayValues.simpleAmbientFill } }
+        set { withLock { displayValues.simpleAmbientFill = newValue.isFinite ? max(0, min(1, newValue)) : 0.16 } }
     }
     var lightingMode: LightingMode {
-        get { withLock { _lightingMode } }
-        set { withLock { _lightingMode = newValue } }
+        get { withLock { displayValues.lightingMode } }
+        set { withLock { displayValues.lightingMode = newValue } }
     }
 
     var sphericalInversionMode: SphericalInversionMode {
-        get { withLock { _sphericalInversionMode } }
+        get { withLock { displayValues.sphericalInversionMode } }
         set {
-            withLock { _sphericalInversionMode = newValue }
+            withLock { displayValues.sphericalInversionMode = newValue }
             persistDisplay()
         }
     }
 
     var sphericalInversionRadius: Float {
-        get { withLock { _sphericalInversionRadius } }
+        get { withLock { displayValues.sphericalInversionRadius } }
         set {
-            withLock { _sphericalInversionRadius = ControlCatalog.sphericalInversionRadius.clamp(newValue) }
+            withLock { displayValues.sphericalInversionRadius = ControlCatalog.sphericalInversionRadius.clamp(newValue) }
             persistDisplay()
         }
     }
 
     var sphereProjectionEnabled: Bool {
-        get { withLock { _sphereProjectionEnabled } }
+        get { withLock { displayValues.sphereProjectionEnabled } }
         set {
-            withLock { _sphereProjectionEnabled = newValue }
+            withLock { displayValues.sphereProjectionEnabled = newValue }
             persistDisplay()
         }
     }
 
     var sphereProjectionBlend: Float {
-        get { withLock { _sphereProjectionBlend } }
+        get { withLock { displayValues.sphereProjectionBlend } }
         set {
-            withLock { _sphereProjectionBlend = ControlCatalog.sphereProjectionBlend.clamp(newValue) }
+            withLock { displayValues.sphereProjectionBlend = ControlCatalog.sphereProjectionBlend.clamp(newValue) }
             persistDisplay()
         }
     }
 
     var sphereProjectionRadius: Float {
-        get { withLock { _sphereProjectionRadius } }
+        get { withLock { displayValues.sphereProjectionRadius } }
         set {
-            withLock { _sphereProjectionRadius = ControlCatalog.sphereProjectionRadius.clamp(newValue) }
+            withLock { displayValues.sphereProjectionRadius = ControlCatalog.sphereProjectionRadius.clamp(newValue) }
             persistDisplay()
         }
     }
@@ -862,10 +807,10 @@ final class RenderSettings: @unchecked Sendable {
     /// 0 = off (correct DE). Deterministic recreation of the old compute-cache
     /// pipeline-mismatch artifact.
     var deIterationMismatch: Float {
-        get { withLock { _deIterationMismatch } }
+        get { withLock { displayValues.deIterationMismatch } }
         set {
             withLock {
-                _deIterationMismatch = newValue.clamped(to: ControlCatalog.deIterationMismatch)
+                displayValues.deIterationMismatch = newValue.clamped(to: ControlCatalog.deIterationMismatch)
             }
             persistDisplay()
         }
@@ -1000,9 +945,9 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var platformRadius: Float {
-        get { withLock { _platformRadius } }
+        get { withLock { displayValues.platformRadius } }
         set {
-            withLock { _platformRadius = newValue.clamped(to: ControlCatalog.platformRadius) }
+            withLock { displayValues.platformRadius = newValue.clamped(to: ControlCatalog.platformRadius) }
             persistDisplay()
         }
     }
@@ -1010,9 +955,9 @@ final class RenderSettings: @unchecked Sendable {
     /// Whether the glass-floor platform is rendered in the immersive space.
     /// Independent of `platformRadius` so toggling preserves the chosen size.
     var platformEnabled: Bool {
-        get { withLock { _platformEnabled } }
+        get { withLock { displayValues.platformEnabled } }
         set {
-            withLock { _platformEnabled = newValue }
+            withLock { displayValues.platformEnabled = newValue }
             persistDisplay()
         }
     }
@@ -1043,68 +988,68 @@ final class RenderSettings: @unchecked Sendable {
     }
     
     var bassSensitivity: Float {
-        get { withLock { _bassSensitivity } }
+        get { withLock { audioReactiveValues.bassSensitivity } }
         set {
-            withLock { _bassSensitivity = max(0.0, min(2.0, newValue)) }
+            withLock { audioReactiveValues.bassSensitivity = max(0.0, min(2.0, newValue)) }
             persistAudioReactive()
         }
     }
 
     var midSensitivity: Float {
-        get { withLock { _midSensitivity } }
+        get { withLock { audioReactiveValues.midSensitivity } }
         set {
-            withLock { _midSensitivity = max(0.0, min(2.0, newValue)) }
+            withLock { audioReactiveValues.midSensitivity = max(0.0, min(2.0, newValue)) }
             persistAudioReactive()
         }
     }
 
     var trebleSensitivity: Float {
-        get { withLock { _trebleSensitivity } }
+        get { withLock { audioReactiveValues.trebleSensitivity } }
         set {
-            withLock { _trebleSensitivity = max(0.0, min(2.0, newValue)) }
+            withLock { audioReactiveValues.trebleSensitivity = max(0.0, min(2.0, newValue)) }
             persistAudioReactive()
         }
     }
 
     var beatSensitivity: Float {
-        get { withLock { _beatSensitivity } }
+        get { withLock { audioReactiveValues.beatSensitivity } }
         set {
-            withLock { _beatSensitivity = max(0.0, min(2.0, newValue)) }
+            withLock { audioReactiveValues.beatSensitivity = max(0.0, min(2.0, newValue)) }
             persistAudioReactive()
         }
     }
 
     var fractalAudioReactiveEnabled: Bool {
-        get { withLock { _fractalAudioReactiveEnabled } }
+        get { withLock { audioReactiveValues.fractalAudioReactiveEnabled } }
         set {
-            withLock { _fractalAudioReactiveEnabled = newValue }
+            withLock { audioReactiveValues.fractalAudioReactiveEnabled = newValue }
             persistAudioReactive()
         }
     }
 
     var fractalAudioAmount: Float {
-        get { withLock { _fractalAudioAmount } }
+        get { withLock { audioReactiveValues.fractalAudioAmount } }
         set {
             let clamped = max(0.0, min(1.0, newValue))
-            withLock { _fractalAudioAmount = clamped }
+            withLock { audioReactiveValues.fractalAudioAmount = clamped }
             persistAudioReactive()
         }
     }
 
     var fractalBeatPunch: Float {
-        get { withLock { _fractalBeatPunch } }
+        get { withLock { audioReactiveValues.fractalBeatPunch } }
         set {
             let clamped = max(0.0, min(1.0, newValue))
-            withLock { _fractalBeatPunch = clamped }
+            withLock { audioReactiveValues.fractalBeatPunch = clamped }
             persistAudioReactive()
         }
     }
 
     var fractalAudioDamping: Float {
-        get { withLock { _fractalAudioDamping } }
+        get { withLock { audioReactiveValues.fractalAudioDamping } }
         set {
             let clamped = max(0.0, min(3.0, newValue))
-            withLock { _fractalAudioDamping = clamped }
+            withLock { audioReactiveValues.fractalAudioDamping = clamped }
             persistAudioReactive()
         }
     }
@@ -1116,11 +1061,11 @@ final class RenderSettings: @unchecked Sendable {
     // slide and calls persistAudioReactiveNow() once on release.
     func setFractalAudioAmountLive(_ v: Float) {
         let clamped = max(0.0, min(1.0, v))
-        withLock { _fractalAudioAmount = clamped }
+        withLock { audioReactiveValues.fractalAudioAmount = clamped }
     }
     func setFractalAudioDampingLive(_ v: Float) {
         let clamped = max(0.0, min(3.0, v))
-        withLock { _fractalAudioDamping = clamped }
+        withLock { audioReactiveValues.fractalAudioDamping = clamped }
     }
     /// Persist the audio-reactive domain now (used by the arm-slider gesture on
     /// release, after a run of live setter writes).
@@ -1130,12 +1075,12 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var musicReactiveMappings: [MusicReactiveMapping] {
-        get { withLock { _musicReactiveMappings } }
+        get { withLock { audioReactiveValues.musicReactiveMappings } }
         set {
             withLock {
-                _musicReactiveMappings = Self.sanitizeMusicReactiveMappings(newValue)
+                audioReactiveValues.musicReactiveMappings = Self.sanitizeMusicReactiveMappings(newValue)
                 if let isolatedID = _isolatedMusicReactiveMappingID,
-                   !_musicReactiveMappings.contains(where: { $0.id == isolatedID }) {
+                   !audioReactiveValues.musicReactiveMappings.contains(where: { $0.id == isolatedID }) {
                     _isolatedMusicReactiveMappingID = nil
                 }
                 _recomputeFingerMappingFlag_locked()
@@ -1161,7 +1106,7 @@ final class RenderSettings: @unchecked Sendable {
     func setMusicReactiveIsolation(_ mappingID: UUID?) -> Bool {
         withLock {
             if let mappingID,
-               !_musicReactiveMappings.contains(where: { $0.id == mappingID }) {
+               !audioReactiveValues.musicReactiveMappings.contains(where: { $0.id == mappingID }) {
                 return false
             }
             _isolatedMusicReactiveMappingID = mappingID
@@ -1186,9 +1131,9 @@ final class RenderSettings: @unchecked Sendable {
 
     private func _effectiveMusicReactiveMappings_locked() -> [MusicReactiveMapping] {
         guard let isolatedID = _isolatedMusicReactiveMappingID else {
-            return _musicReactiveMappings
+            return audioReactiveValues.musicReactiveMappings
         }
-        return _musicReactiveMappings.map { mapping in
+        return audioReactiveValues.musicReactiveMappings.map { mapping in
             var projected = mapping
             projected.isEnabled = mapping.id == isolatedID
             return projected
@@ -1196,9 +1141,9 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var tripletMusicGains: [String: Float] {
-        get { withLock { _tripletMusicGains } }
+        get { withLock { audioReactiveValues.tripletMusicGains } }
         set {
-            withLock { _tripletMusicGains = newValue }
+            withLock { audioReactiveValues.tripletMusicGains = newValue }
             persistAudioReactive()
         }
     }
@@ -1206,7 +1151,7 @@ final class RenderSettings: @unchecked Sendable {
     // ═══════════════════════════════════════════════════════════════════════════
     // AUDIO MODULATION SETTERS (bypass lighting preset tracking)
     // Used by Renderer for per-frame audio-reactive modulation without
-    // triggering _lightingPreset = .custom every frame.
+    // triggering lightingValues.lightingPreset = .custom every frame.
     // ═══════════════════════════════════════════════════════════════════════════
     
     /// Modulate glow intensity (respects user's enabled/disabled toggle)
@@ -1216,14 +1161,14 @@ final class RenderSettings: @unchecked Sendable {
             // capped audio/animation playback below the manual slider's reach — a
             // value of e.g. 1.8 set by hand or stored in a keyframe was silently
             // clamped to 1.0 on the audio path).
-            _glowEffect.intensity = ControlCatalog.glow.clamp(value)
+            lightingValues.glowEffect.intensity = ControlCatalog.glow.clamp(value)
         }
     }
     
     /// Modulate fog intensity (respects user's enabled/disabled toggle)
     func audioModulateFogIntensity(_ value: Float) {
         withLock {
-            _fogEffect.intensity = ControlCatalog.fog.clamp(value)
+            lightingValues.fogEffect.intensity = ControlCatalog.fog.clamp(value)
         }
     }
     
@@ -1232,21 +1177,21 @@ final class RenderSettings: @unchecked Sendable {
         withLock {
             // Clamp to the control's authoritative 0…2 range (was 0…1, same
             // audio/animation under-reach bug as glow above).
-            _bloomEffect.strength = ControlCatalog.bloom.clamp(value)
+            lightingValues.bloomEffect.strength = ControlCatalog.bloom.clamp(value)
         }
     }
     
     /// Modulate hue rotation speed (respects user's enabled/disabled toggle)
     func audioModulateHueSpeed(_ value: Float) {
         withLock {
-            _hueRotationEffect.speed = ControlCatalog.hueSpeed.clamp(value)
+            lightingValues.hueRotationEffect.speed = ControlCatalog.hueSpeed.clamp(value)
         }
     }
     
     /// Modulate color scheme saturation
     func audioModulateSaturation(_ value: Float) {
         withLock {
-            _colorSchemeSaturation = ControlCatalog.saturation.clamp(value)
+            colorValues.colorSchemeSaturation = ControlCatalog.saturation.clamp(value)
         }
     }
 
@@ -1254,7 +1199,7 @@ final class RenderSettings: @unchecked Sendable {
     /// value directly (no persistence), mirroring the other `audioModulate*` setters.
     func audioModulateGradientOffset(_ value: Float) {
         withLock {
-            _gradientState.gradient.offset = ControlCatalog.gradientOffset.clamp(value)
+            colorValues.gradientState.gradient.offset = ControlCatalog.gradientOffset.clamp(value)
         }
     }
 
@@ -1263,7 +1208,7 @@ final class RenderSettings: @unchecked Sendable {
     /// without spamming disk, mirroring the other `audioModulate*` effects.
     func audioModulateSafetyBubbleRadius(_ value: Float) {
         withLock {
-            _safetyBubbleRadius = ControlCatalog.safetyBubbleRadius.clamp(value)
+            safetyBubbleValues.radius = ControlCatalog.safetyBubbleRadius.clamp(value)
         }
     }
 
@@ -1271,7 +1216,7 @@ final class RenderSettings: @unchecked Sendable {
     /// value directly (no persistence), mirroring the other `audioModulate*` setters.
     func audioModulateSphereProjectionBlend(_ value: Float) {
         withLock {
-            _sphereProjectionBlend = ControlCatalog.sphereProjectionBlend.clamp(value)
+            displayValues.sphereProjectionBlend = ControlCatalog.sphereProjectionBlend.clamp(value)
         }
     }
 
@@ -1279,7 +1224,7 @@ final class RenderSettings: @unchecked Sendable {
     /// value directly (no persistence), mirroring the other `audioModulate*` setters.
     func audioModulateSphereProjectionRadius(_ value: Float) {
         withLock {
-            _sphereProjectionRadius = ControlCatalog.sphereProjectionRadius.clamp(value)
+            displayValues.sphereProjectionRadius = ControlCatalog.sphereProjectionRadius.clamp(value)
         }
     }
 
@@ -1314,34 +1259,34 @@ final class RenderSettings: @unchecked Sendable {
     /// without reentrancy.
     func audioModulate(targetID: String, value: Float) {
         guard let descriptor = RenderParameterCatalog.byID[targetID] else { return }
-        descriptor.settings.write(self, descriptor.clamp(value))
+        descriptor.settings.write(self, descriptor.spec.clamp(value))
     }
     
     var foldingLimit: Float {
-        get { withLock { _foldingLimit } }
-        set { withLock { _foldingLimit = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.foldingLimit, newValue) } }
+        get { withLock { geometryValues.foldingLimit } }
+        set { withLock { geometryValues.foldingLimit = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.foldingLimit, newValue) } }
     }
     
     var sphereRadius: Float {
-        get { withLock { _sphereRadius } }
-        set { withLock { _sphereRadius = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.sphereRadius, newValue) } }
+        get { withLock { geometryValues.sphereRadius } }
+        set { withLock { geometryValues.sphereRadius = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.sphereRadius, newValue) } }
     }
     
     var colorIterations: Float {
-        get { withLock { _colorIterations } }
+        get { withLock { colorValues.colorIterations } }
         set {
             // Clamp via the single-source spec — feeds a per-pixel GPU loop count,
             // so an unclamped value was a watchdog-hang risk (was raw assignment).
-            withLock { _colorIterations = ControlCatalog.colorIterations.clamp(newValue) }
+            withLock { colorValues.colorIterations = ControlCatalog.colorIterations.clamp(newValue) }
             persistColor()
         }
     }
     
     var resolutionScale: Float {
-        get { withLock { _resolutionScale } }
+        get { withLock { qualityValues.resolutionScale } }
         // Uses the platform's full range, including iOS's 10% minimum.
         set {
-            withLock { _resolutionScale = ControlCatalog.resolutionScale.clamp(newValue) }
+            withLock { qualityValues.resolutionScale = ControlCatalog.resolutionScale.clamp(newValue) }
             persistQuality()
         }
     }
@@ -1352,9 +1297,9 @@ final class RenderSettings: @unchecked Sendable {
     /// smoothed transition. Orthogonal to `resolutionScale` (the MetalFX input
     /// scale) — this is the preferred sharpness/perf lever on Vision Pro.
     var renderQuality: Float {
-        get { withLock { _renderQuality } }
+        get { withLock { qualityValues.renderQuality } }
         set {
-            withLock { _renderQuality = QualityConfig.clampedVisionRenderQuality(newValue) }
+            withLock { qualityValues.renderQuality = QualityConfig.clampedVisionRenderQuality(newValue) }
             persistQuality()
         }
     }
@@ -1363,15 +1308,15 @@ final class RenderSettings: @unchecked Sendable {
     /// Render Quality to hold the frame rate and recovers toward `renderQuality`
     /// (the ceiling) when FPS has headroom. See `AdaptiveRenderQualityController`.
     var adaptiveRenderQualityEnabled: Bool {
-        get { withLock { _adaptiveRenderQualityEnabled } }
+        get { withLock { qualityValues.adaptiveRenderQualityEnabled } }
         set {
-            withLock { _adaptiveRenderQualityEnabled = newValue }
+            withLock { qualityValues.adaptiveRenderQualityEnabled = newValue }
             persistQuality()
         }
     }
 
     var fractalType: FractalModelType {
-        get { withLock { _fractalType } }
+        get { withLock { geometryValues.fractalType } }
         set {
             // UserDefaults can synchronously deliver notifications. Resolve the
             // persisted replacement before taking the renderer lock, and defer
@@ -1382,33 +1327,33 @@ final class RenderSettings: @unchecked Sendable {
                 fractalType: FractalModelType
             )?
             withLock {
-                let oldValue = _fractalType
-                _fractalType = newValue
+                let oldValue = geometryValues.fractalType
+                geometryValues.fractalType = newValue
                 // Single descriptor lookup — reused for params and gesture validation.
                 let desc = FractalTypeRegistry.descriptor(for: newValue)
 
                 // ── Per-fractal gesture binding save / restore ───────────
                 // Save current gesture bindings under the old fractal type.
                 if oldValue != newValue, _persistenceSuppressionDepth == 0 {
-                    outgoingBindings = (_gestureBindings, oldValue)
+                    outgoingBindings = (gestureValues.gestureBindings, oldValue)
                 }
                 // Try to restore saved bindings for the new fractal type.
                 if let saved = restoredBindings {
-                    _gestureBindings = saved
+                    gestureValues.gestureBindings = saved
                 }
 
                 // Auto-set default formula params when switching types
                 if FormulaCatalog.shared.descriptor(for: newValue) != nil {
-                    _formulaParams = FormulaCatalog.shared.buildParams(for: newValue)
+                    geometryValues.formulaParams = FormulaCatalog.shared.buildParams(for: newValue)
                 } else {
-                    _formulaParams = desc.defaultFormulaParams()
+                    geometryValues.formulaParams = desc.defaultFormulaParams()
                 }
                 _syncAnimationBaseFormulaParamsFromCurrent_locked()
                 _manualOffsetFormulaParams = Array(repeating: 0.0, count: 16)
 
                 // Apply per-type default color scheme if specified.
                 if let scheme = desc.defaultColorScheme {
-                    _targetColorScheme = scheme
+                    colorValues.colorScheme = scheme
                     _colorSchemeTransitionProgress = 0.0
                     syncGradientPresetForColorSchemeLocked(scheme)
                 }
@@ -1437,10 +1382,10 @@ final class RenderSettings: @unchecked Sendable {
                         }
                     }
                 }
-                for key in _gestureBindings.keys {
-                    if var binding = _gestureBindings[key] {
+                for key in gestureValues.gestureBindings.keys {
+                    if var binding = gestureValues.gestureBindings[key] {
                         sanitize(&binding)
-                        _gestureBindings[key] = binding
+                        gestureValues.gestureBindings[key] = binding
                     }
                 }
 
@@ -1462,9 +1407,9 @@ final class RenderSettings: @unchecked Sendable {
                     }
                 }
                 for (key, fallback) in slotDefaults {
-                    if var binding = _gestureBindings[key] {
+                    if var binding = gestureValues.gestureBindings[key] {
                         restoreDefault(&binding, fallback)
-                        _gestureBindings[key] = binding
+                        gestureValues.gestureBindings[key] = binding
                     }
                 }
 
@@ -1487,7 +1432,7 @@ final class RenderSettings: @unchecked Sendable {
                     }
                     for (slot, groupName) in tripletDefaults {
                         let key = slot.persistenceKey
-                        let current = _gestureBindings[key] ?? .core(.none)
+                        let current = gestureValues.gestureBindings[key] ?? .core(.none)
                         guard case .core(.none) = current else { continue }
                         guard let members = prefixGroups[groupName], members.count == 3,
                               let x = members.first(where: { $0.name.hasSuffix(".x") }),
@@ -1512,10 +1457,10 @@ final class RenderSettings: @unchecked Sendable {
                                 icon: "move.3d"
                             )
                         )
-                        _gestureBindings[key] = .parameterTriplet(triplet)
+                        gestureValues.gestureBindings[key] = .parameterTriplet(triplet)
                         // Mutual exclusion: clear the both-hand slot for this finger.
                         let bothKey = GestureSlot(hand: .both, finger: slot.finger).persistenceKey
-                        _gestureBindings[bothKey] = .core(.none)
+                        gestureValues.gestureBindings[bothKey] = .core(.none)
                     }
                 }
 
@@ -1526,7 +1471,7 @@ final class RenderSettings: @unchecked Sendable {
                     let paramLookup = Dictionary(uniqueKeysWithValues: catDesc.params.map { ($0.name, $0) })
                     for (slot, paramName) in scalarDefaults {
                         let key = slot.persistenceKey
-                        let current = _gestureBindings[key] ?? .core(.none)
+                        let current = gestureValues.gestureBindings[key] ?? .core(.none)
                         guard case .core(.none) = current else { continue }
                         guard let param = paramLookup[paramName], !(param.isBool ?? false) else { continue }
                         let nodeID = ParameterTargetID.formula(fractalType: newValue, formulaIndex: param.index, name: param.name)
@@ -1540,10 +1485,10 @@ final class RenderSettings: @unchecked Sendable {
                                 icon: "slider.horizontal.3"
                             )
                         )
-                        _gestureBindings[key] = .parameter(binding)
+                        gestureValues.gestureBindings[key] = .parameter(binding)
                         // Mutual exclusion: clear the both-hand slot for this finger.
                         let bothKey = GestureSlot(hand: .both, finger: slot.finger).persistenceKey
-                        _gestureBindings[bothKey] = .core(.none)
+                        gestureValues.gestureBindings[bothKey] = .core(.none)
                     }
                 }
             }
@@ -1557,10 +1502,10 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var formulaParams: FormulaParams {
-        get { withLock { _formulaParams } }
+        get { withLock { geometryValues.formulaParams } }
         set {
             withLock {
-                _formulaParams = newValue
+                geometryValues.formulaParams = newValue
                 if !_isAnimationPlaying {
                     _syncAnimationBaseFormulaParamsFromCurrent_locked()
                 }
@@ -1576,7 +1521,7 @@ final class RenderSettings: @unchecked Sendable {
     func mutateFormulaParam(index: Int, value: Float) {
         withLock {
             guard index >= 0, index < 16 else { return }
-            FormulaCatalog.setParam(&_formulaParams, index: index, value: value)
+            FormulaCatalog.setParam(&geometryValues.formulaParams, index: index, value: value)
             if !_isAnimationPlaying {
                 _syncAnimationBaseFormulaParamsFromCurrent_locked()
             }
@@ -1591,26 +1536,26 @@ final class RenderSettings: @unchecked Sendable {
     // the legacy compute path. The property stays until the compute renderer
     // machinery itself is deleted (see the renderer demolition plan).
     var tileSize: Int {
-        get { withLock { _tileSize } }
+        get { withLock { qualityValues.tileSize } }
         set {
-            withLock { _tileSize = 0 }
+            withLock { qualityValues.tileSize = 0 }
             persistQuality()
         }
     }
     
     var debugHierarchical: Bool {
-        get { withLock { _debugHierarchical } }
-        set { withLock { _debugHierarchical = newValue } }
+        get { withLock { qualityValues.debugHierarchical } }
+        set { withLock { qualityValues.debugHierarchical = newValue } }
     }
 
     /// Foveated raymarching strength (0...1). 0 = uniform full-quality march
     /// everywhere; higher values march progressively fewer ray steps in the
     /// peripheral 8x8 tiles. Only affects the 8x8 adaptive compute path.
     var foveationStrength: Float {
-        get { withLock { _foveationStrength } }
+        get { withLock { qualityValues.foveationStrength } }
         set {
             let clamped = newValue.clamped(to: ControlCatalog.foveationStrength)
-            withLock { _foveationStrength = clamped }
+            withLock { qualityValues.foveationStrength = clamped }
             persistQuality()
         }
     }
@@ -1622,9 +1567,9 @@ final class RenderSettings: @unchecked Sendable {
     /// it replaces the fixed over-relaxation policy and measured wins vary by scene;
     /// affects every raymarch path (Mac fragment + visionOS compute).
     var smartAdvanceEnabled: Bool {
-        get { withLock { _smartAdvanceEnabled } }
+        get { withLock { qualityValues.smartAdvanceEnabled } }
         set {
-            withLock { _smartAdvanceEnabled = newValue }
+            withLock { qualityValues.smartAdvanceEnabled = newValue }
             persistQuality()
         }
     }
@@ -1634,9 +1579,9 @@ final class RenderSettings: @unchecked Sendable {
     /// footprint, so the Cone Marching threshold can grow (fewer steps) without
     /// inflating silhouettes. Fragment path only. Off by default.
     var coneCoverageAAEnabled: Bool {
-        get { withLock { _coneCoverageAAEnabled } }
+        get { withLock { qualityValues.coneCoverageAAEnabled } }
         set {
-            withLock { _coneCoverageAAEnabled = newValue }
+            withLock { qualityValues.coneCoverageAAEnabled = newValue }
             persistQuality()
         }
     }
@@ -1648,10 +1593,10 @@ final class RenderSettings: @unchecked Sendable {
     /// (faster) at the cost of softening far detail; near geometry keeps full
     /// sharpness. Affects every raymarch path (Mac fragment + visionOS compute).
     var coneMarchStrength: Float {
-        get { withLock { _coneMarchStrength } }
+        get { withLock { qualityValues.coneMarchStrength } }
         set {
             withLock {
-                _coneMarchStrength = newValue.clamped(to: ControlCatalog.coneMarchStrength)
+                qualityValues.coneMarchStrength = newValue.clamped(to: ControlCatalog.coneMarchStrength)
             }
             persistQuality()
         }
@@ -1662,10 +1607,10 @@ final class RenderSettings: @unchecked Sendable {
     /// conservative sphere tracing; up to 1.6 takes bigger over-relaxed steps
     /// (faster, guarded by the in-shader overstep-failure retreat + per-type cap).
     var overRelaxationMax: Float {
-        get { withLock { _overRelaxationMax } }
+        get { withLock { qualityValues.overRelaxationMax } }
         set {
             withLock {
-                _overRelaxationMax = newValue.clamped(to: ControlCatalog.overRelaxationMax)
+                qualityValues.overRelaxationMax = newValue.clamped(to: ControlCatalog.overRelaxationMax)
             }
             persistQuality()
         }
@@ -1675,10 +1620,10 @@ final class RenderSettings: @unchecked Sendable {
     /// runtime iteration count, so enabling this would disagree with hit caches.
     /// Ignore old values and writes until all geometry consumers agree.
     var distanceLODStrength: Float {
-        get { withLock { _distanceLODStrength } }
+        get { withLock { qualityValues.distanceLODStrength } }
         set {
             withLock {
-                _distanceLODStrength = 0
+                qualityValues.distanceLODStrength = 0
             }
             persistQuality()
         }
@@ -1687,9 +1632,9 @@ final class RenderSettings: @unchecked Sendable {
     /// Self-shadowing. When false the two per-pixel shadow marches are skipped
     /// for flatter, cheaper lighting.
     var shadowsEnabled: Bool {
-        get { withLock { _shadowsEnabled } }
+        get { withLock { qualityValues.shadowsEnabled } }
         set {
-            withLock { _shadowsEnabled = newValue }
+            withLock { qualityValues.shadowsEnabled = newValue }
             persistQuality()
         }
     }
@@ -1698,9 +1643,9 @@ final class RenderSettings: @unchecked Sendable {
     /// `boundingShapeRadius` so rays that miss the sphere skip the march
     /// entirely — bounding the visible fractal to the shape.
     var boundingSphereSkipEnabled: Bool {
-        get { withLock { _boundingSphereSkipEnabled } }
+        get { withLock { qualityValues.boundingSphereSkipEnabled } }
         set {
-            withLock { _boundingSphereSkipEnabled = newValue }
+            withLock { qualityValues.boundingSphereSkipEnabled = newValue }
             persistQuality()
         }
     }
@@ -1708,10 +1653,10 @@ final class RenderSettings: @unchecked Sendable {
     /// Radius of the bounding shape in model units. Only takes effect while
     /// `boundingSphereSkipEnabled` is on.
     var boundingShapeRadius: Float {
-        get { withLock { _boundingShapeRadius } }
+        get { withLock { qualityValues.boundingShapeRadius } }
         set {
             withLock {
-                _boundingShapeRadius = newValue.clamped(to: ControlCatalog.boundingShapeRadius)
+                qualityValues.boundingShapeRadius = newValue.clamped(to: ControlCatalog.boundingShapeRadius)
             }
             persistQuality()
         }
@@ -1721,9 +1666,9 @@ final class RenderSettings: @unchecked Sendable {
     /// under passthrough, alpha too — translucent), 2 = Inner Shadow (fades RGB
     /// only — stays opaque). Only takes effect while `boundingSphereSkipEnabled` is on.
     var boundingShapeFogMode: Int {
-        get { withLock { _boundingShapeFogMode } }
+        get { withLock { qualityValues.boundingShapeFogMode } }
         set {
-            withLock { _boundingShapeFogMode = max(0, min(2, newValue)) }
+            withLock { qualityValues.boundingShapeFogMode = max(0, min(2, newValue)) }
             persistQuality()
         }
     }
@@ -1731,10 +1676,10 @@ final class RenderSettings: @unchecked Sendable {
     /// Inner Shadow band width, as a fraction of `boundingShapeRadius` (0...1).
     /// Only takes effect while `boundingShapeFogMode == 2`.
     var boundingShapeShadowDepth: Float {
-        get { withLock { _boundingShapeShadowDepth } }
+        get { withLock { qualityValues.boundingShapeShadowDepth } }
         set {
             withLock {
-                _boundingShapeShadowDepth = newValue.clamped(
+                qualityValues.boundingShapeShadowDepth = newValue.clamped(
                     to: ControlCatalog.boundingShapeShadowDepth
                 )
             }
@@ -1745,9 +1690,9 @@ final class RenderSettings: @unchecked Sendable {
     /// Bounding Shape family/preset. 0...1 = sphere/cube morph (no rotation),
     /// 2...6 select discrete platonic solids — same encoding as `safetyBubbleShape`.
     var boundingShapeType: Float {
-        get { withLock { _boundingShapeType } }
+        get { withLock { qualityValues.boundingShapeType } }
         set {
-            withLock { _boundingShapeType = max(0.0, min(SafetyBubbleShapePreset.maxStoredValue, newValue)) }
+            withLock { qualityValues.boundingShapeType = max(0.0, min(SafetyBubbleShapePreset.maxStoredValue, newValue)) }
             persistQuality()
         }
     }
@@ -1756,9 +1701,9 @@ final class RenderSettings: @unchecked Sendable {
     /// Vision Pro automatically follows the sensed current room; these authored
     /// dimensions and the historical world-origin placement are the fallback.
     var boundToSpaceEnabled: Bool {
-        get { withLock { _boundToSpaceEnabled } }
+        get { withLock { qualityValues.boundToSpaceEnabled } }
         set {
-            withLock { _boundToSpaceEnabled = newValue }
+            withLock { qualityValues.boundToSpaceEnabled = newValue }
             persistQuality()
         }
     }
@@ -1766,36 +1711,36 @@ final class RenderSettings: @unchecked Sendable {
     /// Which room faces bound the fractal: 0 = Match Space (closed box),
     /// 1 = Ceiling Open (walls + floor), 2 = Walls Open (floor + ceiling only).
     var boundToSpaceMode: Int {
-        get { withLock { _boundToSpaceMode } }
+        get { withLock { qualityValues.boundToSpaceMode } }
         set {
-            withLock { _boundToSpaceMode = max(0, min(2, newValue)) }
+            withLock { qualityValues.boundToSpaceMode = max(0, min(2, newValue)) }
             persistQuality()
         }
     }
 
     /// Fallback room width, meters, used until sensing establishes the room.
     var boundSpaceWidth: Float {
-        get { withLock { _boundSpaceWidth } }
+        get { withLock { qualityValues.boundSpaceWidth } }
         set {
-            withLock { _boundSpaceWidth = newValue.clamped(to: ControlCatalog.boundSpaceWidth) }
+            withLock { qualityValues.boundSpaceWidth = newValue.clamped(to: ControlCatalog.boundSpaceWidth) }
             persistQuality()
         }
     }
 
     /// Fallback room depth, meters, used until sensing establishes the room.
     var boundSpaceDepth: Float {
-        get { withLock { _boundSpaceDepth } }
+        get { withLock { qualityValues.boundSpaceDepth } }
         set {
-            withLock { _boundSpaceDepth = newValue.clamped(to: ControlCatalog.boundSpaceDepth) }
+            withLock { qualityValues.boundSpaceDepth = newValue.clamped(to: ControlCatalog.boundSpaceDepth) }
             persistQuality()
         }
     }
 
     /// Fallback room height, meters, used until sensing establishes the room.
     var boundSpaceHeight: Float {
-        get { withLock { _boundSpaceHeight } }
+        get { withLock { qualityValues.boundSpaceHeight } }
         set {
-            withLock { _boundSpaceHeight = newValue.clamped(to: ControlCatalog.boundSpaceHeight) }
+            withLock { qualityValues.boundSpaceHeight = newValue.clamped(to: ControlCatalog.boundSpaceHeight) }
             persistQuality()
         }
     }
@@ -1803,10 +1748,10 @@ final class RenderSettings: @unchecked Sendable {
     /// Room Ambient: how strongly the bounded room's walls/floor/ceiling
     /// occlude the ambient term (contact shadow from the room). 0 = off.
     var boundAmbientStrength: Float {
-        get { withLock { _boundAmbientStrength } }
+        get { withLock { qualityValues.boundAmbientStrength } }
         set {
             withLock {
-                _boundAmbientStrength = newValue.clamped(to: ControlCatalog.boundAmbientStrength)
+                qualityValues.boundAmbientStrength = newValue.clamped(to: ControlCatalog.boundAmbientStrength)
             }
             persistQuality()
         }
@@ -1818,9 +1763,9 @@ final class RenderSettings: @unchecked Sendable {
     /// positive/negative proximity field, the hand-attraction model applied to
     /// the room instead of a see-through cut.
     var envScrunchEnabled: Bool {
-        get { withLock { _envScrunchEnabled } }
+        get { withLock { qualityValues.envScrunchEnabled } }
         set {
-            withLock { _envScrunchEnabled = newValue }
+            withLock { qualityValues.envScrunchEnabled = newValue }
             persistQuality()
         }
     }
@@ -1828,19 +1773,19 @@ final class RenderSettings: @unchecked Sendable {
     /// 0 = Scrunch (bulge around surfaces), 1 = Shell (render only within
     /// Reach of real surfaces — the fractal coats the room instead of filling it).
     var envScrunchMode: Int {
-        get { withLock { _envScrunchMode } }
+        get { withLock { qualityValues.envScrunchMode } }
         set {
-            withLock { _envScrunchMode = max(0, min(1, newValue)) }
+            withLock { qualityValues.envScrunchMode = max(0, min(1, newValue)) }
             persistQuality()
         }
     }
 
     /// How strongly the fractal blends toward the scrunched field (0...1).
     var envScrunchStrength: Float {
-        get { withLock { _envScrunchStrength } }
+        get { withLock { qualityValues.envScrunchStrength } }
         set {
             withLock {
-                _envScrunchStrength = newValue.clamped(to: ControlCatalog.surroundingsStrength)
+                qualityValues.envScrunchStrength = newValue.clamped(to: ControlCatalog.surroundingsStrength)
             }
             persistQuality()
         }
@@ -1848,10 +1793,10 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Band (meters) around real surfaces within which the scrunch engages.
     var envScrunchReach: Float {
-        get { withLock { _envScrunchReach } }
+        get { withLock { qualityValues.envScrunchReach } }
         set {
             withLock {
-                _envScrunchReach = newValue.clamped(to: ControlCatalog.surroundingsReach)
+                qualityValues.envScrunchReach = newValue.clamped(to: ControlCatalog.surroundingsReach)
             }
             persistQuality()
         }
@@ -1861,9 +1806,9 @@ final class RenderSettings: @unchecked Sendable {
     /// unsigned field's mirror shell beyond real walls (and the base fractal
     /// outside the room) is cut. 0 = off, 1 = hard clip, 2 = soft blend.
     var envScrunchContain: Int {
-        get { withLock { _envScrunchContain } }
+        get { withLock { qualityValues.envScrunchContain } }
         set {
-            withLock { _envScrunchContain = max(0, min(2, newValue)) }
+            withLock { qualityValues.envScrunchContain = max(0, min(2, newValue)) }
             persistQuality()
         }
     }
@@ -1871,10 +1816,10 @@ final class RenderSettings: @unchecked Sendable {
     /// Soft-blend feather half-width (meters) for containment mode 2 — how
     /// gradually the fractal fades out crossing the room boundary.
     var envScrunchContainFeather: Float {
-        get { withLock { _envScrunchContainFeather } }
+        get { withLock { qualityValues.envScrunchContainFeather } }
         set {
             withLock {
-                _envScrunchContainFeather = newValue.clamped(
+                qualityValues.envScrunchContainFeather = newValue.clamped(
                     to: ControlCatalog.surroundingsBlendWidth
                 )
             }
@@ -1887,9 +1832,9 @@ final class RenderSettings: @unchecked Sendable {
     /// fractal. Off = raw fog at every zoom (fog operates on model-space march
     /// distance). Was previously hardcoded on for the Kleinian family.
     var zoomFogCompensationEnabled: Bool {
-        get { withLock { _zoomFogCompensationEnabled } }
+        get { withLock { qualityValues.zoomFogCompensationEnabled } }
         set {
-            withLock { _zoomFogCompensationEnabled = newValue }
+            withLock { qualityValues.zoomFogCompensationEnabled = newValue }
             persistQuality()
         }
     }
@@ -1917,9 +1862,9 @@ final class RenderSettings: @unchecked Sendable {
     }
     
     var showMusicShortcuts: Bool {
-        get { withLock { _showMusicShortcuts } }
+        get { withLock { displayValues.showMusicShortcuts } }
         set {
-            withLock { _showMusicShortcuts = newValue }
+            withLock { displayValues.showMusicShortcuts = newValue }
             persistDisplay()
         }
     }
@@ -1937,16 +1882,16 @@ final class RenderSettings: @unchecked Sendable {
     }
     
     var useRelativeGestures: Bool {
-        get { withLock { _useRelativeGestures } }
-        set { withLock { _useRelativeGestures = newValue } }
+        get { withLock { gestureValues.useRelativeGestures } }
+        set { withLock { gestureValues.useRelativeGestures = newValue } }
     }
 
     /// Enable/disable the menu toggle gesture without disabling parameter gestures.
     var menuToggleGestureEnabled: Bool {
-        get { withLock { _menuToggleGestureEnabled } }
+        get { withLock { gestureValues.menuToggleGestureEnabled } }
         set {
             withLock {
-                _menuToggleGestureEnabled = newValue
+                gestureValues.menuToggleGestureEnabled = newValue
                 _gestureConfigurationVersion &+= 1
             }
             persistGesture()
@@ -1955,10 +1900,10 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Which right-hand gesture toggles the floating menu window.
     var menuToggleGestureMode: MenuToggleGestureMode {
-        get { withLock { _menuToggleGestureMode } }
+        get { withLock { gestureValues.menuToggleGestureMode } }
         set {
             withLock {
-                _menuToggleGestureMode = newValue
+                gestureValues.menuToggleGestureMode = newValue
                 _gestureConfigurationVersion &+= 1
             }
             persistGesture()
@@ -1969,7 +1914,7 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Get binding for a specific hand+finger slot.
     func binding(for slot: GestureSlot) -> GestureActionBinding {
-        withLock { _gestureBindings[slot.persistenceKey] ?? .core(.none) }
+        withLock { gestureValues.gestureBindings[slot.persistenceKey] ?? .core(.none) }
     }
 
     /// Set binding for a specific hand+finger slot.
@@ -1984,7 +1929,7 @@ final class RenderSettings: @unchecked Sendable {
             fractalType: FractalModelType
         )?
         withLock {
-            _gestureBindings[key] = validated
+            gestureValues.gestureBindings[key] = validated
             // ── Mutual exclusion: single-hand vs two-hand ──────────────
             if case .core(.none) = validated { /* clearing — no conflict to resolve */ } else {
                 if slot.hand == .left || slot.hand == .right {
@@ -1993,25 +1938,25 @@ final class RenderSettings: @unchecked Sendable {
                     let otherHand: GestureHandMode = (slot.hand == .left) ? .right : .left
                     let hasOtherBinding = GestureDirection.allCases.contains { dir in
                         let otherKey = GestureSlot(hand: otherHand, finger: slot.finger, direction: dir).persistenceKey
-                        if let b = _gestureBindings[otherKey], b != .core(.none) { return true }
+                        if let b = gestureValues.gestureBindings[otherKey], b != .core(.none) { return true }
                         return false
                     }
                     if hasOtherBinding {
                         let bothKey = GestureSlot(hand: .both, finger: slot.finger).persistenceKey
-                        _gestureBindings[bothKey] = .core(.none)
+                        gestureValues.gestureBindings[bothKey] = .core(.none)
                     }
                 } else if slot.hand == .both {
                     // Clear all single-hand directional sub-slots for this finger
                     for dir in GestureDirection.allCases {
                         let leftKey = GestureSlot(hand: .left, finger: slot.finger, direction: dir).persistenceKey
                         let rightKey = GestureSlot(hand: .right, finger: slot.finger, direction: dir).persistenceKey
-                        _gestureBindings[leftKey] = .core(.none)
-                        _gestureBindings[rightKey] = .core(.none)
+                        gestureValues.gestureBindings[leftKey] = .core(.none)
+                        gestureValues.gestureBindings[rightKey] = .core(.none)
                     }
                 }
             }
             if _persistenceSuppressionDepth == 0 {
-                perFractalSnapshot = (_gestureBindings, _fractalType)
+                perFractalSnapshot = (gestureValues.gestureBindings, geometryValues.fractalType)
             }
         }
         persistGesture()
@@ -2053,10 +1998,10 @@ final class RenderSettings: @unchecked Sendable {
     // MARK: - Per-Finger Tap Gesture Layer
 
     var perFingerTapGestureEnabled: Bool {
-        get { withLock { _perFingerTapGestureEnabled } }
+        get { withLock { gestureValues.perFingerTapGestureEnabled } }
         set {
             withLock {
-                _perFingerTapGestureEnabled = newValue
+                gestureValues.perFingerTapGestureEnabled = newValue
                 _gestureConfigurationVersion &+= 1
             }
             persistGesture()
@@ -2064,10 +2009,10 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var perFingerTapLeftActions: [PerFingerTapAction] {
-        get { withLock { _perFingerTapLeftActions } }
+        get { withLock { gestureValues.perFingerTapLeftActions } }
         set {
             withLock {
-                _perFingerTapLeftActions = newValue.map { $0 == .toggleMenu ? .none : $0 }
+                gestureValues.perFingerTapLeftActions = newValue.map { $0 == .toggleMenu ? .none : $0 }
                 _gestureConfigurationVersion &+= 1
             }
             persistGesture()
@@ -2075,10 +2020,10 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var perFingerTapRightActions: [PerFingerTapAction] {
-        get { withLock { _perFingerTapRightActions } }
+        get { withLock { gestureValues.perFingerTapRightActions } }
         set {
             withLock {
-                _perFingerTapRightActions = newValue.map { $0 == .toggleMenu ? .none : $0 }
+                gestureValues.perFingerTapRightActions = newValue.map { $0 == .toggleMenu ? .none : $0 }
                 _gestureConfigurationVersion &+= 1
             }
             persistGesture()
@@ -2086,11 +2031,11 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var perFingerTapActivateThreshold: Float {
-        get { withLock { _perFingerTapActivateThreshold } }
+        get { withLock { gestureValues.perFingerTapActivateThreshold } }
         set {
             let clamped = max(0.2, min(0.95, newValue))
             withLock {
-                _perFingerTapActivateThreshold = clamped
+                gestureValues.perFingerTapActivateThreshold = clamped
                 _gestureConfigurationVersion &+= 1
             }
             persistGesture()
@@ -2098,11 +2043,11 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var perFingerTapReleaseThreshold: Float {
-        get { withLock { _perFingerTapReleaseThreshold } }
+        get { withLock { gestureValues.perFingerTapReleaseThreshold } }
         set {
             let clamped = max(0.1, min(0.9, newValue))
             withLock {
-                _perFingerTapReleaseThreshold = clamped
+                gestureValues.perFingerTapReleaseThreshold = clamped
                 _gestureConfigurationVersion &+= 1
             }
             persistGesture()
@@ -2110,11 +2055,11 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var perFingerTapHoldDuration: Float {
-        get { withLock { _perFingerTapHoldDuration } }
+        get { withLock { gestureValues.perFingerTapHoldDuration } }
         set {
             let clamped = max(0.05, min(0.6, newValue))
             withLock {
-                _perFingerTapHoldDuration = clamped
+                gestureValues.perFingerTapHoldDuration = clamped
                 _gestureConfigurationVersion &+= 1
             }
             persistGesture()
@@ -2122,11 +2067,11 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     var perFingerTapCooldown: Float {
-        get { withLock { _perFingerTapCooldown } }
+        get { withLock { gestureValues.perFingerTapCooldown } }
         set {
             let clamped = max(0.1, min(2.5, newValue))
             withLock {
-                _perFingerTapCooldown = clamped
+                gestureValues.perFingerTapCooldown = clamped
                 _gestureConfigurationVersion &+= 1
             }
             persistGesture()
@@ -2141,15 +2086,15 @@ final class RenderSettings: @unchecked Sendable {
             guard _gestureConfigurationVersion != version else { return nil }
             return GestureConfigurationSnapshot(
                 version: _gestureConfigurationVersion,
-                menuToggleEnabled: _menuToggleGestureEnabled,
-                menuToggleMode: _menuToggleGestureMode,
-                perFingerTapEnabled: _perFingerTapGestureEnabled,
-                leftTapActions: _perFingerTapLeftActions.map { $0 == .toggleMenu ? .none : $0 },
-                rightTapActions: _perFingerTapRightActions.map { $0 == .toggleMenu ? .none : $0 },
-                tapActivateThreshold: _perFingerTapActivateThreshold,
-                tapReleaseThreshold: _perFingerTapReleaseThreshold,
-                tapHoldDuration: _perFingerTapHoldDuration,
-                tapCooldown: _perFingerTapCooldown
+                menuToggleEnabled: gestureValues.menuToggleGestureEnabled,
+                menuToggleMode: gestureValues.menuToggleGestureMode,
+                perFingerTapEnabled: gestureValues.perFingerTapGestureEnabled,
+                leftTapActions: gestureValues.perFingerTapLeftActions.map { $0 == .toggleMenu ? .none : $0 },
+                rightTapActions: gestureValues.perFingerTapRightActions.map { $0 == .toggleMenu ? .none : $0 },
+                tapActivateThreshold: gestureValues.perFingerTapActivateThreshold,
+                tapReleaseThreshold: gestureValues.perFingerTapReleaseThreshold,
+                tapHoldDuration: gestureValues.perFingerTapHoldDuration,
+                tapCooldown: gestureValues.perFingerTapCooldown
             )
         }
     }
@@ -2242,18 +2187,18 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Enable safety bubble around the camera to prevent clipping into fractal geometry
     var safetyBubbleEnabled: Bool {
-        get { withLock { _safetyBubbleEnabled } }
+        get { withLock { safetyBubbleValues.enabled } }
         set {
-            withLock { _safetyBubbleEnabled = newValue }
+            withLock { safetyBubbleValues.enabled = newValue }
             persistSafetyBubble()
         }
     }
 
     /// Radius of the safety bubble in meters (0.05 - 2.5)
     var safetyBubbleRadius: Float {
-        get { withLock { _safetyBubbleRadius } }
+        get { withLock { safetyBubbleValues.radius } }
         set {
-            withLock { _safetyBubbleRadius = ControlCatalog.safetyBubbleRadius.clamp(newValue) }
+            withLock { safetyBubbleValues.radius = ControlCatalog.safetyBubbleRadius.clamp(newValue) }
             persistSafetyBubble()
         }
     }
@@ -2261,19 +2206,19 @@ final class RenderSettings: @unchecked Sendable {
     /// Mixed immersion: cap the bubble at `safetyBubbleMixedRadius` while Mixed
     /// is active (live override; the saved radius is untouched).
     var safetyBubbleMixedAutoShrink: Bool {
-        get { withLock { _safetyBubbleMixedAutoShrink } }
+        get { withLock { safetyBubbleValues.mixedAutoShrinkEnabled } }
         set {
-            withLock { _safetyBubbleMixedAutoShrink = newValue }
+            withLock { safetyBubbleValues.mixedAutoShrinkEnabled = newValue }
             persistSafetyBubble()
         }
     }
 
     /// Bubble radius cap while Mixed immersion is active (0.05 - 1.0 meters).
     var safetyBubbleMixedRadius: Float {
-        get { withLock { _safetyBubbleMixedRadius } }
+        get { withLock { safetyBubbleValues.mixedRadius } }
         set {
             withLock {
-                _safetyBubbleMixedRadius = newValue.clamped(
+                safetyBubbleValues.mixedRadius = newValue.clamped(
                     to: ControlCatalog.safetyBubbleMixedRadius
                 )
             }
@@ -2285,9 +2230,9 @@ final class RenderSettings: @unchecked Sendable {
     /// 0...1 preserve the legacy sphere/cube morph, 2...6 select discrete solids.
     /// The bubble stays axis-aligned and only translates with the viewer position.
     var safetyBubbleShape: Float {
-        get { withLock { _safetyBubbleShape } }
+        get { withLock { safetyBubbleValues.shape } }
         set {
-            withLock { _safetyBubbleShape = max(0.0, min(SafetyBubbleShapePreset.maxStoredValue, newValue)) }
+            withLock { safetyBubbleValues.shape = max(0.0, min(SafetyBubbleShapePreset.maxStoredValue, newValue)) }
             persistSafetyBubble()
         }
     }
@@ -2295,36 +2240,36 @@ final class RenderSettings: @unchecked Sendable {
     /// Compatibility alias for the legacy safety-bubble blend slider.
     /// Maps onto the shader's temporal bubble-strength control.
     var safetyBubbleBlend: Float {
-        get { withLock { _safetyBubbleStrength } }
+        get { withLock { safetyBubbleValues.strength } }
         set {
             withLock {
-                _safetyBubbleStrength = newValue.clamped(to: ControlCatalog.safetyBubbleBlend)
+                safetyBubbleValues.strength = newValue.clamped(to: ControlCatalog.safetyBubbleBlend)
             }
             persistSafetyBubble()
         }
     }
 
-    var safetyBubbleFadeEnabled: Bool { withLock { _safetyBubbleFadeEnabled } }
+    var safetyBubbleFadeEnabled: Bool { withLock { safetyBubbleValues.fadeEnabled } }
 
-    var safetyBubbleFadeWidth: Float { withLock { _safetyBubbleFadeWidth } }
+    var safetyBubbleFadeWidth: Float { withLock { safetyBubbleValues.fadeWidth } }
 
-    var safetyBubbleStrength: Float { withLock { _safetyBubbleStrength } }
+    var safetyBubbleStrength: Float { withLock { safetyBubbleValues.strength } }
 
     /// Enable the Hand Attraction interaction sphere on each tracked hand (visionOS only).
     var handAttractionEnabled: Bool {
-        get { withLock { _handAttractionEnabled } }
+        get { withLock { handAttractionValues.enabled } }
         set {
-            withLock { _handAttractionEnabled = newValue }
+            withLock { handAttractionValues.enabled = newValue }
             persistHandAttraction()
         }
     }
 
     /// Per-hand influence radius, in meters (0.05 - 1.0).
     var handAttractionRadius: Float {
-        get { withLock { _handAttractionRadius } }
+        get { withLock { handAttractionValues.radius } }
         set {
             withLock {
-                _handAttractionRadius = ControlCatalog.handAttractionRadius.clamp(newValue)
+                handAttractionValues.radius = ControlCatalog.handAttractionRadius.clamp(newValue)
             }
             persistHandAttraction()
         }
@@ -2332,10 +2277,10 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Signed strength: negative = Repel (push away), positive = Attract (pull toward), 0 = off. Range -1...1.
     var handAttractionStrength: Float {
-        get { withLock { _handAttractionStrength } }
+        get { withLock { handAttractionValues.strength } }
         set {
             withLock {
-                _handAttractionStrength = ControlCatalog.handAttractionStrength.clamp(newValue)
+                handAttractionValues.strength = ControlCatalog.handAttractionStrength.clamp(newValue)
             }
             persistHandAttraction()
         }
@@ -2343,19 +2288,19 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Attract-only: carve a small repel pocket right at the hand (dual-sphere pocket mode).
     var handAttractionPocketEnabled: Bool {
-        get { withLock { _handAttractionPocketEnabled } }
+        get { withLock { handAttractionValues.pocketEnabled } }
         set {
-            withLock { _handAttractionPocketEnabled = newValue }
+            withLock { handAttractionValues.pocketEnabled = newValue }
             persistHandAttraction()
         }
     }
 
     /// Ball size as a fraction of the influence radius (0.1 - 1.0).
     var handAttractionBallScale: Float {
-        get { withLock { _handAttractionBallScale } }
+        get { withLock { handAttractionValues.ballScale } }
         set {
             withLock {
-                _handAttractionBallScale = ControlCatalog.handAttractionBallScale.clamp(newValue)
+                handAttractionValues.ballScale = ControlCatalog.handAttractionBallScale.clamp(newValue)
             }
             persistHandAttraction()
         }
@@ -2363,10 +2308,10 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Blend softness (×ball radius, 0.05 - 2.0): transition width into the surface.
     var handAttractionSoftness: Float {
-        get { withLock { _handAttractionSoftness } }
+        get { withLock { handAttractionValues.softness } }
         set {
             withLock {
-                _handAttractionSoftness = ControlCatalog.handAttractionSoftness.clamp(newValue)
+                handAttractionValues.softness = ControlCatalog.handAttractionSoftness.clamp(newValue)
             }
             persistHandAttraction()
         }
@@ -2374,10 +2319,10 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Pocket hollow size (×ball radius, 0.1 - 1.5).
     var handAttractionPocketSize: Float {
-        get { withLock { _handAttractionPocketSize } }
+        get { withLock { handAttractionValues.pocketSize } }
         set {
             withLock {
-                _handAttractionPocketSize = ControlCatalog.handAttractionPocketSize.clamp(newValue)
+                handAttractionValues.pocketSize = ControlCatalog.handAttractionPocketSize.clamp(newValue)
             }
             persistHandAttraction()
         }
@@ -2385,10 +2330,10 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Pocket blend softness (×pocket radius, 0.1 - 1.5).
     var handAttractionPocketSoftness: Float {
-        get { withLock { _handAttractionPocketSoftness } }
+        get { withLock { handAttractionValues.pocketSoftness } }
         set {
             withLock {
-                _handAttractionPocketSoftness =
+                handAttractionValues.pocketSoftness =
                     ControlCatalog.handAttractionPocketSoftness.clamp(newValue)
             }
             persistHandAttraction()
@@ -2398,10 +2343,10 @@ final class RenderSettings: @unchecked Sendable {
     /// Reach offset in meters (0 - 1): projects the ball outward from the body
     /// center through the hand so it floats in front of the palm.
     var handAttractionProjectionDistance: Float {
-        get { withLock { _handAttractionProjectionDistance } }
+        get { withLock { handAttractionValues.projectionDistance } }
         set {
             withLock {
-                _handAttractionProjectionDistance =
+                handAttractionValues.projectionDistance =
                     ControlCatalog.handAttractionProjectionDistance.clamp(newValue)
             }
             persistHandAttraction()
@@ -2410,19 +2355,19 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Forearm capsule: extend the interaction along the wrist→elbow segment.
     var handAttractionForearmEnabled: Bool {
-        get { withLock { _handAttractionForearmEnabled } }
+        get { withLock { handAttractionValues.forearmEnabled } }
         set {
-            withLock { _handAttractionForearmEnabled = newValue }
+            withLock { handAttractionValues.forearmEnabled = newValue }
             persistHandAttraction()
         }
     }
 
     /// Forearm capsule radius in meters (0.02 - 0.3).
     var handAttractionForearmRadius: Float {
-        get { withLock { _handAttractionForearmRadius } }
+        get { withLock { handAttractionValues.forearmRadius } }
         set {
             withLock {
-                _handAttractionForearmRadius =
+                handAttractionValues.forearmRadius =
                     ControlCatalog.handAttractionForearmRadius.clamp(newValue)
             }
             persistHandAttraction()
@@ -2433,10 +2378,10 @@ final class RenderSettings: @unchecked Sendable {
     /// of CompositorServices' `trackableAnchorTime`; 0 trusts ARKit's own
     /// prediction. Positive leads the hand, negative trails it.
     var handPredictionOffsetMs: Float {
-        get { withLock { _handPredictionOffsetMs } }
+        get { withLock { handAttractionValues.predictionOffsetMs } }
         set {
             withLock {
-                _handPredictionOffsetMs = ControlCatalog.handPredictionOffset.clamp(newValue)
+                handAttractionValues.predictionOffsetMs = ControlCatalog.handPredictionOffset.clamp(newValue)
             }
             persistHandAttraction()
         }
@@ -2450,8 +2395,8 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { _colorScheme } }
         set { 
             withLock { 
-                if _targetColorScheme != newValue {
-                    _targetColorScheme = newValue
+                if colorValues.colorScheme != newValue {
+                    colorValues.colorScheme = newValue
                     _colorSchemeTransitionProgress = 0.0
                 }
                 syncGradientPresetForColorSchemeLocked(newValue)
@@ -2467,97 +2412,97 @@ final class RenderSettings: @unchecked Sendable {
     
     /// Duration of color scheme transitions in seconds
     var colorSchemeTransitionDuration: Float {
-        get { withLock { _colorSchemeTransitionDuration } }
-        set { withLock { _colorSchemeTransitionDuration = ControlCatalog.colorSchemeTransitionDuration.clamp(newValue) } }
+        get { withLock { colorValues.colorSchemeTransitionDuration } }
+        set { withLock { colorValues.colorSchemeTransitionDuration = ControlCatalog.colorSchemeTransitionDuration.clamp(newValue) } }
     }
     
     /// Enable auto-cycling through color schemes
     var colorSchemeAutoTransition: Bool {
-        get { withLock { _colorSchemeAutoTransition } }
-        set { withLock { _colorSchemeAutoTransition = newValue } }
+        get { withLock { colorValues.colorSchemeAutoTransition } }
+        set { withLock { colorValues.colorSchemeAutoTransition = newValue } }
     }
     
     /// Seconds between auto-transitions
     var colorSchemeAutoInterval: Float {
-        get { withLock { _colorSchemeAutoInterval } }
-        set { withLock { _colorSchemeAutoInterval = ControlCatalog.colorSchemeAutoInterval.clamp(newValue) } }
+        get { withLock { colorValues.colorSchemeAutoInterval } }
+        set { withLock { colorValues.colorSchemeAutoInterval = ControlCatalog.colorSchemeAutoInterval.clamp(newValue) } }
     }
     
     /// Saturation override (independent of scheme default)
     var colorSchemeSaturation: Float {
-        get { withLock { _colorSchemeSaturation } }
+        get { withLock { colorValues.colorSchemeSaturation } }
         set {
-            withLock { _colorSchemeSaturation = max(0.0, min(3.0, newValue)) }
+            withLock { colorValues.colorSchemeSaturation = max(0.0, min(3.0, newValue)) }
             persistColor()
         }
     }
     
     /// Contrast override
     var colorSchemeContrast: Float {
-        get { withLock { _colorSchemeContrast } }
+        get { withLock { colorValues.colorSchemeContrast } }
         set {
-            withLock { _colorSchemeContrast = ControlCatalog.colorSchemeContrast.clamp(newValue) }
+            withLock { colorValues.colorSchemeContrast = ControlCatalog.colorSchemeContrast.clamp(newValue) }
             persistColor()
         }
     }
     
     /// Gamma override
     var colorSchemeGamma: Float {
-        get { withLock { _colorSchemeGamma } }
+        get { withLock { colorValues.colorSchemeGamma } }
         set {
-            withLock { _colorSchemeGamma = ControlCatalog.colorSchemeGamma.clamp(newValue) }
+            withLock { colorValues.colorSchemeGamma = ControlCatalog.colorSchemeGamma.clamp(newValue) }
             persistColor()
         }
     }
     
     /// Vibrance boost (0-1)
     var colorSchemeVibrance: Float {
-        get { withLock { _colorSchemeVibrance } }
+        get { withLock { colorValues.colorSchemeVibrance } }
         set {
-            withLock { _colorSchemeVibrance = ControlCatalog.colorSchemeVibrance.clamp(newValue) }
+            withLock { colorValues.colorSchemeVibrance = ControlCatalog.colorSchemeVibrance.clamp(newValue) }
             persistColor()
         }
     }
     
     /// Lighting softness (0 = sharp vibrance-driven, 1 = classic soft)
     var lightingSoftness: Float {
-        get { withLock { _lightingSoftness } }
+        get { withLock { colorValues.lightingSoftness } }
         set {
-            withLock { _lightingSoftness = ControlCatalog.lightingSoftness.clamp(newValue) }
+            withLock { colorValues.lightingSoftness = ControlCatalog.lightingSoftness.clamp(newValue) }
             persistColor()
         }
     }
 
     var cellShadingEnabled: Bool {
-        get { withLock { _cellShadingEnabled } }
+        get { withLock { colorValues.cellShadingEnabled } }
         set {
-            withLock { _cellShadingEnabled = newValue }
+            withLock { colorValues.cellShadingEnabled = newValue }
             persistColor()
         }
     }
 
     var cellShadingLevels: Float {
-        get { withLock { _cellShadingLevels } }
+        get { withLock { colorValues.cellShadingLevels } }
         set {
-            withLock { _cellShadingLevels = ControlCatalog.cellShadingLevels.clamp(newValue) }
+            withLock { colorValues.cellShadingLevels = ControlCatalog.cellShadingLevels.clamp(newValue) }
             persistColor()
         }
     }
 
     /// Ambient-occlusion blend (0 = old flat hemisphere ambient, 1 = full SDF AO march)
     var aoStrength: Float {
-        get { withLock { _aoStrength } }
+        get { withLock { colorValues.aoStrength } }
         set {
-            withLock { _aoStrength = ControlCatalog.aoStrength.clamp(newValue) }
+            withLock { colorValues.aoStrength = ControlCatalog.aoStrength.clamp(newValue) }
             persistColor()
         }
     }
 
     /// Filmic (ACES) tonemap blend (0 = old plain clamp, 1 = full filmic curve)
     var tonemapStrength: Float {
-        get { withLock { _tonemapStrength } }
+        get { withLock { colorValues.tonemapStrength } }
         set {
-            withLock { _tonemapStrength = ControlCatalog.tonemapStrength.clamp(newValue) }
+            withLock { colorValues.tonemapStrength = ControlCatalog.tonemapStrength.clamp(newValue) }
             persistColor()
         }
     }
@@ -2565,36 +2510,36 @@ final class RenderSettings: @unchecked Sendable {
     /// Output vignette blend. Zero is an identity/off value; one preserves the
     /// original fixed vignette response used before this became configurable.
     var vignetteStrength: Float {
-        get { withLock { _vignetteStrength } }
+        get { withLock { colorValues.vignetteStrength } }
         set {
-            withLock { _vignetteStrength = ControlCatalog.vignetteStrength.clamp(newValue) }
+            withLock { colorValues.vignetteStrength = ControlCatalog.vignetteStrength.clamp(newValue) }
             persistColor()
         }
     }
     
     /// Midtone curve adjustment (-1 to 1)
     var colorSchemeCurve: Float {
-        get { withLock { _colorSchemeCurve } }
+        get { withLock { colorValues.colorSchemeCurve } }
         set {
-            withLock { _colorSchemeCurve = ControlCatalog.colorSchemeCurve.clamp(newValue) }
+            withLock { colorValues.colorSchemeCurve = ControlCatalog.colorSchemeCurve.clamp(newValue) }
             persistColor()
         }
     }
     
     /// Shadow lift/crush (-0.05 to 0.05)
     var colorSchemeShadows: Float {
-        get { withLock { _colorSchemeShadows } }
+        get { withLock { colorValues.colorSchemeShadows } }
         set {
-            withLock { _colorSchemeShadows = ControlCatalog.colorSchemeShadows.clamp(newValue) }
+            withLock { colorValues.colorSchemeShadows = ControlCatalog.colorSchemeShadows.clamp(newValue) }
             persistColor()
         }
     }
     
     /// Highlight boost/reduction (-0.5 to 1.0)
     var colorSchemeHighlights: Float {
-        get { withLock { _colorSchemeHighlights } }
+        get { withLock { colorValues.colorSchemeHighlights } }
         set {
-            withLock { _colorSchemeHighlights = ControlCatalog.colorSchemeHighlights.clamp(newValue) }
+            withLock { colorValues.colorSchemeHighlights = ControlCatalog.colorSchemeHighlights.clamp(newValue) }
             persistColor()
         }
     }
@@ -2605,13 +2550,13 @@ final class RenderSettings: @unchecked Sendable {
     
     /// Current gradient color map
     var gradientColorMap: GradientColorMap {
-        get { withLock { _gradientState.gradient } }
+        get { withLock { colorValues.gradientState.gradient } }
         set {
             withLock {
                 var sorted = newValue
                 sorted.sortStops()
-                _gradientState.gradient = sorted
-                _gradientState.markAsCustom()
+                colorValues.gradientState.gradient = sorted
+                colorValues.gradientState.markAsCustom()
             }
             persistColor()
         }
@@ -2619,24 +2564,24 @@ final class RenderSettings: @unchecked Sendable {
     
     /// Current gradient preset (nil if custom)
     var gradientPreset: GradientPreset? {
-        get { withLock { _gradientState.gradientPreset } }
+        get { withLock { colorValues.gradientState.gradientPreset } }
     }
     
     /// Color mapping mode for gradient sampling
     var colorMappingMode: ColorMappingMode {
-        get { withLock { _gradientState.gradient.mappingMode } }
+        get { withLock { colorValues.gradientState.gradient.mappingMode } }
         set {
-            withLock { _gradientState.gradient.mappingMode = newValue }
+            withLock { colorValues.gradientState.gradient.mappingMode = newValue }
             persistColor()
         }
     }
     
     /// Gradient repeat count
     var gradientRepeat: Float {
-        get { withLock { _gradientState.gradient.repeatCount } }
+        get { withLock { colorValues.gradientState.gradient.repeatCount } }
         set {
             withLock {
-                _gradientState.gradient.repeatCount =
+                colorValues.gradientState.gradient.repeatCount =
                     ControlCatalog.gradientRepeat.clamp(newValue)
             }
             persistColor()
@@ -2645,19 +2590,19 @@ final class RenderSettings: @unchecked Sendable {
     
     /// Gradient offset
     var gradientOffset: Float {
-        get { withLock { _gradientState.gradient.offset } }
+        get { withLock { colorValues.gradientState.gradient.offset } }
         set {
-            withLock { _gradientState.gradient.offset = newValue }
+            withLock { colorValues.gradientState.gradient.offset = newValue }
             persistColor()
         }
     }
     
     /// Gradient smoothing
     var gradientSmoothing: Float {
-        get { withLock { _gradientState.gradient.smoothing } }
+        get { withLock { colorValues.gradientState.gradient.smoothing } }
         set {
             withLock {
-                _gradientState.gradient.smoothing =
+                colorValues.gradientState.gradient.smoothing =
                     ControlCatalog.gradientSmoothing.clamp(newValue)
             }
             persistColor()
@@ -2667,13 +2612,13 @@ final class RenderSettings: @unchecked Sendable {
     /// Apply a gradient preset (replaces current gradient and enables gradient mode)
     func applyGradientPreset(_ preset: GradientPreset) {
         withLock {
-            _gradientState.applyPreset(preset)
+            colorValues.gradientState.applyPreset(preset)
             
             // Also update post-processing to match preset suggestion
             let pp = preset.postProcessing
-            _colorSchemeSaturation = pp.saturation
-            _colorSchemeContrast = pp.contrast
-            _colorSchemeGamma = pp.gamma
+            colorValues.colorSchemeSaturation = pp.saturation
+            colorValues.colorSchemeContrast = pp.contrast
+            colorValues.colorSchemeGamma = pp.gamma
             
             // Update neon params if applicable
             if preset.isNeonMode {
@@ -2685,12 +2630,12 @@ final class RenderSettings: @unchecked Sendable {
     
     /// Full gradient state (for serialization)
     var gradientState: GradientState {
-        get { withLock { _gradientState } }
+        get { withLock { colorValues.gradientState } }
         set {
             withLock {
                 var sorted = newValue
                 sorted.gradient.sortStops()
-                _gradientState = sorted
+                colorValues.gradientState = sorted
             }
             persistColor()
         }
@@ -2702,22 +2647,22 @@ final class RenderSettings: @unchecked Sendable {
     
     /// Current lighting preset package
     var lightingPreset: LightingPreset {
-        get { withLock { _lightingPreset } }
+        get { withLock { lightingValues.lightingPreset } }
         set {
             withLock {
-                _lightingPreset = newValue
+                lightingValues.lightingPreset = newValue
                 // If not custom, apply the preset's effect bundle
                 if newValue != .custom {
                     let effects = newValue.effects()
-                    _hueRotationEffect = effects.hue
-                    _pulseEffect = effects.pulse
-                    _glowEffect = effects.glow
-                    _bloomEffect = effects.bloom
-                    _edgeDetectionEffect = effects.edge
-                    _convolutionEffect = .off
-                    _fogEffect = effects.fog
-                    _gradientCycleEffect = effects.gradientCycle
-                    _linearRailEffect = effects.linearRail
+                    lightingValues.hueRotationEffect = effects.hue
+                    lightingValues.pulseEffect = effects.pulse
+                    lightingValues.glowEffect = effects.glow
+                    lightingValues.bloomEffect = effects.bloom
+                    lightingValues.edgeDetectionEffect = effects.edge
+                    lightingValues.convolutionEffect = .off
+                    lightingValues.fogEffect = effects.fog
+                    lightingValues.gradientCycleEffect = effects.gradientCycle
+                    lightingValues.linearRailEffect = effects.linearRail
                 }
             }
             persistLighting()
@@ -2729,10 +2674,10 @@ final class RenderSettings: @unchecked Sendable {
     /// user calm overly-flashy animation without disabling individual effects or
     /// touching geometry/camera motion (Linear Rail, Polar Rotation, etc.).
     var lightVariationRate: Float {
-        get { withLock { _lightVariationRate } }
+        get { withLock { lightingValues.lightVariationRate } }
         set {
             withLock {
-                _lightVariationRate = ControlCatalog.lightVariationRate.clamp(newValue)
+                lightingValues.lightVariationRate = ControlCatalog.lightVariationRate.clamp(newValue)
             }
             persistLighting()
         }
@@ -2740,11 +2685,11 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Hue rotation effect (color cycling through YIQ space)
     var hueRotationEffect: HueRotationEffect {
-        get { withLock { _hueRotationEffect } }
+        get { withLock { lightingValues.hueRotationEffect } }
         set {
             withLock {
-                _hueRotationEffect = newValue
-                _lightingPreset = .custom  // Switch to custom when manually adjusted
+                lightingValues.hueRotationEffect = newValue
+                lightingValues.lightingPreset = .custom  // Switch to custom when manually adjusted
             }
             persistLighting()
         }
@@ -2752,49 +2697,31 @@ final class RenderSettings: @unchecked Sendable {
     
     /// Pulse effect (rhythmic brightness and saturation)
     var pulseEffect: PulseEffect {
-        get { withLock { _pulseEffect } }
-        set {
-            withLock {
-                _pulseEffect = newValue
-                _lightingPreset = .custom
-            }
-            persistLighting()
-        }
+        get { withLock { lightingValues.pulseEffect } }
+        set { updateLighting(\.pulseEffect, to: newValue) }
     }
     
     /// Glow effect (ray-step based inner glow)
     var glowEffect: GlowEffect {
-        get { withLock { _glowEffect } }
-        set {
-            withLock {
-                _glowEffect = newValue
-                _lightingPreset = .custom
-            }
-            persistLighting()
-        }
+        get { withLock { lightingValues.glowEffect } }
+        set { updateLighting(\.glowEffect, to: newValue) }
     }
     
     /// Bloom effect (bright areas bleed)
     var bloomEffect: BloomEffect {
-        get { withLock { _bloomEffect } }
-        set {
-            withLock {
-                _bloomEffect = newValue
-                _lightingPreset = .custom
-            }
-            persistLighting()
-        }
+        get { withLock { lightingValues.bloomEffect } }
+        set { updateLighting(\.bloomEffect, to: newValue) }
     }
 
     /// Screen-space convolution-style edge detector.
     var edgeDetectionEffect: EdgeDetectionEffect {
-        get { withLock { _edgeDetectionEffect } }
+        get { withLock { lightingValues.edgeDetectionEffect } }
         set {
             var normalized = newValue
             normalized.normalize()
             withLock {
-                _edgeDetectionEffect = normalized
-                _lightingPreset = .custom
+                lightingValues.edgeDetectionEffect = normalized
+                lightingValues.lightingPreset = .custom
             }
             persistLighting()
         }
@@ -2803,13 +2730,13 @@ final class RenderSettings: @unchecked Sendable {
     /// Output-resolution, scene-owned convolution filter. Invalid or incomplete
     /// kernel text stays editable but is never sent to the GPU.
     var convolutionEffect: ConvolutionEffect {
-        get { withLock { _convolutionEffect } }
+        get { withLock { lightingValues.convolutionEffect } }
         set {
             var normalized = newValue
             normalized.normalize()
             withLock {
-                _convolutionEffect = normalized
-                _lightingPreset = .custom
+                lightingValues.convolutionEffect = normalized
+                lightingValues.lightingPreset = .custom
             }
             persistLighting()
         }
@@ -2817,74 +2744,38 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Fog effect (distance-based atmospheric haze)
     var fogEffect: FogEffect {
-        get { withLock { _fogEffect } }
-        set {
-            withLock {
-                _fogEffect = newValue
-                _lightingPreset = .custom
-            }
-            persistLighting()
-        }
+        get { withLock { lightingValues.fogEffect } }
+        set { updateLighting(\.fogEffect, to: newValue) }
     }
     
     /// Gradient cycle effect (animates the gradient offset to rotate colors)
     var gradientCycleEffect: GradientCycleEffect {
-        get { withLock { _gradientCycleEffect } }
-        set {
-            withLock {
-                _gradientCycleEffect = newValue
-                _lightingPreset = .custom
-            }
-            persistLighting()
-        }
+        get { withLock { lightingValues.gradientCycleEffect } }
+        set { updateLighting(\.gradientCycleEffect, to: newValue) }
     }
 
     /// Linear rail effect (pulses the render position along a centered axis)
     var linearRailEffect: LinearRailEffect {
-        get { withLock { _linearRailEffect } }
-        set {
-            withLock {
-                _linearRailEffect = newValue
-                _lightingPreset = .custom
-            }
-            persistLighting()
-        }
+        get { withLock { lightingValues.linearRailEffect } }
+        set { updateLighting(\.linearRailEffect, to: newValue) }
     }
 
     /// Beat flash effect (music-driven edge flash)
     var beatFlashEffect: BeatFlashEffect {
-        get { withLock { _beatFlashEffect } }
-        set {
-            withLock {
-                _beatFlashEffect = newValue
-                _lightingPreset = .custom
-            }
-            persistLighting()
-        }
+        get { withLock { lightingValues.beatFlashEffect } }
+        set { updateLighting(\.beatFlashEffect, to: newValue) }
     }
 
     /// Polar rotation effect (animates polar angle for Mandelbulb / Quaternion Julia)
     var polarRotationEffect: PolarRotationEffect {
-        get { withLock { _polarRotationEffect } }
-        set {
-            withLock {
-                _polarRotationEffect = newValue
-                _lightingPreset = .custom
-            }
-            persistLighting()
-        }
+        get { withLock { lightingValues.polarRotationEffect } }
+        set { updateLighting(\.polarRotationEffect, to: newValue) }
     }
 
     /// Julia C drift effect (orbits Julia C vector for Mandelbulb Julia)
     var juliaDriftEffect: JuliaDriftEffect {
-        get { withLock { _juliaDriftEffect } }
-        set {
-            withLock {
-                _juliaDriftEffect = newValue
-                _lightingPreset = .custom
-            }
-            persistLighting()
-        }
+        get { withLock { lightingValues.juliaDriftEffect } }
+        set { updateLighting(\.juliaDriftEffect, to: newValue) }
     }
     
     // === GEOMETRY STABILITY STATE (read-only) ===
@@ -2922,7 +2813,7 @@ final class RenderSettings: @unchecked Sendable {
             // _lightAnimTime is scaled by the master variation rate so the user can slow
             // down flashy hue/pulse/gradient cycling without freezing camera motion.
             _colorAnimTime += deltaTime * _animationActivityFactor
-            let lightStep = deltaTime * _animationActivityFactor * _lightVariationRate
+            let lightStep = deltaTime * _animationActivityFactor * lightingValues.lightVariationRate
             _lightAnimTime += lightStep
 
             // Ease mixed-immersion fog attenuation toward its target every frame.
@@ -2935,66 +2826,66 @@ final class RenderSettings: @unchecked Sendable {
             // colours snapping when you drag a cycle speed, and for hue jumping on treble
             // transients: a rate change now only affects how fast the phase advances next.
             let twoPi = Float.pi * 2.0
-            if _hueRotationEffect.enabled {
+            if lightingValues.hueRotationEffect.enabled {
                 // Treble excites the spin rate (same coupling as before — now integrated,
                 // so a treble spike speeds the drift instead of teleporting the hue).
                 let audioHueBoost = 1.0 + _trebleLevel * 0.35
-                _huePhase += lightStep * _hueRotationEffect.speed * twoPi * audioHueBoost
+                _huePhase += lightStep * lightingValues.hueRotationEffect.speed * twoPi * audioHueBoost
                 _huePhase = _huePhase.truncatingRemainder(dividingBy: twoPi)
             }
-            if _pulseEffect.enabled {
-                _pulsePhase += lightStep * _pulseEffect.speed * twoPi
+            if lightingValues.pulseEffect.enabled {
+                _pulsePhase += lightStep * lightingValues.pulseEffect.speed * twoPi
                 _pulsePhase = _pulsePhase.truncatingRemainder(dividingBy: twoPi)
             }
-            if _fogEffect.hueRotateEnabled {
+            if lightingValues.fogEffect.hueRotateEnabled {
                 // Fog tint cycles its hue on its own timer. Uses the same
                 // master-variation-scaled `lightStep` as the global hue rotation
                 // so the Color Shift Speed slider calms it too; no audio coupling
                 // keeps it a steady atmospheric drift.
-                _fogHuePhase += lightStep * _fogEffect.hueRotateSpeed * twoPi
+                _fogHuePhase += lightStep * lightingValues.fogEffect.hueRotateSpeed * twoPi
                 _fogHuePhase = _fogHuePhase.truncatingRemainder(dividingBy: twoPi)
             }
-            if _gradientCycleEffect.enabled {
-                _gradientPhase += lightStep * _gradientCycleEffect.speed
+            if lightingValues.gradientCycleEffect.enabled {
+                _gradientPhase += lightStep * lightingValues.gradientCycleEffect.speed
                 _gradientPhase = _gradientPhase.truncatingRemainder(dividingBy: 1.0)
             }
 
             // Accumulate polar rotation angle when enabled and fractal supports it
-            if _polarRotationEffect.enabled && _fractalType.supports(.polarRotation) {
+            if lightingValues.polarRotationEffect.enabled && geometryValues.fractalType.supports(.polarRotation) {
                 // Apply rotation based on configured speed and direction
-                let effectSpeed = _polarRotationEffect.speed * _polarRotationEffect.direction.sign
+                let effectSpeed = lightingValues.polarRotationEffect.speed * lightingValues.polarRotationEffect.direction.sign
                 _polarRotationAccum += deltaTime * effectSpeed
             }
 
             // Accumulate Julia C drift angle when enabled and fractal supports it
-            if _juliaDriftEffect.enabled && _fractalType.supports(.juliaDrift) {
-                _juliaDriftAccum += deltaTime * _juliaDriftEffect.speed
+            if lightingValues.juliaDriftEffect.enabled && geometryValues.fractalType.supports(.juliaDrift) {
+                _juliaDriftAccum += deltaTime * lightingValues.juliaDriftEffect.speed
             }
             
             // Handle ongoing transition
             if _colorSchemeTransitionProgress < 1.0 {
-                let step = deltaTime / _colorSchemeTransitionDuration
+                let step = deltaTime / colorValues.colorSchemeTransitionDuration
                 _colorSchemeTransitionProgress = min(1.0, _colorSchemeTransitionProgress + step)
                 
                 // When transition completes, update current scheme
                 if _colorSchemeTransitionProgress >= 1.0 {
-                    _colorScheme = _targetColorScheme
+                    _colorScheme = colorValues.colorScheme
                 }
             }
             
             // Handle auto-cycling
             // OPTIMIZATION: Use rawValue arithmetic instead of allCases iteration
-            if _colorSchemeAutoTransition && _colorSchemeTransitionProgress >= 1.0 {
+            if colorValues.colorSchemeAutoTransition && _colorSchemeTransitionProgress >= 1.0 {
                 _colorSchemeAutoTimer += deltaTime
-                if _colorSchemeAutoTimer >= _colorSchemeAutoInterval {
+                if _colorSchemeAutoTimer >= colorValues.colorSchemeAutoInterval {
                     _colorSchemeAutoTimer = 0.0
                     // Advance to next scheme using cached array + tracked index (avoids firstIndex search)
                     let allSchemes = Self.colorSchemeCycle
                     if !allSchemes.isEmpty {
                         _colorSchemeCycleIndex = (_colorSchemeCycleIndex + 1) % allSchemes.count
                         let nextScheme = allSchemes[_colorSchemeCycleIndex]
-                        _colorScheme = _targetColorScheme
-                        _targetColorScheme = nextScheme
+                        _colorScheme = colorValues.colorScheme
+                        colorValues.colorScheme = nextScheme
                         _colorSchemeTransitionProgress = 0.0
                         syncGradientPresetForColorSchemeLocked(nextScheme)
                     }
@@ -3023,8 +2914,8 @@ final class RenderSettings: @unchecked Sendable {
     /// mode doesn't flash full fog before easing down.
     private func updateMixedFogMultiplierLocked(deltaTime: Float, mixedActive: Bool) {
         let target: Float
-        if mixedActive && _fogEffect.enabled {
-            let i = _fogEffect.intensity
+        if mixedActive && lightingValues.fogEffect.enabled {
+            let i = lightingValues.fogEffect.intensity
             if i >= Self.mixedFogHeavyThreshold {
                 target = Self.mixedFogHeavyMultiplier
             } else if i >= Self.mixedFogMediumThreshold {
@@ -3048,15 +2939,15 @@ final class RenderSettings: @unchecked Sendable {
     @inline(__always)
     private func syncGradientPresetForColorSchemeLocked(_ scheme: ColorScheme) {
         let preset = scheme
-        if _gradientState.gradientPreset != preset {
-            _gradientState.applyPreset(preset)
+        if colorValues.gradientState.gradientPreset != preset {
+            colorValues.gradientState.applyPreset(preset)
         }
     }
     
     /// The fog tint to render this frame. When the fog hue-cycle is enabled, the
     /// configured tint is rotated through the hue wheel by the accumulated
     /// `_fogHuePhase`; otherwise the raw configured color is returned. Caller must
-    /// hold the settings lock (reads `_fogEffect` / `_fogHuePhase` backing values).
+    /// hold the settings lock (reads `lightingValues.fogEffect` / `_fogHuePhase` backing values).
     /// Mirrors `BenchmarkMode.isActive` for targets that don't compile Analytics.
     private static let isBenchmarkProcess: Bool =
         ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK"] == "1"
@@ -3068,9 +2959,9 @@ final class RenderSettings: @unchecked Sendable {
         // cannot pin (the renderer only ever sees the already-shifted color).
         // Env read directly (not BenchmarkMode) — that type isn't compiled into
         // every target this file is.
-        guard _fogEffect.hueRotateEnabled, !Self.isBenchmarkProcess else { return _fogEffect.color }
+        guard lightingValues.fogEffect.hueRotateEnabled, !Self.isBenchmarkProcess else { return lightingValues.fogEffect.color }
         let turns = _fogHuePhase / (Float.pi * 2.0)   // radians → [0,1) hue turns
-        return Self.shiftHue(_fogEffect.color, byTurns: turns)
+        return Self.shiftHue(lightingValues.fogEffect.color, byTurns: turns)
     }
 
     /// Rotates an RGB color's hue by `byTurns` (1.0 = full wheel), preserving
@@ -3119,13 +3010,13 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     private func makeColorSchemeParamsLocked() -> ColorSchemeParams {
-        let currentNeon = _targetColorScheme.neonParams
+        let currentNeon = colorValues.colorScheme.neonParams
         let previousNeon = _colorScheme.neonParams
         let t = _colorSchemeTransitionProgress
         
         // Interpolate neon intensity (0 for non-neon, 1 for neon)
         let prevNeonIntensity: Float = _colorScheme.isNeonMode ? 1.0 : 0.0
-        let currNeonIntensity: Float = _targetColorScheme.isNeonMode ? 1.0 : 0.0
+        let currNeonIntensity: Float = colorValues.colorScheme.isNeonMode ? 1.0 : 0.0
         let neonIntensity = prevNeonIntensity + (currNeonIntensity - prevNeonIntensity) * t
         
         // Interpolate neon parameters
@@ -3136,7 +3027,7 @@ final class RenderSettings: @unchecked Sendable {
         let satPower = previousNeon.satPower + (currentNeon.satPower - previousNeon.satPower) * t
         
         // === Build gradient stop data for shader (no per-frame allocations) ===
-        let gradState = _gradientState
+        let gradState = colorValues.gradientState
         let stops = gradState.gradient.stops
         let gradCount = min(stops.count, 8)
 
@@ -3182,19 +3073,19 @@ final class RenderSettings: @unchecked Sendable {
         let animationActivity = _animationActivityFactor
 
         return ColorSchemeParams(
-            saturation: _colorSchemeSaturation,
-            contrast: _colorSchemeContrast,
-            gamma: _colorSchemeGamma,
+            saturation: colorValues.colorSchemeSaturation,
+            contrast: colorValues.colorSchemeContrast,
+            gamma: colorValues.colorSchemeGamma,
             brightness: 0.0,
-            vibrance: _colorSchemeVibrance,
-            colorCurve: _colorSchemeCurve,
-            shadows: _colorSchemeShadows,
-            highlights: _colorSchemeHighlights,
-            cellShadingEnabled: _cellShadingEnabled ? 1 : 0,
-            cellShadingLevels: _cellShadingLevels,
-            aoStrength: _aoStrength,
-            tonemapStrength: _tonemapStrength,
-            vignetteStrength: _vignetteStrength,
+            vibrance: colorValues.colorSchemeVibrance,
+            colorCurve: colorValues.colorSchemeCurve,
+            shadows: colorValues.colorSchemeShadows,
+            highlights: colorValues.colorSchemeHighlights,
+            cellShadingEnabled: colorValues.cellShadingEnabled ? 1 : 0,
+            cellShadingLevels: colorValues.cellShadingLevels,
+            aoStrength: colorValues.aoStrength,
+            tonemapStrength: colorValues.tonemapStrength,
+            vignetteStrength: colorValues.vignetteStrength,
             neonIntensity: neonIntensity,
             hueFrequency: hueFreq,
             hueOffset: hueOffset,
@@ -3206,54 +3097,54 @@ final class RenderSettings: @unchecked Sendable {
             gradientStopCount: Int32(gradCount),
             colorMappingMode: Int32(gradState.gradient.mappingMode.rawValue),
             gradientRepeat: gradState.gradient.repeatCount,
-            gradientOffset: gradState.gradient.offset + (_gradientCycleEffect.enabled ? _gradientPhase : 0),
+            gradientOffset: gradState.gradient.offset + (lightingValues.gradientCycleEffect.enabled ? _gradientPhase : 0),
             gradientSmoothing: gradState.gradient.smoothing,
-            gradientLoopSmooth: _gradientCycleEffect.mirrorLoop ? 1 : 0,
+            gradientLoopSmooth: lightingValues.gradientCycleEffect.mirrorLoop ? 1 : 0,
             _gradPad: (0.0),
             // === MODULAR LIGHTING EFFECTS ===
             animTime: _lightAnimTime,
-            hueRotationEnabled: _hueRotationEffect.enabled ? 1 : 0,
+            hueRotationEnabled: lightingValues.hueRotationEffect.enabled ? 1 : 0,
             hueCyclePhase: _huePhase,
-            hueRotationIntensity: _hueRotationEffect.intensity * animationActivity,
-            pulseEnabled: _pulseEffect.enabled ? 1 : 0,
+            hueRotationIntensity: lightingValues.hueRotationEffect.intensity * animationActivity,
+            pulseEnabled: lightingValues.pulseEffect.enabled ? 1 : 0,
             pulseCyclePhase: _pulsePhase,
-            pulseAmount: _pulseEffect.amount * animationActivity,
-            glowEnabled: _glowEffect.enabled ? 1 : 0,
-            glowIntensity: _glowEffect.intensity,
-            bloomEnabled: _bloomEffect.enabled ? 1 : 0,
-            bloomStrength: _bloomEffect.strength,
-            edgeDetectionEnabled: _edgeDetectionEffect.isActive ? 1 : 0,
-            edgeDetectionStrength: _edgeDetectionEffect.strength,
-            edgeDetectionThreshold: _edgeDetectionEffect.threshold,
-            edgeDetectionSoftness: _edgeDetectionEffect.softness,
-            edgeDetectionWindowRadius: Int32(max(1, min(3, _edgeDetectionEffect.windowRadius))),
-            beatFlashEnabled: _beatFlashEffect.enabled ? 1 : 0,
-            beatFlashIntensity: _beatFlashEffect.intensity * animationActivity,
+            pulseAmount: lightingValues.pulseEffect.amount * animationActivity,
+            glowEnabled: lightingValues.glowEffect.enabled ? 1 : 0,
+            glowIntensity: lightingValues.glowEffect.intensity,
+            bloomEnabled: lightingValues.bloomEffect.enabled ? 1 : 0,
+            bloomStrength: lightingValues.bloomEffect.strength,
+            edgeDetectionEnabled: lightingValues.edgeDetectionEffect.isActive ? 1 : 0,
+            edgeDetectionStrength: lightingValues.edgeDetectionEffect.strength,
+            edgeDetectionThreshold: lightingValues.edgeDetectionEffect.threshold,
+            edgeDetectionSoftness: lightingValues.edgeDetectionEffect.softness,
+            edgeDetectionWindowRadius: Int32(max(1, min(3, lightingValues.edgeDetectionEffect.windowRadius))),
+            beatFlashEnabled: lightingValues.beatFlashEffect.enabled ? 1 : 0,
+            beatFlashIntensity: lightingValues.beatFlashEffect.intensity * animationActivity,
             // Display state, not artistic: 1 = SDR. The interactive renderer
             // stamps the real per-frame EDR headroom before upload.
             edrHeadroom: 1.0,
-            glowColorRGB10: packRGB10(_glowEffect.color),
-            bloomColorRGB10: packRGB10(_bloomEffect.color)
+            glowColorRGB10: packRGB10(lightingValues.glowEffect.color),
+            bloomColorRGB10: packRGB10(lightingValues.bloomEffect.color)
         )
     }
     
     /// Get a snapshot of render-critical settings in a single lock.
     func snapshot() -> RenderSettingsSnapshot {
         return withLock {
-            let frameDescriptor = _fractalType == .custom
-                ? selectedFormulaDescriptor : _fractalType.descriptor
+            let frameDescriptor = geometryValues.fractalType == .custom
+                ? selectedFormulaDescriptor : geometryValues.fractalType.descriptor
             // Apply animated polar rotation offset into a local copy of formulaParams
-            var fp = _formulaParams
+            var fp = geometryValues.formulaParams
             // Per-type polar-rotation animation now lives on the fractal type
             // (FractalTypeDescriptor.applyPolarRotation — Stage 3 step 5). The guard
             // (effect enabled + capability) stays here; only the per-type math moved.
-            if _polarRotationEffect.enabled && frameDescriptor.supportedEffectTags.contains(.polarRotation) {
+            if lightingValues.polarRotationEffect.enabled && frameDescriptor.supportedEffectTags.contains(.polarRotation) {
                 frameDescriptor.applyPolarRotation(into: &fp, accum: _polarRotationAccum)
             }
 
             // Apply Julia C drift — orbit Julia C vector around diagonal axis (1,1,1)/√3
             // using Rodrigues rotation so all three components evolve smoothly.
-            if _juliaDriftEffect.enabled && frameDescriptor.supportedEffectTags.contains(.juliaDrift) {
+            if lightingValues.juliaDriftEffect.enabled && frameDescriptor.supportedEffectTags.contains(.juliaDrift) {
                 let cx = FormulaCatalog.getParam(fp, index: 9)
                 let cy = FormulaCatalog.getParam(fp, index: 10)
                 let cz = FormulaCatalog.getParam(fp, index: 11)
@@ -3274,115 +3165,115 @@ final class RenderSettings: @unchecked Sendable {
                 FormulaCatalog.setParam(&fp, index: 11, value: cz * cosT + crossZ * sinT + invSqrt3 * kDotV * oneMinusCos)
             }
 
-            let railPosition = linearRailPositionLocked(from: _position)
+            let railPosition = linearRailPositionLocked(from: geometryValues.position)
             // Rail's own translation this frame (position carries it; kept apart
             // so the Bounding Shape can stay pinned while content slides past it).
-            let railOffset = railPosition - _position
+            let railOffset = railPosition - geometryValues.position
 
             if let bindings = frameDescriptor.geometryBindings {
-                if let index = bindings.minDistance { FormulaCatalog.setParam(&fp, index: index, value: _minDistance) }
-                if let index = bindings.foldingLimit { FormulaCatalog.setParam(&fp, index: index, value: _foldingLimit) }
-                if let index = bindings.sphereRadius { FormulaCatalog.setParam(&fp, index: index, value: _sphereRadius) }
-                if let index = bindings.fractalScale { FormulaCatalog.setParam(&fp, index: index, value: _fractalScale) }
+                if let index = bindings.minDistance { FormulaCatalog.setParam(&fp, index: index, value: geometryValues.minDistance) }
+                if let index = bindings.foldingLimit { FormulaCatalog.setParam(&fp, index: index, value: geometryValues.foldingLimit) }
+                if let index = bindings.sphereRadius { FormulaCatalog.setParam(&fp, index: index, value: geometryValues.sphereRadius) }
+                if let index = bindings.fractalScale { FormulaCatalog.setParam(&fp, index: index, value: geometryValues.fractalScale) }
             }
             return RenderSettingsSnapshot(
                 surfaceEffect: surfaceEffect,
                 formulaDefinition: selectedFormula,
                 shaderBinding: selectedShader,
-                minDistance: _minDistance,
-                scale: _scale,
+                minDistance: geometryValues.minDistance,
+                scale: geometryValues.scale,
                 position: railPosition,
-                scenePrimitives: _scenePrimitives,
+                scenePrimitives: geometryValues.scenePrimitives,
                 linearRailWorldOffset: railOffset,
-                fractalScale: _fractalScale,
+                fractalScale: geometryValues.fractalScale,
                 fractalIterations: _fractalIterations,
                 maxRaySteps: _maxRaySteps,
-                colorMix: _colorMix,
-                lightingPlay: _lightingPlay,
-                spotlightBrightness: _spotlightBrightness,
-                lightMotionSpeed: _lightMotionSpeed,
-                simpleAmbientFill: _simpleAmbientFill,
-                lightingMode: _lightingMode,
-                convolutionEffect: _convolutionEffect,
-                sphericalInversionMode: _sphericalInversionMode,
-                sphericalInversionRadius: _sphericalInversionRadius,
-                sphereProjectionEnabled: _sphereProjectionEnabled,
-                sphereProjectionBlend: _sphereProjectionBlend,
-                sphereProjectionRadius: _sphereProjectionRadius,
-                deIterationMismatch: _deIterationMismatch,
+                colorMix: colorValues.colorMix,
+                lightingPlay: displayValues.lightingPlay,
+                spotlightBrightness: displayValues.spotlightBrightness,
+                lightMotionSpeed: displayValues.lightMotionSpeed,
+                simpleAmbientFill: displayValues.simpleAmbientFill,
+                lightingMode: displayValues.lightingMode,
+                convolutionEffect: lightingValues.convolutionEffect,
+                sphericalInversionMode: displayValues.sphericalInversionMode,
+                sphericalInversionRadius: displayValues.sphericalInversionRadius,
+                sphereProjectionEnabled: displayValues.sphereProjectionEnabled,
+                sphereProjectionBlend: displayValues.sphereProjectionBlend,
+                sphereProjectionRadius: displayValues.sphereProjectionRadius,
+                deIterationMismatch: displayValues.deIterationMismatch,
                 spaceWarpStrength: _spaceWarpStrength,
                 spaceWarpParam1: _spaceWarpParam1,
                 spaceWarpParam2: _spaceWarpParam2,
                 spaceWarpParam3: _spaceWarpParam3,
                 spaceWarpAxis: _spaceWarpAxis,
                 spaceWarpStack: packedSpaceWarpStackLocked(),
-                platformRadius: _platformRadius,
-                platformEnabled: _platformEnabled,
+                platformRadius: displayValues.platformRadius,
+                platformEnabled: displayValues.platformEnabled,
                 audioLevel: _audioLevel,
                 bassLevel: _bassLevel,
                 midLevel: _midLevel,
                 trebleLevel: _trebleLevel,
                 beatIntensity: _beatIntensity,
-                foldingLimit: _foldingLimit,
-                sphereRadius: _sphereRadius,
-                colorIterations: _colorIterations,
-                resolutionScale: _resolutionScale,
-                fractalType: _fractalType,
+                foldingLimit: geometryValues.foldingLimit,
+                sphereRadius: geometryValues.sphereRadius,
+                colorIterations: colorValues.colorIterations,
+                resolutionScale: qualityValues.resolutionScale,
+                fractalType: geometryValues.fractalType,
                 formulaParams: fp,
-                tileSize: _tileSize,
-                debugHierarchical: _debugHierarchical,
-                foveationStrength: _foveationStrength,
-                smartAdvanceEnabled: _smartAdvanceEnabled,
+                tileSize: qualityValues.tileSize,
+                debugHierarchical: qualityValues.debugHierarchical,
+                foveationStrength: qualityValues.foveationStrength,
+                smartAdvanceEnabled: qualityValues.smartAdvanceEnabled,
                 // No per-scene gate: the user's Cone Marching setting applies
                 // identically to every scene and every fractal type.
-                coneMarchStrength: _coneMarchStrength,
-                coneCoverageAAEnabled: _coneCoverageAAEnabled,
-                distanceLODStrength: _distanceLODStrength,
-                shadowsEnabled: _shadowsEnabled,
-                boundingSphereSkipEnabled: _boundingSphereSkipEnabled,
-                boundingShapeRadius: _boundingShapeRadius,
-                boundingShapeFogMode: _boundingShapeFogMode,
-                boundingShapeShadowDepth: _boundingShapeShadowDepth,
-                boundingShapeType: _boundingShapeType,
-                boundToSpaceEnabled: _boundToSpaceEnabled,
-                boundToSpaceMode: _boundToSpaceMode,
-                boundSpaceSize: SIMD3<Float>(_boundSpaceWidth, _boundSpaceHeight, _boundSpaceDepth),
-                boundAmbientStrength: _boundAmbientStrength,
-                envScrunchEnabled: _envScrunchEnabled,
-                envScrunchMode: _envScrunchMode,
-                envScrunchStrength: _envScrunchStrength,
-                envScrunchReach: _envScrunchReach,
-                envScrunchContain: _envScrunchContain,
-                envScrunchContainFeather: _envScrunchContainFeather,
-                zoomFogCompensationEnabled: _zoomFogCompensationEnabled,
+                coneMarchStrength: qualityValues.coneMarchStrength,
+                coneCoverageAAEnabled: qualityValues.coneCoverageAAEnabled,
+                distanceLODStrength: qualityValues.distanceLODStrength,
+                shadowsEnabled: qualityValues.shadowsEnabled,
+                boundingSphereSkipEnabled: qualityValues.boundingSphereSkipEnabled,
+                boundingShapeRadius: qualityValues.boundingShapeRadius,
+                boundingShapeFogMode: qualityValues.boundingShapeFogMode,
+                boundingShapeShadowDepth: qualityValues.boundingShapeShadowDepth,
+                boundingShapeType: qualityValues.boundingShapeType,
+                boundToSpaceEnabled: qualityValues.boundToSpaceEnabled,
+                boundToSpaceMode: qualityValues.boundToSpaceMode,
+                boundSpaceSize: SIMD3<Float>(qualityValues.boundSpaceWidth, qualityValues.boundSpaceHeight, qualityValues.boundSpaceDepth),
+                boundAmbientStrength: qualityValues.boundAmbientStrength,
+                envScrunchEnabled: qualityValues.envScrunchEnabled,
+                envScrunchMode: qualityValues.envScrunchMode,
+                envScrunchStrength: qualityValues.envScrunchStrength,
+                envScrunchReach: qualityValues.envScrunchReach,
+                envScrunchContain: qualityValues.envScrunchContain,
+                envScrunchContainFeather: qualityValues.envScrunchContainFeather,
+                zoomFogCompensationEnabled: qualityValues.zoomFogCompensationEnabled,
                 limitFlash: _limitFlash,
                 activeGestureIndex: _activeGestureIndex,
-                safetyBubbleEnabled: _safetyBubbleEnabled,
-                safetyBubbleRadius: _safetyBubbleRadius,
-                safetyBubbleShape: _safetyBubbleShape,
-                safetyBubbleFadeEnabled: _safetyBubbleFadeEnabled,
-                safetyBubbleFadeWidth: _safetyBubbleFadeWidth,
-                safetyBubbleStrength: _safetyBubbleStrength,
-                safetyBubbleMixedAutoShrink: _safetyBubbleMixedAutoShrink,
-                safetyBubbleMixedRadius: _safetyBubbleMixedRadius,
-                handAttractionEnabled: _handAttractionEnabled,
-                handAttractionRadius: _handAttractionRadius,
-                handAttractionStrength: _handAttractionStrength,
-                handAttractionPocketEnabled: _handAttractionPocketEnabled,
-                handAttractionBallScale: _handAttractionBallScale,
-                handAttractionSoftness: _handAttractionSoftness,
-                handAttractionPocketSize: _handAttractionPocketSize,
-                handAttractionPocketSoftness: _handAttractionPocketSoftness,
-                handAttractionProjectionDistance: _handAttractionProjectionDistance,
-                handAttractionForearmEnabled: _handAttractionForearmEnabled,
-                handAttractionForearmRadius: _handAttractionForearmRadius,
+                safetyBubbleEnabled: safetyBubbleValues.enabled,
+                safetyBubbleRadius: safetyBubbleValues.radius,
+                safetyBubbleShape: safetyBubbleValues.shape,
+                safetyBubbleFadeEnabled: safetyBubbleValues.fadeEnabled,
+                safetyBubbleFadeWidth: safetyBubbleValues.fadeWidth,
+                safetyBubbleStrength: safetyBubbleValues.strength,
+                safetyBubbleMixedAutoShrink: safetyBubbleValues.mixedAutoShrinkEnabled,
+                safetyBubbleMixedRadius: safetyBubbleValues.mixedRadius,
+                handAttractionEnabled: handAttractionValues.enabled,
+                handAttractionRadius: handAttractionValues.radius,
+                handAttractionStrength: handAttractionValues.strength,
+                handAttractionPocketEnabled: handAttractionValues.pocketEnabled,
+                handAttractionBallScale: handAttractionValues.ballScale,
+                handAttractionSoftness: handAttractionValues.softness,
+                handAttractionPocketSize: handAttractionValues.pocketSize,
+                handAttractionPocketSoftness: handAttractionValues.pocketSoftness,
+                handAttractionProjectionDistance: handAttractionValues.projectionDistance,
+                handAttractionForearmEnabled: handAttractionValues.forearmEnabled,
+                handAttractionForearmRadius: handAttractionValues.forearmRadius,
                 colorSchemeParams: makeColorSchemeParamsLocked(),
-                lightingSoftness: _lightingSoftness,
-                fogEnabled: _fogEffect.enabled,
-                fogIntensity: _fogEffect.intensity * _mixedFogMultiplier,
+                lightingSoftness: colorValues.lightingSoftness,
+                fogEnabled: lightingValues.fogEffect.enabled,
+                fogIntensity: lightingValues.fogEffect.intensity * _mixedFogMultiplier,
                 fogColor: effectiveFogColorLocked(),
-                worldRotation: _worldRotation,
-                detailScale: _detailScale,
+                worldRotation: geometryValues.worldRotation,
+                detailScale: geometryValues.detailScale,
                 geometryState: _geometryState,
                 isGeometryGestureActive: _isGeometryGestureActive,
                 stepMultiplier: _stepMultiplier,
@@ -3395,7 +3286,7 @@ final class RenderSettings: @unchecked Sendable {
 
     @inline(__always)
     private func linearRailPositionLocked(from basePosition: SIMD3<Float>) -> SIMD3<Float> {
-        let effect = _linearRailEffect
+        let effect = lightingValues.linearRailEffect
         guard effect.enabled, effect.amplitude > 0.0001 else {
             return basePosition
         }
@@ -3425,10 +3316,10 @@ final class RenderSettings: @unchecked Sendable {
     /// Manually trigger a transition to a new scheme
     func transitionToColorScheme(_ scheme: ColorScheme) {
         withLock {
-            if _targetColorScheme != scheme {
+            if colorValues.colorScheme != scheme {
                 // Current becomes previous
-                _colorScheme = _targetColorScheme
-                _targetColorScheme = scheme
+                _colorScheme = colorValues.colorScheme
+                colorValues.colorScheme = scheme
                 _colorSchemeTransitionProgress = 0.0
             }
             syncGradientPresetForColorSchemeLocked(scheme)
@@ -3785,7 +3676,7 @@ final class RenderSettings: @unchecked Sendable {
     func setAnimationBaseFormulaParams(_ values: [Float]) {
         withLock {
             for index in 0..<16 {
-                let current = FormulaCatalog.getParam(_formulaParams, index: index)
+                let current = FormulaCatalog.getParam(geometryValues.formulaParams, index: index)
                 let next = index < values.count ? values[index] : current
                 _animationBaseFormulaParams[index] = _clampFormulaParamValue_locked(next, index: index)
             }
@@ -3803,7 +3694,7 @@ final class RenderSettings: @unchecked Sendable {
                 _syncBoundGeometryAnimationOffset_locked(index: index, value: clamped)
                 _rebuildFormulaParamsFromAnimationState_locked()
             } else {
-                FormulaCatalog.setParam(&_formulaParams, index: index, value: clamped)
+                FormulaCatalog.setParam(&geometryValues.formulaParams, index: index, value: clamped)
                 _syncAnimationBaseFormulaParamsFromCurrent_locked()
             }
         }
@@ -3812,7 +3703,7 @@ final class RenderSettings: @unchecked Sendable {
     func setManualFormulaParamOverrides(_ values: [Float]) {
         withLock {
             for index in 0..<16 {
-                let current = FormulaCatalog.getParam(_formulaParams, index: index)
+                let current = FormulaCatalog.getParam(geometryValues.formulaParams, index: index)
                 let next = index < values.count ? values[index] : current
                 let clamped = _clampFormulaParamValue_locked(next, index: index)
                 _manualOffsetFormulaParams[index] = clamped - _animationBaseFormulaParams[index]
@@ -3824,14 +3715,14 @@ final class RenderSettings: @unchecked Sendable {
 
     private func _syncAnimationBaseFormulaParamsFromCurrent_locked() {
         for index in 0..<16 {
-            _animationBaseFormulaParams[index] = FormulaCatalog.getParam(_formulaParams, index: index)
+            _animationBaseFormulaParams[index] = FormulaCatalog.getParam(geometryValues.formulaParams, index: index)
         }
     }
 
     private func _rebuildFormulaParamsFromAnimationState_locked() {
         guard _isAnimationPlaying else { return }
 
-        var params = _formulaParams
+        var params = geometryValues.formulaParams
         for index in 0..<16 {
             let resolved = _clampFormulaParamValue_locked(
                 _animationBaseFormulaParams[index] + _manualOffsetFormulaParams[index] + _audioOffsetFormulaParams[index],
@@ -3839,7 +3730,7 @@ final class RenderSettings: @unchecked Sendable {
             )
             FormulaCatalog.setParam(&params, index: index, value: resolved)
         }
-        _formulaParams = params
+        geometryValues.formulaParams = params
     }
 
     private func _syncBoundGeometryAnimationOffset_locked(index: Int, value: Float) {
@@ -3860,7 +3751,7 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     private func _clampFormulaParamValue_locked(_ value: Float, index: Int) -> Float {
-        let params = _fractalType == .custom ? selectedFormula?.params : FormulaCatalog.shared.descriptor(for: _fractalType)?.params
+        let params = geometryValues.fractalType == .custom ? selectedFormula?.params : FormulaCatalog.shared.descriptor(for: geometryValues.fractalType)?.params
         guard let param = params?.first(where: { $0.index == index }) else {
             return value
         }
@@ -3977,7 +3868,7 @@ final class RenderSettings: @unchecked Sendable {
     /// audio-reactive flag so non-reactive sessions don't accumulate entries.
     func requestMusicRecenter(targetID: String) {
         withLock {
-            guard _fractalAudioReactiveEnabled else { return }
+            guard audioReactiveValues.fractalAudioReactiveEnabled else { return }
             _musicRecenterRequests.insert(targetID)
         }
     }
@@ -3996,11 +3887,11 @@ final class RenderSettings: @unchecked Sendable {
     /// Pair with `commitSceneTransition()`.
     func beginSceneTransitionSnapshot() {
         withLock {
-            _stRotation = _worldRotation
-            _stMinDistance = _minDistance
-            _stFoldingLimit = _foldingLimit
-            _stSphereRadius = _sphereRadius
-            _stFractalType = _fractalType
+            _stRotation = geometryValues.worldRotation
+            _stMinDistance = geometryValues.minDistance
+            _stFoldingLimit = geometryValues.foldingLimit
+            _stSphereRadius = geometryValues.sphereRadius
+            _stFractalType = geometryValues.fractalType
             _sceneTransitionArmed = true
         }
     }
@@ -4027,12 +3918,12 @@ final class RenderSettings: @unchecked Sendable {
             // viewport empty until smoothing catches up. Custom formulas share
             // one enum case despite having unrelated estimators, so treat every
             // custom-formula load as a cross-formula switch as well.
-            if _stFractalType == _fractalType, _fractalType != .custom {
-                _minDistance = _stMinDistance
-                _foldingLimit = _stFoldingLimit
-                _sphereRadius = _stSphereRadius
+            if _stFractalType == geometryValues.fractalType, geometryValues.fractalType != .custom {
+                geometryValues.minDistance = _stMinDistance
+                geometryValues.foldingLimit = _stFoldingLimit
+                geometryValues.sphereRadius = _stSphereRadius
             }
-            _worldRotation = _stRotation
+            geometryValues.worldRotation = _stRotation
 
             _velocityMinDistance = 0
             _velocityFoldingLimit = 0
@@ -4151,24 +4042,24 @@ final class RenderSettings: @unchecked Sendable {
         // Immediate values bypass smoothing for responsive playback. The
         // audio offset folds into the live value (full-amplitude wiggle); the
         // gesture offset eases in via the targets below.
-        _minDistance = batch.minDistance + _audioOffsetMinDistance
-        _foldingLimit = batch.foldingLimit + _audioOffsetFoldingLimit
-        _sphereRadius = batch.sphereRadius + _audioOffsetSphereRadius
-        _fractalScale = batch.fractalScale + _audioOffsetFractalScale
-        _scale = batch.scale
+        geometryValues.minDistance = batch.minDistance + _audioOffsetMinDistance
+        geometryValues.foldingLimit = batch.foldingLimit + _audioOffsetFoldingLimit
+        geometryValues.sphereRadius = batch.sphereRadius + _audioOffsetSphereRadius
+        geometryValues.fractalScale = batch.fractalScale + _audioOffsetFractalScale
+        geometryValues.scale = batch.scale
 
         if let iterations = batch.baseFractalIterations {
             let clamped = iterations.clamped(to: ControlCatalog.iterations.integerRange)
-            _baseFractalIterations = clamped
+            qualityValues.baseFractalIterations = clamped
             _fractalIterations = clamped
         }
         if let raySteps = batch.baseMaxRaySteps {
-            let clamped = QualityPreset.sceneRaySteps(raySteps, current: _baseMaxRaySteps, fractalType: _fractalType)
+            let clamped = QualityPreset.sceneRaySteps(raySteps, current: qualityValues.baseMaxRaySteps, fractalType: geometryValues.fractalType)
                 .clamped(to: ControlCatalog.maxRaySteps.integerRange)
-            _baseMaxRaySteps = clamped
+            qualityValues.baseMaxRaySteps = clamped
             _maxRaySteps = clamped
         }
-        _position = batch.position
+        geometryValues.position = batch.position
 
         // Rotation/zoom: store the scene value as the base, compose the
         // gesture override on top, write the composed result.
@@ -4176,14 +4067,14 @@ final class RenderSettings: @unchecked Sendable {
         _animationBaseWorldRotation = batch.worldRotation
         let composedDetailScale = max(0.01, batch.detailScale + _manualOffsetDetailScale)
         let composedRotation = (_manualRotationOffset * batch.worldRotation).normalized
-        _detailScale = composedDetailScale
+        geometryValues.detailScale = composedDetailScale
         _targetDetailScale = composedDetailScale
-        _worldRotation = composedRotation
+        geometryValues.worldRotation = composedRotation
         _targetWorldRotation = composedRotation
 
         if let values = batch.formulaParamValues {
             for index in 0..<16 {
-                let current = FormulaCatalog.getParam(_formulaParams, index: index)
+                let current = FormulaCatalog.getParam(geometryValues.formulaParams, index: index)
                 let next = index < values.count ? values[index] : current
                 _animationBaseFormulaParams[index] = _clampFormulaParamValue_locked(next, index: index)
             }
@@ -4191,9 +4082,9 @@ final class RenderSettings: @unchecked Sendable {
         }
 
         if let blend = batch.legacyProjectionBlend, let radius = batch.legacyProjectionRadius {
-            _sphereProjectionEnabled = true
-            _sphereProjectionBlend = ControlCatalog.sphereProjectionBlend.clamp(blend)
-            _sphereProjectionRadius = ControlCatalog.sphereProjectionRadius.clamp(radius)
+            displayValues.sphereProjectionEnabled = true
+            displayValues.sphereProjectionBlend = ControlCatalog.sphereProjectionBlend.clamp(blend)
+            displayValues.sphereProjectionRadius = ControlCatalog.sphereProjectionRadius.clamp(radius)
         }
 
         // Scene-driven effect channels: drive flag + animation base + the
@@ -4202,14 +4093,14 @@ final class RenderSettings: @unchecked Sendable {
         if let hueSpeed = batch.hueSpeedBase {
             _sceneDrivesHueSpeed = true
             _animationBaseHueSpeed = hueSpeed
-            _hueRotationEffect.speed = ControlCatalog.hueSpeed.clamp(hueSpeed + _manualOffsetHueSpeed + _audioOffsetHueSpeed)
+            lightingValues.hueRotationEffect.speed = ControlCatalog.hueSpeed.clamp(hueSpeed + _manualOffsetHueSpeed + _audioOffsetHueSpeed)
         } else {
             _sceneDrivesHueSpeed = false
         }
         if let glow = batch.glowIntensityBase {
             _sceneDrivesGlow = true
             _animationBaseGlowIntensity = glow
-            _glowEffect.intensity = ControlCatalog.glow.clamp(
+            lightingValues.glowEffect.intensity = ControlCatalog.glow.clamp(
                 glow + _manualOffsetGlowIntensity + _audioOffsetGlowIntensity)
         } else {
             _sceneDrivesGlow = false
@@ -4217,7 +4108,7 @@ final class RenderSettings: @unchecked Sendable {
         if let bloom = batch.bloomStrengthBase {
             _sceneDrivesBloom = true
             _animationBaseBloomStrength = bloom
-            _bloomEffect.strength = ControlCatalog.bloom.clamp(
+            lightingValues.bloomEffect.strength = ControlCatalog.bloom.clamp(
                 bloom + _manualOffsetBloomStrength + _audioOffsetBloomStrength)
         } else {
             _sceneDrivesBloom = false
@@ -4225,7 +4116,7 @@ final class RenderSettings: @unchecked Sendable {
         if let fog = batch.fogIntensityBase {
             _sceneDrivesFog = true
             _animationBaseFogIntensity = fog
-            _fogEffect.intensity = ControlCatalog.fog.clamp(
+            lightingValues.fogEffect.intensity = ControlCatalog.fog.clamp(
                 fog + _manualOffsetFogIntensity + _audioOffsetFogIntensity)
         } else {
             _sceneDrivesFog = false
@@ -4233,7 +4124,7 @@ final class RenderSettings: @unchecked Sendable {
         if let saturation = batch.saturationBase {
             _sceneDrivesSaturation = true
             _animationBaseSaturation = saturation
-            _colorSchemeSaturation = ControlCatalog.saturation.clamp(
+            colorValues.colorSchemeSaturation = ControlCatalog.saturation.clamp(
                 saturation + _manualOffsetSaturation + _audioOffsetSaturation)
         } else {
             _sceneDrivesSaturation = false
@@ -4263,12 +4154,12 @@ final class RenderSettings: @unchecked Sendable {
                 if _sceneTransitionActive {
                     _sceneTransitionElapsed += max(0, min(0.1, deltaTime))
                     let t = _sceneTransitionStyle.progress(_sceneTransitionElapsed / max(0.001, _sceneTransitionDuration))
-                    if _stFractalType == _fractalType, _fractalType != .custom {
-                        _minDistance = _stMinDistance + (_targetMinDistance - _stMinDistance) * t
-                        _foldingLimit = _stFoldingLimit + (_targetFoldingLimit - _stFoldingLimit) * t
-                        _sphereRadius = _stSphereRadius + (_targetSphereRadius - _stSphereRadius) * t
+                    if _stFractalType == geometryValues.fractalType, geometryValues.fractalType != .custom {
+                        geometryValues.minDistance = _stMinDistance + (_targetMinDistance - _stMinDistance) * t
+                        geometryValues.foldingLimit = _stFoldingLimit + (_targetFoldingLimit - _stFoldingLimit) * t
+                        geometryValues.sphereRadius = _stSphereRadius + (_targetSphereRadius - _stSphereRadius) * t
                     }
-                    _worldRotation = simd_slerp(_stRotation, _targetWorldRotation, t)
+                    geometryValues.worldRotation = simd_slerp(_stRotation, _targetWorldRotation, t)
                     if t >= 1 { _sceneTransitionActive = false }
                 }
                 // Same centre rotation channel as dragging. Pause while direct
@@ -4300,10 +4191,10 @@ final class RenderSettings: @unchecked Sendable {
                         if _orbitMode == .inPlace {
                             // Rotate the model about the eye: its inverse rotates the
                             // view direction while preserving the eye in model space.
-                            _position = _orbitCameraPosition + rotation.act(_position - _orbitCameraPosition)
+                            geometryValues.position = _orbitCameraPosition + rotation.act(geometryValues.position - _orbitCameraPosition)
                             _targetPosition = _orbitCameraPosition + rotation.act(_targetPosition - _orbitCameraPosition)
                         }
-                        _worldRotation = (rotation * _worldRotation).normalized
+                        geometryValues.worldRotation = (rotation * geometryValues.worldRotation).normalized
                         _targetWorldRotation = (rotation * _targetWorldRotation).normalized
                     }
                 } else { _orbitVelocity = .zero }
@@ -4397,11 +4288,11 @@ final class RenderSettings: @unchecked Sendable {
             // ═══════════════════════════════════════════════════════════════════════════
             let convergenceThreshold: Float = 1e-6
             let velocityThreshold: Float = 1e-5
-            let distSqMinDist = (_minDistance - _targetMinDistance) * (_minDistance - _targetMinDistance)
-            let distSqFold = (_foldingLimit - _targetFoldingLimit) * (_foldingLimit - _targetFoldingLimit)
-            let distSqSphere = (_sphereRadius - _targetSphereRadius) * (_sphereRadius - _targetSphereRadius)
-            let distSqScale = (_fractalScale - _targetFractalScale) * (_fractalScale - _targetFractalScale)
-            let posDiff = _position - _targetPosition
+            let distSqMinDist = (geometryValues.minDistance - _targetMinDistance) * (geometryValues.minDistance - _targetMinDistance)
+            let distSqFold = (geometryValues.foldingLimit - _targetFoldingLimit) * (geometryValues.foldingLimit - _targetFoldingLimit)
+            let distSqSphere = (geometryValues.sphereRadius - _targetSphereRadius) * (geometryValues.sphereRadius - _targetSphereRadius)
+            let distSqScale = (geometryValues.fractalScale - _targetFractalScale) * (geometryValues.fractalScale - _targetFractalScale)
+            let posDiff = geometryValues.position - _targetPosition
             let distSqPos = posDiff.x * posDiff.x + posDiff.y * posDiff.y + posDiff.z * posDiff.z
             let totalDistSq = distSqMinDist + distSqFold + distSqSphere + distSqScale + distSqPos
             let totalVelSq = _velocityMinDistance * _velocityMinDistance +
@@ -4415,13 +4306,13 @@ final class RenderSettings: @unchecked Sendable {
             if isConverged {
                 // Transition (if any) has settled — release the override.
                 // Snap to exact targets and zero velocities to prevent micro-drift
-                _minDistance = _targetMinDistance
-                _foldingLimit = _targetFoldingLimit
-                _sphereRadius = _targetSphereRadius
-                _fractalScale = _targetFractalScale
-                _position = _targetPosition
-                _worldRotation = _targetWorldRotation
-                _detailScale = _targetDetailScale
+                geometryValues.minDistance = _targetMinDistance
+                geometryValues.foldingLimit = _targetFoldingLimit
+                geometryValues.sphereRadius = _targetSphereRadius
+                geometryValues.fractalScale = _targetFractalScale
+                geometryValues.position = _targetPosition
+                geometryValues.worldRotation = _targetWorldRotation
+                geometryValues.detailScale = _targetDetailScale
                 _velocityMinDistance = 0.0
                 _velocityFoldingLimit = 0.0
                 _velocitySphereRadius = 0.0
@@ -4438,7 +4329,7 @@ final class RenderSettings: @unchecked Sendable {
                 // Step multiplier stays high when converged (already settled).
                 // The march loops now run Keinert overstep-failure detection, so
                 // over-relaxation is hit-identical to 1.0 — 1.4 is safe everywhere.
-                let targetStepMultiplier: Float = _overRelaxationMax
+                let targetStepMultiplier: Float = qualityValues.overRelaxationMax
                 _stepMultiplier += (targetStepMultiplier - _stepMultiplier) * 0.1
             } else {
             
@@ -4470,8 +4361,8 @@ final class RenderSettings: @unchecked Sendable {
             }
             
             // Apply smooth damp to each parameter
-            _minDistance = smoothDamp(
-                current: _minDistance,
+            geometryValues.minDistance = smoothDamp(
+                current: geometryValues.minDistance,
                 target: _targetMinDistance,
                 velocity: &_velocityMinDistance,
                 smoothTime: effSmoothTime,
@@ -4479,8 +4370,8 @@ final class RenderSettings: @unchecked Sendable {
                 deltaTime: clampedDT
             )
             
-            _foldingLimit = smoothDamp(
-                current: _foldingLimit,
+            geometryValues.foldingLimit = smoothDamp(
+                current: geometryValues.foldingLimit,
                 target: _targetFoldingLimit,
                 velocity: &_velocityFoldingLimit,
                 smoothTime: effSmoothTime,
@@ -4488,8 +4379,8 @@ final class RenderSettings: @unchecked Sendable {
                 deltaTime: clampedDT
             )
             
-            _sphereRadius = smoothDamp(
-                current: _sphereRadius,
+            geometryValues.sphereRadius = smoothDamp(
+                current: geometryValues.sphereRadius,
                 target: _targetSphereRadius,
                 velocity: &_velocitySphereRadius,
                 smoothTime: effSmoothTime,
@@ -4497,8 +4388,8 @@ final class RenderSettings: @unchecked Sendable {
                 deltaTime: clampedDT
             )
             
-            _fractalScale = smoothDamp(
-                current: _fractalScale,
+            geometryValues.fractalScale = smoothDamp(
+                current: geometryValues.fractalScale,
                 target: _targetFractalScale,
                 velocity: &_velocityFractalScale,
                 smoothTime: effSmoothTime,
@@ -4507,24 +4398,24 @@ final class RenderSettings: @unchecked Sendable {
             )
             
             // Smooth damp position (each component separately)
-            _position.x = smoothDamp(
-                current: _position.x,
+            geometryValues.position.x = smoothDamp(
+                current: geometryValues.position.x,
                 target: _targetPosition.x,
                 velocity: &_velocityPosition.x,
                 smoothTime: effSmoothTime,
                 maxSpeed: effMaxPositionSpeed,
                 deltaTime: clampedDT
             )
-            _position.y = smoothDamp(
-                current: _position.y,
+            geometryValues.position.y = smoothDamp(
+                current: geometryValues.position.y,
                 target: _targetPosition.y,
                 velocity: &_velocityPosition.y,
                 smoothTime: effSmoothTime,
                 maxSpeed: effMaxPositionSpeed,
                 deltaTime: clampedDT
             )
-            _position.z = smoothDamp(
-                current: _position.z,
+            geometryValues.position.z = smoothDamp(
+                current: geometryValues.position.z,
                 target: _targetPosition.z,
                 velocity: &_velocityPosition.z,
                 smoothTime: effSmoothTime,
@@ -4534,16 +4425,16 @@ final class RenderSettings: @unchecked Sendable {
             
             // Smooth interpolation for world rotation (slerp) and grab scale (exp lerp)
             let rotLerpT = 1.0 - exp(-rotRate * clampedDT)  // Same speed as main smoothing
-            _worldRotation = simd_slerp(_worldRotation, _targetWorldRotation, rotLerpT)
+            geometryValues.worldRotation = simd_slerp(geometryValues.worldRotation, _targetWorldRotation, rotLerpT)
             // Re-normalize only when drift exceeds threshold (saves sqrt per frame)
-            let rotLenSq = simd_length_squared(_worldRotation.vector)
+            let rotLenSq = simd_length_squared(geometryValues.worldRotation.vector)
             if abs(rotLenSq - 1.0) > 1e-4 {
-                _worldRotation = _worldRotation.normalized
+                geometryValues.worldRotation = geometryValues.worldRotation.normalized
             }
             
-            let scaleRatio = _targetDetailScale / max(_detailScale, 1e-6)
+            let scaleRatio = _targetDetailScale / max(geometryValues.detailScale, 1e-6)
             let logRatio = log(max(scaleRatio, 1e-6))
-            _detailScale *= exp(logRatio * rotLerpT)  // Exponential lerp for multiplicative scale
+            geometryValues.detailScale *= exp(logRatio * rotLerpT)  // Exponential lerp for multiplicative scale
             
             // Clamp current values to sane ranges as a safety net
             // These MUST cover the full gesture/slider ranges (including negatives
@@ -4551,25 +4442,25 @@ final class RenderSettings: @unchecked Sendable {
             // at the clamp boundary.
             // Standard ranges:  minDist -2…8, fold -5…20, sphere -3…4
             // Extended ranges:  minDist -5…15, fold -10…30, sphere -5…8
-            _minDistance = max(-5.0, min(15.0, _minDistance))
-            _foldingLimit = max(-10.0, min(30.0, _foldingLimit))
-            _sphereRadius = max(-5.0, min(8.0, _sphereRadius))
-            _fractalScale = ControlCatalog.fractalScale.clamp(_fractalScale)
+            geometryValues.minDistance = max(-5.0, min(15.0, geometryValues.minDistance))
+            geometryValues.foldingLimit = max(-10.0, min(30.0, geometryValues.foldingLimit))
+            geometryValues.sphereRadius = max(-5.0, min(8.0, geometryValues.sphereRadius))
+            geometryValues.fractalScale = ControlCatalog.fractalScale.clamp(geometryValues.fractalScale)
             
             // Clamp position to prevent drifting to infinity
             let maxPos: Float = 100.0
-            _position.x = max(-maxPos, min(maxPos, _position.x))
-            _position.y = max(-maxPos, min(maxPos, _position.y))
-            _position.z = max(-maxPos, min(maxPos, _position.z))
+            geometryValues.position.x = max(-maxPos, min(maxPos, geometryValues.position.x))
+            geometryValues.position.y = max(-maxPos, min(maxPos, geometryValues.position.y))
+            geometryValues.position.z = max(-maxPos, min(maxPos, geometryValues.position.z))
             
             // ═══════════════════════════════════════════════════════════════════════════
             // GEOMETRY STABILITY STATE MACHINE UPDATE
             // Check if geometry-affecting parameters have settled (interpolation complete)
             // ═══════════════════════════════════════════════════════════════════════════
-            let minDistSettled = abs(_minDistance - _targetMinDistance) < geometrySettleThreshold
-            let foldSettled = abs(_foldingLimit - _targetFoldingLimit) < geometrySettleThreshold
-            let sphereSettled = abs(_sphereRadius - _targetSphereRadius) < geometrySettleThreshold
-            let scaleSettled = abs(_fractalScale - _targetFractalScale) < geometrySettleThreshold
+            let minDistSettled = abs(geometryValues.minDistance - _targetMinDistance) < geometrySettleThreshold
+            let foldSettled = abs(geometryValues.foldingLimit - _targetFoldingLimit) < geometrySettleThreshold
+            let sphereSettled = abs(geometryValues.sphereRadius - _targetSphereRadius) < geometrySettleThreshold
+            let scaleSettled = abs(geometryValues.fractalScale - _targetFractalScale) < geometrySettleThreshold
             let allGeometrySettled = minDistSettled && foldSettled && sphereSettled && scaleSettled
 
             // Geometry stability is independent of camera convergence. Canonicalize
@@ -4577,10 +4468,10 @@ final class RenderSettings: @unchecked Sendable {
             // do not see endless sub-threshold float drift while the camera is still
             // easing toward its own target.
             if allGeometrySettled && !_isGeometryGestureActive {
-                _minDistance = _targetMinDistance
-                _foldingLimit = _targetFoldingLimit
-                _sphereRadius = _targetSphereRadius
-                _fractalScale = _targetFractalScale
+                geometryValues.minDistance = _targetMinDistance
+                geometryValues.foldingLimit = _targetFoldingLimit
+                geometryValues.sphereRadius = _targetSphereRadius
+                geometryValues.fractalScale = _targetFractalScale
                 _velocityMinDistance = 0.0
                 _velocityFoldingLimit = 0.0
                 _velocitySphereRadius = 0.0
@@ -4637,8 +4528,8 @@ final class RenderSettings: @unchecked Sendable {
             // Uses allGeometrySettled directly instead of _isGeometryGestureActive,
             // which may not be wired to all gesture sources.
             // ═══════════════════════════════════════════════════════════════════════════
-            let targetStepMultiplier: Float = allGeometrySettled ? _overRelaxationMax
-                                                                  : max(1.0, _overRelaxationMax - 0.2)
+            let targetStepMultiplier: Float = allGeometrySettled ? qualityValues.overRelaxationMax
+                                                                  : max(1.0, qualityValues.overRelaxationMax - 0.2)
             // Smooth transition to avoid popping
             _stepMultiplier += (targetStepMultiplier - _stepMultiplier) * 0.1
             
@@ -4649,25 +4540,25 @@ final class RenderSettings: @unchecked Sendable {
     /// Also zeroes spring velocities to prevent overshoot/ringing.
     func commitAnimationOffsetsToTargets() {
         withLock {
-            _targetMinDistance = _minDistance
-            _targetFoldingLimit = _foldingLimit
-            _targetSphereRadius = _sphereRadius
-            _targetFractalScale = _fractalScale
+            _targetMinDistance = geometryValues.minDistance
+            _targetFoldingLimit = geometryValues.foldingLimit
+            _targetSphereRadius = geometryValues.sphereRadius
+            _targetFractalScale = geometryValues.fractalScale
             // Retain the visible value through both aliases; otherwise the next
             // non-playing smoothing pass would restore a stale formula target.
             if let bindings = geometryBindingsLocked {
-                writeBoundGeometryParamLocked(bindings.minDistance, _minDistance)
-                writeBoundGeometryParamLocked(bindings.foldingLimit, _foldingLimit)
-                writeBoundGeometryParamLocked(bindings.sphereRadius, _sphereRadius)
-                writeBoundGeometryParamLocked(bindings.fractalScale, _fractalScale)
+                writeBoundGeometryParamLocked(bindings.minDistance, geometryValues.minDistance)
+                writeBoundGeometryParamLocked(bindings.foldingLimit, geometryValues.foldingLimit)
+                writeBoundGeometryParamLocked(bindings.sphereRadius, geometryValues.sphereRadius)
+                writeBoundGeometryParamLocked(bindings.fractalScale, geometryValues.fractalScale)
             }
-            _targetPosition = _position
+            _targetPosition = geometryValues.position
             // Bake the live (already overridden) rotation/zoom into the targets so the
             // grab override survives when playback stops, then clear the overrides.
-            _targetWorldRotation = _worldRotation
-            _targetDetailScale = _detailScale
-            _animationBaseWorldRotation = _worldRotation
-            _animationBaseDetailScale = _detailScale
+            _targetWorldRotation = geometryValues.worldRotation
+            _targetDetailScale = geometryValues.detailScale
+            _animationBaseWorldRotation = geometryValues.worldRotation
+            _animationBaseDetailScale = geometryValues.detailScale
             _manualRotationOffset = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
             _manualOffsetDetailScale = 0.0
             _manualOffsetMinDistance = 0.0
@@ -4752,8 +4643,8 @@ final class RenderSettings: @unchecked Sendable {
     private func _applyDetailState_locked(position: SIMD3<Float>, worldRotation: simd_quatf, detailScale: Float, responsiveness: Float) {
             // Adaptive lerp: base 0.30 (smoother), ramp up to 0.55 for large motions.
             // This damps hand-tracking micro-jitter while keeping big gestures snappy.
-            let positionDelta = simd_length(position - _position)
-            let scaleDelta = abs(log(max(detailScale, 1e-6)) - log(max(_detailScale, 1e-6)))
+            let positionDelta = simd_length(position - geometryValues.position)
+            let scaleDelta = abs(log(max(detailScale, 1e-6)) - log(max(geometryValues.detailScale, 1e-6)))
             let motionMag = positionDelta + scaleDelta * 0.5  // rough combined metric
             let tBase: Float = 0.30
             let tMax:  Float = 0.55
@@ -4765,32 +4656,32 @@ final class RenderSettings: @unchecked Sendable {
             let t = simd_clamp(baseT * (0.5 + 0.5 * responsivenessClamped), 0.0, 1.0)
             
             // Position: lerp current toward new value, keep target = raw input
-            _position = _position + (position - _position) * t
-            _targetPosition = _position  // keep in sync so smooth-damp doesn't fight us
+            geometryValues.position = geometryValues.position + (position - geometryValues.position) * t
+            _targetPosition = geometryValues.position  // keep in sync so smooth-damp doesn't fight us
             _velocityPosition = .zero
             
             // Rotation: slerp current toward new value
-            _worldRotation = simd_slerp(_worldRotation, worldRotation, t)
-            let keyRotLenSq = simd_length_squared(_worldRotation.vector)
+            geometryValues.worldRotation = simd_slerp(geometryValues.worldRotation, worldRotation, t)
+            let keyRotLenSq = simd_length_squared(geometryValues.worldRotation.vector)
             if abs(keyRotLenSq - 1.0) > 1e-4 {
-                _worldRotation = _worldRotation.normalized
+                geometryValues.worldRotation = geometryValues.worldRotation.normalized
             }
-            _targetWorldRotation = _worldRotation
+            _targetWorldRotation = geometryValues.worldRotation
             
             // Scale: exponential lerp (so doubling and halving feel symmetric)
-            let logCurrent = log(max(_detailScale, 1e-6))
+            let logCurrent = log(max(geometryValues.detailScale, 1e-6))
             let logTarget = log(max(detailScale, 1e-6))
-            _detailScale = exp(logCurrent + (logTarget - logCurrent) * t)
-            _targetDetailScale = _detailScale
+            geometryValues.detailScale = exp(logCurrent + (logTarget - logCurrent) * t)
+            _targetDetailScale = geometryValues.detailScale
     }
     
     /// Reset detail transform to identity (worldRotation = identity, detailScale = 1)
     func resetDetailTransform() {
         withLock {
             let identity = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
-            _worldRotation = identity
+            geometryValues.worldRotation = identity
             _targetWorldRotation = identity
-            _detailScale = 1.0
+            geometryValues.detailScale = 1.0
             _targetDetailScale = 1.0
             // Also clear the animation override so a stale grab rotation/zoom can't
             // re-apply on the next applyKeyframe during playback (the "Detail" reset
@@ -4856,8 +4747,8 @@ final class RenderSettings: @unchecked Sendable {
             // lands at run-dependent points → a capture mid-lerp (or one cycle
             // ahead) diffs as "different" between identical builds. Disabling is
             // transient — backing var only, never persisted.
-            _colorSchemeAutoTransition = false
-            _colorScheme = _targetColorScheme
+            colorValues.colorSchemeAutoTransition = false
+            _colorScheme = colorValues.colorScheme
             _colorSchemeTransitionProgress = 1.0
         }
     }
@@ -4885,6 +4776,14 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     /// Persist the lighting config (throttled — effect intensity sliders may fire rapidly).
+    private func updateLighting<Value>(_ keyPath: WritableKeyPath<LightingConfig, Value>, to value: Value) {
+        withLock {
+            lightingValues[keyPath: keyPath] = value
+            lightingValues.lightingPreset = .custom
+        }
+        persistLighting()
+    }
+
     private func persistLighting() {
         guard !persistenceIsSuppressed else { return }
         SettingsPersistence.saveDebounced(lightingConfig, domain: .lighting)
@@ -4904,432 +4803,138 @@ final class RenderSettings: @unchecked Sendable {
 
     // ═══════════════════════════════════════════════════════════════════════════
     // MARK: - Domain Config Struct Accessors
-    // Snapshot current state into focused config structs (get) or apply a
-    // config struct back to the underlying fields (set).
-    // These are the foundation for eliminating ControlStateStore, auto-deriving
-    // preset serialization, and composable SwiftUI views.
+    // Domain values are the backing storage. Accessors retain validation and
+    // scene side effects; transient evaluation state remains outside the values.
     // ═══════════════════════════════════════════════════════════════════════════
 
     var geometryConfig: GeometryConfig {
-        get {
-            withLock {
-                var c = GeometryConfig()
-                c.fractalType = _fractalType
-                c.formulaParams = _formulaParams
-                c.minDistance = _minDistance
-                c.fractalScale = _fractalScale
-                c.foldingLimit = _foldingLimit
-                c.sphereRadius = _sphereRadius
-                c.position = _position
-                c.scale = _scale
-                c.scenePrimitives = _scenePrimitives
-                c.worldRotation = _worldRotation
-                c.detailScale = _detailScale
-                return c
-            }
-        }
+        get { withLock { geometryValues } }
         set {
-            withLock {
-                _fractalType = newValue.fractalType
-                _formulaParams = newValue.formulaParams
-                _minDistance = newValue.minDistance
-                _fractalScale = newValue.fractalScale
-                _foldingLimit = newValue.foldingLimit
-                _sphereRadius = newValue.sphereRadius
-                _position = newValue.position
-                _scale = newValue.scale
-                _scenePrimitives = Array(
-                    newValue.scenePrimitives.prefix(ScenePrimitive.maximumCount)
-                )
-                _worldRotation = newValue.worldRotation
-                _detailScale = newValue.detailScale
-            }
+            var value = newValue
+            value.scenePrimitives = Array(value.scenePrimitives.prefix(ScenePrimitive.maximumCount))
+            withLock { geometryValues = value }
         }
     }
 
     var qualityConfig: QualityConfig {
-        get {
-            withLock {
-                var c = QualityConfig()
-                c.baseFractalIterations = _baseFractalIterations
-                c.baseMaxRaySteps = _baseMaxRaySteps
-                c.resolutionScale = _resolutionScale
-                c.renderQuality = _renderQuality
-                c.tileSize = _tileSize
-                c.debugHierarchical = _debugHierarchical
-                c.foveationStrength = _foveationStrength
-                c.smartAdvanceEnabled = _smartAdvanceEnabled
-                c.adaptiveRenderQualityEnabled = _adaptiveRenderQualityEnabled
-                c.coneMarchStrength = _coneMarchStrength
-                c.coneCoverageAAEnabled = _coneCoverageAAEnabled
-                c.overRelaxationMax = _overRelaxationMax
-                c.distanceLODStrength = _distanceLODStrength
-                c.shadowsEnabled = _shadowsEnabled
-                c.boundingSphereSkipEnabled = _boundingSphereSkipEnabled
-                c.boundingShapeRadius = _boundingShapeRadius
-                c.boundingShapeFogMode = _boundingShapeFogMode
-                c.boundingShapeShadowDepth = _boundingShapeShadowDepth
-                c.boundingShapeType = _boundingShapeType
-                c.boundToSpaceEnabled = _boundToSpaceEnabled
-                c.boundToSpaceMode = _boundToSpaceMode
-                c.boundSpaceWidth = _boundSpaceWidth
-                c.boundSpaceDepth = _boundSpaceDepth
-                c.boundSpaceHeight = _boundSpaceHeight
-                c.boundAmbientStrength = _boundAmbientStrength
-                c.envScrunchEnabled = _envScrunchEnabled
-                c.envScrunchMode = _envScrunchMode
-                c.envScrunchStrength = _envScrunchStrength
-                c.envScrunchReach = _envScrunchReach
-                c.envScrunchContain = _envScrunchContain
-                c.envScrunchContainFeather = _envScrunchContainFeather
-                c.zoomFogCompensationEnabled = _zoomFogCompensationEnabled
-                return c
-            }
-        }
+        get { withLock { qualityValues } }
         set {
-            // Activate the (previously dead) clamp() so a decoded/iCloud-restored
-            // config can't bypass the property setters' clamps with out-of-band values.
-            var newValue = newValue
-            newValue.clamp()
+            var value = newValue
+            value.clamp()
+            value.resolutionScale = ControlCatalog.resolutionScale.clamp(value.resolutionScale)
+            value.renderQuality = QualityConfig.clampedVisionRenderQuality(value.renderQuality)
+            // Restoring legacy config must not resurrect retired rendering paths.
+            value.tileSize = 0
+            value.distanceLODStrength = 0
+            value.coneMarchStrength = ControlCatalog.coneMarchStrength.clamp(value.coneMarchStrength)
+            value.overRelaxationMax = max(1.0, min(1.6, value.overRelaxationMax))
+            value.boundingShapeRadius = max(0.05, min(30.0, value.boundingShapeRadius))
+            value.boundingShapeType = max(0.0, min(SafetyBubbleShapePreset.maxStoredValue, value.boundingShapeType))
             withLock {
-                _baseFractalIterations = newValue.baseFractalIterations
-                _fractalIterations = newValue.baseFractalIterations
-                _baseMaxRaySteps = newValue.baseMaxRaySteps
-                _maxRaySteps = newValue.baseMaxRaySteps
-                _resolutionScale = ControlCatalog.resolutionScale.clamp(newValue.resolutionScale)
-                _renderQuality = QualityConfig.clampedVisionRenderQuality(newValue.renderQuality)
-                // Renderer Mode is gone: a restored config carrying the legacy
-                // 8×8 compute request must not resurrect it.
-                _tileSize = 0
-                _debugHierarchical = newValue.debugHierarchical
-                _foveationStrength = newValue.foveationStrength
-                _smartAdvanceEnabled = newValue.smartAdvanceEnabled
-                _adaptiveRenderQualityEnabled = newValue.adaptiveRenderQualityEnabled
-                _coneMarchStrength = ControlCatalog.coneMarchStrength.clamp(
-                    newValue.coneMarchStrength
-                )
-                _coneCoverageAAEnabled = newValue.coneCoverageAAEnabled
-                _overRelaxationMax = max(1.0, min(1.6, newValue.overRelaxationMax))
-                _distanceLODStrength = 0
-                _shadowsEnabled = newValue.shadowsEnabled
-                _boundingSphereSkipEnabled = newValue.boundingSphereSkipEnabled
-                _boundingShapeRadius = max(0.05, min(30.0, newValue.boundingShapeRadius))
-                _boundingShapeFogMode = newValue.boundingShapeFogMode
-                _boundingShapeShadowDepth = newValue.boundingShapeShadowDepth
-                _boundingShapeType = max(0.0, min(SafetyBubbleShapePreset.maxStoredValue, newValue.boundingShapeType))
-                _boundToSpaceEnabled = newValue.boundToSpaceEnabled
-                _boundToSpaceMode = newValue.boundToSpaceMode
-                _boundSpaceWidth = newValue.boundSpaceWidth
-                _boundSpaceDepth = newValue.boundSpaceDepth
-                _boundSpaceHeight = newValue.boundSpaceHeight
-                _boundAmbientStrength = newValue.boundAmbientStrength
-                _envScrunchEnabled = newValue.envScrunchEnabled
-                _envScrunchMode = newValue.envScrunchMode
-                _envScrunchStrength = newValue.envScrunchStrength
-                _envScrunchReach = newValue.envScrunchReach
-                _envScrunchContain = newValue.envScrunchContain
-                _envScrunchContainFeather = newValue.envScrunchContainFeather
-                _zoomFogCompensationEnabled = newValue.zoomFogCompensationEnabled
+                qualityValues = value
+                _fractalIterations = value.baseFractalIterations
+                _maxRaySteps = value.baseMaxRaySteps
             }
         }
     }
 
     var colorConfig: ColorConfig {
-        get {
-            withLock {
-                var c = ColorConfig()
-                c.colorScheme = _targetColorScheme
-                c.gradientState = _gradientState
-                c.colorMix = _colorMix
-                c.colorIterations = _colorIterations
-                c.colorSchemeSaturation = _colorSchemeSaturation
-                c.colorSchemeContrast = _colorSchemeContrast
-                c.colorSchemeGamma = _colorSchemeGamma
-                c.colorSchemeVibrance = _colorSchemeVibrance
-                c.colorSchemeCurve = _colorSchemeCurve
-                c.colorSchemeShadows = _colorSchemeShadows
-                c.colorSchemeHighlights = _colorSchemeHighlights
-                c.lightingSoftness = _lightingSoftness
-                c.cellShadingEnabled = _cellShadingEnabled
-                c.cellShadingLevels = _cellShadingLevels
-                c.aoStrength = _aoStrength
-                c.tonemapStrength = _tonemapStrength
-                c.vignetteStrength = _vignetteStrength
-                c.colorSchemeAutoTransition = _colorSchemeAutoTransition
-                c.colorSchemeAutoInterval = _colorSchemeAutoInterval
-                c.colorSchemeTransitionDuration = _colorSchemeTransitionDuration
-                return c
-            }
-        }
+        get { withLock { colorValues } }
         set {
-            // Activate the (previously dead) clamp() before restore (see qualityConfig).
-            var newValue = newValue
-            newValue.clamp()
+            var value = newValue
+            value.clamp()
+            value.colorIterations = ControlCatalog.colorIterations.clamp(value.colorIterations)
+            value.cellShadingLevels = ControlCatalog.cellShadingLevels.clamp(value.cellShadingLevels)
+            value.aoStrength = ControlCatalog.aoStrength.clamp(value.aoStrength)
+            value.tonemapStrength = ControlCatalog.tonemapStrength.clamp(value.tonemapStrength)
+            value.vignetteStrength = ControlCatalog.vignetteStrength.clamp(value.vignetteStrength)
             withLock {
-                if _targetColorScheme != newValue.colorScheme {
-                    _colorScheme = _targetColorScheme
-                    _targetColorScheme = newValue.colorScheme
+                if colorValues.colorScheme != value.colorScheme {
+                    _colorScheme = colorValues.colorScheme
                     _colorSchemeTransitionProgress = 0.0
                 }
-                _gradientState = newValue.gradientState
-                _colorMix = newValue.colorMix
-                _colorIterations = ControlCatalog.colorIterations.clamp(newValue.colorIterations)
-                _colorSchemeSaturation = newValue.colorSchemeSaturation
-                _colorSchemeContrast = newValue.colorSchemeContrast
-                _colorSchemeGamma = newValue.colorSchemeGamma
-                _colorSchemeVibrance = newValue.colorSchemeVibrance
-                _colorSchemeCurve = newValue.colorSchemeCurve
-                _colorSchemeShadows = newValue.colorSchemeShadows
-                _colorSchemeHighlights = newValue.colorSchemeHighlights
-                _lightingSoftness = newValue.lightingSoftness
-                _cellShadingEnabled = newValue.cellShadingEnabled
-                _cellShadingLevels = ControlCatalog.cellShadingLevels.clamp(newValue.cellShadingLevels)
-                _aoStrength = ControlCatalog.aoStrength.clamp(newValue.aoStrength)
-                _tonemapStrength = ControlCatalog.tonemapStrength.clamp(newValue.tonemapStrength)
-                _vignetteStrength = ControlCatalog.vignetteStrength.clamp(newValue.vignetteStrength)
-                _colorSchemeAutoTransition = newValue.colorSchemeAutoTransition
-                _colorSchemeAutoInterval = newValue.colorSchemeAutoInterval
-                _colorSchemeTransitionDuration = newValue.colorSchemeTransitionDuration
+                colorValues = value
             }
         }
     }
 
     var lightingConfig: LightingConfig {
-        get {
-            withLock {
-                var c = LightingConfig()
-                c.lightingPreset = _lightingPreset
-                c.lightVariationRate = _lightVariationRate
-                c.hueRotationEffect = _hueRotationEffect
-                c.pulseEffect = _pulseEffect
-                c.glowEffect = _glowEffect
-                c.bloomEffect = _bloomEffect
-                c.edgeDetectionEffect = _edgeDetectionEffect
-                c.convolutionEffect = _convolutionEffect
-                c.fogEffect = _fogEffect
-                c.gradientCycleEffect = _gradientCycleEffect
-                c.linearRailEffect = _linearRailEffect
-                c.beatFlashEffect = _beatFlashEffect
-                c.polarRotationEffect = _polarRotationEffect
-                c.juliaDriftEffect = _juliaDriftEffect
-                return c
-            }
-        }
+        get { withLock { lightingValues } }
         set {
             var normalized = newValue
             normalized.clamp()
-            withLock {
-                _lightingPreset = normalized.lightingPreset
-                _lightVariationRate = normalized.lightVariationRate
-                _hueRotationEffect = normalized.hueRotationEffect
-                _pulseEffect = normalized.pulseEffect
-                _glowEffect = normalized.glowEffect
-                _bloomEffect = normalized.bloomEffect
-                _edgeDetectionEffect = normalized.edgeDetectionEffect
-                _convolutionEffect = normalized.convolutionEffect
-                _fogEffect = normalized.fogEffect
-                _gradientCycleEffect = normalized.gradientCycleEffect
-                _linearRailEffect = normalized.linearRailEffect
-                _beatFlashEffect = normalized.beatFlashEffect
-                _polarRotationEffect = normalized.polarRotationEffect
-                _juliaDriftEffect = normalized.juliaDriftEffect
-            }
+            withLock { lightingValues = normalized }
         }
     }
 
     var audioReactiveConfig: AudioReactiveConfig {
-        get {
-            withLock {
-                var c = AudioReactiveConfig()
-                c.fractalAudioReactiveEnabled = _fractalAudioReactiveEnabled
-                c.fractalAudioAmount = _fractalAudioAmount
-                c.fractalBeatPunch = _fractalBeatPunch
-                c.fractalAudioDamping = _fractalAudioDamping
-                c.bassSensitivity = _bassSensitivity
-                c.midSensitivity = _midSensitivity
-                c.trebleSensitivity = _trebleSensitivity
-                c.beatSensitivity = _beatSensitivity
-                c.musicReactiveMappings = _musicReactiveMappings
-                c.tripletMusicGains = _tripletMusicGains
-                return c
-            }
-        }
+        get { withLock { audioReactiveValues } }
         set {
-            // Activate the (previously dead) clamp() before restore (see qualityConfig).
-            var newValue = newValue
-            newValue.clamp()
+            var value = newValue
+            value.clamp()
             withLock {
-                _fractalAudioReactiveEnabled = newValue.fractalAudioReactiveEnabled
-                _fractalAudioAmount = newValue.fractalAudioAmount
-                _fractalBeatPunch = newValue.fractalBeatPunch
-                _fractalAudioDamping = newValue.fractalAudioDamping
-                _bassSensitivity = newValue.bassSensitivity
-                _midSensitivity = newValue.midSensitivity
-                _trebleSensitivity = newValue.trebleSensitivity
-                _beatSensitivity = newValue.beatSensitivity
-                _musicReactiveMappings = Self.sanitizeMusicReactiveMappings(newValue.musicReactiveMappings)
-                // Scene/config restoration is an explicit context change. Do not
-                // carry a temporary audition into the newly restored state.
+                value.musicReactiveMappings = Self.sanitizeMusicReactiveMappings(value.musicReactiveMappings)
+                audioReactiveValues = value
+                // Restoration ends temporary audition without changing enabled flags.
                 _isolatedMusicReactiveMappingID = nil
                 _recomputeFingerMappingFlag_locked()
-                _tripletMusicGains = newValue.tripletMusicGains
             }
         }
     }
 
     var gestureConfig: GestureConfig {
-        get {
-            withLock {
-                var c = GestureConfig()
-                c.gestureBindings = _gestureBindings
-                c.useRelativeGestures = _useRelativeGestures
-                c.menuToggleGestureEnabled = _menuToggleGestureEnabled
-                c.menuToggleGestureMode = _menuToggleGestureMode
-                c.perFingerTapGestureEnabled = _perFingerTapGestureEnabled
-                c.perFingerTapLeftActions = _perFingerTapLeftActions
-                c.perFingerTapRightActions = _perFingerTapRightActions
-                c.perFingerTapActivateThreshold = _perFingerTapActivateThreshold
-                c.perFingerTapReleaseThreshold = _perFingerTapReleaseThreshold
-                c.perFingerTapHoldDuration = _perFingerTapHoldDuration
-                c.perFingerTapCooldown = _perFingerTapCooldown
-                return c
-            }
-        }
+        get { withLock { gestureValues } }
         set {
             // Activate the (previously dead) clamp() before restore (see qualityConfig).
             var newValue = newValue
             newValue.clamp()
-            withLock {
-                _gestureBindings = newValue.gestureBindings
-                _useRelativeGestures = newValue.useRelativeGestures
-                _menuToggleGestureEnabled = newValue.menuToggleGestureEnabled
-                _menuToggleGestureMode = newValue.menuToggleGestureMode
-                _perFingerTapGestureEnabled = newValue.perFingerTapGestureEnabled
-                _perFingerTapLeftActions = newValue.perFingerTapLeftActions
-                _perFingerTapRightActions = newValue.perFingerTapRightActions
-                _perFingerTapActivateThreshold = newValue.perFingerTapActivateThreshold
-                _perFingerTapReleaseThreshold = newValue.perFingerTapReleaseThreshold
-                _perFingerTapHoldDuration = newValue.perFingerTapHoldDuration
-                _perFingerTapCooldown = newValue.perFingerTapCooldown
-            }
+            withLock { gestureValues = newValue }
         }
     }
 
     var safetyBubbleConfig: SafetyBubbleConfig {
-        get {
-            withLock {
-                var c = SafetyBubbleConfig()
-                c.enabled = _safetyBubbleEnabled
-                c.radius = _safetyBubbleRadius
-                c.shape = _safetyBubbleShape
-                c.fadeEnabled = _safetyBubbleFadeEnabled
-                c.fadeWidth = _safetyBubbleFadeWidth
-                c.strength = _safetyBubbleStrength
-                c.mixedAutoShrinkEnabled = _safetyBubbleMixedAutoShrink
-                c.mixedRadius = _safetyBubbleMixedRadius
-                return c
-            }
-        }
+        get { withLock { safetyBubbleValues } }
         set {
-            // Activate the (previously dead) clamp() before restore (see qualityConfig).
-            var newValue = newValue
-            newValue.clamp()
-            withLock {
-                _safetyBubbleEnabled = newValue.enabled
-                _safetyBubbleRadius = ControlCatalog.safetyBubbleRadius.clamp(newValue.radius)
-                _safetyBubbleShape = newValue.shape
-                _safetyBubbleFadeEnabled = newValue.fadeEnabled
-                _safetyBubbleFadeWidth = newValue.fadeWidth
-                _safetyBubbleStrength = newValue.strength
-                _safetyBubbleMixedAutoShrink = newValue.mixedAutoShrinkEnabled
-                _safetyBubbleMixedRadius = newValue.mixedRadius
-            }
+            var value = newValue
+            value.clamp()
+            value.radius = ControlCatalog.safetyBubbleRadius.clamp(value.radius)
+            withLock { safetyBubbleValues = value }
         }
     }
 
     var handAttractionConfig: HandAttractionConfig {
-        get {
-            withLock {
-                var c = HandAttractionConfig()
-                c.enabled = _handAttractionEnabled
-                c.radius = _handAttractionRadius
-                c.strength = _handAttractionStrength
-                c.pocketEnabled = _handAttractionPocketEnabled
-                c.ballScale = _handAttractionBallScale
-                c.softness = _handAttractionSoftness
-                c.pocketSize = _handAttractionPocketSize
-                c.pocketSoftness = _handAttractionPocketSoftness
-                c.projectionDistance = _handAttractionProjectionDistance
-                c.forearmEnabled = _handAttractionForearmEnabled
-                c.forearmRadius = _handAttractionForearmRadius
-                c.predictionOffsetMs = _handPredictionOffsetMs
-                return c
-            }
-        }
+        get { withLock { handAttractionValues } }
         set {
             var newValue = newValue
             newValue.clamp()
-            withLock {
-                _handAttractionEnabled = newValue.enabled
-                _handAttractionRadius = newValue.radius
-                _handAttractionStrength = newValue.strength
-                _handAttractionPocketEnabled = newValue.pocketEnabled
-                _handAttractionBallScale = newValue.ballScale
-                _handAttractionSoftness = newValue.softness
-                _handAttractionPocketSize = newValue.pocketSize
-                _handAttractionPocketSoftness = newValue.pocketSoftness
-                _handAttractionProjectionDistance = newValue.projectionDistance
-                _handAttractionForearmEnabled = newValue.forearmEnabled
-                _handAttractionForearmRadius = newValue.forearmRadius
-                _handPredictionOffsetMs = newValue.predictionOffsetMs
-            }
+            withLock { handAttractionValues = newValue }
         }
     }
 
     var displayConfig: DisplayConfig {
-        get {
-            withLock {
-                var c = DisplayConfig()
-                c.showMusicShortcuts = _showMusicShortcuts
-                c.lightingPlay = _lightingPlay
-                c.spotlightBrightness = _spotlightBrightness
-                c.lightMotionSpeed = _lightMotionSpeed
-                c.simpleAmbientFill = _simpleAmbientFill
-                c.surfaceEffect = _surfaceEffect
-                c.lightingMode = _lightingMode
-                c.sphericalInversionMode = _sphericalInversionMode
-                c.sphericalInversionRadius = _sphericalInversionRadius
-                c.sphereProjectionEnabled = _sphereProjectionEnabled
-                c.sphereProjectionBlend = _sphereProjectionBlend
-                c.sphereProjectionRadius = _sphereProjectionRadius
-                c.deIterationMismatch = _deIterationMismatch
-                c.platformRadius = _platformRadius
-                c.platformEnabled = _platformEnabled
-                return c
-            }
-        }
+        get { withLock { displayValues } }
         set {
             withLock {
-                _showMusicShortcuts = newValue.showMusicShortcuts
-                _lightingPlay = newValue.lightingPlay
+                displayValues.showMusicShortcuts = newValue.showMusicShortcuts
+                displayValues.lightingPlay = newValue.lightingPlay
                 spotlightBrightness = newValue.spotlightBrightness
                 lightMotionSpeed = newValue.lightMotionSpeed
                 simpleAmbientFill = newValue.simpleAmbientFill
-                _lightingMode = newValue.lightingMode
-                _surfaceEffect = newValue.surfaceEffect
+                displayValues.lightingMode = newValue.lightingMode
+                displayValues.surfaceEffect = newValue.surfaceEffect
                 selectFormulaShader(selectedFormula)
-                _sphericalInversionMode = newValue.sphericalInversionMode
-                _sphericalInversionRadius = max(0.2, min(12.0, newValue.sphericalInversionRadius))
-                _sphereProjectionEnabled = newValue.sphereProjectionEnabled
-                _sphereProjectionBlend = max(0.0, min(1.0, newValue.sphereProjectionBlend))
-                _sphereProjectionRadius = max(0.2, min(12.0, newValue.sphereProjectionRadius))
-                _deIterationMismatch = newValue.deIterationMismatch.clamped(
+                displayValues.sphericalInversionMode = newValue.sphericalInversionMode
+                displayValues.sphericalInversionRadius = max(0.2, min(12.0, newValue.sphericalInversionRadius))
+                displayValues.sphereProjectionEnabled = newValue.sphereProjectionEnabled
+                displayValues.sphereProjectionBlend = max(0.0, min(1.0, newValue.sphereProjectionBlend))
+                displayValues.sphereProjectionRadius = max(0.2, min(12.0, newValue.sphereProjectionRadius))
+                displayValues.deIterationMismatch = newValue.deIterationMismatch.clamped(
                     to: ControlCatalog.deIterationMismatch
                 )
-                _platformRadius = newValue.platformRadius.clamped(
+                displayValues.platformRadius = newValue.platformRadius.clamped(
                     to: ControlCatalog.platformRadius
                 )
-                _platformEnabled = newValue.platformEnabled
+                displayValues.platformEnabled = newValue.platformEnabled
             }
         }
     }

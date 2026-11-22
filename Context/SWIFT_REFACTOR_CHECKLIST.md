@@ -1,0 +1,165 @@
+# Swift refactor implementation checklist
+
+Plan: [SWIFT_ARCHITECTURE_REFACTOR.md](SWIFT_ARCHITECTURE_REFACTOR.md)
+Branch: `codex/swift-architecture-refactor`
+
+Check an implementation item only after its callers are migrated and its
+superseded code is removed. Track compile/test evidence separately. Phase line
+budgets are targets; completed checkboxes do not imply the reduction goal is met.
+
+## Measured progress
+
+| Metric | Baseline | Current implementation |
+| --- | ---: | ---: |
+| Production Swift lines | 96,406 | 95,112 |
+| Net production reduction | — | 1,294 (1.34%) |
+| Remaining lines to remove for 40% | 38,563 | 37,269 |
+
+| Phase | Implementation status | Net reduction target | Measured removal |
+| --- | --- | ---: | ---: |
+| 1 | Core model implemented; 601-line budget shortfall open | 1,500 | 899 |
+| 2 | Domain-storage foundation implemented; canonical-state work open | 6,000 | 395 |
+| 3 | Not started | 14,000 | 0 |
+| 4 | Not started | 6,500 | 0 |
+| 5 | Not started | 4,500 | 0 |
+| 6 | Not started | 6,500 | 0 |
+| Total | In progress | 39,000 (40.45%) | 1,294 (1.34%) |
+
+Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
+Test-source reductions remain separate. Update this table, the checkpoint log,
+and applicable checkboxes before saving each checkpoint.
+
+## Phase 0 — baseline
+
+- [x] Create refactor branch and capture the production manifest.
+- [x] Preserve the pre-existing renderer work as the baseline.
+- [x] Add repeatable source measurement and feature-preservation obligations.
+- [x] Establish a successful macOS baseline compile.
+
+## Phase 1 — typed parameter model (1,500-line target)
+
+Implementation:
+
+- [x] Share scalar catalog access through typed key paths (55 presentation controls).
+- [x] Resolve routed engine facets once and share cached UI bindings.
+- [x] Replace scene-module inheritance with immutable Sendable values.
+- [x] Replace float/bool node inheritance and downcasts with one typed value model.
+- [x] Remove formula-node construction through inert catalog descriptors.
+- [x] Encapsulate mutable formula-batch caching in compiler-checked synchronized state.
+- [x] Consolidate remaining engine/UI binding declarations around the typed model.
+- [x] Remove superseded node/module facades and obsolete structural tests.
+- [ ] Resolve the remaining phase reduction budget: 899 lines removed against 1,500 targeted (601 short).
+
+Validation:
+
+- [x] Checkpoint 1A: macOS, iOS, visionOS Debug compile.
+- [x] Checkpoint 1A: clean serial catalog/composition/module suites (27 tests).
+- [x] Checkpoint 1B/2A: macOS Debug compile, including Quick Look targets.
+- [x] Checkpoint 1B/2A: iOS and visionOS Debug compile.
+- [x] Checkpoint 1B/2A: clean serial focused run — 122 tests across 13 suites, including catalog/composition/module/formula invalidation.
+
+## Phase 2 — canonical scene state (6,000-line target)
+
+- [x] Foundation: store the existing nine config domains directly, retiring 133 individual backing fields.
+- [x] Remove duplicate domain capture and plain-value apply mappings; preserve specialized display/shader side effects.
+- [x] Share effect-setter persistence/preset policy without changing normalization.
+
+- [ ] Back authored state directly with typed domain values.
+- [ ] Separate device preferences and transient/smoothing/modulation state.
+- [ ] Retain observable UI projections and immutable render snapshots.
+- [ ] Normalize legacy flat fields and module overrides at the file boundary.
+- [ ] Retire duplicate runtime capture/apply mappings while preserving exports.
+- [ ] Validate legacy/current round trips, preview cancel, session restore, and comfort policy.
+- [x] Storage foundation: compile all apps and Quick Look; run focused persistence/preparation checks.
+- [ ] Phase exit: revalidate complete canonical-state/compatibility migration after the remaining implementation.
+- [ ] Close phase after the remaining canonical-state and compatibility work (current reduction: 395 of 6,000 lines).
+
+## Phase 3 — controls and navigation (14,000-line target)
+
+- [ ] Migrate one complete standard control screen and reassess the budget.
+- [ ] Derive standard scalar/toggle/picker/action sections from descriptors.
+- [ ] Use one edit-command path across panels, radials, finder, gestures, and music.
+- [ ] Move screen-local state out of ContentView.
+- [ ] Share navigation/selection/presentation policy across platform shells.
+- [ ] Preserve specialized editors, accessibility, and native input interactions.
+- [ ] Delete migrated handwritten sections and repeated commit wiring.
+- [ ] Validate routes, saved state, input ownership, and before/after UI on each platform.
+- [ ] Compile affected targets; record actual reduction and close phase.
+
+## Phase 4 — libraries and editors (6,500-line target)
+
+- [ ] Migrate one complete repository/browser flow and reassess the budget.
+- [ ] Share enumeration, signatures, hydration, cancellation, and generation handling.
+- [ ] Share atomic writes/import/export/backups with typed format adapters.
+- [ ] Compose scene/animation/formula collection behavior without merging playback into storage.
+- [ ] Delete parallel repository and browser plumbing.
+- [ ] Validate root changes, unknown files, placeholders, corruption, nested folders, and relaunch.
+- [ ] Validate local storage and signed iCloud behavior; run focused storage checks.
+- [ ] Compile affected targets; record actual reduction and close phase.
+
+## Phase 5 — animation and music (4,500-line target)
+
+- [ ] Describe continuous/discrete/optional/quaternion channels once.
+- [ ] Share capture, interpolation, and keyframe application through typed channels.
+- [ ] Preserve recording, seeking, sequencing, attachment timing/fades, and manual/audio composition.
+- [ ] Consolidate provider and mapping presentation through the existing provider abstraction.
+- [ ] Delete superseded animation/channel/provider UI paths.
+- [ ] Validate playback endpoints, isolation, fallback, backgrounding, cancellation, and restore.
+- [ ] Compile affected targets; run focused checks and record actual reduction.
+
+## Phase 6 — engine/platform adapters (6,500-line target)
+
+- [ ] Consolidate remaining common frame preparation and lifecycle policy.
+- [ ] Retain native encoding, stereo/compositor, input, and upscaler requirements.
+- [ ] Delete superseded common orchestration and platform adapters.
+- [ ] Compile Debug and Release across supported targets and Quick Look.
+- [ ] Run the final clean serial retained suite, shader embeds, and Quick Look render gate.
+- [ ] Complete the plan's feature matrix and required device/signed-service checks.
+- [ ] Confirm production source is at most 57,843 lines without relocating complexity.
+- [ ] Audit further worthwhile reductions beyond 40%.
+
+## Checkpoint log
+
+| Checkpoint | Implementation | Reduction from baseline | Evidence |
+| --- | --- | ---: | --- |
+| 1A — `40655525` | Shared scalar bindings; value-typed scene modules | 361 lines (0.37%) | Three platform builds; 27 tests in three focused suites |
+| 1B/2A | Value-typed nodes, synchronized formula cache, typed playback bindings, nine domain backing values, unused code retirement | 1,294 lines (1.34%) cumulative | Three platform builds; clean serial 122 tests in 13 focused suites |
+
+
+Current checkpoint 1B/2A separates implementation from validation. The source
+changes above are implemented; final platform compiles and the focused clean
+behavioral run passed. Phase 1 remains open on its reduction-budget item;
+Phase 2 is a storage foundation, not completion of authored/device/transient
+state separation or legacy-format normalization. Phases 3–6 are not started.
+
+The 1,294-line reduction includes 306 lines of compile-disabled App Intents draft
+code. Active App Intents remain in `Threshold/App/AppIntents.swift`. The unused
+sphere-projection/space-warp section factories were removed after their callers
+had already moved to the live transformation cards.
+
+### Test maintenance in checkpoint 1B/2A
+
+| Removed case | Retained behavioral protection |
+| --- | --- |
+| `byIDComplete` (dictionary construction mirror) | `settingsBindingResolves`, `semanticIDsAreUnique`, startup routing validation |
+| `clampHonorsRange` (retired descriptor forwarding method) | `genericAudioModulateClampsToSpec`, `settingsWriteClampMatchesSpec`, UI-to-engine write checks |
+
+The formula hot-edit regression now also checks hidden controls and a toggle
+becoming a scalar after re-registration. Data-loss, compatibility, composition,
+and formula-invalidation coverage is retained.
+
+
+### Validation evidence for checkpoint 1B/2A
+
+- macOS build (including Quick Look targets): passed.
+- iOS generic-device Debug build: passed.
+- visionOS generic-device Debug build: passed.
+- Clean serial macOS test run: 122 tests in 13 suites passed. Filters:
+  ParameterCatalogTests, ParameterCompositionTests, FormulaBatchInvalidationTests,
+  SceneStatePersistenceTests, FractalPresetPersistenceTests,
+  QualityConfigCodableTests, MusicReactiveIsolationTests, SceneFrameEvaluatorTests,
+  AnimationKeyframeBatchTests, AnimationSceneStateTests, SpaceModuleTests,
+  SurfaceEffectTests, ScenePreparationTests.
+- Local logs: `.build/swift-refactor-baseline/` (`*-checkpoint-final.log`).
+- Full-suite, Release, visual/device, signed iCloud, performance, and Quick Look
+  render-gate acceptance remain unchecked for final completion.

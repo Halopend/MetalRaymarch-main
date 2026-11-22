@@ -69,7 +69,7 @@ enum ParameterRoutingValidation {
 
     static func validateStartupRouting() {
         let registry = ParameterNodeRegistry.shared
-        let nodeIDs = Set(registry.coreNodes.keys).union(registry.effectNodes.keys)
+        let nodeIDs = Set(registry.routedNodes.keys)
         let specIDs = Set(ControlCatalog.allSpecs.map(\.id))
         let mappedMusicTargets = Set(MusicReactiveTarget.availableCases.compactMap(\.parameterTargetID))
 
@@ -85,7 +85,7 @@ enum ParameterRoutingValidation {
         // Guard that the live consumers haven't re-hardcoded a divergent range —
         // this is what caught the Fractal Scale -3...5 vs -5...8 drift.
         for spec in ControlCatalog.allSpecs {
-            let node = registry.coreNodes[spec.id] ?? registry.effectNodes[spec.id]
+            let node = registry.routedNodes[spec.id]
             require(node != nil, "ControlCatalog spec '\(spec.id)' has no matching parameter node.")
             if let node {
                 require(node.range == spec.range,

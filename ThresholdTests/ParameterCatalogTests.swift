@@ -34,15 +34,6 @@ struct ParameterCatalogTests {
                 "Catalog/spec id set mismatch — extra: \(descriptorIDs.subtracting(specIDs)), missing: \(specIDs.subtracting(descriptorIDs))")
     }
 
-    @Test("byID is complete and collision-free")
-    func byIDComplete() {
-        #expect(ParameterCatalog.byID.count == ParameterCatalog.routedDescriptors.count,
-                "byID has fewer entries than descriptors — duplicate id collision")
-        for descriptor in ParameterCatalog.routedDescriptors {
-            #expect(ParameterCatalog.byID[descriptor.id]?.id == descriptor.id)
-        }
-    }
-
     @Test("Every static scalar has complete metadata and explicit placement")
     func completeScalarMetadataAndPlacement() {
         #expect(Set(ParameterCatalog.allDescriptors.map(\.controlID)) == Set(ControlCatalog.everySpec.map(\.controlID)))
@@ -95,16 +86,6 @@ struct ParameterCatalogTests {
                     "Missing settings binding for routed id \(descriptor.id)")
         }
         #expect(ParameterCatalog.settingsBinding(for: "definitely.not.a.real.id") == nil)
-    }
-
-    @Test("clamp honors the spec range at both extremes")
-    func clampHonorsRange() {
-        for descriptor in ParameterCatalog.routedDescriptors {
-            let lo = descriptor.spec.range.lowerBound
-            let hi = descriptor.spec.range.upperBound
-            #expect(descriptor.clamp(lo - 10) == lo, "clamp low failed for \(descriptor.id)")
-            #expect(descriptor.clamp(hi + 10) == hi, "clamp high failed for \(descriptor.id)")
-        }
     }
 
     // MARK: Slice 9 — the audioModulate clamp is no longer validator-invisible

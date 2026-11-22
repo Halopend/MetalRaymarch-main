@@ -1,26 +1,41 @@
 import Foundation
 
+/// Animation channels carry their complete base/manual/audio relationship.
+/// This prevents partially configured playback bindings and repeats the
+/// composition rule once for all animated parameters.
+struct ParameterPlaybackBinding: Sendable {
+    let base: KeyPath<RenderSettings, Float> & Sendable
+    let manual: ReferenceWritableKeyPath<RenderSettings, Float> & Sendable
+    let audio: ReferenceWritableKeyPath<RenderSettings, Float> & Sendable
+    let isActive: @Sendable (RenderSettings) -> Bool
+
+    init(base: KeyPath<RenderSettings, Float> & Sendable,
+         manual: ReferenceWritableKeyPath<RenderSettings, Float> & Sendable,
+         audio: ReferenceWritableKeyPath<RenderSettings, Float> & Sendable,
+         isActive: @escaping @Sendable (RenderSettings) -> Bool = { _ in true }) {
+        self.base = base
+        self.manual = manual
+        self.audio = audio
+        self.isActive = isActive
+    }
+
+    func writeManualBase(_ settings: RenderSettings, _ value: Float) {
+        settings[keyPath: manual] = value - settings[keyPath: base]
+    }
+}
+
 /// Engine bindings are independent of controls, navigation and application state.
 struct SettingsBinding: Sendable {
     let read: @Sendable (RenderSettings) -> Float
     let write: @Sendable (RenderSettings, Float) -> Void
-    /// During animation playback `applyKeyframe` owns the backing var, so the absolute
-    /// `write` would be stomped — the dispatcher deposits the pure music delta here
-    /// instead. nil → not keyframe-driven.
-    let writeAudioOffset: (@Sendable (RenderSettings, Float) -> Void)?
-    let audioOffsetActiveDuringPlayback: (@Sendable (RenderSettings) -> Bool)?
-    let writeManualBase: (@Sendable (RenderSettings, Float) -> Void)?
+    let playback: ParameterPlaybackBinding?
 
     init(read: @escaping @Sendable (RenderSettings) -> Float,
          write: @escaping @Sendable (RenderSettings, Float) -> Void,
-         writeAudioOffset: (@Sendable (RenderSettings, Float) -> Void)?,
-         audioOffsetActiveDuringPlayback: (@Sendable (RenderSettings) -> Bool)?,
-         writeManualBase: (@Sendable (RenderSettings, Float) -> Void)? = nil) {
+         playback: ParameterPlaybackBinding? = nil) {
         self.read = read
         self.write = write
-        self.writeAudioOffset = writeAudioOffset
-        self.audioOffsetActiveDuringPlayback = audioOffsetActiveDuringPlayback
-        self.writeManualBase = writeManualBase
+        self.playback = playback
     }
 }
 
@@ -36,7 +51,6 @@ struct RenderParameterDescriptor: Sendable, Identifiable {
     let music: MusicFacet?
     let settings: SettingsBinding
     var id: String { spec.id }
-    func clamp(_ value: Float) -> Float { spec.clamp(value) }
 }
 
 /// The single runtime binding table used by live rendering AND Quick Look.
@@ -49,27 +63,22 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.targetFractalScale },
                 write: { settings, value in settings.targetFractalScale = value },
-                writeAudioOffset: { settings, offset in settings.audioOffsetFractalScale = offset },
-                audioOffsetActiveDuringPlayback: { _ in true },
-                writeManualBase: { settings, value in settings.manualOffsetFractalScale = value - settings.animationBaseFractalScale })),
+                playback: ParameterPlaybackBinding(
+                    base: \.animationBaseFractalScale, manual: \.manualOffsetFractalScale, audio: \.audioOffsetFractalScale))),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.colorMix,
             music: MusicFacet(category: .color, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { $0.colorMix },
-                write: { settings, value in settings.colorMix = value },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil)),
+                write: { settings, value in settings.colorMix = value })),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.iterations,
             music: MusicFacet(category: .geometry, defaultSource: .mid, defaultResponseCurve: .sinusoidal, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { Float($0.fractalIterations) },
-                write: { settings, value in settings.fractalIterations = max(2, min(24, Int(round(value)))) },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil)),
+                write: { settings, value in settings.fractalIterations = max(2, min(24, Int(round(value)))) })),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.glow,
@@ -77,9 +86,9 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.glowEffect.intensity },
                 write: { settings, value in settings.audioModulateGlowIntensity(value) },
-                writeAudioOffset: { settings, offset in settings.audioOffsetGlowIntensity = offset },
-                audioOffsetActiveDuringPlayback: { $0.sceneDrivesGlow },
-                writeManualBase: { settings, value in settings.manualOffsetGlowIntensity = value - settings.animationBaseGlowIntensity })),
+                playback: ParameterPlaybackBinding(
+                    base: \.animationBaseGlowIntensity, manual: \.manualOffsetGlowIntensity, audio: \.audioOffsetGlowIntensity,
+                    isActive: { $0.sceneDrivesGlow }))),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.fog,
@@ -87,9 +96,9 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.fogEffect.intensity },
                 write: { settings, value in settings.audioModulateFogIntensity(value) },
-                writeAudioOffset: { settings, offset in settings.audioOffsetFogIntensity = offset },
-                audioOffsetActiveDuringPlayback: { $0.sceneDrivesFog },
-                writeManualBase: { settings, value in settings.manualOffsetFogIntensity = value - settings.animationBaseFogIntensity })),
+                playback: ParameterPlaybackBinding(
+                    base: \.animationBaseFogIntensity, manual: \.manualOffsetFogIntensity, audio: \.audioOffsetFogIntensity,
+                    isActive: { $0.sceneDrivesFog }))),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.bloom,
@@ -97,9 +106,9 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.bloomEffect.strength },
                 write: { settings, value in settings.audioModulateBloomStrength(value) },
-                writeAudioOffset: { settings, offset in settings.audioOffsetBloomStrength = offset },
-                audioOffsetActiveDuringPlayback: { $0.sceneDrivesBloom },
-                writeManualBase: { settings, value in settings.manualOffsetBloomStrength = value - settings.animationBaseBloomStrength })),
+                playback: ParameterPlaybackBinding(
+                    base: \.animationBaseBloomStrength, manual: \.manualOffsetBloomStrength, audio: \.audioOffsetBloomStrength,
+                    isActive: { $0.sceneDrivesBloom }))),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.hueSpeed,
@@ -107,9 +116,9 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.hueRotationEffect.speed },
                 write: { settings, value in settings.audioModulateHueSpeed(value) },
-                writeAudioOffset: { settings, offset in settings.audioOffsetHueSpeed = offset },
-                audioOffsetActiveDuringPlayback: { $0.sceneDrivesHueSpeed },
-                writeManualBase: { settings, value in settings.manualOffsetHueSpeed = value - settings.animationBaseHueSpeed })),
+                playback: ParameterPlaybackBinding(
+                    base: \.animationBaseHueSpeed, manual: \.manualOffsetHueSpeed, audio: \.audioOffsetHueSpeed,
+                    isActive: { $0.sceneDrivesHueSpeed }))),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.saturation,
@@ -117,81 +126,65 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.colorSchemeSaturation },
                 write: { settings, value in settings.audioModulateSaturation(value) },
-                writeAudioOffset: { settings, offset in settings.audioOffsetSaturation = offset },
-                audioOffsetActiveDuringPlayback: { $0.sceneDrivesSaturation },
-                writeManualBase: { settings, value in settings.manualOffsetSaturation = value - settings.animationBaseSaturation })),
+                playback: ParameterPlaybackBinding(
+                    base: \.animationBaseSaturation, manual: \.manualOffsetSaturation, audio: \.audioOffsetSaturation,
+                    isActive: { $0.sceneDrivesSaturation }))),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.safetyBubbleRadius,
             music: MusicFacet(category: .geometry, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { $0.safetyBubbleRadius },
-                write: { settings, value in settings.audioModulateSafetyBubbleRadius(value) },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil)),
+                write: { settings, value in settings.audioModulateSafetyBubbleRadius(value) })),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.gradientOffset,
             music: MusicFacet(category: .color, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { $0.gradientOffset },
-                write: { settings, value in settings.audioModulateGradientOffset(value) },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil)),
+                write: { settings, value in settings.audioModulateGradientOffset(value) })),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.sphereProjectionBlend,
             music: MusicFacet(category: .geometry, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { $0.sphereProjectionBlend },
-                write: { settings, value in settings.audioModulateSphereProjectionBlend(value) },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil)),
+                write: { settings, value in settings.audioModulateSphereProjectionBlend(value) })),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.sphereProjectionRadius,
             music: MusicFacet(category: .geometry, defaultSource: .bass, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { $0.sphereProjectionRadius },
-                write: { settings, value in settings.audioModulateSphereProjectionRadius(value) },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil)),
+                write: { settings, value in settings.audioModulateSphereProjectionRadius(value) })),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.spaceWarpStrength,
             music: nil,
             settings: SettingsBinding(
                 read: { $0.spaceWarpStrength },
-                write: { settings, value in settings.audioModulateSpaceWarpStrength(value) },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil)),
+                write: { settings, value in settings.audioModulateSpaceWarpStrength(value) })),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.spaceWarpOriginX,
             music: nil,
             settings: SettingsBinding(
                 read: { $0.spaceWarpParam1 },
-                write: { settings, value in settings.audioModulateSpaceWarpOriginX(value) },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil)),
+                write: { settings, value in settings.audioModulateSpaceWarpOriginX(value) })),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.spaceWarpOriginY,
             music: nil,
             settings: SettingsBinding(
                 read: { $0.spaceWarpParam2 },
-                write: { settings, value in settings.audioModulateSpaceWarpOriginY(value) },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil)),
+                write: { settings, value in settings.audioModulateSpaceWarpOriginY(value) })),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.spaceWarpOriginZ,
             music: nil,
             settings: SettingsBinding(
                 read: { $0.spaceWarpParam3 },
-                write: { settings, value in settings.audioModulateSpaceWarpOriginZ(value) },
-                writeAudioOffset: nil,
-                audioOffsetActiveDuringPlayback: nil)),
+                write: { settings, value in settings.audioModulateSpaceWarpOriginZ(value) })),
     ]
     static let byID = Dictionary(uniqueKeysWithValues: descriptors.map { ($0.id, $0) })
 }
