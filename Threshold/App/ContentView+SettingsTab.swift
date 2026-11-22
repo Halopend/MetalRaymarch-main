@@ -423,14 +423,7 @@ extension ContentView {
                 .fixedSize(horizontal: false, vertical: true)
 
             if cache.display.platformEnabled {
-                EffectSliderRow(icon: "circle.dotted", label: "Radius",
-                    value: Binding(
-                        get: { cache.display.platformRadius },
-                        set: { cache.display.platformRadius = $0 }
-                    ), range: ControlCatalog.platformRadius.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.commitPlatformRadius() },
-                    showToggle: false)
+                CatalogSliderRow(spec: ControlCatalog.platformRadius, cache: cache, label: "Radius", icon: "circle.dotted")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

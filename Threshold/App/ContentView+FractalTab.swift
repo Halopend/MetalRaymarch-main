@@ -204,11 +204,7 @@ extension ContentView {
             // distance estimator uses this uniform).
             if cache.fractalType == .mandelbox {
                 Divider()
-                EffectSliderRow(icon: "arrow.up.left.and.arrow.down.right", label: "Scale",
-                    value: cacheBinding(\.fractalScale), range: ControlCatalog.fractalScale.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.targetFractalScale, value: cache.fractalScale) },
-                    showToggle: false,
+                CatalogSliderRow(spec: ControlCatalog.fractalScale, cache: cache, label: "Scale", icon: "arrow.up.left.and.arrow.down.right",
                     musicTargetID: ParameterTargetID.Core.fractalScale)
             }
         }
@@ -308,46 +304,21 @@ extension ContentView {
                     .foregroundStyle(.tertiary)
 
                 if cache.handAttraction.enabled {
-                    EffectSliderRow(icon: "circle.dashed", label: "Radius",
-                        value: cacheBinding(\.handAttraction.radius),
-                        range: ControlCatalog.handAttractionRadius.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handAttractionRadius, value: cache.handAttraction.radius) },
-                        showToggle: false)
+                    CatalogSliderRow(spec: ControlCatalog.handAttractionRadius, cache: cache, label: "Radius", icon: "circle.dashed")
 
-                    EffectSliderRow(icon: "arrow.left.and.right", label: "Repel \u{2190}\u{2192} Attract",
-                        value: cacheBinding(\.handAttraction.strength),
-                        range: ControlCatalog.handAttractionStrength.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handAttractionStrength, value: cache.handAttraction.strength) },
-                        showToggle: false,
+                    CatalogSliderRow(spec: ControlCatalog.handAttractionStrength, cache: cache, label: "Repel \u{2190}\u{2192} Attract", icon: "arrow.left.and.right",
                         valueFormat: { v in
                             if abs(v) < 0.02 { return "Off" }
                             return v < 0 ? String(format: "Repel %.0f%%", -v * 100) : String(format: "Attract %.0f%%", v * 100)
                         })
 
-                    EffectSliderRow(icon: "circle.fill", label: "Ball Size",
-                        value: cacheBinding(\.handAttraction.ballScale),
-                        range: ControlCatalog.handAttractionBallScale.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handAttractionBallScale, value: cache.handAttraction.ballScale) },
-                        showToggle: false,
+                    CatalogSliderRow(spec: ControlCatalog.handAttractionBallScale, cache: cache, label: "Ball Size", icon: "circle.fill",
                         valueFormat: { v in String(format: "%.0f%% of radius", v * 100) })
 
-                    EffectSliderRow(icon: "aqi.medium", label: "Blend Softness",
-                        value: cacheBinding(\.handAttraction.softness),
-                        range: ControlCatalog.handAttractionSoftness.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handAttractionSoftness, value: cache.handAttraction.softness) },
-                        showToggle: false,
+                    CatalogSliderRow(spec: ControlCatalog.handAttractionSoftness, cache: cache, label: "Blend Softness", icon: "aqi.medium",
                         valueFormat: { v in String(format: "%.2f\u{00D7}", v) })
 
-                    EffectSliderRow(icon: "arrow.up.forward", label: "Reach Offset",
-                        value: cacheBinding(\.handAttraction.projectionDistance),
-                        range: ControlCatalog.handAttractionProjectionDistance.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handAttractionProjectionDistance, value: cache.handAttraction.projectionDistance) },
-                        showToggle: false,
+                    CatalogSliderRow(spec: ControlCatalog.handAttractionProjectionDistance, cache: cache, label: "Reach Offset", icon: "arrow.up.forward",
                         valueFormat: { v in v < 0.005 ? "At hand" : String(format: "%.0f cm ahead", v * 100) })
                     Text("Reach Offset projects the ball outward from your body through the hand, so it floats in front of the palm instead of on it.")
                         .font(.caption2)
@@ -370,22 +341,12 @@ extension ContentView {
                         .foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if cache.handAttraction.forearmEnabled {
-                        EffectSliderRow(icon: "capsule", label: "Forearm Radius",
-                            value: cacheBinding(\.handAttraction.forearmRadius),
-                            range: ControlCatalog.handAttractionForearmRadius.range,
-                            enabled: .constant(true),
-                            onChanged: { cache.push(\.handAttractionForearmRadius, value: cache.handAttraction.forearmRadius) },
-                            showToggle: false,
+                        CatalogSliderRow(spec: ControlCatalog.handAttractionForearmRadius, cache: cache, label: "Forearm Radius", icon: "capsule",
                             valueFormat: { v in String(format: "%.0f cm", v * 100) })
                     }
 
                     Divider()
-                    EffectSliderRow(icon: "clock.arrow.circlepath", label: "Prediction Offset",
-                        value: cacheBinding(\.handAttraction.predictionOffsetMs),
-                        range: ControlCatalog.handPredictionOffset.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handPredictionOffsetMs, value: cache.handAttraction.predictionOffsetMs) },
-                        showToggle: false,
+                    CatalogSliderRow(spec: ControlCatalog.handPredictionOffset, cache: cache, label: "Prediction Offset", icon: "clock.arrow.circlepath",
                         valueFormat: { v in
                             if abs(v) < 0.5 { return "ARKit default" }
                             return v > 0 ? String(format: "+%.0f ms lead", v) : String(format: "%.0f ms lag", v)
@@ -413,20 +374,10 @@ extension ContentView {
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                         if cache.handAttraction.pocketEnabled {
-                            EffectSliderRow(icon: "circle.circle", label: "Pocket Size",
-                                value: cacheBinding(\.handAttraction.pocketSize),
-                                range: ControlCatalog.handAttractionPocketSize.range,
-                                enabled: .constant(true),
-                                onChanged: { cache.push(\.handAttractionPocketSize, value: cache.handAttraction.pocketSize) },
-                                showToggle: false,
+                            CatalogSliderRow(spec: ControlCatalog.handAttractionPocketSize, cache: cache, label: "Pocket Size", icon: "circle.circle",
                                 valueFormat: { v in String(format: "%.0f%% of ball", v * 100) })
 
-                            EffectSliderRow(icon: "aqi.low", label: "Pocket Softness",
-                                value: cacheBinding(\.handAttraction.pocketSoftness),
-                                range: ControlCatalog.handAttractionPocketSoftness.range,
-                                enabled: .constant(true),
-                                onChanged: { cache.push(\.handAttractionPocketSoftness, value: cache.handAttraction.pocketSoftness) },
-                                showToggle: false,
+                            CatalogSliderRow(spec: ControlCatalog.handAttractionPocketSoftness, cache: cache, label: "Pocket Softness", icon: "aqi.low",
                                 valueFormat: { v in String(format: "%.2f\u{00D7}", v) })
                         }
                     }
@@ -526,12 +477,7 @@ extension ContentView {
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.05)))
 
                     VStack(alignment: .leading, spacing: 8) {
-                        EffectSliderRow(icon: "circle.dashed", label: "Safety Radius",
-                            value: cacheBinding(\.safetyBubble.radius),
-                            range: ControlCatalog.safetyBubbleRadius.range,
-                            enabled: .constant(true),
-                            onChanged: { cache.push(\.safetyBubbleRadius, value: cache.safetyBubble.radius) },
-                            showToggle: false)
+                        CatalogSliderRow(spec: ControlCatalog.safetyBubbleRadius, cache: cache, label: "Safety Radius", icon: "circle.dashed")
                     }
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.05)))
@@ -553,12 +499,7 @@ extension ContentView {
                             .foregroundStyle(.tertiary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if cache.safetyBubble.mixedAutoShrinkEnabled {
-                            EffectSliderRow(icon: "circle.dashed", label: "Mixed Radius",
-                                value: cacheBinding(\.safetyBubble.mixedRadius),
-                                range: ControlCatalog.safetyBubbleMixedRadius.range,
-                                enabled: .constant(true),
-                                onChanged: { cache.push(\.safetyBubbleMixedRadius, value: cache.safetyBubble.mixedRadius) },
-                                showToggle: false,
+                            CatalogSliderRow(spec: ControlCatalog.safetyBubbleMixedRadius, cache: cache, label: "Mixed Radius", icon: "circle.dashed",
                                 valueFormat: { v in String(format: "%.2f m", v) })
                         }
                     }
@@ -634,14 +575,7 @@ extension ContentView {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if cache.display.platformEnabled {
-                    EffectSliderRow(icon: "circle.dotted", label: "Radius",
-                        value: Binding(
-                            get: { cache.display.platformRadius },
-                            set: { cache.display.platformRadius = $0 }
-                        ), range: ControlCatalog.platformRadius.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.commitPlatformRadius() },
-                        showToggle: false)
+                    CatalogSliderRow(spec: ControlCatalog.platformRadius, cache: cache, label: "Radius", icon: "circle.dotted")
                 }
             }
             .padding(10)

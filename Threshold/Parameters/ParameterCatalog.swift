@@ -51,19 +51,35 @@ struct UIBinding: Sendable {
     let read: @MainActor @Sendable (ControlStateStore) -> Float
     let write: @MainActor @Sendable (ControlStateStore, Float) -> Void
     let persists: Bool
+    /// Native controls stage observable values, then commit through onChange.
+    /// Command surfaces use `write` to perform both steps synchronously.
+    let stage: @MainActor @Sendable (ControlStateStore, Float) -> Void
+    let commit: @MainActor @Sendable (ControlStateStore) -> Void
+
+    init(read: @escaping @MainActor @Sendable (ControlStateStore) -> Float,
+         write: @escaping @MainActor @Sendable (ControlStateStore, Float) -> Void,
+         persists: Bool,
+         stage: (@MainActor @Sendable (ControlStateStore, Float) -> Void)? = nil,
+         commit: (@MainActor @Sendable (ControlStateStore) -> Void)? = nil) {
+        self.read = read
+        self.write = write
+        self.persists = persists
+        self.stage = stage ?? write
+        self.commit = commit ?? { _ in }
+    }
 
     static func cached(
         _ keyPath: @escaping @MainActor @Sendable () -> ReferenceWritableKeyPath<ControlStateStore, Float>,
         persists: Bool = true,
         commit: @escaping @MainActor @Sendable (ControlStateStore) -> Void
     ) -> Self {
-        Self(
+        let stage: @MainActor @Sendable (ControlStateStore, Float) -> Void = { store, value in
+            store[keyPath: keyPath()] = value
+        }
+        return Self(
             read: { $0[keyPath: keyPath()] },
-            write: { store, value in
-                store[keyPath: keyPath()] = value
-                commit(store)
-            },
-            persists: persists
+            write: { store, value in stage(store, value); commit(store) },
+            persists: persists, stage: stage, commit: commit
         )
     }
 }
@@ -390,7 +406,12 @@ enum ParameterCatalog {
                 else { store.push(settings, value: value) }
             },
             settingsRead: { $0[keyPath: settings] },
-            settingsWrite: { $0[keyPath: settings] = $1 }
+            settingsWrite: { $0[keyPath: settings] = $1 },
+            uiStage: { store, value in store[keyPath: ui()] = value },
+            uiCommit: { store in
+                if let commit { commit(store) }
+                else { store.push(settings, value: store[keyPath: ui()]) }
+            }
         )
     }
 
@@ -405,7 +426,9 @@ enum ParameterCatalog {
         uiRead: @escaping @MainActor @Sendable (ControlStateStore) -> Float,
         uiWrite: @escaping @MainActor @Sendable (ControlStateStore, Float) -> Void,
         settingsRead: @escaping @Sendable (RenderSettings) -> Float,
-        settingsWrite: @escaping @Sendable (RenderSettings, Float) -> Void
+        settingsWrite: @escaping @Sendable (RenderSettings, Float) -> Void,
+        uiStage: (@MainActor @Sendable (ControlStateStore, Float) -> Void)? = nil,
+        uiCommit: (@MainActor @Sendable (ControlStateStore) -> Void)? = nil
     ) -> ParameterDescriptor {
         ParameterDescriptor(
             spec: spec,
@@ -419,7 +442,7 @@ enum ParameterCatalog {
             capability: capability,
             gesture: nil,
             music: nil,
-            ui: UIBinding(read: uiRead, write: uiWrite, persists: true),
+            ui: UIBinding(read: uiRead, write: uiWrite, persists: true, stage: uiStage, commit: uiCommit),
             settings: SettingsBinding(
                 read: settingsRead,
                 write: settingsWrite

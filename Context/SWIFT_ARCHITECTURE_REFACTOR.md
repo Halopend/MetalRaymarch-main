@@ -233,3 +233,8 @@ Local build/test logs are under `.build/swift-refactor-baseline/`.
   4,563-line shortfall remains explicit in the checklist. The 40% target is
   unchanged; broad UI/library/runtime consolidation must supply the remaining
   savings, with early reassessment after complete migrations.
+
+- Checkpoint 3A begins the controls migration: two complete standard control
+  pages and 49 row presentations now use catalog-backed native rows. Specialized
+  controls and conditional presentation remain explicit. All platform Debug builds and a clean focused run of 31 tests passed. See the
+  checklist for actual savings and the first-screen budget reassessment.

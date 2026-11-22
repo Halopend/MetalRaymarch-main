@@ -99,38 +99,20 @@ extension ContentView {
     }
 
     private var effectsStaticContent: some View {
-        VStack(spacing: 12) {
-            // ── Atmosphere ──
-            VStack(spacing: 4) {
-                EffectSliderRow(icon: "light.max", label: "Glow",
-                    value: Binding(get: { cache.lighting.glowEffect.intensity }, set: { cache.lighting.glowEffect.intensity = $0 }),
-                    range: ControlCatalog.glow.range,
-                    enabled: Binding(get: { cache.lighting.glowEffect.enabled }, set: { cache.lighting.glowEffect.enabled = $0 }),
-                    onChanged: { cache.commitGlowEffect() },
-                    musicTargetID: ParameterTargetID.Effect.glow,
-                    pairedColor: Binding(get: { cache.lighting.glowEffect.color }, set: { cache.lighting.glowEffect.color = $0 }))
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "sun.max.fill", label: "Bloom",
-                    value: Binding(get: { cache.lighting.bloomEffect.strength }, set: { cache.lighting.bloomEffect.strength = $0 }),
-                    range: ControlCatalog.bloom.range,
-                    enabled: Binding(get: { cache.lighting.bloomEffect.enabled }, set: { cache.lighting.bloomEffect.enabled = $0 }),
-                    onChanged: { cache.commitBloomEffect() },
-                    musicTargetID: ParameterTargetID.Effect.bloom,
-                    pairedColor: Binding(get: { cache.lighting.bloomEffect.color }, set: { cache.lighting.bloomEffect.color = $0 }))
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "cloud.fog.fill", label: "Fog",
-                    value: Binding(get: { cache.lighting.fogEffect.intensity }, set: { cache.lighting.fogEffect.intensity = $0 }),
-                    range: ControlCatalog.fog.range,
-                    enabled: Binding(get: { cache.lighting.fogEffect.enabled }, set: { cache.lighting.fogEffect.enabled = $0 }),
-                    onChanged: { cache.commitFogEffect() },
-                    musicTargetID: ParameterTargetID.Effect.fog,
-                    pairedColor: Binding(get: { cache.lighting.fogEffect.color }, set: { cache.lighting.fogEffect.color = $0 }))
-            }
-            .moduleCard(.orange)
-            
-        }
+        CatalogSliderGroup(rows: [
+            CatalogSliderRow(spec: ControlCatalog.glow, cache: cache, label: "Glow", icon: "light.max",
+                enabled: cacheBinding(\.lighting.glowEffect.enabled), showToggle: true,
+                musicTargetID: ParameterTargetID.Effect.glow, pairedColor: cacheBinding(\.lighting.glowEffect.color)),
+            CatalogSliderRow(spec: ControlCatalog.bloom, cache: cache, label: "Bloom", icon: "sun.max.fill",
+                enabled: cacheBinding(\.lighting.bloomEffect.enabled), showToggle: true,
+                musicTargetID: ParameterTargetID.Effect.bloom, pairedColor: cacheBinding(\.lighting.bloomEffect.color)),
+            CatalogSliderRow(spec: ControlCatalog.fog, cache: cache, label: "Fog", icon: "cloud.fog.fill",
+                enabled: cacheBinding(\.lighting.fogEffect.enabled), showToggle: true,
+                musicTargetID: ParameterTargetID.Effect.fog, pairedColor: cacheBinding(\.lighting.fogEffect.color))
+        ])
+        .moduleCard(.orange)
     }
-    
+
     private var effectsDynamicContent: some View {
         VStack(spacing: 12) {
             dynamicPresetDisclosure
@@ -155,11 +137,9 @@ extension ContentView {
 
             // ── Color Animation ──
             VStack(spacing: 4) {
-                EffectSliderRow(icon: "arrow.trianglehead.2.clockwise.rotate.90", label: "Gradient Cycle",
-                    value: Binding(get: { cache.lighting.gradientCycleEffect.speed }, set: { cache.lighting.gradientCycleEffect.speed = $0 }),
-                    range: ControlCatalog.gradientCycleSpeed.range,
-                    enabled: Binding(get: { cache.lighting.gradientCycleEffect.enabled }, set: { cache.lighting.gradientCycleEffect.enabled = $0 }),
-                    onChanged: { cache.commitGradientCycleEffect() })
+                CatalogSliderRow(spec: ControlCatalog.gradientCycleSpeed, cache: cache, label: "Gradient Cycle", icon: "arrow.trianglehead.2.clockwise.rotate.90",
+                    enabled: cacheBinding(\.lighting.gradientCycleEffect.enabled),
+                    showToggle: true)
                 if cache.lighting.gradientCycleEffect.enabled {
                     HStack(spacing: 8) {
                         Image(systemName: AppIcons.arrowTriangle2Circlepath)
@@ -183,23 +163,15 @@ extension ContentView {
                     .frame(height: 32)
                 }
                 Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "paintpalette.fill", label: "Hue Rotation",
-                    value: Binding(get: { cache.lighting.hueRotationEffect.speed }, set: { cache.lighting.hueRotationEffect.speed = $0 }),
-                    range: ControlCatalog.hueSpeed.range,
-                    enabled: Binding(get: { cache.lighting.hueRotationEffect.enabled }, set: { cache.lighting.hueRotationEffect.enabled = $0 }),
-                    onChanged: { cache.commitHueRotationEffect() })
-                EffectSliderRow(icon: "circle.lefthalf.filled", label: "Hue Intensity",
-                    value: Binding(get: { cache.lighting.hueRotationEffect.intensity }, set: { cache.lighting.hueRotationEffect.intensity = $0 }),
-                    range: ControlCatalog.hueRotationIntensity.range,
-                    enabled: Binding(get: { cache.lighting.hueRotationEffect.enabled }, set: { cache.lighting.hueRotationEffect.enabled = $0 }),
-                    onChanged: { cache.commitHueRotationEffect() },
-                    showToggle: false)
+                CatalogSliderRow(spec: ControlCatalog.hueSpeed, cache: cache, label: "Hue Rotation", icon: "paintpalette.fill",
+                    enabled: cacheBinding(\.lighting.hueRotationEffect.enabled),
+                    showToggle: true)
+                CatalogSliderRow(spec: ControlCatalog.hueRotationIntensity, cache: cache, label: "Hue Intensity", icon: "circle.lefthalf.filled",
+                    enabled: cacheBinding(\.lighting.hueRotationEffect.enabled))
                 Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "cloud.fog.fill", label: "Fog Hue Cycle",
-                    value: Binding(get: { cache.lighting.fogEffect.hueRotateSpeed }, set: { cache.lighting.fogEffect.hueRotateSpeed = $0 }),
-                    range: ControlCatalog.fogHueRotationSpeed.range,
-                    enabled: Binding(get: { cache.lighting.fogEffect.hueRotateEnabled }, set: { cache.lighting.fogEffect.hueRotateEnabled = $0 }),
-                    onChanged: { cache.commitFogEffect() })
+                CatalogSliderRow(spec: ControlCatalog.fogHueRotationSpeed, cache: cache, label: "Fog Hue Cycle", icon: "cloud.fog.fill",
+                    enabled: cacheBinding(\.lighting.fogEffect.hueRotateEnabled),
+                    showToggle: true)
                 if cache.lighting.fogEffect.hueRotateEnabled {
                     Text("Cycles the Fog Tint's hue over time, separate from Hue Rotation. Pick a vivid Fog Tint in the Static tab to see it.")
                         .font(.caption2)
@@ -210,8 +182,13 @@ extension ContentView {
             }
             .moduleCard(.blue)
             
-            // ── Pulse ── (data-driven via LightingModule's pulse section)
-            ModuleSectionView(section: .pulse(cache: cache))
+            CatalogSliderGroup(rows: [
+                CatalogSliderRow(spec: ControlCatalog.pulseSpeed, cache: cache, label: "Pulse Speed", icon: "waveform.path.ecg",
+                    enabled: cacheBinding(\.lighting.pulseEffect.enabled), showToggle: true),
+                CatalogSliderRow(spec: ControlCatalog.pulseAmount, cache: cache, label: "Pulse Amount", icon: "waveform.path",
+                    enabled: cacheBinding(\.lighting.pulseEffect.enabled))
+            ], dividers: false)
+            .moduleCard(.purple)
         }
     }
 
@@ -243,12 +220,7 @@ extension ContentView {
                         .frame(maxWidth: 180)
                     }
                     if cache.lighting.polarRotationEffect.enabled {
-                        EffectSliderRow(icon: "gauge.with.dots.needle.50percent", label: "Speed",
-                            value: Binding(get: { cache.lighting.polarRotationEffect.speed }, set: { cache.lighting.polarRotationEffect.speed = $0 }),
-                            range: ControlCatalog.polarRotationSpeed.range,
-                            enabled: .constant(true),
-                            onChanged: { cache.push(\.polarRotationEffect, value: cache.lighting.polarRotationEffect) },
-                            showToggle: false)
+                        CatalogSliderRow(spec: ControlCatalog.polarRotationSpeed, cache: cache, label: "Speed", icon: "gauge.with.dots.needle.50percent")
                     }
                 }
                 .moduleCard(.green)
@@ -315,12 +287,7 @@ extension ContentView {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            EffectSliderRow(icon: "tortoise.fill", label: "Color Shift",
-                value: Binding(get: { cache.lighting.lightVariationRate }, set: { cache.lighting.lightVariationRate = $0 }),
-                range: ControlCatalog.lightVariationRate.range,
-                enabled: .constant(true),
-                onChanged: { cache.commitLightVariationRate() },
-                showToggle: false)
+            CatalogSliderRow(spec: ControlCatalog.lightVariationRate, cache: cache, label: "Color Shift", icon: "tortoise.fill")
             Text("Master speed for colour shifting — scales hue rotation, gradient cycle, and pulse together across every preset. Starts at a calm 50%; raise it for intense looks, drop to 0% to hold the colours steady.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -435,37 +402,15 @@ extension ContentView {
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 230)
             }
-            EffectSliderRow(icon: "point.3.connected.trianglepath.dotted", label: "Rail Speed",
-                value: Binding(get: { cache.lighting.linearRailEffect.speed }, set: { cache.lighting.linearRailEffect.speed = $0 }),
-                range: ControlCatalog.linearRailSpeed.range,
-                enabled: Binding(get: { cache.lighting.linearRailEffect.enabled }, set: { cache.lighting.linearRailEffect.enabled = $0 }),
-                onChanged: { cache.commitLinearRailEffect() })
+            CatalogSliderRow(spec: ControlCatalog.linearRailSpeed, cache: cache, label: "Rail Speed", icon: "point.3.connected.trianglepath.dotted",
+                enabled: cacheBinding(\.lighting.linearRailEffect.enabled),
+                showToggle: true)
             if cache.lighting.linearRailEffect.enabled {
-                EffectSliderRow(icon: "arrow.up.left.and.arrow.down.right", label: "Rail Reach",
-                    value: Binding(get: { cache.lighting.linearRailEffect.amplitude }, set: { cache.lighting.linearRailEffect.amplitude = $0 }),
-                    range: ControlCatalog.linearRailAmplitude.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.commitLinearRailEffect() },
-                    showToggle: false)
-                EffectSliderRow(icon: "waveform", label: "Harmonic",
-                    value: Binding(get: { cache.lighting.linearRailEffect.multiplier }, set: { cache.lighting.linearRailEffect.multiplier = $0 }),
-                    range: ControlCatalog.linearRailMultiplier.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.commitLinearRailEffect() },
-                    showToggle: false)
-                EffectSliderRow(icon: "circle.dotted", label: "Orbit",
-                    value: Binding(get: { cache.lighting.linearRailEffect.orbitAmount }, set: { cache.lighting.linearRailEffect.orbitAmount = $0 }),
-                    range: ControlCatalog.linearRailOrbitAmount.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.commitLinearRailEffect() },
-                    showToggle: false)
+                CatalogSliderRow(spec: ControlCatalog.linearRailAmplitude, cache: cache, label: "Rail Reach", icon: "arrow.up.left.and.arrow.down.right")
+                CatalogSliderRow(spec: ControlCatalog.linearRailMultiplier, cache: cache, label: "Harmonic", icon: "waveform")
+                CatalogSliderRow(spec: ControlCatalog.linearRailOrbitAmount, cache: cache, label: "Orbit", icon: "circle.dotted")
                 if cache.lighting.linearRailEffect.orbitAmount > 0.0001 {
-                    EffectSliderRow(icon: "arrow.triangle.2.circlepath", label: "Orbit Speed",
-                        value: Binding(get: { cache.lighting.linearRailEffect.orbitSpeed }, set: { cache.lighting.linearRailEffect.orbitSpeed = $0 }),
-                        range: ControlCatalog.linearRailOrbitSpeed.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.commitLinearRailEffect() },
-                        showToggle: false)
+                    CatalogSliderRow(spec: ControlCatalog.linearRailOrbitSpeed, cache: cache, label: "Orbit Speed", icon: "arrow.triangle.2.circlepath")
                 }
             }
         }

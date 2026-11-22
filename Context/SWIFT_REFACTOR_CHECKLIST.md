@@ -11,19 +11,19 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 94,070 |
-| Net production reduction | — | 2,336 (2.42%) |
-| Remaining lines to remove for 40% | 38,563 | 36,227 |
+| Production Swift lines | 96,406 | 93,757 |
+| Net production reduction | — | 2,649 (2.75%) |
+| Remaining lines to remove for 40% | 38,563 | 35,914 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
 | 1 | Core model implemented; 601-line budget shortfall open | 1,500 | 899 |
 | 2 | Canonical backing, ownership partition, snapshots, and typed compatibility edits implemented; acceptance/budget open | 6,000 | 1,437 |
-| 3 | Not started | 14,000 | 0 |
+| 3 | Two standard pages and 49 rows migrated; remaining controls/navigation and acceptance open | 14,000 | 313 |
 | 4 | Not started | 6,500 | 0 |
 | 5 | Not started | 4,500 | 0 |
 | 6 | Not started | 6,500 | 0 |
-| Total | In progress | 39,000 (40.45%) | 2,336 (2.42%) |
+| Total | In progress | 39,000 (40.45%) | 2,649 (2.75%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -85,7 +85,11 @@ Validation:
 
 ## Phase 3 — controls and navigation (14,000-line target)
 
-- [ ] Migrate one complete standard control screen and reassess the budget.
+- [x] Migrate complete post-processing Lighting and Atmosphere pages; reassess the budget below.
+- [x] Project 49 native rows through catalog bindings, including two Pulse rows; remove the retired module-only renderer.
+- [x] Preserve native stage/onChange commit timing and command-surface atomic writes.
+- [x] Compare 47 migrated handwritten row contracts against the previous source; retain Pulse flags/spacing/dividers.
+- [x] Checkpoint 3A: macOS/Quick Look, iOS, visionOS compile; one clean focused run of 31 tests in four suites passed.
 - [ ] Derive standard scalar/toggle/picker/action sections from descriptors.
 - [ ] Use one edit-command path across panels, radials, finder, gestures, and music.
 - [ ] Move screen-local state out of ContentView.
@@ -134,14 +138,15 @@ Validation:
 | 1A — `40655525` | Shared scalar bindings; value-typed scene modules | 361 lines (0.37%) | Three platform builds; 27 tests in three focused suites |
 | 1B/2A | Value-typed nodes, synchronized formula cache, typed playback bindings, nine domain backing values, unused code retirement | 1,294 lines (1.34%) cumulative | Three platform builds; clean serial 122 tests in 13 focused suites |
 | 2B | Atomic scene capture, typed legacy wire schema, shared defaults and domain accessors | 1,884 lines (1.95%) cumulative | Three platform builds; one clean serial run of 126 tests in 13 focused suites |
-| 2C | Canonical runtime backing; separate device/playback state; shared domain snapshots; resolved compatibility edits | 2,336 lines (2.42%) cumulative | Three platform builds; one clean serial run of 154 tests in 18 suites |
+| 2C — `1d861004` | Canonical runtime backing; separate device/playback state; shared domain snapshots; resolved compatibility edits | 2,336 lines (2.42%) cumulative | Three platform builds; one clean serial run of 154 tests in 18 suites |
+| 3A | Catalog-native standard pages and 49 control rows; staged edit/commit facets | 2,649 lines (2.75%) cumulative | Three platform builds; one clean serial run of 31 tests in four suites; 47-row source audit |
 
 
 Checkpoint 1B/2A separates implementation from validation. The source
 changes above are implemented; final platform compiles and the focused clean
 behavioral run passed. Phase 1 remains open on its reduction-budget item;
 Phase 2 is a storage foundation, not completion of authored/device/transient
-state separation or legacy-format normalization. Phases 3–6 are not started.
+state separation or legacy-format normalization. At that checkpoint Phases 3–6 were not started. Current status is in the table above.
 
 The cumulative reduction includes 306 lines of compile-disabled App Intents draft
 code. Active App Intents remain in `Threshold/App/AppIntents.swift`. The unused
@@ -262,3 +267,47 @@ Validation:
   `tests-phase-2c.log`). Full-suite, Release, external-preview UI cancellation,
   visual/device, signed services, performance, and Quick Look render-gate
   acceptance remain open.
+
+
+## Checkpoint 3A — standard controls implemented and validated
+
+The complete post-processing Lighting and Atmosphere pages now render standard
+rows from the catalog. Thirty-two additional matching rows across color mapping,
+effects, hand interaction, safety, and platform controls use the same path. The
+Pulse-only module renderer/model is retired; the two pulse rows reuse the shared
+native renderer. There are 49 migrated row presentations in total.
+
+`UIBinding` exposes staging and commit facets for native controls, while existing
+`write` calls retain synchronous command semantics. This preserves the existing
+onChange timing for sliders, toggles, external cache refresh, and paired color
+wells. Composite Cell Shading and Gradient Offset keep explicit commit policies.
+Ranges and cached-value paths come from the existing catalog. Specialized
+formula/filter/gradient editors, pickers, conditional visibility, platform gates,
+and input widgets stay in their owning screens.
+
+Source comparison matched all 47 previous handwritten row contracts: labels,
+icons, ranges, enable bindings, toggle visibility, colors, value formats, music
+indicators, and commit policies. The pulse migration preserves shared enabling,
+4-point spacing, and no dividers. Device/visual interaction acceptance is still
+open; this source audit does not stand in for it.
+
+Measured: 313 further production lines removed; cumulative 2,649 (2.75%). Phase 3
+has 13,687 lines left in its original allocation. **Budget reassessment:** standard
+row projection alone will not deliver the original 14,000-line allocation. The
+remaining navigation/presentation and larger feature consolidation must be
+measured before projecting that saving. Phase 1/2 shortfalls stay explicit; the
+40% target is unchanged and still requires 35,914 further lines removed. No
+features or retained data-compatibility coverage are removed to meet the metric.
+
+Validation:
+
+- macOS Debug including Quick Look, iOS, and visionOS: passed. The clean macOS
+  test build includes the renamed `CatalogControls.swift`.
+- One clean serial focused run: **31 tests in four suites passed** —
+  ParameterCatalogTests, ParameterCompositionTests, ControlStateStoreTests,
+  MusicReactiveIsolationTests.
+- Existing presentation-write coverage now also verifies the staged path. One
+  targeted case checks deferred effect commit, tint/toggle preservation, and
+  manual offset composition during animation. No tests removed.
+- Logs: `.build/swift-refactor-baseline/` (`mac-phase-3a.log`,
+  `ios-phase-3a.log`, `vision-phase-3a.log`, `tests-phase-3a.log`).

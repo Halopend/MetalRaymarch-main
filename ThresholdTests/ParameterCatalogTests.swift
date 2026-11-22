@@ -52,6 +52,30 @@ struct ParameterCatalogTests {
         }
     }
 
+    @MainActor
+    @Test("Native effect edits stage values and commit current toggles, tint, and animation offsets")
+    func nativeEffectCommitTiming() throws {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed { settings.glowEffect = .off }
+        let cache = ControlStateStore(renderSettings: settings)
+        let binding = try #require(ParameterCatalog.allByID[ControlCatalog.glow.id]).ui
+        binding.stage(cache, 0.6)
+        cache.lighting.glowEffect.enabled = true
+        cache.lighting.glowEffect.color = SIMD3(0.2, 0.4, 0.8)
+        #expect(settings.glowEffect == .off)
+        settings.withPersistenceSuppressed { binding.commit(cache) }
+        #expect(settings.glowEffect.intensity == 0.6)
+        #expect(settings.glowEffect.enabled)
+        #expect(settings.glowEffect.color == SIMD3(0.2, 0.4, 0.8))
+
+        settings.isAnimationPlaying = true
+        settings.animationBaseGlowIntensity = 0.3
+        binding.stage(cache, 0.9)
+        #expect(settings.manualOffsetGlowIntensity == 0)
+        settings.withPersistenceSuppressed { binding.commit(cache) }
+        #expect(abs(settings.manualOffsetGlowIntensity - 0.6) < 0.0001)
+    }
+
     // MARK: Catalog ⇄ ControlCatalog (the migration's golden net)
 
     @Test("Routed descriptors exactly cover ControlCatalog.allSpecs (no spec without descriptor, none extra)")
@@ -82,7 +106,7 @@ struct ParameterCatalogTests {
         }
     }
 
-    @Test("Presentation controls preserve engine write semantics",
+    @Test("Presentation controls preserve command and staged engine write semantics",
           arguments: ParameterCatalog.presentationDescriptors.map(\.id))
     @MainActor
     func presentationWritesMatchEngine(_ id: String) throws {
@@ -97,6 +121,14 @@ struct ParameterCatalogTests {
             expected.withPersistenceSuppressed { descriptor.settings.write(expected, value) }
             #expect(abs(descriptor.settings.read(actual) - descriptor.settings.read(expected)) < 0.0001,
                     "UI and engine writes diverged for \(id)")
+            let stagedValue = range.upperBound - (range.upperBound - range.lowerBound) * fraction
+            actual.withPersistenceSuppressed {
+                descriptor.ui.stage(cache, stagedValue)
+                descriptor.ui.commit(cache)
+            }
+            expected.withPersistenceSuppressed { descriptor.settings.write(expected, stagedValue) }
+            #expect(abs(descriptor.settings.read(actual) - descriptor.settings.read(expected)) < 0.0001,
+                    "Native staged and engine writes diverged for \(id)")
         }
     }
 

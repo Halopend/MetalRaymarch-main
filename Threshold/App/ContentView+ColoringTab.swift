@@ -240,27 +240,13 @@ extension ContentView {
 
             // Gradient transform controls
             VStack(spacing: 4) {
-                EffectSliderRow(icon: "repeat", label: "Repeat",
-                    value: cacheBinding(\.color.gradientState.gradient.repeatCount),
-                    range: ControlCatalog.gradientRepeat.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.gradientRepeat, value: cache.color.gradientState.gradient.repeatCount) },
-                    showToggle: false)
+                CatalogSliderRow(spec: ControlCatalog.gradientRepeat, cache: cache, label: "Repeat", icon: "repeat")
                 Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "arrow.right", label: "Offset",
-                    value: cacheBinding(\.color.gradientState.gradient.offset),
-                    range: ControlCatalog.gradientOffset.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.commitGradientOffset() },
-                    showToggle: false,
-                    musicTargetID: ParameterTargetID.Effect.gradientOffset)
+                CatalogSliderRow(spec: ControlCatalog.gradientOffset, cache: cache, label: "Offset", icon: "arrow.right",
+                    musicTargetID: ParameterTargetID.Effect.gradientOffset,
+                    onChanged: { cache.commitGradientOffset() })
                 Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "waveform.path", label: "Gradient Easing",
-                    value: cacheBinding(\.color.gradientState.gradient.smoothing),
-                    range: ControlCatalog.gradientSmoothing.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.gradientSmoothing, value: cache.color.gradientState.gradient.smoothing) },
-                    showToggle: false)
+                CatalogSliderRow(spec: ControlCatalog.gradientSmoothing, cache: cache, label: "Gradient Easing", icon: "waveform.path")
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.06)))
@@ -270,19 +256,10 @@ extension ContentView {
             // Color blend controls
             VStack(spacing: 4) {
                 if cache.color.gradientState.gradient.mappingMode == .blended {
-                    EffectSliderRow(icon: "circle.lefthalf.filled", label: "Trap / Iteration Mix",
-                        value: cacheBinding(\.color.colorMix),
-                        range: ControlCatalog.colorMix.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.colorMix, value: cache.color.colorMix) },
-                        showToggle: false)
+                    CatalogSliderRow(spec: ControlCatalog.colorMix, cache: cache, label: "Trap / Iteration Mix", icon: "circle.lefthalf.filled")
                     Divider().padding(.leading, 159)
                 }
-                EffectSliderRow(icon: "number", label: "Color Iterations",
-                    value: cacheBinding(\.color.colorIterations), range: ControlCatalog.colorIterations.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.colorIterations, value: cache.color.colorIterations) },
-                    showToggle: false)
+                CatalogSliderRow(spec: ControlCatalog.colorIterations, cache: cache, label: "Color Iterations", icon: "number")
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.06)))
@@ -332,99 +309,37 @@ extension ContentView {
 
     private var postProcessingLightingContent: some View {
         VStack(spacing: 12) {
-            // Tone controls
-            VStack(spacing: 4) {
-                EffectSliderRow(icon: "circle.lefthalf.filled", label: "Contrast",
-                    value: cacheBinding(\.color.colorSchemeContrast), range: ControlCatalog.colorSchemeContrast.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.colorSchemeContrast, value: cache.color.colorSchemeContrast) },
-                    showToggle: false)
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "circle.lefthalf.filled", label: "Gamma",
-                    value: cacheBinding(\.color.colorSchemeGamma), range: ControlCatalog.colorSchemeGamma.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.colorSchemeGamma, value: cache.color.colorSchemeGamma) },
-                    showToggle: false)
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "waveform.path", label: "Midtone Curve",
-                    value: cacheBinding(\.color.colorSchemeCurve), range: ControlCatalog.colorSchemeCurve.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.colorSchemeCurve, value: cache.color.colorSchemeCurve) },
-                    showToggle: false)
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.06)))
+            CatalogSliderGroup(rows: [
+                CatalogSliderRow(spec: ControlCatalog.colorSchemeContrast, cache: cache, label: "Contrast", icon: "circle.lefthalf.filled"),
+                CatalogSliderRow(spec: ControlCatalog.colorSchemeGamma, cache: cache, label: "Gamma", icon: "circle.lefthalf.filled"),
+                CatalogSliderRow(spec: ControlCatalog.colorSchemeCurve, cache: cache, label: "Midtone Curve", icon: "waveform.path")
+            ])
+            .moduleCard(.orange)
 
-            // Color response, shadows & highlights
-            VStack(spacing: 4) {
-                EffectSliderRow(icon: ControlCatalog.saturation.icon, label: "Saturation",
-                    value: cacheBinding(\.color.colorSchemeSaturation), range: ControlCatalog.saturation.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.commitColorSchemeSaturation() },
-                    showToggle: false,
-                    musicTargetID: ParameterTargetID.Effect.saturation)
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "paintpalette.fill", label: "Vibrance",
-                    value: cacheBinding(\.color.colorSchemeVibrance), range: ControlCatalog.colorSchemeVibrance.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.colorSchemeVibrance, value: cache.color.colorSchemeVibrance) },
-                    showToggle: false)
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "shadow", label: "Shadows",
-                    value: cacheBinding(\.color.colorSchemeShadows), range: ControlCatalog.colorSchemeShadows.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.colorSchemeShadows, value: cache.color.colorSchemeShadows) },
-                    showToggle: false)
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "sun.max.fill", label: "Highlights",
-                    value: cacheBinding(\.color.colorSchemeHighlights), range: ControlCatalog.colorSchemeHighlights.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.colorSchemeHighlights, value: cache.color.colorSchemeHighlights) },
-                    showToggle: false)
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.yellow.opacity(0.06)))
+            CatalogSliderGroup(rows: [
+                CatalogSliderRow(spec: ControlCatalog.saturation, cache: cache, label: "Saturation", musicTargetID: ParameterTargetID.Effect.saturation),
+                CatalogSliderRow(spec: ControlCatalog.colorSchemeVibrance, cache: cache, label: "Vibrance", icon: "paintpalette.fill"),
+                CatalogSliderRow(spec: ControlCatalog.colorSchemeShadows, cache: cache, label: "Shadows", icon: "shadow"),
+                CatalogSliderRow(spec: ControlCatalog.colorSchemeHighlights, cache: cache, label: "Highlights", icon: "sun.max.fill")
+            ])
+            .moduleCard(.yellow)
 
-            // Lighting finish and stylization. Zero-valued scalar effects are
-            // true bypasses; Cell Shading retains its explicit toggle because
-            // its useful band-count range starts at two.
-            VStack(spacing: 4) {
-                EffectSliderRow(icon: ControlCatalog.lightingSoftness.icon, label: "Lighting Softness",
-                    value: cacheBinding(\.color.lightingSoftness), range: ControlCatalog.lightingSoftness.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.lightingSoftness, value: cache.color.lightingSoftness) },
-                    showToggle: false)
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: ControlCatalog.cellShadingLevels.icon, label: "Cell Shading",
-                    value: cacheBinding(\.color.cellShadingLevels), range: ControlCatalog.cellShadingLevels.range,
-                    enabled: cacheBinding(\.color.cellShadingEnabled),
+            // Zero is a true bypass for scalar effects; Cell Shading retains
+            // its toggle because its useful band-count range starts at two.
+            CatalogSliderGroup(rows: [
+                CatalogSliderRow(spec: ControlCatalog.lightingSoftness, cache: cache, label: "Lighting Softness"),
+                CatalogSliderRow(spec: ControlCatalog.cellShadingLevels, cache: cache, label: "Cell Shading",
+                    enabled: cacheBinding(\.color.cellShadingEnabled), showToggle: true,
                     onChanged: {
                         cache.push(\.cellShadingEnabled, value: cache.color.cellShadingEnabled)
                         cache.push(\.cellShadingLevels, value: cache.color.cellShadingLevels)
-                    })
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "circle.lefthalf.striped.horizontal", label: "Ambient Occlusion",
-                    value: cacheBinding(\.color.aoStrength), range: ControlCatalog.aoStrength.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.aoStrength, value: cache.color.aoStrength) },
-                    showToggle: false)
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: "camera.aperture", label: "Filmic Tonemap",
-                    value: cacheBinding(\.color.tonemapStrength), range: ControlCatalog.tonemapStrength.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.tonemapStrength, value: cache.color.tonemapStrength) },
-                    showToggle: false)
-                Divider().padding(.leading, 159)
-                EffectSliderRow(icon: ControlCatalog.vignetteStrength.icon, label: "Vignette",
-                    value: cacheBinding(\.color.vignetteStrength), range: ControlCatalog.vignetteStrength.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.vignetteStrength, value: cache.color.vignetteStrength) },
-                    showToggle: false,
+                    }),
+                CatalogSliderRow(spec: ControlCatalog.aoStrength, cache: cache, label: "Ambient Occlusion", icon: "circle.lefthalf.striped.horizontal"),
+                CatalogSliderRow(spec: ControlCatalog.tonemapStrength, cache: cache, label: "Filmic Tonemap", icon: "camera.aperture"),
+                CatalogSliderRow(spec: ControlCatalog.vignetteStrength, cache: cache, label: "Vignette",
                     valueFormat: { $0 <= 0.001 ? "Off" : String(format: "%.2f", $0) })
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.06)))
-
+            ])
+            .moduleCard(.purple)
         }
     }
 
@@ -510,29 +425,9 @@ extension ContentView {
             showToggle: false
         )
         Divider().padding(.leading, 159)
-        EffectSliderRow(
-            icon: ControlCatalog.edgeThreshold.icon, label: "Threshold",
-            value: Binding(
-                get: { cache.lighting.edgeDetectionEffect.threshold },
-                set: { cache.lighting.edgeDetectionEffect.threshold = $0 }
-            ),
-            range: ControlCatalog.edgeThreshold.range,
-            enabled: .constant(true),
-            onChanged: { cache.commitEdgeDetectionEffect() },
-            showToggle: false
-        )
+        CatalogSliderRow(spec: ControlCatalog.edgeThreshold, cache: cache, label: "Threshold", icon: ControlCatalog.edgeThreshold.icon)
         Divider().padding(.leading, 159)
-        EffectSliderRow(
-            icon: ControlCatalog.edgeSoftness.icon, label: "Softness",
-            value: Binding(
-                get: { cache.lighting.edgeDetectionEffect.softness },
-                set: { cache.lighting.edgeDetectionEffect.softness = $0 }
-            ),
-            range: ControlCatalog.edgeSoftness.range,
-            enabled: .constant(true),
-            onChanged: { cache.commitEdgeDetectionEffect() },
-            showToggle: false
-        )
+        CatalogSliderRow(spec: ControlCatalog.edgeSoftness, cache: cache, label: "Softness", icon: ControlCatalog.edgeSoftness.icon)
         Divider().padding(.leading, 159)
         EffectSliderRow(
             icon: ControlCatalog.edgeWindowRadius.icon, label: "Window Size",
