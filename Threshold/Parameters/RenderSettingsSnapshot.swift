@@ -21,111 +21,90 @@ final class SceneShaderBinding: @unchecked Sendable {
 
 
 /// Immutable render input captured at a completed scene transaction.
+@dynamicMemberLookup
 struct RenderSettingsSnapshot: Sendable {
+    let geometry: GeometryConfig
+    let color: ColorConfig
+    let display: SceneDisplayState
+    let safetyBubble: SafetyBubbleConfig
+    let handAttraction: HandAttractionConfig
+    let space: SceneSpaceState
+    let quality: SceneQualityValues
+    let deviceQuality: DeviceQualityValues
+
+    subscript<Value>(dynamicMember path: KeyPath<GeometryConfig, Value>) -> Value {
+        geometry[keyPath: path]
+    }
+
+    subscript<Value>(dynamicMember path: KeyPath<ColorConfig, Value>) -> Value {
+        color[keyPath: path]
+    }
+
+    subscript<Value>(dynamicMember path: KeyPath<SceneDisplayState, Value>) -> Value {
+        display[keyPath: path]
+    }
+
+    subscript<Value>(dynamicMember path: KeyPath<SceneQualityValues, Value>) -> Value {
+        quality[keyPath: path]
+    }
+
+    subscript<Value>(dynamicMember path: KeyPath<DeviceQualityValues, Value>) -> Value {
+        deviceQuality[keyPath: path]
+    }
+
+    var spaceWarpStrength: Float { space.warpStrength }
+    var spaceWarpAxis: SIMD3<Float> { space.warpAxis }
+    var boundingSphereSkipEnabled: Bool { quality.boundingShapeEnabled }
+    var safetyBubbleEnabled: Bool { safetyBubble.enabled }
+    var safetyBubbleRadius: Float { safetyBubble.radius }
+    var safetyBubbleShape: Float { safetyBubble.shape }
+    var safetyBubbleFadeEnabled: Bool { safetyBubble.fadeEnabled }
+    var safetyBubbleFadeWidth: Float { safetyBubble.fadeWidth }
+    var safetyBubbleStrength: Float { safetyBubble.strength }
+    var safetyBubbleMixedAutoShrink: Bool { safetyBubble.mixedAutoShrinkEnabled }
+    var safetyBubbleMixedRadius: Float { safetyBubble.mixedRadius }
+    var handAttractionEnabled: Bool { handAttraction.enabled }
+    var handAttractionRadius: Float { handAttraction.radius }
+    var handAttractionStrength: Float { handAttraction.strength }
+    var handAttractionPocketEnabled: Bool { handAttraction.pocketEnabled }
+    var handAttractionBallScale: Float { handAttraction.ballScale }
+    var handAttractionSoftness: Float { handAttraction.softness }
+    var handAttractionPocketSize: Float { handAttraction.pocketSize }
+    var handAttractionPocketSoftness: Float { handAttraction.pocketSoftness }
+    var handAttractionProjectionDistance: Float { handAttraction.projectionDistance }
+    var handAttractionForearmEnabled: Bool { handAttraction.forearmEnabled }
+    var handAttractionForearmRadius: Float { handAttraction.forearmRadius }
+    var spaceWarpParam1: Float { space.warpOrigin.x }
+    var spaceWarpParam2: Float { space.warpOrigin.y }
+    var spaceWarpParam3: Float { space.warpOrigin.z }
+    var boundSpaceSize: SIMD3<Float> { SIMD3(quality.boundSpaceWidth, quality.boundSpaceHeight, quality.boundSpaceDepth) }
+
     var surfaceEffect: SurfaceEffectConfig = .standard
     var formulaDefinition: EmbeddedFormula? = nil
     var shaderBinding: SceneShaderBinding? = nil
-    let minDistance: Float
-    let scale: Float
-    let position: SIMD3<Float>
-    let scenePrimitives: [ScenePrimitive]
     // World-space translation the Linear Rail animation added on top of the base
     // position this frame (position already includes it). Kept separately so the
     // Bounding Shape can be pinned in place while the rail slides content past it
     // — see boundingShapeCenterModel(modelMatrix:). Zero when the rail is off.
     let linearRailWorldOffset: SIMD3<Float>
-    let fractalScale: Float
     let fractalIterations: Int
     let maxRaySteps: Int
-    let colorMix: Float
-    let lightingPlay: Bool
-    let spotlightBrightness: Float
-    let lightMotionSpeed: Float
-    let simpleAmbientFill: Float
-    let lightingMode: LightingMode
     let convolutionEffect: ConvolutionEffect
-    let sphericalInversionMode: SphericalInversionMode
-    let sphericalInversionRadius: Float
-    let sphereProjectionEnabled: Bool
-    let sphereProjectionBlend: Float
-    let sphereProjectionRadius: Float
-    let deIterationMismatch: Float
-    let spaceWarpStrength: Float
-    let spaceWarpParam1: Float
-    let spaceWarpParam2: Float
-    let spaceWarpParam3: Float
-    let spaceWarpAxis: SIMD3<Float>
     let spaceWarpStack: SpaceWarpStack
-    let platformRadius: Float
-    let platformEnabled: Bool
     let audioLevel: Float
     let bassLevel: Float
     let midLevel: Float
     let trebleLevel: Float
     let beatIntensity: Float
-    let foldingLimit: Float
-    let sphereRadius: Float
-    let colorIterations: Float
-    let resolutionScale: Float
-    let fractalType: FractalModelType
-    let formulaParams: FormulaParams
-    let tileSize: Int
-    let debugHierarchical: Bool
-    let foveationStrength: Float
-    let smartAdvanceEnabled: Bool
-    let coneMarchStrength: Float
-    let coneCoverageAAEnabled: Bool
-    let distanceLODStrength: Float
-    let shadowsEnabled: Bool
-    let boundingSphereSkipEnabled: Bool
-    let boundingShapeRadius: Float
-    let boundingShapeFogMode: Int
-    let boundingShapeShadowDepth: Float
-    let boundingShapeType: Float
-    let boundToSpaceEnabled: Bool
-    let boundToSpaceMode: Int              // 0 = Match Space, 1 = Ceiling Open, 2 = Walls Open
-    let boundSpaceSize: SIMD3<Float>       // fallback room size, real meters (w, h, d)
-    let boundAmbientStrength: Float        // room-derived ambient occlusion, 0 = off
-    let envScrunchEnabled: Bool
-    let envScrunchMode: Int                // 0 = Scrunch (bulge), 1 = Shell (only near surfaces)
-    let envScrunchStrength: Float          // 0-1 blend toward the scrunched field
-    let envScrunchReach: Float             // engage band around surfaces, meters
-    let envScrunchContain: Int             // 0 = off, 1 = hard clip to scanned room box, 2 = soft blend
-    let envScrunchContainFeather: Float    // soft-blend feather half-width, meters (mode 2)
-    let zoomFogCompensationEnabled: Bool
     let limitFlash: Float
     let activeGestureIndex: Int
-    let safetyBubbleEnabled: Bool
-    let safetyBubbleRadius: Float
-    let safetyBubbleShape: Float
-    let safetyBubbleFadeEnabled: Bool
-    let safetyBubbleFadeWidth: Float
-    let safetyBubbleStrength: Float
-    let safetyBubbleMixedAutoShrink: Bool
-    let safetyBubbleMixedRadius: Float
-    let handAttractionEnabled: Bool
-    let handAttractionRadius: Float
-    let handAttractionStrength: Float
-    let handAttractionPocketEnabled: Bool
-    let handAttractionBallScale: Float
-    let handAttractionSoftness: Float
-    let handAttractionPocketSize: Float
-    let handAttractionPocketSoftness: Float
-    let handAttractionProjectionDistance: Float
-    let handAttractionForearmEnabled: Bool
-    let handAttractionForearmRadius: Float
     let colorSchemeParams: ColorSchemeParams
-    let lightingSoftness: Float
     
     // Fog for CPU precomputation (not sent to GPU in ColorSchemeParams)
     let fogEnabled: Bool
     let fogIntensity: Float
     let fogColor: SIMD3<Float>
     
-    // Two-point grab world rotation + detail scale
-    let worldRotation: simd_quatf
-    let detailScale: Float
-
     // ═══════════════════════════════════════════════════════════════════════════
     // GEOMETRY STABILITY STATE
     // When geometry parameters settle, enables the stable-geometry heuristics
@@ -152,7 +131,7 @@ extension RenderSettingsSnapshot {
     /// control); the 6.0 default is generous for box/bulb families, tighter
     /// values deliberately clip the fractal (e.g. for Mixed-immersion scenes).
     var estimatedBoundingSphereRadius: Float {
-        boundingSphereSkipEnabled ? boundingShapeRadius : 0.0
+        boundingSphereSkipEnabled ? self.boundingShapeRadius : 0.0
     }
 
     /// Model-space center for the Bounding Shape's clip test. The shape is a
@@ -173,7 +152,7 @@ extension RenderSettingsSnapshot {
     /// Shader-facing Bound to Space mode: 0 = off; otherwise the user mode
     /// shifted up by one (1 = Match Space, 2 = Ceiling Open, 3 = Walls Open).
     var resolvedBoundToSpaceMode: Int32 {
-        boundToSpaceEnabled ? Int32(boundToSpaceMode + 1) : 0
+        self.boundToSpaceEnabled ? Int32(self.boundToSpaceMode + 1) : 0
     }
 
     /// Shader-facing Environment Scrunch block: the toggle + knobs from this
@@ -192,7 +171,7 @@ extension RenderSettingsSnapshot {
                               surfaceMaxWorld: SIMD3<Float>,
                               farClampMeters: Float) -> EnvScrunchParams {
         var p = EnvScrunchParams()
-        guard envScrunchEnabled, gridAddress != 0,
+        guard self.envScrunchEnabled, gridAddress != 0,
               gridCell.x > 0, gridCell.y > 0, gridCell.z > 0 else { return p }
         // Uniform-scale assumption (same as Bound to Space): model→world
         // distance scale = length of any basis column.
@@ -201,9 +180,9 @@ extension RenderSettingsSnapshot {
         guard scale > 1e-6 else { return p }
         let metersToModel = 1.0 / scale
         p.enabled = 1
-        p.mode = Int32(envScrunchMode)
-        p.strength = envScrunchStrength
-        p.bandModel = envScrunchReach * metersToModel
+        p.mode = Int32(self.envScrunchMode)
+        p.strength = self.envScrunchStrength
+        p.bandModel = self.envScrunchReach * metersToModel
         p.softModel = 0.12 * metersToModel   // blend k, meters
         p.hugModel = 0.15 * metersToModel    // bulge-shell standoff, meters
         p.carveModel = 0.08 * metersToModel  // clearance kept empty, meters
@@ -254,9 +233,9 @@ extension RenderSettingsSnapshot {
             if !yResolved { cmin.y = 0; cmax.y = dimF }
             if !zResolved { cmin.z = 0; cmax.z = dimF }
         }
-        if envScrunchContain > 0, resolvedAxisCount >= 2 {
-            p.containMode = Int32(envScrunchContain)
-            p.containFeatherModel = envScrunchContainFeather * metersToModel
+        if self.envScrunchContain > 0, resolvedAxisCount >= 2 {
+            p.containMode = Int32(self.envScrunchContain)
+            p.containFeatherModel = self.envScrunchContainFeather * metersToModel
             p.containMinGrid = cmin
             p.containMaxGrid = cmax
         }

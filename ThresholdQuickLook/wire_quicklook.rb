@@ -49,6 +49,7 @@ SHARED_SOURCES = [
   "Threshold/Parameters/Config/LightingConfig.swift",
   "Threshold/Parameters/Config/PerFractalGestureStore.swift",
   "Threshold/Parameters/Config/QualityConfig.swift",
+  "Threshold/Parameters/Config/ConfigField.swift",
   "Threshold/Parameters/Config/SafetyBubbleConfig.swift",
   "Threshold/Parameters/Config/HandAttractionConfig.swift",
   "Threshold/Gestures/FingerGestureAction.swift",

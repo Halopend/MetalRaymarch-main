@@ -4,39 +4,42 @@ import Foundation
 
 // MARK: - A single routed param
 
-/// One typed parameter a module owns: its scene key, an optional capability gate,
-/// and the writer that applies a `ParamValue` to live `RenderSettings`. The
-/// writer coerces the loosely-typed value itself.
+/// A normalized setting edit. Loose wire values and capability checks are
+/// resolved before the scene transaction; the commit only invokes typed setters.
+struct SceneSettingPatch: Sendable {
+    let apply: @Sendable (RenderSettings) -> Void
+
+    init(_ apply: @escaping @Sendable (RenderSettings) -> Void) { self.apply = apply }
+
+    init<Value: Sendable>(_ path: ReferenceWritableKeyPath<RenderSettings, Value> & Sendable, value: Value) {
+        apply = { $0[keyPath: path] = value }
+    }
+}
+
 struct ModuleParam: Sendable {
     let name: String
-    /// nil = universal (always applies). Otherwise the param is gated on the
-    /// active fractal advertising the relevant capability (e.g. sphere projection,
-    /// polar rotation).
     let requires: (@Sendable (FractalModelType) -> Bool)?
-    let apply: @Sendable (RenderSettings, ParamValue) -> Void
+    let resolve: @Sendable (ParamValue) -> SceneSettingPatch?
 
-    init(_ name: String,
+    init<Value: Sendable>(_ name: String,
+         target: ReferenceWritableKeyPath<RenderSettings, Value> & Sendable,
          requires: (@Sendable (FractalModelType) -> Bool)? = nil,
-         apply: @escaping @Sendable (RenderSettings, ParamValue) -> Void) {
+         decode: @escaping @Sendable (ParamValue) -> Value?) {
         self.name = name
         self.requires = requires
-        self.apply = apply
+        resolve = { value in decode(value).map { SceneSettingPatch(target, value: $0) } }
     }
 
     init(_ name: String,
          float keyPath: ReferenceWritableKeyPath<RenderSettings, Float> & Sendable,
          requires: (@Sendable (FractalModelType) -> Bool)? = nil) {
-        self.init(name, requires: requires) { settings, value in
-            if let scalar = value.floatValue { settings[keyPath: keyPath] = scalar }
-        }
+        self.init(name, target: keyPath, requires: requires, decode: { $0.floatValue })
     }
 
     init(_ name: String,
          bool keyPath: ReferenceWritableKeyPath<RenderSettings, Bool> & Sendable,
          requires: (@Sendable (FractalModelType) -> Bool)? = nil) {
-        self.init(name, requires: requires) { settings, value in
-            if let flag = value.boolValue { settings[keyPath: keyPath] = flag }
-        }
+        self.init(name, target: keyPath, requires: requires, decode: { $0.boolValue })
     }
 }
 
@@ -64,21 +67,18 @@ struct Module: Sendable {
         return requires(fractal)
     }
 
-    /// Apply a scene's param block to live settings, capability-filtering each
-    /// param against the current fractal type.
-    func apply(_ block: ModuleParamBlock, to settings: RenderSettings) {
-        let fractal = settings.fractalType
-        for (name, value) in block.params {
-            guard let p = index[name], capability(param: name, for: fractal) else { continue }
-            p.apply(settings, value)
+    func resolve(_ block: ModuleParamBlock, for fractal: FractalModelType) -> [SceneSettingPatch] {
+        block.params.compactMap { name, value in
+            guard let param = index[name], capability(param: name, for: fractal) else { return nil }
+            return param.resolve(value)
         }
     }
-}
 
-// MARK: - Loose value coercion helpers
-
-@inline(__always) private func setString(_ v: ParamValue, _ body: (String) -> Void) {
-    if let s = v.stringValue { body(s) }
+    /// Retained for direct module edits; scene restores resolve the entire patch
+    /// at the document boundary before committing any settings.
+    func apply(_ block: ModuleParamBlock, to settings: RenderSettings) {
+        for edit in resolve(block, for: settings.fractalType) { edit.apply(settings) }
+    }
 }
 
 // MARK: - Space module
@@ -88,14 +88,15 @@ struct Module: Sendable {
 /// the custom space warp (universal, incl. Mandelbox).
 extension Module {
     static let space = Module(key: .space, params: [
-        ModuleParam("sphericalInversionMode", apply: { s, v in
-            // Matches SphericalInversionMode.codableString, with int fallback.
-            if let str = v.stringValue {
-                if str == "outwardIn" { s.sphericalInversionMode = .outwardIn }
-                else if str == "off" { s.sphericalInversionMode = .off }
-            } else if let i = v.intValue, let mode = SphericalInversionMode(rawValue: Int32(i)) {
-                s.sphericalInversionMode = mode
+        ModuleParam("sphericalInversionMode", target: \.sphericalInversionMode, decode: { value in
+            if let text = value.stringValue {
+                switch text {
+                case "outwardIn": return .outwardIn
+                case "off": return .off
+                default: return nil
+                }
             }
+            return value.intValue.flatMap { SphericalInversionMode(rawValue: Int32($0)) }
         }),
         ModuleParam("sphericalInversionRadius", float: \.sphericalInversionRadius),
         ModuleParam("sphereProjectionEnabled", bool: \.sphereProjectionEnabled, requires: { $0.supports(.sphereProjection) }),
@@ -118,9 +119,7 @@ extension Module {
     static let lighting = Module(key: .lighting, params: [
         // ── Master ──
         ModuleParam("lightVariationRate", float: \.lightVariationRate),
-        ModuleParam("lightingMode", apply: { s, v in
-            setString(v) { if let m = lightingMode(from: $0) { s.lightingMode = m } }
-        }),
+        ModuleParam("lightingMode", target: \.lightingMode, decode: { $0.stringValue.flatMap(lightingMode(from:)) }),
 
         // ── Hue Rotation ──
         ModuleParam("hueRotationEnabled", bool: \.hueRotationEffect.enabled),
@@ -162,7 +161,7 @@ extension Module {
 
         // ── Linear Rail ──
         ModuleParam("linearRailEnabled", bool: \.linearRailEffect.enabled),
-        ModuleParam("linearRailAxis", apply: { s, v in setString(v) { str in if let axis = LinearRailAxis(rawValue: str) { var e = s.linearRailEffect; e.axis = axis; s.linearRailEffect = e } } }),
+        ModuleParam("linearRailAxis", target: \.linearRailEffect.axis, decode: { $0.stringValue.flatMap(LinearRailAxis.init(rawValue:)) }),
         ModuleParam("linearRailSpeed", float: \.linearRailEffect.speed),
         ModuleParam("linearRailAmplitude", float: \.linearRailEffect.amplitude),
         ModuleParam("linearRailMultiplier", float: \.linearRailEffect.multiplier),
@@ -174,7 +173,7 @@ extension Module {
         ModuleParam("beatFlashIntensity", float: \.beatFlashEffect.intensity),
 
         // ── Polar Rotation (fractal-gated) ──
-        ModuleParam("polarRotationDirection", requires: { $0.supports(.polarRotation) }, apply: { s, v in setString(v) { str in if let d = PolarRotationDirection(rawValue: str) { var e = s.polarRotationEffect; e.direction = d; s.polarRotationEffect = e } } }),
+        ModuleParam("polarRotationDirection", target: \.polarRotationEffect.direction, requires: { $0.supports(.polarRotation) }, decode: { $0.stringValue.flatMap(PolarRotationDirection.init(rawValue:)) }),
         ModuleParam("polarRotationSpeed", float: \.polarRotationEffect.speed, requires: { $0.supports(.polarRotation) }),
 
         // ── Julia Drift (fractal-gated) ──

@@ -1,15 +1,42 @@
-//
-//  DisplayConfig.swift
-//  Threshold
-//
-//  Domain config: HUD, display toggles, and lighting play/mode.
-//  Part of the RenderSettings decomposition (Phase 1).
-//
-
 import Foundation
 
+/// Persistent display preferences keep application chrome separate from the
+/// scene-authored value. The wire format stays flat for existing installations.
+@dynamicMemberLookup
 struct DisplayConfig: Codable, Equatable, Sendable {
     var showMusicShortcuts: Bool = false
+    var scene = SceneDisplayState()
+
+    subscript<Value>(dynamicMember path: WritableKeyPath<SceneDisplayState, Value> & Sendable) -> Value {
+        get { scene[keyPath: path] }
+        set { scene[keyPath: path] = newValue }
+    }
+
+    private enum CodingKeys: String, CodingKey { case showMusicShortcuts }
+    init() {}
+    init(scene: SceneDisplayState, showMusicShortcuts: Bool) {
+        self.scene = scene
+        self.showMusicShortcuts = showMusicShortcuts
+    }
+
+    init(from decoder: Decoder) throws {
+        scene = try SceneDisplayState(from: decoder)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        showMusicShortcuts = try c.decodeIfPresent(Bool.self, forKey: .showMusicShortcuts) ?? false
+        scene.deIterationMismatch = ControlCatalog.deIterationMismatch.clamp(scene.deIterationMismatch)
+        scene.platformRadius = ControlCatalog.platformRadius.clamp(scene.platformRadius)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try scene.encode(to: encoder)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(showMusicShortcuts, forKey: .showMusicShortcuts)
+    }
+}
+
+/// Scene-authored display state. `showMusicShortcuts` is deliberately not here;
+/// it is application chrome, not part of a rendered scene.
+struct SceneDisplayState: Codable, Equatable, Sendable {
     var spotlightBrightness: Float = 1
     var lightMotionSpeed: Float = 1
     var surfaceEffect: SurfaceEffectConfig?
@@ -35,42 +62,39 @@ struct DisplayConfig: Codable, Equatable, Sendable {
     /// the always-on behavior the app shipped with.
     var platformEnabled: Bool = true
 
-    enum CodingKeys: String, CodingKey {
+    init() {}
+
+    var resolvedSurfaceEffect: SurfaceEffectConfig {
+        surfaceEffect ?? (lightingMode == .simple ? .simple(ambient: simpleAmbientFill) : .standard)
+    }
+
+    private enum CodingKeys: String, CodingKey {
         case spotlightBrightness
         case lightMotionSpeed
         case surfaceEffect
         case simpleAmbientFill
-        case showMusicShortcuts, lightingPlay, lightingMode
-        case sphericalInversionMode, sphericalInversionRadius, platformRadius
+        case lightingPlay, lightingMode, sphericalInversionMode, sphericalInversionRadius
         case sphereProjectionEnabled, sphereProjectionBlend, sphereProjectionRadius
-        case deIterationMismatch
-        case platformEnabled
+        case deIterationMismatch, platformRadius, platformEnabled
     }
 
-    init() {}
-
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        showMusicShortcuts = try container.decodeIfPresent(Bool.self, forKey: .showMusicShortcuts) ?? false
-        spotlightBrightness = try container.decodeIfPresent(Float.self, forKey: .spotlightBrightness) ?? 1
-        lightMotionSpeed = try container.decodeIfPresent(Float.self, forKey: .lightMotionSpeed) ?? 1
-        surfaceEffect = try container.decodeIfPresent(SurfaceEffectConfig.self, forKey: .surfaceEffect)
-        simpleAmbientFill = try container.decodeIfPresent(Float.self, forKey: .simpleAmbientFill) ?? 0.16
-        lightingPlay = try container.decodeIfPresent(Bool.self, forKey: .lightingPlay) ?? false
-        lightingMode = try container.decodeIfPresent(LightingMode.self, forKey: .lightingMode) ?? .animated
-        sphericalInversionMode = try container.decodeIfPresent(SphericalInversionMode.self, forKey: .sphericalInversionMode) ?? .off
-        sphericalInversionRadius = try container.decodeIfPresent(Float.self, forKey: .sphericalInversionRadius) ?? 2.0
-        sphereProjectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .sphereProjectionEnabled) ?? false
-        sphereProjectionBlend = try container.decodeIfPresent(Float.self, forKey: .sphereProjectionBlend) ?? 1.0
-        sphereProjectionRadius = try container.decodeIfPresent(Float.self, forKey: .sphereProjectionRadius) ?? 1.0
-        deIterationMismatch = (try container.decodeIfPresent(Float.self, forKey: .deIterationMismatch)
-            ?? ControlCatalog.deIterationMismatch.defaultValue)
-            .clamped(to: ControlCatalog.deIterationMismatch)
-        // Clamp on decode so previously-saved larger radii (old max was 3.0) snap into
-        // the new 0.5…2.5 m range and stay consistent with the slider bounds.
-        platformRadius = (try container.decodeIfPresent(Float.self, forKey: .platformRadius)
-            ?? ControlCatalog.platformRadius.defaultValue)
-            .clamped(to: ControlCatalog.platformRadius)
-        platformEnabled = try container.decodeIfPresent(Bool.self, forKey: .platformEnabled) ?? true
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lightingPlay = try c.decodeIfPresent(Bool.self, forKey: .lightingPlay) ?? false
+        spotlightBrightness = try c.decodeIfPresent(Float.self, forKey: .spotlightBrightness) ?? 1
+        lightMotionSpeed = try c.decodeIfPresent(Float.self, forKey: .lightMotionSpeed) ?? 1
+        surfaceEffect = try c.decodeIfPresent(SurfaceEffectConfig.self, forKey: .surfaceEffect)
+        simpleAmbientFill = try c.decodeIfPresent(Float.self, forKey: .simpleAmbientFill) ?? 0.16
+        lightingMode = try c.decodeIfPresent(LightingMode.self, forKey: .lightingMode) ?? .animated
+        sphericalInversionMode = try c.decodeIfPresent(SphericalInversionMode.self, forKey: .sphericalInversionMode) ?? .off
+        sphericalInversionRadius = try c.decodeIfPresent(Float.self, forKey: .sphericalInversionRadius) ?? 2.0
+        sphereProjectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .sphereProjectionEnabled) ?? false
+        sphereProjectionBlend = try c.decodeIfPresent(Float.self, forKey: .sphereProjectionBlend) ?? 1.0
+        sphereProjectionRadius = try c.decodeIfPresent(Float.self, forKey: .sphereProjectionRadius) ?? 1.0
+        deIterationMismatch = try c.decodeIfPresent(Float.self, forKey: .deIterationMismatch)
+            ?? ControlCatalog.deIterationMismatch.defaultValue
+        platformRadius = try c.decodeIfPresent(Float.self, forKey: .platformRadius)
+            ?? ControlCatalog.platformRadius.defaultValue
+        platformEnabled = try c.decodeIfPresent(Bool.self, forKey: .platformEnabled) ?? true
     }
 }

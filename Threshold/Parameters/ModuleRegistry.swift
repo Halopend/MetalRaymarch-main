@@ -142,6 +142,16 @@ enum ModuleRegistry {
         byKey[key]?.apply(block, to: settings)
     }
 
+    /// Normalize keyed scene blocks once, preserving their existing iteration
+    /// order and the final fractal's capability gates. Unknown modules/fields
+    /// remain forward-compatible no-ops.
+    static func resolve(_ blocks: [String: ModuleParamBlock]?, for fractal: FractalModelType) -> [SceneSettingPatch] {
+        (blocks ?? [:]).flatMap { rawKey, block in
+            guard let key = ModuleKey(rawValue: rawKey), let module = byKey[key] else { return [SceneSettingPatch]() }
+            return module.resolve(block, for: fractal)
+        }
+    }
+
     /// Whether a typed param applies to the active fractal. Universal params pass;
     /// fractal-specific ones (sphere projection, polar rotation, Julia drift)
     /// defer to the owning module's per-param capability gate.

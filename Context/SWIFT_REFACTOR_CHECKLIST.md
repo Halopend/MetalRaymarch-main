@@ -11,19 +11,19 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 94,522 |
-| Net production reduction | — | 1,884 (1.95%) |
-| Remaining lines to remove for 40% | 38,563 | 36,679 |
+| Production Swift lines | 96,406 | 94,070 |
+| Net production reduction | — | 2,336 (2.42%) |
+| Remaining lines to remove for 40% | 38,563 | 36,227 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
 | 1 | Core model implemented; 601-line budget shortfall open | 1,500 | 899 |
-| 2 | Codec/capture and ordinary domain access consolidated; ownership migration open | 6,000 | 985 |
+| 2 | Canonical backing, ownership partition, snapshots, and typed compatibility edits implemented; acceptance/budget open | 6,000 | 1,437 |
 | 3 | Not started | 14,000 | 0 |
 | 4 | Not started | 6,500 | 0 |
 | 5 | Not started | 4,500 | 0 |
 | 6 | Not started | 6,500 | 0 |
-| Total | In progress | 39,000 (40.45%) | 1,884 (1.95%) |
+| Total | In progress | 39,000 (40.45%) | 2,336 (2.42%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -71,15 +71,17 @@ Validation:
 - [x] Checkpoint 2B: macOS (including Quick Look), iOS, and visionOS Debug compile.
 - [x] Checkpoint 2B: one clean serial focused run — 126 tests across 13 suites passed.
 
-- [ ] Back authored state directly with typed domain values.
-- [ ] Separate device preferences and transient/smoothing/modulation state.
-- [ ] Retain observable UI projections and immutable render snapshots.
-- [ ] Normalize legacy flat fields and module overrides at the file boundary.
-- [ ] Retire duplicate runtime capture/apply mappings while preserving exports.
-- [ ] Validate legacy/current round trips, preview cancel, session restore, and comfort policy.
+- [x] Back authored state directly with typed domain values.
+- [x] Separate device preferences and transient/smoothing/modulation state.
+- [x] Retain observable UI projections and immutable render snapshots.
+- [x] Normalize legacy flat fields and module overrides at the file boundary.
+- [x] Retire duplicate runtime capture/apply mappings while preserving exports.
+- [x] Focused legacy/current round trips, session restore, comfort policy, and UI synchronization: clean run passed.
+- [ ] Complete end-to-end external-preview cancel and device acceptance checks.
 - [x] Storage foundation: compile all apps and Quick Look; run focused persistence/preparation checks.
-- [ ] Phase exit: revalidate complete canonical-state/compatibility migration after the remaining implementation.
-- [ ] Close phase after the remaining canonical-state and compatibility work (current reduction: 985 of 6,000 lines).
+- [x] Checkpoint 2C: macOS/Quick Look, iOS, and visionOS Debug compile; clean serial 154 tests in 18 suites passed.
+- [ ] Phase exit: external-preview cancellation/device acceptance and reduction-budget reconciliation.
+- [ ] Close phase after the remaining canonical-state and compatibility work (current reduction: 1,437 of 6,000 lines; 4,563 short).
 
 ## Phase 3 — controls and navigation (14,000-line target)
 
@@ -132,6 +134,7 @@ Validation:
 | 1A — `40655525` | Shared scalar bindings; value-typed scene modules | 361 lines (0.37%) | Three platform builds; 27 tests in three focused suites |
 | 1B/2A | Value-typed nodes, synchronized formula cache, typed playback bindings, nine domain backing values, unused code retirement | 1,294 lines (1.34%) cumulative | Three platform builds; clean serial 122 tests in 13 focused suites |
 | 2B | Atomic scene capture, typed legacy wire schema, shared defaults and domain accessors | 1,884 lines (1.95%) cumulative | Three platform builds; one clean serial run of 126 tests in 13 focused suites |
+| 2C | Canonical runtime backing; separate device/playback state; shared domain snapshots; resolved compatibility edits | 2,336 lines (2.42%) cumulative | Three platform builds; one clean serial run of 154 tests in 18 suites |
 
 
 Checkpoint 1B/2A separates implementation from validation. The source
@@ -203,5 +206,59 @@ is 1,884 lines (1.95%), leaving 36,679 lines to remove for the 40% threshold.
 - Full-suite, Release, visual/device, signed iCloud, performance, and Quick Look
   render-gate acceptance remain open.
 
-Authored/device/transient state partitioning and full normalization of legacy
-restore overlays remain open; this checkpoint does not close Phase 2.
+At checkpoint 2B, authored/device/transient partitioning and restore normalization
+were still open. Checkpoint 2C below implements those boundaries; acceptance and
+reduction-budget reconciliation remain open.
+
+
+## Checkpoint 2C — canonical ownership and typed restoration
+
+Implemented:
+
+- `RenderSettings` stores all scene domains directly in one `SceneState` value.
+  Capture copies that value under the existing lock and adds only supported
+  compatibility hints. Device quality preferences, gestures, application chrome,
+  smoothing targets, shader resources, and modulation history remain outside it.
+- Runtime and scene-file quality share 21 authored values; display shares its
+  scene value while retaining device/application chrome separately. Their JSON
+  stays flat, including the different historical bounding-enable spellings,
+  missing-key defaults, native-resolution fallback, and fog-toggle migration.
+- Forty-two playback fields now have one typed, non-persisted owner. Existing
+  writable-keypath APIs, quaternion normalization, manual/music composition,
+  formula-slot bounds, and reset behavior remain intact.
+- Render snapshots carry immutable domain values instead of repeating 76 scalar
+  capture mappings. Evaluated formula slots, rail translation, packed warp
+  stacks, fog attenuation, and GPU resources remain explicit frame inputs.
+- The compatibility schema resolves 68 ordinary flat writes before a scene
+  commit. Module keys, loose values, and final-formula capability gates resolve
+  to typed edits at the same boundary. Explicit migrations and comfort/shader
+  policy remain; canonical → flat → modules precedence and post-decode edits
+  continue to work.
+
+Measured: 452 further production Swift lines removed; 2,336 cumulative (2.42%).
+Phase 2 accounts for 1,437 lines against 6,000 targeted, leaving a **4,563-line
+budget shortfall**. The original phase estimate overstates the savings from
+state ownership alone. This shortfall is an open planning item; neither reduced
+coverage nor feature removal is a way to close it. Overall 40% acceptance still
+requires 36,227 further lines removed. Test lines are tracked separately and do
+not count toward the target.
+
+Validation:
+
+- macOS Debug including both Quick Look extensions: passed; final documentation/
+  layout tidy compile recorded separately in `mac-phase-2c-final.log`.
+- iOS and visionOS generic-device Debug: passed.
+- One clean serial focused run: **154 tests in 18 suites passed**. Includes
+  catalog/composition, canonical and legacy persistence, quality coding, module
+  gates, retired effects, surface effects, preparation/evaluation, atomic scene
+  capture, animation/keyframe state, visibility, UI synchronization, bundled
+  example-file decoding, music isolation, and formula-cache invalidation.
+- New checks preserve flat domain wire layouts, snapshot copy isolation,
+  post-decode compatibility edits, final-formula module gates, offset reset,
+  and one generation increment per complete scene replacement.
+- No test cases removed in this batch.
+- Logs: `.build/swift-refactor-baseline/` (`mac-phase-2c.log`,
+  `mac-phase-2c-final.log`, `ios-phase-2c.log`, `vision-phase-2c.log`,
+  `tests-phase-2c.log`). Full-suite, Release, external-preview UI cancellation,
+  visual/device, signed services, performance, and Quick Look render-gate
+  acceptance remain open.

@@ -5,6 +5,110 @@ import Testing
 @Suite("SceneState — canonical capture and restore")
 struct SceneStatePersistenceTests {
 
+    @Test("Composed runtime domains retain the historical flat persistence format")
+    func composedDomainWireCompatibility() throws {
+        var quality = QualityConfig()
+        quality.boundingSphereSkipEnabled = true
+        quality.boundSpaceWidth = 7
+        quality.coneMarchStrength = 0.31
+        quality.renderQuality = 0.27
+        let qualityData = try JSONEncoder().encode(quality)
+        let flatQuality = try #require(JSONSerialization.jsonObject(with: qualityData) as? [String: Any])
+        #expect(flatQuality["scene"] == nil)
+        #expect(flatQuality["device"] == nil)
+        #expect(flatQuality["boundingSphereSkipEnabled"] as? Bool == true)
+        #expect(flatQuality["boundingShapeEnabled"] == nil)
+        #expect(try JSONDecoder().decode(QualityConfig.self, from: qualityData) == quality)
+
+        let sceneQuality = SceneQualityState(quality)
+        let sceneData = try JSONEncoder().encode(sceneQuality)
+        let flatScene = try #require(JSONSerialization.jsonObject(with: sceneData) as? [String: Any])
+        #expect(flatScene["values"] == nil)
+        #expect(flatScene["boundingShapeEnabled"] as? Bool == true)
+        #expect(flatScene["boundingSphereSkipEnabled"] == nil)
+        #expect(flatScene["renderQuality"] == nil)
+        #expect(try JSONDecoder().decode(SceneQualityState.self, from: sceneData) == sceneQuality)
+
+        var display = DisplayConfig()
+        display.showMusicShortcuts = true
+        display.platformEnabled = false
+        display.spotlightBrightness = 2.3
+        display.surfaceEffect = .standard
+        let displayData = try JSONEncoder().encode(display)
+        let flatDisplay = try #require(JSONSerialization.jsonObject(with: displayData) as? [String: Any])
+        #expect(flatDisplay["scene"] == nil)
+        #expect(flatDisplay["showMusicShortcuts"] as? Bool == true)
+        #expect(flatDisplay["platformEnabled"] as? Bool == false)
+        #expect(try JSONDecoder().decode(DisplayConfig.self, from: displayData) == display)
+    }
+
+    @Test("Scene and render snapshots stay independent of later live edits")
+    func domainSnapshotIsolation() {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.position = SIMD3(1, 2, 3)
+            settings.platformEnabled = false
+            settings.boundSpaceWidth = 7
+            settings.spaceWarpStack = [SpaceWarpOpValue(kind: .mirror)]
+            settings.manualOffsetMinDistance = 0.41
+            settings.audioOffsetMinDistance = 0.17
+        }
+        let scene = SceneState(capturing: settings)
+        let frame = settings.snapshot()
+        settings.withPersistenceSuppressed {
+            settings.position = .zero
+            settings.platformEnabled = true
+            settings.boundSpaceWidth = 4
+            settings.spaceWarpStack = []
+        }
+        #expect(scene.geometry.position == SIMD3(1, 2, 3))
+        #expect(frame.position == SIMD3(1, 2, 3))
+        #expect(!scene.display.platformEnabled)
+        #expect(!frame.platformEnabled)
+        #expect(scene.quality.boundSpaceWidth == 7)
+        #expect(frame.boundSpaceSize.x == 7)
+        #expect(scene.space.warpStack.count == 1)
+        #expect(frame.spaceWarpStack.count == 1)
+        #expect(settings.manualOffsetMinDistance == 0.41)
+        #expect(settings.audioOffsetMinDistance == 0.17)
+    }
+
+    @Test("Normalized scene edits honor post-decode edits and final-formula module gates")
+    func normalizedLegacyAndModulePrecedence() throws {
+        let source = RenderSettings()
+        let preset = FractalPreset.fromSettings(source, name: "Editable compatibility projection")
+        var decoded = try JSONDecoder().decode(FractalPreset.self, from: JSONEncoder().encode(preset))
+        decoded.fractalType = .mandelbulb
+        decoded.position = SIMD3(3, 2, 1)
+        decoded.colorMix = 0.73
+        decoded.glowEffect = .off
+        decoded.modules = ["lighting": ModuleParamBlock(params: [
+            "polarRotationDirection": .string("clockwise"),
+            "polarRotationSpeed": .double(0.3),
+            "glowEnabled": .bool(true),
+            "glowIntensity": .double(0.62),
+            "unrecognizedFutureField": .double(5)
+        ])]
+        let destination = RenderSettings()
+        destination.withPersistenceSuppressed {
+            destination.fractalType = .kleinian
+            destination.manualOffsetMinDistance = 0.41
+            destination.audioOffsetMinDistance = 0.17
+        }
+        let generation = destination.sceneLoadGeneration
+        decoded.apply(to: destination, scope: .session)
+        #expect(destination.fractalType == .mandelbulb)
+        #expect(destination.position == SIMD3(3, 2, 1))
+        #expect(destination.colorMix == 0.73)
+        #expect(destination.glowEffect.enabled)
+        #expect(destination.glowEffect.intensity == 0.62)
+        #expect(destination.polarRotationEffect.direction == .clockwise)
+        #expect(destination.polarRotationEffect.speed == 0.3)
+        #expect(destination.manualOffsetMinDistance == 0)
+        #expect(destination.audioOffsetMinDistance == 0)
+        #expect(destination.sceneLoadGeneration == generation + 1)
+    }
+
     @Test("Sparse legacy projection retains field-specific canonical fallback rules")
     func sparseLegacyProjectionFallbacks() throws {
         let source = RenderSettings()

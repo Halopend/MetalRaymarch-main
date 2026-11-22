@@ -223,3 +223,13 @@ destination, `-parallel-testing-enabled NO`, and these filters:
 ```
 
 Local build/test logs are under `.build/swift-refactor-baseline/`.
+
+
+- Checkpoint 2C implements canonical runtime backing and the authored/device/
+  transient ownership boundary. Render snapshots reuse typed domains; legacy
+  fields and keyed modules resolve to typed edits before the scene transaction.
+  All platform Debug builds and a clean focused run of 154 tests passed.
+- Budget evidence: Phase 2 has removed 1,437 lines against 6,000 allocated. Its
+  4,563-line shortfall remains explicit in the checklist. The 40% target is
+  unchanged; broad UI/library/runtime consolidation must supply the remaining
+  savings, with early reassessment after complete migrations.
