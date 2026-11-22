@@ -51,6 +51,21 @@ struct UIBinding: Sendable {
     let read: @MainActor @Sendable (ControlStateStore) -> Float
     let write: @MainActor @Sendable (ControlStateStore, Float) -> Void
     let persists: Bool
+
+    static func cached(
+        _ keyPath: @escaping @MainActor @Sendable () -> ReferenceWritableKeyPath<ControlStateStore, Float>,
+        persists: Bool = true,
+        commit: @escaping @MainActor @Sendable (ControlStateStore) -> Void
+    ) -> Self {
+        Self(
+            read: { $0[keyPath: keyPath()] },
+            write: { store, value in
+                store[keyPath: keyPath()] = value
+                commit(store)
+            },
+            persists: persists
+        )
+    }
 }
 
 struct ControlPresentation: OptionSet, Codable, Hashable, Sendable {
@@ -196,39 +211,24 @@ enum ParameterCatalog {
 
         // MARK: Core geometry
 
-        ParameterDescriptor(
-            spec: ControlCatalog.fractalScale,
+        routedDescriptor(
+            ControlCatalog.fractalScale,
             placement: .presented(route: .input(.parameters), section: "Geometry", order: 0, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: true, tripletGroupKey: nil),
-            music: RenderParameterCatalog.byID[ControlCatalog.fractalScale.id]!.music,
-            ui: UIBinding(
-                read: { $0.fractalScale },
-                write: { cache, v in cache.fractalScale = v; cache.push(\.targetFractalScale, value: v) },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.fractalScale.id]!.settings),
+            ui: UIBinding.cached({ \.fractalScale },
+                commit: { $0.push(\.targetFractalScale, value: $0.fractalScale) })),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.colorMix,
+        routedDescriptor(
+            ControlCatalog.colorMix,
             placement: .presented(route: .look(.mapping), section: "Gradient Mapping", order: 0, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: true, tripletGroupKey: nil),
-            music: RenderParameterCatalog.byID[ControlCatalog.colorMix.id]!.music,
-            ui: UIBinding(
-                read: { $0.color.colorMix },
-                write: { cache, v in cache.color.colorMix = v; cache.push(\.colorMix, value: v) },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.colorMix.id]!.settings),
+            ui: UIBinding.cached({ \.color.colorMix },
+                commit: { $0.push(\.colorMix, value: $0.color.colorMix) })),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.iterations,
+        routedDescriptor(
+            ControlCatalog.iterations,
             placement: .presented(route: .quality(.tuning), section: "Render Budget", order: 0, presentations: [.fullControls, .radial2D, .spatialRadial, .controlFinder, .musicMapping]),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
-            music: RenderParameterCatalog.byID[ControlCatalog.iterations.id]!.music,
             ui: UIBinding(
                 read: { Float($0.quality.baseFractalIterations) },
                 write: { cache, v in
@@ -237,190 +237,163 @@ enum ParameterCatalog {
                     cache.liveFractalIterations = rounded
                     cache.push(\.baseFractalIterations, value: rounded)
                 },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.iterations.id]!.settings),
+                persists: true)),
 
         // MARK: Post-process effects
 
-        ParameterDescriptor(
-            spec: ControlCatalog.glow,
+        routedDescriptor(
+            ControlCatalog.glow,
             placement: .presented(route: .look(.atmosphere), section: "Atmosphere", order: 0, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
-            music: RenderParameterCatalog.byID[ControlCatalog.glow.id]!.music,
-            ui: UIBinding(
-                read: { $0.lighting.glowEffect.intensity },
-                write: { cache, v in cache.lighting.glowEffect.intensity = v; cache.commitGlowEffect() },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.glow.id]!.settings),
+            ui: UIBinding.cached({ \.lighting.glowEffect.intensity },
+                commit: { $0.commitGlowEffect() })),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.fog,
+        routedDescriptor(
+            ControlCatalog.fog,
             placement: .presented(route: .look(.atmosphere), section: "Atmosphere", order: 2, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
-            music: RenderParameterCatalog.byID[ControlCatalog.fog.id]!.music,
-            ui: UIBinding(
-                read: { $0.lighting.fogEffect.intensity },
-                write: { cache, v in cache.lighting.fogEffect.intensity = v; cache.commitFogEffect() },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.fog.id]!.settings),
+            ui: UIBinding.cached({ \.lighting.fogEffect.intensity },
+                commit: { $0.commitFogEffect() })),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.bloom,
+        routedDescriptor(
+            ControlCatalog.bloom,
             placement: .presented(route: .look(.atmosphere), section: "Atmosphere", order: 1, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
-            music: RenderParameterCatalog.byID[ControlCatalog.bloom.id]!.music,
-            ui: UIBinding(
-                read: { $0.lighting.bloomEffect.strength },
-                write: { cache, v in cache.lighting.bloomEffect.strength = v; cache.commitBloomEffect() },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.bloom.id]!.settings),
+            ui: UIBinding.cached({ \.lighting.bloomEffect.strength },
+                commit: { $0.commitBloomEffect() })),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.hueSpeed,
+        routedDescriptor(
+            ControlCatalog.hueSpeed,
             placement: .presented(route: .look(.motion), section: "Color Motion", order: 0, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
-            music: RenderParameterCatalog.byID[ControlCatalog.hueSpeed.id]!.music,
-            ui: UIBinding(
-                read: { $0.lighting.hueRotationEffect.speed },
-                write: { cache, v in cache.lighting.hueRotationEffect.speed = v; cache.commitHueRotationEffect() },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.hueSpeed.id]!.settings),
+            ui: UIBinding.cached({ \.lighting.hueRotationEffect.speed },
+                commit: { $0.commitHueRotationEffect() })),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.saturation,
+        routedDescriptor(
+            ControlCatalog.saturation,
             placement: .presented(route: .look(.grading), section: "Color Grade", order: 0, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
-            music: RenderParameterCatalog.byID[ControlCatalog.saturation.id]!.music,
-            ui: UIBinding(
-                read: { $0.color.colorSchemeSaturation },
-                write: { cache, v in cache.color.colorSchemeSaturation = v; cache.commitColorSchemeSaturation() },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.saturation.id]!.settings),
+            ui: UIBinding.cached({ \.color.colorSchemeSaturation },
+                commit: { $0.commitColorSchemeSaturation() })),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.safetyBubbleRadius,
+        routedDescriptor(
+            ControlCatalog.safetyBubbleRadius,
             placement: .presented(route: .shape(.space), section: "Safety", order: 0, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
-            music: RenderParameterCatalog.byID[ControlCatalog.safetyBubbleRadius.id]!.music,
-            ui: UIBinding(
-                read: { $0.safetyBubble.radius },
-                write: { cache, v in cache.safetyBubble.radius = v; cache.push(\.safetyBubbleRadius, value: v) },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.safetyBubbleRadius.id]!.settings),
+            ui: UIBinding.cached({ \.safetyBubble.radius },
+                commit: { $0.push(\.safetyBubbleRadius, value: $0.safetyBubble.radius) })),
 
         // Gradient phase offset ("Color Offset"). Routed like saturation but without
         // the animation-playback offset path (no writeAudioOffset), matching colorMix.
-        ParameterDescriptor(
-            spec: ControlCatalog.gradientOffset,
+        routedDescriptor(
+            ControlCatalog.gradientOffset,
             placement: .presented(route: .look(.mapping), section: "Gradient Mapping", order: 1, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
-            music: RenderParameterCatalog.byID[ControlCatalog.gradientOffset.id]!.music,
-            ui: UIBinding(
-                read: { $0.color.gradientState.gradient.offset },
-                write: { cache, v in cache.color.gradientState.gradient.offset = v; cache.push(\.gradientOffset, value: v) },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.gradientOffset.id]!.settings),
+            ui: UIBinding.cached({ \.color.gradientState.gradient.offset },
+                commit: { $0.push(\.gradientOffset, value: $0.color.gradientState.gradient.offset) })),
 
         // MARK: Space transforms (cross-fractal)
 
-        ParameterDescriptor(
-            spec: ControlCatalog.sphereProjectionBlend,
+        routedDescriptor(
+            ControlCatalog.sphereProjectionBlend,
             placement: .presented(route: .shape(.transformations), section: "Sphere Projection", order: 0, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: true, surfacesAsScalarGesture: true),
-            music: RenderParameterCatalog.byID[ControlCatalog.sphereProjectionBlend.id]!.music,
-            ui: UIBinding(
-                read: { $0.display.sphereProjectionBlend },
-                write: { cache, v in cache.display.sphereProjectionBlend = v; cache.commitSphereProjection() },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.sphereProjectionBlend.id]!.settings),
+            ui: UIBinding.cached({ \.display.sphereProjectionBlend },
+                commit: { $0.commitSphereProjection() })),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.sphereProjectionRadius,
+        routedDescriptor(
+            ControlCatalog.sphereProjectionRadius,
             placement: .presented(route: .shape(.transformations), section: "Sphere Projection", order: 1, presentations: .all),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: true, surfacesAsScalarGesture: true),
-            music: RenderParameterCatalog.byID[ControlCatalog.sphereProjectionRadius.id]!.music,
-            ui: UIBinding(
-                read: { $0.display.sphereProjectionRadius },
-                write: { cache, v in cache.display.sphereProjectionRadius = v; cache.commitSphereProjection() },
-                persists: true),
-            settings: RenderParameterCatalog.byID[ControlCatalog.sphereProjectionRadius.id]!.settings),
+            ui: UIBinding.cached({ \.display.sphereProjectionRadius },
+                commit: { $0.commitSphereProjection() })),
 
         // Twist (built-in space warp): strength + xyz origin. Gesture-mappable but
         // NOT music-reactive (no MusicReactiveTarget case), so `music` is nil.
-        ParameterDescriptor(
-            spec: ControlCatalog.spaceWarpStrength,
+        routedDescriptor(
+            ControlCatalog.spaceWarpStrength,
             placement: .presented(route: .shape(.transformations), section: "Transform Stack", order: 0, presentations: [.fullControls, .radial2D, .spatialRadial, .gestureBinding]),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: true, surfacesAsScalarGesture: true),
-            music: RenderParameterCatalog.byID[ControlCatalog.spaceWarpStrength.id]!.music,
             ui: UIBinding(
                 read: { $0.renderSettings?.spaceWarpStrength ?? 0 },
                 write: { cache, v in cache.renderSettings?.spaceWarpStrength = v },
-                persists: false),
-            settings: RenderParameterCatalog.byID[ControlCatalog.spaceWarpStrength.id]!.settings),
+                persists: false)),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.spaceWarpOriginX,
+        routedDescriptor(
+            ControlCatalog.spaceWarpOriginX,
             placement: .presented(route: .shape(.transformations), section: "Transform Stack", order: 1, presentations: [.fullControls, .radial2D, .spatialRadial, .gestureBinding]),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: true, tripletGroupKey: "space.spaceWarpOrigin", surfacesAsScalarGesture: true),
-            music: RenderParameterCatalog.byID[ControlCatalog.spaceWarpOriginX.id]!.music,
             ui: UIBinding(
                 read: { $0.renderSettings?.spaceWarpParam1 ?? 0 },
                 write: { cache, v in cache.renderSettings?.spaceWarpParam1 = v },
-                persists: false),
-            settings: RenderParameterCatalog.byID[ControlCatalog.spaceWarpOriginX.id]!.settings),
+                persists: false)),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.spaceWarpOriginY,
+        routedDescriptor(
+            ControlCatalog.spaceWarpOriginY,
             placement: .presented(route: .shape(.transformations), section: "Transform Stack", order: 2, presentations: [.fullControls, .radial2D, .spatialRadial, .gestureBinding]),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: true, tripletGroupKey: "space.spaceWarpOrigin", surfacesAsScalarGesture: true),
-            music: RenderParameterCatalog.byID[ControlCatalog.spaceWarpOriginY.id]!.music,
             ui: UIBinding(
                 read: { $0.renderSettings?.spaceWarpParam2 ?? 0 },
                 write: { cache, v in cache.renderSettings?.spaceWarpParam2 = v },
-                persists: false),
-            settings: RenderParameterCatalog.byID[ControlCatalog.spaceWarpOriginY.id]!.settings),
+                persists: false)),
 
-        ParameterDescriptor(
-            spec: ControlCatalog.spaceWarpOriginZ,
+        routedDescriptor(
+            ControlCatalog.spaceWarpOriginZ,
             placement: .presented(route: .shape(.transformations), section: "Transform Stack", order: 3, presentations: [.fullControls, .radial2D, .spatialRadial, .gestureBinding]),
-            requiredPlatformCapabilities: [],
-            capability: .universal,
             gesture: GestureFacet(isMappable: true, tripletGroupKey: "space.spaceWarpOrigin", surfacesAsScalarGesture: true),
-            music: RenderParameterCatalog.byID[ControlCatalog.spaceWarpOriginZ.id]!.music,
             ui: UIBinding(
                 read: { $0.renderSettings?.spaceWarpParam3 ?? 0 },
                 write: { cache, v in cache.renderSettings?.spaceWarpParam3 = v },
-                persists: false),
-            settings: RenderParameterCatalog.byID[ControlCatalog.spaceWarpOriginZ.id]!.settings)
+                persists: false))
     ]
+
+    private static func routedDescriptor(
+        _ spec: ControlSpec,
+        placement: ControlPlacement,
+        gesture: GestureFacet?,
+        ui: UIBinding
+    ) -> ParameterDescriptor {
+        let runtime = RenderParameterCatalog.byID[spec.id]!
+        return ParameterDescriptor(
+            spec: spec, placement: placement, requiredPlatformCapabilities: [],
+            capability: .universal, gesture: gesture, music: runtime.music,
+            ui: ui, settings: runtime.settings
+        )
+    }
 
     private static let standardPresentations: ControlPresentation = [
         .fullControls, .radial2D, .spatialRadial, .controlFinder
     ]
+
+    /// The key paths own scalar access; only controls with additional edit
+    /// semantics supply a commit hook. Nested settings paths retain their
+    /// enclosing effect's setter, including normalization and persistence.
+    private static func staticDescriptor(
+        _ spec: ControlSpec,
+        route: AppRoute,
+        section: String,
+        order: Int,
+        requiredPlatformCapabilities: PlatformCapability = [],
+        presentations: ControlPresentation? = nil,
+        capability: ParameterCapability = .universal,
+        ui: @escaping @MainActor @Sendable () -> ReferenceWritableKeyPath<ControlStateStore, Float>,
+        settings: ReferenceWritableKeyPath<RenderSettings, Float> & Sendable,
+        commit: (@MainActor @Sendable (ControlStateStore) -> Void)? = nil
+    ) -> ParameterDescriptor {
+        staticDescriptor(
+            spec, route: route, section: section, order: order,
+            requiredPlatformCapabilities: requiredPlatformCapabilities,
+            presentations: presentations, capability: capability,
+            uiRead: { $0[keyPath: ui()] },
+            uiWrite: { store, value in
+                store[keyPath: ui()] = value
+                if let commit { commit(store) }
+                else { store.push(settings, value: value) }
+            },
+            settingsRead: { $0[keyPath: settings] },
+            settingsWrite: { $0[keyPath: settings] = $1 }
+        )
+    }
 
     private static func staticDescriptor(
         _ spec: ControlSpec,
@@ -465,333 +438,155 @@ enum ParameterCatalog {
         staticDescriptor(
             ControlCatalog.sphericalInversionRadius,
             route: .shape(.transformations), section: "Spherical Inversion", order: 0,
-            uiRead: { $0.display.sphericalInversionRadius },
-            uiWrite: { cache, value in cache.display.sphericalInversionRadius = value; cache.commitSphericalInversion() },
-            settingsRead: { $0.sphericalInversionRadius },
-            settingsWrite: { $0.sphericalInversionRadius = $1 }
+            ui: { \.display.sphericalInversionRadius }, settings: \.sphericalInversionRadius,
+            commit: { $0.commitSphericalInversion() }
         ),
         staticDescriptor(
             ControlCatalog.colorIterations,
             route: .look(.mapping), section: "Color Detail", order: 0,
-            uiRead: { $0.color.colorIterations },
-            uiWrite: { cache, value in cache.color.colorIterations = value; cache.push(\.colorIterations, value: value) },
-            settingsRead: { $0.colorIterations },
-            settingsWrite: { $0.colorIterations = $1 }
+            ui: { \.color.colorIterations }, settings: \.colorIterations
         ),
         staticDescriptor(
             ControlCatalog.resolutionScale,
             route: .quality(.tuning), section: "Resolution", order: 0,
-            uiRead: { $0.quality.resolutionScale },
-            uiWrite: { cache, value in cache.quality.resolutionScale = value; cache.push(\.resolutionScale, value: value) },
-            settingsRead: { $0.resolutionScale },
-            settingsWrite: { $0.resolutionScale = $1 }
+            ui: { \.quality.resolutionScale }, settings: \.resolutionScale
         ),
         staticDescriptor(
             ControlCatalog.gradientRepeat,
             route: .look(.mapping), section: "Gradient Mapping", order: 1,
-            uiRead: { $0.color.gradientState.gradient.repeatCount },
-            uiWrite: { cache, value in
-                cache.color.gradientState.gradient.repeatCount = value
-                cache.push(\.gradientRepeat, value: value)
-            },
-            settingsRead: { $0.gradientRepeat },
-            settingsWrite: { $0.gradientRepeat = $1 }
+            ui: { \.color.gradientState.gradient.repeatCount }, settings: \.gradientRepeat
         ),
         staticDescriptor(
             ControlCatalog.gradientSmoothing,
             route: .look(.mapping), section: "Gradient Mapping", order: 2,
-            uiRead: { $0.color.gradientState.gradient.smoothing },
-            uiWrite: { cache, value in
-                cache.color.gradientState.gradient.smoothing = value
-                cache.push(\.gradientSmoothing, value: value)
-            },
-            settingsRead: { $0.gradientSmoothing },
-            settingsWrite: { $0.gradientSmoothing = $1 }
+            ui: { \.color.gradientState.gradient.smoothing }, settings: \.gradientSmoothing
         ),
         staticDescriptor(
             ControlCatalog.handAttractionRadius,
             route: .shape(.hands), section: "Hand Attraction", order: 0,
             requiredPlatformCapabilities: [.handTracking],
-            uiRead: { $0.handAttraction.radius },
-            uiWrite: { cache, value in
-                cache.handAttraction.radius = value
-                cache.push(\.handAttractionRadius, value: value)
-            },
-            settingsRead: { $0.handAttractionRadius },
-            settingsWrite: { $0.handAttractionRadius = $1 }
+            ui: { \.handAttraction.radius }, settings: \.handAttractionRadius
         ),
         staticDescriptor(
             ControlCatalog.handAttractionStrength,
             route: .shape(.hands), section: "Hand Attraction", order: 1,
             requiredPlatformCapabilities: [.handTracking],
-            uiRead: { $0.handAttraction.strength },
-            uiWrite: { cache, value in
-                cache.handAttraction.strength = value
-                cache.push(\.handAttractionStrength, value: value)
-            },
-            settingsRead: { $0.handAttractionStrength },
-            settingsWrite: { $0.handAttractionStrength = $1 }
+            ui: { \.handAttraction.strength }, settings: \.handAttractionStrength
         ),
         staticDescriptor(
             ControlCatalog.handAttractionBallScale,
             route: .shape(.hands), section: "Hand Attraction", order: 2,
             requiredPlatformCapabilities: [.handTracking],
-            uiRead: { $0.handAttraction.ballScale },
-            uiWrite: { cache, value in
-                cache.handAttraction.ballScale = value
-                cache.push(\.handAttractionBallScale, value: value)
-            },
-            settingsRead: { $0.handAttractionBallScale },
-            settingsWrite: { $0.handAttractionBallScale = $1 }
+            ui: { \.handAttraction.ballScale }, settings: \.handAttractionBallScale
         ),
         staticDescriptor(
             ControlCatalog.handAttractionSoftness,
             route: .shape(.hands), section: "Hand Attraction", order: 3,
             requiredPlatformCapabilities: [.handTracking],
-            uiRead: { $0.handAttraction.softness },
-            uiWrite: { cache, value in
-                cache.handAttraction.softness = value
-                cache.push(\.handAttractionSoftness, value: value)
-            },
-            settingsRead: { $0.handAttractionSoftness },
-            settingsWrite: { $0.handAttractionSoftness = $1 }
+            ui: { \.handAttraction.softness }, settings: \.handAttractionSoftness
         ),
         staticDescriptor(
             ControlCatalog.handAttractionProjectionDistance,
             route: .shape(.hands), section: "Hand Attraction", order: 4,
             requiredPlatformCapabilities: [.handTracking],
-            uiRead: { $0.handAttraction.projectionDistance },
-            uiWrite: { cache, value in
-                cache.handAttraction.projectionDistance = value
-                cache.push(\.handAttractionProjectionDistance, value: value)
-            },
-            settingsRead: { $0.handAttractionProjectionDistance },
-            settingsWrite: { $0.handAttractionProjectionDistance = $1 }
+            ui: { \.handAttraction.projectionDistance }, settings: \.handAttractionProjectionDistance
         ),
         staticDescriptor(
             ControlCatalog.handAttractionForearmRadius,
             route: .shape(.hands), section: "Hand Attraction", order: 5,
             requiredPlatformCapabilities: [.handTracking],
-            uiRead: { $0.handAttraction.forearmRadius },
-            uiWrite: { cache, value in
-                cache.handAttraction.forearmRadius = value
-                cache.push(\.handAttractionForearmRadius, value: value)
-            },
-            settingsRead: { $0.handAttractionForearmRadius },
-            settingsWrite: { $0.handAttractionForearmRadius = $1 }
+            ui: { \.handAttraction.forearmRadius }, settings: \.handAttractionForearmRadius
         ),
         staticDescriptor(
             ControlCatalog.handAttractionPocketSize,
             route: .shape(.hands), section: "Hand Pocket", order: 0,
             requiredPlatformCapabilities: [.handTracking],
-            uiRead: { $0.handAttraction.pocketSize },
-            uiWrite: { cache, value in
-                cache.handAttraction.pocketSize = value
-                cache.push(\.handAttractionPocketSize, value: value)
-            },
-            settingsRead: { $0.handAttractionPocketSize },
-            settingsWrite: { $0.handAttractionPocketSize = $1 }
+            ui: { \.handAttraction.pocketSize }, settings: \.handAttractionPocketSize
         ),
         staticDescriptor(
             ControlCatalog.handAttractionPocketSoftness,
             route: .shape(.hands), section: "Hand Pocket", order: 1,
             requiredPlatformCapabilities: [.handTracking],
-            uiRead: { $0.handAttraction.pocketSoftness },
-            uiWrite: { cache, value in
-                cache.handAttraction.pocketSoftness = value
-                cache.push(\.handAttractionPocketSoftness, value: value)
-            },
-            settingsRead: { $0.handAttractionPocketSoftness },
-            settingsWrite: { $0.handAttractionPocketSoftness = $1 }
+            ui: { \.handAttraction.pocketSoftness }, settings: \.handAttractionPocketSoftness
         ),
         staticDescriptor(
             ControlCatalog.handPredictionOffset,
             route: .shape(.hands), section: "Hand Tracking", order: 0,
             requiredPlatformCapabilities: [.handTracking],
-            uiRead: { $0.handAttraction.predictionOffsetMs },
-            uiWrite: { cache, value in
-                cache.handAttraction.predictionOffsetMs = value
-                cache.push(\.handPredictionOffsetMs, value: value)
-            },
-            settingsRead: { $0.handPredictionOffsetMs },
-            settingsWrite: { $0.handPredictionOffsetMs = $1 }
+            ui: { \.handAttraction.predictionOffsetMs }, settings: \.handPredictionOffsetMs
         ),
         staticDescriptor(
             ControlCatalog.gradientCycleSpeed,
             route: .look(.motion), section: "Lighting & Color", order: 0,
-            uiRead: { $0.lighting.gradientCycleEffect.speed },
-            uiWrite: { cache, value in
-                cache.lighting.gradientCycleEffect.speed = value
-                cache.commitGradientCycleEffect()
-            },
-            settingsRead: { $0.gradientCycleEffect.speed },
-            settingsWrite: { settings, value in
-                var effect = settings.gradientCycleEffect
-                effect.speed = value
-                settings.gradientCycleEffect = effect
-            }
+            ui: { \.lighting.gradientCycleEffect.speed }, settings: \.gradientCycleEffect.speed,
+            commit: { $0.commitGradientCycleEffect() }
         ),
         staticDescriptor(
             ControlCatalog.hueRotationIntensity,
             route: .look(.motion), section: "Lighting & Color", order: 1,
-            uiRead: { $0.lighting.hueRotationEffect.intensity },
-            uiWrite: { cache, value in
-                cache.lighting.hueRotationEffect.intensity = value
-                cache.commitHueRotationEffect()
-            },
-            settingsRead: { $0.hueRotationEffect.intensity },
-            settingsWrite: { settings, value in
-                var effect = settings.hueRotationEffect
-                effect.intensity = value
-                settings.hueRotationEffect = effect
-            }
+            ui: { \.lighting.hueRotationEffect.intensity }, settings: \.hueRotationEffect.intensity,
+            commit: { $0.commitHueRotationEffect() }
         ),
         staticDescriptor(
             ControlCatalog.fogHueRotationSpeed,
             route: .look(.atmosphere), section: "Atmosphere", order: 3,
-            uiRead: { $0.lighting.fogEffect.hueRotateSpeed },
-            uiWrite: { cache, value in
-                cache.lighting.fogEffect.hueRotateSpeed = value
-                cache.commitFogEffect()
-            },
-            settingsRead: { $0.fogEffect.hueRotateSpeed },
-            settingsWrite: { settings, value in
-                var effect = settings.fogEffect
-                effect.hueRotateSpeed = value
-                settings.fogEffect = effect
-            }
+            ui: { \.lighting.fogEffect.hueRotateSpeed }, settings: \.fogEffect.hueRotateSpeed,
+            commit: { $0.commitFogEffect() }
         ),
         staticDescriptor(
             ControlCatalog.polarRotationSpeed,
             route: .look(.motion), section: "Formula", order: 2,
             capability: .requires { $0.supports(.polarRotation) },
-            uiRead: { $0.lighting.polarRotationEffect.speed },
-            uiWrite: { cache, value in
-                cache.lighting.polarRotationEffect.speed = value
-                cache.push(\.polarRotationEffect, value: cache.lighting.polarRotationEffect)
-            },
-            settingsRead: { $0.polarRotationEffect.speed },
-            settingsWrite: { settings, value in
-                var effect = settings.polarRotationEffect
-                effect.speed = value
-                settings.polarRotationEffect = effect
-            }
+            ui: { \.lighting.polarRotationEffect.speed }, settings: \.polarRotationEffect.speed,
+            commit: { $0.push(\.polarRotationEffect, value: $0.lighting.polarRotationEffect) }
         ),
         staticDescriptor(
             ControlCatalog.lightVariationRate,
             route: .look(.motion), section: "Lighting & Color", order: 2,
-            uiRead: { $0.lighting.lightVariationRate },
-            uiWrite: { cache, value in
-                cache.lighting.lightVariationRate = value
-                cache.commitLightVariationRate()
-            },
-            settingsRead: { $0.lightVariationRate },
-            settingsWrite: { $0.lightVariationRate = $1 }
+            ui: { \.lighting.lightVariationRate }, settings: \.lightVariationRate,
+            commit: { $0.commitLightVariationRate() }
         ),
         staticDescriptor(
             ControlCatalog.pulseSpeed,
             route: .look(.motion), section: "Pulse", order: 0,
-            uiRead: { $0.lighting.pulseEffect.speed },
-            uiWrite: { cache, value in
-                cache.lighting.pulseEffect.speed = value
-                cache.commitPulseEffect()
-            },
-            settingsRead: { $0.pulseEffect.speed },
-            settingsWrite: { settings, value in
-                var effect = settings.pulseEffect
-                effect.speed = value
-                settings.pulseEffect = effect
-            }
+            ui: { \.lighting.pulseEffect.speed }, settings: \.pulseEffect.speed,
+            commit: { $0.commitPulseEffect() }
         ),
         staticDescriptor(
             ControlCatalog.pulseAmount,
             route: .look(.motion), section: "Pulse", order: 1,
-            uiRead: { $0.lighting.pulseEffect.amount },
-            uiWrite: { cache, value in
-                cache.lighting.pulseEffect.amount = value
-                cache.commitPulseEffect()
-            },
-            settingsRead: { $0.pulseEffect.amount },
-            settingsWrite: { settings, value in
-                var effect = settings.pulseEffect
-                effect.amount = value
-                settings.pulseEffect = effect
-            }
+            ui: { \.lighting.pulseEffect.amount }, settings: \.pulseEffect.amount,
+            commit: { $0.commitPulseEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailSpeed,
             route: .look(.motion), section: "Linear Rail", order: 0,
-            uiRead: { $0.lighting.linearRailEffect.speed },
-            uiWrite: { cache, value in
-                cache.lighting.linearRailEffect.speed = value
-                cache.commitLinearRailEffect()
-            },
-            settingsRead: { $0.linearRailEffect.speed },
-            settingsWrite: { settings, value in
-                var effect = settings.linearRailEffect
-                effect.speed = value
-                settings.linearRailEffect = effect
-            }
+            ui: { \.lighting.linearRailEffect.speed }, settings: \.linearRailEffect.speed,
+            commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailAmplitude,
             route: .look(.motion), section: "Linear Rail", order: 1,
-            uiRead: { $0.lighting.linearRailEffect.amplitude },
-            uiWrite: { cache, value in
-                cache.lighting.linearRailEffect.amplitude = value
-                cache.commitLinearRailEffect()
-            },
-            settingsRead: { $0.linearRailEffect.amplitude },
-            settingsWrite: { settings, value in
-                var effect = settings.linearRailEffect
-                effect.amplitude = value
-                settings.linearRailEffect = effect
-            }
+            ui: { \.lighting.linearRailEffect.amplitude }, settings: \.linearRailEffect.amplitude,
+            commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailMultiplier,
             route: .look(.motion), section: "Linear Rail", order: 2,
-            uiRead: { $0.lighting.linearRailEffect.multiplier },
-            uiWrite: { cache, value in
-                cache.lighting.linearRailEffect.multiplier = value
-                cache.commitLinearRailEffect()
-            },
-            settingsRead: { $0.linearRailEffect.multiplier },
-            settingsWrite: { settings, value in
-                var effect = settings.linearRailEffect
-                effect.multiplier = value
-                settings.linearRailEffect = effect
-            }
+            ui: { \.lighting.linearRailEffect.multiplier }, settings: \.linearRailEffect.multiplier,
+            commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailOrbitAmount,
             route: .look(.motion), section: "Linear Rail", order: 3,
-            uiRead: { $0.lighting.linearRailEffect.orbitAmount },
-            uiWrite: { cache, value in
-                cache.lighting.linearRailEffect.orbitAmount = value
-                cache.commitLinearRailEffect()
-            },
-            settingsRead: { $0.linearRailEffect.orbitAmount },
-            settingsWrite: { settings, value in
-                var effect = settings.linearRailEffect
-                effect.orbitAmount = value
-                settings.linearRailEffect = effect
-            }
+            ui: { \.lighting.linearRailEffect.orbitAmount }, settings: \.linearRailEffect.orbitAmount,
+            commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailOrbitSpeed,
             route: .look(.motion), section: "Linear Rail", order: 4,
-            uiRead: { $0.lighting.linearRailEffect.orbitSpeed },
-            uiWrite: { cache, value in
-                cache.lighting.linearRailEffect.orbitSpeed = value
-                cache.commitLinearRailEffect()
-            },
-            settingsRead: { $0.linearRailEffect.orbitSpeed },
-            settingsWrite: { settings, value in
-                var effect = settings.linearRailEffect
-                effect.orbitSpeed = value
-                settings.linearRailEffect = effect
-            }
+            ui: { \.lighting.linearRailEffect.orbitSpeed }, settings: \.linearRailEffect.orbitSpeed,
+            commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.maxRaySteps,
@@ -811,252 +606,143 @@ enum ParameterCatalog {
         staticDescriptor(
             ControlCatalog.coneMarchStrength,
             route: .quality(.tuning), section: "Acceleration", order: 0,
-            uiRead: { $0.quality.coneMarchStrength },
-            uiWrite: { cache, value in
-                cache.quality.coneMarchStrength = value
-                cache.push(\.coneMarchStrength, value: value)
-            },
-            settingsRead: { $0.coneMarchStrength },
-            settingsWrite: { $0.coneMarchStrength = $1 }
+            ui: { \.quality.coneMarchStrength }, settings: \.coneMarchStrength
         ),
         staticDescriptor(
             ControlCatalog.boundSpaceWidth,
             route: .shape(.bounding), section: "Bound to Space", order: 0,
-            uiRead: { $0.quality.boundSpaceWidth },
-            uiWrite: { cache, value in
-                cache.quality.boundSpaceWidth = value
-                cache.push(\.boundSpaceWidth, value: value)
-            },
-            settingsRead: { $0.boundSpaceWidth },
-            settingsWrite: { $0.boundSpaceWidth = $1 }
+            ui: { \.quality.boundSpaceWidth }, settings: \.boundSpaceWidth
         ),
         staticDescriptor(
             ControlCatalog.boundSpaceDepth,
             route: .shape(.bounding), section: "Bound to Space", order: 1,
-            uiRead: { $0.quality.boundSpaceDepth },
-            uiWrite: { cache, value in
-                cache.quality.boundSpaceDepth = value
-                cache.push(\.boundSpaceDepth, value: value)
-            },
-            settingsRead: { $0.boundSpaceDepth },
-            settingsWrite: { $0.boundSpaceDepth = $1 }
+            ui: { \.quality.boundSpaceDepth }, settings: \.boundSpaceDepth
         ),
         staticDescriptor(
             ControlCatalog.boundSpaceHeight,
             route: .shape(.bounding), section: "Bound to Space", order: 2,
-            uiRead: { $0.quality.boundSpaceHeight },
-            uiWrite: { cache, value in
-                cache.quality.boundSpaceHeight = value
-                cache.push(\.boundSpaceHeight, value: value)
-            },
-            settingsRead: { $0.boundSpaceHeight },
-            settingsWrite: { $0.boundSpaceHeight = $1 }
+            ui: { \.quality.boundSpaceHeight }, settings: \.boundSpaceHeight
         ),
         staticDescriptor(
             ControlCatalog.boundAmbientStrength,
             route: .shape(.bounding), section: "Bound to Space", order: 3,
-            uiRead: { $0.quality.boundAmbientStrength },
-            uiWrite: { cache, value in
-                cache.quality.boundAmbientStrength = value
-                cache.push(\.boundAmbientStrength, value: value)
-            },
-            settingsRead: { $0.boundAmbientStrength },
-            settingsWrite: { $0.boundAmbientStrength = $1 }
+            ui: { \.quality.boundAmbientStrength }, settings: \.boundAmbientStrength
         ),
         staticDescriptor(
             ControlCatalog.boundingShapeRadius,
             route: .shape(.bounding), section: "Shape", order: 0,
-            uiRead: { $0.quality.boundingShapeRadius },
-            uiWrite: { cache, value in
-                cache.quality.boundingShapeRadius = value
-                cache.push(\.boundingShapeRadius, value: value)
-            },
-            settingsRead: { $0.boundingShapeRadius },
-            settingsWrite: { $0.boundingShapeRadius = $1 }
+            ui: { \.quality.boundingShapeRadius }, settings: \.boundingShapeRadius
         ),
         staticDescriptor(
             ControlCatalog.boundingShapeShadowDepth,
             route: .shape(.bounding), section: "Shape", order: 1,
-            uiRead: { $0.quality.boundingShapeShadowDepth },
-            uiWrite: { cache, value in
-                cache.quality.boundingShapeShadowDepth = value
-                cache.push(\.boundingShapeShadowDepth, value: value)
-            },
-            settingsRead: { $0.boundingShapeShadowDepth },
-            settingsWrite: { $0.boundingShapeShadowDepth = $1 }
+            ui: { \.quality.boundingShapeShadowDepth }, settings: \.boundingShapeShadowDepth
         ),
         staticDescriptor(
             ControlCatalog.surroundingsStrength,
             route: .shape(.bounding), section: "Surroundings", order: 0,
             requiredPlatformCapabilities: [.spatialMenu],
-            uiRead: { $0.quality.envScrunchStrength },
-            uiWrite: { cache, value in
-                cache.quality.envScrunchStrength = value
-                cache.push(\.envScrunchStrength, value: value)
-            },
-            settingsRead: { $0.envScrunchStrength },
-            settingsWrite: { $0.envScrunchStrength = $1 }
+            ui: { \.quality.envScrunchStrength }, settings: \.envScrunchStrength
         ),
         staticDescriptor(
             ControlCatalog.surroundingsReach,
             route: .shape(.bounding), section: "Surroundings", order: 1,
             requiredPlatformCapabilities: [.spatialMenu],
-            uiRead: { $0.quality.envScrunchReach },
-            uiWrite: { cache, value in
-                cache.quality.envScrunchReach = value
-                cache.push(\.envScrunchReach, value: value)
-            },
-            settingsRead: { $0.envScrunchReach },
-            settingsWrite: { $0.envScrunchReach = $1 }
+            ui: { \.quality.envScrunchReach }, settings: \.envScrunchReach
         ),
         staticDescriptor(
             ControlCatalog.surroundingsBlendWidth,
             route: .shape(.bounding), section: "Surroundings", order: 2,
             requiredPlatformCapabilities: [.spatialMenu],
-            uiRead: { $0.quality.envScrunchContainFeather },
-            uiWrite: { cache, value in
-                cache.quality.envScrunchContainFeather = value
-                cache.push(\.envScrunchContainFeather, value: value)
-            },
-            settingsRead: { $0.envScrunchContainFeather },
-            settingsWrite: { $0.envScrunchContainFeather = $1 }
+            ui: { \.quality.envScrunchContainFeather }, settings: \.envScrunchContainFeather
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeContrast,
             route: .look(.grading), section: "Color Grade", order: 1,
-            uiRead: { $0.color.colorSchemeContrast },
-            uiWrite: { cache, value in cache.color.colorSchemeContrast = value; cache.push(\.colorSchemeContrast, value: value) },
-            settingsRead: { $0.colorSchemeContrast }, settingsWrite: { $0.colorSchemeContrast = $1 }
+            ui: { \.color.colorSchemeContrast }, settings: \.colorSchemeContrast
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeVibrance,
             route: .look(.grading), section: "Color Grade", order: 2,
-            uiRead: { $0.color.colorSchemeVibrance },
-            uiWrite: { cache, value in cache.color.colorSchemeVibrance = value; cache.push(\.colorSchemeVibrance, value: value) },
-            settingsRead: { $0.colorSchemeVibrance }, settingsWrite: { $0.colorSchemeVibrance = $1 }
+            ui: { \.color.colorSchemeVibrance }, settings: \.colorSchemeVibrance
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeCurve,
             route: .look(.grading), section: "Color Grade", order: 3,
-            uiRead: { $0.color.colorSchemeCurve },
-            uiWrite: { cache, value in cache.color.colorSchemeCurve = value; cache.push(\.colorSchemeCurve, value: value) },
-            settingsRead: { $0.colorSchemeCurve }, settingsWrite: { $0.colorSchemeCurve = $1 }
+            ui: { \.color.colorSchemeCurve }, settings: \.colorSchemeCurve
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeShadows,
             route: .look(.grading), section: "Color Grade", order: 4,
-            uiRead: { $0.color.colorSchemeShadows },
-            uiWrite: { cache, value in cache.color.colorSchemeShadows = value; cache.push(\.colorSchemeShadows, value: value) },
-            settingsRead: { $0.colorSchemeShadows }, settingsWrite: { $0.colorSchemeShadows = $1 }
+            ui: { \.color.colorSchemeShadows }, settings: \.colorSchemeShadows
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeHighlights,
             route: .look(.grading), section: "Color Grade", order: 5,
-            uiRead: { $0.color.colorSchemeHighlights },
-            uiWrite: { cache, value in cache.color.colorSchemeHighlights = value; cache.push(\.colorSchemeHighlights, value: value) },
-            settingsRead: { $0.colorSchemeHighlights }, settingsWrite: { $0.colorSchemeHighlights = $1 }
+            ui: { \.color.colorSchemeHighlights }, settings: \.colorSchemeHighlights
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeGamma,
             route: .look(.grading), section: "Color Grade", order: 6,
-            uiRead: { $0.color.colorSchemeGamma },
-            uiWrite: { cache, value in cache.color.colorSchemeGamma = value; cache.push(\.colorSchemeGamma, value: value) },
-            settingsRead: { $0.colorSchemeGamma }, settingsWrite: { $0.colorSchemeGamma = $1 }
+            ui: { \.color.colorSchemeGamma }, settings: \.colorSchemeGamma
         ),
         staticDescriptor(
             ControlCatalog.lightingSoftness,
             route: .look(.grading), section: "Lighting Finish", order: 0,
-            uiRead: { $0.color.lightingSoftness },
-            uiWrite: { cache, value in cache.color.lightingSoftness = value; cache.push(\.lightingSoftness, value: value) },
-            settingsRead: { $0.lightingSoftness }, settingsWrite: { $0.lightingSoftness = $1 }
+            ui: { \.color.lightingSoftness }, settings: \.lightingSoftness
         ),
         staticDescriptor(
             ControlCatalog.cellShadingLevels,
             route: .look(.grading), section: "Lighting Finish", order: 1,
-            uiRead: { $0.color.cellShadingLevels },
-            uiWrite: { cache, value in cache.color.cellShadingLevels = value; cache.push(\.cellShadingLevels, value: value) },
-            settingsRead: { $0.cellShadingLevels }, settingsWrite: { $0.cellShadingLevels = $1 }
+            ui: { \.color.cellShadingLevels }, settings: \.cellShadingLevels
         ),
         staticDescriptor(
             ControlCatalog.aoStrength,
             route: .look(.grading), section: "Lighting Finish", order: 2,
-            uiRead: { $0.color.aoStrength },
-            uiWrite: { cache, value in cache.color.aoStrength = value; cache.push(\.aoStrength, value: value) },
-            settingsRead: { $0.aoStrength }, settingsWrite: { $0.aoStrength = $1 }
+            ui: { \.color.aoStrength }, settings: \.aoStrength
         ),
         staticDescriptor(
             ControlCatalog.tonemapStrength,
             route: .look(.grading), section: "Lighting Finish", order: 3,
-            uiRead: { $0.color.tonemapStrength },
-            uiWrite: { cache, value in cache.color.tonemapStrength = value; cache.push(\.tonemapStrength, value: value) },
-            settingsRead: { $0.tonemapStrength }, settingsWrite: { $0.tonemapStrength = $1 }
+            ui: { \.color.tonemapStrength }, settings: \.tonemapStrength
         ),
         staticDescriptor(
             ControlCatalog.vignetteStrength,
             route: .look(.grading), section: "Lighting Finish", order: 4,
-            uiRead: { $0.color.vignetteStrength },
-            uiWrite: { cache, value in cache.color.vignetteStrength = value; cache.push(\.vignetteStrength, value: value) },
-            settingsRead: { $0.vignetteStrength }, settingsWrite: { $0.vignetteStrength = $1 }
+            ui: { \.color.vignetteStrength }, settings: \.vignetteStrength
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeAutoInterval,
             route: .look(.motion), section: "Automatic Color", order: 0,
-            uiRead: { $0.color.colorSchemeAutoInterval },
-            uiWrite: { cache, value in cache.color.colorSchemeAutoInterval = value; cache.push(\.colorSchemeAutoInterval, value: value) },
-            settingsRead: { $0.colorSchemeAutoInterval }, settingsWrite: { $0.colorSchemeAutoInterval = $1 }
+            ui: { \.color.colorSchemeAutoInterval }, settings: \.colorSchemeAutoInterval
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeTransitionDuration,
             route: .look(.motion), section: "Automatic Color", order: 1,
-            uiRead: { $0.color.colorSchemeTransitionDuration },
-            uiWrite: { cache, value in cache.color.colorSchemeTransitionDuration = value; cache.push(\.colorSchemeTransitionDuration, value: value) },
-            settingsRead: { $0.colorSchemeTransitionDuration }, settingsWrite: { $0.colorSchemeTransitionDuration = $1 }
+            ui: { \.color.colorSchemeTransitionDuration }, settings: \.colorSchemeTransitionDuration
         ),
         staticDescriptor(
             ControlCatalog.safetyBubbleMixedRadius,
             route: .shape(.space), section: "Safety", order: 1,
             requiredPlatformCapabilities: [.spatialMenu],
-            uiRead: { $0.safetyBubble.mixedRadius },
-            uiWrite: { cache, value in
-                cache.safetyBubble.mixedRadius = value
-                cache.push(\.safetyBubbleMixedRadius, value: value)
-            },
-            settingsRead: { $0.safetyBubbleMixedRadius },
-            settingsWrite: { $0.safetyBubbleMixedRadius = $1 }
+            ui: { \.safetyBubble.mixedRadius }, settings: \.safetyBubbleMixedRadius
         ),
         staticDescriptor(
             ControlCatalog.safetyBubbleBlend,
             route: .shape(.space), section: "Safety", order: 2,
-            uiRead: { $0.safetyBubble.strength },
-            uiWrite: { cache, value in
-                cache.safetyBubble.strength = value
-                cache.push(\.safetyBubbleBlend, value: value)
-            },
-            settingsRead: { $0.safetyBubbleBlend },
-            settingsWrite: { $0.safetyBubbleBlend = $1 }
+            ui: { \.safetyBubble.strength }, settings: \.safetyBubbleBlend
         ),
         staticDescriptor(
             ControlCatalog.platformRadius,
             route: .settings(.display), section: "Platform", order: 0,
             requiredPlatformCapabilities: [.spatialMenu],
-            uiRead: { $0.display.platformRadius },
-            uiWrite: { cache, value in
-                cache.display.platformRadius = value
-                cache.commitPlatformRadius()
-            },
-            settingsRead: { $0.platformRadius },
-            settingsWrite: { $0.platformRadius = $1 }
+            ui: { \.display.platformRadius }, settings: \.platformRadius,
+            commit: { $0.commitPlatformRadius() }
         ),
         staticDescriptor(
             ControlCatalog.deIterationMismatch,
             route: .settings(.advanced), section: "Compatibility", order: 0,
-            uiRead: { $0.display.deIterationMismatch },
-            uiWrite: { cache, value in
-                cache.display.deIterationMismatch = value
-                cache.push(\.deIterationMismatch, value: value)
-            },
-            settingsRead: { $0.deIterationMismatch },
-            settingsWrite: { $0.deIterationMismatch = $1 }
+            ui: { \.display.deIterationMismatch }, settings: \.deIterationMismatch
         ),
         staticDescriptor(
             ControlCatalog.edgeStrength,
@@ -1069,18 +755,14 @@ enum ParameterCatalog {
         staticDescriptor(
             ControlCatalog.edgeThreshold,
             route: .look(.grading), section: "Edge Detection (Canny-style)", order: 1,
-            uiRead: { $0.lighting.edgeDetectionEffect.threshold },
-            uiWrite: { cache, value in cache.lighting.edgeDetectionEffect.threshold = value; cache.commitEdgeDetectionEffect() },
-            settingsRead: { $0.edgeDetectionEffect.threshold },
-            settingsWrite: { settings, value in var effect = settings.edgeDetectionEffect; effect.threshold = value; settings.edgeDetectionEffect = effect }
+            ui: { \.lighting.edgeDetectionEffect.threshold }, settings: \.edgeDetectionEffect.threshold,
+            commit: { $0.commitEdgeDetectionEffect() }
         ),
         staticDescriptor(
             ControlCatalog.edgeSoftness,
             route: .look(.grading), section: "Edge Detection (Canny-style)", order: 2,
-            uiRead: { $0.lighting.edgeDetectionEffect.softness },
-            uiWrite: { cache, value in cache.lighting.edgeDetectionEffect.softness = value; cache.commitEdgeDetectionEffect() },
-            settingsRead: { $0.edgeDetectionEffect.softness },
-            settingsWrite: { settings, value in var effect = settings.edgeDetectionEffect; effect.softness = value; settings.edgeDetectionEffect = effect }
+            ui: { \.lighting.edgeDetectionEffect.softness }, settings: \.edgeDetectionEffect.softness,
+            commit: { $0.commitEdgeDetectionEffect() }
         ),
         staticDescriptor(
             ControlCatalog.edgeWindowRadius,

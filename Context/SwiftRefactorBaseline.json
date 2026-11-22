@@ -1,0 +1,1124 @@
+{
+  "date": "2026-11-22",
+  "branch": "codex/swift-architecture-refactor",
+  "base_commit": "6b483dd216b5858299ca9adfd467bbcd93f26bee",
+  "includes_prior_staged_changes": true,
+  "production": {
+    "Threshold/Collaboration/FractalShareSession.swift": {
+      "lines": 274,
+      "nonblank": 221,
+      "bytes": 9681
+    },
+    "Threshold/Collaboration/FractalShareActivity.swift": {
+      "lines": 159,
+      "nonblank": 137,
+      "bytes": 7416
+    },
+    "Threshold/App/ControlFinderView.swift": {
+      "lines": 869,
+      "nonblank": 801,
+      "bytes": 34116
+    },
+    "Threshold/App/AppIcons.swift": {
+      "lines": 181,
+      "nonblank": 177,
+      "bytes": 8430
+    },
+    "Threshold/App/InputOwnershipStore.swift": {
+      "lines": 42,
+      "nonblank": 36,
+      "bytes": 1346
+    },
+    "Threshold/App/ContentView+FractalTab.swift": {
+      "lines": 1727,
+      "nonblank": 1596,
+      "bytes": 86538
+    },
+    "Threshold/App/LightingTypes.swift": {
+      "lines": 845,
+      "nonblank": 711,
+      "bytes": 31588
+    },
+    "Threshold/App/MetalProjectApp.swift": {
+      "lines": 312,
+      "nonblank": 291,
+      "bytes": 15921
+    },
+    "Threshold/App/FirstLaunchWelcomePage.swift": {
+      "lines": 80,
+      "nonblank": 78,
+      "bytes": 4220
+    },
+    "Threshold/App/ThresholdError.swift": {
+      "lines": 191,
+      "nonblank": 166,
+      "bytes": 7564
+    },
+    "Threshold/App/ContentView+GesturesTab.swift": {
+      "lines": 135,
+      "nonblank": 116,
+      "bytes": 6070
+    },
+    "Threshold/App/PrimitivesSection.swift": {
+      "lines": 554,
+      "nonblank": 516,
+      "bytes": 23275
+    },
+    "Threshold/App/AppModel+RendererActivation.swift": {
+      "lines": 86,
+      "nonblank": 74,
+      "bytes": 3000
+    },
+    "Threshold/App/TransformationsSection.swift": {
+      "lines": 2543,
+      "nonblank": 2374,
+      "bytes": 110124
+    },
+    "Threshold/App/FirstLaunchWindowView.swift": {
+      "lines": 938,
+      "nonblank": 857,
+      "bytes": 39069
+    },
+    "Threshold/App/ContentView+AnimateTab.swift": {
+      "lines": 185,
+      "nonblank": 173,
+      "bytes": 8441
+    },
+    "Threshold/App/TwistShapingSection.swift": {
+      "lines": 91,
+      "nonblank": 81,
+      "bytes": 3747
+    },
+    "Threshold/App/MenuChrome.swift": {
+      "lines": 48,
+      "nonblank": 43,
+      "bytes": 1960
+    },
+    "Threshold/App/AppModel.swift": {
+      "lines": 1730,
+      "nonblank": 1523,
+      "bytes": 80942
+    },
+    "Threshold/App/AppModel+ExternalImport.swift": {
+      "lines": 495,
+      "nonblank": 453,
+      "bytes": 21435
+    },
+    "Threshold/App/ThresholdiOSApp.swift": {
+      "lines": 592,
+      "nonblank": 558,
+      "bytes": 28088
+    },
+    "Threshold/App/ContentView+EffectsTab.swift": {
+      "lines": 512,
+      "nonblank": 484,
+      "bytes": 27011
+    },
+    "Threshold/App/AppLifecycle.swift": {
+      "lines": 32,
+      "nonblank": 29,
+      "bytes": 941
+    },
+    "Threshold/App/StorageModeChoiceSheet.swift": {
+      "lines": 83,
+      "nonblank": 77,
+      "bytes": 3179
+    },
+    "Threshold/App/AppModel+PerformanceReporting.swift": {
+      "lines": 53,
+      "nonblank": 49,
+      "bytes": 2003
+    },
+    "Threshold/App/PGOProfile.swift": {
+      "lines": 59,
+      "nonblank": 54,
+      "bytes": 2525
+    },
+    "Threshold/App/DesignSystem.swift": {
+      "lines": 161,
+      "nonblank": 145,
+      "bytes": 6034
+    },
+    "Threshold/App/AppIntents.swift": {
+      "lines": 612,
+      "nonblank": 523,
+      "bytes": 23403
+    },
+    "Threshold/App/ContentViewHelpers.swift": {
+      "lines": 646,
+      "nonblank": 589,
+      "bytes": 24875
+    },
+    "Threshold/App/PlatformProfile.swift": {
+      "lines": 80,
+      "nonblank": 69,
+      "bytes": 2521
+    },
+    "Threshold/App/SceneFrameCoordinator.swift": {
+      "lines": 34,
+      "nonblank": 31,
+      "bytes": 1571
+    },
+    "Threshold/App/ContentViewComponents.swift": {
+      "lines": 810,
+      "nonblank": 733,
+      "bytes": 33920
+    },
+    "Threshold/App/AppModel+SurfaceEffects.swift": {
+      "lines": 63,
+      "nonblank": 59,
+      "bytes": 2784
+    },
+    "Threshold/App/ContentView+ColoringTab.swift": {
+      "lines": 611,
+      "nonblank": 578,
+      "bytes": 29852
+    },
+    "Threshold/App/PlatformUIAdapters.swift": {
+      "lines": 101,
+      "nonblank": 94,
+      "bytes": 3191
+    },
+    "Threshold/App/ContentView+GestureHands.swift": {
+      "lines": 490,
+      "nonblank": 439,
+      "bytes": 21369
+    },
+    "Threshold/App/ContentViewModifiers.swift": {
+      "lines": 48,
+      "nonblank": 44,
+      "bytes": 1112
+    },
+    "Threshold/App/ParameterScrubInput.swift": {
+      "lines": 125,
+      "nonblank": 109,
+      "bytes": 4201
+    },
+    "Threshold/App/FormulaCatalog.swift": {
+      "lines": 267,
+      "nonblank": 227,
+      "bytes": 9972
+    },
+    "Threshold/App/AppModel+SceneLoading.swift": {
+      "lines": 384,
+      "nonblank": 374,
+      "bytes": 20087
+    },
+    "Threshold/App/TransformationEquationUnlock.swift": {
+      "lines": 1528,
+      "nonblank": 1407,
+      "bytes": 67194
+    },
+    "Threshold/App/ErrorReporter.swift": {
+      "lines": 104,
+      "nonblank": 81,
+      "bytes": 3060
+    },
+    "Threshold/App/ControlStateStore.swift": {
+      "lines": 956,
+      "nonblank": 862,
+      "bytes": 43158
+    },
+    "Threshold/App/ContentView.swift": {
+      "lines": 2015,
+      "nonblank": 1825,
+      "bytes": 83319
+    },
+    "Threshold/App/ThresholdMacApp.swift": {
+      "lines": 1492,
+      "nonblank": 1356,
+      "bytes": 62533
+    },
+    "Threshold/App/ContentView+SettingsTab.swift": {
+      "lines": 1021,
+      "nonblank": 943,
+      "bytes": 48439
+    },
+    "Threshold/App/ModuleSectionView.swift": {
+      "lines": 232,
+      "nonblank": 217,
+      "bytes": 11295
+    },
+    "Threshold/App/FractalTypeDescriptor.swift": {
+      "lines": 619,
+      "nonblank": 561,
+      "bytes": 27662
+    },
+    "Threshold/App/FractalModelType.swift": {
+      "lines": 168,
+      "nonblank": 152,
+      "bytes": 7965
+    },
+    "Threshold/App/AppModel+EmbeddedFormula.swift": {
+      "lines": 273,
+      "nonblank": 255,
+      "bytes": 13113
+    },
+    "Threshold/App/Navigation/RadialNavigation.swift": {
+      "lines": 660,
+      "nonblank": 597,
+      "bytes": 25472
+    },
+    "Threshold/App/Navigation/SpatialRadialNavigation.swift": {
+      "lines": 781,
+      "nonblank": 696,
+      "bytes": 24987
+    },
+    "Threshold/App/Navigation/RadialMenu.swift": {
+      "lines": 2548,
+      "nonblank": 2361,
+      "bytes": 107376
+    },
+    "Threshold/App/Navigation/SpatialRadialMenuView.swift": {
+      "lines": 719,
+      "nonblank": 674,
+      "bytes": 25764
+    },
+    "Threshold/App/Navigation/NavigationStore.swift": {
+      "lines": 648,
+      "nonblank": 594,
+      "bytes": 24881
+    },
+    "Threshold/App/Navigation/NavigationDestinations.swift": {
+      "lines": 339,
+      "nonblank": 301,
+      "bytes": 12336
+    },
+    "Threshold/App/Navigation/NavigationHierarchy.swift": {
+      "lines": 239,
+      "nonblank": 219,
+      "bytes": 8439
+    },
+    "Threshold/App/Navigation/RadialMenuProjectionFactory.swift": {
+      "lines": 354,
+      "nonblank": 333,
+      "bytes": 14653
+    },
+    "Threshold/App/Mac/MacRadialInputMonitor.swift": {
+      "lines": 150,
+      "nonblank": 133,
+      "bytes": 5837
+    },
+    "Threshold/App/Intents/ThresholdAppIntents.swift": {
+      "lines": 306,
+      "nonblank": 249,
+      "bytes": 10164
+    },
+    "Threshold/Animation/AnimationManager.swift": {
+      "lines": 2882,
+      "nonblank": 2572,
+      "bytes": 132086
+    },
+    "Threshold/Animation/MusicCueSceneGroupSequence.swift": {
+      "lines": 214,
+      "nonblank": 186,
+      "bytes": 7219
+    },
+    "Threshold/Animation/AnimationCurveViews.swift": {
+      "lines": 252,
+      "nonblank": 232,
+      "bytes": 10543
+    },
+    "Threshold/Animation/AnimationTypes.swift": {
+      "lines": 1453,
+      "nonblank": 1292,
+      "bytes": 73246
+    },
+    "Threshold/Animation/MusicCueSceneSwitchGate.swift": {
+      "lines": 56,
+      "nonblank": 49,
+      "bytes": 1789
+    },
+    "Threshold/Animation/AnimationViews.swift": {
+      "lines": 1861,
+      "nonblank": 1704,
+      "bytes": 79520
+    },
+    "Threshold/Audio/MusicTabView.swift": {
+      "lines": 2255,
+      "nonblank": 2061,
+      "bytes": 96470
+    },
+    "Threshold/Audio/AppleMusicServiceAdapter.swift": {
+      "lines": 190,
+      "nonblank": 166,
+      "bytes": 7458
+    },
+    "Threshold/Audio/MusicServiceProtocol.swift": {
+      "lines": 232,
+      "nonblank": 195,
+      "bytes": 10190
+    },
+    "Threshold/Audio/MusicReactiveTypes.swift": {
+      "lines": 770,
+      "nonblank": 688,
+      "bytes": 32134
+    },
+    "Threshold/Audio/AppleMusicServiceAdapterMac.swift": {
+      "lines": 162,
+      "nonblank": 138,
+      "bytes": 5187
+    },
+    "Threshold/Audio/MusicTabViewModel.swift": {
+      "lines": 176,
+      "nonblank": 146,
+      "bytes": 6321
+    },
+    "Threshold/Audio/MusicService.swift": {
+      "lines": 397,
+      "nonblank": 324,
+      "bytes": 18208
+    },
+    "Threshold/Audio/AudioBandMapping.swift": {
+      "lines": 24,
+      "nonblank": 23,
+      "bytes": 1291
+    },
+    "Threshold/Audio/AudioFeatureSnapshot.swift": {
+      "lines": 392,
+      "nonblank": 343,
+      "bytes": 13794
+    },
+    "Threshold/Audio/AudioAnalyzer.swift": {
+      "lines": 1147,
+      "nonblank": 1019,
+      "bytes": 47066
+    },
+    "Threshold/Audio/AppleMusicManagerMac.swift": {
+      "lines": 127,
+      "nonblank": 109,
+      "bytes": 4702
+    },
+    "Threshold/Audio/AudioFeatureMixer.swift": {
+      "lines": 96,
+      "nonblank": 86,
+      "bytes": 3878
+    },
+    "Threshold/Audio/MusicReactiveEngine.swift": {
+      "lines": 531,
+      "nonblank": 466,
+      "bytes": 25612
+    },
+    "Threshold/Audio/AudioHub.swift": {
+      "lines": 354,
+      "nonblank": 305,
+      "bytes": 13917
+    },
+    "Threshold/Audio/AppleMusicManager.swift": {
+      "lines": 654,
+      "nonblank": 574,
+      "bytes": 24979
+    },
+    "Threshold/Audio/SystemAudioTapCapture.swift": {
+      "lines": 8,
+      "nonblank": 8,
+      "bytes": 278
+    },
+    "Threshold/Audio/MusicLibraryWindow.swift": {
+      "lines": 430,
+      "nonblank": 381,
+      "bytes": 15126
+    },
+    "Threshold/Audio/AudioCaptureSource.swift": {
+      "lines": 208,
+      "nonblank": 186,
+      "bytes": 7460
+    },
+    "Threshold/Gestures/SingleHandDragGestureEngine.swift": {
+      "lines": 376,
+      "nonblank": 356,
+      "bytes": 14886
+    },
+    "Threshold/Gestures/FractalDefaultsStore.swift": {
+      "lines": 202,
+      "nonblank": 170,
+      "bytes": 8216
+    },
+    "Threshold/Gestures/TwoPointGrabGestureEngine.swift": {
+      "lines": 122,
+      "nonblank": 108,
+      "bytes": 4115
+    },
+    "Threshold/Gestures/PerFingerTapGestureEngine.swift": {
+      "lines": 290,
+      "nonblank": 254,
+      "bytes": 10692
+    },
+    "Threshold/Gestures/GrabZoomMapping.swift": {
+      "lines": 120,
+      "nonblank": 108,
+      "bytes": 6408
+    },
+    "Threshold/Gestures/MenuToggleGestureEngine.swift": {
+      "lines": 205,
+      "nonblank": 184,
+      "bytes": 9057
+    },
+    "Threshold/Gestures/ArmSliderGestureEngine.swift": {
+      "lines": 128,
+      "nonblank": 114,
+      "bytes": 4309
+    },
+    "Threshold/Gestures/TwoHandScalarGestureEngine.swift": {
+      "lines": 154,
+      "nonblank": 141,
+      "bytes": 6068
+    },
+    "Threshold/Gestures/GestureEngineContracts.swift": {
+      "lines": 84,
+      "nonblank": 78,
+      "bytes": 2959
+    },
+    "Threshold/Gestures/MenuToggleGestureMode.swift": {
+      "lines": 112,
+      "nonblank": 99,
+      "bytes": 4351
+    },
+    "Threshold/Gestures/FingerGestureAction.swift": {
+      "lines": 336,
+      "nonblank": 303,
+      "bytes": 12294
+    },
+    "Threshold/Gestures/GestureProcessor.swift": {
+      "lines": 540,
+      "nonblank": 485,
+      "bytes": 23497
+    },
+    "Threshold/Gestures/HandTrackingTypes.swift": {
+      "lines": 289,
+      "nonblank": 248,
+      "bytes": 12168
+    },
+    "Threshold/Parameters/LibraryLoadingStatus.swift": {
+      "lines": 20,
+      "nonblank": 17,
+      "bytes": 644
+    },
+    "Threshold/Parameters/ParameterPipeline.swift": {
+      "lines": 415,
+      "nonblank": 362,
+      "bytes": 18574
+    },
+    "Threshold/Parameters/LibraryStore.swift": {
+      "lines": 104,
+      "nonblank": 93,
+      "bytes": 3696
+    },
+    "Threshold/Parameters/GestureSensitivityStore.swift": {
+      "lines": 95,
+      "nonblank": 83,
+      "bytes": 3650
+    },
+    "Threshold/Parameters/QualityPreset.swift": {
+      "lines": 51,
+      "nonblank": 42,
+      "bytes": 2129
+    },
+    "Threshold/Parameters/RenderSettings.swift": {
+      "lines": 5337,
+      "nonblank": 4883,
+      "bytes": 256744
+    },
+    "Threshold/Parameters/SurfaceEffectConfig.swift": {
+      "lines": 78,
+      "nonblank": 71,
+      "bytes": 3956
+    },
+    "Threshold/Parameters/ModuleRegistry.swift": {
+      "lines": 151,
+      "nonblank": 131,
+      "bytes": 5520
+    },
+    "Threshold/Parameters/ControlSpec.swift": {
+      "lines": 607,
+      "nonblank": 509,
+      "bytes": 26865
+    },
+    "Threshold/Parameters/StorageLocation.swift": {
+      "lines": 240,
+      "nonblank": 204,
+      "bytes": 10135
+    },
+    "Threshold/Parameters/SpaceWarpStackSimplifier.swift": {
+      "lines": 109,
+      "nonblank": 100,
+      "bytes": 5700
+    },
+    "Threshold/Parameters/BackupMerge.swift": {
+      "lines": 51,
+      "nonblank": 47,
+      "bytes": 2072
+    },
+    "Threshold/Parameters/RenderParameterCatalog.swift": {
+      "lines": 197,
+      "nonblank": 177,
+      "bytes": 10727
+    },
+    "Threshold/Parameters/SpaceWarpStackModel.swift": {
+      "lines": 1065,
+      "nonblank": 995,
+      "bytes": 61002
+    },
+    "Threshold/Parameters/RenderSettingsSnapshot.swift": {
+      "lines": 388,
+      "nonblank": 366,
+      "bytes": 18248
+    },
+    "Threshold/Parameters/ParameterTargetID.swift": {
+      "lines": 115,
+      "nonblank": 104,
+      "bytes": 5796
+    },
+    "Threshold/Parameters/LibraryIndex.swift": {
+      "lines": 284,
+      "nonblank": 239,
+      "bytes": 11302
+    },
+    "Threshold/Parameters/ParameterNodeSystem.swift": {
+      "lines": 654,
+      "nonblank": 576,
+      "bytes": 28419
+    },
+    "Threshold/Parameters/ControlCatalogProjection.swift": {
+      "lines": 118,
+      "nonblank": 102,
+      "bytes": 4425
+    },
+    "Threshold/Parameters/GradientColorSystem.swift": {
+      "lines": 414,
+      "nonblank": 371,
+      "bytes": 17348
+    },
+    "Threshold/Parameters/Module.swift": {
+      "lines": 240,
+      "nonblank": 211,
+      "bytes": 13929
+    },
+    "Threshold/Parameters/ParameterCatalog.swift": {
+      "lines": 1352,
+      "nonblank": 1292,
+      "bytes": 70207
+    },
+    "Threshold/Parameters/AffineCoxeterGroup.swift": {
+      "lines": 115,
+      "nonblank": 105,
+      "bytes": 5866
+    },
+    "Threshold/Parameters/SettingsPersistence.swift": {
+      "lines": 481,
+      "nonblank": 429,
+      "bytes": 22291
+    },
+    "Threshold/Parameters/PresetManager.swift": {
+      "lines": 1852,
+      "nonblank": 1699,
+      "bytes": 85473
+    },
+    "Threshold/Parameters/FractalPreset.swift": {
+      "lines": 1926,
+      "nonblank": 1786,
+      "bytes": 107624
+    },
+    "Threshold/Parameters/Config/PerFractalGestureStore.swift": {
+      "lines": 47,
+      "nonblank": 40,
+      "bytes": 1925
+    },
+    "Threshold/Parameters/Config/GestureConfig.swift": {
+      "lines": 64,
+      "nonblank": 56,
+      "bytes": 4312
+    },
+    "Threshold/Parameters/Config/DisplayConfig.swift": {
+      "lines": 76,
+      "nonblank": 71,
+      "bytes": 4339
+    },
+    "Threshold/Parameters/Config/QualityConfig.swift": {
+      "lines": 508,
+      "nonblank": 454,
+      "bytes": 26362
+    },
+    "Threshold/Parameters/Config/LightingConfig.swift": {
+      "lines": 93,
+      "nonblank": 86,
+      "bytes": 5372
+    },
+    "Threshold/Parameters/Config/HandAttractionConfig.swift": {
+      "lines": 117,
+      "nonblank": 106,
+      "bytes": 6003
+    },
+    "Threshold/Parameters/Config/GeometryConfig.swift": {
+      "lines": 228,
+      "nonblank": 200,
+      "bytes": 8410
+    },
+    "Threshold/Parameters/Config/SafetyBubbleConfig.swift": {
+      "lines": 167,
+      "nonblank": 146,
+      "bytes": 6316
+    },
+    "Threshold/Parameters/Config/GestureDefaults.swift": {
+      "lines": 122,
+      "nonblank": 110,
+      "bytes": 6568
+    },
+    "Threshold/Parameters/Config/AudioReactiveConfig.swift": {
+      "lines": 67,
+      "nonblank": 58,
+      "bytes": 3727
+    },
+    "Threshold/Parameters/Config/ColorConfig.swift": {
+      "lines": 99,
+      "nonblank": 90,
+      "bytes": 5896
+    },
+    "Threshold/Rendering/ViewportSpatialUpscaler.swift": {
+      "lines": 318,
+      "nonblank": 292,
+      "bytes": 14289
+    },
+    "Threshold/Rendering/MacMotionSensor.swift": {
+      "lines": 10,
+      "nonblank": 10,
+      "bytes": 395
+    },
+    "Threshold/Rendering/RaymarchRenderView.swift": {
+      "lines": 2870,
+      "nonblank": 2644,
+      "bytes": 148383
+    },
+    "Threshold/Rendering/TouchVisualization.swift": {
+      "lines": 423,
+      "nonblank": 367,
+      "bytes": 15800
+    },
+    "Threshold/Rendering/MetalFXUnavailableUpscalers.swift": {
+      "lines": 55,
+      "nonblank": 42,
+      "bytes": 1975
+    },
+    "Threshold/Rendering/SpatialRadialMenuRenderer.swift": {
+      "lines": 758,
+      "nonblank": 702,
+      "bytes": 29072
+    },
+    "Threshold/Rendering/ViewportScaledRenderTarget.swift": {
+      "lines": 33,
+      "nonblank": 31,
+      "bytes": 1445
+    },
+    "Threshold/Rendering/StereoConvolutionFilter.swift": {
+      "lines": 112,
+      "nonblank": 104,
+      "bytes": 5646
+    },
+    "Threshold/Rendering/MetalFXTextureSupport.swift": {
+      "lines": 43,
+      "nonblank": 40,
+      "bytes": 1788
+    },
+    "Threshold/Rendering/ViewportTemporalUpscaler.swift": {
+      "lines": 436,
+      "nonblank": 404,
+      "bytes": 20439
+    },
+    "Threshold/Rendering/TiltMotionSensor.swift": {
+      "lines": 37,
+      "nonblank": 33,
+      "bytes": 1360
+    },
+    "Threshold/Rendering/FractalDistanceCache.swift": {
+      "lines": 852,
+      "nonblank": 795,
+      "bytes": 35002
+    },
+    "Threshold/Rendering/IOSMotionSensor.swift": {
+      "lines": 70,
+      "nonblank": 61,
+      "bytes": 2452
+    },
+    "Threshold/Rendering/EnvironmentSDF.swift": {
+      "lines": 501,
+      "nonblank": 463,
+      "bytes": 22997
+    },
+    "Threshold/Rendering/RendererTaskExecutor.swift": {
+      "lines": 79,
+      "nonblank": 68,
+      "bytes": 2690
+    },
+    "Threshold/Rendering/UIUpdateCoordinator.swift": {
+      "lines": 179,
+      "nonblank": 158,
+      "bytes": 6720
+    },
+    "Threshold/Rendering/Renderer.swift": {
+      "lines": 1518,
+      "nonblank": 1332,
+      "bytes": 75634
+    },
+    "Threshold/Rendering/Core/RendererGameState.swift": {
+      "lines": 450,
+      "nonblank": 417,
+      "bytes": 25157
+    },
+    "Threshold/Rendering/Core/FunctionConstantIndices.swift": {
+      "lines": 35,
+      "nonblank": 33,
+      "bytes": 1664
+    },
+    "Threshold/Rendering/Core/RendererFrameLoopHelpers.swift": {
+      "lines": 230,
+      "nonblank": 214,
+      "bytes": 10881
+    },
+    "Threshold/Rendering/Core/RendererScreenshot.swift": {
+      "lines": 274,
+      "nonblank": 244,
+      "bytes": 13097
+    },
+    "Threshold/Rendering/Core/ViewportBlitParams.swift": {
+      "lines": 30,
+      "nonblank": 28,
+      "bytes": 1418
+    },
+    "Threshold/Rendering/Core/SceneFrameEvaluator.swift": {
+      "lines": 169,
+      "nonblank": 160,
+      "bytes": 8563
+    },
+    "Threshold/Rendering/Core/RenderPrecompute.swift": {
+      "lines": 281,
+      "nonblank": 261,
+      "bytes": 15081
+    },
+    "Threshold/Rendering/Core/RenderModes.swift": {
+      "lines": 145,
+      "nonblank": 127,
+      "bytes": 6052
+    },
+    "Threshold/Rendering/Core/IOSViewportRenderConfiguration.swift": {
+      "lines": 54,
+      "nonblank": 48,
+      "bytes": 1530
+    },
+    "Threshold/Rendering/Core/RendererCoreTypes.swift": {
+      "lines": 22,
+      "nonblank": 18,
+      "bytes": 861
+    },
+    "Threshold/Rendering/Core/RendererMath.swift": {
+      "lines": 77,
+      "nonblank": 70,
+      "bytes": 3268
+    },
+    "Threshold/Rendering/Core/PipelineBuildRegistry.swift": {
+      "lines": 33,
+      "nonblank": 28,
+      "bytes": 1165
+    },
+    "Threshold/Rendering/Core/ViewportInput.swift": {
+      "lines": 507,
+      "nonblank": 448,
+      "bytes": 17379
+    },
+    "Threshold/Rendering/Core/PipelineBinaryArchive.swift": {
+      "lines": 260,
+      "nonblank": 243,
+      "bytes": 13494
+    },
+    "Threshold/Rendering/Core/RendererPipelineHelpers.swift": {
+      "lines": 166,
+      "nonblank": 151,
+      "bytes": 9558
+    },
+    "Threshold/Rendering/Core/RendererLoopSupport.swift": {
+      "lines": 58,
+      "nonblank": 52,
+      "bytes": 2297
+    },
+    "Threshold/Rendering/Core/LoadingFrameRenderer.swift": {
+      "lines": 40,
+      "nonblank": 39,
+      "bytes": 1822
+    },
+    "Threshold/Rendering/Core/RendererRenderSupport.swift": {
+      "lines": 419,
+      "nonblank": 384,
+      "bytes": 21734
+    },
+    "Threshold/Rendering/Core/RendererSetupAndSession.swift": {
+      "lines": 418,
+      "nonblank": 392,
+      "bytes": 20747
+    },
+    "Threshold/Rendering/Core/CustomShaderCompiler.swift": {
+      "lines": 420,
+      "nonblank": 379,
+      "bytes": 20658
+    },
+    "Threshold/Rendering/Core/RendererCustomShader.swift": {
+      "lines": 358,
+      "nonblank": 311,
+      "bytes": 17200
+    },
+    "Threshold/Rendering/Core/ViewportSpecializedPipelineCache.swift": {
+      "lines": 338,
+      "nonblank": 313,
+      "bytes": 15427
+    },
+    "Threshold/Rendering/Core/FramePath.swift": {
+      "lines": 21,
+      "nonblank": 20,
+      "bytes": 659
+    },
+    "Threshold/Rendering/Core/FramePacingTracker.swift": {
+      "lines": 112,
+      "nonblank": 99,
+      "bytes": 4261
+    },
+    "Threshold/Rendering/Core/AdaptiveRenderQualityController.swift": {
+      "lines": 111,
+      "nonblank": 103,
+      "bytes": 5470
+    },
+    "Threshold/Rendering/Core/BenchmarkManager.swift": {
+      "lines": 203,
+      "nonblank": 188,
+      "bytes": 9933
+    },
+    "Threshold/Rendering/Core/ScenePreparationState.swift": {
+      "lines": 33,
+      "nonblank": 29,
+      "bytes": 1521
+    },
+    "Threshold/Rendering/Core/UniformsBuilder.swift": {
+      "lines": 316,
+      "nonblank": 284,
+      "bytes": 15414
+    },
+    "Threshold/Rendering/Core/FrameCompletion.swift": {
+      "lines": 49,
+      "nonblank": 44,
+      "bytes": 1599
+    },
+    "Threshold/Rendering/Core/RendererPipelineCache.swift": {
+      "lines": 383,
+      "nonblank": 347,
+      "bytes": 19068
+    },
+    "Threshold/Rendering/Core/BoundedPipelineCache.swift": {
+      "lines": 44,
+      "nonblank": 39,
+      "bytes": 1379
+    },
+    "Threshold/Views/HandTrackingStatusView.swift": {
+      "lines": 52,
+      "nonblank": 48,
+      "bytes": 1826
+    },
+    "Threshold/Views/FormulaCodeEditorView.swift": {
+      "lines": 668,
+      "nonblank": 612,
+      "bytes": 28191
+    },
+    "Threshold/Views/LibraryLoadingBanner.swift": {
+      "lines": 26,
+      "nonblank": 24,
+      "bytes": 1027
+    },
+    "Threshold/Views/FormulaParamsEditor.swift": {
+      "lines": 698,
+      "nonblank": 630,
+      "bytes": 29399
+    },
+    "Threshold/Views/EffectsTabView.swift": {
+      "lines": 69,
+      "nonblank": 65,
+      "bytes": 2297
+    },
+    "Threshold/Views/ImmersiveSpaceAutoOpener.swift": {
+      "lines": 88,
+      "nonblank": 81,
+      "bytes": 3743
+    },
+    "Threshold/Views/SceneNavigationFeedbackOverlay.swift": {
+      "lines": 268,
+      "nonblank": 245,
+      "bytes": 10579
+    },
+    "Threshold/Views/GradientEditorView.swift": {
+      "lines": 319,
+      "nonblank": 286,
+      "bytes": 11919
+    },
+    "Threshold/Views/PresetViews.swift": {
+      "lines": 51,
+      "nonblank": 42,
+      "bytes": 1727
+    },
+    "Threshold/Views/ToggleImmersiveSpaceButton.swift": {
+      "lines": 215,
+      "nonblank": 194,
+      "bytes": 9071
+    },
+    "Threshold/Views/SceneTags.swift": {
+      "lines": 227,
+      "nonblank": 206,
+      "bytes": 8576
+    },
+    "Threshold/Views/FractalGridView.swift": {
+      "lines": 1617,
+      "nonblank": 1498,
+      "bytes": 70023
+    },
+    "Threshold/Views/FractalBrowserWindow.swift": {
+      "lines": 413,
+      "nonblank": 381,
+      "bytes": 16889
+    },
+    "Threshold/Views/ErrorBannerView.swift": {
+      "lines": 76,
+      "nonblank": 66,
+      "bytes": 2411
+    },
+    "Threshold/Views/LightingEffectsView.swift": {
+      "lines": 45,
+      "nonblank": 42,
+      "bytes": 1489
+    },
+    "Threshold/Views/SurfaceEffectsControls.swift": {
+      "lines": 189,
+      "nonblank": 178,
+      "bytes": 8577
+    },
+    "Threshold/Views/LibrarySidebar.swift": {
+      "lines": 92,
+      "nonblank": 80,
+      "bytes": 2882
+    },
+    "Threshold/Views/AutoExpandingPopover.swift": {
+      "lines": 133,
+      "nonblank": 123,
+      "bytes": 5301
+    },
+    "Threshold/Views/TransitionTabContent.swift": {
+      "lines": 408,
+      "nonblank": 365,
+      "bytes": 16196
+    },
+    "Threshold/Analytics/PerfSweepRunner.swift": {
+      "lines": 179,
+      "nonblank": 162,
+      "bytes": 7842
+    },
+    "Threshold/Analytics/PerformanceReport.swift": {
+      "lines": 323,
+      "nonblank": 291,
+      "bytes": 11747
+    },
+    "Threshold/Analytics/PerfLog.swift": {
+      "lines": 236,
+      "nonblank": 214,
+      "bytes": 9632
+    },
+    "Threshold/Analytics/MetricKitPerformanceReporter.swift": {
+      "lines": 89,
+      "nonblank": 75,
+      "bytes": 2640
+    },
+    "Threshold/Analytics/BenchmarkMode.swift": {
+      "lines": 22,
+      "nonblank": 20,
+      "bytes": 893
+    },
+    "Threshold/Analytics/UsageAnalytics.swift": {
+      "lines": 647,
+      "nonblank": 561,
+      "bytes": 26331
+    },
+    "Threshold/Analytics/MacBenchmarkHarness.swift": {
+      "lines": 1109,
+      "nonblank": 1026,
+      "bytes": 54488
+    },
+    "Threshold/Analytics/BenchmarkSweepPolicy.swift": {
+      "lines": 36,
+      "nonblank": 32,
+      "bytes": 1262
+    },
+    "Threshold/Analytics/RenderSignposts.swift": {
+      "lines": 85,
+      "nonblank": 78,
+      "bytes": 3776
+    },
+    "Threshold/Formulas/FormulaSourcePragmas.swift": {
+      "lines": 362,
+      "nonblank": 331,
+      "bytes": 15509
+    },
+    "Threshold/Formulas/FormulaEditorModel.swift": {
+      "lines": 465,
+      "nonblank": 420,
+      "bytes": 18777
+    },
+    "Threshold/Formulas/EmbeddedFormula.swift": {
+      "lines": 1179,
+      "nonblank": 1084,
+      "bytes": 51977
+    },
+    "Threshold/Formulas/FormulaLibraryStore.swift": {
+      "lines": 386,
+      "nonblank": 339,
+      "bytes": 16434
+    },
+    "Threshold/Formulas/MetalCompileDiagnostics.swift": {
+      "lines": 82,
+      "nonblank": 71,
+      "bytes": 3347
+    },
+    "Threshold/Formulas/Buddhabrot/BuddhabrotControlsView.swift": {
+      "lines": 309,
+      "nonblank": 274,
+      "bytes": 14382
+    },
+    "Threshold/Formulas/Buddhabrot/BuddhabrotRenderer.swift": {
+      "lines": 1648,
+      "nonblank": 1419,
+      "bytes": 76245
+    },
+    "ThresholdQuickLook/Thumbnail/ThumbnailProvider.swift": {
+      "lines": 40,
+      "nonblank": 35,
+      "bytes": 1831
+    },
+    "ThresholdQuickLook/Shared/HeadlessRenderer.swift": {
+      "lines": 513,
+      "nonblank": 470,
+      "bytes": 27342
+    },
+    "ThresholdQuickLook/Shared/ThresholdPreviewRender.swift": {
+      "lines": 140,
+      "nonblank": 126,
+      "bytes": 6700
+    },
+    "ThresholdQuickLook/Shared/RenderKitStubs.swift": {
+      "lines": 68,
+      "nonblank": 59,
+      "bytes": 2930
+    },
+    "ThresholdQuickLook/Preview/PreviewViewController.swift": {
+      "lines": 118,
+      "nonblank": 104,
+      "bytes": 5535
+    },
+    "ThresholdQuickLook/Preview/InteractiveFractalView.swift": {
+      "lines": 90,
+      "nonblank": 75,
+      "bytes": 3155
+    }
+  },
+  "baseline_commit": "6b483dd2"
+}

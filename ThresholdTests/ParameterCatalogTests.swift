@@ -63,6 +63,24 @@ struct ParameterCatalogTests {
         }
     }
 
+    @Test("Presentation controls preserve engine write semantics",
+          arguments: ParameterCatalog.presentationDescriptors.map(\.id))
+    @MainActor
+    func presentationWritesMatchEngine(_ id: String) throws {
+        let descriptor = try #require(ParameterCatalog.allByID[id])
+        let actual = RenderSettings()
+        let expected = RenderSettings()
+        let cache = ControlStateStore(renderSettings: actual)
+        for fraction: Float in [0.25, 0.75] {
+            let range = descriptor.spec.range
+            let value = range.lowerBound + (range.upperBound - range.lowerBound) * fraction
+            actual.withPersistenceSuppressed { descriptor.ui.write(cache, value) }
+            expected.withPersistenceSuppressed { descriptor.settings.write(expected, value) }
+            #expect(abs(descriptor.settings.read(actual) - descriptor.settings.read(expected)) < 0.0001,
+                    "UI and engine writes diverged for \(id)")
+        }
+    }
+
     @Test("Semantic control IDs are globally unique")
     func semanticIDsAreUnique() {
         let ids = ParameterCatalog.semanticDescriptors.map(\.id)
