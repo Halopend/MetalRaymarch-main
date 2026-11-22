@@ -163,7 +163,7 @@ struct FormulaEditorModelTests {
     func functionConstantIndices() {
         let indices = FunctionConstantIndex.shaderSpecializationCases.map(\.rawValue)
         #expect(Set(indices).count == indices.count)
-        #expect(indices == Array(0...18))
+        #expect(indices == Array(0...12) + Array(16...18))
         #expect(FunctionConstantIndex.sphereProjectionEnabled.rawValue == 17)
         #expect(FunctionConstantIndex.hasHandField.rawValue == 18)
     }

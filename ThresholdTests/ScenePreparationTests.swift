@@ -22,12 +22,15 @@ struct ScenePreparationTests {
             var state = ScenePreparationState()
             let pending = state.frameToPrepare(input)
             #expect(state.needsStartupPipeline(for: pending))
-            #expect(state.resolve(pending, ready: false) == nil)
-            let ready = state.resolve(pending, ready: true)
+            #expect(state.frameIfReady(pending, ready: false) == nil)
+            let ready = state.frameIfReady(pending, ready: true)
             #expect(ready?.settings.maxRaySteps == 88)
             #expect(ready?.settings.convolutionEffect == input.settings.convolutionEffect)
             #expect(settings.renderQuality == renderQuality)
             #expect(ready?.settings.resolutionScale == input.settings.resolutionScale)
+            // Resource readiness alone does not mark the scene as visible.
+            #expect(state.needsStartupPipeline(for: pending))
+            state.didSubmit(pending)
             #expect(!state.needsStartupPipeline(for: pending))
         }
     }
@@ -39,13 +42,13 @@ struct ScenePreparationTests {
             var state = ScenePreparationState()
             settings.fractalIterations = 7
             let pending = state.frameToPrepare(frame(settings))
-            #expect(state.resolve(pending, ready: false) == nil)
+            #expect(state.frameIfReady(pending, ready: false) == nil)
             settings.fractalIterations = 8
             let latest = frame(settings, time: 2)
             let stable = state.frameToPrepare(latest)
             #expect(stable.settings.fractalIterations == 7)
             #expect(stable.timestamp == 1)
-            _ = state.resolve(stable, ready: true)
+            state.didSubmit(stable)
             let live = state.frameToPrepare(latest)
             #expect(live.settings.fractalIterations == 8)
             #expect(live.timestamp == 2)
@@ -56,24 +59,26 @@ struct ScenePreparationTests {
     func replacement() {
         let settings = RenderSettings()
         var state = ScenePreparationState()
-        _ = state.resolve(state.frameToPrepare(frame(settings)), ready: true)
+        let first = state.frameToPrepare(frame(settings))
+        state.didSubmit(first)
         let second = state.frameToPrepare(frame(settings, generation: 2))
         #expect(state.needsStartupPipeline(for: second))
-        #expect(state.resolve(second, ready: false) == nil)
+        #expect(state.frameIfReady(second, ready: false) == nil)
         let third = state.frameToPrepare(frame(settings, generation: 3))
         #expect(third.sceneGeneration == 3)
-        #expect(state.resolve(third, ready: false) == nil)
-        #expect(state.resolve(third, ready: true)?.sceneGeneration == 3)
+        #expect(state.frameIfReady(third, ready: false) == nil)
+        #expect(state.frameIfReady(third, ready: true)?.sceneGeneration == 3)
     }
 
     @Test("Enabling an effect keeps the whole previous frame until its pipeline is ready")
     func effectActivation() {
         let settings = RenderSettings()
         var state = ScenePreparationState()
-        _ = state.resolve(state.frameToPrepare(frame(settings)), ready: true)
+        let first = state.frameToPrepare(frame(settings))
+        state.didSubmit(first)
         let next = state.frameToPrepare(frame(settings, time: 2))
-        #expect(state.resolve(next, ready: false)?.timestamp == 1)
-        #expect(state.resolve(next, ready: true)?.timestamp == 2)
+        #expect(state.frameIfReady(next, ready: false)?.timestamp == 1)
+        #expect(state.frameIfReady(next, ready: true)?.timestamp == 2)
     }
 
     @Test("A newly prepared shader replaces an unbound startup snapshot")
@@ -81,7 +86,7 @@ struct ScenePreparationTests {
         let settings = RenderSettings()
         var state = ScenePreparationState()
         let unbound = state.frameToPrepare(frame(settings))
-        #expect(state.resolve(unbound, ready: false) == nil)
+        #expect(state.frameIfReady(unbound, ready: false) == nil)
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try #require(MetalLibraryCache.bundledDefaultLibrary(device: device))
         let pipeline = try StereoConvolutionFilter.buildPipeline(device: device, format: .rgba16Float)
@@ -93,6 +98,6 @@ struct ScenePreparationTests {
         let next = state.frameToPrepare(bound)
         #expect(next.settings.shaderBinding?.id == binding.id)
         #expect(next.timestamp == 2)
-        #expect(state.resolve(next, ready: true)?.settings.shaderBinding?.id == binding.id)
+        #expect(state.frameIfReady(next, ready: true)?.settings.shaderBinding?.id == binding.id)
     }
 }

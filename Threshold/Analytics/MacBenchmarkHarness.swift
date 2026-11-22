@@ -201,7 +201,6 @@ enum MacBenchmarkHarness {
             case "smartAdvanceEnabled":          qc.smartAdvanceEnabled = v != 0
             case "boundingSphereSkipEnabled":    qc.boundingSphereSkipEnabled = v != 0
             case "zoomFogCompensationEnabled":   qc.zoomFogCompensationEnabled = v != 0
-            case "coherentPacketEnabled":        qc.coherentPacketEnabled = v != 0
             case "foveationStrength":            qc.foveationStrength = v
             case "baseFractalIterations":        qc.baseFractalIterations = Int(v)
             case "baseMaxRaySteps":              qc.baseMaxRaySteps = Int(v)
@@ -303,9 +302,6 @@ enum MacBenchmarkHarness {
                 setB(deTailBaked, FunctionConstantIndex.hasEnvScrunch.rawValue)
                 setB(deTailBaked, FunctionConstantIndex.hasHandField.rawValue)
             }
-            setB(false, FunctionConstantIndex.warmStart.rawValue)
-            setB(false, FunctionConstantIndex.coarseWarmStart.rawValue)
-            setB(false, FunctionConstantIndex.coherentPacketEnabled.rawValue)
             return c
         }
 

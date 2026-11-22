@@ -83,8 +83,6 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
     @discardableResult
     func activate(_ formula: EmbeddedFormula?,
                   surfaceEffect: SurfaceEffectConfig = .standard,
-                  warpStackSource: String? = nil,
-                  warpStackSignature: String = "s0",
                   device: MTLDevice,
                   builder: ViewportSpecializedPipelineBuilder,
                   force: Bool = false) async throws -> SceneShaderBinding? {
@@ -96,19 +94,18 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
         let isWarp = (formula?.effectKind == .spaceWarp)
         let fractalEffect = isWarp ? nil : formula
         let warpEffect = isWarp ? formula : nil
-        let hasEffect = (formula != nil) || (warpStackSource != nil) || surfaceEffect.customEffect != nil
+        let hasEffect = (formula != nil) || surfaceEffect.customEffect != nil
         guard hasEffect else {
             try publish(library: nil, hash: nil, pipeline: nil, generation: activation)
             // Hash-namespaced pipelines remain in the bounded LRU for reuse.
             return nil
         }
-        let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
+        let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, surface: surfaceEffect.customEffect)
         let current = snapshot()
         if !force, current.hash == newHash, let library = current.library, let pipeline = current.pipeline {
             return SceneShaderBinding(library: library, hash: newHash, pipeline: pipeline, formula: formula, surfaceEffect: surfaceEffect)
         }
-        let compiled = try await sharedCompiler(device: device).library(forFractal: fractalEffect, spaceWarp: warpEffect,
-                                                                        warpStackSource: warpStackSource, warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
+        let compiled = try await sharedCompiler(device: device).library(forFractal: fractalEffect, spaceWarp: warpEffect, surface: surfaceEffect.customEffect)
         let pipeline = try await builder.prepareGeneric(library: compiled, hash: newHash)
         // The caller was cancelled (e.g. the formula editor was dismissed) or a
         // newer activation has since started: leave whatever is current alone.
@@ -129,8 +126,6 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
     /// the eventual activation reuses.
     func prewarm(_ formula: EmbeddedFormula,
                  surfaceEffect: SurfaceEffectConfig = .standard,
-                 warpStackSource: String?,
-                 warpStackSignature: String,
                  device: MTLDevice,
                  builder: ViewportSpecializedPipelineBuilder) async throws {
         let isWarp = (formula.effectKind == .spaceWarp)
@@ -138,13 +133,10 @@ final class ViewportCustomShaderBox: @unchecked Sendable {
         let warpEffect = isWarp ? formula : nil
         let library = try await sharedCompiler(device: device).library(
             forFractal: fractalEffect,
-            spaceWarp: warpEffect,
-            warpStackSource: warpStackSource,
-            warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
+            spaceWarp: warpEffect, surface: surfaceEffect.customEffect)
         let hash = CustomShaderCompiler.combinedHash(
             fractal: fractalEffect,
-            spaceWarp: warpEffect,
-            warpStackSignature: warpStackSignature, surface: surfaceEffect.customEffect)
+            spaceWarp: warpEffect, surface: surfaceEffect.customEffect)
         _ = try await builder.prepareGeneric(library: library, hash: hash)
     }
 
@@ -1575,13 +1567,9 @@ final class ViewportRenderer {
         let builder = specializedPipelineBuilder
         let device = self.device
         // RenderSettings is @unchecked Sendable; it carries the composable
-        // transform-stack codegen (regenerated on structural change) that we bake
-        // into the compiled library so a built-in fractal + stack runs unrolled.
         return { formula in
             let prepared = try await box.activate(formula,
                                    surfaceEffect: renderSettings.surfaceEffect,
-                                   warpStackSource: renderSettings.warpStackCodegenSource,
-                                   warpStackSignature: renderSettings.warpStackCodegenSignature,
                                    device: device, builder: builder)
             if let prepared {
                 renderSettings.registerPreparedShader(prepared, for: formula)
@@ -1627,8 +1615,6 @@ final class ViewportRenderer {
         return { formula in
             try await box.prewarm(formula,
                                   surfaceEffect: renderSettings.surfaceEffect,
-                                  warpStackSource: renderSettings.warpStackCodegenSource,
-                                  warpStackSignature: renderSettings.warpStackCodegenSignature,
                                   device: device,
                                   builder: builder)
         }
@@ -2117,10 +2103,6 @@ final class ViewportRenderer {
             inverseModelViewMatrix: inverseModelView,
             modelToWorldMatrix: modelMatrix,
             boundSpaceWorldToLocalMatrix: manualBoundSpaceWorldToLocalMatrix(size: settings.boundSpaceSize),
-            // Warm start is visionOS-only (FC_WARM_START compiled out of the Mac
-            // pipelines); these stay inert here.
-            previousViewProjMatrix: matrix_identity_float4x4,
-            previousInvViewProjMatrix: matrix_identity_float4x4,
             maxViewDistance: maxViewDistance,
             // Native drawable height by design (see the long note previously here):
             // strictly conservative under MetalFX dynamic resolution.
@@ -2141,7 +2123,6 @@ final class ViewportRenderer {
             colorScheme: colorScheme,
             floorPlane: SIMD4<Float>(0, 1, 0, 0),
             floorCenterRadius: SIMD4<Float>(0, 0, 0, 0),
-            renderResolution: [1, 1],
             benchCollectSteps: BenchmarkManager.shared.shouldCollectSteps ? 1 : 0,
             benchAblate: Self.benchAblateMode,
             passthroughBackground: 0,

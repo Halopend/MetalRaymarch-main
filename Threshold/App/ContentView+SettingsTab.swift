@@ -232,6 +232,7 @@ extension ContentView {
             // be redundant there.
 #if os(visionOS)
             textSizeSection
+            sliderWindowFadeSection
 #endif
 
             // Touch indicators — only meaningful where fingers touch the
@@ -381,10 +382,22 @@ extension ContentView {
 
 #endif
 
-    /// VisionOS-only glass-floor platform settings. Mirrors the
-    /// `ContentView+FractalTab` block but is the canonical home for these
-    /// controls now that Settings has a Display sub-tab.
 #if os(visionOS)
+    private var sliderWindowFadeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Fade Window While Adjusting Sliders", isOn: $fadeWindowWhileAdjustingSliders)
+                .font(.headline)
+            Text("Hides the surrounding window and navigation while you adjust a slider, keeping the active slider visible. The window returns when you release it. Off by default.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// Canonical home for the visionOS glass-floor platform controls.
     private var platformSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {

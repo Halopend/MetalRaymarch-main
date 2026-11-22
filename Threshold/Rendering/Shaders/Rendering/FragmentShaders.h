@@ -10,7 +10,6 @@ fragment FragmentOutput fragmentShader(ColorInOut in [[stage_in]],
     // Apply sub-pixel jitter for temporal AA when geometry is stable.
     // This shifts the ray slightly each frame, providing free supersampling
     // via the display's temporal integration at 90Hz.
-    fragCoord += uniforms.jitterOffset;
 
     return fragmentMain(in, uniforms, fragCoord, uniforms.time, benchCounters, true);
 }
@@ -20,6 +19,6 @@ fragment FragmentOutput fragmentShaderMono(ColorInOut in [[stage_in]],
                                device atomic_uint* benchCounters [[buffer(BufferIndexBenchCounters)]])
 {
     constant Uniforms& uniforms = uniformsArray.uniforms[0];
-    float2 fragCoord = in.position.xy + uniforms.jitterOffset;
+    float2 fragCoord = in.position.xy;
     return fragmentMain(in, uniforms, fragCoord, uniforms.time, benchCounters, false);
 }

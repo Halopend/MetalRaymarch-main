@@ -8,7 +8,7 @@ struct SceneResult {
     // pixel footprint clipped a surface. edgeCoverage is that silhouette's coverage
     // of the pixel (0 = no edge), edgePos/edgeT the closest-approach sample the
     // caller shades and composites over the background. Defaults keep every other
-    // SceneResult producer (warm-start, compute tile path) a no-op.
+    // SceneResult producer a no-op.
     float  edgeCoverage = 0.0f;
     float3 edgePos = float3(0.0f);
     float  edgeT = 0.0f;
@@ -116,7 +116,7 @@ FORCE_INLINE bool smartStepUpdate(float h,
 // deOmegaCap / deHitThresholdScale / deStartDistance are the formula-declared
 // march profile (see the DE MARCH PROFILE note) — the march is type-blind.
 // The defaults are the conservative profile for DEs that declare nothing.
-FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float distanceLODFalloff = 0.0f, float warmStartT = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, constant DistanceCacheParams* distCache = nullptr, device atomic_uint* distCacheCounters = nullptr)
+FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float distanceLODFalloff = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, constant DistanceCacheParams* distCache = nullptr, device atomic_uint* distCacheCounters = nullptr)
 {
     SceneResult result;
     result.cache = makeEmptyOrbitCache();
@@ -142,14 +142,8 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // thin surface detail is not skipped).
     float t = deStartDistance + dither;
 
-    // === CONSERVATIVE CONE COARSE-PREPASS WARM-START ===
-    // warmStartT is a provable LOWER BOUND on the entry distance of the nearest
-    // surface for this ray (the cone kernel only ever advanced through cones that
-    // stayed strictly inside empty space, then backed off a full footprint). We
-    // ONLY raise the start — never lower it, never shorten the budget, never touch
-    // maxRayDistance or the epsilon — so the march still finds exactly what it
-    // would have found, just starting past provably-empty space. Negative = cold.
-    if (warmStartT > t) t = warmStartT;
+    // Keep the formula's near limit and honor any proven room-entry distance.
+    if (minimumRayDistance > t) t = minimumRayDistance;
 
     // === BOUNDING SPHERE PRE-TEST (GMT-fractals technique) ===
     // Skip empty space before the fractal's bounding volume.
@@ -373,85 +367,6 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             result.edgePos = edgeP;
             result.edgeT = edgeTLocal;
         }
-    }
-
-    result.distGlow = float2(kRayMissThreshold + 100.0, finalizeGlow(glow));
-    return result;
-}
-
-// Raymarch with cache that starts from a known distance (for hierarchical
-// acceleration). Same type-blind march profile parameters as SceneWithCache.
-FORCE_INLINE SceneResult SceneWithCacheFromStart(float3 rO, float3 rD, float startT, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float stepMultiplier = 1.0, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float distanceLODFalloff = 0.0f)
-{
-    SceneResult result;
-    result.cache = makeEmptyOrbitCache();
-    result.steps = 0;
-    int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
-
-    float dither = interleavedGradientNoise(fragCoord, time) * 0.01;
-    // Warm-start floor from the formula-declared start distance (tiny-DE
-    // formulas declare a smaller near-camera start).
-    float t = max(deStartDistance * 0.2f, startT - 0.3f) + dither;
-
-    float glow = 0.0;
-    // Compiler specializes per FC_MAX_RAY_STEPS value
-    const int baseMaxSteps = is_function_constant_defined(FC_MAX_RAY_STEPS) ? FC_MAX_RAY_STEPS : maxStepsParam;
-
-    // OPTIMIZATION: When startT comes from temporal reprojection, we're already
-    // within ~0.3 units of the surface. The search window is only 2.3 units wide,
-    // so we need far fewer steps than the full half-budget. Scale steps by how
-    // tight the start is relative to full-range marching.
-    // - startT < 1.0 (near camera): likely coarse start, use full half-budget
-    // - startT > 1.0 (temporal reproj): tight window, use reduced budget (0.25×)
-    float stepScale = (startT > 1.0f) ? 0.25f : 0.5f;
-    int maxSteps = max(int(float(baseMaxSteps) * quality * stepScale), 8);
-    float endT = startT + 2.0;
-
-    // Relaxed sphere tracing with overstep-failure detection; ceiling is the
-    // formula-declared deOmegaCap (see the DE MARCH PROFILE note).
-    // smartAdvance swaps in the grazing-aware lead-ahead variant (smartStepUpdate).
-    float omega = clamp(stepMultiplier, 1.0f, deOmegaCap);
-    // Only meaningful (and only computed) on the smart-advance path.
-    float smartCap = smartAdvance ? (1.0f + (deOmegaCap - 1.0f) * 3.0f) : 1.0f;
-    bool gaveUp = false;
-    float prevH = 0.0;
-    float stepLen = 0.0;
-
-    for(int j = 0; j < maxSteps; j++)
-    {
-        // Additive floor scaled by epsilonScale (=1/effectiveScale) so detail keeps
-        // resolving on deep zoom (1.0 at base → unchanged), then the formula-
-        // declared threshold scale (bulb-family DEs report ~4× smaller values).
-        float threshold = fma(t, 0.0006f, 0.0005f * epsilonScale) * deHitThresholdScale;
-        // Cone marching: accept once the DE is within this ray's projected pixel
-        // footprint. coneMarchScale is 0 when off (a no-op floor).
-        threshold = max(threshold, coneMarchScale * t);
-        float3 p = fma(rD, float3(t), rO);
-        // Use unified dispatch for the march loop (no Jacobian overhead)
-        // Distance iteration LOD: faraway samples drop fractal iterations (their
-        // detail is sub-pixel). effIter == iterations when off (distanceLODFalloff 0).
-        int effIter = (distanceLODFalloff > 0.0f) ? max(2, iterations - int(t * distanceLODFalloff)) : iterations;
-        float h = MapUnified(p, params, effIter, type, fp);
-
-        bool sorFail = smartAdvance
-            ? smartStepUpdate(h, smartCap, gaveUp, prevH, stepLen)
-            : relaxedStepUpdate(h, omega, prevH, stepLen);
-
-        if(UNLIKELY(h < threshold) && !sorFail)
-        {
-            // Re-iterate with full orbit cache for normals/colors.
-            OrbitCache hitCache;
-            MapWithOrbitCacheUnified(p, params, effIter, type, fp, colorIterations, hitCache);
-            result.cache = hitCache;
-            result.distGlow = float2(t, finalizeGlow(glow));
-            result.steps = j;
-            return result;
-        }
-
-        if (UNLIKELY(t > endT)) break;
-
-        glow = accumulateGlow(glow, h, glowIntensity);
-        t += stepLen;
     }
 
     result.distGlow = float2(kRayMissThreshold + 100.0, finalizeGlow(glow));

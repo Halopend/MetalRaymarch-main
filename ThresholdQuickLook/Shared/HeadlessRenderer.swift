@@ -59,7 +59,7 @@ private func hr_matrix4x4(from q: simd_quatf) -> matrix_float4x4 {
 // RaymarchRenderView.swift. For a single still frame we take the smoothing
 // shortcut: with a huge implicit deltaTime every exponential smoother snaps to
 // its target (smoothed == target). baseRotation = identity, jitter = 0,
-// warm-start = 0.
+// timing is fixed.
 func packUniforms(_ settings: RenderSettingsSnapshot,
                   drawableSize: CGSize,
                   elapsedTime: Float,
@@ -128,8 +128,6 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
         inverseModelViewMatrix: inverseModelView,
         modelToWorldMatrix: modelMatrix,
         boundSpaceWorldToLocalMatrix: manualBoundSpaceWorldToLocalMatrix(size: settings.boundSpaceSize),
-        previousViewProjMatrix: matrix_identity_float4x4,
-        previousInvViewProjMatrix: matrix_identity_float4x4,
         maxViewDistance: maxViewDistance,
         coneMarchScale: RenderPrecompute.coneMarchScale(
             strength: settings.coneMarchStrength,
@@ -148,7 +146,6 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
         colorScheme: settings.colorSchemeParams,
         floorPlane: SIMD4<Float>(0, 1, 0, 0),
         floorCenterRadius: SIMD4<Float>(0, 0, 0, 0),
-        renderResolution: SIMD2<Float>(Float(drawableSize.width), Float(drawableSize.height)),
         benchCollectSteps: 0,
         benchAblate: 0,
         passthroughBackground: 0,

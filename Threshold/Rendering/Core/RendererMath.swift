@@ -4,7 +4,7 @@ import Synchronization
 
 enum MetalLibraryCache {
     // Mutex-protected (was `nonisolated(unsafe)`): concurrently-read from the
-    // render thread and pipeline warm-start paths, and two simultaneous
+    // render thread and pipeline preparation, and two simultaneous
     // misses could both compile the default library. Formally UB under Swift 6
     // regardless of the double-compile.
     private static let lock = Mutex<MTLLibrary?>(nil)

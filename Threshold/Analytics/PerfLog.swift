@@ -127,7 +127,6 @@ struct PerfRaymarchConfig: Codable, Sendable {
     var smartAdvanceEnabled: Bool
     var shadowsEnabled: Bool
     var foveationStrength: Double
-    var coherentPacketEnabled: Bool
     var boundingSphereSkipEnabled: Bool
 
     /// One-line human summary for the markdown log.
@@ -137,7 +136,6 @@ struct PerfRaymarchConfig: Codable, Sendable {
             + "overRelax=\(String(format: "%.2f", overRelaxationMax)) cone=\(pct(coneMarchStrength)) "
             + "lod=\(pct(distanceLODStrength)) smartAdv=\(smartAdvanceEnabled ? "on" : "off") "
             + "shadows=\(shadowsEnabled ? "on" : "off") fov=\(pct(foveationStrength)) "
-            + "coherent=\(coherentPacketEnabled ? "on" : "off") "
             + "boundSphere=\(boundingSphereSkipEnabled ? "on" : "off")"
     }
 }
@@ -191,7 +189,6 @@ extension PerfRaymarchConfig {
             smartAdvanceEnabled: q.smartAdvanceEnabled,
             shadowsEnabled: q.shadowsEnabled,
             foveationStrength: Double(q.foveationStrength),
-            coherentPacketEnabled: q.coherentPacketEnabled,
             boundingSphereSkipEnabled: q.boundingSphereSkipEnabled)
     }
 }

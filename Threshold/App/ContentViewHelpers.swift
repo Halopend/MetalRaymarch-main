@@ -21,6 +21,11 @@ enum DisplayFormat {
 
 // MARK: - Menu Adjustment Environment
 
+enum VisionSliderFocusSettings {
+    static let defaultsKey = "VisionSliderFocus.fadeWindowWhileAdjusting"
+    static let defaultValue = false
+}
+
 /// Lightweight environment value carrying only the begin/end slider-editing
 /// callbacks so EffectSliderRow doesn't subscribe to the full AppModel.
 struct MenuAdjustmentActions: Sendable {
@@ -591,6 +596,7 @@ private struct ParameterSliderFramesKey: PreferenceKey {
 struct ThresholdSliderFocusPresentation: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let preview: ParameterSliderPreview
+    var isEnabled = true
     @State private var frames: [UUID: CGRect] = [:]
     @State private var lastFocusedFrames: [CGRect] = []
 
@@ -603,7 +609,7 @@ struct ThresholdSliderFocusPresentation: ViewModifier {
     func body(content: Content) -> some View {
         let activeFrames = focusedFrames
         // Fail open until this control's current, scroll-resolved bounds arrive.
-        let isFocused = !activeFrames.isEmpty
+        let isFocused = isEnabled && !activeFrames.isEmpty
         content
             .overlayPreferenceValue(ParameterSliderBoundsKey.self) { bounds in
                 GeometryReader { geometry in

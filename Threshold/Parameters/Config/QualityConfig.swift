@@ -265,16 +265,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
 
     // Debug
     var debugHierarchical: Bool = false
-
-    // Experimental: coherent packet predict-validate raymarch path (Stages 0-3)
-    var coherentPacketEnabled: Bool = false
-
-    // Compute path (tileSize == 8): per-pixel, predict-validate temporal depth
-    // warm starts plus tile/supertile coarse-pass seeding. History is accepted
-    // only across compatible distance fields; stale predictions are rejected.
-    var computeTemporalReprojectionEnabled: Bool = true
-
-    // Foveated raymarching strength (0...1); peripheral 8x8 tiles march fewer steps.
+    // Peripheral ray step reduction for the Mac diagnostic kernel.
     var foveationStrength: Float = 0.0
 
     // Smart advance: grazing-aware lead-ahead sphere tracing. It replaces fixed
@@ -414,7 +405,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case baseFractalIterations, baseMaxRaySteps
         case resolutionScale, renderQuality, tileSize
-        case debugHierarchical, coherentPacketEnabled, computeTemporalReprojectionEnabled, foveationStrength
+        case debugHierarchical, foveationStrength
         case smartAdvanceEnabled, coneMarchStrength, coneCoverageAAEnabled
         case overRelaxationMax, distanceLODStrength, shadowsEnabled, boundingSphereSkipEnabled, boundingShapeRadius
         case boundingShapeFogEnabled  // legacy Bool key, migrated into boundingShapeFogMode on decode
@@ -442,8 +433,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
         let decodedTileSize   = try c.decodeIfPresent(Int.self,   forKey: .tileSize)              ?? 0
         tileSize              = decodedTileSize == 2 ? 0 : decodedTileSize  // Old "Quad Shared" mode removed → degrade to fragment
         debugHierarchical     = try c.decodeIfPresent(Bool.self,  forKey: .debugHierarchical)     ?? false
-        coherentPacketEnabled = try c.decodeIfPresent(Bool.self,  forKey: .coherentPacketEnabled) ?? false
-        computeTemporalReprojectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .computeTemporalReprojectionEnabled) ?? true
         foveationStrength     = try c.decodeIfPresent(Float.self, forKey: .foveationStrength)     ?? 0.0
         smartAdvanceEnabled   = try c.decodeIfPresent(Bool.self,  forKey: .smartAdvanceEnabled)   ?? false
         coneMarchStrength     = try c.decodeIfPresent(Float.self, forKey: .coneMarchStrength)     ?? Self.defaultConeMarchStrength
@@ -489,8 +478,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
         try c.encode(renderQuality, forKey: .renderQuality)
         try c.encode(tileSize, forKey: .tileSize)
         try c.encode(debugHierarchical, forKey: .debugHierarchical)
-        try c.encode(coherentPacketEnabled, forKey: .coherentPacketEnabled)
-        try c.encode(computeTemporalReprojectionEnabled, forKey: .computeTemporalReprojectionEnabled)
         try c.encode(foveationStrength, forKey: .foveationStrength)
         try c.encode(smartAdvanceEnabled, forKey: .smartAdvanceEnabled)
         try c.encode(coneMarchStrength, forKey: .coneMarchStrength)

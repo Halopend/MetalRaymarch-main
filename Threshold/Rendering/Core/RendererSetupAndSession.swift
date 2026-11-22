@@ -26,15 +26,11 @@ extension Renderer {
                 residencySet = try device.makeResidencySet(descriptor: descriptor)
 
                 // Keep only stable, renderer-lifetime buffers in this set.
-                // Resizeable compute/MetalFX textures are already referenced by
+                // Resizable convolution textures are already referenced by
                 // their encoders; adding every replacement here without removing
                 // the old allocation pins all prior resolution buckets and grows
                 // the Vision Pro working set until jetsam.
                 residencySet?.addAllocation(dynamicUniformBuffer)
-
-                if let tileBuffer = tileUniformBuffer {
-                    residencySet?.addAllocation(tileBuffer)
-                }
 
                 residencySet?.commit()
                 residencySet?.requestResidency()
@@ -91,27 +87,14 @@ extension Renderer {
             } else if !handTrackingAllowed {
                 print("⚠️ Hand tracking provider NOT added (authorization denied)")
             }
-            // Environment Scrunch: scene reconstruction supplies the scanned
-            // surroundings as mesh anchors (needs world sensing, same grant as
-            // pose above).
-            if let sr = sceneReconstruction, authStatus[.worldSensing] == .allowed {
-                providers.append(sr)
-                print("✓ Scene reconstruction provider added (Environment Scrunch source)")
-            }
-            if let rt = roomTracking, authStatus[.worldSensing] == .allowed {
-                providers.append(rt)
-                print("✓ Room tracking provider added (automatic space bounds)")
-            }
             try await arSession.run(providers)
             guard !hasStopped, !Task.isCancelled else {
                 arSession.stop()
                 return
             }
-            print("✓ ARKit session started with \(providers.count) providers")
-            startRoomBoundsTask()
-            startEnvironmentMeshTasks()
-            if RENDERER_DEBUG {
-                print("  World tracking state: \(worldTracking.state)")
+            print("✓ ARKit pose session started with \(providers.count) providers")
+            if authStatus[.worldSensing] == .allowed {
+                await updateEnvironmentProviders(baseProviders: providers)
             }
         } catch {
             // Closing the immersive space cancels this startup task. That is a
@@ -129,6 +112,65 @@ extension Renderer {
 
     // MARK: - Environment understanding
 
+    /// Keep pose tracking independent of scene reconstruction. Refresh the
+    /// provider list only when a rendered scene needs room or mesh data.
+    private func updateEnvironmentProviders(baseProviders: [any DataProvider]) async {
+        while !Task.isCancelled, !hasStopped {
+            let demand = Self.environmentDemand(appModel.renderSettings)
+            let needsRoom = hasSubmittedScene && demand.bounds && RoomTrackingProvider.isSupported
+            let needsMesh = hasSubmittedScene && (demand.bounds || demand.scrunch) && SceneReconstructionProvider.isSupported
+            if needsRoom != (roomTracking != nil) || needsMesh != (sceneReconstruction != nil) {
+                let room = needsRoom ? (roomTracking ?? RoomTrackingProvider()) : nil
+                let mesh = needsMesh ? (sceneReconstruction ?? SceneReconstructionProvider()) : nil
+                var providers = baseProviders
+                if let room { providers.append(room) }
+                if let mesh { providers.append(mesh) }
+                do {
+                    try await arSession.run(providers)
+                    guard !hasStopped, !Task.isCancelled else {
+                        arSession.stop()
+                        return
+                    }
+                    roomTracking = room
+                    sceneReconstruction = mesh
+                    if room == nil {
+                        roomUpdatesTask?.cancel()
+                        await roomUpdatesTask?.value
+                        roomUpdatesTask = nil
+                        trackedRoomBounds.withLock { $0 = nil }
+                    } else {
+                        startRoomBoundsTask()
+                    }
+                    if mesh == nil {
+                        meshUpdatesTask?.cancel()
+                        envBakeTask?.cancel()
+                        await meshUpdatesTask?.value
+                        await envBakeTask?.value
+                        meshUpdatesTask = nil
+                        envBakeTask = nil
+                        environmentMeshes.withLock { $0.removeAll() }
+                        environmentMeshesDirty.withLock { $0 = false }
+                        environmentSDF.withLock { $0 = nil }
+                        meshRoomBounds.withLock { $0 = nil }
+                    } else {
+                        startEnvironmentMeshTasks()
+                    }
+                } catch {
+                    guard !hasStopped, !Task.isCancelled else { return }
+                    print("⚠️ ARKit environment providers could not be updated: \(error)")
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    private nonisolated static func environmentDemand(_ settings: RenderSettings) -> (bounds: Bool, scrunch: Bool) {
+        settings.withSceneTransaction {
+            (settings.boundToSpaceEnabled, settings.envScrunchEnabled)
+        }
+    }
+
     /// Tracks ARKit's current room and publishes a smoothed, oriented rectangular
     /// fit for Bound to Space. RoomAnchor isolates the room the wearer occupies,
     /// avoiding adjacent-space leakage through doors that a global mesh AABB
@@ -143,12 +185,10 @@ extension Renderer {
                     // between updates. Clear only when ARKit explicitly removes
                     // or declassifies the anchor that supplied the active box.
                     guard let unavailableAnchorID else { return }
-                    let removed = self.trackedRoomBounds.withLock { state -> Bool in
-                        guard state?.anchorID == unavailableAnchorID else { return false }
+                    self.trackedRoomBounds.withLock { state in
+                        guard state?.anchorID == unavailableAnchorID else { return }
                         state = nil
-                        return true
                     }
-                    if removed { Task { await self.roomBoundsDidChange() } }
                     return
                 }
 
@@ -161,19 +201,17 @@ extension Renderer {
                     trimFraction: 0.0025
                 ) else { return }
 
-                let changed = self.trackedRoomBounds.withLock { state -> Bool in
+                self.trackedRoomBounds.withLock { state in
                     guard let previous = state, previous.anchorID == room.id else {
                         state = Renderer.TrackedRoomBoundsState(anchorID: room.id, bounds: candidate)
-                        return true
+                        return
                     }
-                    guard previous.bounds.isMeaningfullyDifferent(from: candidate) else { return false }
+                    guard previous.bounds.isMeaningfullyDifferent(from: candidate) else { return }
                     state = Renderer.TrackedRoomBoundsState(
                         anchorID: room.id,
                         bounds: previous.bounds.blended(toward: candidate, alpha: 0.28)
                     )
-                    return true
                 }
-                if changed { Task { await self.roomBoundsDidChange() } }
             }
 
             // Handle a room that was established before this consumer began,
@@ -191,13 +229,6 @@ extension Renderer {
                 publishCurrentRoom(unavailableAnchorID: unavailableAnchorID)
             }
         }
-    }
-
-    /// A live containment boundary changes the distance field independently of
-    /// RenderSettings. Invalidate compute history so an old room cannot
-    /// warm-start a ray beyond a newly moved wall.
-    func roomBoundsDidChange() {
-        computeWarmStartGate.invalidate()
     }
 
     /// Consumes the scene-reconstruction anchor stream into `environmentMeshes`
@@ -224,16 +255,31 @@ extension Renderer {
         }
         guard envBakeTask == nil else { return }
         let bakeDevice = device
+        let settings = appModel.renderSettings
         envBakeTask = Task.detached(priority: .utility) { [weak self] in
+            var previousDemand = (bounds: false, scrunch: false)
             while !Task.isCancelled {
                 guard let self else { return }
-                let dirty = self.environmentMeshesDirty.withLock { d -> Bool in
-                    let was = d; d = false; return was
+                let demand = Renderer.environmentDemand(settings)
+                // RoomTracking's fit takes precedence. Still keep mesh anchors
+                // as a source for scrunch and as a fallback if the room is lost.
+                let needed = (bounds: demand.bounds && self.trackedRoomBounds.withLock { $0 == nil },
+                              scrunch: demand.scrunch)
+                if !needed.scrunch, previousDemand.scrunch {
+                    self.environmentSDF.withLock { $0 = nil }
                 }
-                guard dirty else {
-                    // Poll quickly until the first anchors arrive so selecting
-                    // Environment containment does not appear inert for two
-                    // seconds at launch. Full rebakes remain throttled below.
+                let demandChanged = needed != previousDemand
+                previousDemand = needed
+                guard needed.bounds || needed.scrunch else {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    continue
+                }
+                let dirty = self.environmentMeshesDirty.withLock { d -> Bool in
+                    let was = d
+                    d = false
+                    return was
+                }
+                guard dirty || demandChanged else {
                     try? await Task.sleep(for: .milliseconds(250))
                     continue
                 }
@@ -248,28 +294,24 @@ extension Renderer {
                     // reconstruction. RoomTracking wins whenever it has a
                     // current room, but this makes automatic sizing useful while
                     // that provider is still converging or unavailable.
-                    if let candidate = EnvironmentRoomBounds.estimateRectangularRoom(
+                    if needed.bounds, let candidate = EnvironmentRoomBounds.estimateRectangularRoom(
                         triangles: tris,
                         trimFraction: 0.01
                     ) {
-                        let changed = self.meshRoomBounds.withLock { current -> Bool in
+                        self.meshRoomBounds.withLock { current in
                             guard let previous = current else {
                                 current = candidate
-                                return true
+                                return
                             }
-                            guard previous.isMeaningfullyDifferent(from: candidate) else { return false }
+                            guard previous.isMeaningfullyDifferent(from: candidate) else { return }
                             current = previous.blended(toward: candidate, alpha: 0.18)
-                            return true
-                        }
-                        // The scene fit is only the active boundary while Room
-                        // Tracking has not established the current room. Avoid
-                        // invalidating temporal history for background fallback
-                        // refinements that cannot affect the rendered box.
-                        if changed, self.trackedRoomBounds.withLock({ $0 == nil }) {
-                            Task { await self.roomBoundsDidChange() }
                         }
                     }
 
+                    guard needed.scrunch else {
+                        try? await Task.sleep(for: .seconds(2))
+                        continue
+                    }
                     // Size the grid around the actual scan plus its useful SDF
                     // band. The former fixed 8×4×8 m volume silently cropped
                     // larger rooms and rooms whose floor/ceiling were offset
@@ -287,7 +329,8 @@ extension Renderer {
                     if let grid = EnvironmentSDFGrid.bake(device: bakeDevice,
                                                           triangles: tris,
                                                           originWorld: origin,
-                                                          sizeWorld: gridSize) {
+                                                          sizeWorld: gridSize),
+                       !Task.isCancelled, settings.envScrunchEnabled {
                         self.environmentSDF.withLock { $0 = grid }
                     }
                 }

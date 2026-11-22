@@ -13,13 +13,6 @@
 //     ports of the same SDFs. The margin constant is parsed out of
 //     Shaders.metal so the test tracks the shader, not a copy.
 //
-//  2. Cone coarse-prepass trust gate — `domainWarped` must distrust EVERY
-//     domain-warp system, including the composable SpaceWarpOp stack (repeat
-//     groups use a heuristic additive DE recurrence that is not a proven
-//     Lipschitz-1 lower bound). A missing term here silently violates the
-//     warm-start "never skips a surface" contract (silhouette holes).
-//
-
 import Testing
 import Foundation
 import simd
@@ -260,22 +253,5 @@ struct ShaderWorldFieldGateTests {
                 }
             }
         }
-    }
-
-    // MARK: - Fine march starts from a proven per-pixel bound
-
-    @Test("fine march only skips the prefix when per-pixel reprojection is valid")
-    func fineMarchUsesValidatedReprojection() throws {
-        let shader = try Self.shaderSource()
-        guard let start = shader.range(of: "float fineStartT = 0.0f;") else {
-            Issue.record("fine march safe default was not found in Shaders.metal")
-            return
-        }
-        let tail = String(shader[start.lowerBound...].prefix(700))
-        #expect(tail.contains("if (reprojectionValid && reprojectedStartT > tileStartT)"),
-                "only validated per-pixel reprojection can move the fine march start forward")
-        #expect(tail.contains("fineStartT = reprojectedStartT;"))
-        #expect(!tail.contains("fineStartT = tileStartT;"),
-                "a tile-shared bound can skip geometry on neighboring rays")
     }
 }

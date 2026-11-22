@@ -68,17 +68,21 @@ struct QualityConfigCodableTests {
         #expect(settings.snapshot().distanceLODStrength == 0)
     }
 
-    @Test("Retired cone warm-start settings are ignored without losing compute settings")
-    func retiredConeToggleMigration() throws {
-        let data = Data(#"{"coarsePrepassWarmStartEnabled":true,"tileSize":8,"computeTemporalReprojectionEnabled":false}"#.utf8)
+    @Test("Legacy ray history flags are ignored and omitted on re-encode")
+    func ignoresLegacyRayHistoryFlags() throws {
+        let retiredKeys = ["coarsePrepassWarmStartEnabled", "warmStartEnabled",
+                           "computeTemporalReprojectionEnabled", "coherentPacketEnabled"]
+        var object: [String: Any] = ["tileSize": 8, "coneMarchStrength": 0.4, "smartAdvanceEnabled": true]
+        for key in retiredKeys { object[key] = true }
+        let data = try JSONSerialization.data(withJSONObject: object)
         let config = try JSONDecoder().decode(QualityConfig.self, from: data)
         #expect(config.tileSize == 8)
-        #expect(!config.computeTemporalReprojectionEnabled)
+        #expect(config.coneMarchStrength == 0.4)
+        #expect(config.smartAdvanceEnabled)
         let encoded = try JSONEncoder().encode(config)
-        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        #expect(object["coarsePrepassWarmStartEnabled"] == nil)
-        let restored = try JSONDecoder().decode(QualityConfig.self, from: encoded)
-        #expect(restored == config)
+        let saved = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        for key in retiredKeys { #expect(saved[key] == nil) }
+        #expect(try JSONDecoder().decode(QualityConfig.self, from: encoded) == config)
     }
 
     @Test("default resolution matches the platform's Low preset")
@@ -277,24 +281,20 @@ struct QualityConfigCodableTests {
         #expect(config.renderQuality == QualityConfig.visionDefaultRenderQuality)
     }
 
-    @Test("temporal starts default on while smart advance remains opt-in")
-    func raymarchAcceleratorDefaultsAndExplicitChoices() throws {
+    @Test("smart advance remains opt-in")
+    func smartAdvanceDefaultsAndExplicitChoice() throws {
         let defaults = QualityConfig()
-        #expect(defaults.computeTemporalReprojectionEnabled == true)
         #expect(defaults.smartAdvanceEnabled == false)
 
         let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data("{}".utf8))
-        #expect(legacy.computeTemporalReprojectionEnabled == true)
         #expect(legacy.smartAdvanceEnabled == false)
 
         var explicitChoices = defaults
-        explicitChoices.computeTemporalReprojectionEnabled = false
         explicitChoices.smartAdvanceEnabled = true
         let decoded = try JSONDecoder().decode(
             QualityConfig.self,
             from: JSONEncoder().encode(explicitChoices)
         )
-        #expect(decoded.computeTemporalReprojectionEnabled == false)
         #expect(decoded.smartAdvanceEnabled == true)
     }
 

@@ -630,18 +630,6 @@ FORCE_INLINE SpaceTransform transformBoxSphereScaleGroupFast(
 // path uses only this. `spaceWarpStackApply` / `spaceWarpStackDEScale` are the
 // point-only / divisor-only forms the normal probes still need.
 //
-// PERFORMANCE: these have two forms:
-//   • Default (here): a runtime loop + coherent switch. Always correct; renders
-//     any stack from the uniforms. Used by the bundled library and as the
-//     while-compiling fallback.
-//   • Codegen (injected at `// __SPACEWARP_STACK_CODEGEN__` by CustomShaderCompiler
-//     when the stack is non-empty): the loop is UNROLLED and each op is dispatched
-//     to its warp function at COMPILE time (no loop, no switch). Param VALUES still
-//     come from the uniforms, so slider tweaks never recompile — only structural
-//     changes (count/order/types) do. `#define THRESHOLD_CODEGEN_SPACEWARP_STACK`
-//     in the injected block suppresses these defaults.
-// __SPACEWARP_STACK_CODEGEN__
-#ifndef THRESHOLD_CODEGEN_SPACEWARP_STACK
 FORCE_INLINE float3 spaceWarpStackApply(float3 p, FractalParams params) {
     float3 stackOrigin = p;
     int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
@@ -770,7 +758,6 @@ FORCE_INLINE SpaceTransform spaceWarpStackTransform(float3 p, FractalParams para
     }
     return r;
 }
-#endif
 
 // A loaded .threshfx warp overrides the whole built-in path via
 // THRESHOLD_CUSTOM_SPACE_WARP, exactly as before.
@@ -1286,8 +1273,7 @@ FORCE_INLINE float applyEnvScrunch(float d, float3 pos, FractalParams params) {
 
     // Containment: smax(out, box) — hard intersection (mode 1, k→0) or a soft
     // feathered boundary (mode 2, k = containFeatherModel). Removing geometry
-    // only ever increases the true nearest-surface distance, so this stays a
-    // valid conservative bound for the coarse warm-start pass.
+    // increases the distance outside the retained shape.
     if (es->containMode != 0) {
         float box = envContainBox(pos, *es);
         float k2 = (es->containMode == 2) ? max(es->containFeatherModel, 1e-4f) : 1e-4f;

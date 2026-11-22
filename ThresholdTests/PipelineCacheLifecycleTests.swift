@@ -115,7 +115,10 @@ struct PipelineCacheLifecycleTests {
                 settings.safetyBubbleEnabled = enabled
                 for type in [FractalModelType.mandelbulb, .custom, .mandelbox] {
                     settings.fractalType = type
-                    #expect(PipelineFeatureSnapshot(settings: settings.snapshot(), hasCustomLibrary: type == .custom).safetyBubble == enabled)
+                    let frame = settings.snapshot()
+                    let identity = FragmentPipelineIdentity(settings: frame, iterations: frame.fractalIterations,
+                                                            raySteps: frame.maxRaySteps, neon: false)
+                    #expect(identity.bubble == enabled)
                     let preset = FractalPreset.fromSettings(settings, name: "Bounding parity")
                     #expect(preset.effectiveSafetyBubbleEnabled == enabled)
                 }
@@ -129,18 +132,20 @@ struct PipelineCacheLifecycleTests {
         settings.withPersistenceSuppressed {
             settings.fractalType = .mandelbox
             settings.safetyBubbleEnabled = true
-            settings.coherentPacketEnabled = true
-            settings.envScrunchEnabled = true
-            settings.handAttractionEnabled = true
+            settings.shadowsEnabled = true
+            settings.sphereProjectionEnabled = true
             let frame = settings.snapshot()
             settings.safetyBubbleEnabled = false
-            settings.coherentPacketEnabled = false
-            settings.envScrunchEnabled = false
-            settings.handAttractionEnabled = false
-            let features = PipelineFeatureSnapshot(settings: frame, hasCustomLibrary: true)
-            #expect(features.safetyBubble && features.coherentPacket)
-            #expect(features.hasEnvScrunch && features.hasHandField && features.hasSpaceWarp)
-            #expect(features != PipelineFeatureSnapshot(settings: settings.snapshot(), hasCustomLibrary: false))
+            settings.shadowsEnabled = false
+            settings.sphereProjectionEnabled = false
+            func identity(_ snapshot: RenderSettingsSnapshot) -> FragmentPipelineIdentity {
+                FragmentPipelineIdentity(settings: snapshot, iterations: snapshot.fractalIterations,
+                                         raySteps: snapshot.maxRaySteps, neon: false)
+            }
+            let captured = identity(frame)
+            #expect(captured.bubble)
+            #expect(captured.shadows == true && captured.sphereProjection == true)
+            #expect(captured != identity(settings.snapshot()))
         }
     }
 }

@@ -268,8 +268,7 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     init() {
-        // One-time migration: existing installs persisted coherentPacketEnabled /
-        // foveationStrength under bare UserDefaults keys (still read at declaration
+        // One-time migration: existing installs persisted foveationStrength under bare UserDefaults keys (still read at declaration
         // above). The QualityConfig domain was never written, so seed it once from
         // the already-initialized quality fields. New installs (domain present) and
         // subsequent launches skip this.
@@ -326,13 +325,6 @@ final class RenderSettings: @unchecked Sendable {
     // in snapshot() re-ran the simplifier + sin/cos/log/sqrt precompute (plus 2–3 heap
     // array allocs) for a STATIC stack; this caches the result across frames.
     private var _cachedPackedSpaceWarpStack: SpaceWarpStack?
-    // RETIRED warp-stack codegen state. The transform stack now renders via the
-    // bundled count-driven runtime loop (uniform-driven), so these stay at their
-    // "no injected warp library" defaults forever. The render backends still read
-    // them while compiling a custom FORMULA library; nil/"s0" keeps that library's
-    // runtime warp loop. (See SpaceWarpStackModel.swift for why codegen was removed.)
-    private var _warpStackCodegenSource: String? = nil
-    private var _warpStackCodegenSignature: String = "s0"
     private var _platformRadius: Float = ControlCatalog.platformRadius.defaultValue
     private var _platformEnabled: Bool = true
     private var _audioLevel: Float = 0.0            // Current audio level (0-1) for reactive lighting
@@ -380,8 +372,6 @@ final class RenderSettings: @unchecked Sendable {
     private var _formulaParams: FormulaParams = FractalModelType.mandelbox.defaultFormulaParams()  // Generic formula params
     private var _tileSize: Int = 0                   // 0=disabled (fragment), 8=8x8 adaptive hierarchical compute
     private var _debugHierarchical: Bool = false     // Visualize adaptive hierarchy levels
-    private var _coherentPacketEnabled: Bool = loadBool("coherentPacketEnabled", default: false)  // Experimental predict-validate raymarch (Stages 0-3)
-    private var _computeTemporalReprojectionEnabled: Bool = loadBool("computeTemporalReprojectionEnabled", default: true)  // Compute path: compatible-history, per-pixel predict-validate temporal starts
     private var _foveationStrength: Float = loadFloat("foveationStrength", default: 0.0)  // Peripheral step reduction on the 8x8 compute path (0 = off)
     private var _smartAdvanceEnabled: Bool = loadBool("smartAdvanceEnabled", default: false)  // Experimental grazing-aware lead-ahead sphere tracing
     private var _adaptiveRenderQualityEnabled: Bool = loadBool("adaptiveRenderQualityEnabled", default: true)  // visionOS: auto-lower compositor Render Quality to hold FPS (slider = ceiling)
@@ -1009,16 +999,6 @@ final class RenderSettings: @unchecked Sendable {
         return packed
     }
 
-    /// RETIRED warp-stack codegen hooks. The transform stack now renders via the
-    /// bundled count-driven runtime loop (uniform-driven, no specialization), so
-    /// these always return their `nil` / `"s0"` defaults — i.e. "no injected warp
-    /// library". The render backends still read them while compiling a custom
-    /// FORMULA library; `nil`/`"s0"` simply means the formula library keeps the
-    /// runtime warp loop. (Kept as defaulted reads to avoid touching the custom-
-    /// formula compile path; safe to delete once that threading is removed.)
-    var warpStackCodegenSource: String? { withLock { _warpStackCodegenSource } }
-    var warpStackCodegenSignature: String { withLock { _warpStackCodegenSignature } }
-
     var platformRadius: Float {
         get { withLock { _platformRadius } }
         set {
@@ -1621,30 +1601,6 @@ final class RenderSettings: @unchecked Sendable {
     var debugHierarchical: Bool {
         get { withLock { _debugHierarchical } }
         set { withLock { _debugHierarchical = newValue } }
-    }
-
-    /// Experimental: enable coherent-packet predict-validate raymarch path.
-    /// Replaces the prevDepth*0.9 warm-start heuristic with a single-DE-eval
-    /// safety probe and gates shared shadows on local normal coherence.
-    /// Only takes effect on the 8x8 adaptive compute path (tileSize == 8).
-    var coherentPacketEnabled: Bool {
-        get { withLock { _coherentPacketEnabled } }
-        set {
-            withLock { _coherentPacketEnabled = newValue }
-            persistQuality()
-        }
-    }
-
-    /// Compute path (tileSize == 8): enable compatible-history reprojection,
-    /// per-pixel predict/validate warm starts, and tile/supertile previous-frame
-    /// depth seeding that skips the per-tile coarse march. Rejected predictions
-    /// fall back to the full march.
-    var computeTemporalReprojectionEnabled: Bool {
-        get { withLock { _computeTemporalReprojectionEnabled } }
-        set {
-            withLock { _computeTemporalReprojectionEnabled = newValue }
-            persistQuality()
-        }
     }
 
     /// Foveated raymarching strength (0...1). 0 = uniform full-quality march
@@ -3375,8 +3331,6 @@ final class RenderSettings: @unchecked Sendable {
                 formulaParams: fp,
                 tileSize: _tileSize,
                 debugHierarchical: _debugHierarchical,
-                coherentPacketEnabled: _coherentPacketEnabled,
-                computeTemporalReprojectionEnabled: _computeTemporalReprojectionEnabled,
                 foveationStrength: _foveationStrength,
                 smartAdvanceEnabled: _smartAdvanceEnabled,
                 // No per-scene gate: the user's Cone Marching setting applies
@@ -5003,8 +4957,6 @@ final class RenderSettings: @unchecked Sendable {
                 c.renderQuality = _renderQuality
                 c.tileSize = _tileSize
                 c.debugHierarchical = _debugHierarchical
-                c.coherentPacketEnabled = _coherentPacketEnabled
-                c.computeTemporalReprojectionEnabled = _computeTemporalReprojectionEnabled
                 c.foveationStrength = _foveationStrength
                 c.smartAdvanceEnabled = _smartAdvanceEnabled
                 c.adaptiveRenderQualityEnabled = _adaptiveRenderQualityEnabled
@@ -5050,8 +5002,6 @@ final class RenderSettings: @unchecked Sendable {
                 // 8×8 compute request must not resurrect it.
                 _tileSize = 0
                 _debugHierarchical = newValue.debugHierarchical
-                _coherentPacketEnabled = newValue.coherentPacketEnabled
-                _computeTemporalReprojectionEnabled = newValue.computeTemporalReprojectionEnabled
                 _foveationStrength = newValue.foveationStrength
                 _smartAdvanceEnabled = newValue.smartAdvanceEnabled
                 _adaptiveRenderQualityEnabled = newValue.adaptiveRenderQualityEnabled

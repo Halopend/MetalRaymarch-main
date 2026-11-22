@@ -4,31 +4,8 @@ import Metal
 import QuartzCore
 import simd
 
-struct RendererPreparedEyeState {
-    var modelView: matrix_float4x4 = matrix_identity_float4x4
-    var inverseModelView: matrix_float4x4 = matrix_identity_float4x4
-    var projection: matrix_float4x4 = matrix_identity_float4x4
-    var floorPlane: SIMD4<Float> = SIMD4<Float>(0, 1, 0, 0)
-    var floorCenterRadius: SIMD4<Float> = SIMD4<Float>(0, 0, 0, 0)
-}
-
 struct RendererFramePreparation {
-    var frameTime: Float
-    var precomputedFractal: PrecomputedFractalParams
-    var precomputedLighting: PrecomputedLighting
-    var precomputedAudio: PrecomputedAudio
-    var precomputedFog: PrecomputedFog
-    var modelMatrix: matrix_float4x4
-    var maxViewDistance: Float
-    var effectiveScale: Float
-    var animatedColorMix: Float
-    var animatedGlow: Float
-    var boundSpaceSize: SIMD3<Float>
-    var boundSpaceWorldToLocalMatrix: matrix_float4x4
-    var perEye: [RendererPreparedEyeState]
-    var handAttraction: HandAttractionUniforms
-    var envScrunch: EnvScrunchParams
-    /// The exact grid whose GPU address is stored in `envScrunch`. A scene-
+    /// The exact grid whose GPU address is stored in the uniforms. A scene-
     /// reconstruction rebake can publish a replacement at any time, so every
     /// encoder in this frame must declare and retain this same buffer rather
     /// than looking the grid up again.
@@ -37,8 +14,7 @@ struct RendererFramePreparation {
 }
 
 /// Hand Attraction (visionOS only): per-hand interaction sphere state, already
-/// converted to MODEL space and scale-corrected — ready to drop straight into
-/// either the fragment (Uniforms) or compute (TileUniforms) uniform builders.
+/// converted to model space and scale-corrected for the fragment uniforms.
 struct HandAttractionUniforms {
     var enabled: Int32 = 0
     var radius: Float = 0
@@ -366,15 +342,6 @@ extension Renderer {
             enabled: true,
             effectiveScale: effectiveScale)
 
-        // Hoist lightingWave out of per-eye loop — sin() is identical for both eyes
-        let baseColorMix = settingsSnapshot.colorMix
-        let baseGlow = settingsSnapshot.colorSchemeParams.glowIntensity
-        let lightingWave = sin(frameTime * 1.2)
-        let animatedColorMix = settingsSnapshot.lightingPlay ? min(max(baseColorMix + lightingWave * 0.08, 0.0), 1.0) : baseColorMix
-        let animatedGlow = settingsSnapshot.lightingPlay ? min(max(baseGlow + max(0, lightingWave) * 0.25, 0.0), 2.0) : baseGlow
-
-        var preparedEyeStates = Array(repeating: RendererPreparedEyeState(), count: drawable.views.count)
-
         func uniforms(forViewIndex viewIndex: Int) -> Uniforms {
             let view = drawable.views[viewIndex]
             let viewMatrix = (deviceTransform * view.transform).inverse
@@ -382,14 +349,6 @@ extension Renderer {
 
             let modelView = viewMatrix * modelMatrix
             let inverseModelView = modelView.inverse
-
-            preparedEyeStates[viewIndex] = RendererPreparedEyeState(
-                modelView: modelView,
-                inverseModelView: inverseModelView,
-                projection: projection,
-                floorPlane: floorCircle.plane,
-                floorCenterRadius: floorCircle.centerRadius
-            )
 
             // Display state, not artistic (same stamping contract as the
             // Mac/iOS draw delegates): float compositor layers get the
@@ -405,13 +364,6 @@ extension Renderer {
                 ? min(settingsSnapshot.safetyBubbleRadius, settingsSnapshot.safetyBubbleMixedRadius)
                 : settingsSnapshot.safetyBubbleRadius
 
-            // Previous frame's view-proj (model → prev clip) for the temporal
-            // depth warm-start. updateGameState runs before finishFragmentPass
-            // rotates these, so they still hold last frame's matrices here.
-            let prevViewProj = viewIndex < previousViewProjMatrices.count
-                ? previousViewProjMatrices[viewIndex]
-                : matrix_identity_float4x4
-
             let viewportHeight: Float = Float(view.textureMap.viewport.height)
 
             // Shared assembler (TECH_DEBT.md #2): the ~76-field list + the derived
@@ -423,8 +375,6 @@ extension Renderer {
                 inverseModelViewMatrix: inverseModelView,
                 modelToWorldMatrix: modelMatrix,
                 boundSpaceWorldToLocalMatrix: resolvedRoomBounds.worldToRoomMatrix,
-                previousViewProjMatrix: prevViewProj,
-                previousInvViewProjMatrix: prevViewProj.inverse,
                 maxViewDistance: maxViewDistance,
                 coneMarchScale: RenderPrecompute.coneMarchScale(strength: settingsSnapshot.coneMarchStrength, projection: projection, viewportHeight: viewportHeight),
                 pixelFootprintPerDist: RenderPrecompute.pixelFootprintPerDist(projection: projection, viewportHeight: viewportHeight),
@@ -437,7 +387,6 @@ extension Renderer {
                 colorScheme: colorSchemeParams,
                 floorPlane: floorCircle.plane,
                 floorCenterRadius: floorCircle.centerRadius,
-                renderResolution: [1, 1],
                 benchCollectSteps: collectIterations ? 1 : 0,
                 benchAblate: 0,
                 passthroughBackground: passthroughBackgroundActive ? 1 : 0,
@@ -466,21 +415,6 @@ extension Renderer {
         }
 
         return RendererFramePreparation(
-            frameTime: frameTime,
-            precomputedFractal: precomputedFractal,
-            precomputedLighting: precomputedLighting,
-            precomputedAudio: precomputedAudio,
-            precomputedFog: precomputedFog,
-            modelMatrix: modelMatrix,
-            maxViewDistance: maxViewDistance,
-            effectiveScale: effectiveScale,
-            animatedColorMix: animatedColorMix,
-            animatedGlow: animatedGlow,
-            boundSpaceSize: resolvedRoomBounds.sizeWorld,
-            boundSpaceWorldToLocalMatrix: resolvedRoomBounds.worldToRoomMatrix,
-            perEye: preparedEyeStates,
-            handAttraction: handAttraction,
-            envScrunch: envScrunchParams,
             environmentGrid: environmentGrid,
             benchyBuffer: benchyBuffer
         )

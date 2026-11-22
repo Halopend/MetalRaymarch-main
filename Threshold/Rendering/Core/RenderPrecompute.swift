@@ -11,8 +11,7 @@ import simd
 /// is just `max(uniforms.fractalIterations, 2)` — the same base count the bake
 /// is built from — and the cache key needs no new segment because the shadow
 /// count is a pure function of the (fractal type, iteration count) already in
-/// the key. NOTE: `FunctionConstantConfig.forQualityPreset` still bakes
-/// `iterations - 2` — its configs carry no fractal type to resolve.
+/// the key.
 /// Lives here (not on `Renderer`) because preset prewarm derives the same
 /// constant and this file is shared by every rendering backend + Quick Look.
 func reducedSecondaryIterationsForShader(iterations: Int, fractalType: FractalModelType, forShadow: Bool) -> Int32 {

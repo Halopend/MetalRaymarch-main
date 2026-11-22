@@ -84,7 +84,14 @@ extension Renderer {
     func captureScreenshot() async -> Data? {
         // One bounded capture owns the shared texture and uniforms through PNG
         // readback. Reject overlap instead of replacing a waiting continuation.
-        guard !hasStopped, pendingScreenshotContinuation == nil, screenshotPipeline != nil else { return nil }
+        guard !hasStopped, hasSubmittedScene, pendingScreenshotContinuation == nil,
+              !screenshotSetupInProgress else { return nil }
+        if screenshotPipeline == nil {
+            screenshotSetupInProgress = true
+            await setupScreenshotCapture()
+            screenshotSetupInProgress = false
+        }
+        guard !hasStopped, !Task.isCancelled, screenshotPipeline != nil else { return nil }
         return await withCheckedContinuation { continuation in
             self.pendingScreenshotContinuation = continuation
             self.shouldCaptureScreenshot = true

@@ -91,9 +91,6 @@ struct UniformsPlatformInputs {
     var modelToWorldMatrix: matrix_float4x4    // march/model space → world meters
     var boundSpaceWorldToLocalMatrix: matrix_float4x4 // world meters → centered room meters
 
-    // Temporal warm-start (visionOS fragment path only; identity elsewhere).
-    var previousViewProjMatrix: matrix_float4x4
-    var previousInvViewProjMatrix: matrix_float4x4
 
     // Per-platform smoothed / capped horizon.
     var maxViewDistance: Float
@@ -120,8 +117,6 @@ struct UniformsPlatformInputs {
     var floorPlane: SIMD4<Float>
     var floorCenterRadius: SIMD4<Float>
 
-    // Warm-start UV resolution: [1,1] on the interactive paths, real size on QL.
-    var renderResolution: SIMD2<Float>
 
     // Benchmark-only selectors (0 in normal use; differ by harness per platform).
     var benchCollectSteps: Int32
@@ -217,9 +212,7 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
     // Infinite-zoom epsilon / LOD rescale — both 1.0 at scale >= 0.15 so they are
     // byte-identical there; loosen past the zoom-out floor.
     let zoomOutEpsilonLoosen: Float = max(1.0, 0.15 / max(effectiveScale, 1e-4))
-    let zoomOutLODScale: Float = min(1.0, effectiveScale / 0.15)
     let marchEpsilonScale: Float = (1.0 / max(effectiveScale, 1.0)) * zoomOutEpsilonLoosen
-    let distanceLODFalloff: Float = settings.distanceLODStrength * 0.5 * zoomOutLODScale
 
     // Scale-relative safety bubble: keep radius/fade constant in world space.
     // No per-fractal-type exclusion — the shader composes applySafetyBubble
@@ -252,8 +245,6 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
     return Uniforms(projectionMatrix: platform.projectionMatrix,
                     modelViewMatrix: platform.modelViewMatrix,
                     inverseModelViewMatrix: platform.inverseModelViewMatrix,
-                    previousViewProjMatrix: platform.previousViewProjMatrix,
-                    previousInvViewProjMatrix: platform.previousInvViewProjMatrix,
                     time: time,
                     minDistance: settings.minDistance,
                     fractalScale: settings.fractalScale,
@@ -274,8 +265,6 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     handField: platform.handField,
                     colorIterations: settings.colorIterations,
                     limitFlash: settings.limitFlash,
-                    activeGesture: Int32(settings.activeGestureIndex),
-                    warmStartEnabled: 0,
                     fractalType: settings.fractalType.rawValue,
                     lightingSoftness: settings.lightingSoftness,
                     sphericalInversionMode: settings.sphericalInversionMode.rawValue,
@@ -294,10 +283,8 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     coneMarchScale: platform.coneMarchScale,
                     coneCoverageAAEnabled: settings.coneCoverageAAEnabled ? 1 : 0,
                     shadowsEnabled: settings.shadowsEnabled ? 1 : 0,
-                    distanceLODFalloff: distanceLODFalloff,
                     benchCollectSteps: platform.benchCollectSteps,
                     pixelFootprintPerDist: platform.pixelFootprintPerDist,
-                    coarseRateMagMax: 1.0,
                     springDisplacementX: settings.springDisplacement.x,
                     springDisplacementY: settings.springDisplacement.y,
                     springDisplacementZ: settings.springDisplacement.z,
@@ -305,8 +292,6 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     springAnchorNDC: SIMD2<Float>(0.7, -0.7),
                     springVisible: springVisible,
                     springRestRadius: 0.06,
-                    jitterOffset: .zero,
-                    renderResolution: platform.renderResolution,
                     floorPlane: platform.floorPlane,
                     floorCenterRadius: platform.floorCenterRadius,
                     formulaParams: settings.formulaParams,

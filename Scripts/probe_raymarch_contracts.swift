@@ -1,14 +1,11 @@
 // Run from the repository root with a Metal-capable local Mac:
 // CLANG_MODULE_CACHE_PATH=/tmp/threshold-raymarch-probe-cache swift Scripts/probe_raymarch_contracts.swift
 // Diagnostic probe, not an all-controls pass/fail gate. Extracts the production
-// step helpers and temporal acceptance branch; uses independent analytic SDFs.
+// step helpers and uses independent analytic SDFs.
 // estimator: 0=exact, 1=conservative half-distance, 2=10% overestimate (invalid bound).
 // shape: 0=sphere, 1=box, 2=union of two small spheres.
 // algorithm: 0=conservative baseline, 1=relaxed 1.6, 2=smart cap 1.6, 3=smart cap 2.8.
 // Compares algorithms against conservative stepping using the SAME estimator.
-// The temporal cases exercise acceptance with/without a nearer occluder, under
-// an assumed valid history prediction. They do not exercise headset dispatch,
-// camera-to-history texture sampling, or the complete renderer.
 import Foundation
 import Metal
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -19,10 +16,6 @@ func section(_ start: String, _ end: String) -> String {
     return String(source[a..<b])
 }
 let helpers = section("FORCE_INLINE bool relaxedStepUpdate", "// ── DE MARCH PROFILE") + section("FORCE_INLINE bool smartStepUpdate", "// Raymarch that")
-let reprojectionSource = try String(contentsOf: root.appendingPathComponent("Threshold/Rendering/Shaders/Temporal/AdaptiveReprojection.h"), encoding: .utf8)
-let probeStart = reprojectionSource.range(of: "    int packetLayer = 0;")!.lowerBound
-let probeEnd = reprojectionSource.range(of: "    return {reprojectedStartT", range: probeStart..<reprojectionSource.endIndex)!.lowerBound
-let probe = String(reprojectionSource[probeStart..<probeEnd])
 let metal = """
 #include <metal_stdlib>
 using namespace metal;
@@ -65,28 +58,6 @@ kernel void check(device float4* output [[buffer(0)]], uint id [[thread_position
     output[id] = float4(hit,steps,failures,0);
 }
 """
-let temporalMetal = """
-#include <metal_stdlib>
-using namespace metal;
-constant int FractalTypeMandelbulb=1, FractalTypeMandelbulbJulia=2, FractalTypeBoxFoldMandelbulb=3;
-struct FormulaParams { uint testCase; };
-struct U { float foldingLimit; FormulaParams formulaParams; };
-float MapUnified(float3 p, float ignored, int ignored3, int ignored4, FormulaParams fp) {
-    float farSurface = length(p-float3(0,0,1))-0.4f;
-    return fp.testCase == 0 ? min(farSurface,length(p-float3(0,0,-1))-0.2f) : farSurface;
-}
-kernel void temporalCheck(device float4* output [[buffer(0)]], uint id [[thread_position_in_grid]]) {
-    float3 marchOrigin=float3(0,0,-3), marchDir=float3(0,0,1);
-    float reprojectedDepth=3.6f, reprojectedStartT=3.24f;
-    bool reprojectionValid=true, coherentPacketOn=false;
-    int fractalType=0, lodIterations=8;
-    float fractalParams=0;
-    U uniforms={0,{id}};
-    \(probe)
-    float nearestHit = id == 0 ? 1.8f : 3.6f;
-    output[id] = float4(reprojectedStartT,nearestHit,reprojectionValid ? 1 : 0, reprojectedStartT > nearestHit ? 1 : 0);
-}
-"""
 guard let device = MTLCreateSystemDefaultDevice() else { fatalError("No Metal device") }
 let lib = try device.makeLibrary(source: metal, options: nil)
 let pipeline = try device.makeComputePipelineState(function: lib.makeFunction(name: "check")!)
@@ -123,15 +94,3 @@ for estimator in 0..<3 {
         }
     }
 }
-
-let temporalLibrary = try device.makeLibrary(source: temporalMetal, options: nil)
-let temporalPipeline = try device.makeComputePipelineState(function: temporalLibrary.makeFunction(name:"temporalCheck")!)
-let temporalCB = device.makeCommandQueue()!.makeCommandBuffer()!
-let temporalEncoder = temporalCB.makeComputeCommandEncoder()!
-temporalEncoder.setComputePipelineState(temporalPipeline)
-temporalEncoder.setBuffer(output,offset:0,index:0)
-temporalEncoder.dispatchThreads(MTLSize(width:2,height:1,depth:1),threadsPerThreadgroup:MTLSize(width:2,height:1,depth:1))
-temporalEncoder.endEncoding(); temporalCB.commit(); temporalCB.waitUntilCompleted()
-guard temporalCB.status == .completed else { fatalError(String(describing: temporalCB.error)) }
-print("Temporal safety probe using production branch and an exact two-sphere SDF:")
-for i in 0..<2 { print("case=\(i), start=\(data[i].x), nearest_surface=\(data[i].y), accepted=\(data[i].z), skipped_nearer_surface=\(data[i].w)") }

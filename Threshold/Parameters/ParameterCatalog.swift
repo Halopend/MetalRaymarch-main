@@ -1292,10 +1292,6 @@ enum ParameterCatalog {
             read: { $0.audioReactive.beatSensitivity > 0 },
             write: { cache, value in cache.audioReactive.beatSensitivity = value ? 1 : 0; cache.push(\.beatSensitivity, value: value ? 1 : 0) }
         ),
-        // Coherent Packet (toggle.quality.coherentPacket) was removed: it only
-        // ever acted on the removed 8×8 compute path and was inert everywhere
-        // else, so exposing it in Quick Toggles / Control Finder surfaced a
-        // no-op.
         ToggleDescriptor(
             controlID: ControlID("toggle.quality.zoomFog"), name: "Zoom Fog Comp", icon: "cloud.fog",
             placement: .presented(route: .quality(.tuning), section: "Performance", order: 3, presentations: [.fullControls, .quickToggles, .radial2D]),

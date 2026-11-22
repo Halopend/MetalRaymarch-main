@@ -217,7 +217,6 @@ struct FragmentSpecializationTests {
         let platform = UniformsPlatformInputs(
             projectionMatrix: projection, modelViewMatrix: view, inverseModelViewMatrix: view.inverse,
             modelToWorldMatrix: matrix_identity_float4x4, boundSpaceWorldToLocalMatrix: matrix_identity_float4x4,
-            previousViewProjMatrix: matrix_identity_float4x4, previousInvViewProjMatrix: matrix_identity_float4x4,
             maxViewDistance: 40, coneMarchScale: 0, pixelFootprintPerDist: 0,
             safetyBubbleRadiusMeters: settings.safetyBubbleRadius, handField: .off,
             precomputedFractal: RenderPrecompute.makePrecomputedFractal(from: settings),
@@ -226,7 +225,7 @@ struct FragmentSpecializationTests {
                 vibrance: settings.colorSchemeParams.vibrance, lightingSoftness: settings.lightingSoftness),
             precomputedAudio: RenderPrecompute.makePrecomputedAudio(from: settings),
             precomputedFog: RenderPrecompute.makePrecomputedFog(from: settings), colorScheme: settings.colorSchemeParams,
-            floorPlane: SIMD4(0, 1, 0, 0), floorCenterRadius: .zero, renderResolution: SIMD2(16, 16),
+            floorPlane: SIMD4(0, 1, 0, 0), floorCenterRadius: .zero,
             benchCollectSteps: 0, benchAblate: 0, passthroughBackground: 0,
             boundingFogEnabled: 0, boundingShadowDepth: 0, boundingShapeType: 0, boundingShapeCenter: .zero,
             boundToSpaceMode: 0, boundSpaceSize: SIMD3(4, 4, 4), boundAmbientStrength: 0,

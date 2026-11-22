@@ -21,7 +21,7 @@ constant float kMinQualityForShadows = 0.25f;   // Skip shadows below this quali
 // Kept cool to avoid muddy yellow shifts when post glow is enabled.
 constant half3 kGlowColor = half3(0.07h, 0.11h, 0.20h);
 
-// Inner ray-glow accumulation tuning (SceneWithCache / SceneWithCacheFromStart):
+// Inner ray-glow accumulation tuning (SceneWithCache):
 // near-miss DE values below this floor contribute glow; the accumulator is
 // scaled down by kGlowAccumScale before being stored in SceneResult.
 constant float kGlowNearMissFloor = 0.04f;
@@ -61,7 +61,7 @@ FORCE_INLINE half3 applyGlow(half3 col, half glow) {
 }
 
 // Per-step inner ray-glow accumulation, shared by SceneWithCache and
-// SceneWithCacheFromStart. Glow builds up as the march grazes near-misses
+// the scene march. Glow builds up as the march grazes near-misses
 // (small DE values just above the hit threshold) — see kGlowNearMissFloor.
 FORCE_INLINE float accumulateGlow(float glow, float h, float glowIntensity) {
     return fma(saturate(kGlowNearMissFloor - h), glowIntensity, glow);

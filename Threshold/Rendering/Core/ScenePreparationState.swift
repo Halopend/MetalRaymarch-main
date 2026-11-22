@@ -20,14 +20,14 @@ struct ScenePreparationState {
         return pendingFrame ?? latest
     }
 
-    mutating func resolve(_ frame: EvaluatedSceneFrame, ready: Bool) -> EvaluatedSceneFrame? {
-        if ready {
-            lastReadyFrame = frame
-            pendingFrame = nil
-            return frame
-        }
-        // Keep an already visible scene complete when enabling an effect. A
-        // newly loaded scene gets a neutral loading frame, never stale geometry.
+    func frameIfReady(_ frame: EvaluatedSceneFrame, ready: Bool) -> EvaluatedSceneFrame? {
+        if ready { return frame }
+        // Keep an already visible scene complete when enabling an effect.
         return lastReadyFrame?.sceneGeneration == frame.sceneGeneration ? lastReadyFrame : nil
+    }
+
+    mutating func didSubmit(_ frame: EvaluatedSceneFrame) {
+        lastReadyFrame = frame
+        pendingFrame = nil
     }
 }

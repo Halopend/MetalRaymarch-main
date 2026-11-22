@@ -40,7 +40,7 @@ struct LoadingFrameRendererTests {
             encoder.endEncoding()
         }
         #expect(LoadingFrameRenderer.encode(commandBuffer: command, colors: colors, depths: depths,
-            rateMaps: [], layeredViewCount: layered ? 2 : 1, transparent: transparent))
+            layeredViewCount: layered ? 2 : 1, transparent: transparent))
         let colorReadback = try #require(device.makeBuffer(length: imageBytes * 2, options: .storageModeShared))
         let depthReadback = try #require(device.makeBuffer(length: imageBytes * 2, options: .storageModeShared))
         let blit = try #require(command.makeBlitCommandEncoder())

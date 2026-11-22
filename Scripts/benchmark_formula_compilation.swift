@@ -39,9 +39,9 @@ for fixture in fixtures {
             let functionStart = ProcessInfo.processInfo.systemUptime
             _ = try library.makeFunction(name: "fragmentShaderMono", constantValues: MTLFunctionConstantValues())
             let functionSeconds = ProcessInfo.processInfo.systemUptime - functionStart
-            let warmStart = ProcessInfo.processInfo.systemUptime
+            let cacheLookupStartedAt = ProcessInfo.processInfo.systemUptime
             _ = try device.makeLibrary(source: source, options: nil)
-            let warmSeconds = ProcessInfo.processInfo.systemUptime - warmStart
+            let warmSeconds = ProcessInfo.processInfo.systemUptime - cacheLookupStartedAt
             results.append(["formula": fixture.lastPathComponent, "salt": salt, "round": round, "variant": variant, "librarySeconds": seconds,
                             "functionSeconds": functionSeconds, "warmLibrarySeconds": warmSeconds,
                             "sourceBytes": source.utf8.count, "entryPoints": library.functionNames.count])

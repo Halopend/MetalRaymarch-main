@@ -147,21 +147,3 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
 
     return col;
 }
-
-// === Temporal-reprojection shared helpers (extracted from adaptiveHierarchical8x8) ===
-// These centralize three patterns that were previously duplicated across the
-// kernel's reprojection, tile-seed, and empty-tile probes. Each is a pure
-// function whose float-op sequence is identical to the inlined originals, so
-// results are bit-for-bit unchanged.
-
-// Unproject a PHYSICAL drawable pixel to a model-space point on the near ray.
-// Mirrors the fragment-shader unprojection exactly, including the asymmetric
-// per-eye frustum w-guard used on visionOS.
-//
-// Under foveation the compositor interprets the drawable color texture as
-// variable-density physical space and un-foveates it via a rasterization rate
-// map. This kernel writes physical pixels, so a naive linear `pixelCoord /
-// resolution` unproject (which assumes physical == screen) is pre-distorted by
-// the compositor's inverse rate map — the warp that scales with renderQuality.
-// When a valid rate map is bound we decode the physical coordinate to logical/
-// screen space first, exactly matching the rasterizer-driven fragment path.

@@ -21,9 +21,6 @@ extension FunctionConstantIndex {
     static let shareShadows = Self.FCIndexShareShadows
     static let shadowsEnabled = Self.FCIndexShadowsEnabled
     static let mandelbulbPower = Self.FCIndexMandelbulbPower
-    static let warmStart = Self.FCIndexWarmStart
-    static let coherentPacketEnabled = Self.FCIndexCoherentPacket
-    static let coarseWarmStart = Self.FCIndexCoarseWarmStart
     static let hasEnvScrunch = Self.FCIndexHasEnvScrunch
     static let sphereProjectionEnabled = Self.FCIndexSphereProjection
     static let hasHandField = Self.FCIndexHasHandField
@@ -32,8 +29,7 @@ extension FunctionConstantIndex {
         .fractalIterations, .shadowIterations, .safetyBubbleEnabled,
         .hasSpaceWarp, .qualityMode, .debugHierarchical, .maxRaySteps,
         .fractalType, .neonModeEnabled, .colorIterations, .shareShadows,
-        .shadowsEnabled, .mandelbulbPower, .warmStart,
-        .coherentPacketEnabled, .coarseWarmStart, .hasEnvScrunch,
+        .shadowsEnabled, .mandelbulbPower, .hasEnvScrunch,
         .sphereProjectionEnabled, .hasHandField,
     ]
 }

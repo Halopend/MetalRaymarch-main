@@ -6,7 +6,7 @@ static library and runtime custom-formula library on the same implementation.
 
 - `Common`: shared IO, math, DE parameters/transform machinery, color, and ray setup types.
 - `Rendering`: proxy vertices, coarse/fine scene marching, lighting, and adaptive phases.
-- `Temporal`: history reprojection, its validation probe, and MetalFX motion vectors.
+- `Temporal`: MetalFX motion vectors for viewport upscaling.
 - `Post`: edge detection, post effects, output encoding, RCAS, and MetalFX resolve.
 - `Cache`: conservative grid lookup and the shared bake/validation parameter policy.
 - `Overlays`: spring navigation and spatial radial menu shaders.

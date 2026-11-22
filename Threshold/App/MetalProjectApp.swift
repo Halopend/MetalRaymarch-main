@@ -104,6 +104,9 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
 struct MetalProjectTestApp: App {
     @State private var appModel = AppModel()
     @State private var spatialRadialMenu = SpatialRadialMenuModel()
+    @State private var sliderPreview = ParameterSliderPreview()
+    @AppStorage(VisionSliderFocusSettings.defaultsKey)
+    private var fadeWindowWhileAdjustingSliders = VisionSliderFocusSettings.defaultValue
 
     /// Keep the entire morph in one progressive compositor style. The previous
     /// progressive-to-Mixed handoff changed alpha/depth semantics mid-animation,
@@ -120,6 +123,11 @@ struct MetalProjectTestApp: App {
             ContentView()
                 .environment(appModel)
                 .environment(spatialRadialMenu)
+                .environment(\.parameterSliderPreview, sliderPreview)
+                .modifier(ThresholdSliderFocusPresentation(
+                    preview: sliderPreview,
+                    isEnabled: fadeWindowWhileAdjustingSliders
+                ))
                 .background(ImmersiveSpaceAutoOpener().environment(appModel))
                 .onAppear { [appModel, openWindow, dismissWindow] in
                     Task { @MainActor in

@@ -42,6 +42,8 @@ struct ContentView: View {
     #if os(visionOS)
     @Environment(SpatialRadialMenuModel.self) private var spatialRadialMenu
     @State private var spatialActivationOwner = UUID()
+    @AppStorage(VisionSliderFocusSettings.defaultsKey)
+    var fadeWindowWhileAdjustingSliders = VisionSliderFocusSettings.defaultValue
     #endif
     
     var cache: ControlStateStore { appModel.controlStateStore }
@@ -431,7 +433,7 @@ struct ContentView: View {
         .animation(motionSensitiveAnimation(.easeInOut(duration: 0.3)), value: appModel.immersiveSpaceState)
         .background { menuSurfaceBackground }
         .overlay { menuSurfaceBorder }
-        .thresholdGlassBackground(cornerRadius: 20)
+        .thresholdGlassBackground(cornerRadius: 20, isEnabled: !isSliderWindowFading)
         // Holding an Audio Reactivity isolate control temporarily turns the
         // controls into a transparent preview surface. It remains in the view
         // hierarchy so the same press reliably receives its touch-up edge.
@@ -441,6 +443,9 @@ struct ContentView: View {
         .thresholdTopDockOrnament(isVisible: isShortcutOrnamentVisible) {
             topDockOrnament
                 .padding(.bottom, 10)
+                .opacity(isSliderWindowFading ? 0 : 1)
+                .allowsHitTesting(!isSliderWindowFading)
+                .animation(motionSensitiveAnimation(.easeInOut(duration: 0.18)), value: isSliderWindowFading)
         }
         .onHover { hovering in
             // Treat gaze-hover as active UI interaction for robust gesture suppression.
@@ -635,11 +640,27 @@ struct ContentView: View {
         colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
     }
 
+    private var usesSliderFocusPresentation: Bool {
+        #if os(visionOS)
+        fadeWindowWhileAdjustingSliders && parameterSliderPreview != nil
+        #else
+        parameterSliderPreview != nil
+        #endif
+    }
+
+    private var isSliderWindowFading: Bool {
+        #if os(visionOS)
+        usesSliderFocusPresentation && parameterSliderPreview?.isAdjusting == true
+        #else
+        false
+        #endif
+    }
+
     @ViewBuilder
     private var menuSurfaceBackground: some View {
-        if parameterSliderPreview != nil {
-            // The host panel owns the continuous background, including its
-            // toolbar, so slider focus can fade the entire surface together.
+        if usesSliderFocusPresentation {
+            // The host panel (or visionOS glass) owns the continuous background,
+            // so slider focus can fade the entire surface together.
             Color.clear
         } else if usesCompactWorkspaceLayout {
             // The iPad inspector is already a bounded system surface. Extending
@@ -656,7 +677,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var menuSurfaceBorder: some View {
-        if !usesCompactWorkspaceLayout && parameterSliderPreview == nil {
+        if !usesCompactWorkspaceLayout && !usesSliderFocusPresentation {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(menuSurfaceStroke, lineWidth: 1)
         }
@@ -1337,7 +1358,7 @@ struct ContentView: View {
         topDockBar
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .thresholdGlassBackground(cornerRadius: 18)
+            .thresholdGlassBackground(cornerRadius: 18, isEnabled: !isSliderWindowFading)
 #elseif os(iOS)
         Group {
             if usesPortraitIPadLayout && !usesPhoneWorkspaceLayout {

@@ -29,7 +29,7 @@ actor Renderer {
     /// animates identically.
     let renderStartTime: CFTimeInterval = CACurrentMediaTime()
     var dynamicUniformBuffer: MTLBuffer
-    var pipelineState: MTLRenderPipelineState
+    var pipelineState: MTLRenderPipelineState?
     var depthState: MTLDepthStencilState
 
     // === UNIFIED PIPELINE CACHE ===
@@ -50,29 +50,7 @@ actor Renderer {
     /// by a quality-preset fallback on-frame. Actor-isolated — only touched from the
     /// Renderer actor.
     var pendingPipelineBuildKeys = PipelineBuildRegistry()
-    var pendingComputePipelineBuildKeys = PipelineBuildRegistry()
     var renderPipelineBuildRetryStates: [String: PipelineBuildRetryState] = [:]
-    var computePipelineBuildRetryStates: [String: PipelineBuildRetryState] = [:]
-
-    /// Compute pipeline cache - specialized compute kernels keyed by "FI{n}_RS{n}"
-    /// Mirrors the render pipeline cache but for the adaptive hierarchical compute path.
-    /// Each entry has Map()/Shadow loops fully unrolled for that iteration count.
-    var computePipelineCache = BoundedPipelineCache<MTLComputePipelineState>()
-    /// Track last compute pipeline key to avoid log spam
-    var lastComputePipelineKey: String = ""
-    
-    // === COMPUTE PIPELINE SELECTION FAST-PATH ===
-    var lastComputeFT: Int32 = -1
-    var lastComputeFI: Int = -1
-    var lastComputeRS: Int = -1
-    var lastComputePower: Int32?
-    var lastComputeCustomHash: String?
-    var lastComputeBubble: Bool?
-    var lastComputePacket: Bool?
-    var lastComputeSpaceWarp: Bool?
-    var lastComputeEnvScrunch: Bool?
-    var lastComputeHandField: Bool?
-    var lastSelectedComputePipeline: MTLComputePipelineState?
 
     // === UI UPDATE COORDINATION ===
     /// Coordinates UI updates without blocking MainActor during heavy rendering
@@ -88,58 +66,19 @@ actor Renderer {
     // explicit frame preparation returned by updateGameState().
     var smoothedMaxViewDistance: Float = RenderSettings.maxViewDistance
     
-    // Tile-based compute pipelines (adaptive 8x8 hierarchical cascade)
-    var adaptiveHierarchicalPipeline8x8: MTLComputePipelineState?  // Adaptive 3-level cascade
-    var edgeDetectionPipeline: MTLComputePipelineState?
-    var tileUniformBuffer: MTLBuffer?
-
-    // Per-frame/per-eye foveation rate-map parameter buffers for the adaptive
-    // compute path. CPU copies are not covered by Metal hazard tracking, so the
-    // buffers must follow the same in-flight ring as the uniform buffers.
-    // The kernel decodes physical→screen coordinates from these so it stops
-    // distorting under foveation / renderQuality. `rateMapDummyBuffer` keeps the
-    // kernel's buffer(1) argument bound when no usable rate map exists.
-    private var rateMapParamBuffers: [MTLBuffer?] = Array(
-        repeating: nil,
-        count: maxBuffersInFlight * 2
-    )
-    private var rateMapDummyBuffer: MTLBuffer?
-    private var loggedFoveationDecodeOnce = false
-
-    // Dedicated compute output texture (has .shaderWrite flag that drawable textures lack)
-    var computeOutputTexture: MTLTexture?
-    var edgeOutputTexture: MTLTexture?
-    private var hasLoggedComputeMemoryFallback = false
+    nonisolated(unsafe) private var genericFragmentTask: Task<Void, Never>?
+    var screenshotSetupInProgress = false
+    private var genericFragmentRetryAfter: TimeInterval = 0
 
     // Convolution pipeline preparation and offscreen source ownership.
     private var scenePreparation = ScenePreparationState()
     var postProcessRetryAfter: TimeInterval = 0
     nonisolated(unsafe) var postProcessPreparationTask: Task<Void, Never>?
     private var postProcessFragmentSourceTexture: MTLTexture?
-    private lazy var convolutionFilter = StereoConvolutionFilter(device: device)
-    private var hasLoggedPostProcessSkip = false
-    /// A recoverable command-buffer failure on the adaptive kernel disables that
-    /// path for the rest of this renderer session. Repeating a known GPU fault on
-    /// every frame can escalate into a device reset or compositor termination.
-    var adaptiveComputeSuppressedAfterGPUFailure = false
-    private var hasLoggedAdaptiveComputeGPUFailure = false
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // TEMPORAL REPROJECTION STATE
-    // Double-buffered depth textures store ray-t per pixel for reuse next frame.
-    // Previous depth + MVP supply predictions that the compute kernel validates
-    // before reducing the fine march. Benefit depends on the scene and motion.
-    // ═══════════════════════════════════════════════════════════════════════════
-    private var temporalDepthTextures: [MTLTexture?] = [nil, nil]  // ping-pong
-    private var temporalDepthIndex: Int = 0                         // which is "current write"
-
-    var previousViewProjMatrices: [matrix_float4x4] = [matrix_identity_float4x4, matrix_identity_float4x4]  // per eye
-    private var temporalFrameCount: Int = 0                         // 0 = first frame, no reprojection
-    // Compute depth has a separate texture lifecycle from MetalFX fragment
-    // depth, so scene compatibility must be tracked independently.
-    var computeWarmStartGate = WarmStartGate()
-
-
+    private let convolutionFilter = StereoConvolutionFilter()
+    private weak var retiringConvolutionSource: MTLTexture?
+    private var convolutionAllocationRetryAfter: TimeInterval = 0
+    nonisolated(unsafe) private var convolutionAllocationTask: Task<Void, Never>?
     // Custom-formula self-heal bookkeeping (see scheduleCustomLibrarySelfHeal
     // in RendererCustomShader.swift): set while a recovery activation is in
     // flight, with a minimum spacing between attempts so a formula that fails
@@ -201,21 +140,6 @@ actor Renderer {
     var hasLoggedDeviceAnchorInfo = false
     var hasLoggedMissingDeviceAnchor = false
 
-#if canImport(MetalFX)
-    var metalFXManager: MetalFXManager?
-    var metalFXFence: MTLFence?
-
-    var hasLoggedMetalFXFallback = false
-    var hasLoggedMetalFXLayout = false
-    var hasLoggedMetalFXResolve = false
-    var hasLoggedMetalFXBlitSizeMismatch = false
-    var hasLoggedMetalFXClamp = false
-    var metalFXColorResolvePipeline: MTLRenderPipelineState?
-    var metalFXDepthResolvePipeline: MTLRenderPipelineState?
-    // Phase 2.7: Merged color+depth resolve in a single render encoder.
-    var metalFXMergedResolvePipeline: MTLRenderPipelineState?
-#endif
-
     // === RESIDENCY SET (visionOS 2.0+) ===
     // Pre-validates GPU resource residency to reduce per-frame validation overhead
     var residencySet: MTLResidencySet?
@@ -237,7 +161,7 @@ actor Renderer {
     var lastAppliedRenderQuality: Float = -1
     // Change-detection for the in-headset render diagnostics readout so we only
     // hop to MainActor when something the user can see has actually changed.
-    var lastPublishedDiagnosticsKey: String = ""
+    var lastPublishedDiagnostics: DrawableDiagnostics?
 
     // One-shot log guard for visionOS 26+ queryDrawables() candidate sizes.
     var hasLoggedDrawableQualityOptions: Bool = false
@@ -298,7 +222,6 @@ actor Renderer {
     // `internal` (not `fileprivate`) because the Renderer is split across extension
     // files under Rendering/Core/ that mutate these task maps.
     nonisolated(unsafe) var backgroundRenderPipelineBuildTasks: [String: Task<Void, Never>] = [:]
-    nonisolated(unsafe) var backgroundComputePipelineBuildTasks: [String: Task<Void, Never>] = [:]
     // At most one hand-tracking dispatch task is in flight due to handTrackingDispatchState.
     // Mutex-protected (was `nonisolated(unsafe)`): the detached dispatch's
     // `defer` cleared the slot concurrently with the actor's teardown cancel —
@@ -309,13 +232,9 @@ actor Renderer {
         set { handTrackingDispatchTaskLock.withLock { $0 = newValue } }
     }
 
-    /// Cross-launch cache of compiled compute pipeline binaries. Optional: nil if
-    /// Application Support is unavailable, in which case every launch recompiles.
-    let pipelineArchive: PipelineBinaryArchive?
-    /// Cross-launch cache of compiled *render* pipeline binaries (separate file so
-    /// compute/render invalidate independently). Same additive, try?-guarded model.
-    let renderPipelineArchive: PipelineBinaryArchive?
-    /// Coalesces archive serialization after bursts of lazy compute-pipeline
+    // Open the render archive on a worker.
+    nonisolated(unsafe) var renderArchiveTask: Task<PipelineBinaryArchive?, Never>?
+    /// Coalesces archive serialization after bursts of lazy render-pipeline
     /// builds — rescheduled on each build, fires once the burst settles.
     nonisolated(unsafe) var archiveSerializeTask: Task<Void, Never>?
 
@@ -421,12 +340,6 @@ actor Renderer {
 
         let device = self.device
 
-        // Cross-launch pipeline-binary caches. Built before the startup batches
-        // below so those first PSOs are captured + reused next launch. Separate
-        // files for the compute (raymarch) and render (raster) paths.
-        self.pipelineArchive = PipelineBinaryArchive(device: device, purpose: "compute")
-        self.renderPipelineArchive = PipelineBinaryArchive(device: device, purpose: "render")
-
         let uniformBufferSize = alignedUniformsSize * maxBuffersInFlight
 
         guard let uniformBuffer = self.device.makeBuffer(length: uniformBufferSize,
@@ -452,70 +365,6 @@ actor Renderer {
         let mtlVertexDescriptor = Renderer.buildMetalVertexDescriptor()
         self.mtlVertexDescriptor = mtlVertexDescriptor
 
-        do {
-            pipelineState = try Renderer.buildRenderPipelineWithDevice(device: device,
-                                                                       layerRenderer: layerRenderer,
-                                                                       rasterSampleCount: rasterSampleCount,
-                                                                       mtlVertexDescriptor: mtlVertexDescriptor,
-                                                                       archive: self.renderPipelineArchive)
-        } catch {
-            if RENDERER_DEBUG { print("❌ Unable to compile render pipeline state: \(error)") }
-            return nil
-        }
-
-        #if canImport(MetalFX)
-        // The compositor handles Vision Pro render quality while spatial
-        // MetalFX is disabled. Avoid building unused resolve pipelines during
-        // startup; the fence is created lazily with the MetalFX textures.
-        if Renderer.visionMetalFXSpatialEnabled {
-            do {
-                let postProcessVertexDescriptor = MTLVertexDescriptor()
-                metalFXColorResolvePipeline = try Renderer.buildRenderPipelineWithDevice(
-                    device: device,
-                    layerRenderer: layerRenderer,
-                    rasterSampleCount: rasterSampleCount,
-                    mtlVertexDescriptor: postProcessVertexDescriptor,
-                    depthFormat: .invalid,
-                    vertexFunctionName: "formatConversionVertexStereo",
-                    fragmentFunctionName: "formatConversionFragmentStereo",
-                    archive: self.renderPipelineArchive
-                )
-                metalFXDepthResolvePipeline = try Renderer.buildRenderPipelineWithDevice(
-                    device: device,
-                    layerRenderer: layerRenderer,
-                    rasterSampleCount: rasterSampleCount,
-                    mtlVertexDescriptor: postProcessVertexDescriptor,
-                    colorFormat: .invalid,
-                    vertexFunctionName: "formatConversionVertexStereo",
-                    fragmentFunctionName: "depthUpscaleFragmentStereo",
-                    archive: self.renderPipelineArchive
-                )
-                // Phase 2.7: Merged single-encoder resolve. Optional — if it fails to
-                // build (e.g. driver mismatch) we fall back to the two-encoder path.
-                metalFXMergedResolvePipeline = try? Renderer.buildRenderPipelineWithDevice(
-                    device: device,
-                    layerRenderer: layerRenderer,
-                    rasterSampleCount: rasterSampleCount,
-                    mtlVertexDescriptor: postProcessVertexDescriptor,
-                    vertexFunctionName: "formatConversionVertexStereo",
-                    fragmentFunctionName: "formatConversionFragmentStereoMerged",
-                    archive: self.renderPipelineArchive
-                )
-                if RENDERER_DEBUG { print("✓ MetalFX resolve pipelines ready (color=\(layerRenderer.configuration.colorFormat.rawValue)/depth=invalid, depth=invalid/depth=depth32Float, merged=\(metalFXMergedResolvePipeline != nil ? "ok" : "unavailable"))") }
-            } catch {
-                if RENDERER_DEBUG { print("⚠️ MetalFX resolve pipeline failed: \(error)") }
-                metalFXColorResolvePipeline = nil
-                metalFXDepthResolvePipeline = nil
-                metalFXMergedResolvePipeline = nil
-            }
-        }
-        #endif
-
-        // Quality-preset specializations are optional accelerators. Building
-        // all of them here can spend seconds in the driver before the compositor
-        // receives a first frame; the selectors build requested exact configs
-        // lazily off-actor while these generic pipelines render immediately.
-
         let depthStateDescriptor = MTLDepthStencilDescriptor()
         depthStateDescriptor.depthCompareFunction = MTLCompareFunction.less
         depthStateDescriptor.isDepthWriteEnabled = true
@@ -539,71 +388,8 @@ actor Renderer {
             cachedMeshBindings.append(CachedMeshBinding(bufferIndex: index, buffer: buf.buffer, offset: buf.offset))
         }
 
-        // Build tile-based compute pipelines with function constants for maximum optimization
-        do {
-            guard let library = Renderer.bundledDefaultLibrary(device: device) else {
-                if RENDERER_DEBUG { print("⚠️ Failed to load default Metal library; compute path disabled") }
-                adaptiveHierarchicalPipeline8x8 = nil
-                throw RendererError.metalLibraryUnavailable
-            }
-            
-            // Build a GENERIC fallback pipeline (no function constants baked in).
-            // The shader reads iterations/steps from uniforms at runtime, so this
-            // always matches precomputed absScalePow. Used only when exact-match
-            // lookup and on-demand build both fail.
-            // NOTE: Must use makeFunction(name:constantValues:) with EMPTY constants
-            // because the kernel declares function constants — Metal refuses plain
-            // makeFunction(name:). Empty MTLFunctionConstantValues leaves all FCs
-            // undefined, so is_function_constant_defined() returns false in the shader.
-            let emptyConstants = MTLFunctionConstantValues()
-            if let kernel8x8 = try? library.makeFunction(name: "adaptiveHierarchical8x8", constantValues: emptyConstants) {
-                let genericDesc = MTLComputePipelineDescriptor()
-                genericDesc.computeFunction = kernel8x8
-                genericDesc.label = "Compute_adaptiveHierarchical8x8_generic"
-                if let archive = self.pipelineArchive {
-                    adaptiveHierarchicalPipeline8x8 = try archive.makeComputePipeline(device: device,
-                                                                                     descriptor: genericDesc)
-                } else {
-                    adaptiveHierarchicalPipeline8x8 = try device.makeComputePipelineState(descriptor: genericDesc,
-                                                                                          options: [],
-                                                                                          reflection: nil)
-                }
-            }
-            if RENDERER_DEBUG { print("✓ Built generic compute fallback; preset specializations deferred until after first frame") }
-
-            if let edgeKernel = try? library.makeFunction(name: "edgeDetectSlidingWindow", constantValues: emptyConstants) {
-                let edgeDesc = MTLComputePipelineDescriptor()
-                edgeDesc.computeFunction = edgeKernel
-                edgeDesc.label = "Compute_edgeDetectSlidingWindow"
-                if let archive = self.pipelineArchive {
-                    edgeDetectionPipeline = try? archive.makeComputePipeline(device: device, descriptor: edgeDesc)
-                } else {
-                    edgeDetectionPipeline = try? device.makeComputePipelineState(descriptor: edgeDesc, options: [], reflection: nil)
-                }
-                if RENDERER_DEBUG { print("✓ Sliding-window edge detector pipeline ready: \(edgeDetectionPipeline != nil)") }
-            }
-
-            // Uniform buffer for tile compute (one per eye, per in-flight
-            // frame). Reusing a single two-eye block lets the CPU overwrite
-            // bindless grid addresses while an older GPU frame still reads it.
-            let tileUniformSize = MemoryLayout<TileUniforms>.stride * 2 * maxBuffersInFlight
-            tileUniformBuffer = device.makeBuffer(length: tileUniformSize, options: .storageModeShared)
-            tileUniformBuffer?.label = "TileUniforms"
-            
-            if RENDERER_DEBUG { print("✓ Tile-based compute pipeline ready (adaptive 8x8)") }
-        } catch {
-            if RENDERER_DEBUG { print("⚠️ Failed to create tile compute pipelines: \(error)") }
-            adaptiveHierarchicalPipeline8x8 = nil
-        }
-        
         worldTracking = WorldTrackingProvider()
         handTracking = HandTrackingProvider()
-        roomTracking = RoomTrackingProvider.isSupported
-            ? RoomTrackingProvider()
-            : nil
-        sceneReconstruction = SceneReconstructionProvider.isSupported
-            ? SceneReconstructionProvider()
-            : nil
         arSession = ARKitSession()
         
         // Nonessential setup is deliberately started only after the first frame
@@ -614,35 +400,17 @@ actor Renderer {
     /// Starts nonessential renderer warm-up after CompositorServices has received
     /// its first submitted scene frame. Loading clears leave compiler capacity
     /// available for that scene. This is actor-isolated and idempotent.
+    var hasSubmittedScene: Bool { setupTask != nil }
+
     private func startPostFirstFrameSetupIfNeeded() {
         guard setupTask == nil else { return }
 
         setupTask = Task { [weak self] in
             guard let self else { return }
 
-            // Setup screenshot capture pipeline
-            await self.setupScreenshotCapture()
-            guard !Task.isCancelled else { return }
-
-            // === RESIDENCY SET ===
-            // Pre-validate resource residency for reduced per-frame overhead
             await self.setupResidencySet()
             guard !Task.isCancelled else { return }
-
-            // Preset variants are built lazily by the preparation handler. A
-            // full saved-preset sweep here still runs synchronously on this
-            // actor after the first frame and can starve subsequent compositor
-            // frames long enough for a Release launch to be terminated.
-
-            // Persist any pipeline binaries compiled during startup (compute +
-            // render) so the next cold launch can reuse them. Off-actor and low
-            // priority so serialization never blocks a frame.
-            let computeArchive = self.pipelineArchive
-            let renderArchive = self.renderPipelineArchive
-            Task.detached(priority: .background) {
-                computeArchive?.serializeIfDirty()
-                renderArchive?.serializeIfDirty()
-            }
+            await self.scheduleArchiveSerialize()
 
             await MainActor.run {
                 self.appModel.markRendererStartupComplete(renderLoopID: self.renderLoopID)
@@ -658,15 +426,16 @@ actor Renderer {
         hasStopped = true
         setupTask?.cancel()
         postProcessPreparationTask?.cancel()
+        convolutionAllocationTask?.cancel()
+        genericFragmentTask?.cancel()
+        renderArchiveTask?.cancel()
         archiveSerializeTask?.cancel()
         handTrackingDispatchTask?.cancel()
         roomUpdatesTask?.cancel()
         meshUpdatesTask?.cancel()
         envBakeTask?.cancel()
         pendingPipelineBuildKeys.invalidate()
-        pendingComputePipelineBuildKeys.invalidate()
         for task in backgroundRenderPipelineBuildTasks.values { task.cancel() }
-        for task in backgroundComputePipelineBuildTasks.values { task.cancel() }
         pendingScreenshotContinuation?.resume(returning: nil)
         pendingScreenshotContinuation = nil
         shouldCaptureScreenshot = false
@@ -676,6 +445,9 @@ actor Renderer {
     deinit {
         setupTask?.cancel()
         postProcessPreparationTask?.cancel()
+        convolutionAllocationTask?.cancel()
+        genericFragmentTask?.cancel()
+        renderArchiveTask?.cancel()
         archiveSerializeTask?.cancel()
         handTrackingDispatchTask?.cancel()
         roomUpdatesTask?.cancel()
@@ -684,11 +456,7 @@ actor Renderer {
         for task in backgroundRenderPipelineBuildTasks.values {
             task.cancel()
         }
-        for task in backgroundComputePipelineBuildTasks.values {
-            task.cancel()
-        }
         backgroundRenderPipelineBuildTasks.removeAll(keepingCapacity: false)
-        backgroundComputePipelineBuildTasks.removeAll(keepingCapacity: false)
     }
     
     @MainActor
@@ -742,9 +510,6 @@ actor Renderer {
                 // serial executor that also submits compositor frames.
                 appModel.preparePipelineHandler = { preset in
                     _ = await renderer.getPipeline(forPreset: preset)
-                    if await renderer.appModel.renderSettings.tileSize == 8 {
-                        await renderer.prewarmComputePipeline(forPreset: preset)
-                    }
                 }
                 
                 // Setup pipeline preparation for specific iteration/ray step values
@@ -756,10 +521,6 @@ actor Renderer {
                         forIterations: iterations,
                         raySteps: raySteps
                     )
-                    // Pre-build matching compute pipeline so tileSize=8 path is ready
-                    if await renderer.appModel.renderSettings.tileSize == 8 {
-                        _ = await renderer.selectComputePipeline(fractalIterations: iterations, maxRaySteps: raySteps)
-                    }
                 }
                 
                 // Setup pipeline profiler handler
@@ -772,9 +533,6 @@ actor Renderer {
                     await renderer.forceRecompileShaders()
                 }
 
-                // Setup custom-shader (.threshfx) activation handler. Also carries
-                // the composable transform-stack codegen (read from RenderSettings)
-                // so a built-in fractal + stack compiles a specialized library.
                 appModel.prepareSurfaceEffectHandler = { [renderSettings = appModel.renderSettings] formula, surface in
                     let prepared = try await renderer.activateEmbeddedFormula(formula?.isBundledConstructionPrimitive == true ? nil : formula, surfaceEffect: surface)
                     if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
@@ -782,9 +540,7 @@ actor Renderer {
                 appModel.activateEmbeddedFormulaHandler = { [renderSettings = appModel.renderSettings] formula in
                     let prepared = try await renderer.activateEmbeddedFormula(
                         formula,
-                        surfaceEffect: renderSettings.surfaceEffect,
-                        warpStackSource: renderSettings.warpStackCodegenSource,
-                        warpStackSignature: renderSettings.warpStackCodegenSignature)
+                        surfaceEffect: renderSettings.surfaceEffect)
                     if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
                 }
 
@@ -794,9 +550,7 @@ actor Renderer {
                 appModel.warmCustomFormulaLibraryHandler = { [renderSettings = appModel.renderSettings] formula in
                     try await renderer.prewarmCustomFormula(
                         formula,
-                        surfaceEffect: renderSettings.surfaceEffect,
-                        warpStackSource: renderSettings.warpStackCodegenSource,
-                        warpStackSignature: renderSettings.warpStackCodegenSignature)
+                        surfaceEffect: renderSettings.surfaceEffect)
                 }
 
                 // The spatial menu renders inside this compositor layer. Its
@@ -935,14 +689,10 @@ actor Renderer {
     // Pipeline cache telemetry (debug-only logging in selection paths)
     var renderPipelineCacheHits: Int = 0
     var renderPipelineCacheMisses: Int = 0
-    var computePipelineCacheHits: Int = 0
-    var computePipelineCacheMisses: Int = 0
     var lastPipelineTelemetryLogTime: TimeInterval = 0
     var lastPipelineMissHistogramLogTime: TimeInterval = 0
     var renderPipelineMissKeyCounts: [String: Int] = [:]
-    var computePipelineMissKeyCounts: [String: Int] = [:]
     var renderPipelineSelectionCounts: [String: Int] = [:]
-    var computePipelineSelectionCounts: [String: Int] = [:]
     
     // Track last logged pipeline to avoid spam
     var lastLoggedPipelineKey: String = ""
@@ -1151,7 +901,6 @@ actor Renderer {
 
         let frameResources = frameSlots
 
-        self.updateDynamicBufferState(slot: frameSlot)
         // Update hand tracking and process gestures
         let handTrackingStart = CACurrentMediaTime()
         self.updateHandTracking(atTime: time, anchorQueryTime: handQueryTime)
@@ -1178,18 +927,18 @@ actor Renderer {
         )
         let candidateFrame = sceneFrameCoordinator?.frame(input)
             ?? EvaluatedSceneFrame.capture(settings, at: input.timestamp)
-        guard let evaluatedFrame = frameWithPreparedPipelines(candidateFrame) else {
-            // Do not count time spent compiling as the next scene's frame time.
+        let drawableRenderContext = beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable)
+        func presentLoadingFrame() {
             lastPresentationTime = nil
-            let context = beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable)
             guard encodeLoadingFrame(commandBuffer: commandBuffer, drawable: drawable),
-                  encodeDrawableRenderContextPass(context, commandBuffer: commandBuffer, drawable: drawable) else { return }
+                  encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable) else { return }
             drawable.encodePresent(commandBuffer: commandBuffer)
             commandBuffer.addFrameCompletionHandler(releasing: frameResources, slot: frameSlot)
             shouldReleaseFrameSlot = false
             commandBuffer.commit()
-            // Nonessential warm-up starts after the first scene frame, keeping
-            // compiler capacity available for the scene the user is loading.
+        }
+        guard let prepared = prepareFrame(candidateFrame, drawable: drawable) else {
+            presentLoadingFrame()
             return
         }
         // Loading clears are not scene FPS samples. Keep them out of the UI,
@@ -1220,10 +969,11 @@ actor Renderer {
         }
         lastPresentationTime = presentationTime
 
+        updateDynamicBufferState(slot: frameSlot)
+        let evaluatedFrame = prepared.frame
         let settingsSnapshot = evaluatedFrame.settings
         frameBreakdown.sceneGeneration = evaluatedFrame.sceneGeneration
         frameBreakdown.snapshotAgeMs = max(0, CACurrentMediaTime() - evaluatedFrame.timestamp) * 1000
-        bindFrameShader(settingsSnapshot.shaderBinding)
         frameBreakdown.settingsUpdateMs = (CACurrentMediaTime() - settingsUpdateStart) * 1000.0
 
         let updateGameStateStart = CACurrentMediaTime()
@@ -1244,101 +994,25 @@ actor Renderer {
         RenderTrace.end("Update Game State", updateGameStateTraceState)
         frameBreakdown.updateGameStateMs = (CACurrentMediaTime() - updateGameStateStart) * 1000.0
 
-        // Once the layer is configured with a render-context stencil format
-        // (visionOS 26+), the compositor REQUIRES the drawable render context
-        // on EVERY presented command buffer, in every immersion style —
-        // presenting without it aborts with "cannot present drawable: need to
-        // use drawable render context when supporting progressive style".
-        // Apple's reference loop adds the context FIRST (deviceAnchor is
-        // already set above; CompositorServices requires that ordering) and
-        // before any encoder touches the drawable; the portal pass then
-        // consumes it right before each encodePresent below. Doing it here,
-        // once, means no present path can reach the compositor without it.
-        let drawableRenderContext = beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable)
-
         let renderEncodeStart = CACurrentMediaTime()
         let renderEncodeTraceState = RenderTrace.begin("Render Encode")
         defer { RenderTrace.end("Render Encode", renderEncodeTraceState) }
 
-        // The transparent background additionally needs fragmentMain's
-        // miss-alpha, which the compute path doesn't have — force the
-        // fragment path while it's active.
-        var framePath = selectFramePath(settingsSnapshot: settingsSnapshot)
-        if passthroughBackgroundActive { framePath = .fragment }
+        let convolutionSource = prepared.convolution?.source
+        let renderPass = MTLRenderPassDescriptor()
+        configureDirectRenderTargets(renderPassDescriptor: renderPass, drawable: drawable,
+                                     colorOverride: convolutionSource)
 
-        // The two offscreen paths each own several full-resolution stereo
-        // textures. Keep only the active family's resources alive; retaining both
-        // across a path switch creates a large transient working-set spike just as
-        // the compositor is also resizing its drawable pool.
-        switch framePath {
-        case .adaptiveCompute:
-            #if canImport(MetalFX)
-            metalFXManager = nil
-            #endif
-        case .fragment:
-            releaseAdaptiveComputeAuxiliaryTextures()
-        }
-        let useAdaptiveCompute: Bool
-
-        if case .adaptiveCompute = framePath {
-            useAdaptiveCompute = true
-            // Use compute-based rendering for 8x8 adaptive hierarchical
-            let computeRendered = renderWithAdaptiveCompute(
-                commandBuffer: commandBuffer,
-                drawable: drawable,
-                settingsSnapshot: settingsSnapshot,
-                framePreparation: framePreparation
-            )
-            
-            if computeRendered {
-                encodeSpatialRadialMenuPass(
-                    commandBuffer: commandBuffer,
-                    drawable: drawable,
-                    preserveSceneDepth: false
-                )
-                guard encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable) else { return }
-                drawable.encodePresent(commandBuffer: commandBuffer)
-                observeAdaptiveComputeCompletion(commandBuffer)
-                commandBuffer.addFrameCompletionHandler(releasing: frameResources, slot: frameSlot)
-                shouldReleaseFrameSlot = false
-                commandBuffer.commit()
-                startPostFirstFrameSetupIfNeeded()
-                return  // Skip fragment-based rendering
+        if let source = convolutionSource, renderPass.rasterizationRateMap != nil {
+            let color = renderPass.colorAttachments[0].clearColor
+            guard StereoConvolutionFilter.initializeSource(commandBuffer: commandBuffer, source: source, color: color) else {
+                presentLoadingFrame()
+                return
             }
-        } else {
-            useAdaptiveCompute = false
+            renderPass.colorAttachments[0].loadAction = .load
         }
-
-        // Reaching the fragment path means compute depth was not written this
-        // frame. Do not reuse it after a path switch: its depth and the stored
-        // previous-view-projection matrix would describe different frames.
-        computeWarmStartGate.invalidate()
-
-        // ═══════════════════════════════════════════════════════════════════════
-        // FRAGMENT RENDER PATH (with optional MetalFX spatial upscale)
-        //
-        // When resolutionScale < 1.0 AND MetalFX is available, render the fragment
-        // pass into MetalFX's private low-res input texture, then spatially
-        // upscale into the drawable. MetalFX on visionOS supports spatial
-        // upscaling only (temporal is unsupported), so this is the only MetalFX
-        // codepath we need. The adaptive-compute path intentionally skips MetalFX
-        // — it has its own quality controls (compute tile cascade).
-        // ═══════════════════════════════════════════════════════════════════════
-        let fragmentPassPlan = prepareFragmentPassPlan(
-            drawable: drawable,
-            settingsSnapshot: settingsSnapshot,
-            framePath: framePath
-        )
-
-        guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: fragmentPassPlan.renderPassDescriptor) else {
-            if RENDERER_DEBUG { print("⚠️ Failed to create render encoder; skipping frame") }
-            guard encodeLoadingFrame(commandBuffer: commandBuffer, drawable: drawable),
-                  encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable) else { return }
-            drawable.encodePresent(commandBuffer: commandBuffer)
-            commandBuffer.addFrameCompletionHandler(releasing: frameResources, slot: frameSlot)
-            shouldReleaseFrameSlot = false
-            commandBuffer.commit()
-            startPostFirstFrameSetupIfNeeded()
+        guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass) else {
+            presentLoadingFrame()
             return
         }
         // Environment Scrunch grid is reached bindlessly (GPU address in the
@@ -1358,26 +1032,7 @@ actor Renderer {
 
         renderEncoder.setFrontFacing(.counterClockwise)
 
-        // Get current iteration count for specialized pipeline selection.
-        // deIterationMismatch biases the baked FC_FRACTAL_ITERATIONS (geometry
-        // fold count) — the DE stays normalized to the unbiased count —
-        // matching Mac/iOS's cache-key formula; the raw count previously made
-        // the control a silent no-op on Vision Pro.
-        let currentIterations = max(0, settingsSnapshot.fractalIterations + Int(settingsSnapshot.deIterationMismatch.rounded()))
-        let currentRaySteps = settingsSnapshot.maxRaySteps
-        
-        // Detect neon mode from colorSchemeParams.neonIntensity
-        let isNeonMode = settingsSnapshot.colorSchemeParams.neonIntensity > 0
-        
-        // Use specialized pipeline with fixed iteration count
-        // This enables Map() loop auto-unrolling via function constants
-        let selectedPipeline = selectPipeline(
-            forIterations: currentIterations,
-            raySteps: currentRaySteps,
-            neonMode: isNeonMode,
-            request: RenderPipelineRequest(settings: settingsSnapshot)
-        )
-        renderEncoder.setRenderPipelineState(selectedPipeline)
+        renderEncoder.setRenderPipelineState(prepared.pipeline)
         if BenchmarkManager.shared.isCapturing {
             frameBreakdown.fragmentSpecializationKey = lastSelectedIdentity?.cacheKey
             frameBreakdown.pipelineVariant = lastSelectedVariant
@@ -1394,8 +1049,6 @@ actor Renderer {
         // the fragmentShader pipeline declares the buffer; it's only zeroed (and
         // later read) while a sweep is collecting. The selected buffer is read in
         // the completion handler once the GPU has finished writing this slot.
-        // (Live dashboard step profiling is wired through the Mac path only; the
-        // visionOS compute kernel isn't step-instrumented yet.)
         // Use the flag actually submitted in this frame, even if the sweep
         // toggles collection between uniform assembly and encoder creation.
         let benchCollecting = uniforms[0].uniforms.0.benchCollectSteps != 0
@@ -1413,7 +1066,7 @@ actor Renderer {
         // completion also makes the resource lifetime explicit to Swift's checker.
         let completedBenchBuffer: MTLBuffer? = benchCollecting ? benchBuf : nil
 
-        let viewports = fragmentPassPlan.viewports
+        let viewports = drawable.views.map { $0.textureMap.viewport }
         renderEncoder.setViewports(viewports)
         applyVertexAmplificationIfNeeded(to: renderEncoder, viewCount: viewports.count)
 
@@ -1431,37 +1084,13 @@ actor Renderer {
 
         renderEncoder.popDebugGroup()
 
-        // If MetalFX is active, signal the fence after the fragment stage so the
-        // spatial scaler waits for our writes into the input/depth textures
-        // before it reads them. Metal's automatic hazard tracking would handle
-        // this for tracked private textures in the same command buffer, but the
-        // explicit fence makes the dependency unambiguous across devices/OS
-        // versions and matches how MTLFXSpatialScaler is documented to be used.
-        #if canImport(MetalFX)
-        if fragmentPassPlan.metalFXBundle != nil, let fence = metalFXFence {
-            renderEncoder.updateFence(fence, after: .fragment)
-        }
-        #endif
-
         renderEncoder.endEncoding()
 
-        finishFragmentPass(
-            commandBuffer: commandBuffer,
-            drawable: drawable,
-            fragmentPassPlan: fragmentPassPlan,
-            framePreparation: framePreparation,
-            settingsSnapshot: settingsSnapshot
-        )
-
-        // Convolution consumes the native-resolution offscreen source.
-        if let source = fragmentPassPlan.postProcessSource {
-            blitComputeOutputToDrawable(
-                commandBuffer: commandBuffer,
-                drawable: drawable,
-                useEdgeOutput: false,
-                explicitSource: source,
-                convolution: settingsSnapshot.convolutionEffect
-            )
+        if let convolution = prepared.convolution,
+           !encodeConvolutionToDrawable(commandBuffer: commandBuffer, drawable: drawable,
+                                        convolution: convolution) {
+            presentLoadingFrame()
+            return
         }
 
         encodeSpatialRadialMenuPass(
@@ -1504,7 +1133,6 @@ actor Renderer {
                     iterationsAvg: iterationsAvg,
                     frameBreakdown: frameBreakdownSnapshot,
                     settingsSnapshot: settingsSnapshot,
-                    useAdaptiveCompute: useAdaptiveCompute,
                     viewCount: viewCount,
                     drawableWidth: drawableWidth,
                     drawableHeight: drawableHeight
@@ -1518,32 +1146,102 @@ actor Renderer {
 
         shouldReleaseFrameSlot = false
         commandBuffer.commit()
+        scenePreparation.didSubmit(evaluatedFrame)
         startPostFirstFrameSetupIfNeeded()
     }
 
-    // MARK: - Adaptive 8x8 Hierarchical Compute Rendering
+    // MARK: - Scene pipeline preparation
 
-    /// The first frame of each scene waits for its exact scene pipelines and
-    /// all active post-processing. Preparation is asynchronous; nil asks the
-    /// compositor path to submit a valid, inexpensive loading frame instead.
-    private func frameWithPreparedPipelines(_ latest: EvaluatedSceneFrame) -> EvaluatedSceneFrame? {
+    private struct PreparedConvolution {
+        let effect: StereoConvolutionFilter.PreparedEffect
+        let pipeline: MTLRenderPipelineState
+        let source: MTLTexture
+    }
+
+    private struct PreparedFrame {
+        let frame: EvaluatedSceneFrame
+        let pipeline: MTLRenderPipelineState
+        let convolution: PreparedConvolution?
+    }
+
+    /// A newly loaded scene waits for its exact pipeline and active effects.
+    /// While that work runs, reuse the last complete frame of the same scene.
+    private func prepareFrame(_ latest: EvaluatedSceneFrame, drawable: LayerRenderer.Drawable) -> PreparedFrame? {
         let frame = scenePreparation.frameToPrepare(latest)
-        let sceneReady = !scenePreparation.needsStartupPipeline(for: frame)
-            || prepareStartupScenePipelines(for: frame.settings)
-        let format = layerRenderer.configuration.colorFormat
-        let needsConvolution = frame.settings.convolutionEffect.isActive
-            && !convolutionFilter.hasPipeline(for: format)
-        if needsConvolution { preparePostProcessing(format: format) }
-        return scenePreparation.resolve(frame, ready: sceneReady && !needsConvolution)
+        if let prepared = prepareFrameResources(frame, drawable: drawable) { return prepared }
+        guard let previous = scenePreparation.frameIfReady(frame, ready: false) else { return nil }
+        return prepareFrameResources(previous, drawable: drawable)
+    }
+
+    private func prepareFrameResources(_ frame: EvaluatedSceneFrame, drawable: LayerRenderer.Drawable) -> PreparedFrame? {
+        guard !scenePreparation.needsStartupPipeline(for: frame)
+                || prepareStartupFragmentPipeline(for: frame.settings) else { return nil }
+        guard let pipeline = selectFragmentPipeline(for: frame.settings) else { return nil }
+        let convolution: PreparedConvolution?
+        if let effect = convolutionFilter.prepare(frame.settings.convolutionEffect) {
+            let format = drawable.colorTextures[0].pixelFormat
+            guard let effectPipeline = convolutionFilter.preparedPipeline(for: format) else {
+                preparePostProcessing(format: format)
+                return nil
+            }
+            guard let source = prepareConvolutionSource(for: drawable) else { return nil }
+            convolution = PreparedConvolution(effect: effect, pipeline: effectPipeline, source: source)
+        } else {
+            retireConvolutionSource()
+            convolution = nil
+        }
+        return PreparedFrame(frame: frame, pipeline: pipeline, convolution: convolution)
+    }
+
+    func pipelineArchiveTask() -> Task<PipelineBinaryArchive?, Never> {
+        if let renderArchiveTask { return renderArchiveTask }
+        let device = device
+        let task = Task.detached(priority: .utility) {
+            guard !Task.isCancelled else { return nil as PipelineBinaryArchive? }
+            return PipelineBinaryArchive(device: device, purpose: "render")
+        }
+        renderArchiveTask = task
+        return task
+    }
+
+    func prepareGenericFragmentPipeline() -> MTLRenderPipelineState? {
+        if let pipelineState { return pipelineState }
+        guard !hasStopped, genericFragmentTask == nil, CACurrentMediaTime() >= genericFragmentRetryAfter else { return nil }
+        let device = device
+        nonisolated(unsafe) let layer = layerRenderer
+        nonisolated(unsafe) let vertexDescriptor = mtlVertexDescriptor
+        let samples = rasterSampleCount
+        let archive = pipelineArchiveTask()
+        genericFragmentTask = Task.detached(priority: .utility) { [weak self] in
+            let archive = await archive.value
+            guard !Task.isCancelled else { return }
+            let pipeline = try? Renderer.buildRenderPipelineWithDevice(
+                device: device, layerRenderer: layer, rasterSampleCount: samples,
+                mtlVertexDescriptor: vertexDescriptor, archive: archive
+            )
+            await self?.installGenericFragmentPipeline(pipeline)
+        }
+        return nil
+    }
+
+    private func installGenericFragmentPipeline(_ pipeline: MTLRenderPipelineState?) {
+        genericFragmentTask = nil
+        guard !hasStopped else { return }
+        pipelineState = pipeline
+        if pipeline == nil {
+            genericFragmentRetryAfter = CACurrentMediaTime() + 4
+        } else {
+            scheduleArchiveSerialize()
+        }
     }
 
     private func preparePostProcessing(format: MTLPixelFormat) {
         if postProcessPreparationTask == nil, CACurrentMediaTime() >= postProcessRetryAfter {
             let device = device
-            let renderArchive = renderPipelineArchive
+            let archive = pipelineArchiveTask()
             postProcessPreparationTask = Task.detached(priority: .utility) { [weak self] in
                 do {
-                    let convolution = try StereoConvolutionFilter.buildPipeline(device: device, format: format, archive: renderArchive)
+                    let convolution = try StereoConvolutionFilter.buildPipeline(device: device, format: format, archive: await archive.value)
                     guard !Task.isCancelled else { return }
                     await self?.installPostProcessing(convolution: convolution, format: format)
                 } catch {
@@ -1568,556 +1266,90 @@ actor Renderer {
         print("⚠️ Effect preparation failed; retaining loading/previous complete frame: \(detail)")
     }
     
-    /// Dispatches the adaptive 8x8 hierarchical compute kernel for high-performance raymarching
-    /// This uses a 3-level cascade: super-coarse (1 thread) → coarse (4 threads) → fine (64 threads)
-    /// Expected speedup: 3-8x compared to per-pixel raymarching
-    private func encodeAdaptiveCompute(
-        commandBuffer: MTLCommandBuffer,
-        outputTexture: MTLTexture,
-        drawable: LayerRenderer.Drawable,
-        viewIndex: Int,
-        settingsSnapshot: RenderSettingsSnapshot,
-        framePreparation: RendererFramePreparation,
-        pipeline: MTLComputePipelineState? = nil,
-        prevDepthTexture: MTLTexture,
-        curDepthTexture: MTLTexture,
-        uniformBuffer: MTLBuffer,
-        bufferContents: UnsafeMutableRawPointer
-    ) -> SIMD2<Int>? {
-        guard let pipeline = pipeline ?? adaptiveHierarchicalPipeline8x8 else {
-            if RENDERER_DEBUG { print("⚠️ Adaptive compute pipeline not available") }
-            return nil
-        }
-        let eyePreparation = framePreparation.perEye[viewIndex]
-        let modelView = eyePreparation.modelView
-        let inverseModelView = eyePreparation.inverseModelView
-        let projection = eyePreparation.projection
-        
-        // Current frame's full model-view-projection (for temporal reprojection)
-        let currentViewProj = projection * modelView
-        
-        // Get camera position from inverse model-view matrix (in model space)
-        let cameraPos = SIMD3<Float>(inverseModelView.columns.3.x, inverseModelView.columns.3.y, inverseModelView.columns.3.z)
-        
-        // Get color scheme parameters. Display state, not artistic: the EDR
-        // headroom stamp also tells the compute kernel's encodeComputeOutput
-        // whether the drawable is linear rgba16Float (skip manual sRGB encode).
-        var colorSchemeParams = settingsSnapshot.colorSchemeParams
-        colorSchemeParams.edrHeadroom = displayEDRHeadroom
-        
-        // Mixed immersion: cap the comfort bubble (see RendererGameState).
-        let mixedBubbleCapActive = appModel.immersionStyleForRenderer == .mixed && settingsSnapshot.safetyBubbleMixedAutoShrink
-        let bubbleRadiusMeters = mixedBubbleCapActive
-            ? min(settingsSnapshot.safetyBubbleRadius, settingsSnapshot.safetyBubbleMixedRadius)
-            : settingsSnapshot.safetyBubbleRadius
-        let scaleCorrectedBubbleRadius = bubbleRadiusMeters / max(framePreparation.effectiveScale, 0.001)
-        let scaleCorrectedFadeWidth = settingsSnapshot.safetyBubbleFadeWidth / max(framePreparation.effectiveScale, 0.001)
-
-        // Match fragment path projection mapping by using the actual per-eye
-        // viewport (origin + size), not the full texture dimensions.
-        let viewport = drawable.views[viewIndex].textureMap.viewport
-        let viewportOriginX = max(0, Int(viewport.originX.rounded(.down)))
-        let viewportOriginY = max(0, Int(viewport.originY.rounded(.down)))
-        let maxViewportWidth = max(1, outputTexture.width - viewportOriginX)
-        let maxViewportHeight = max(1, outputTexture.height - viewportOriginY)
-        let viewportWidth = min(max(1, Int(viewport.width.rounded(.up))), maxViewportWidth)
-        let viewportHeight = min(max(1, Int(viewport.height.rounded(.up))), maxViewportHeight)
-
-        // === Foveation rate-map decode setup ===
-        // With foveation on, the drawable color texture is variable-density
-        // physical space the compositor un-foveates via a rasterization rate map.
-        // The compute kernel writes physical pixels, so it must decode
-        // physical→screen to reconstruct rays (see reconstructModelPoint). Fall
-        // back to the legacy linear path when no usable rate map exists
-        // (Simulator, foveation off, or a physical-size mismatch).
-        let rateMaps = drawable.rasterizationRateMaps
-        var rateMapValid = false
-        var rateMapLayer = 0
-        var screenResolution = SIMD2<Float>(Float(viewportWidth), Float(viewportHeight))
-        var selectedRateMap: MTLRasterizationRateMap? = nil
-        if !rateMaps.isEmpty {
-            // Layered drawable: a single map services every eye via its layer.
-            // Dedicated drawable: one map per eye (layer 0).
-            let perEye = rateMaps.count == drawable.views.count
-            let map = perEye ? rateMaps[viewIndex] : rateMaps[0]
-            let layer = perEye ? 0 : viewIndex
-            let phys = map.physicalSize(layer: layer)
-            // The compute output texture is allocated at full native physical size,
-            // but the rate map's physical region SHRINKS as renderQuality drops. The
-            // old gate required phys == tex exactly, so it was only satisfied at MAX
-            // quality — every quality below fell to the distorted linear path. Accept
-            // any map whose physical writes FIT the texture on both axes (Apple: the
-            // render target must be "at least as large as the physical size"); we then
-            // render in that physical region (see renderWidth/Height below).
-            if phys.width <= outputTexture.width && phys.height <= outputTexture.height {
-                selectedRateMap = map
-                rateMapLayer = layer
-                rateMapValid = true
-                screenResolution = SIMD2<Float>(Float(map.screenSize.width), Float(map.screenSize.height))
-            }
-            // One-time diagnostic (fires regardless of RENDERER_DEBUG): the compute
-            // path's foveation distortion is pinned by the relationship between the
-            // physical texture, the rate map's screen size, and the per-eye viewport
-            // (origin + size). Logged once per launch so it can be read off-device.
-            if !loggedFoveationDecodeOnce {
-                loggedFoveationDecodeOnce = true
-                print("🔬 Foveation decode eye\(viewIndex): maps=\(rateMaps.count) perEye=\(perEye) layer=\(layer) " +
-                      "physical=\(phys.width)x\(phys.height) screen=\(map.screenSize.width)x\(map.screenSize.height) " +
-                      "output=\(outputTexture.width)x\(outputTexture.height) " +
-                      "viewportOrigin=\(viewportOriginX),\(viewportOriginY) viewport=\(viewportWidth)x\(viewportHeight) " +
-                      "rawVP=\(viewport.width)x\(viewport.height)@\(viewport.originX),\(viewport.originY) valid=\(rateMapValid)")
-            }
-        }
-
-        // Parameter buffer bound at buffer(1). The kernel only builds a decoder
-        // from it when rateMapValid == 1; otherwise a small dummy keeps the
-        // argument bound so the dispatch never faults on an unbound buffer.
-        var rateMapParamBuffer: MTLBuffer?
-        if let map = selectedRateMap {
-            let need = map.parameterDataSizeAndAlign.size
-            let rateMapBufferIndex = uniformBufferIndex * 2 + viewIndex
-            if rateMapParamBuffers[rateMapBufferIndex] == nil || rateMapParamBuffers[rateMapBufferIndex]!.length < need {
-                rateMapParamBuffers[rateMapBufferIndex] = device.makeBuffer(length: max(need, 16), options: .storageModeShared)
-                rateMapParamBuffers[rateMapBufferIndex]?.label = "RateMapParams slot\(uniformBufferIndex) eye\(viewIndex)"
-            }
-            if let buf = rateMapParamBuffers[rateMapBufferIndex] {
-                map.copyParameterData(buffer: buf, offset: 0)
-                rateMapParamBuffer = buf
-            }
-        }
-        if rateMapParamBuffer == nil {
-            rateMapValid = false  // allocation failed or no map → stay linear
-            if rateMapDummyBuffer == nil {
-                rateMapDummyBuffer = device.makeBuffer(length: 256, options: .storageModeShared)
-                rateMapDummyBuffer?.label = "RateMapParams (dummy)"
-            }
-            rateMapParamBuffer = rateMapDummyBuffer
-        }
-
-        // Render in the rate map's PHYSICAL space when a usable map exists: the
-        // dispatch grid and uniforms.resolution must match `phys`, not the full
-        // texture, so the kernel writes exactly the foveated region the compositor
-        // un-foveates. (Keeping the legacy texture-sized dispatch is what squished the
-        // image + produced the black probe-tiles below MAX quality.) Origin is left
-        // as the existing per-eye viewportOrigin — the MAX path already renders
-        // correctly with it; only the SIZE was wrong. Without a rate map (Simulator /
-        // foveation off) we keep the legacy clamped screen-viewport size.
-        var renderWidth = viewportWidth
-        var renderHeight = viewportHeight
-        if rateMapValid, let map = selectedRateMap {
-            let phys = map.physicalSize(layer: rateMapLayer)
-            renderWidth = max(1, min(phys.width - viewportOriginX, outputTexture.width - viewportOriginX))
-            renderHeight = max(1, min(phys.height - viewportOriginY, outputTexture.height - viewportOriginY))
-        }
-
-        // Break up the large TileUniforms initializer to help the type-checker
-        let tileResolution = SIMD2<Float>(Float(renderWidth), Float(renderHeight))
-        let tileViewportOrigin = SIMD2<Float>(Float(viewportOriginX), Float(viewportOriginY))
-        let tileSafetyBubbleEnabled: Int32 = (settingsSnapshot.fractalType == .mandelbulb) ? 0 : (settingsSnapshot.safetyBubbleEnabled ? 1 : 0)
-        let tileSafetyBubbleFadeEnabled: Int32 = settingsSnapshot.safetyBubbleFadeEnabled ? 1 : 0
-        let tileSafetyBubbleStrength: Float = (settingsSnapshot.fractalType == .mandelbulb) ? 0.0 : settingsSnapshot.safetyBubbleStrength
-        let tileMarchEpsilonScale: Float = (1.0 / max(framePreparation.effectiveScale, 1.0)) * max(1.0, 0.15 / max(framePreparation.effectiveScale, 1e-4))
-        let tileSphereProjectionBlend: Float = settingsSnapshot.sphereProjectionEnabled ? settingsSnapshot.sphereProjectionBlend : 0
-        let tileSmartAdvanceEnabled: Int32 = settingsSnapshot.smartAdvanceEnabled ? 1 : 0
-        let tileRenderHeight = Float(renderHeight)
-        let tileConeMarchScale: Float = RenderPrecompute.coneMarchScale(strength: settingsSnapshot.coneMarchStrength, projection: projection, viewportHeight: tileRenderHeight)
-        let tileShadowsEnabled: Int32 = settingsSnapshot.shadowsEnabled ? 1 : 0
-        let tileDistanceLODFalloff: Float = settingsSnapshot.distanceLODStrength * 0.5 * min(1.0, framePreparation.effectiveScale / 0.15)
-        let tilePixelFootprintPerDist: Float = RenderPrecompute.pixelFootprintPerDist(projection: projection, viewportHeight: tileRenderHeight)
-        let tileBlendFactor: Float = settingsSnapshot.isGeometryGestureActive ? 1.0 : (settingsSnapshot.geometryState == .stable ? 0.1 : 0.5)
-        let tileSpringStretch: Float = simd_length(settingsSnapshot.springDisplacement)
-        let tileSpringVisible: Int32 = (settingsSnapshot.springActive || tileSpringStretch > 0.001) ? 1 : 0
-        let tileTemporalReprojectionEnabled: Int32 = (temporalFrameCount > 0
-            && settingsSnapshot.computeTemporalReprojectionEnabled
-            && computeWarmStartGate.allowsWarmStart(for: settingsSnapshot)) ? 1 : 0
-        let tileRateMapValid: Int32 = rateMapValid ? 1 : 0
-        let tileDebugHierarchical: UInt32 = settingsSnapshot.debugHierarchical ? 1 : 0
-
-        var tileUniforms = TileUniforms(
-            invViewMatrix: inverseModelView,
-            invProjMatrix: projection.inverse,
-            cameraPos: cameraPos,
-            time: framePreparation.frameTime,
-            resolution: tileResolution,
-            viewportOrigin: tileViewportOrigin,
-            minDistance: settingsSnapshot.minDistance,
-            fractalScale: settingsSnapshot.fractalScale,
-            sphereRadius: settingsSnapshot.sphereRadius,
-            safetyBubbleRadius: scaleCorrectedBubbleRadius,
-            safetyBubbleEnabled: tileSafetyBubbleEnabled,
-            safetyBubbleShape: settingsSnapshot.safetyBubbleShape,
-            safetyBubbleFadeEnabled: tileSafetyBubbleFadeEnabled,
-            safetyBubbleFadeWidth: scaleCorrectedFadeWidth,
-            safetyBubbleStrength: tileSafetyBubbleStrength,
-            handField: framePreparation.handAttraction.asHandFieldParams,
-            foldingLimit: settingsSnapshot.foldingLimit,
-            glowIntensity: framePreparation.animatedGlow,
-            colorMix: framePreparation.animatedColorMix,
-            fractalIterations: Int32(settingsSnapshot.fractalIterations),
-            colorIterations: Int32(settingsSnapshot.colorIterations),
-            maxRaySteps: Int32(settingsSnapshot.maxRaySteps),
-            maxViewDistance: framePreparation.maxViewDistance,
-            marchEpsilonScale: tileMarchEpsilonScale,
-            eyeIndex: UInt32(viewIndex),
-            debugHierarchical: tileDebugHierarchical,
-            limitFlash: settingsSnapshot.limitFlash,
-            fractalType: settingsSnapshot.fractalType.rawValue,
-            lightingSoftness: settingsSnapshot.lightingSoftness,
-            sphericalInversionMode: settingsSnapshot.sphericalInversionMode.rawValue,
-            sphericalInversionRadius: settingsSnapshot.sphericalInversionRadius,
-            sphereProjectionBlend: tileSphereProjectionBlend,
-            sphereProjectionRadius: settingsSnapshot.sphereProjectionRadius,
-            spaceWarpStrength: settingsSnapshot.spaceWarpStrength,
-            spaceWarpParam1: settingsSnapshot.spaceWarpParam1,
-            spaceWarpParam2: settingsSnapshot.spaceWarpParam2,
-            spaceWarpParam3: settingsSnapshot.spaceWarpParam3,
-            spaceWarpAxis: settingsSnapshot.spaceWarpAxis,
-            spaceWarpStack: settingsSnapshot.spaceWarpStack,
-            stepMultiplier: settingsSnapshot.stepMultiplier,
-            boundingSphereRadius: settingsSnapshot.estimatedBoundingSphereRadius,
-            smartAdvanceEnabled: tileSmartAdvanceEnabled,
-            coneMarchScale: tileConeMarchScale,
-            coneCoverageAAEnabled: settingsSnapshot.coneCoverageAAEnabled ? 1 : 0,
-            shadowsEnabled: tileShadowsEnabled,
-            distanceLODFalloff: tileDistanceLODFalloff,
-            pixelFootprintPerDist: tilePixelFootprintPerDist,
-            coarseRateMagMax: 1.0,
-            blendFactor: tileBlendFactor,
-            springDisplacementX: settingsSnapshot.springDisplacement.x,
-            springDisplacementY: settingsSnapshot.springDisplacement.y,
-            springDisplacementZ: settingsSnapshot.springDisplacement.z,
-            springStretch: tileSpringStretch,
-            springAnchorNDC: SIMD2<Float>(0.7, -0.7),
-            springVisible: tileSpringVisible,
-            springRestRadius: 0.06,
-            jitterOffset: .zero,
-            temporalReprojectionEnabled: tileTemporalReprojectionEnabled,
-            coherentPacketEnabled: settingsSnapshot.coherentPacketEnabled ? 1 : 0,
-            foveationStrength: settingsSnapshot.foveationStrength,
-            floorPlane: framePreparation.perEye[viewIndex].floorPlane,
-            floorCenterRadius: framePreparation.perEye[viewIndex].floorCenterRadius,
-            formulaParams: settingsSnapshot.formulaParams,
-            currentViewProjMatrix: currentViewProj,
-            previousViewProjMatrix: previousViewProjMatrices[viewIndex],
-            currentInvViewProjMatrix: currentViewProj.inverse,
-            precomputedFractal: framePreparation.precomputedFractal,
-            surfaceEffect: settingsSnapshot.surfaceEffect.uniforms,
-            precomputedLighting: framePreparation.precomputedLighting,
-            precomputedAudio: framePreparation.precomputedAudio,
-            precomputedFog: framePreparation.precomputedFog,
-            colorScheme: colorSchemeParams,
-            screenResolution: screenResolution,
-            rateMapValid: tileRateMapValid,
-            rateMapLayer: UInt32(rateMapLayer),
-            boundToSpaceMode: settingsSnapshot.resolvedBoundToSpaceMode,
-            boundSpaceSize: framePreparation.boundSpaceSize,
-            boundAmbientStrength: settingsSnapshot.boundAmbientStrength,
-            modelToBoundSpaceMatrix: framePreparation.boundSpaceWorldToLocalMatrix * framePreparation.modelMatrix,
-            envScrunch: packedSceneFields(
-                base: framePreparation.envScrunch,
-                primitives: settingsSnapshot.scenePrimitives,
-                benchySDFAddress: framePreparation.benchyBuffer?.gpuAddress ?? 0
-            ),
-            boundingShapeType: settingsSnapshot.boundingShapeType,
-            // Pin the Bounding Shape while the Linear Rail slides content through
-            // it (0 when the rail is off).
-            boundingShapeCenter: settingsSnapshot.boundingShapeCenterModel(modelMatrix: framePreparation.modelMatrix)
-        )
-
-        // Copy uniforms to buffer (pointer cached by caller across both eyes)
-        let uniformOffset = MemoryLayout<TileUniforms>.stride
-            * (uniformBufferIndex * 2 + viewIndex)
-        memcpy(bufferContents.advanced(by: uniformOffset), &tileUniforms, MemoryLayout<TileUniforms>.size)
-        
-        // Create compute encoder
-        guard let computeEncoder = commandBuffer.makeComputeCommandEncoder() else {
-            if RENDERER_DEBUG { print("⚠️ Failed to create compute encoder") }
-            return nil
-        }
-        
-        computeEncoder.label = viewIndex == 0 ? "Adaptive Compute - Eye 0" : "Adaptive Compute - Eye 1"
-        computeEncoder.setComputePipelineState(pipeline)
-        // Environment Scrunch grid is reached bindlessly (GPU address in the
-        // uniforms), so it needs explicit residency on every encoder that
-        // marches the DE.
-        if let envGrid = framePreparation.environmentGrid {
-            computeEncoder.useResource(envGrid.buffer, usage: .read)
-        }
-        if let buffer = framePreparation.benchyBuffer {
-            computeEncoder.useResource(buffer, usage: .read)
-        }
-        computeEncoder.setBuffer(uniformBuffer, offset: uniformOffset, index: 0)
-        if let rateMapParamBuffer {
-            computeEncoder.setBuffer(rateMapParamBuffer, offset: 0, index: 1)
-            computeEncoder.useResource(rateMapParamBuffer, usage: .read)
-        }
-        computeEncoder.setTexture(outputTexture, index: 0)
-        
-        // Temporal reprojection depth textures
-        computeEncoder.setTexture(prevDepthTexture, index: 1)
-        computeEncoder.setTexture(curDepthTexture, index: 2)
-        
-        // Store current VP for next frame's reprojection
-        previousViewProjMatrices[viewIndex] = currentViewProj
-        
-        // Dispatch 8x8 threadgroups
-        let tileSize = 8
-        let threadgroupSize = MTLSize(width: tileSize, height: tileSize, depth: 1)
-        let threadgroupsPerGrid = MTLSize(
-            width: (renderWidth + tileSize - 1) / tileSize,
-            height: (renderHeight + tileSize - 1) / tileSize,
-            depth: 1
-        )
-        
-        computeEncoder.dispatchThreadgroups(threadgroupsPerGrid, threadsPerThreadgroup: threadgroupSize)
-        computeEncoder.endEncoding()
-        return SIMD2(renderWidth, renderHeight)
-    }
-    
-    /// Creates or resizes the compute output texture to match drawable dimensions
-    private func ensureComputeOutputTexture(for drawable: LayerRenderer.Drawable) -> MTLTexture? {
-        let width = drawable.colorTextures[0].width
-        let height = drawable.colorTextures[0].height
-        let viewCount = drawable.views.count
-        
-        // Check if existing texture matches
-        if let existing = computeOutputTexture,
-           existing.width == width,
-           existing.height == height,
-           existing.arrayLength == viewCount {
-            return existing
-        }
-        
-        // Create new texture with .shaderWrite flag
-        let descriptor = MTLTextureDescriptor()
-        descriptor.textureType = .type2DArray
-        descriptor.pixelFormat = drawable.colorTextures[0].pixelFormat
-        descriptor.width = width
-        descriptor.height = height
-        descriptor.arrayLength = viewCount
-        descriptor.storageMode = .private
-        descriptor.usage = [.shaderWrite, .shaderRead]  // Key: has shaderWrite!
-        
-        guard let texture = device.makeTexture(descriptor: descriptor) else {
-            if RENDERER_DEBUG { print("⚠️ Failed to create compute output texture") }
-            return nil
-        }
-        texture.label = "Adaptive Compute Output"
-        
-        computeOutputTexture = texture
-
-        // Residency update deferred to renderWithAdaptiveCompute() for batching
-        
-        if RENDERER_DEBUG { print("📐 Created compute output texture: \(width)×\(height) × \(viewCount) layers") }
-        return texture
-    }
-
-    private func ensureEdgeOutputTexture(for drawable: LayerRenderer.Drawable) -> MTLTexture? {
-        let source = drawable.colorTextures[0]
-        let viewCount = drawable.views.count
-        if let existing = edgeOutputTexture,
-           existing.width == source.width,
-           existing.height == source.height,
-           existing.arrayLength == viewCount { return existing }
-
-        let descriptor = MTLTextureDescriptor()
-        descriptor.textureType = .type2DArray
-        descriptor.pixelFormat = source.pixelFormat
-        descriptor.width = source.width
-        descriptor.height = source.height
-        descriptor.arrayLength = viewCount
-        descriptor.storageMode = .private
-        descriptor.usage = [.shaderRead, .shaderWrite]
-        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
-        texture.label = "Sliding Window Edge Output"
-        edgeOutputTexture = texture
-        return texture
-    }
-
     // MARK: - Convolution output
 
-    /// Offscreen color used by convolution when active (drawable format/size, per-view slices, `.renderTarget` because
-    /// the primary fragment pass writes it). Gated by the same working-set
-    /// reasoning as the compute path's auxiliary textures: rgba16Float is
-    /// 8 B/px, and the blit/composite chain adds one full-size color target.
-    private func ensurePostProcessFragmentSource(for drawable: LayerRenderer.Drawable) -> MTLTexture? {
-        let source = drawable.colorTextures[0]
-        let viewCount = max(1, drawable.views.count)
+    private func retireConvolutionSource() {
+        if let source = postProcessFragmentSourceTexture {
+            retiringConvolutionSource = source
+            postProcessFragmentSourceTexture = nil
+        }
+    }
+
+    /// Reuse one private color target in queue order. Size it for the largest
+    /// physical eye region in the current rate map, with no change to sampling.
+    /// The queue retains replaced textures until their last GPU use finishes.
+    private func prepareConvolutionSource(for drawable: LayerRenderer.Drawable) -> MTLTexture? {
+        let color = drawable.colorTextures[0]
+        let viewCount = drawable.views.count
+        let rateMaps = drawable.rasterizationRateMaps
+        let extents = drawable.views.indices.compactMap { eye -> MTLSize? in
+            guard !rateMaps.isEmpty else { return nil }
+            let perEye = rateMaps.count == viewCount
+            let map = perEye ? rateMaps[eye] : rateMaps[0]
+            let layer = perEye ? 0 : eye
+            return layer < map.layerCount ? map.physicalSize(layer: layer) : nil
+        }
+        let layered = layerRenderer.configuration.layout == .layered
+        // Grow in small increments to avoid reallocating on every foveation
+        // change. A dedicated drawable retains the existing full-size target.
+        func extent(_ minimum: Int, limit: Int) -> Int { min(limit, (minimum + 63) / 64 * 64) }
+        let width = layered && extents.count == viewCount
+            ? extent(extents.map(\.width).max() ?? color.width, limit: color.width) : color.width
+        let height = layered && extents.count == viewCount
+            ? extent(extents.map(\.height).max() ?? color.height, limit: color.height) : color.height
+        guard width > 0, height > 0, viewCount > 0 else { return nil }
         if let existing = postProcessFragmentSourceTexture,
-           existing.width == source.width,
-           existing.height == source.height,
-           existing.arrayLength == viewCount,
-           existing.pixelFormat == source.pixelFormat {
+           existing.width >= width, existing.height >= height,
+           existing.width <= color.width, existing.height <= color.height,
+           existing.arrayLength == viewCount, existing.pixelFormat == color.pixelFormat {
             return existing
         }
-        // Working-set gate: refuse to allocate the aux color target when the
-        // estimate exceeds the compute path's budget (identity fallback).
-        let estimatedBytes = source.width * source.height * viewCount * 8
-        guard estimatedBytes <= 192 * 1024 * 1024 else {
-            if !hasLoggedPostProcessSkip {
-                hasLoggedPostProcessSkip = true
-                print("⚠️ Post processing skipped: fragment-path source would use \(Int(Double(estimatedBytes) / 1048576.0)) MB")
-            }
-            return nil
+        retireConvolutionSource()
+        guard retiringConvolutionSource == nil, convolutionAllocationTask == nil,
+              CACurrentMediaTime() >= convolutionAllocationRetryAfter else { return nil }
+        let device = device
+        let format = color.pixelFormat
+        convolutionAllocationTask = Task.detached(priority: .utility) { [weak self] in
+            guard !Task.isCancelled else { return }
+            let descriptor = MTLTextureDescriptor()
+            descriptor.textureType = .type2DArray
+            descriptor.pixelFormat = format
+            descriptor.width = width
+            descriptor.height = height
+            descriptor.arrayLength = viewCount
+            descriptor.storageMode = .private
+            descriptor.usage = [.shaderRead, .renderTarget]
+            let before = device.currentAllocatedSize
+            let texture = device.makeTexture(descriptor: descriptor)
+            texture?.label = "Post Processing Fragment Source"
+            await self?.completeConvolutionAllocation(texture, allocatedBefore: before)
         }
-        let descriptor = MTLTextureDescriptor()
-        descriptor.textureType = .type2DArray
-        descriptor.pixelFormat = source.pixelFormat
-        descriptor.width = source.width
-        descriptor.height = source.height
-        descriptor.arrayLength = viewCount
-        descriptor.storageMode = .private
-        descriptor.usage = [.shaderRead, .renderTarget]
-        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
-        texture.label = "Post Processing Fragment Source"
-        postProcessFragmentSourceTexture = texture
-        return texture
+        return nil
     }
 
-    /// Allocate a shared readable source only when an output effect is ready.
-    /// Inactive effects use direct rendering without an extra color target.
-    func postProcessFragmentSourceTextureIfActive(
-        _ settingsSnapshot: RenderSettingsSnapshot,
-        drawable: LayerRenderer.Drawable
-    ) -> MTLTexture? {
-        let convolutionReady = settingsSnapshot.convolutionEffect.isActive
-            && convolutionFilter.hasPipeline(for: drawable.colorTextures[0].pixelFormat)
-        guard convolutionReady else {
-            postProcessFragmentSourceTexture = nil
-            return nil
+    private func completeConvolutionAllocation(_ texture: MTLTexture?, allocatedBefore: Int) {
+        convolutionAllocationTask = nil
+        guard !hasStopped else { return }
+        if let texture {
+            postProcessFragmentSourceTexture = texture
+            RenderTrace.event("Convolution Allocation", "before=\(allocatedBefore) texture=\(texture.allocatedSize) after=\(device.currentAllocatedSize)")
+        } else {
+            convolutionAllocationRetryAfter = CACurrentMediaTime() + 1
+            print("⚠️ Vision Pro convolution texture unavailable (Metal bytes before allocation: \(allocatedBefore)); retaining loading frame")
         }
-        return ensurePostProcessFragmentSource(for: drawable)
-    }
-
-    private func estimatedAdaptiveComputeAuxiliaryBytes(
-        for drawable: LayerRenderer.Drawable,
-        edgeEnabled: Bool
-    ) -> Int {
-        let width = drawable.colorTextures[0].width
-        let height = drawable.colorTextures[0].height
-        let viewCount = max(1, drawable.views.count)
-        let pixelCount = width * height * viewCount
-
-        // Adaptive compute needs one shader-writable color target plus two r32Float
-        // depth-history textures. Edge treatment adds a second color target. At
-        // high compositor renderQuality these auxiliary textures can push the
-        // process over the headset's working set. Common drawable color and r32
-        // depth formats here are 4 bytes/pixel.
-        return pixelCount * (4 + 4 + 4 + (edgeEnabled ? 4 : 0))
-    }
-
-    private func canAllocateAdaptiveComputeAuxiliaryTextures(
-        for drawable: LayerRenderer.Drawable,
-        edgeEnabled: Bool
-    ) -> Bool {
-        let estimatedBytes = estimatedAdaptiveComputeAuxiliaryBytes(
-            for: drawable,
-            edgeEnabled: edgeEnabled
-        )
-        let budgetBytes = 160 * 1024 * 1024
-        if estimatedBytes <= budgetBytes { return true }
-
-        if !hasLoggedComputeMemoryFallback {
-            hasLoggedComputeMemoryFallback = true
-            let mb = Double(estimatedBytes) / (1024.0 * 1024.0)
-            let budgetMB = Double(budgetBytes) / (1024.0 * 1024.0)
-            print("⚠️ Adaptive compute disabled for this drawable: auxiliary textures would use \(Int(mb.rounded())) MB (budget \(Int(budgetMB)) MB). Falling back to fragment rendering.")
-        }
-        return false
-    }
-
-    /// Drops every drawable-sized allocation owned by the adaptive compute path.
-    /// Metal command buffers retain resources they reference, so an older in-flight
-    /// frame remains valid while the renderer stops retaining the inactive pool.
-    private func releaseAdaptiveComputeAuxiliaryTextures() {
-        guard computeOutputTexture != nil || edgeOutputTexture != nil ||
-              temporalDepthTextures[0] != nil || temporalDepthTextures[1] != nil else {
-            return
-        }
-        computeOutputTexture = nil
-        edgeOutputTexture = nil
-        temporalDepthTextures = [nil, nil]
-        temporalDepthIndex = 0
-        temporalFrameCount = 0
-        computeWarmStartGate.invalidate()
-    }
-
-    /// A command-buffer error is recoverable only if we stop resubmitting the
-    /// faulting adaptive kernel. The fragment path remains available as the safe
-    /// fallback for the rest of the immersive-session lifetime.
-    private func observeAdaptiveComputeCompletion(_ commandBuffer: MTLCommandBuffer) {
-        commandBuffer.addCompletedHandler { [weak self] completed in
-            guard completed.status == .error else { return }
-            let message = completed.error?.localizedDescription ?? "unknown Metal error"
-            guard let self else { return }
-            Task { await self.suppressAdaptiveComputeAfterGPUFailure(message) }
-        }
-    }
-
-    private func suppressAdaptiveComputeAfterGPUFailure(_ message: String) {
-        adaptiveComputeSuppressedAfterGPUFailure = true
-        releaseAdaptiveComputeAuxiliaryTextures()
-        if !hasLoggedAdaptiveComputeGPUFailure {
-            hasLoggedAdaptiveComputeGPUFailure = true
-            print("⚠️ Adaptive compute GPU failure: \(message). Using fragment rendering for the rest of this immersive session.")
-        }
-    }
-    
-    /// Creates or resizes the double-buffered temporal depth textures for reprojection.
-    /// Returns (previousRead, currentWrite) texture pair.
-    private func ensureTemporalDepthTextures(for drawable: LayerRenderer.Drawable) -> (read: MTLTexture, write: MTLTexture)? {
-        let width = drawable.colorTextures[0].width
-        let height = drawable.colorTextures[0].height
-        let viewCount = drawable.views.count
-        
-        // Check if existing textures match
-        if let tex0 = temporalDepthTextures[0],
-           let _ = temporalDepthTextures[1],
-           tex0.width == width,
-           tex0.height == height,
-           tex0.arrayLength == viewCount {
-            // Ping-pong: current write index, read from the other
-            let readIdx = 1 - temporalDepthIndex
-            return (read: temporalDepthTextures[readIdx]!, write: temporalDepthTextures[temporalDepthIndex]!)
-        }
-        
-        // Create new depth textures (r32Float — stores ray-t distance per pixel)
-        let descriptor = MTLTextureDescriptor()
-        descriptor.textureType = .type2DArray
-        descriptor.pixelFormat = .r32Float
-        descriptor.width = width
-        descriptor.height = height
-        descriptor.arrayLength = viewCount
-        descriptor.storageMode = .private
-        descriptor.usage = [.shaderWrite, .shaderRead]
-        
-        guard let tex0 = device.makeTexture(descriptor: descriptor),
-              let tex1 = device.makeTexture(descriptor: descriptor) else {
-            if RENDERER_DEBUG { print("⚠️ Failed to create temporal depth textures") }
-            return nil
-        }
-        tex0.label = "Temporal Depth 0"
-        tex1.label = "Temporal Depth 1"
-        
-        temporalDepthTextures = [tex0, tex1]
-        temporalDepthIndex = 0
-        temporalFrameCount = 0  // Reset — first frame has no valid previous data
-        computeWarmStartGate.invalidate()
-        
-        // Residency update deferred to renderWithAdaptiveCompute() for batching
-        
-        if RENDERER_DEBUG { print("📐 Created temporal depth textures: \(width)×\(height) × \(viewCount) layers") }
-        return (read: tex0, write: tex0)  // First frame: read=write (will be marked invalid)
     }
 
     /// Applies convolution in physical pixel space, without changing scene depth.
-    /// Failure falls back to the normal copy for every eye.
+    /// The caller presents only after every eye has been encoded.
     private func encodeConvolutionToDrawable(
         commandBuffer: MTLCommandBuffer,
         drawable: LayerRenderer.Drawable,
-        source: MTLTexture,
-        effect: ConvolutionEffect
+        convolution: PreparedConvolution
     ) -> Bool {
+        let source = convolution.source
+        let clearAlpha: Double = passthroughBackgroundActive ? 0 : 1
+        let rateMaps = drawable.rasterizationRateMaps
+        let perEye = rateMaps.count == drawable.views.count
         for (eye, view) in drawable.views.enumerated() {
             let mapping = view.textureMap
             let destination = drawable.colorTextures[mapping.textureIndex]
@@ -2125,9 +1357,7 @@ actor Renderer {
             var originY = max(0, Int(mapping.viewport.originY))
             var width = min(source.width, destination.width) - originX
             var height = min(source.height, destination.height) - originY
-            let rateMaps = drawable.rasterizationRateMaps
             if !rateMaps.isEmpty {
-                let perEye = rateMaps.count == drawable.views.count
                 let map = perEye ? rateMaps[eye] : rateMaps[0]
                 let physical = map.physicalSize(layer: perEye ? 0 : eye)
                 originX = 0
@@ -2138,229 +1368,21 @@ actor Renderer {
                 width = min(width, Int(mapping.viewport.width))
                 height = min(height, Int(mapping.viewport.height))
             }
-            guard convolutionFilter.encode(
+            guard StereoConvolutionFilter.encode(
                 commandBuffer: commandBuffer,
                 source: source,
                 sourceSlice: eye,
                 destination: destination,
                 destinationSlice: mapping.sliceIndex,
                 region: MTLRegionMake2D(originX, originY, width, height),
-                effect: effect
+                effect: convolution.effect,
+                pipeline: convolution.pipeline,
+                clearAlpha: clearAlpha
             ) else { return false }
         }
         return true
     }
 
-    /// Copies compute or offscreen fragment output to the drawable.
-    /// `explicitSource` supplies the offscreen fragment source for convolution.
-    private func blitComputeOutputToDrawable(
-        commandBuffer: MTLCommandBuffer,
-        drawable: LayerRenderer.Drawable,
-        useEdgeOutput: Bool,
-        explicitSource: MTLTexture? = nil,
-        convolution: ConvolutionEffect = .off
-    ) {
-        let sourceTexture = explicitSource
-            ?? ((useEdgeOutput && edgeDetectionPipeline != nil && edgeOutputTexture != nil)
-                ? edgeOutputTexture : computeOutputTexture)
-        guard let sourceTexture else { return }
-        if convolution.isActive, encodeConvolutionToDrawable(
-            commandBuffer: commandBuffer, drawable: drawable,
-            source: sourceTexture, effect: convolution
-        ) { return }
-        guard let blitEncoder = commandBuffer.makeBlitCommandEncoder() else { return }
-        blitEncoder.label = "Copy Compute Output to Drawable"
-        
-        let viewCount = drawable.views.count
-        for eye in 0..<viewCount {
-            let destinationTexture: MTLTexture
-            let destinationSlice: Int
-            
-            if drawable.colorTextures.count > eye {
-                // Dedicated layout - separate texture per eye
-                destinationTexture = drawable.colorTextures[eye]
-                destinationSlice = 0
-            } else {
-                // Layered layout - single 2D array texture
-                destinationTexture = drawable.colorTextures[0]
-                destinationSlice = eye
-            }
-
-            // Copy only the foveated physical region the compositor un-foveates
-            // ([0,phys)). The kernel only writes that region; pixels beyond it are
-            // unwritten and never read, so copying the full texture just ships garbage
-            // and wastes ~2.6× blit bandwidth at low quality. Fall back to the full
-            // texture when no rate map applies (Simulator / foveation off).
-            var copyWidth = min(sourceTexture.width, destinationTexture.width)
-            var copyHeight = min(sourceTexture.height, destinationTexture.height)
-            let rateMaps = drawable.rasterizationRateMaps
-            if !rateMaps.isEmpty {
-                let perEye = rateMaps.count == viewCount
-                let map = perEye ? rateMaps[eye] : rateMaps[0]
-                let layer = perEye ? 0 : eye
-                let phys = map.physicalSize(layer: layer)
-                copyWidth = min(copyWidth, phys.width)
-                copyHeight = min(copyHeight, phys.height)
-            }
-            
-            blitEncoder.copy(
-                from: sourceTexture,
-                sourceSlice: eye,
-                sourceLevel: 0,
-                sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
-                sourceSize: MTLSize(width: copyWidth, height: copyHeight, depth: 1),
-                to: destinationTexture,
-                destinationSlice: destinationSlice,
-                destinationLevel: 0,
-                destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
-            )
-        }
-        
-        blitEncoder.endEncoding()
-    }
-
-    private func encodeEdgeDetection(
-        commandBuffer: MTLCommandBuffer,
-        sourceTexture: MTLTexture,
-        destinationTexture: MTLTexture,
-        viewIndex: Int,
-        renderWidth: Int,
-        renderHeight: Int,
-        uniformBuffer: MTLBuffer
-    ) -> Bool {
-        guard let pipeline = edgeDetectionPipeline,
-              let encoder = commandBuffer.makeComputeCommandEncoder() else { return false }
-        encoder.label = "Sliding Window Edge Detector Eye \(viewIndex)"
-        encoder.setComputePipelineState(pipeline)
-        let uniformOffset = MemoryLayout<TileUniforms>.stride
-            * (uniformBufferIndex * 2 + viewIndex)
-        encoder.setBuffer(uniformBuffer, offset: uniformOffset, index: 0)
-        encoder.setTexture(sourceTexture, index: 0)
-        encoder.setTexture(destinationTexture, index: 1)
-        let w = max(1, min(renderWidth, sourceTexture.width))
-        let h = max(1, min(renderHeight, sourceTexture.height))
-        let tw = max(1, pipeline.threadExecutionWidth)
-        let th = max(1, pipeline.maxTotalThreadsPerThreadgroup / tw)
-        encoder.dispatchThreads(
-            MTLSize(width: w, height: h, depth: 1),
-            threadsPerThreadgroup: MTLSize(width: min(tw, w), height: min(th, h), depth: 1)
-        )
-        encoder.endEncoding()
-        return true
-    }
-
-    /// Renders using the adaptive 8x8 compute pipeline instead of fragment shaders
-    /// Returns true if compute rendering was used
-    private func renderWithAdaptiveCompute(
-        commandBuffer: MTLCommandBuffer,
-        drawable: LayerRenderer.Drawable,
-        settingsSnapshot: RenderSettingsSnapshot,
-        framePreparation: RendererFramePreparation
-    ) -> Bool {
-        // Select the best compute pipeline for current iteration/ray step
-        // settings. Biased count matches the fragment path
-        // (deIterationMismatch folds into FC_FRACTAL_ITERATIONS) — previously
-        // a silent no-op on the compute path too.
-        let fi = max(0, settingsSnapshot.fractalIterations + Int(settingsSnapshot.deIterationMismatch.rounded()))
-        let rs = settingsSnapshot.maxRaySteps
-        let computePipeline = selectComputePipeline(
-            fractalIterations: fi,
-            maxRaySteps: rs,
-            request: ComputePipelineRequest(settings: settingsSnapshot)
-        )
-        
-        guard computePipeline != nil else {
-            releaseAdaptiveComputeAuxiliaryTextures()
-            return false
-        }
-        guard let uniformBuffer = tileUniformBuffer else {
-            releaseAdaptiveComputeAuxiliaryTextures()
-            return false
-        }
-        let bufferContents = uniformBuffer.contents()
-
-        let edgeEnabled = settingsSnapshot.colorSchemeParams.edgeDetectionEnabled != 0
-        if !edgeEnabled {
-            // Edge output is another full-size stereo color target. Do not keep it
-            // resident after the effect is turned off.
-            edgeOutputTexture = nil
-        }
-        guard canAllocateAdaptiveComputeAuxiliaryTextures(
-            for: drawable,
-            edgeEnabled: edgeEnabled
-        ) else {
-            releaseAdaptiveComputeAuxiliaryTextures()
-            return false
-        }
-        
-        guard let outputTexture = ensureComputeOutputTexture(for: drawable) else {
-            releaseAdaptiveComputeAuxiliaryTextures()
-            return false
-        }
-
-        let edgeTexture = edgeEnabled ? ensureEdgeOutputTexture(for: drawable) : nil
-        
-        // Set up temporal reprojection depth textures (ping-pong)
-        guard let depthPair = ensureTemporalDepthTextures(for: drawable) else {
-            if RENDERER_DEBUG { print("⚠️ Temporal textures unavailable; falling back to fragment rendering") }
-            releaseAdaptiveComputeAuxiliaryTextures()
-            return false
-        }
-        
-        // Render each eye. Propagate encoder creation failures so the caller can
-        // use the fragment path instead of presenting stale intermediate data.
-        var edgeAppliedToEveryView = edgeEnabled && edgeTexture != nil
-        for viewIndex in 0..<drawable.views.count {
-            guard let renderExtent = encodeAdaptiveCompute(
-                commandBuffer: commandBuffer,
-                outputTexture: outputTexture,
-                drawable: drawable,
-                viewIndex: viewIndex,
-                settingsSnapshot: settingsSnapshot,
-                framePreparation: framePreparation,
-                pipeline: computePipeline,
-                prevDepthTexture: depthPair.read,
-                curDepthTexture: depthPair.write,
-                uniformBuffer: uniformBuffer,
-                bufferContents: bufferContents
-            ) else {
-                releaseAdaptiveComputeAuxiliaryTextures()
-                return false
-            }
-            if edgeAppliedToEveryView, let edgeTexture {
-                let encoded = encodeEdgeDetection(
-                    commandBuffer: commandBuffer,
-                    sourceTexture: outputTexture,
-                    destinationTexture: edgeTexture,
-                    viewIndex: viewIndex,
-                    // Only process the foveated physical region written by the
-                    // raymarch kernel. Running this at the backing texture's native
-                    // extent erased much of the governor's low-quality GPU saving.
-                    renderWidth: renderExtent.x,
-                    renderHeight: renderExtent.y,
-                    uniformBuffer: uniformBuffer
-                )
-                edgeAppliedToEveryView = edgeAppliedToEveryView && encoded
-            }
-        }
-
-        // Advance temporal state for next frame
-        temporalDepthIndex = 1 - temporalDepthIndex  // Swap ping-pong
-        temporalFrameCount += 1
-        computeWarmStartGate.recordDepthWritten(settingsSnapshot)
-
-        // Blit compute output to drawable for presentation
-        blitComputeOutputToDrawable(
-            commandBuffer: commandBuffer,
-            drawable: drawable,
-            useEdgeOutput: edgeAppliedToEveryView,
-            convolution: settingsSnapshot.convolutionEffect
-        )
-
-        return true
-    }
-    
-    // ═══════════════════════════════════════════════════════════════════════════
     // PIPELINE COMPONENT PROFILER
     // Tests each part of the rendering pipeline to find bottlenecks
     // ═══════════════════════════════════════════════════════════════════════════

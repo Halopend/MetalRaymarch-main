@@ -5,21 +5,30 @@ import Metal
 /// a second time. Each eye is encoded separately, supporting layered and
 /// dedicated destinations while leaving compositor depth untouched.
 final class StereoConvolutionFilter {
-    private let device: MTLDevice
+    struct PreparedEffect {
+        fileprivate let params: ViewportBlitParams
+    }
+
+    private var lastEffect: ConvolutionEffect?
+    private var lastPreparedEffect: PreparedEffect?
     private var pipelines: [MTLPixelFormat: MTLRenderPipelineState] = [:]
 
-    init(device: MTLDevice) {
-        self.device = device
-    }
+    func preparedPipeline(for format: MTLPixelFormat) -> MTLRenderPipelineState? { pipelines[format] }
 
-    func pipeline(for format: MTLPixelFormat) -> MTLRenderPipelineState? {
-        if let pipeline = pipelines[format] { return pipeline }
-        guard let pipeline = try? Self.buildPipeline(device: device, format: format) else { return nil }
-        pipelines[format] = pipeline
-        return pipeline
+    func prepare(_ effect: ConvolutionEffect) -> PreparedEffect? {
+        if lastEffect == effect { return lastPreparedEffect }
+        lastEffect = effect
+        lastPreparedEffect = nil
+        guard effect.enabled, effect.strength > ConvolutionEffect.activationEpsilon else { return nil }
+        let kernel = effect.parsedKernel
+        guard kernel.isValid else { return nil }
+        var params = ViewportBlitParams()
+        params.convolution = SIMD4(1, effect.strength, Float(kernel.size), 0)
+        params.setKernel(kernel.values)
+        let prepared = PreparedEffect(params: params)
+        lastPreparedEffect = prepared
+        return prepared
     }
-
-    func hasPipeline(for format: MTLPixelFormat) -> Bool { pipelines[format] != nil }
 
     func installPipeline(_ pipeline: MTLRenderPipelineState, for format: MTLPixelFormat) {
         pipelines[format] = pipeline
@@ -42,30 +51,47 @@ final class StereoConvolutionFilter {
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
-    @discardableResult
-    func encode(
+    /// A foveated pass can leave alignment padding within physicalSize unwritten.
+    /// Initialize it without a rate map before the scene pass loads this source.
+    static func initializeSource(commandBuffer: MTLCommandBuffer, source: MTLTexture,
+                                 color: MTLClearColor) -> Bool {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = source
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = color
+        pass.renderTargetArrayLength = source.arrayLength
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        encoder.label = "Convolution Source Padding"
+        encoder.endEncoding()
+        return true
+    }
+
+    static func encode(
         commandBuffer: MTLCommandBuffer,
         source: MTLTexture,
         sourceSlice: Int,
         destination: MTLTexture,
         destinationSlice: Int,
         region: MTLRegion,
-        effect: ConvolutionEffect
+        effect: PreparedEffect,
+        pipeline: MTLRenderPipelineState,
+        clearAlpha: Double?
     ) -> Bool {
-        guard effect.isActive,
-              let pipeline = pipeline(for: destination.pixelFormat),
-              region.size.width > 0, region.size.height > 0 else { return false }
-        let parsed = effect.parsedKernel
-        var params = ViewportBlitParams()
-        params.convolution = SIMD4(1, effect.strength, Float(parsed.size), 0)
-        params.setKernel(parsed.values)
+        guard region.size.width > 0, region.size.height > 0 else { return false }
+        var params = effect.params
         var bounds = SIMD4<UInt32>(UInt32(region.origin.x), UInt32(region.origin.y),
                                    UInt32(region.size.width), UInt32(region.size.height))
         var eye = UInt32(sourceSlice)
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = destination
         pass.colorAttachments[0].slice = destinationSlice
-        pass.colorAttachments[0].loadAction = .load
+        if let clearAlpha {
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: clearAlpha)
+        } else {
+            pass.colorAttachments[0].loadAction = .load
+        }
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.label = "Convolution Eye \(sourceSlice)"

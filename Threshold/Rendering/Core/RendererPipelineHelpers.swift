@@ -37,12 +37,6 @@ extension Renderer {
         // Always provide function constants (empty if nil) for fragment shaders that use them.
         let fragmentFunction: MTLFunction?
         let constants = functionConstants ?? MTLFunctionConstantValues()
-        // Retired fragment warm-start slots stay reserved for source compatibility.
-        // No history textures or prepass consumers are compiled into this path.
-        var disabled = false
-        constants.setConstantValue(&disabled, type: .bool, index: FunctionConstantIndex.warmStart.rawValue)
-        constants.setConstantValue(&disabled, type: .bool, index: FunctionConstantIndex.coarseWarmStart.rawValue)
-
         fragmentFunction = try library?.makeFunction(name: fragmentFunctionName, constantValues: constants)
 
         let pipelineDescriptor = MTLRenderPipelineDescriptor()
@@ -82,7 +76,6 @@ extension Renderer {
         var colorIterations: Int32?        // FC index 9 - enables loop unrolling in color
         var shadowsEnabled: Bool?          // FC index 11 - GMT-fractals: compile-out shadows entirely
         var mandelbulbPower: Int32?        // FC index 12 - bakes integer power for fastPowR optimization
-        var coherentPacketEnabled: Bool?   // FC index 14 - compute kernel only; compiles out packet experiment
 
         var fragmentSpecialization: FragmentPipelineIdentity?
 
@@ -133,36 +126,7 @@ extension Renderer {
             if var power = mandelbulbPower {
                 constants.setConstantValue(&power, type: .int, index: FunctionConstantIndex.mandelbulbPower.rawValue)
             }
-            if var packet = coherentPacketEnabled {
-                constants.setConstantValue(&packet, type: .bool, index: FunctionConstantIndex.coherentPacketEnabled.rawValue)
-            }
-
             return constants
-        }
-
-        /// Creates a config for each quality preset.
-        /// These pipelines compile out neon code for maximum performance.
-        /// Low quality also compiles out shadows entirely (Shadow() returns ambient constant).
-        /// For presets that need neon, use fromPreset() instead.
-        static func forQualityPreset(_ preset: QualityPreset) -> FunctionConstantConfig {
-            let qualityMode: Int32
-            switch preset {
-            case .low: qualityMode = 2
-            case .medium: qualityMode = 1
-            case .high: qualityMode = 1
-            case .ultra: qualityMode = 0
-            }
-            return FunctionConstantConfig(
-                fractalIterations: Int32(preset.fractalIterations),
-                shadowIterations: Int32(max(preset.fractalIterations - 2, 2)),
-                safetyBubbleEnabled: nil,    // Runtime: respects user toggle
-                qualityMode: qualityMode,
-                debugHierarchical: false,
-                maxRaySteps: Int32(preset.raySteps),
-                neonModeEnabled: false,      // Compile out neon orbit tracking
-                colorIterations: Int32(preset.fractalIterations),  // Match fractal iterations
-                shadowsEnabled: preset == .low ? false : nil  // Low: compile out Shadow() entirely; others: runtime
-            )
         }
 
         /// Creates a fully-specialized config from a saved FractalPreset.

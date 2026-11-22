@@ -50,13 +50,6 @@ typedef NS_ENUM(EnumBackingType, VertexAttribute)
     VertexAttributeTexcoord  = 1,
 };
 
-typedef NS_ENUM(EnumBackingType, TextureIndex)
-{
-    TextureIndexColor    = 0,
-    TextureIndexPrevDepth = 1,  // Reserved: retired fragment depth history
-    TextureIndexCoarseWarmStart = 2  // Reserved: retired cone prepass
-};
-
 // Function constant indices for shader specialization
 // When defined, these become compile-time constants enabling automatic loop unrolling
 // and dead code elimination by the Metal compiler.
@@ -75,9 +68,6 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     FCIndexShareShadows        = 10, // bool: Share shadows (set in shader)
     FCIndexShadowsEnabled      = 11, // bool: Toggle shadow computation
     FCIndexMandelbulbPower     = 12, // int: Bake Mandelbulb power for fastPowR optimization
-    FCIndexWarmStart           = 13, // bool: Compile in temporal-depth march warm-start (visionOS fragment path)
-    FCIndexCoherentPacket      = 14, // bool: Compile in the coherent-packet compute experiment
-    FCIndexCoarseWarmStart     = 15, // bool: Compile in the conservative cone coarse-prepass warm-start (fragment path + cone kernel). Index 14 is taken by FC_COHERENT_PACKET, so this uses the next free slot.
     FCIndexHasEnvScrunch       = 16, // bool: Compile out the environment-scrunch DE tail when unused
     FCIndexSphereProjection    = 17, // bool: Compile out per-fold sphere projection when unused
     FCIndexHasHandField        = 18, // bool: Compile out the tracked-hand DE tail when unused
@@ -433,9 +423,6 @@ typedef struct
     matrix_float4x4 projectionMatrix;
     matrix_float4x4 modelViewMatrix;
     matrix_float4x4 inverseModelViewMatrix;
-    // === TEMPORAL DEPTH WARM-START (fragment path) ===
-    matrix_float4x4 previousViewProjMatrix;     // Prev frame projection*modelView (model space → prev clip)
-    matrix_float4x4 previousInvViewProjMatrix;  // Inverse of the above (prev clip → model space)
     float time;
     float minDistance;
     float fractalScale;
@@ -467,8 +454,6 @@ typedef struct
 
     float colorIterations;   // How many iterations contribute to color
     float limitFlash;        // Edge flash when gesture hits limit (0-1)
-    int activeGesture;       // Currently active gesture (0=none, 1=index, 2=middle, 3=ring, 4=pinky)
-    int warmStartEnabled;    // Reserved fragment-history slot; always 0
     int fractalType;         // 0=Mandelbox, 1-14=formula types (see FractalType enum)
     float lightingSoftness;  // 0 = current vibrance-driven sharp lighting, 1 = classic soft lighting
     int sphericalInversionMode; // 0=off, 1=outward-in ray inversion
@@ -488,18 +473,10 @@ typedef struct
     float coneMarchScale;    // Cone marching: per-distance growth of the march hit threshold (= projected pixel footprint × stop margin). 0 = off
     int coneCoverageAAEnabled; // 1 = CTSS-lite silhouette AA: composite near-miss edges over background by cone-footprint coverage (fragment path). 0 = off
     int shadowsEnabled;      // 0 = skip the per-pixel shadow marches (flat, cheaper lighting); 1 = full soft shadows
-    float distanceLODFalloff;// Distance iteration LOD: fractal iterations dropped per unit ray distance. 0 = off
     int benchCollectSteps;   // 1 = accumulate per-ray march step counts into BufferIndexBenchCounters (benchmark only)
 
-    // === CONSERVATIVE CONE COARSE-PREPASS WARM-START ===
-    // Raw per-pixel lateral footprint at depth 1: 2·tan(fovY/2)/viewportHeight
-    // (= coneMarchScale WITHOUT the LOD-widening s·coneMarchMaxPixels factor).
-    // Used by the cone kernel to bound the 8x8 block footprint; the fragment path
-    // also carries it so it can be read alongside the coarse texture if needed.
+    // Lateral pixel footprint for cone silhouette anti-aliasing.
     float pixelFootprintPerDist;
-    // Conservative UPPER BOUND on physical→screen magnification under foveation.
-    // Over-bounding only shortens the warm-start skip (always safe). 1.0 = none.
-    float coarseRateMagMax;
 
     // === SPRING BLOB NAVIGATION WIDGET ===
     float springDisplacementX;        // Spring displacement X (NDC-ish space)
@@ -510,8 +487,6 @@ typedef struct
     int springVisible;                // 0 = hidden, 1 = visible
     float springRestRadius;           // Blob rest radius in NDC units
     
-    vector_float2 jitterOffset; // Sub-pixel jitter in pixels (±0.5 range)
-    vector_float2 renderResolution; // Render-target size in pixels (warm-start UV); also pads to 16 bytes
     vector_float4 floorPlane; // xyz = model-space normal, w = plane constant
     vector_float4 floorCenterRadius; // xyz = model-space center, w = radius in model units
     
@@ -638,12 +613,6 @@ typedef struct
     int coneCoverageAAEnabled;   // 1 = CTSS-lite silhouette AA (fragment path only; unused on the compute tile path). 0 = off
     int shadowsEnabled;          // 0 = skip the per-pixel shadow marches (flat, cheaper lighting); 1 = full soft shadows
     float distanceLODFalloff;    // Distance iteration LOD: fractal iterations dropped per unit ray distance. 0 = off
-    // === CONSERVATIVE CONE COARSE-PREPASS WARM-START ===
-    // Raw per-pixel lateral footprint at depth 1 (no LOD widening); see Uniforms.
-    float pixelFootprintPerDist;
-    // Conservative UPPER BOUND on physical→screen magnification under foveation (>=1).
-    float coarseRateMagMax;
-    float blendFactor;           // Temporal reuse factor: 1.0 = moving, lower = stable enough to trust depth history
     // === SPRING BLOB NAVIGATION WIDGET ===
     // Packed as scalars to avoid float3 alignment issues between Swift and Metal
     float springDisplacementX;        // Spring displacement X (NDC-ish space)
@@ -655,13 +624,6 @@ typedef struct
     float springRestRadius;           // Blob rest radius in NDC units
     // === GMT-FRACTALS: HALTON JITTER FOR TEMPORAL AA ===
     vector_float2 jitterOffset;  // Sub-pixel jitter in pixels (±0.5 range)
-    int temporalReprojectionEnabled;         // 0 = off (first frame / parameter change), 1 = on
-    // === COHERENT-PACKET EXPERIMENTAL PATH (Stages 0-3 prototype) ===
-    // 0 = legacy adaptiveHierarchical8x8 path (prevDepth*0.9 warm-start, unconditional
-    // shared shadows). 1 = predict-validate-fallback: single-DE-eval safety probe per
-    // pixel, normal-coherence-gated shadow share, layer-of-acceptance debug overlay.
-    int coherentPacketEnabled;
-    // === FOVEATED RAYMARCH ===
     // 0 = uniform full-quality march everywhere (default). >0 = peripheral 8x8
     // tiles march proportionally fewer ray steps, smoothly ramping from the
     // viewport center toward the edges. Occupies the former 16-byte alignment
@@ -671,11 +633,6 @@ typedef struct
     vector_float4 floorCenterRadius; // xyz = model-space center, w = radius in model units
     
     FormulaParams formulaParams;  // Generic formula parameters (non-Mandelbox)
-    
-    // === TEMPORAL REPROJECTION ===
-    matrix_float4x4 currentViewProjMatrix;   // Current frame: modelView * projection (for depth write)
-    matrix_float4x4 previousViewProjMatrix;  // Previous frame: modelView * projection (for reprojection)
-    matrix_float4x4 currentInvViewProjMatrix; // Inverse of currentViewProjMatrix (pixel → model space)
     
     // === PRECOMPUTED VALUES (frame-uniform, computed on CPU) ===
     PrecomputedFractalParams precomputedFractal;  // Eliminates per-pixel powr() and division

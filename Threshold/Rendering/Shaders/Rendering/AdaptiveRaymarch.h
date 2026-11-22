@@ -6,9 +6,7 @@ kernel void adaptiveHierarchical8x8(
     uint localIndex [[thread_index_in_threadgroup]],
     constant TileUniforms& uniforms [[buffer(0)]],
     constant rasterization_rate_map_data& rateMapData [[buffer(1)]],
-    texture2d_array<float, access::write> outputTexture [[texture(0)]],
-    texture2d_array<float, access::read> prevDepthTexture [[texture(1)]],
-    texture2d_array<float, access::write> curDepthTexture [[texture(2)]]
+    texture2d_array<float, access::write> outputTexture [[texture(0)]]
 ) {
     uint2 rawViewportPixelCoord = tileId * ADAPTIVE_TILE_SIZE + localId;
     uint2 viewportSize = uint2(uniforms.resolution);
@@ -38,55 +36,23 @@ kernel void adaptiveHierarchical8x8(
     // Use precomputed fractal params (powr() and divisions done on CPU)
     FractalParams fractalParams = makeAdaptiveFractalParams(uniforms, marchOrigin);
 
-    const bool coherentPacketOn = is_function_constant_defined(FC_COHERENT_PACKET)
-        ? FC_COHERENT_PACKET : (uniforms.coherentPacketEnabled != 0);
-    AdaptiveReprojectionResult reprojection = evaluateAdaptiveReprojection(
-        ray, viewportSize, viewportOrigin, uniforms, rateMapData, prevDepthTexture,
-        fractalParams, coherentPacketOn);
-    int packetLayer = reprojection.packetLayer;
-
     // === SHARED TILE STATE ===
-    threadgroup float tileStartT;
     threadgroup int tileIsEmpty;       // 1 = entire tile missed, skip fine march
     threadgroup half tg_shaSpot;       // Shared spotlight shadow (1 eval per tile)
     threadgroup half tg_shaSun;        // Shared sun shadow (1 eval per tile)
-    // Coherent-packet Stage 3: anchor's surface frame for normal-coherence gate.
     // NOTE: threadgroup vars cannot be reliably initialized in their declaration
     // in Metal — initialize from thread 0 then barrier so all lanes see the value.
-    threadgroup float3 tg_anchorPos;
-    threadgroup float3 tg_anchorNormal;
-    threadgroup int tg_anchorHasHit;
+    threadgroup int sharedShadowAvailable;
     if (localIndex == 0) {
-        tileStartT = 0.05f;
-        tileIsEmpty = 0;
+        tileIsEmpty = adaptiveTileMissesBounds(tileId, marchOrigin, uniforms, rateMapData);
         tg_shaSpot = 0.0h;
         tg_shaSun = 0.0h;
-        tg_anchorPos = float3(0.0f);
-        tg_anchorNormal = float3(0.0f, 1.0f, 0.0f);
-        tg_anchorHasHit = 0;
+        sharedShadowAvailable = 0;
     }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-
-    // === COARSE PASS + EMPTY-SPACE EARLY EXIT ===
-    // Thread 0 does a coarse raymarch to find approximate start distance.
-    // If the coarse distance is far beyond the tile diagonal, the tile is empty
-    // and all 64 threads skip the expensive fine march.
-    //
-    // OPTIMIZATION: When thread 0 has valid temporal reprojection, skip the
-    // coarse pass entirely — we already know the surface is near reprojectedStartT.
-    // This saves a 24-step SceneCoarse + 2 MapContinuous probes (~50 Map evals).
-    if (localIndex == 0) {
-        AdaptiveTileCullResult tile = evaluateAdaptiveTileBoundsAndStart(
-            tileId, viewportSize, viewportOrigin, ray, reprojection, uniforms,
-            rateMapData, prevDepthTexture);
-        tileStartT = tile.startT;
-        tileIsEmpty = tile.isEmpty;
-    }
-
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     // === EMPTY-SPACE EARLY EXIT ===
-    // If the coarse pass determined the tile is empty, write background and return.
+    // If the bounding volume test rejected the tile, write background and return.
     // Saves ALL 64 fine raymarches — huge win for tiles that miss.
     if (tileIsEmpty) {
         // Apply minimal fog/glow for background consistency
@@ -100,24 +66,16 @@ kernel void adaptiveHierarchical8x8(
         float4 currentColor = encodeComputeOutput(col, uniforms.colorScheme);
         if (laneInBounds) {
             outputTexture.write(currentColor, pixelCoord, uniforms.eyeIndex);
-            // Write miss depth so next frame knows this pixel was empty
-            curDepthTexture.write(float4(kRayMissThreshold + 100.0, 0, 0, 0), pixelCoord, uniforms.eyeIndex);
         }
         return;
     }
 
-    SceneResult sceneResult = marchAdaptiveRay(ray, reprojection, tileStartT, uniforms, fractalParams);
+    SceneResult sceneResult = marchAdaptiveRay(ray, uniforms, fractalParams);
 
     float adjustedDist = sceneResult.distGlow.x;
     float glow = sceneResult.distGlow.y;
     OrbitCache hitCache = sceneResult.cache;
     half3 col = half3(0.0h);
-
-    // Write current frame depth for next frame's temporal reprojection
-    float depthToWrite = (adjustedDist < kRayMissThreshold) ? adjustedDist : (kRayMissThreshold + 100.0);
-    if (laneInBounds) {
-        curDepthTexture.write(float4(depthToWrite, 0, 0, 0), pixelCoord, uniforms.eyeIndex);
-    }
 
     // === PER-LANE HIT STATE (computed for EVERY lane before the shared-shadow barrier) ===
     // Hit/miss is a per-pixel property of this lane's march. We must NOT branch on it
@@ -164,17 +122,14 @@ kernel void adaptiveHierarchical8x8(
                     fractalParams, shadowIterations, uniforms);
                 tg_shaSpot = shadows.x;
                 tg_shaSun = shadows.y;
-                // Publish anchor surface frame for the coherent-packet normal gate.
-                tg_anchorPos = p;
-                tg_anchorNormal = nor;
-                tg_anchorHasHit = 1;
+                sharedShadowAvailable = 1;
             } else {
                 // Thread 0's ray missed: no representative surface to sample. Lit
                 // sentinels + cleared anchor make the hit lanes fall back to their
                 // own per-lane shadow below instead of inheriting a bogus broadcast.
                 tg_shaSpot = 1.0h;
                 tg_shaSun = 1.0h;
-                tg_anchorHasHit = 0;
+                sharedShadowAvailable = 0;
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -182,10 +137,9 @@ kernel void adaptiveHierarchical8x8(
 
     // Per-lane shading contains no barrier; all lanes completed shadow publication.
     if (didHit) {
-        col = shadeAdaptiveHit(p, nor, marchOrigin, marchDir, adjustedDist, hitCache,
+        col = shadeAdaptiveHit(p, nor, marchOrigin, marchDir, hitCache,
             fractalParams, lodIterations, uniforms, spot, atten, shareShadows,
-            coherentPacketOn, localIndex, tg_shaSpot, tg_shaSun, tg_anchorPos,
-            tg_anchorNormal, tg_anchorHasHit, packetLayer);
+            tg_shaSpot, tg_shaSun, sharedShadowAvailable != 0);
     }
 
     // Apply fog, glow, and clamp using helper functions
@@ -213,27 +167,6 @@ kernel void adaptiveHierarchical8x8(
     }
 
     float4 finalColor = encodeComputeOutput(col, uniforms.colorScheme);
-
-    // === COHERENT-PACKET LAYER-OF-ACCEPTANCE OVERLAY (Stage 0) ===
-    // Applied after shading so the tint is unambiguous. Engages whenever the
-    // experimental toggle is on (independent of
-    // the hierarchical-debug toggle) so it's always visible while testing.
-    //   1 = magenta : warm-start probe HIT (skipped fine march, fastest path)
-    //   2 = green   : warm-start probe accepted as tight startT (Lipschitz-safe)
-    //   3 = red     : warm-start probe REJECTED -> fell back to coarse pass
-    //   4 = cyan    : shadow-share fallback (per-pixel Shadow paid)
-    //   0 = unset   : pixel followed legacy coarse-tile path (no tint)
-    if (coherentPacketOn) {
-        half3 layerTint = half3(0.0h);
-        half tintMix = 0.0h;
-        if (packetLayer == 1)      { layerTint = half3(1.0h, 0.0h, 1.0h); tintMix = 0.65h; }
-        else if (packetLayer == 2) { layerTint = half3(0.0h, 1.0h, 0.0h); tintMix = 0.45h; }
-        else if (packetLayer == 3) { layerTint = half3(1.0h, 0.0h, 0.0h); tintMix = 0.65h; }
-        else if (packetLayer == 4) { layerTint = half3(0.0h, 1.0h, 1.0h); tintMix = 0.50h; }
-        if (tintMix > 0.0h) {
-            finalColor.rgb = mix(finalColor.rgb, float3(layerTint), float(tintMix));
-        }
-    }
 
     if (laneInBounds) {
         outputTexture.write(finalColor, pixelCoord, uniforms.eyeIndex);

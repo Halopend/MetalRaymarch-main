@@ -56,6 +56,7 @@ SHARED_SOURCES = [
   "Threshold/Audio/MusicReactiveTypes.swift",
   "Threshold/Parameters/ParameterTargetID.swift",
   "Threshold/Parameters/SettingsPersistence.swift",
+  "Threshold/Parameters/SurfaceEffectConfig.swift",
   "Threshold/Parameters/SpaceWarpStackModel.swift",
   "Threshold/Parameters/ControlSpec.swift",
   "Threshold/Parameters/SpaceWarpStackSimplifier.swift",

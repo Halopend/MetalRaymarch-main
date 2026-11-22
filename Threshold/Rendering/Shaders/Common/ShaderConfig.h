@@ -130,19 +130,6 @@ constant bool FC_SHADOWS_ENABLED [[function_constant(FCIndexShadowsEnabled)]];
 // branches in fastPowR and constant-folds power multiplications in the inner loop.
 constant int FC_MANDELBULB_POWER [[function_constant(FCIndexMandelbulbPower)]];
 
-// Retired fragment warm-start function-constant slot. Reserved for compatibility
-// with older pipeline callers; no fragment history consumer remains.
-constant bool FC_WARM_START [[function_constant(FCIndexWarmStart)]];
-
-// Coherent-packet experiment toggle (adaptiveHierarchical8x8 only). When baked
-// false (the default settings state), the warm-start probe, the shadow
-// normal-coherence gate, and the layer-of-acceptance debug overlay are all
-// dead-code-eliminated. Unset (generic/shared pipelines) falls back to the
-// runtime uniform so cache-miss fallbacks stay correct.
-constant bool FC_COHERENT_PACKET [[function_constant(FCIndexCoherentPacket)]];
-
-// Retired cone prepass slot; preserve numeric function-constant compatibility.
-constant bool FC_COARSE_WARM_START [[function_constant(FCIndexCoarseWarmStart)]];
 
 // Sphere-projection presence gate. Undefined pipelines retain the runtime blend
 // check; exact scene pipelines bake false for the common unprojected case so the

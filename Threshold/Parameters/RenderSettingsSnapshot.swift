@@ -71,8 +71,6 @@ struct RenderSettingsSnapshot: Sendable {
     let formulaParams: FormulaParams
     let tileSize: Int
     let debugHierarchical: Bool
-    let coherentPacketEnabled: Bool
-    let computeTemporalReprojectionEnabled: Bool
     let foveationStrength: Float
     let smartAdvanceEnabled: Bool
     let coneMarchStrength: Float
@@ -148,11 +146,6 @@ struct RenderSettingsSnapshot: Sendable {
 }
 
 extension RenderSettingsSnapshot {
-    /// Route only explicit 8x8 mode through the hierarchical compute path.
-    var prefersAdaptiveComputePath: Bool {
-        tileSize == 8
-    }
-
     /// Bounding shape (sphere, model space) used by the march. 0 disables it.
     /// When enabled, rays that miss the sphere skip the march — bounding the
     /// visible fractal to the shape. The radius is user-set (Bounding Shape
@@ -268,23 +261,6 @@ extension RenderSettingsSnapshot {
             p.containMaxGrid = cmax
         }
         return p
-    }
-}
-
-/// Shader feature decisions captured together with the frame's uniform inputs.
-struct PipelineFeatureSnapshot: Equatable, Sendable {
-    let safetyBubble: Bool
-    let coherentPacket: Bool
-    let hasSpaceWarp: Bool
-    let hasEnvScrunch: Bool
-    let hasHandField: Bool
-
-    init(settings: RenderSettingsSnapshot, hasCustomLibrary: Bool) {
-        safetyBubble = settings.safetyBubbleEnabled
-        coherentPacket = settings.coherentPacketEnabled
-        hasSpaceWarp = settings.spaceWarpStack.count > 0 || hasCustomLibrary
-        hasEnvScrunch = settings.envScrunchEnabled
-        hasHandField = settings.handAttractionEnabled
     }
 }
 

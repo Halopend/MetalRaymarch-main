@@ -145,12 +145,8 @@ actor CustomShaderCompiler {
     /// continues to work via `library.makeFunction(name:constantValues:)`.
     /// Stable cache key for an effect set (fractal + space warp). Distinct from a
     /// single formula's `sourceHash`, so old and combined entries never collide.
-    /// `warpStackSignature` is RETIRED (warp codegen was removed; the stack renders
-    /// via the bundled count-driven runtime loop). It is now always "s0", kept only
-    /// so the cache key shape is unchanged for the custom-FORMULA path.
-    static func combinedHash(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?,
-                             warpStackSignature: String = "s0", surface: EmbeddedFormula? = nil) -> String {
-        "f\(fractal?.shortHash ?? "0")w\(spaceWarp?.shortHash ?? "0")\(warpStackSignature)" + (surface.map { "u\($0.shortHash)" } ?? "")
+    static func combinedHash(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, surface: EmbeddedFormula? = nil) -> String {
+        "f\(fractal?.shortHash ?? "0")w\(spaceWarp?.shortHash ?? "0")s0" + (surface.map { "u\($0.shortHash)" } ?? "")
     }
 
     /// Compile (or return cached) the combined library for an effect set.
@@ -169,9 +165,8 @@ actor CustomShaderCompiler {
     /// while every other custom scene crashes on external load). The async API
     /// hands the work to Metal's own compile queue and suspends the actor,
     /// freeing the cooperative thread so frames keep flowing.
-    func library(forFractal fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?,
-                 warpStackSource: String? = nil, warpStackSignature: String = "s0", surface: EmbeddedFormula? = nil) async throws -> MTLLibrary {
-        let key = Self.combinedHash(fractal: fractal, spaceWarp: spaceWarp, warpStackSignature: warpStackSignature, surface: surface)
+    func library(forFractal fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, surface: EmbeddedFormula? = nil) async throws -> MTLLibrary {
+        let key = Self.combinedHash(fractal: fractal, spaceWarp: spaceWarp, surface: surface)
         if let cached = libraryCache[key] {
             statistics.cacheHits += 1
             markLibraryRecentlyUsed(key)
@@ -181,7 +176,7 @@ actor CustomShaderCompiler {
             statistics.coalescedRequests += 1
             return try await pending.task.value
         }
-        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, warpStackSource: warpStackSource, profile: profile, surface: surface)
+        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, profile: profile, surface: surface)
         let device = self.device
         let compileOverride = self.compileOverride
         let formulaName = fractal?.name ?? spaceWarp?.name ?? surface?.name ?? "effect"
@@ -266,8 +261,7 @@ actor CustomShaderCompiler {
     /// fractal DE is injected at the dispatch markers; a custom space warp is
     /// injected at `// __CUSTOM_SPACE_WARP__`. Either may be nil (the corresponding
     /// markers keep their built-in defaults).
-    static func synthesizeSource(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?,
-                                 warpStackSource: String? = nil, profile: Profile = .full, surface: EmbeddedFormula? = nil) throws -> String {
+    static func synthesizeSource(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, profile: Profile = .full, surface: EmbeddedFormula? = nil) throws -> String {
         // The pieces preceding the user's DE source come from ONE helper shared
         // with `fractalUserSourceStartLine`, so compile-log line mapping can
         // never drift from the actual layout.
@@ -304,13 +298,6 @@ actor CustomShaderCompiler {
         }
         if let spaceWarp {
             suffix = try injectCustomSpaceWarp(suffix, warpSource: spaceWarp.metalSource)
-        }
-        // Composable transform stack codegen — unrolled, type-dispatched
-        // spaceWarpStackApply/DEScale. A custom .threshfx warp (above) takes
-        // precedence (it #defines THRESHOLD_CUSTOM_SPACE_WARP so applySpaceWarp
-        // never calls the stack), so injecting both is harmless.
-        if let warpStackSource {
-            suffix = try injectSpaceWarpStack(suffix, generated: warpStackSource)
         }
         if profile == .fragment { pieces.append("#define THRESHOLD_FRAGMENT_ONLY 1") }
         pieces.append(suffix)
@@ -358,20 +345,6 @@ actor CustomShaderCompiler {
             count += 1
         }
         return count
-    }
-
-    /// Replace the `// __SPACEWARP_STACK_CODEGEN__` marker with the generated
-    /// unrolled stack (which begins with `#define THRESHOLD_CODEGEN_SPACEWARP_STACK`
-    /// to suppress the bundled runtime-loop defaults guarded by the matching
-    /// `#ifndef`).
-    static func injectSpaceWarpStack(_ src: String, generated: String) throws -> String {
-        let marker = "// __SPACEWARP_STACK_CODEGEN__"
-        guard src.contains(marker) else { throw CustomShaderCompilerError.missingDispatchMarker(marker) }
-        let replacement = """
-        // __SPACEWARP_STACK_CODEGEN__ (codegen stack injected)
-        \(generated)
-        """
-        return src.replacingOccurrences(of: marker, with: replacement)
     }
 
     /// Replace the `// __CUSTOM_SPACE_WARP__` marker with the plugin's warp source,
