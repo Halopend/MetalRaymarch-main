@@ -218,67 +218,10 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
     
     /// Create a keyframe from current render settings
     init(from settings: RenderSettings, name: String = "Keyframe", duration: TimeInterval = 2.0) {
-        self.id = UUID()
-        self.name = name
-        self.duration = duration
-
-        // ── Geometry domain (1 lock acquisition) ──
-        let geo = settings.geometryConfig
-        self.minDistance = geo.minDistance
-        self.foldingLimit = geo.foldingLimit
-        self.sphereRadius = geo.sphereRadius
-        self.fractalScale = geo.fractalScale
-        self.scale = geo.scale
-        self.positionX = geo.position.x
-        self.positionY = geo.position.y
-        self.positionZ = geo.position.z
-        self.detailScale = geo.detailScale
-        self.worldRotationX = geo.worldRotation.imag.x
-        self.worldRotationY = geo.worldRotation.imag.y
-        self.worldRotationZ = geo.worldRotation.imag.z
-        self.worldRotationW = geo.worldRotation.real
-        // Capture formula params as [Float]
-        var vals = [Float](repeating: 0, count: 16)
-        for i in 0..<16 { vals[i] = FormulaCatalog.getParam(geo.formulaParams, index: i) }
-        self.formulaParamValues = vals
-
-        // ── Quality domain (1 lock acquisition) ──
-        let qual = settings.qualityConfig
-        self.baseFractalIterations = qual.baseFractalIterations
-        self.baseMaxRaySteps = qual.baseMaxRaySteps
-
-        // ── Lighting domain (1 lock acquisition) ──
-        let lit = settings.lightingConfig
-        self.lightingPreset = lit.lightingPreset
-        self.hueRotationEffect = lit.hueRotationEffect
-        self.pulseEffect = lit.pulseEffect
-        self.glowEffect = lit.glowEffect
-        self.bloomEffect = lit.bloomEffect
-        self.fogEffect = lit.fogEffect
-        self.gradientCycleEffect = lit.gradientCycleEffect
-
-        // ── Display domain (1 lock acquisition) ──
-        let disp = settings.displayConfig
-        self.lightingMode = disp.lightingMode
-
-        // ── Color domain (1 lock acquisition) ──
-        let col = settings.colorConfig
-        self.colorSchemeSaturation = col.colorSchemeSaturation
-        self.colorSchemeContrast = col.colorSchemeContrast
-        self.colorSchemeGamma = col.colorSchemeGamma
-        self.colorSchemeVibrance = col.colorSchemeVibrance
-        self.colorSchemeCurve = col.colorSchemeCurve
-        self.colorSchemeShadows = col.colorSchemeShadows
-        self.colorSchemeHighlights = col.colorSchemeHighlights
-        self.lightingSoftness = col.lightingSoftness
-        self.colorMappingMode = col.gradientState.gradient.mappingMode
-        self.gradientRepeat = col.gradientState.gradient.repeatCount
-        self.gradientOffset = col.gradientState.gradient.offset
-        self.gradientSmoothing = col.gradientState.gradient.smoothing
-        self.gradientPreset = col.gradientState.gradientPreset
-
-        // Capture audio-reactive controls and mappings for keyframe-level recall.
-        self.musicReactiveConfig = settings.audioReactiveConfig
+        self.init(name: name, duration: duration, minDistance: 0.8, foldingLimit: 1,
+                  sphereRadius: 0.5, fractalScale: 2.8, position: .zero)
+        let state = settings.captureSceneState()
+        for channel in KeyframeChannel.all { channel.capture(&self, state) }
         synchronizeGeometryParameters(settings.geometryBindings)
     }
 
@@ -352,65 +295,24 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
     ///   - t: Progress 0...1
     /// - Returns: Interpolated keyframe (with this keyframe's id/name/duration)
     func interpolated(to other: AnimationKeyframe, t: Float) -> AnimationKeyframe {
-        let clampedT = simd_clamp(t, 0, 1)
-        
-        // Linear interpolation helper
-        func lerp(_ a: Float, _ b: Float) -> Float {
-            return a + (b - a) * clampedT
-        }
-        
-        func lerp3(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> {
-            return a + (b - a) * clampedT
-        }
+        Self.sample(self, other, t: simd_clamp(t, 0, 1))
+    }
 
-        func pickDiscrete<T>(_ a: T?, _ b: T?) -> T? {
-            clampedT < 0.5 ? a : b
+    /// Shared channel evaluation; spline geometry uses its neighbors, while
+    /// effects and optional overrides keep their historical two-point policy.
+    fileprivate static func sample(_ a: Self, _ b: Self, t: Float,
+                                   neighbors: (Self, Self)? = nil) -> Self {
+        var result = a
+        result.easingType = .bezier
+        result.bezierHandle = .easeInOut
+        for channel in KeyframeChannel.all {
+            channel.sample(&result, a, b, t)
+            if let path = channel.splinePath, let (before, after) = neighbors {
+                result[keyPath: path] = CatmullRomSpline.interpolate(
+                    before[keyPath: path], a[keyPath: path], b[keyPath: path], after[keyPath: path], t: t)
+            }
         }
-
-        // Effect/optional lerps delegate to the single static implementations below
-        // (KeyframeLerp.lerpHue/Pulse/Glow/Bloom/Fog/GradientCycle/FormulaParams/Opt) so the
-        // two-point and Catmull-Rom paths can never drift apart.
-
-        var result = AnimationKeyframe(
-            id: self.id,
-            name: self.name,
-            duration: self.duration,
-            minDistance: lerp(self.minDistance, other.minDistance),
-            foldingLimit: lerp(self.foldingLimit, other.foldingLimit),
-            sphereRadius: lerp(self.sphereRadius, other.sphereRadius),
-            fractalScale: lerp(self.fractalScale, other.fractalScale),
-            baseFractalIterations: clampedT < 0.5 ? self.baseFractalIterations : other.baseFractalIterations,
-            baseMaxRaySteps: clampedT < 0.5 ? self.baseMaxRaySteps : other.baseMaxRaySteps,
-            scale: lerp(self.scale, other.scale),
-            position: lerp3(self.position, other.position),
-            detailScale: lerp(self.detailScale, other.detailScale),
-            worldRotation: simd_slerp(self.worldRotation, other.worldRotation, clampedT).normalized,
-            lightingMode: clampedT < 0.5 ? self.lightingMode : other.lightingMode,
-            lightingPreset: clampedT < 0.5 ? self.lightingPreset : other.lightingPreset,
-            hueRotationEffect: KeyframeLerp.lerpHue(self.hueRotationEffect, other.hueRotationEffect, t: clampedT),
-            pulseEffect: KeyframeLerp.lerpPulse(self.pulseEffect, other.pulseEffect, t: clampedT),
-            glowEffect: KeyframeLerp.lerpGlow(self.glowEffect, other.glowEffect, t: clampedT),
-            bloomEffect: KeyframeLerp.lerpBloom(self.bloomEffect, other.bloomEffect, t: clampedT),
-            fogEffect: KeyframeLerp.lerpFog(self.fogEffect, other.fogEffect, t: clampedT),
-            gradientCycleEffect: KeyframeLerp.lerpGradientCycle(self.gradientCycleEffect, other.gradientCycleEffect, t: clampedT)
-        )
-        result.formulaParamValues = KeyframeLerp.lerpFormulaParams(self.formulaParamValues, other.formulaParamValues, t: clampedT)
-        
-        // Lerp per-keyframe color overrides (Float? fields) via the shared static helper.
-        result.colorMappingMode = pickDiscrete(self.colorMappingMode, other.colorMappingMode)
-        result.gradientRepeat = KeyframeLerp.lerpOpt(self.gradientRepeat, other.gradientRepeat, t: clampedT)
-        result.gradientOffset = KeyframeLerp.lerpOpt(self.gradientOffset, other.gradientOffset, t: clampedT)
-        result.gradientSmoothing = KeyframeLerp.lerpOpt(self.gradientSmoothing, other.gradientSmoothing, t: clampedT)
-        result.colorSchemeSaturation = KeyframeLerp.lerpOpt(self.colorSchemeSaturation, other.colorSchemeSaturation, t: clampedT)
-        result.colorSchemeContrast = KeyframeLerp.lerpOpt(self.colorSchemeContrast, other.colorSchemeContrast, t: clampedT)
-        result.colorSchemeGamma = KeyframeLerp.lerpOpt(self.colorSchemeGamma, other.colorSchemeGamma, t: clampedT)
-        result.colorSchemeVibrance = KeyframeLerp.lerpOpt(self.colorSchemeVibrance, other.colorSchemeVibrance, t: clampedT)
-        result.colorSchemeCurve = KeyframeLerp.lerpOpt(self.colorSchemeCurve, other.colorSchemeCurve, t: clampedT)
-        result.colorSchemeShadows = KeyframeLerp.lerpOpt(self.colorSchemeShadows, other.colorSchemeShadows, t: clampedT)
-        result.colorSchemeHighlights = KeyframeLerp.lerpOpt(self.colorSchemeHighlights, other.colorSchemeHighlights, t: clampedT)
-        result.lightingSoftness = KeyframeLerp.lerpOpt(self.lightingSoftness, other.lightingSoftness, t: clampedT)
-        result.gradientPreset = pickDiscrete(self.gradientPreset, other.gradientPreset)
-        result.musicReactiveConfig = pickDiscrete(self.musicReactiveConfig, other.musicReactiveConfig)
+        result.worldRotation = simd_slerp(a.worldRotation, b.worldRotation, simd_clamp(t, 0, 1)).normalized
         return result
     }
 
@@ -496,52 +398,7 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
         self.bezierHandle = try c.decodeIfPresent(BezierHandle.self, forKey: .bezierHandle) ?? .easeInOut
     }
 
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(name, forKey: .name)
-        try c.encode(duration, forKey: .duration)
-        try c.encode(minDistance, forKey: .minDistance)
-        try c.encode(foldingLimit, forKey: .foldingLimit)
-        try c.encode(sphereRadius, forKey: .sphereRadius)
-        try c.encode(fractalScale, forKey: .fractalScale)
-        try c.encode(baseFractalIterations, forKey: .baseFractalIterations)
-        try c.encode(baseMaxRaySteps, forKey: .baseMaxRaySteps)
-        try c.encode(scale, forKey: .scale)
-        try c.encode(positionX, forKey: .positionX)
-        try c.encode(positionY, forKey: .positionY)
-        try c.encode(positionZ, forKey: .positionZ)
-        try c.encode(detailScale, forKey: .detailScale)
-        try c.encode(worldRotationX, forKey: .worldRotationX)
-        try c.encode(worldRotationY, forKey: .worldRotationY)
-        try c.encode(worldRotationZ, forKey: .worldRotationZ)
-        try c.encode(worldRotationW, forKey: .worldRotationW)
-        try c.encodeIfPresent(lightingMode, forKey: .lightingMode)
-        try c.encodeIfPresent(lightingPreset, forKey: .lightingPreset)
-        try c.encodeIfPresent(hueRotationEffect, forKey: .hueRotationEffect)
-        try c.encodeIfPresent(pulseEffect, forKey: .pulseEffect)
-        try c.encodeIfPresent(glowEffect, forKey: .glowEffect)
-        try c.encodeIfPresent(bloomEffect, forKey: .bloomEffect)
-        try c.encodeIfPresent(fogEffect, forKey: .fogEffect)
-        try c.encodeIfPresent(gradientCycleEffect, forKey: .gradientCycleEffect)
-        try c.encodeIfPresent(colorMappingMode, forKey: .colorMappingMode)
-        try c.encodeIfPresent(gradientRepeat, forKey: .gradientRepeat)
-        try c.encodeIfPresent(gradientOffset, forKey: .gradientOffset)
-        try c.encodeIfPresent(gradientSmoothing, forKey: .gradientSmoothing)
-        try c.encodeIfPresent(colorSchemeSaturation, forKey: .colorSchemeSaturation)
-        try c.encodeIfPresent(colorSchemeContrast, forKey: .colorSchemeContrast)
-        try c.encodeIfPresent(colorSchemeGamma, forKey: .colorSchemeGamma)
-        try c.encodeIfPresent(colorSchemeVibrance, forKey: .colorSchemeVibrance)
-        try c.encodeIfPresent(colorSchemeCurve, forKey: .colorSchemeCurve)
-        try c.encodeIfPresent(colorSchemeShadows, forKey: .colorSchemeShadows)
-        try c.encodeIfPresent(colorSchemeHighlights, forKey: .colorSchemeHighlights)
-        try c.encodeIfPresent(lightingSoftness, forKey: .lightingSoftness)
-        try c.encodeIfPresent(gradientPreset, forKey: .gradientPreset)
-        try c.encodeIfPresent(musicReactiveConfig, forKey: .musicReactiveConfig)
-        try c.encodeIfPresent(formulaParamValues, forKey: .formulaParamValues)
-        try c.encode(easingType, forKey: .easingType)
-        try c.encode(bezierHandle, forKey: .bezierHandle)
-    }
+
 }
 
 // MARK: - Animation Scene
@@ -1133,12 +990,93 @@ enum EasingFunction: String, Codable, CaseIterable {
 
 // MARK: - Catmull-Rom Spline Interpolation
 
-/// Catmull-Rom spline interpolation for smooth continuous motion through keyframes.
-/// Unlike standard easing which slows to a stop at each keyframe, Catmull-Rom
-/// uses the surrounding keyframes to compute tangents, maintaining velocity continuity.
-/// Shared keyframe-field interpolation primitives, used by both
-/// `AnimationKeyframe.interpolated(to:)` (linear) and `CatmullRomSpline` (spline)
-/// so the two interpolation paths can never drift apart.
+/// Captured lanes and their interpolation policy. Quaternion components are
+/// captured verbatim; sampling uses the normalized quaternion as one channel.
+private struct KeyframeChannel: Sendable {
+    let capture: @Sendable (inout AnimationKeyframe, SceneState) -> Void
+    let sample: @Sendable (inout AnimationKeyframe, AnimationKeyframe, AnimationKeyframe, Float) -> Void
+    var splinePath: (WritableKeyPath<AnimationKeyframe, Float> & Sendable)?
+
+    private init<Value: Sendable>(
+        _ path: WritableKeyPath<AnimationKeyframe, Value> & Sendable,
+        from source: KeyPath<SceneState, Value> & Sendable,
+        blend: @escaping @Sendable (Value, Value, Float) -> Value = { $2 < 0.5 ? $0 : $1 }
+    ) {
+        capture = { $0[keyPath: path] = $1[keyPath: source] }
+        sample = { $0[keyPath: path] = blend($1[keyPath: path], $2[keyPath: path], $3) }
+    }
+
+    private static func continuous(
+        _ path: WritableKeyPath<AnimationKeyframe, Float> & Sendable,
+        from source: KeyPath<SceneState, Float> & Sendable
+    ) -> Self {
+        var channel = Self(path, from: source, blend: { $0 + ($1 - $0) * $2 })
+        channel.splinePath = path
+        return channel
+    }
+
+    private static func optional<Value: Sendable>(
+        _ path: WritableKeyPath<AnimationKeyframe, Value?> & Sendable,
+        from source: KeyPath<SceneState, Value> & Sendable,
+        blend: @escaping @Sendable (Value?, Value?, Float) -> Value? = { $2 < 0.5 ? $0 : $1 }
+    ) -> Self {
+        Self(capture: { $0[keyPath: path] = $1[keyPath: source] },
+             sample: { $0[keyPath: path] = blend($1[keyPath: path], $2[keyPath: path], $3) })
+    }
+
+    private init(capture: @escaping @Sendable (inout AnimationKeyframe, SceneState) -> Void,
+                 sample: @escaping @Sendable (inout AnimationKeyframe, AnimationKeyframe, AnimationKeyframe, Float) -> Void) {
+        self.capture = capture
+        self.sample = sample
+    }
+
+    static let all: [Self] = [
+        .continuous(\.minDistance, from: \.geometry.minDistance),
+        .continuous(\.foldingLimit, from: \.geometry.foldingLimit),
+        .continuous(\.sphereRadius, from: \.geometry.sphereRadius),
+        .continuous(\.fractalScale, from: \.geometry.fractalScale),
+        .continuous(\.scale, from: \.geometry.scale),
+        .continuous(\.detailScale, from: \.geometry.detailScale),
+        .continuous(\.positionX, from: \.geometry.position.x),
+        .continuous(\.positionY, from: \.geometry.position.y),
+        .continuous(\.positionZ, from: \.geometry.position.z),
+        Self(\.worldRotationX, from: \.geometry.worldRotation.imag.x),
+        Self(\.worldRotationY, from: \.geometry.worldRotation.imag.y),
+        Self(\.worldRotationZ, from: \.geometry.worldRotation.imag.z),
+        Self(\.worldRotationW, from: \.geometry.worldRotation.real),
+        Self(\.baseFractalIterations, from: \.quality.baseFractalIterations),
+        Self(\.baseMaxRaySteps, from: \.quality.baseMaxRaySteps),
+        .optional(\.lightingMode, from: \.display.lightingMode),
+        .optional(\.lightingPreset, from: \.lighting.lightingPreset),
+        .optional(\.hueRotationEffect, from: \.lighting.hueRotationEffect, blend: KeyframeLerp.lerpHue),
+        .optional(\.pulseEffect, from: \.lighting.pulseEffect, blend: KeyframeLerp.lerpPulse),
+        .optional(\.glowEffect, from: \.lighting.glowEffect, blend: KeyframeLerp.lerpGlow),
+        .optional(\.bloomEffect, from: \.lighting.bloomEffect, blend: KeyframeLerp.lerpBloom),
+        .optional(\.fogEffect, from: \.lighting.fogEffect, blend: KeyframeLerp.lerpFog),
+        .optional(\.gradientCycleEffect, from: \.lighting.gradientCycleEffect, blend: KeyframeLerp.lerpGradientCycle),
+        .optional(\.colorMappingMode, from: \.color.gradientState.gradient.mappingMode),
+        .optional(\.gradientRepeat, from: \.color.gradientState.gradient.repeatCount, blend: KeyframeLerp.lerpOpt),
+        .optional(\.gradientOffset, from: \.color.gradientState.gradient.offset, blend: KeyframeLerp.lerpOpt),
+        .optional(\.gradientSmoothing, from: \.color.gradientState.gradient.smoothing, blend: KeyframeLerp.lerpOpt),
+        .optional(\.colorSchemeSaturation, from: \.color.colorSchemeSaturation, blend: KeyframeLerp.lerpOpt),
+        .optional(\.colorSchemeContrast, from: \.color.colorSchemeContrast, blend: KeyframeLerp.lerpOpt),
+        .optional(\.colorSchemeGamma, from: \.color.colorSchemeGamma, blend: KeyframeLerp.lerpOpt),
+        .optional(\.colorSchemeVibrance, from: \.color.colorSchemeVibrance, blend: KeyframeLerp.lerpOpt),
+        .optional(\.colorSchemeCurve, from: \.color.colorSchemeCurve, blend: KeyframeLerp.lerpOpt),
+        .optional(\.colorSchemeShadows, from: \.color.colorSchemeShadows, blend: KeyframeLerp.lerpOpt),
+        .optional(\.colorSchemeHighlights, from: \.color.colorSchemeHighlights, blend: KeyframeLerp.lerpOpt),
+        .optional(\.lightingSoftness, from: \.color.lightingSoftness, blend: KeyframeLerp.lerpOpt),
+        Self(\.gradientPreset, from: \.color.gradientState.gradientPreset),
+        .optional(\.musicReactiveConfig, from: \.audioReactive),
+        Self(capture: { keyframe, state in
+            keyframe.formulaParamValues = (0..<16).map { FormulaCatalog.getParam(state.geometry.formulaParams, index: $0) }
+        }, sample: { result, a, b, t in
+            result.formulaParamValues = KeyframeLerp.lerpFormulaParams(a.formulaParamValues, b.formulaParamValues, t: t)
+        })
+    ]
+}
+
+/// Effect and optional lanes remain linear in both interpolation modes.
 private enum KeyframeLerp {
     static func lerpOpt(_ a: Float?, _ b: Float?, t: Float) -> Float? {
         guard let a, let b else { return t < 0.5 ? a : b }
@@ -1195,6 +1133,7 @@ private enum KeyframeLerp {
     }
 }
 
+/// Catmull-Rom geometry interpolation preserves velocity through keyframes.
 struct CatmullRomSpline {
 
     /// Interpolate a single float value using Catmull-Rom spline
@@ -1272,99 +1211,23 @@ struct CatmullRomSpline {
             p3 = extrapolateKeyframe(p2, away: p1)
         }
         
-        // Perform Catmull-Rom interpolation for geometry parameters
-        var result = AnimationKeyframe(
-            id: p1.id,
-            name: p1.name,
-            duration: p1.duration,
-            minDistance: interpolate(p0.minDistance, p1.minDistance, p2.minDistance, p3.minDistance, t: t),
-            foldingLimit: interpolate(p0.foldingLimit, p1.foldingLimit, p2.foldingLimit, p3.foldingLimit, t: t),
-            sphereRadius: interpolate(p0.sphereRadius, p1.sphereRadius, p2.sphereRadius, p3.sphereRadius, t: t),
-            fractalScale: interpolate(p0.fractalScale, p1.fractalScale, p2.fractalScale, p3.fractalScale, t: t),
-            baseFractalIterations: t < 0.5 ? p1.baseFractalIterations : p2.baseFractalIterations,
-            baseMaxRaySteps: t < 0.5 ? p1.baseMaxRaySteps : p2.baseMaxRaySteps,
-            scale: interpolate(p0.scale, p1.scale, p2.scale, p3.scale, t: t),
-            position: interpolate(p0.position, p1.position, p2.position, p3.position, t: t),
-            detailScale: interpolate(p0.detailScale, p1.detailScale, p2.detailScale, p3.detailScale, t: t),
-            worldRotation: simd_slerp(p1.worldRotation, p2.worldRotation, simd_clamp(t, 0, 1)).normalized,
-            lightingMode: t < 0.5 ? p1.lightingMode : p2.lightingMode,
-            lightingPreset: t < 0.5 ? p1.lightingPreset : p2.lightingPreset,
-            hueRotationEffect: KeyframeLerp.lerpHue(p1.hueRotationEffect, p2.hueRotationEffect, t: t),
-            pulseEffect: KeyframeLerp.lerpPulse(p1.pulseEffect, p2.pulseEffect, t: t),
-            glowEffect: KeyframeLerp.lerpGlow(p1.glowEffect, p2.glowEffect, t: t),
-            bloomEffect: KeyframeLerp.lerpBloom(p1.bloomEffect, p2.bloomEffect, t: t),
-            fogEffect: KeyframeLerp.lerpFog(p1.fogEffect, p2.fogEffect, t: t),
-            gradientCycleEffect: KeyframeLerp.lerpGradientCycle(p1.gradientCycleEffect, p2.gradientCycleEffect, t: t),
-            musicReactiveConfig: t < 0.5 ? p1.musicReactiveConfig : p2.musicReactiveConfig
-        )
-        
-        // Formula parameters: linear interpolation between p1 and p2
-        result.formulaParamValues = KeyframeLerp.lerpFormulaParams(p1.formulaParamValues, p2.formulaParamValues, t: t)
-
-        // Per-keyframe color overrides: linear interpolation for continuous, discrete for enums
-        result.colorMappingMode = t < 0.5 ? p1.colorMappingMode : p2.colorMappingMode
-        result.gradientRepeat = KeyframeLerp.lerpOpt(p1.gradientRepeat, p2.gradientRepeat, t: t)
-        result.gradientOffset = KeyframeLerp.lerpOpt(p1.gradientOffset, p2.gradientOffset, t: t)
-        result.gradientSmoothing = KeyframeLerp.lerpOpt(p1.gradientSmoothing, p2.gradientSmoothing, t: t)
-        result.colorSchemeSaturation = KeyframeLerp.lerpOpt(p1.colorSchemeSaturation, p2.colorSchemeSaturation, t: t)
-        result.colorSchemeContrast = KeyframeLerp.lerpOpt(p1.colorSchemeContrast, p2.colorSchemeContrast, t: t)
-        result.colorSchemeGamma = KeyframeLerp.lerpOpt(p1.colorSchemeGamma, p2.colorSchemeGamma, t: t)
-        result.colorSchemeVibrance = KeyframeLerp.lerpOpt(p1.colorSchemeVibrance, p2.colorSchemeVibrance, t: t)
-        result.colorSchemeCurve = KeyframeLerp.lerpOpt(p1.colorSchemeCurve, p2.colorSchemeCurve, t: t)
-        result.colorSchemeShadows = KeyframeLerp.lerpOpt(p1.colorSchemeShadows, p2.colorSchemeShadows, t: t)
-        result.colorSchemeHighlights = KeyframeLerp.lerpOpt(p1.colorSchemeHighlights, p2.colorSchemeHighlights, t: t)
-        result.lightingSoftness = KeyframeLerp.lerpOpt(p1.lightingSoftness, p2.lightingSoftness, t: t)
-        result.gradientPreset = t < 0.5 ? p1.gradientPreset : p2.gradientPreset
-        result.musicReactiveConfig = t < 0.5 ? p1.musicReactiveConfig : p2.musicReactiveConfig
-        return result
+        return AnimationKeyframe.sample(p1, p2, t: t, neighbors: (p0, p3))
     }
-    
-    // Field lerps now live in the file-scope `KeyframeLerp` enum (shared with
-    // AnimationKeyframe.interpolated) so the spline and linear paths can't drift.
-    
+
     /// Create an extrapolated keyframe for smooth endpoints
     /// Reflects `away` keyframe around `anchor` to create a phantom point
     private static func extrapolateKeyframe(_ anchor: AnimationKeyframe, away: AnimationKeyframe) -> AnimationKeyframe {
-        var result = AnimationKeyframe(
-            id: UUID(),
-            name: "phantom",
-            duration: anchor.duration,
-            minDistance: 2 * anchor.minDistance - away.minDistance,
-            foldingLimit: 2 * anchor.foldingLimit - away.foldingLimit,
-            sphereRadius: 2 * anchor.sphereRadius - away.sphereRadius,
-            fractalScale: 2 * anchor.fractalScale - away.fractalScale,
-            baseFractalIterations: anchor.baseFractalIterations,
-            baseMaxRaySteps: anchor.baseMaxRaySteps,
-            scale: 2 * anchor.scale - away.scale,
-            position: 2 * anchor.position - away.position,
-            detailScale: 2 * anchor.detailScale - away.detailScale,
-            worldRotation: anchor.worldRotation,
-            lightingMode: anchor.lightingMode,
-            lightingPreset: anchor.lightingPreset,
-            hueRotationEffect: anchor.hueRotationEffect,
-            pulseEffect: anchor.pulseEffect,
-            glowEffect: anchor.glowEffect,
-            bloomEffect: anchor.bloomEffect,
-            fogEffect: anchor.fogEffect,
-            gradientCycleEffect: anchor.gradientCycleEffect,
-            musicReactiveConfig: anchor.musicReactiveConfig
-        )
-        // Carry forward optional properties from the anchor point
-        result.formulaParamValues = anchor.formulaParamValues
-        result.colorMappingMode = anchor.colorMappingMode
-        result.gradientRepeat = anchor.gradientRepeat
-        result.gradientOffset = anchor.gradientOffset
-        result.gradientSmoothing = anchor.gradientSmoothing
-        result.colorSchemeSaturation = anchor.colorSchemeSaturation
-        result.colorSchemeContrast = anchor.colorSchemeContrast
-        result.colorSchemeGamma = anchor.colorSchemeGamma
-        result.colorSchemeVibrance = anchor.colorSchemeVibrance
-        result.colorSchemeCurve = anchor.colorSchemeCurve
-        result.colorSchemeShadows = anchor.colorSchemeShadows
-        result.colorSchemeHighlights = anchor.colorSchemeHighlights
-        result.lightingSoftness = anchor.lightingSoftness
-        result.gradientPreset = anchor.gradientPreset
-        result.musicReactiveConfig = anchor.musicReactiveConfig
+        var result = anchor
+        result.id = UUID()
+        result.name = "phantom"
+        result.easingType = .bezier
+        result.bezierHandle = .easeInOut
+        result.worldRotation = anchor.worldRotation
+        for channel in KeyframeChannel.all {
+            if let path = channel.splinePath {
+                result[keyPath: path] = 2 * anchor[keyPath: path] - away[keyPath: path]
+            }
+        }
         return result
     }
 }

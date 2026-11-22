@@ -7,6 +7,7 @@
 
 import Foundation
 import Testing
+import simd
 @testable import Threshold
 
 @Suite("Animation scenes — canonical baseline and scale compatibility")
@@ -55,6 +56,78 @@ struct AnimationSceneStateTests {
             isLooping: false
         )
         #expect(abs(spline.scale - 2.5) < 0.0001)
+    }
+
+    @Test("Channels retain spline geometry, linear effects, midpoint nil policy, and rotations")
+    func channelPolicies() throws {
+        var a = keyframe(name: "A", scale: 2)
+        var b = keyframe(name: "B", scale: 6)
+        a.easingType = .linear
+        a.bezierHandle = .overshoot
+        a.baseFractalIterations = 9
+        b.baseFractalIterations = 18
+        a.gradientRepeat = nil
+        b.gradientRepeat = 4
+        a.colorSchemeSaturation = 1
+        b.colorSchemeSaturation = 3
+        a.formulaParamValues = [1, 2]
+        b.formulaParamValues = [3, 8]
+        a.glowEffect = GlowEffect(enabled: false, intensity: 1, color: SIMD3<Float>(1, 0, 0))
+        b.glowEffect = GlowEffect(enabled: true, intensity: 3, color: SIMD3<Float>(0, 1, 0))
+        a.worldRotation = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
+        b.worldRotation = simd_quatf(angle: .pi / 2, axis: SIMD3<Float>(0, 1, 0))
+        var before = a
+        var after = b
+        before.scale = 10
+        after.scale = 3
+        for t: Float in [0, 0.25, 0.5, 0.75, 1] {
+            let linear = a.interpolated(to: b, t: t)
+            let spline = CatmullRomSpline.interpolateKeyframes(
+                [before, a, b, after], fromIndex: 1, toIndex: 2, t: t, isLooping: false)
+            #expect(abs(linear.scale - (2 + 4 * t)) < 0.00001)
+            #expect(abs(spline.scale - CatmullRomSpline.interpolate(10, 2, 6, 3, t: t)) < 0.00001)
+            for sampled in [linear, spline] {
+                #expect(sampled.id == a.id && sampled.name == a.name && sampled.duration == a.duration)
+                #expect(sampled.easingType == .bezier && sampled.bezierHandle == .easeInOut)
+                #expect(sampled.gradientRepeat == (t < 0.5 ? nil : 4))
+                #expect(sampled.baseFractalIterations == (t < 0.5 ? 9 : 18))
+                #expect(sampled.colorSchemeSaturation == 1 + 2 * t)
+                #expect(sampled.formulaParamValues == [1 + 2 * t, 2 + 6 * t])
+                #expect(sampled.glowEffect?.enabled == (t >= 0.5))
+                #expect(sampled.glowEffect?.intensity == 1 + 2 * t)
+                let expected = simd_quatf(angle: .pi / 2 * t, axis: SIMD3<Float>(0, 1, 0))
+                #expect(abs(simd_dot(sampled.worldRotation.vector, expected.vector)) > 0.99999)
+            }
+        }
+        b.formulaParamValues = [9]
+        #expect(a.interpolated(to: b, t: 0.49).formulaParamValues == a.formulaParamValues)
+        #expect(a.interpolated(to: b, t: 0.5).formulaParamValues == b.formulaParamValues)
+        #expect(a.interpolated(to: b, t: -1).scale == a.scale)
+        #expect(a.interpolated(to: b, t: 2).scale == b.scale)
+    }
+
+    @Test("Captured channel values retain the flat keyframe wire contract")
+    func capturedChannelRoundTrip() throws {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.scale = 2.5
+            settings.position = SIMD3<Float>(1, 2, 3)
+            settings.colorSchemeGamma = 0.9
+            settings.gradientRepeat = 2
+            settings.baseMaxRaySteps = 120
+        }
+        let captured = AnimationKeyframe(from: settings)
+        #expect(captured.scale == 2.5 && captured.position == SIMD3<Float>(1, 2, 3))
+        #expect(captured.colorSchemeGamma == 0.9 && captured.gradientRepeat == 2)
+        #expect(captured.baseMaxRaySteps == 120)
+        let data = try JSONEncoder().encode(captured)
+        #expect(try JSONDecoder().decode(AnimationKeyframe.self, from: data) == captured)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["positionX"] as? Float == 1)
+        #expect(object["geometry"] == nil)
+        let sparse = keyframe(name: "Sparse", scale: 1)
+        let sparseObject = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(sparse)) as? [String: Any])
+        #expect(sparseObject["glowEffect"] == nil && sparseObject["musicReactiveConfig"] == nil)
     }
 
     @Test("Canonical animation baseline survives Codable")

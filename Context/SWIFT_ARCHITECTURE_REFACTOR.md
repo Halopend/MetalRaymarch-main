@@ -249,3 +249,8 @@ Local build/test logs are under `.build/swift-refactor-baseline/`.
   adapters and owner generation/root publication guards. All platform Debug
   builds and a clean serial run of 44 storage tests passed. This removes 196
   production lines; full repository/browser and write-policy consolidation remain.
+
+- Checkpoint 5A shares typed keyframe capture, linear/spline evaluation, and
+  endpoint extrapolation, preserving the distinct interpolation and flat-wire
+  policies. Three platform Debug builds and 28 focused tests passed; 137 net
+  production lines removed. Application/provider consolidation remains open.

@@ -11,9 +11,9 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 92,451 |
-| Net production reduction | — | 3,955 (4.10%) |
-| Remaining lines to remove for 40% | 38,563 | 34,608 |
+| Production Swift lines | 96,406 | 92,314 |
+| Net production reduction | — | 4,092 (4.24%) |
+| Remaining lines to remove for 40% | 38,563 | 34,471 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
@@ -21,9 +21,9 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 | 2 | Canonical backing, ownership partition, snapshots, and typed compatibility edits implemented; acceptance/budget open | 6,000 | 1,437 |
 | 3 | Catalog-native controls and unreachable presentation retirement implemented; broader navigation/acceptance open | 14,000 | 1,423 |
 | 4 | Shared scene/animation scanner implemented; repository/browser work open | 6,500 | 196 |
-| 5 | Not started | 4,500 | 0 |
+| 5 | Shared typed capture/interpolation channels implemented; application/provider work open | 4,500 | 137 |
 | 6 | Not started | 6,500 | 0 |
-| Total | In progress | 39,000 (40.45%) | 3,955 (4.10%) |
+| Total | In progress | 39,000 (40.45%) | 4,092 (4.24%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -116,8 +116,10 @@ Validation:
 
 ## Phase 5 — animation and music (4,500-line target)
 
-- [ ] Describe continuous/discrete/optional/quaternion channels once.
-- [ ] Share capture, interpolation, and keyframe application through typed channels.
+- [x] Describe continuous/discrete/optional interpolation and capture lanes once; retain explicit normalized quaternion sampling.
+- [x] Share atomic capture and linear/spline field evaluation through typed channels.
+- [ ] Share keyframe application while retaining gated persistence and per-frame composition.
+- [x] Checkpoint 5A: three platform Debug builds; one clean serial run of 28 tests in four animation/fixture suites passed.
 - [ ] Preserve recording, seeking, sequencing, attachment timing/fades, and manual/audio composition.
 - [ ] Consolidate provider and mapping presentation through the existing provider abstraction.
 - [ ] Delete superseded animation/channel/provider UI paths.
@@ -146,7 +148,8 @@ Validation:
 | 3A — `995153e2` | Catalog-native standard pages and 49 control rows; staged edit/commit facets | 2,649 lines (2.75%) cumulative | Three platform builds; one clean serial run of 31 tests in four suites; 47-row source audit |
 | 3B — `5cb1bea0` | Retired unreachable private presentation trees and unused panel route shims | 3,759 lines (3.90%) cumulative | Three platform builds passed; retained-entry-point source audit; no extra test run |
 
-| 4A | Shared typed file scanner for scene and animation libraries; checked Sendable transfer values | 3,955 lines (4.10%) cumulative | Three platform builds; clean serial 44 tests in six suites |
+| 4A — `a71b5a30` | Shared typed file scanner for scene and animation libraries; checked Sendable transfer values | 3,955 lines (4.10%) cumulative | Three platform builds; clean serial 44 tests in six suites |
+| 5A | Shared typed keyframe capture and interpolation; synthesized compatible flat encoding | 4,092 lines (4.24%) cumulative | Three platform builds; clean serial 28 tests in four suites; 36-lane and 43-key source audit |
 
 Checkpoint 1B/2A separates implementation from validation. The source
 changes above are implemented; final platform compiles and the focused clean
@@ -343,7 +346,7 @@ run and no test deletions. The earlier clean 154-test state check and 31-test
 control check remain separate evidence for their respective changes.
 
 Measured: 1,110 lines in this batch, 1,423 for Phase 3 so far, 3,759 cumulative
-(3.90%). The 40% target still requires 34,608 further lines removed. Phase 3's
+(3.90%). The 40% target still requires 34,471 further lines removed. Phase 3's
 original allocation still has 12,577 lines remaining; this checkpoint does not
 close navigation/presentation or final acceptance.
 
@@ -373,3 +376,23 @@ ExampleSceneDecodeTests. Logs: `*-phase-4a.log` under the baseline log directory
 
 This removes 196 production lines; the full repository/browser migration,
 shared write/export policy, signed iCloud checks, and 6,500-line budget remain open.
+
+### Checkpoint 5A — animation channels
+
+Typed channel definitions now share capture, linear evaluation, spline geometry,
+and endpoint extrapolation. Capture reads a single canonical scene snapshot.
+Quaternion sampling stays normalized slerp, optional/effect fields remain linear
+with the existing midpoint/nil policy, and formula arrays retain their equal-size
+rule. Sampled keyframe metadata keeps the previous identity/name/duration and
+default easing behavior. Raw capture rotation components and legacy decoding
+remain unchanged. Synthesized encoding keeps all 43 flat keys and omits absent
+optional values. The source audit matches all 36 ordinary domain capture lanes.
+
+Two regression tests cover spline versus linear geometry, midpoint/nil switching,
+formula arrays, rotations, sample metadata, and captured flat round trips.
+AnimationSceneStateTests, AnimationKeyframeBatchTests, MusicReactiveIsolationTests,
+and ExampleSceneDecodeTests passed together: 28 tests in four suites from one
+clean serial run. All platform Debug builds passed (`*-phase-5a.log`).
+
+Net removal: 137 production lines. Keyframe application, recording/attachment
+acceptance, music presentation, and the phase's remaining 4,363-line budget are open.
