@@ -227,7 +227,7 @@ enum PlatformVisibility: String, Codable, CaseIterable, Sendable {
 }
 
 /// Represents a saved preset with all render settings and a preview image
-struct FractalPreset: Codable, Identifiable {
+struct FractalPreset: Codable, Identifiable, Sendable {
     static let currentSchemaVersion = 4
 
     let id: UUID

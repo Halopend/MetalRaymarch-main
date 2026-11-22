@@ -114,7 +114,7 @@ struct CubicBezier {
 
 /// A single keyframe capturing shape parameters at a point in time.
 /// Duration represents how long to animate FROM the previous keyframe TO this one.
-struct AnimationKeyframe: Codable, Identifiable, Equatable {
+struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
     var id: UUID = UUID()
     var name: String
     var duration: TimeInterval  // Seconds to reach this keyframe from previous (0 for first keyframe)
@@ -739,7 +739,7 @@ struct SongAttachment: Codable, Equatable {
 
 /// A scene is a sequence of keyframes that play in order.
 /// Think of it like a CSS @keyframes animation.
-struct AnimationScene: Codable, Identifiable, Equatable {
+struct AnimationScene: Codable, Identifiable, Equatable, Sendable {
     /// Version 1 uses explicit formula slots as the canonical bound geometry
     /// values. Older built-in animations used the dedicated geometry fields.
     var geometryParameterVersion: Int = 1

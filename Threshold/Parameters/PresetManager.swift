@@ -10,7 +10,7 @@ import Foundation
 
 /// Carries decoded bundle presets from the utility worker to the main-actor
 /// cache. The preset graph is immutable during this transfer.
-private struct BundledPresetCollection: @unchecked Sendable {
+private struct BundledPresetCollection: Sendable {
     let presets: [FractalPreset]
 }
 
@@ -216,38 +216,9 @@ class PresetManager {
         return encoder
     }()
 
-    private struct PresetFileSignature: Equatable, Sendable {
-        let fileSize: Int?
-        let modificationDate: Date?
-    }
-
-    /// FractalPreset is a value graph. A detached scan owns each value until the
-    /// completed result is transferred back to MainActor exactly once.
-    private struct CachedPresetFile: @unchecked Sendable {
-        let signature: PresetFileSignature
-        let preset: FractalPreset
-    }
-
-    private struct PresetScanRequest: @unchecked Sendable {
-        let root: URL
-        let cachedFiles: [URL: CachedPresetFile]
-        let bundledBySeededFileName: [String: FractalPreset]
-        let allowsPlaceholderProbe: Bool
-        let failedPlaceholderProbeURLs: Set<URL>
-    }
-
-    private struct PresetScanResult: @unchecked Sendable {
-        let presets: [FractalPreset]
-        let bundledPlaceholderFallbacks: [FractalPreset]
-        let cachedFiles: [URL: CachedPresetFile]
-        let fileCount: Int
-        let decodedCount: Int
-        let reusedCount: Int
-        let pendingDownloadCount: Int
-        let retryablePlaceholderCount: Int
-        let failedPlaceholderProbeURLs: Set<URL>
-        let cancelled: Bool
-    }
+    private typealias CachedPresetFile = CachedLibraryFile<FractalPreset>
+    private typealias PresetScanRequest = LibraryScanRequest<FractalPreset>
+    private typealias PresetScanResult = LibraryScanResult<FractalPreset>
 
     /// Bundle-backed display values for seeded files that are present in the
     /// active store but not readable yet. They never participate in persistence
@@ -444,7 +415,7 @@ class PresetManager {
     }
 
     func storedFileURL(for presetID: UUID) -> URL? {
-        presetFileCache.first { $0.value.preset.id == presetID }?.key
+        presetFileCache.first { $0.value.record.id == presetID }?.key
     }
 
     var hiddenBundledPresets: [FractalPreset] {
@@ -521,7 +492,7 @@ class PresetManager {
         var result: [UUID: [String]] = [:]
         result.reserveCapacity(presetFileCache.count)
         for (url, cached) in presetFileCache {
-            result[cached.preset.id] = LibraryIndex.categoryPath(for: url, root: root) ?? []
+            result[cached.record.id] = LibraryIndex.categoryPath(for: url, root: root) ?? []
         }
         for fallback in bundledPlaceholderFallbacks {
             result[fallback.id] = result[fallback.id] ?? []
@@ -626,170 +597,21 @@ class PresetManager {
         progress: @Sendable (Int, Int) -> Void = { _, _ in }
     ) -> PresetScanResult {
         StorageLocation.ensureStoreLayout(at: request.root)
-        let exts = ThresholdExportFormat.extensions(in: .preset)
-        let resourceKeys: Set<URLResourceKey> = [
-            .contentModificationDateKey,
-            .fileSizeKey,
-            .fileAllocatedSizeKey,
-            .isUbiquitousItemKey,
-            .ubiquitousItemDownloadingStatusKey
-        ]
-        var byID: [UUID: FractalPreset] = [:]
-        var allURLs: [URL] = []
-        // Recursive: every folder below Scenes/ (and the legacy Music Presets/)
-        // is a user category, so nested scenes must be scanned, not just the
-        // root. See CONTENT_MODEL_PROPOSAL.md §2.4.
-        for dir in [StorageLocation.scenesDir(request.root), StorageLocation.musicPresetsDir(request.root)] {
-            guard let enumerator = FileManager.default.enumerator(
-                at: dir,
-                includingPropertiesForKeys: Array(resourceKeys),
-                options: [.skipsHiddenFiles, .skipsPackageDescendants]
-            ) else { continue }
-            for case let url as URL in enumerator where exts.contains(url.pathExtension.lowercased()) {
-                allURLs.append(url)
-            }
-        }
-
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        var newCache: [URL: CachedPresetFile] = [:]
-        var fallbackByID: [UUID: FractalPreset] = [:]
-        var decodedCount = 0
-        var reusedCount = 0
-        var pendingDownloadCount = 0
-        var retryablePlaceholderCount = 0
-        var didProbePlaceholder = false
-        var failedPlaceholderProbeURLs = request.failedPlaceholderProbeURLs
-        let presetURLs = allURLs.sorted { $0.path < $1.path }
-
-        var lastProgress = ContinuousClock.now
-        progress(0, presetURLs.count)
-        for (index, rawURL) in presetURLs.enumerated() {
-            defer {
-                if index == presetURLs.count - 1 || lastProgress.duration(to: .now) >= .milliseconds(150) {
-                    progress(index + 1, presetURLs.count)
-                    lastProgress = .now
-                }
-            }
-            if Task.isCancelled {
-                return PresetScanResult(
-                    presets: [], bundledPlaceholderFallbacks: [],
-                    cachedFiles: request.cachedFiles, fileCount: presetURLs.count,
-                    decodedCount: decodedCount, reusedCount: reusedCount,
-                    pendingDownloadCount: pendingDownloadCount,
-                    retryablePlaceholderCount: retryablePlaceholderCount,
-                    failedPlaceholderProbeURLs: failedPlaceholderProbeURLs,
-                    cancelled: true
-                )
-            }
-
-            let url = rawURL.standardizedFileURL
-            let values = try? rawURL.resourceValues(forKeys: resourceKeys)
-            let signature = PresetFileSignature(
-                fileSize: values?.fileSize,
-                modificationDate: values?.contentModificationDate
-            )
-            let cached = request.cachedFiles[url]
-
-            if let cached, cached.signature == signature {
-                newCache[url] = cached
-                byID[cached.preset.id] = cached.preset
-                reusedCount += 1
-                continue
-            }
-
-            let downloadStatus = values?.ubiquitousItemDownloadingStatus
-            let requiresHydration = StorePlaceholderReadPolicy.requiresHydration(
-                isUbiquitous: values?.isUbiquitousItem == true,
-                downloadStatus: downloadStatus
-            )
-            var isPlaceholderProbe = false
-
-            // Legacy iCloud reports an explicit not-downloaded state. Modern
-            // File Provider can instead report nil forever, even though a
-            // background read can materialize the file. Show any known bundled
-            // value immediately, then probe at most one small unknown-status
-            // file per pass so the catalog fills progressively without a long
-            // serial stall.
-            if requiresHydration {
-                try? FileManager.default.startDownloadingUbiquitousItem(at: url)
-                pendingDownloadCount += 1
-
-                let fallback = request.bundledBySeededFileName[url.lastPathComponent]
-                if let fallback {
-                    fallbackByID[fallback.id] = fallback
-                }
-
-                let canProbe = request.allowsPlaceholderProbe &&
-                    !didProbePlaceholder &&
-                    !failedPlaceholderProbeURLs.contains(url) &&
-                    StorePlaceholderReadPolicy.canProbeUnknownStatus(
-                        downloadStatus: downloadStatus,
-                        fileSize: values?.fileSize,
-                        allocatedSize: values?.fileAllocatedSize,
-                        maximumSize: 2 * 1_024 * 1_024
-                    )
-                if canProbe {
-                    didProbePlaceholder = true
-                    isPlaceholderProbe = true
-                } else {
-                    if let cached {
-                        newCache[url] = cached
-                        byID[cached.preset.id] = cached.preset
-                        reusedCount += 1
-                    }
-                    if downloadStatus == nil,
-                       !failedPlaceholderProbeURLs.contains(url),
-                       StorePlaceholderReadPolicy.canProbeUnknownStatus(
-                           downloadStatus: downloadStatus,
-                           fileSize: values?.fileSize,
-                           allocatedSize: values?.fileAllocatedSize,
-                           maximumSize: 2 * 1_024 * 1_024
-                       ) {
-                        retryablePlaceholderCount += 1
-                    }
-                    continue
-                }
-            }
-
-            guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
-                  var preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder) else {
-                if isPlaceholderProbe {
-                    failedPlaceholderProbeURLs.insert(url)
-                }
-                // An external atomic replace can race the scan. Retain the last
-                // good value until the next metadata callback rather than making
-                // the item briefly disappear from the UI.
-                if let cached {
-                    newCache[url] = cached
-                    byID[cached.preset.id] = cached.preset
-                    reusedCount += 1
-                }
-                continue
-            }
-
-            // Stamp the folder this file actually lives in, so exports and
-            // shared copies carry an accurate category hint.
+        return LibraryFileScanner.scan(
+            request,
+            directories: [StorageLocation.scenesDir(request.root), StorageLocation.musicPresetsDir(request.root)],
+            extensions: ThresholdExportFormat.extensions(in: .preset),
+            maximumProbeSize: 2 * 1_024 * 1_024,
+            metadataUsesRawURL: true,
+            sortedBy: { $0.createdAt > $1.createdAt },
+            progress: progress
+        ) { data, url in
+            var preset = try SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder)
             preset.categoryPath = LibraryIndex.categoryPath(for: url, root: request.root)
-
-            decodedCount += 1
-            let entry = CachedPresetFile(signature: signature, preset: preset)
-            newCache[url] = entry
-            byID[preset.id] = preset
+            return preset
         }
-
-        return PresetScanResult(
-            presets: byID.values.sorted { $0.createdAt > $1.createdAt },
-            bundledPlaceholderFallbacks: fallbackByID.values.sorted { $0.createdAt > $1.createdAt },
-            cachedFiles: newCache,
-            fileCount: presetURLs.count,
-            decodedCount: decodedCount,
-            reusedCount: reusedCount,
-            pendingDownloadCount: pendingDownloadCount,
-            retryablePlaceholderCount: retryablePlaceholderCount,
-            failedPlaceholderProbeURLs: failedPlaceholderProbeURLs,
-            cancelled: false
-        )
     }
 
     /// Migrate the legacy blob and merge newly bundled presets into this store.
@@ -1015,7 +837,7 @@ class PresetManager {
     /// into the same folder category instead of relocating to the root.
     /// nil when the preset has no store file yet (a fresh import/seeded scene).
     private func storedDirectory(forPresetID id: UUID) -> URL? {
-        presetFileCache.first { $0.value.preset.id == id }?.key.deletingLastPathComponent()
+        presetFileCache.first { $0.value.record.id == id }?.key.deletingLastPathComponent()
     }
 
     /// Write a known-absent preset without scanning the store first. Used by
@@ -1241,7 +1063,7 @@ class PresetManager {
         return PresetScanRequest(
             root: root,
             cachedFiles: presetFileCache,
-            bundledBySeededFileName: bundledByName,
+            placeholderFallbacksByFileName: bundledByName,
             allowsPlaceholderProbe: allowsPlaceholderProbe,
             failedPlaceholderProbeURLs: failedPlaceholderProbeURLs
         )
@@ -1332,7 +1154,7 @@ class PresetManager {
                     self.loadingStatus = .init(title: "Loading scenes…", completed: completed, total: total)
                 }
             }
-            if !Task.isCancelled { FractalPreset.prewarmThumbnailCache(for: result.presets) }
+            if !Task.isCancelled { FractalPreset.prewarmThumbnailCache(for: result.records) }
             print("📂 Preset filesystem scan: files=\(result.fileCount), decoded=\(result.decodedCount), reused=\(result.reusedCount), elapsed=\(started.duration(to: .now)), cancelled=\(result.cancelled)")
             return result
         }
@@ -1359,9 +1181,9 @@ class PresetManager {
             }
         presetFileCache = result.cachedFiles
         failedPlaceholderProbeURLs = result.failedPlaceholderProbeURLs
-        bundledPlaceholderFallbacks = result.bundledPlaceholderFallbacks
-        if cacheChanged || presets.map(\.id) != result.presets.map(\.id) {
-            presets = result.presets
+        bundledPlaceholderFallbacks = result.placeholderFallbacks
+        if cacheChanged || presets.map(\.id) != result.records.map(\.id) {
+            presets = result.records
         }
         print(
             "📂 Preset scan [\(reason)]: files=\(result.fileCount), " +
@@ -1380,19 +1202,19 @@ class PresetManager {
         let legacyURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("FractalPresets/presets.json")
         let wSceneURLs = result.cachedFiles.compactMap { url, entry in
-            entry.preset.id == Self.wSceneID ? url : nil
+            entry.record.id == Self.wSceneID ? url : nil
         }
         loadingStatus = .init(title: "Preparing scene library…")
         let worker = Task.detached(priority: .utility) {
             let wroteSeeds = Self.migrateAndSeedIfNeeded(
                 root: root,
-                presentPresetIDs: Set((result.presets + result.bundledPlaceholderFallbacks).map(\.id)),
+                presentPresetIDs: Set((result.records + result.placeholderFallbacks).map(\.id)),
                 bundled: bundled, legacyPresetsFileURL: legacyURL)
             if wroteSeeds { return true }
             return Self.migrateLegacyWSceneEdgeDetectionIfNeeded(
                 root: root,
-                placeholderPresetIDs: Set(result.bundledPlaceholderFallbacks.map(\.id)),
-                presets: result.presets, storedURLs: wSceneURLs)
+                placeholderPresetIDs: Set(result.placeholderFallbacks.map(\.id)),
+                presets: result.records, storedURLs: wSceneURLs)
         }
         let wroteFiles = await worker.value
         // A root switch or local mutation while disk work was running must not

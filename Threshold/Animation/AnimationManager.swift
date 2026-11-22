@@ -14,7 +14,7 @@ import UIKit
 #endif
 
 /// Immutable value graph transferred from the bundle worker to MainActor.
-struct BundledAnimationCollection: @unchecked Sendable {
+struct BundledAnimationCollection: Sendable {
     let scenes: [AnimationScene]
 }
 
@@ -39,36 +39,9 @@ final class AnimationManager {
     /// them (removal only; NotificationCenter is thread-safe).
     @ObservationIgnored nonisolated(unsafe) private var storageObservers: [NSObjectProtocol] = []
 
-    private struct SceneFileSignature: Equatable, Sendable {
-        let fileSize: Int?
-        let modificationDate: Date?
-    }
-
-    /// AnimationScene is a value graph. It is immutable while the detached scan
-    /// owns it and is transferred to MainActor exactly once when the scan ends.
-    private struct CachedSceneFile: @unchecked Sendable {
-        let signature: SceneFileSignature
-        let scene: AnimationScene
-    }
-
-    private struct SceneScanRequest: @unchecked Sendable {
-        let root: URL
-        let cachedFiles: [URL: CachedSceneFile]
-        let allowsPlaceholderProbe: Bool
-        let failedPlaceholderProbeURLs: Set<URL>
-    }
-
-    private struct SceneScanResult: @unchecked Sendable {
-        let scenes: [AnimationScene]
-        let cachedFiles: [URL: CachedSceneFile]
-        let fileCount: Int
-        let decodedCount: Int
-        let reusedCount: Int
-        let pendingDownloadCount: Int
-        let retryablePlaceholderCount: Int
-        let failedPlaceholderProbeURLs: Set<URL>
-        let cancelled: Bool
-    }
+    private typealias CachedSceneFile = CachedLibraryFile<AnimationScene>
+    private typealias SceneScanRequest = LibraryScanRequest<AnimationScene>
+    private typealias SceneScanResult = LibraryScanResult<AnimationScene>
 
     @ObservationIgnored private var sceneFileCache: [URL: CachedSceneFile] = [:]
     @ObservationIgnored private var userSceneReloadTask: Task<Void, Never>?
@@ -96,7 +69,7 @@ final class AnimationManager {
         var result: [UUID: [String]] = [:]
         result.reserveCapacity(sceneFileCache.count)
         for (url, cached) in sceneFileCache {
-            result[cached.scene.id] = LibraryIndex.categoryPath(for: url, root: root) ?? []
+            result[cached.record.id] = LibraryIndex.categoryPath(for: url, root: root) ?? []
         }
         return result
     }
@@ -114,162 +87,24 @@ final class AnimationManager {
     /// Default scenes are handled by the built-in overlay, so any default files
     /// present in the folder (e.g. written by a prior sync) are ignored here.
     private nonisolated static func scanUserScenes(_ request: SceneScanRequest) -> SceneScanResult {
-        let dir = StorageLocation.animationsDir(request.root)
-        let exts = ThresholdExportFormat.extensions(in: .animation)
-        let resourceKeys: Set<URLResourceKey> = [
-            .contentModificationDateKey,
-            .fileSizeKey,
-            .fileAllocatedSizeKey,
-            .isUbiquitousItemKey,
-            .ubiquitousItemDownloadingStatusKey
-        ]
-        // Recursive: every folder below Animations/ is a user category.
-        guard let enumerator = FileManager.default.enumerator(
-            at: dir,
-            includingPropertiesForKeys: Array(resourceKeys),
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        ) else {
-            return SceneScanResult(
-                scenes: [], cachedFiles: [:], fileCount: 0, decodedCount: 0,
-                reusedCount: 0, pendingDownloadCount: 0,
-                retryablePlaceholderCount: 0,
-                failedPlaceholderProbeURLs: request.failedPlaceholderProbeURLs,
-                cancelled: false
-            )
-        }
-        let files = enumerator.compactMap { $0 as? URL }
-
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        var byID: [UUID: AnimationScene] = [:]
-        var newCache: [URL: CachedSceneFile] = [:]
-        var decodedCount = 0
-        var reusedCount = 0
-        var pendingDownloadCount = 0
-        var retryablePlaceholderCount = 0
-        var didProbePlaceholder = false
-        var failedPlaceholderProbeURLs = request.failedPlaceholderProbeURLs
-        let sceneURLs = files
-            .filter { exts.contains($0.pathExtension.lowercased()) }
-            .sorted { $0.path < $1.path }
-
-        for rawURL in sceneURLs {
-            if Task.isCancelled {
-                return SceneScanResult(
-                    scenes: [], cachedFiles: request.cachedFiles, fileCount: sceneURLs.count,
-                    decodedCount: decodedCount, reusedCount: reusedCount,
-                    pendingDownloadCount: pendingDownloadCount,
-                    retryablePlaceholderCount: retryablePlaceholderCount,
-                    failedPlaceholderProbeURLs: failedPlaceholderProbeURLs,
-                    cancelled: true
-                )
-            }
-
-            let url = rawURL.standardizedFileURL
-            let values = try? url.resourceValues(forKeys: resourceKeys)
-            let signature = SceneFileSignature(
-                fileSize: values?.fileSize,
-                modificationDate: values?.contentModificationDate
-            )
-            let cached = request.cachedFiles[url]
-
-            if let cached, cached.signature == signature {
-                newCache[url] = cached
-                byID[cached.scene.id] = cached.scene
-                reusedCount += 1
-                continue
-            }
-
-            let downloadStatus = values?.ubiquitousItemDownloadingStatus
-            let requiresHydration = StorePlaceholderReadPolicy.requiresHydration(
-                isUbiquitous: values?.isUbiquitousItem == true,
-                downloadStatus: downloadStatus
-            )
-            var isPlaceholderProbe = false
-
-            // Unknown File Provider status is common on macOS. Probe at most one
-            // small scene per detached pass; large recordings are only read after
-            // File Provider reports them downloaded or gives them local allocation.
-            if requiresHydration {
-                try? FileManager.default.startDownloadingUbiquitousItem(at: url)
-                pendingDownloadCount += 1
-
-                let canProbe = request.allowsPlaceholderProbe &&
-                    !didProbePlaceholder &&
-                    !failedPlaceholderProbeURLs.contains(url) &&
-                    StorePlaceholderReadPolicy.canProbeUnknownStatus(
-                        downloadStatus: downloadStatus,
-                        fileSize: values?.fileSize,
-                        allocatedSize: values?.fileAllocatedSize,
-                        maximumSize: 1 * 1_024 * 1_024
-                    )
-                if canProbe {
-                    didProbePlaceholder = true
-                    isPlaceholderProbe = true
-                } else {
-                    if let cached {
-                        newCache[url] = cached
-                        byID[cached.scene.id] = cached.scene
-                        reusedCount += 1
-                    }
-                    if downloadStatus == nil,
-                       !failedPlaceholderProbeURLs.contains(url),
-                       StorePlaceholderReadPolicy.canProbeUnknownStatus(
-                           downloadStatus: downloadStatus,
-                           fileSize: values?.fileSize,
-                           allocatedSize: values?.fileAllocatedSize,
-                           maximumSize: 1 * 1_024 * 1_024
-                       ) {
-                        retryablePlaceholderCount += 1
-                    }
-                    continue
+        return LibraryFileScanner.scan(
+            request, directories: [StorageLocation.animationsDir(request.root)],
+            extensions: ThresholdExportFormat.extensions(in: .animation),
+            maximumProbeSize: 1 * 1_024 * 1_024,
+            sortedBy: {
+                if $0.name != $1.name {
+                    return $0.name.localizedStandardCompare($1.name) == .orderedAscending
                 }
+                return $0.id.uuidString < $1.id.uuidString
             }
-
-            guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
-                  var scene = try? SceneFileCodec.decode(AnimationScene.self, from: data, decoder: decoder),
-                  !DefaultScenes.isDefault(scene.id) else {
-                if isPlaceholderProbe {
-                    failedPlaceholderProbeURLs.insert(url)
-                }
-                // Keep the last known-good value if a coordinated external write
-                // was observed between directory enumeration and the read.
-                if let cached {
-                    newCache[url] = cached
-                    byID[cached.scene.id] = cached.scene
-                    reusedCount += 1
-                }
-                continue
-            }
-
-            // Stamp the folder this file actually lives in, so exports carry an
-            // accurate category hint.
+        ) { data, url in
+            var scene = try SceneFileCodec.decode(AnimationScene.self, from: data, decoder: decoder)
+            guard !DefaultScenes.isDefault(scene.id) else { return nil }
             scene.categoryPath = LibraryIndex.categoryPath(for: url, root: request.root)
-
-            decodedCount += 1
-            let entry = CachedSceneFile(signature: signature, scene: scene)
-            newCache[url] = entry
-            guard !DefaultScenes.isDefault(scene.id) else { continue }
-            byID[scene.id] = scene
+            return scene
         }
-
-        let scenes = byID.values.sorted {
-            if $0.name != $1.name {
-                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-            }
-            return $0.id.uuidString < $1.id.uuidString
-        }
-        return SceneScanResult(
-            scenes: scenes,
-            cachedFiles: newCache,
-            fileCount: sceneURLs.count,
-            decodedCount: decodedCount,
-            reusedCount: reusedCount,
-            pendingDownloadCount: pendingDownloadCount,
-            retryablePlaceholderCount: retryablePlaceholderCount,
-            failedPlaceholderProbeURLs: failedPlaceholderProbeURLs,
-            cancelled: false
-        )
     }
 
     /// Write one user scene as its own file. The replacement is written first;
@@ -330,7 +165,7 @@ final class AnimationManager {
     /// Directory currently holding `scene`'s store file, so an edit saves back
     /// into the same folder category. nil when the scene has no store file yet.
     private func storedDirectory(forSceneID id: UUID) -> URL? {
-        sceneFileCache.first { $0.value.scene.id == id }?.key.deletingLastPathComponent()
+        sceneFileCache.first { $0.value.record.id == id }?.key.deletingLastPathComponent()
     }
 
     private func invalidateUserSceneReloadForLocalMutation() {
@@ -380,13 +215,7 @@ final class AnimationManager {
         let generation = userSceneReloadGeneration
         userSceneReloadTask?.cancel()
         guard let request = makeSceneScanRequest() else {
-            applySceneScanResult(.init(
-                scenes: [], cachedFiles: [:], fileCount: 0, decodedCount: 0,
-                reusedCount: 0, pendingDownloadCount: 0,
-                retryablePlaceholderCount: 0,
-                failedPlaceholderProbeURLs: [],
-                cancelled: false
-            ), reason: "immediate")
+            applySceneScanResult(.init(), reason: "immediate")
             return
         }
         let result = await performSceneScan(request)
@@ -456,8 +285,8 @@ final class AnimationManager {
     private func applySceneScanResult(_ result: SceneScanResult, reason: String) {
         sceneFileCache = result.cachedFiles
         failedPlaceholderProbeURLs = result.failedPlaceholderProbeURLs
-        if userScenes != result.scenes {
-            withSceneRebuildBatch { userScenes = result.scenes }
+        if userScenes != result.records {
+            withSceneRebuildBatch { userScenes = result.records }
         }
         print(
             "📂 Scene scan [\(reason)]: files=\(result.fileCount), " +
@@ -491,7 +320,7 @@ final class AnimationManager {
             let legacy = try decoder.decode([AnimationScene].self, from: Data(contentsOf: legacyURL))
             let existing = scanUserScenes(.init(root: root, cachedFiles: [:], allowsPlaceholderProbe: false,
                                                failedPlaceholderProbeURLs: []))
-            let present = Set(existing.scenes.map(\.id)).union(defaultIDs)
+            let present = Set(existing.records.map(\.id)).union(defaultIDs)
             let dir = StorageLocation.animationsDir(root)
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             for scene in legacy where !present.contains(scene.id) {
@@ -2497,7 +2326,7 @@ final class AnimationManager {
     // PERSISTENCE
     // ═══════════════════════════════════════════════════════════════════════════
     
-    private struct StoredAnimationOverrides: @unchecked Sendable {
+    private struct StoredAnimationOverrides: Sendable {
         let hiddenIDs: Set<UUID>
         let overrides: [UUID: AnimationScene]
     }

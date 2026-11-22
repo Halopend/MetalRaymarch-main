@@ -11,19 +11,19 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 92,647 |
-| Net production reduction | — | 3,759 (3.90%) |
-| Remaining lines to remove for 40% | 38,563 | 34,804 |
+| Production Swift lines | 96,406 | 92,451 |
+| Net production reduction | — | 3,955 (4.10%) |
+| Remaining lines to remove for 40% | 38,563 | 34,608 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
 | 1 | Core model implemented; 601-line budget shortfall open | 1,500 | 899 |
 | 2 | Canonical backing, ownership partition, snapshots, and typed compatibility edits implemented; acceptance/budget open | 6,000 | 1,437 |
 | 3 | Catalog-native controls and unreachable presentation retirement implemented; broader navigation/acceptance open | 14,000 | 1,423 |
-| 4 | Not started | 6,500 | 0 |
+| 4 | Shared scene/animation scanner implemented; repository/browser work open | 6,500 | 196 |
 | 5 | Not started | 4,500 | 0 |
 | 6 | Not started | 6,500 | 0 |
-| Total | In progress | 39,000 (40.45%) | 3,759 (3.90%) |
+| Total | In progress | 39,000 (40.45%) | 3,955 (4.10%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -105,7 +105,8 @@ Validation:
 ## Phase 4 — libraries and editors (6,500-line target)
 
 - [ ] Migrate one complete repository/browser flow and reassess the budget.
-- [ ] Share enumeration, signatures, hydration, cancellation, and generation handling.
+- [x] Share scene/animation enumeration, signatures, hydration, and cancellation; retain owner generation/root publication guards.
+- [x] Checkpoint 4A: three platform Debug builds; one clean serial run of 44 tests in six storage suites passed.
 - [ ] Share atomic writes/import/export/backups with typed format adapters.
 - [ ] Compose scene/animation/formula collection behavior without merging playback into storage.
 - [ ] Delete parallel repository and browser plumbing.
@@ -143,8 +144,9 @@ Validation:
 | 2B | Atomic scene capture, typed legacy wire schema, shared defaults and domain accessors | 1,884 lines (1.95%) cumulative | Three platform builds; one clean serial run of 126 tests in 13 focused suites |
 | 2C — `1d861004` | Canonical runtime backing; separate device/playback state; shared domain snapshots; resolved compatibility edits | 2,336 lines (2.42%) cumulative | Three platform builds; one clean serial run of 154 tests in 18 suites |
 | 3A — `995153e2` | Catalog-native standard pages and 49 control rows; staged edit/commit facets | 2,649 lines (2.75%) cumulative | Three platform builds; one clean serial run of 31 tests in four suites; 47-row source audit |
-| 3B | Retired unreachable private presentation trees and unused panel route shims | 3,759 lines (3.90%) cumulative | Three platform builds passed; retained-entry-point source audit; no extra test run |
+| 3B — `5cb1bea0` | Retired unreachable private presentation trees and unused panel route shims | 3,759 lines (3.90%) cumulative | Three platform builds passed; retained-entry-point source audit; no extra test run |
 
+| 4A | Shared typed file scanner for scene and animation libraries; checked Sendable transfer values | 3,955 lines (4.10%) cumulative | Three platform builds; clean serial 44 tests in six suites |
 
 Checkpoint 1B/2A separates implementation from validation. The source
 changes above are implemented; final platform compiles and the focused clean
@@ -341,7 +343,7 @@ run and no test deletions. The earlier clean 154-test state check and 31-test
 control check remain separate evidence for their respective changes.
 
 Measured: 1,110 lines in this batch, 1,423 for Phase 3 so far, 3,759 cumulative
-(3.90%). The 40% target still requires 34,804 further lines removed. Phase 3's
+(3.90%). The 40% target still requires 34,608 further lines removed. Phase 3's
 original allocation still has 12,577 lines remaining; this checkpoint does not
 close navigation/presentation or final acceptance.
 
@@ -352,3 +354,22 @@ close navigation/presentation or final acceptance.
 - Logs: `.build/swift-refactor-baseline/` (`mac-phase-3b.log`,
   `ios-phase-3b.log`, `vision-phase-3b.log`,
   `retired-presentations-phase3b.json`).
+
+### Checkpoint 4A — library scanning
+
+The scanner owns recursive extension filtering, cache signatures, hydration
+probing, cancellation, last-good-record retention, and UUID deduplication.
+Typed adapters retain scene versus animation roots, probe-size limits, metadata
+URL policy, format decoding, sorting, category stamping, and built-in exclusions.
+Owner generation/root checks and publication methods retain their prior bodies
+apart from generic result-member names. Unknown files and placeholders remain
+untouched; scan code does not prune the store.
+
+One new regression case checks unchanged-cache reuse, uppercase/nested files,
+corrupt replacement recovery, and unknown-file survival. The clean serial run
+passed 44 tests in LibraryFileScannerTests, ICloudStoreDeletionTests,
+LibraryStoreLifecycleTests, LibraryIndexTests, LibrarySidebarTests, and
+ExampleSceneDecodeTests. Logs: `*-phase-4a.log` under the baseline log directory.
+
+This removes 196 production lines; the full repository/browser migration,
+shared write/export policy, signed iCloud checks, and 6,500-line budget remain open.

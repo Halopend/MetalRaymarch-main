@@ -244,3 +244,8 @@ Local build/test logs are under `.build/swift-refactor-baseline/`.
   projections. Live folder browsing, direct transform editing, and retained
   migration/runtime policies are unchanged. See the checklist for compile and
   reachability evidence; broader presentation work and the reduction goal remain.
+
+- Checkpoint 4A shares scene/animation file scanning while retaining typed format
+  adapters and owner generation/root publication guards. All platform Debug
+  builds and a clean serial run of 44 storage tests passed. This removes 196
+  production lines; full repository/browser and write-policy consolidation remain.
