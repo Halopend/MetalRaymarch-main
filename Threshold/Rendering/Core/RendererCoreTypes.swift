@@ -4,11 +4,10 @@ import Foundation
 // The 256 byte aligned size of our uniform structure
 let alignedUniformsSize = (MemoryLayout<UniformsArray>.size + 0xFF) & -0x100
 
-// Double buffering for CPU/GPU pipelining (visionOS Renderer only; the Mac
-// RaymarchRenderView has its own count). Lets the CPU encode frame N+1 while the
-// GPU renders N, hiding encode time behind GPU work — a throughput win while
-// GPU-bound (the steady state on Vision Pro, where we run below 45 FPS). Trades
-// ~1 frame of latency, which CompositorServices reprojects away at present time.
+// Two slots allow CPU encoding to overlap GPU execution. FrameSlotPool returns
+// a slot only after its GPU work and CPU readback finish. Keep this bound while
+// measuring throughput and input latency on Vision Pro; reprojection does not
+// remove latency in application state. Mac has a separate resource ring.
 let maxBuffersInFlight = 2
 
 // Fragment texture binding slots - must match [[texture(n)]] in Shaders.metal

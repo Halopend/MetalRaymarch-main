@@ -19,10 +19,10 @@ extension Renderer {
         lastRightForearmTracked = false
     }
 
-    func updateDynamicBufferState() {
+    func updateDynamicBufferState(slot: Int) {
         /// Update the state of our uniform buffers before rendering
-        /// OPTIMIZATION: Use bitwise AND for modulo when maxBuffersInFlight is power of 2
-        uniformBufferIndex = (uniformBufferIndex + 1) & (maxBuffersInFlight - 1)  // Faster than modulo for power of 2
+        // This exact slot has finished both GPU execution and CPU readback.
+        uniformBufferIndex = slot
         uniformBufferOffset = alignedUniformsSize * uniformBufferIndex
         uniforms = UnsafeMutableRawPointer(dynamicUniformBuffer.contents() + uniformBufferOffset).bindMemory(to:UniformsArray.self, capacity:1)
     }

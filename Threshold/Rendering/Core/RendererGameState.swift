@@ -205,6 +205,9 @@ extension Renderer {
     }
 
     func updateGameState(drawable: LayerRenderer.Drawable, settingsSnapshot: RenderSettingsSnapshot, evaluationTime: TimeInterval) -> RendererFramePreparation {
+        // A sweep can toggle on another thread. Both eyes must agree on whether
+        // this frame writes counters, and encoder setup reads this captured flag.
+        let collectIterations = BenchmarkManager.shared.collectIterations
         // Match the shader's primitive limit: objects beyond it are not rendered.
         let usesBenchy = settingsSnapshot.scenePrimitives
             .prefix(Int(kMaxScenePrimitives)).contains { $0.kind == .benchy }
@@ -435,7 +438,7 @@ extension Renderer {
                 floorPlane: floorCircle.plane,
                 floorCenterRadius: floorCircle.centerRadius,
                 renderResolution: [1, 1],
-                benchCollectSteps: BenchmarkManager.shared.collectIterations ? 1 : 0,
+                benchCollectSteps: collectIterations ? 1 : 0,
                 benchAblate: 0,
                 passthroughBackground: passthroughBackgroundActive ? 1 : 0,
                 boundingFogEnabled: Int32(settingsSnapshot.boundingShapeFogMode),

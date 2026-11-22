@@ -243,6 +243,10 @@ extension Renderer {
         // Drop all cached pipeline states; next frames rebuild lazily.
         pipelineCache.removeAll()
         computePipelineCache.removeAll()
+        pendingPipelineBuildKeys.invalidate()
+        pendingComputePipelineBuildKeys.invalidate()
+        renderPipelineBuildRetryStates.removeAll()
+        computePipelineBuildRetryStates.removeAll()
         recentCustomFormulaHashes.removeAll()
         resetPipelineFastPaths()
         computeWarmStartGate.invalidate()
@@ -295,6 +299,9 @@ extension Renderer {
     /// Drop cached pipelines belonging to one specific custom formula.
     func evictCustomShaderPipelines(forHash hash: String) {
         let prefix = "CX\(hash)_"
+        pendingPipelineBuildKeys.invalidate(prefix: prefix)
+        pendingComputePipelineBuildKeys.invalidate(prefix: prefix)
+        resetPipelineFastPaths()
         var renderEvicted = 0
         var computeEvicted = 0
 
@@ -317,8 +324,7 @@ extension Renderer {
     /// the previous formula can't be returned after a switch/deactivation.
     func resetPipelineFastPaths() {
         lastSelectedPipeline = nil
-        lastSelectIter = -1
-        lastSelectCustomHash = nil
+        lastSelectedIdentity = nil
         lastSelectedComputePipeline = nil
         lastComputeFI = -1
         lastComputeCustomHash = nil

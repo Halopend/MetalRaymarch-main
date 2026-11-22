@@ -12,38 +12,6 @@ struct PipelineBuildRetryState {
     let retryAfter: TimeInterval
 }
 
-private struct RenderPipelineKeyContext {
-    let exactStem: String
-    let sharedStem: String
-    let suffix: String
-
-    init(prefix: String,
-         fractalTypeRawValue: Int,
-         iterations: Int,
-         raySteps: Int,
-         qualityMode: Int,
-         colorIterations: Int32,
-         powerKey: String,
-         sceneKey: String = "") {
-        // sceneKey carries scene-stable feature bakes (e.g. "_B0" safety bubble).
-        // Exact-only: shared/startup pipelines leave those FCs undefined so the
-        // shader falls back to runtime uniforms, keeping fallbacks correct.
-        exactStem = prefix + "FT\(fractalTypeRawValue)_FI\(iterations)_RS\(raySteps)\(sceneKey)_N"
-        sharedStem = prefix + "FI\(iterations)_RS\(raySteps)_N"
-        suffix = "_Q\(qualityMode)_CI\(colorIterations)\(powerKey)"
-    }
-
-    @inline(__always)
-    func exactKey(neonEnabled: Bool) -> String {
-        exactStem + (neonEnabled ? "1" : "0") + suffix
-    }
-
-    @inline(__always)
-    func sharedKey(neonEnabled: Bool) -> String {
-        sharedStem + (neonEnabled ? "1" : "0") + suffix
-    }
-}
-
 private struct ComputePipelineKeyContext {
     let exactKey: String
     let sharedKey: String
@@ -173,24 +141,14 @@ extension Renderer {
     @inline(__always)
     fileprivate func cacheSelectedRenderPipeline(
         _ pipeline: MTLRenderPipelineState,
-        iterations: Int,
-        raySteps: Int,
-        neonMode: Bool,
-        colorIterations: Int32,
-        fractalTypeRawValue: Int32,
-        mandelbulbPower: Int32?,
-        activeCustomHash: String?,
-        bubbleEnabled: Bool,
+        identity: FragmentPipelineIdentity,
         isSpecialized: Bool
     ) -> MTLRenderPipelineState {
-        lastSelectBubble = bubbleEnabled
-        lastSelectIter = iterations
-        lastSelectRS = raySteps
-        lastSelectNeon = neonMode
-        lastSelectColorIterations = colorIterations
-        lastSelectFT = fractalTypeRawValue
-        lastSelectPower = mandelbulbPower
-        lastSelectCustomHash = activeCustomHash
+        lastSelectedIdentity = identity
+        // Retry throttled/failed builds even if this fallback remains unchanged.
+        let exactReady = pipelineCache[identity.cacheKey] != nil
+        lastSelectionExpiresAt = exactReady ? .infinity : CFAbsoluteTimeGetCurrent() + 0.25
+        lastSelectedVariant = exactReady ? "exact" : (isSpecialized ? "preset" : "generic")
         lastSelectedPipeline = pipeline
         lastSelectedIsSpecialized = isSpecialized
         appModel.isUsingSpecializedPipeline = isSpecialized
@@ -273,64 +231,14 @@ extension Renderer {
         forIterations iterations: Int,
         raySteps: Int
     ) async -> MTLRenderPipelineState {
-        let colorIterations = Int32(appModel.renderSettings.colorIterations)  // Direct read (own lock) — avoids full snapshot
-        let fractalType = appModel.renderSettings.fractalType
-
-        guard fractalType != .custom || renderingLibrary() != nil else {
-            return pipelineState
-        }
-
-        let mandelbulbPower = FormulaCatalog.specializedMandelbulbPower(
-            fractalType: fractalType,
-            formulaParams: appModel.renderSettings.formulaParams
-        )
-        let neon = (appModel.renderSettings.gradientPreset?.isNeonMode ?? false) ? 1 : 0
-        let qualityMode: Int32 = iterations <= 7 ? 2 : (iterations <= 9 ? 1 : 0)
-        let powerKey = mandelbulbPower.map { "_P\($0)" } ?? ""
-        let bubbleEnabled = effectiveSafetyBubbleEnabled(for: fractalType)
-        let hasSpaceWarp = !appModel.renderSettings.spaceWarpStack.isEmpty || frameShaderBinding?.hash != nil
-        #if os(macOS)
-        let hasEnvScrunch: Bool? = false
-        let hasHandField: Bool? = false
-        #else
-        let hasEnvScrunch: Bool? = nil
-        let hasHandField: Bool? = nil
-        #endif
-        let deTailKey = FractalPreset.deTailCacheKey(
-            hasEnvScrunch: hasEnvScrunch,
-            hasHandField: hasHandField
-        )
-        let keyContext = RenderPipelineKeyContext(
-            prefix: customCacheKeyPrefix(),
-            fractalTypeRawValue: Int(fractalType.rawValue),
-            iterations: iterations,
-            raySteps: raySteps,
-            qualityMode: Int(qualityMode),
-            colorIterations: colorIterations,
-            powerKey: powerKey,
-            sceneKey: "_B\(bubbleEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)\(deTailKey)"
-        )
-        let cacheKey = keyContext.exactKey(neonEnabled: neon == 1)
-
-        if let cached = pipelineCache[cacheKey] {
-            return cached
-        }
-
-        let config = FunctionConstantConfig(
-            fractalIterations: Int32(iterations),
-            shadowIterations: reducedSecondaryIterationsForShader(iterations: iterations, fractalType: fractalType, forShadow: true),
-            safetyBubbleEnabled: bubbleEnabled,  // Baked; toggle changes the cache key and rebuilds async
-            hasSpaceWarp: hasSpaceWarp,
-            hasEnvScrunch: hasEnvScrunch,
-            hasHandField: hasHandField,
-            qualityMode: qualityMode,
-            debugHierarchical: false,
-            maxRaySteps: Int32(raySteps),
-            fractalType: fractalType.rawValue,
-            neonModeEnabled: neon == 1,
-            colorIterations: colorIterations,
-            mandelbulbPower: mandelbulbPower
-        )
+        let settings = appModel.renderSettings.snapshot()
+        bindFrameShader(settings.shaderBinding)
+        guard settings.fractalType != .custom || renderingLibrary() != nil else { return pipelineState }
+        let identity = FragmentPipelineIdentity(settings: settings,
+            iterations: iterations, raySteps: raySteps, neon: settings.colorSchemeParams.neonIntensity > 0)
+        let cacheKey = identity.cacheKey
+        if let cached = pipelineCache[cacheKey] { return cached }
+        let config = FunctionConstantConfig(fragmentSpecialization: identity)
 
         await waitForBackgroundRenderPipelineBuild(
             cacheKey: cacheKey,
@@ -423,6 +331,38 @@ extension Renderer {
         prewarmComputePipeline(forPreset: preset)
     }
 
+    /// Startup must not dispatch a heavy restored scene through the generic
+    /// shader while its optimized variant is compiling. Use the same identity
+    /// as the eventual fragment draw; retries and concurrency remain bounded by
+    /// the normal background build registry. This never compiles on this actor.
+    func prepareStartupScenePipelines(for settings: RenderSettingsSnapshot) -> Bool {
+        bindFrameShader(settings.shaderBinding)
+        if settings.fractalType == .custom, settings.shaderBinding == nil {
+            scheduleCustomLibrarySelfHeal()
+            return false
+        }
+        let iterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
+        let identity = FragmentPipelineIdentity(settings: settings,
+            iterations: iterations,
+            raySteps: settings.maxRaySteps,
+            neon: settings.colorSchemeParams.neonIntensity > 0)
+        let fragmentReady = pipelineCache[identity.cacheKey] != nil
+        if !fragmentReady {
+            enqueueBackgroundPipelineBuild(cacheKey: identity.cacheKey,
+                config: FunctionConstantConfig(fragmentSpecialization: identity))
+        }
+        if selectFramePath(settingsSnapshot: settings) == .adaptiveCompute, !passthroughBackgroundActive {
+            let computeReady = selectComputePipeline(
+                fractalIterations: iterations,
+                maxRaySteps: settings.maxRaySteps,
+                request: ComputePipelineRequest(settings: settings),
+                requireExact: true
+            ) != nil
+            return fragmentReady && computeReady
+        }
+        return fragmentReady
+    }
+
     /// Select the best specialized pipeline for the current render settings.
     /// Uses the unified pipelineCache for all lookups - no separate cache tiers.
     ///
@@ -432,99 +372,24 @@ extension Renderer {
     /// Pipeline lookup order:
     /// 1. Fast-path: same params as last frame → return cached result
     /// 2. FT-specific exact match in unified cache
-    /// 3. FT-specific neon-off fallback
-    /// 4. Optional shared quality key fallback (no FC_FRACTAL_TYPE)
-    /// 5. Generic pipeline fallback
+    /// 3. Compatible preset variant with runtime feature gates
+    /// 4. Generic pipeline fallback
     func selectPipeline(forIterations iterations: Int, raySteps: Int,
                         neonMode: Bool = false,
                         request: RenderPipelineRequest? = nil) -> MTLRenderPipelineState {
         let frameSettings = request?.settings ?? appModel.renderSettings.snapshot()
         bindFrameShader(frameSettings.shaderBinding)
         let fractalType = frameSettings.fractalType
-        let formulaParams = frameSettings.formulaParams
-        let features = PipelineFeatureSnapshot(settings: frameSettings, hasCustomLibrary: frameShaderBinding?.hash != nil)
-        let activeCustomHash = frameShaderBinding?.hash
-        let mandelbulbPower = FormulaCatalog.specializedMandelbulbPower(
-            fractalType: fractalType,
-            formulaParams: formulaParams
-        )
-        if RENDERER_DEBUG,
-           fractalType == .mandelbulb,
-           mandelbulbPower != lastSelectPower {
-            let previousPower = lastSelectPower.map { String($0) } ?? "runtime"
-            let nextPower = mandelbulbPower.map { String($0) } ?? "runtime"
-            print("🔀 [Pipeline] Mandelbulb power changed: \(previousPower) → \(nextPower)")
-        }
-        let colorIterations = Int32(frameSettings.colorIterations)
-        let bubbleEnabled = features.safetyBubble
-        // Derive baked features from the same frame as the uniforms. An active
-        // custom library conservatively retains the warp seam.
-        let hasSpaceWarp = features.hasSpaceWarp
-
-        // Desktop inputs exclude scanned surroundings and hand tracking;
-        // other fragment platforms retain runtime-uniform fallback behavior.
-        #if os(macOS)
-        // Scanned surroundings and hand tracking are not desktop renderer inputs.
-        let hasEnvScrunch: Bool? = false
-        let hasHandField: Bool? = false
-        #else
-        let hasEnvScrunch: Bool? = nil
-        let hasHandField: Bool? = nil
-        #endif
-
-        // Fast-path: parameters unchanged since last call — skip string alloc + dict lookup
-        if iterations == lastSelectIter && raySteps == lastSelectRS &&
-           neonMode == lastSelectNeon &&
-              colorIterations == lastSelectColorIterations &&
-           fractalType.rawValue == lastSelectFT &&
-           activeCustomHash == lastSelectCustomHash &&
-           bubbleEnabled == lastSelectBubble &&
-           hasSpaceWarp == lastSelectSpaceWarp &&
-           hasEnvScrunch == lastSelectEnvScrunch &&
-           hasHandField == lastSelectHandField &&
-           mandelbulbPower == lastSelectPower, let cached = lastSelectedPipeline {
+        let identity = FragmentPipelineIdentity(settings: frameSettings,
+            iterations: iterations, raySteps: raySteps, neon: neonMode)
+        // Equality covers exactly the inputs that construct constants and keys.
+        if identity == lastSelectedIdentity, CFAbsoluteTimeGetCurrent() < lastSelectionExpiresAt,
+           let cached = lastSelectedPipeline {
             recordPipelineTelemetry(renderHit: true, renderSource: "fast-path")
-            if fractalType == .custom, !lastSelectedIsSpecialized {
-                customSceneDiagnostic("🔬 [CSDiag] ⚠️ selectPipeline FAST-PATH on .custom returning NON-SPECIALIZED pipeline — hash=\(activeCustomHash ?? "nil")")
-            }
             appModel.isUsingSpecializedPipeline = lastSelectedIsSpecialized
             return cached
         }
-
-        // Past the fast-path: record this frame's space-warp presence for next frame's
-        // guard. Set here (not in cacheSelectedRenderPipeline) so every non-fast-path
-        // return reflects the current frame; a fast-path HIT above already had it equal.
-        lastSelectSpaceWarp = hasSpaceWarp
-        lastSelectEnvScrunch = hasEnvScrunch
-        lastSelectHandField = hasHandField
-
-        // Build unified cache key (only on parameter change). The `_SW` segment must
-        // stay in lockstep with `FractalPreset.pipelineCacheKey`'s scene segment so a
-        // prewarmed/preset pipeline is found once its scene is applied.
-        let qualityMode: Int = iterations <= 7 ? 2 : (iterations <= 9 ? 1 : 0)
-        let powerKey = mandelbulbPower.map { "_P\($0)" } ?? ""
-        // Mac-only DE-tail bakes append `_ES{0,1}_HF{0,1}`; nil (non-Mac) appends
-        // nothing, so those platforms' keys stay exactly as before. Must match
-        // `FractalPreset.pipelineCacheKey`'s deTailKey.
-        let deTailKey = FractalPreset.deTailCacheKey(hasEnvScrunch: hasEnvScrunch,
-                                                     hasHandField: hasHandField)
-        let sceneFeatureKey = "_B\(bubbleEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)\(deTailKey)"
-        let keyContext = RenderPipelineKeyContext(
-            prefix: customCacheKeyPrefix(),
-            fractalTypeRawValue: Int(fractalType.rawValue),
-            iterations: iterations,
-            raySteps: raySteps,
-            qualityMode: qualityMode,
-            colorIterations: colorIterations,
-            powerKey: powerKey,
-            sceneKey: sceneFeatureKey
-        )
-        let cacheKey = keyContext.exactKey(neonEnabled: neonMode)
-        if RENDERER_DEBUG,
-           fractalType == .mandelbulb,
-           mandelbulbPower != lastSelectPower {
-            print("🔀 [Pipeline] Mandelbulb requested key: \(cacheKey)")
-        }
+        let cacheKey = identity.cacheKey
 
         let result: MTLRenderPipelineState
         var isSpecialized = true
@@ -552,105 +417,31 @@ extension Renderer {
         else {
             recordPipelineTelemetry(renderHit: false, renderMissKey: cacheKey)
 
-            let exactConfig = FunctionConstantConfig(
-                fractalIterations: Int32(iterations),
-                shadowIterations: reducedSecondaryIterationsForShader(iterations: iterations, fractalType: fractalType, forShadow: true),
-                safetyBubbleEnabled: bubbleEnabled,
-                hasSpaceWarp: hasSpaceWarp,   // pair the baked FC with cacheKey's _SW segment
-                hasEnvScrunch: hasEnvScrunch, // nil on non-Mac (FC stays undefined = ON)
-                hasHandField: hasHandField,   // pair the baked FC with cacheKey's _ES/_HF segment
-                qualityMode: Int32(qualityMode),
-                debugHierarchical: false,
-                maxRaySteps: Int32(raySteps),
-                fractalType: fractalType.rawValue,
-                neonModeEnabled: neonMode,
-                colorIterations: colorIterations,
-                mandelbulbPower: mandelbulbPower
-            )
+            let exactConfig = FunctionConstantConfig(fragmentSpecialization: identity)
 
             enqueueBackgroundPipelineBuild(cacheKey: cacheKey, config: exactConfig)
             if let generic = frameShaderBinding?.pipeline {
                 recordPipelineTelemetry(renderSource: "custom-generic-ready")
-                return cacheSelectedRenderPipeline(
-                    generic, iterations: iterations, raySteps: raySteps,
-                    neonMode: neonMode, colorIterations: colorIterations,
-                    fractalTypeRawValue: fractalType.rawValue,
-                    mandelbulbPower: mandelbulbPower, activeCustomHash: activeCustomHash,
-                    bubbleEnabled: bubbleEnabled, isSpecialized: false)
+                return cacheSelectedRenderPipeline(generic, identity: identity, isSpecialized: false)
             }
             if fractalType == .custom { scheduleCustomLibrarySelfHeal() }
 
-            // 3. Try FT-specific neon=off quality-preset fallback.
-            let fallbackKey = keyContext.exactKey(neonEnabled: false)
-            if let pipeline = pipelineCache[fallbackKey] {
-                recordPipelineTelemetry(renderSource: "exact-neon-off")
-                if RENDERER_DEBUG && lastLoggedPipelineKey != fallbackKey {
-                    print("🎯 [Pipeline] Using quality-preset fallback: \(fallbackKey) (requested: \(cacheKey))")
-                    lastLoggedPipelineKey = fallbackKey
-                }
-                if fractalType == .custom {
-                    customSceneDiagnostic("🔬 [CSDiag] ⚠️ selectPipeline FT=custom served via exact-neon-off fallback — key=\(fallbackKey) (DEFAULT-library pipeline, no FractalTypeCustom dispatch)")
-                }
+            // A prewarmed variant has identical baked geometry/neon settings,
+            // with new feature gates left runtime-controlled. Shared quality
+            // pipelines also bake lighting/secondary counts and are not generally
+            // equivalent to this exact request; use the fully generic shader otherwise.
+            if let pipeline = pipelineCache[identity.prewarmed.cacheKey] {
+                recordPipelineTelemetry(renderSource: "preset-runtime-features")
                 result = pipeline
-            }
-            else {
-                // 4. Try an optional shared quality key without FC_FRACTAL_TYPE.
-                let sharedExactKey = keyContext.sharedKey(neonEnabled: neonMode)
-                if let pipeline = pipelineCache[sharedExactKey] {
-                    recordPipelineTelemetry(renderSource: "shared-exact")
-                    if RENDERER_DEBUG && lastLoggedPipelineKey != sharedExactKey {
-                        print("🎯 [Pipeline] Using shared quality pipeline: \(sharedExactKey) for FT=\(fractalType.rawValue)")
-                        lastLoggedPipelineKey = sharedExactKey
-                    }
-                    if fractalType == .custom {
-                        customSceneDiagnostic("🔬 [CSDiag] ⚠️ selectPipeline FT=custom served via shared-exact fallback — key=\(sharedExactKey) (DEFAULT-library)")
-                    }
-                    result = pipeline
-                }
-                // 5. Try shared neon=off quality key
-                else {
-                    let sharedFallbackKey = keyContext.sharedKey(neonEnabled: false)
-                    if sharedFallbackKey != sharedExactKey, let pipeline = pipelineCache[sharedFallbackKey] {
-                        recordPipelineTelemetry(renderSource: "shared-neon-off")
-                        if RENDERER_DEBUG && lastLoggedPipelineKey != sharedFallbackKey {
-                            print("🎯 [Pipeline] Using shared neon-off quality pipeline: \(sharedFallbackKey) for FT=\(fractalType.rawValue)")
-                            lastLoggedPipelineKey = sharedFallbackKey
-                        }
-                        if fractalType == .custom {
-                            customSceneDiagnostic("🔬 [CSDiag] ⚠️ selectPipeline FT=custom served via shared-neon-off fallback — key=\(sharedFallbackKey) (DEFAULT-library)")
-                        }
-                        result = pipeline
-                    }
-                    // 6. Ultimate fallback to generic pipeline
-                    else {
-                        recordPipelineTelemetry(renderSource: "generic-fallback")
-                        if RENDERER_DEBUG && lastLoggedPipelineKey != "fallback" {
-                            print("⚠️ [Pipeline] Using FALLBACK generic pipeline (no cache hit for FT=\(fractalType.rawValue) FI=\(iterations) RS=\(raySteps))")
-                            lastLoggedPipelineKey = "fallback"
-                        }
-                        if fractalType == .custom {
-                            customSceneDiagnostic("🔬 [CSDiag] ⚠️ selectPipeline FT=custom served via generic-fallback — DEFAULT pipelineState (fog/sky only)")
-                        }
-                        isSpecialized = false
-                        result = pipelineState
-                    }
-                }
+            } else {
+                recordPipelineTelemetry(renderSource: "generic-fallback")
+                isSpecialized = false
+                result = pipelineState
             }
         }
 
         // Cache for next frame's fast-path
-        return cacheSelectedRenderPipeline(
-            result,
-            iterations: iterations,
-            raySteps: raySteps,
-            neonMode: neonMode,
-            colorIterations: colorIterations,
-            fractalTypeRawValue: fractalType.rawValue,
-            mandelbulbPower: mandelbulbPower,
-            activeCustomHash: activeCustomHash,
-            bubbleEnabled: bubbleEnabled,
-            isSpecialized: isSpecialized
-        )
+        return cacheSelectedRenderPipeline(result, identity: identity, isSpecialized: isSpecialized)
     }
 
     // MARK: - Compute Pipeline Cache
@@ -808,7 +599,8 @@ extension Renderer {
     /// 5. Falls back to generic (no function constants) pipeline — shader uses runtime params
     func selectComputePipeline(fractalIterations: Int,
                                maxRaySteps: Int,
-                               request: ComputePipelineRequest? = nil) -> MTLComputePipelineState? {
+                               request: ComputePipelineRequest? = nil,
+                               requireExact: Bool = false) -> MTLComputePipelineState? {
         let frameSettings = request?.settings ?? appModel.renderSettings.snapshot()
         bindFrameShader(frameSettings.shaderBinding)
         let fractalType = frameSettings.fractalType
@@ -852,7 +644,7 @@ extension Renderer {
         )
 
         // Fast-path: parameters unchanged since last call
-        if fractalIterations == lastComputeFI && maxRaySteps == lastComputeRS && fractalType.rawValue == lastComputeFT && activeCustomHash == lastComputeCustomHash && mbPowerInt == lastComputePower,
+        if !requireExact, fractalIterations == lastComputeFI && maxRaySteps == lastComputeRS && fractalType.rawValue == lastComputeFT && activeCustomHash == lastComputeCustomHash && mbPowerInt == lastComputePower,
            bubbleEnabled == lastComputeBubble, packetEnabled == lastComputePacket,
            hasSpaceWarp == lastComputeSpaceWarp, hasEnvScrunch == lastComputeEnvScrunch, hasHandField == lastComputeHandField,
            let cached = lastSelectedComputePipeline {
@@ -885,7 +677,7 @@ extension Renderer {
         }
 
         let sharedKey = keyContext.sharedKey
-        if let pipeline = computePipelineCache[sharedKey] {
+        if !requireExact, let pipeline = computePipelineCache[sharedKey] {
             recordPipelineTelemetry(computeHit: true, computeSource: "shared")
             if RENDERER_DEBUG && lastComputePipelineKey != sharedKey {
                 print("🎯 [ComputeCache] Shared quality hit: \(sharedKey) for FT=\(fractalType.rawValue)")
@@ -961,6 +753,10 @@ extension Renderer {
             hasEnvScrunch: hasEnvScrunch,
             hasHandField: hasHandField
         )
+
+        // A loading frame waits for the queued exact build; it never dispatches
+        // a heavy scene through a generic/shared pipeline while compiling.
+        if requireExact { return nil }
 
         // 3. Powerless shared fallback — serve the FI/RS-specialized startup
         //    pipeline THIS frame while the exact build (enqueued above) runs.
@@ -1060,9 +856,12 @@ extension Renderer {
     /// Inserts a built render pipeline into the cache. Callable from the
     /// Renderer actor only; the background-build helper hops back here once
     /// compilation finishes.
-    func insertBuiltRenderPipeline(_ pipeline: MTLRenderPipelineState, forKey key: String) {
-        pendingPipelineBuildKeys.remove(key)
+    func insertBuiltRenderPipeline(_ pipeline: MTLRenderPipelineState, ticket: PipelineBuildRegistry.Ticket) {
+        let key = ticket.key
+        let completion = pendingPipelineBuildKeys.complete(ticket)
+        guard completion != .unknown else { return }
         backgroundRenderPipelineBuildTasks.removeValue(forKey: key)
+        guard completion == .accepted else { return }
         renderPipelineBuildRetryStates.removeValue(forKey: key)
         guard acceptsCompletedCustomPipelineBuild(forKey: key) else {
             if RENDERER_DEBUG { print("⏭️ [Pipeline] Dropped stale async custom render pipeline: \(key)") }
@@ -1079,9 +878,12 @@ extension Renderer {
     }
 
     /// Marks a background build as failed so the pending set doesn't leak.
-    func markPipelineBuildFailed(forKey key: String) {
-        pendingPipelineBuildKeys.remove(key)
+    func markPipelineBuildFailed(ticket: PipelineBuildRegistry.Ticket) {
+        let key = ticket.key
+        let completion = pendingPipelineBuildKeys.complete(ticket)
+        guard completion != .unknown else { return }
         backgroundRenderPipelineBuildTasks.removeValue(forKey: key)
+        guard completion == .accepted else { return }
         let nextFailureCount = (renderPipelineBuildRetryStates[key]?.failures ?? 0) + 1
         let delay = min(maxPipelineBuildRetryDelay, initialPipelineBuildRetryDelay * pow(2.0, Double(nextFailureCount - 1)))
         renderPipelineBuildRetryStates[key] = PipelineBuildRetryState(
@@ -1091,9 +893,12 @@ extension Renderer {
     }
 
     /// Inserts a built compute pipeline into the cache and clears its pending marker.
-    func insertBuiltComputePipeline(_ pipeline: MTLComputePipelineState, forKey key: String) {
-        pendingComputePipelineBuildKeys.remove(key)
+    func insertBuiltComputePipeline(_ pipeline: MTLComputePipelineState, ticket: PipelineBuildRegistry.Ticket) {
+        let key = ticket.key
+        let completion = pendingComputePipelineBuildKeys.complete(ticket)
+        guard completion != .unknown else { return }
         backgroundComputePipelineBuildTasks.removeValue(forKey: key)
+        guard completion == .accepted else { return }
         computePipelineBuildRetryStates.removeValue(forKey: key)
         guard acceptsCompletedCustomPipelineBuild(forKey: key) else {
             if RENDERER_DEBUG { print("⏭️ [Compute] Dropped stale async custom compute pipeline: \(key)") }
@@ -1111,6 +916,7 @@ extension Renderer {
     /// seconds after the most recent lazy build, so a burst of pipeline builds
     /// during interaction produces one disk write, off the render loop.
     func scheduleArchiveSerialize() {
+        guard !hasStopped else { return }
         let compute = pipelineArchive
         let render = renderPipelineArchive
         guard compute != nil || render != nil else { return }
@@ -1127,9 +933,12 @@ extension Renderer {
         }
     }
 
-    func markComputePipelineBuildFailed(forKey key: String) {
-        pendingComputePipelineBuildKeys.remove(key)
+    func markComputePipelineBuildFailed(ticket: PipelineBuildRegistry.Ticket) {
+        let key = ticket.key
+        let completion = pendingComputePipelineBuildKeys.complete(ticket)
+        guard completion != .unknown else { return }
         backgroundComputePipelineBuildTasks.removeValue(forKey: key)
+        guard completion == .accepted else { return }
         let nextFailureCount = (computePipelineBuildRetryStates[key]?.failures ?? 0) + 1
         let delay = min(maxPipelineBuildRetryDelay, initialPipelineBuildRetryDelay * pow(2.0, Double(nextFailureCount - 1)))
         computePipelineBuildRetryStates[key] = PipelineBuildRetryState(
@@ -1144,7 +953,7 @@ extension Renderer {
         cacheKey: String,
         config: FunctionConstantConfig
     ) async {
-        while pipelineCache[cacheKey] == nil, !Task.isCancelled {
+        while pipelineCache[cacheKey] == nil, !Task.isCancelled, !hasStopped {
             if let buildTask = enqueueBackgroundPipelineBuild(
                 cacheKey: cacheKey,
                 config: config
@@ -1179,12 +988,13 @@ extension Renderer {
         cacheKey: String,
         config: FunctionConstantConfig
     ) -> Task<Void, Never>? {
+        guard !hasStopped else { return nil }
         if pendingPipelineBuildKeys.contains(cacheKey) {
             return backgroundRenderPipelineBuildTasks[cacheKey]
         }
         if shouldDelayRenderPipelineBuild(forKey: cacheKey) { return nil }
         if pendingPipelineBuildKeys.count >= maxPendingRenderPipelineBuilds { return nil }
-        pendingPipelineBuildKeys.insert(cacheKey)
+        let ticket = pendingPipelineBuildKeys.begin(cacheKey)
 
         // Capture only Sendable values / references we know are Metal-thread-safe.
         // MTLVertexDescriptor and LayerRenderer are not marked Sendable by the SDK,
@@ -1204,6 +1014,7 @@ extension Renderer {
         let archiveRef = renderPipelineArchive
 
         let buildTask = Task.detached(priority: .utility) { [weak self] in
+            guard !Task.isCancelled else { return }
             do {
                 let pipeline = try Renderer.buildSpecializedPipeline(
                     device: device,
@@ -1215,12 +1026,12 @@ extension Renderer {
                     library: customLibrary,
                     archive: archiveRef
                 )
-                await self?.insertBuiltRenderPipeline(pipeline, forKey: cacheKey)
+                await self?.insertBuiltRenderPipeline(pipeline, ticket: ticket)
             } catch {
                 if RENDERER_DEBUG {
                     print("❌ [Pipeline] Background build failed for \(cacheKey): \(error)")
                 }
-                await self?.markPipelineBuildFailed(forKey: cacheKey)
+                await self?.markPipelineBuildFailed(ticket: ticket)
             }
         }
         backgroundRenderPipelineBuildTasks[cacheKey] = buildTask
@@ -1243,10 +1054,11 @@ extension Renderer {
         hasEnvScrunch: Bool? = nil,
         hasHandField: Bool? = nil
     ) {
+        guard !hasStopped else { return }
         if pendingComputePipelineBuildKeys.contains(cacheKey) { return }
         if shouldDelayComputePipelineBuild(forKey: cacheKey) { return }
         if pendingComputePipelineBuildKeys.count >= maxPendingComputePipelineBuilds { return }
-        pendingComputePipelineBuildKeys.insert(cacheKey)
+        let ticket = pendingComputePipelineBuildKeys.begin(cacheKey)
 
         let device = self.device
         // Resolve the appropriate library: custom library for `.custom`, else default.
@@ -1258,7 +1070,7 @@ extension Renderer {
         }
 
         guard let metalLibrary = library else {
-            pendingComputePipelineBuildKeys.remove(cacheKey)
+            _ = pendingComputePipelineBuildKeys.complete(ticket)
             return
         }
 
@@ -1280,9 +1092,9 @@ extension Renderer {
                 hasHandField: hasHandField,
                 archive: self.pipelineArchive
             ) {
-                await self.insertBuiltComputePipeline(pipeline, forKey: cacheKey)
+                await self.insertBuiltComputePipeline(pipeline, ticket: ticket)
             } else {
-                await self.markComputePipelineBuildFailed(forKey: cacheKey)
+                await self.markComputePipelineBuildFailed(ticket: ticket)
             }
         }
         backgroundComputePipelineBuildTasks[cacheKey] = buildTask

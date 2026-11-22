@@ -84,8 +84,11 @@ extension Renderer {
         var mandelbulbPower: Int32?        // FC index 12 - bakes integer power for fastPowR optimization
         var coherentPacketEnabled: Bool?   // FC index 14 - compute kernel only; compiles out packet experiment
 
+        var fragmentSpecialization: FragmentPipelineIdentity?
+
         /// Creates MTLFunctionConstantValues from this config
         func toMTLConstants() -> MTLFunctionConstantValues {
+            if let fragmentSpecialization { return fragmentSpecialization.makeConstants() }
             let constants = MTLFunctionConstantValues()
 
             if var iterations = fractalIterations {
@@ -172,39 +175,7 @@ extension Renderer {
         /// let pipeline = try Renderer.buildSpecializedPipeline(config: config, ...)
         /// ```
         static func fromPreset(_ preset: FractalPreset) -> FunctionConstantConfig {
-            let fc = preset.deriveFunctionConstants()
-            // DE-tail bakes are macOS-only (see selectPipeline). Leaving them nil
-            // on other platforms keeps FC 16/17 undefined → the shader's
-            // defaults-ON path, so visionOS/iOS prewarm is byte-identical to before
-            // and pairs with the empty (non-Mac) preset-key deTail segment.
-            #if os(macOS)
-            // Scanned-environment and hand fields are visionOS-only renderer
-            // inputs. Desktop preset variants always bake both tails out and
-            // pair them with the `_ES0` / `_HF0` cache-key segments.
-            let bakeEnvScrunch: Bool? = false
-            let bakeHandField: Bool? = false
-            #else
-            let bakeEnvScrunch: Bool? = nil
-            let bakeHandField: Bool? = nil
-            #endif
-            return FunctionConstantConfig(
-                // Bake the same effective bubble state encoded in the preset's
-                // pipelineCacheKey so the prewarmed pipeline matches what
-                // selectPipeline looks up (and bakes) once the preset is applied.
-                fractalIterations: fc.fractalIterations,
-                shadowIterations: fc.shadowIterations,
-                safetyBubbleEnabled: preset.effectiveSafetyBubbleEnabled,
-                hasSpaceWarp: preset.effectiveHasSpaceWarp,
-                hasEnvScrunch: bakeEnvScrunch,
-                hasHandField: bakeHandField,
-                qualityMode: fc.qualityMode,
-                debugHierarchical: false,
-                maxRaySteps: fc.maxRaySteps,
-                fractalType: preset.fractalType.rawValue,
-                neonModeEnabled: fc.neonModeEnabled,
-                colorIterations: fc.colorIterations,
-                mandelbulbPower: fc.mandelbulbPower
-            )
+            FunctionConstantConfig(fragmentSpecialization: FragmentPipelineIdentity(preset: preset))
         }
     }
 

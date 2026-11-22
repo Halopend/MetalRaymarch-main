@@ -44,3 +44,6 @@ $(SRCROOT)/Threshold/Rendering/Shaders/Temporal/AdaptiveReprojection.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Temporal/MotionVectors.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Temporal/Reprojection.h
 $(SRCROOT)/Threshold/Formulas/Mandelbox/Mandelbox.h
+$(SRCROOT)/Threshold/Formulas/Buddhabrot/BuddhabrotShaders.metal
+$(SRCROOT)/Threshold/Formulas/Buddhabrot/BuddhabrotTypes.h
+$(SRCROOT)/Threshold/Rendering/ProgressiveShaders.metal

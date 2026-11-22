@@ -12,12 +12,16 @@ import Foundation
 extension AppModel {
 
     @discardableResult
-    func beginRenderLoopRegistration() -> UUID {
+    func beginRenderLoopRegistration(layerIdentity: ObjectIdentifier) -> UUID? {
+        // Repeated SwiftUI setup callbacks for the same live compositor layer
+        // must not cancel its loop, recreate ARKit, or repeat Metal compilation.
+        guard activeRenderLoopID == nil || activeLayerRendererIdentity != layerIdentity else { return nil }
         activeRenderLoopTask?.cancel()
         clearRendererHandlers()
 
         let id = UUID()
         activeRenderLoopID = id
+        activeLayerRendererIdentity = layerIdentity
         rendererStartupWarmupComplete = false
         return id
     }
@@ -35,6 +39,7 @@ extension AppModel {
         activeRenderLoopTask?.cancel()
         activeRenderLoopTask = nil
         activeRenderLoopID = nil
+        activeLayerRendererIdentity = nil
         clearRendererHandlers()
     }
 
@@ -43,7 +48,20 @@ extension AppModel {
 
         activeRenderLoopTask = nil
         activeRenderLoopID = nil
+        activeLayerRendererIdentity = nil
         clearRendererHandlers()
+    }
+
+    /// An old renderer can finish a frame after its replacement is registered.
+    /// Its queued MainActor callbacks must not close or mark the new loop ready.
+    func updateImmersiveSpaceState(_ state: ImmersiveSpaceState, renderLoopID: UUID) {
+        guard activeRenderLoopID == renderLoopID else { return }
+        if immersiveSpaceState != state { immersiveSpaceState = state }
+    }
+
+    func markRendererStartupComplete(renderLoopID: UUID) {
+        guard activeRenderLoopID == renderLoopID else { return }
+        rendererStartupWarmupComplete = true
     }
 
     private func clearRendererHandlers() {

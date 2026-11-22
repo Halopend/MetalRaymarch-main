@@ -44,10 +44,6 @@ struct RenderSettingsSnapshot: Sendable {
     let simpleAmbientFill: Float
     let lightingMode: LightingMode
     let convolutionEffect: ConvolutionEffect
-    /// Navier Strokes — the 2D fluid-simulation post-process layer. The sim
-    /// runs on this snapshot's settings + audio levels each frame (state lives
-    /// in the renderer's `NavierStrokesRenderer`, not the uniform block).
-    let navierStrokesEffect: NavierStrokesEffect
     let sphericalInversionMode: SphericalInversionMode
     let sphericalInversionRadius: Float
     let sphereProjectionEnabled: Bool
@@ -289,5 +285,128 @@ struct PipelineFeatureSnapshot: Equatable, Sendable {
         hasSpaceWarp = settings.spaceWarpStack.count > 0 || hasCustomLibrary
         hasEnvScrunch = settings.envScrunchEnabled
         hasHandField = settings.handAttractionEnabled
+    }
+}
+
+/// One value owns every fragment specialization decision: cache identity,
+/// fast-path equality, prewarm fallback, and Metal constants cannot drift apart.
+struct FragmentPipelineIdentity: Equatable, Sendable {
+    var shaderHash: String?
+    var fractalType: Int32
+    var iterations: Int32
+    var raySteps: Int32
+    var shadowIterations: Int32
+    var qualityMode: Int32
+    var neon: Bool
+    var colorIterations: Int32
+    var power: Int32?
+    var bubble: Bool
+    var spaceWarp: Bool
+    var environment: Bool?
+    var hands: Bool?
+    var sphereProjection: Bool?
+    var shadows: Bool?
+
+    init(settings: RenderSettingsSnapshot, iterations: Int,
+         raySteps: Int, neon: Bool) {
+        shaderHash = settings.shaderBinding?.hash
+        fractalType = settings.fractalType.rawValue
+        self.iterations = Int32(iterations)
+        self.raySteps = Int32(raySteps)
+        shadowIterations = reducedSecondaryIterationsForShader(iterations: iterations,
+            fractalType: settings.fractalType, forShadow: true)
+        qualityMode = iterations <= 7 ? 2 : (iterations <= 9 ? 1 : 0)
+        self.neon = neon
+        colorIterations = Int32(settings.colorIterations)
+        power = FormulaCatalog.specializedMandelbulbPower(fractalType: settings.fractalType,
+                                                         formulaParams: settings.formulaParams)
+        bubble = settings.safetyBubbleEnabled
+        spaceWarp = settings.spaceWarpStack.count > 0 || settings.shaderBinding != nil
+        #if os(macOS)
+        environment = false
+        hands = false
+        #else
+        environment = settings.envScrunchEnabled
+        hands = settings.handAttractionEnabled
+        #endif
+        // Specialize authored toggles, never transient tracking/grid availability
+        // or animated blend/strength values.
+        sphereProjection = settings.sphereProjectionEnabled
+        shadows = settings.shadowsEnabled
+    }
+
+    init(preset: FractalPreset) {
+        let fc = preset.deriveFunctionConstants()
+        fractalType = preset.fractalType.rawValue
+        iterations = fc.fractalIterations
+        raySteps = fc.maxRaySteps
+        shadowIterations = fc.shadowIterations
+        qualityMode = fc.qualityMode
+        neon = fc.neonModeEnabled
+        colorIterations = fc.colorIterations
+        power = fc.mandelbulbPower
+        bubble = preset.effectiveSafetyBubbleEnabled
+        spaceWarp = preset.effectiveHasSpaceWarp
+        #if os(macOS)
+        environment = false
+        hands = false
+        #endif
+        // Presets do not own all device toggles. Prewarm a runtime-controlled
+        // feature variant, also probed by live selection while the exact one builds.
+    }
+
+    var prewarmed: Self {
+        var copy = self
+        #if !os(macOS)
+        copy.environment = nil
+        copy.hands = nil
+        #endif
+        copy.sphereProjection = nil
+        copy.shadows = nil
+        return copy
+    }
+
+    private var suffix: String {
+        "_Q\(qualityMode)_CI\(colorIterations)_SI\(shadowIterations)" + (power.map { "_P\($0)" } ?? "")
+    }
+
+    var cacheKey: String {
+        var features = "_B\(bubble ? 1 : 0)_SW\(spaceWarp ? 1 : 0)"
+        if let environment { features += "_ES\(environment ? 1 : 0)" }
+        if let hands { features += "_HF\(hands ? 1 : 0)" }
+        if let sphereProjection { features += "_SP\(sphereProjection ? 1 : 0)" }
+        if let shadows { features += "_SH\(shadows ? 1 : 0)" }
+        // Secondary iteration count is derived from type and primary count.
+        let prefix = shaderHash.map { "CX\($0)_" } ?? ""
+        return prefix + "FT\(fractalType)_FI\(iterations)_RS\(raySteps)" + features
+            + "_N\(neon ? 1 : 0)" + suffix
+    }
+
+    func makeConstants() -> MTLFunctionConstantValues {
+        let constants = MTLFunctionConstantValues()
+        func integer(_ value: Int32, _ index: FunctionConstantIndex) {
+            var value = value
+            constants.setConstantValue(&value, type: .int, index: index.rawValue)
+        }
+        func boolean(_ value: Bool?, _ index: FunctionConstantIndex) {
+            guard var value else { return }
+            constants.setConstantValue(&value, type: .bool, index: index.rawValue)
+        }
+        integer(iterations, .FCIndexFractalIterations)
+        integer(shadowIterations, .FCIndexShadowIterations)
+        integer(raySteps, .FCIndexMaxRaySteps)
+        integer(fractalType, .FCIndexFractalType)
+        integer(qualityMode, .FCIndexQualityMode)
+        integer(colorIterations, .FCIndexColorIterations)
+        if let power { integer(power, .FCIndexMandelbulbPower) }
+        boolean(neon, .FCIndexNeonModeEnabled)
+        boolean(bubble, .FCIndexSafetyBubbleEnabled)
+        boolean(spaceWarp, .FCIndexHasSpaceWarp)
+        boolean(environment, .FCIndexHasEnvScrunch)
+        boolean(hands, .FCIndexHasHandField)
+        boolean(sphereProjection, .FCIndexSphereProjection)
+        boolean(shadows, .FCIndexShadowsEnabled)
+        boolean(false, .FCIndexDebugHierarchical)
+        return constants
     }
 }

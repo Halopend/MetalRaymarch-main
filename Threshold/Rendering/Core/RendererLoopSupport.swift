@@ -2,13 +2,15 @@ import Foundation
 
 extension Renderer {
     func renderLoop() async {
-        while !Task.isCancelled {
+        defer { stopRendering() }
+        while !Task.isCancelled, !hasStopped {
             // Yield to the actor's executor once per frame so queued actor jobs
             // (e.g. activateEmbeddedFormula, prewarm handlers) can run between
             // frames. Without this, the infinite render loop monopolises the
             // Renderer actor's serial executor and any external `await
             // renderer.foo()` call deadlocks forever.
             await Task.yield()
+            guard !Task.isCancelled, !hasStopped else { return }
 
             if !appModel.isAppActive {
                 // Cooperative sleep so the actor executor can still service
@@ -50,9 +52,7 @@ extension Renderer {
         guard lastImmersiveSpaceState != state else { return }
         lastImmersiveSpaceState = state
         Task { @MainActor in
-            if appModel.immersiveSpaceState != state {
-                appModel.immersiveSpaceState = state
-            }
+            appModel.updateImmersiveSpaceState(state, renderLoopID: renderLoopID)
         }
     }
 }

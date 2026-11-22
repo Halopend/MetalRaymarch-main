@@ -61,7 +61,13 @@ echo "Using DEVELOPER_DIR=$DEVELOPER_DIR"
 echo "Using macOS SDK $SDK_VERSION"
 
 DERIVED_DATA_PATH="${THRESHOLD_DERIVED_DATA_PATH:-$REPO_ROOT/.build/DerivedData}"
-COMMON_FLAGS=(-project "$PROJECT" -configuration Debug -derivedDataPath "$DERIVED_DATA_PATH" CODE_SIGNING_ALLOWED=NO THRESHOLD_GIT_SHA="$GIT_SHA" THRESHOLD_GIT_DIRTY="$GIT_DIRTY")
+BUILD_CONFIGURATION="${THRESHOLD_BUILD_CONFIGURATION:-Debug}"
+case "$BUILD_CONFIGURATION" in
+    Debug|Release) ;;
+    *) echo "ERROR: THRESHOLD_BUILD_CONFIGURATION must be Debug or Release" >&2; exit 2 ;;
+esac
+echo "Using configuration $BUILD_CONFIGURATION"
+COMMON_FLAGS=(-project "$PROJECT" -configuration "$BUILD_CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" CODE_SIGNING_ALLOWED=NO THRESHOLD_GIT_SHA="$GIT_SHA" THRESHOLD_GIT_DIRTY="$GIT_DIRTY")
 
 # Why `test` is clean + serial (learned the hard way 2026-06-29):
 #  • clean — the incremental builder has been observed to link ThresholdTests

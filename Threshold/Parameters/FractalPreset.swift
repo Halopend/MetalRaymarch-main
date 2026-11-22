@@ -562,9 +562,6 @@ struct FractalPreset: Codable, Identifiable {
     var bloomEffect: BloomEffect?
     var edgeDetectionEffect: EdgeDetectionEffect?
     var convolutionEffect: ConvolutionEffect?
-    /// Navier Strokes fluid-simulation layer (additive, optional — older apps
-    /// ignore unknown keys; a missing key decodes to the default .off state).
-    var navierStrokesEffect: NavierStrokesEffect?
     var fogEffect: FogEffect?
     var gradientCycleEffect: GradientCycleEffect?
     var linearRailEffect: LinearRailEffect?
@@ -669,7 +666,7 @@ struct FractalPreset: Codable, Identifiable {
         case lightMotionSpeed
         case surfaceEffect
         case simpleAmbientFill
-        case lightingMode, lightingPreset, hueRotationEffect, pulseEffect, glowEffect, bloomEffect, edgeDetectionEffect, convolutionEffect, navierStrokesEffect, fogEffect, gradientCycleEffect, linearRailEffect
+        case lightingMode, lightingPreset, hueRotationEffect, pulseEffect, glowEffect, bloomEffect, edgeDetectionEffect, convolutionEffect, fogEffect, gradientCycleEffect, linearRailEffect
         // Color scheme auto-transition
         case colorSchemeAutoTransition, colorSchemeAutoInterval, colorSchemeTransitionDuration
         // v2.1 gradient coloring system
@@ -874,7 +871,6 @@ struct FractalPreset: Codable, Identifiable {
         bloomEffect = try container.decodeIfPresent(BloomEffect.self, forKey: .bloomEffect)
         edgeDetectionEffect = try container.decodeIfPresent(EdgeDetectionEffect.self, forKey: .edgeDetectionEffect)
         convolutionEffect = try container.decodeIfPresent(ConvolutionEffect.self, forKey: .convolutionEffect)
-        navierStrokesEffect = try container.decodeIfPresent(NavierStrokesEffect.self, forKey: .navierStrokesEffect)
         fogEffect = try container.decodeIfPresent(FogEffect.self, forKey: .fogEffect)
         gradientCycleEffect = try container.decodeIfPresent(GradientCycleEffect.self, forKey: .gradientCycleEffect)
         linearRailEffect = try container.decodeIfPresent(LinearRailEffect.self, forKey: .linearRailEffect)
@@ -1061,7 +1057,6 @@ struct FractalPreset: Codable, Identifiable {
         try container.encodeIfPresent(bloomEffect, forKey: .bloomEffect)
         try container.encodeIfPresent(edgeDetectionEffect, forKey: .edgeDetectionEffect)
         try container.encodeIfPresent(convolutionEffect, forKey: .convolutionEffect)
-        try container.encodeIfPresent(navierStrokesEffect, forKey: .navierStrokesEffect)
         try container.encodeIfPresent(fogEffect, forKey: .fogEffect)
         try container.encodeIfPresent(gradientCycleEffect, forKey: .gradientCycleEffect)
         try container.encodeIfPresent(linearRailEffect, forKey: .linearRailEffect)
@@ -1203,51 +1198,13 @@ struct FractalPreset: Codable, Identifiable {
     /// Returns a unique key for pipeline caching based on function constants.
     /// Presets with identical function constant values can share pipelines.
     ///
-    /// The `_B..._SW...` scene segment must match `RenderPipelineKeyContext`'s exact
-    /// key (inserted between RS and _N). Without it, `getPipeline(forPreset:)` stores
-    /// the prewarmed pipeline under a key `selectPipeline` never looks up once the
-    /// preset is applied, so preset loads miss the prewarm and rebuild/fall back.
+    /// Uses the same typed identity as live fragment selection. Device feature
+    /// toggles remain runtime-controlled in the prewarmed variant; selection can
+    /// use it immediately while the exact frame variant compiles.
     var pipelineCacheKey: String {
-        let fc = deriveFunctionConstants()
-        let powerKey = fc.mandelbulbPower.map { "_P\($0)" } ?? ""
-        // Presets prewarm the DE-tail-OFF variant on macOS (env-scrunch device
-        // toggle off, hand field absent). nil on other platforms → empty segment,
-        // matching selectPipeline's non-Mac key.
-        let deTailKey = Self.deTailCacheKey(hasEnvScrunch: prewarmEnvScrunch,
-                                            hasHandField: prewarmHandField)
-        let sceneKey = "_B\(effectiveSafetyBubbleEnabled ? 1 : 0)_SW\(effectiveHasSpaceWarp ? 1 : 0)\(deTailKey)"
-        return "FT\(fractalType.rawValue)_FI\(fc.fractalIterations)_RS\(fc.maxRaySteps)\(sceneKey)_N\(fc.neonModeEnabled ? 1 : 0)_Q\(fc.qualityMode)_CI\(fc.colorIterations)\(powerKey)"
+        FragmentPipelineIdentity(preset: self).cacheKey
     }
 
-    /// The DE-tail cache-key segment (`_ES{0,1}_HF{0,1}`), shared by
-    /// `selectPipeline` and `pipelineCacheKey` so prewarm and live lookup agree.
-    /// A `nil` axis contributes nothing — on non-macOS both are nil, so the
-    /// segment is empty and keys stay byte-identical to before this feature.
-    static func deTailCacheKey(hasEnvScrunch: Bool?, hasHandField: Bool?) -> String {
-        var key = ""
-        if let es = hasEnvScrunch { key += "_ES\(es ? 1 : 0)" }
-        if let hf = hasHandField { key += "_HF\(hf ? 1 : 0)" }
-        return key
-    }
-
-    /// What the prewarm bakes for the DE-tail constants (see
-    /// `FunctionConstantConfig.fromPreset`): macOS prewarms both OFF; other
-    /// platforms leave them undefined (nil → empty key segment).
-    private var prewarmEnvScrunch: Bool? {
-        #if os(macOS)
-        return false
-        #else
-        return nil
-        #endif
-    }
-    private var prewarmHandField: Bool? {
-        #if os(macOS)
-        return false
-        #else
-        return nil
-        #endif
-    }
-    
     /// Create a preset from current render settings
     var resolvedSurfaceEffect: SurfaceEffectConfig {
         surfaceEffect ?? sceneState?.display.surfaceEffect ?? ((lightingMode ?? sceneState?.display.lightingMode) == .simple ? .simple(ambient: simpleAmbientFill ?? sceneState?.display.simpleAmbientFill ?? 0.16) : .standard)
@@ -1320,7 +1277,6 @@ struct FractalPreset: Codable, Identifiable {
         preset.bloomEffect = lit.bloomEffect
         preset.edgeDetectionEffect = lit.edgeDetectionEffect
         preset.convolutionEffect = lit.convolutionEffect
-        preset.navierStrokesEffect = lit.navierStrokesEffect
         preset.fogEffect = lit.fogEffect
         preset.gradientCycleEffect = lit.gradientCycleEffect
         preset.linearRailEffect = lit.linearRailEffect
@@ -1692,11 +1648,6 @@ struct FractalPreset: Codable, Identifiable {
         settings.edgeDetectionEffect = edgeDetectionEffect
             ?? (lightingPreset ?? .off).effects().edge
         settings.convolutionEffect = convolutionEffect ?? .off
-        // Navier Strokes is opt-in like the other output-space layers: absent a
-        // saved effect, load OFF so it never persists from the previous scene.
-        // The fluid sim's field state resets on scene load (see the renderer's
-        // texture-lifecycle policy), so a stale field can't smear across loads.
-        settings.navierStrokesEffect = navierStrokesEffect ?? .off
         // Fog is opt-in: a scene must explicitly save it enabled. Absent a
         // saved fogEffect, load with fog OFF so it never persists from the
         // previously-live scene (matches every other effect defaulting to .off).

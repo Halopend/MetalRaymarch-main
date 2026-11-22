@@ -16,6 +16,16 @@ Scripts/build.sh embeds    # regenerate EmbeddedMetalSources.swift after a shade
 Scripts/build.sh all       # embeds + mac + ios + vision + test
 ```
 
+For an optimized local compile check, keep the same wrapper and select Release:
+
+```sh
+THRESHOLD_BUILD_CONFIGURATION=Release Scripts/build.sh vision
+```
+
+The default remains Debug. Release retains the project's existing whole-module
+Swift optimization and Metal `-O3`; the wrapper does not change floating-point
+math settings. Build success is not a headset performance measurement.
+
 ## The toolchain trap (read this first)
 
 The command-line `xcodebuild` default toolchain can point at an older SDK and

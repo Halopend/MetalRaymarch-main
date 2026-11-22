@@ -46,8 +46,8 @@
 //  ------------
 //  A serialized archive is specific to the GPU and the exact shader binaries it
 //  was built from. The on-disk filename is keyed by `device.registryID` (per-GPU),
-//  the OS version+build string, and the app's `CFBundleVersion` (which changes
-//  whenever the bundled `default.metallib` is rebuilt). On a key change we prune
+//  the OS version+build string, app version, Debug/Release configuration, and a
+//  generated fingerprint of shader sources. On a key change we prune
 //  the stale same-purpose file, so a version bump costs exactly one cold compile
 //  and then steady-state cache. Metal additionally validates archive
 //  compatibility internally on load — the key only reduces rejection churn.
@@ -115,7 +115,12 @@ final class PipelineBinaryArchive: @unchecked Sendable {
         guard let archive else {
             return try device.makeComputePipelineState(descriptor: descriptor, options: [], reflection: nil)
         }
-        lock.lock(); defer { lock.unlock() }
+        let wait = RenderTrace.begin("Pipeline Archive Wait")
+        lock.lock()
+        RenderTrace.end("Pipeline Archive Wait", wait)
+        defer { lock.unlock() }
+        let build = RenderTrace.begin("Archived Pipeline Build")
+        defer { RenderTrace.end("Archived Pipeline Build", build) }
         descriptor.binaryArchives = [archive]
         // Hit: load the persisted binary — no recompile, and crucially no dirtying,
         // so a warm launch where everything is already archived performs no
@@ -123,8 +128,10 @@ final class PipelineBinaryArchive: @unchecked Sendable {
         if let cached = try? device.makeComputePipelineState(descriptor: descriptor,
                                                              options: .failOnBinaryArchiveMiss,
                                                              reflection: nil) {
+            RenderTrace.event("Pipeline Archive Hit")
             return cached
         }
+        RenderTrace.event("Pipeline Archive Miss")
         // Miss: compile, capture for the next launch, and mark dirty so the
         // coalesced serialize persists the genuinely-new binary.
         let pipeline = try device.makeComputePipelineState(descriptor: descriptor, options: [], reflection: nil)
@@ -147,15 +154,22 @@ final class PipelineBinaryArchive: @unchecked Sendable {
         guard let archive else {
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
-        lock.lock(); defer { lock.unlock() }
+        let wait = RenderTrace.begin("Pipeline Archive Wait")
+        lock.lock()
+        RenderTrace.end("Pipeline Archive Wait", wait)
+        defer { lock.unlock() }
+        let build = RenderTrace.begin("Archived Pipeline Build")
+        defer { RenderTrace.end("Archived Pipeline Build", build) }
         descriptor.binaryArchives = [archive]
         // Hit: load the persisted binary — no recompile, no dirtying (see
         // makeComputePipeline) so a warm launch doesn't re-serialize unchanged.
         if let cached = try? device.makeRenderPipelineState(descriptor: descriptor,
                                                             options: .failOnBinaryArchiveMiss,
                                                             reflection: nil) {
+            RenderTrace.event("Pipeline Archive Hit")
             return cached
         }
+        RenderTrace.event("Pipeline Archive Miss")
         // Miss: compile, capture for the next launch, and mark dirty.
         let pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         do {
@@ -173,8 +187,13 @@ final class PipelineBinaryArchive: @unchecked Sendable {
     /// Blocking disk I/O — call from a low-priority/background context, never the
     /// render loop.
     func serializeIfDirty() {
-        lock.lock(); defer { lock.unlock() }
+        let wait = RenderTrace.begin("Pipeline Archive Wait")
+        lock.lock()
+        RenderTrace.end("Pipeline Archive Wait", wait)
+        defer { lock.unlock() }
         guard dirty, let archive else { return }
+        let write = RenderTrace.begin("Pipeline Archive Write")
+        defer { RenderTrace.end("Pipeline Archive Write", write) }
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
@@ -210,13 +229,19 @@ final class PipelineBinaryArchive: @unchecked Sendable {
     }
 
     /// Composite of per-GPU id + OS version/build + app build. `CFBundleVersion`
-    /// captures `default.metallib` rebuilds; the OS string captures driver/OS
+    /// identifies releases; the generated source fingerprint identifies local
+    /// shader rebuilds too. The OS string captures driver/OS
     /// revisions that change ISA. Uses a stable manual hash — `Hasher` is salted
     /// per process and would never match across launches.
     private static func invalidationKey(device: MTLDevice) -> String {
         let os = ProcessInfo.processInfo.operatingSystemVersionString
         let bundle = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0"
-        return "r\(device.registryID)-\(sanitize(os))-v\(sanitize(bundle))"
+        #if DEBUG
+        let configuration = "debug"
+        #else
+        let configuration = "release"
+        #endif
+        return "r\(device.registryID)-\(sanitize(os))-v\(sanitize(bundle))-\(configuration)-\(EmbeddedMetalSources.shaderBuildFingerprint)"
     }
 
     private static func sanitize(_ s: String) -> String {

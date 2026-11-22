@@ -193,6 +193,18 @@ extension Renderer {
         return DrawableRenderContextHandle(context: drawable.addRenderContext(commandBuffer: commandBuffer))
     }
 
+    /// Clear both eyes before the portal pass loads the drawable attachments.
+    func encodeLoadingFrame(commandBuffer: MTLCommandBuffer, drawable: LayerRenderer.Drawable) -> Bool {
+        LoadingFrameRenderer.encode(
+            commandBuffer: commandBuffer,
+            colors: drawable.colorTextures,
+            depths: drawable.depthTextures,
+            rateMaps: drawable.rasterizationRateMaps,
+            layeredViewCount: layerRenderer.configuration.layout == .layered ? drawable.views.count : 1,
+            transparent: passthroughBackgroundActive
+        )
+    }
+
     /// Encodes the compositor's drawable render-context pass — REQUIRED before
     /// every present once the layer declares a render-context stencil format,
     /// in every immersion style. The context stamps the visible-pixel mask
@@ -209,18 +221,18 @@ extension Renderer {
     /// A nil handle means the layer has no render context configured.
     func encodeDrawableRenderContextPass(_ handle: DrawableRenderContextHandle?,
                                          commandBuffer: MTLCommandBuffer,
-                                         drawable: LayerRenderer.Drawable) {
-        guard let handle else { return }
+                                         drawable: LayerRenderer.Drawable) -> Bool {
+        guard let handle else { return !drawableRenderContextRequired }
         guard #available(visionOS 26.0, *),
-              let renderContext = handle.context as? LayerRenderer.Drawable.RenderContext else { return }
+              let renderContext = handle.context as? LayerRenderer.Drawable.RenderContext else { return false }
         let stencilFormat = layerRenderer.configuration.drawableRenderContextStencilFormat
         guard stencilFormat != .invalid,
               let stencil = ensurePortalStencilTexture(matching: drawable, format: stencilFormat) else {
             // The context was already added to the drawable; nothing can end
             // it without an encoder. Never fail silently — the compositor will
             // reject the present and this line is the only clue why.
-            print("❌ Progressive immersion portal pass skipped: no stencil texture (format \(stencilFormat.rawValue)) — present will be rejected")
-            return
+            print("❌ Progressive immersion portal pass skipped: no stencil texture (format \(stencilFormat.rawValue)); discarding frame")
+            return false
         }
 
         let descriptor = MTLRenderPassDescriptor()
@@ -238,8 +250,8 @@ extension Renderer {
         descriptor.renderTargetArrayLength = drawable.views.count
 
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
-            print("❌ Progressive immersion portal pass skipped: could not create render encoder — present will be rejected")
-            return
+            print("❌ Progressive immersion portal pass skipped: could not create render encoder; discarding frame")
+            return false
         }
         encoder.label = "Progressive Immersion Portal"
         renderContext.drawMaskOnStencilAttachment(commandEncoder: encoder, value: 0xFF)
@@ -249,6 +261,7 @@ extension Renderer {
             hasLoggedProgressivePortal = true
             print("✓ Progressive immersion portal pass active (stencil format \(stencilFormat.rawValue))")
         }
+        return true
     }
 
     /// Drawable-matched stencil texture for the portal mask. Memoryless — the
@@ -510,7 +523,17 @@ extension Renderer {
                 tileSize: settingsSnapshot.tileSize,
                 iters: settingsSnapshot.fractalIterations,
                 raySteps: settingsSnapshot.maxRaySteps,
-                views: viewCount
+                views: viewCount,
+                sceneGeneration: frameBreakdown.sceneGeneration,
+                renderQuality: frameBreakdown.renderQuality,
+                physicalWidth: frameBreakdown.physicalWidth,
+                physicalHeight: frameBreakdown.physicalHeight,
+                snapshotAgeMs: frameBreakdown.snapshotAgeMs,
+                inFlightWaitMs: frameBreakdown.inFlightWaitMs,
+                iterationCollection: frameBreakdown.iterationCollection,
+                gpuAllocatedBytes: frameBreakdown.gpuAllocatedBytes,
+                fragmentSpecializationKey: frameBreakdown.fragmentSpecializationKey,
+                pipelineVariant: frameBreakdown.pipelineVariant
             )
         }
 

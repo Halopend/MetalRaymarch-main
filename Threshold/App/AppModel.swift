@@ -534,6 +534,7 @@ class AppModel {
 
     @ObservationIgnored var activeRenderLoopTask: Task<Void, Never>?
     @ObservationIgnored var activeRenderLoopID: UUID?
+    @ObservationIgnored var activeLayerRendererIdentity: ObjectIdentifier?
     @ObservationIgnored nonisolated(unsafe) private var storageWatcherObservers: [NSObjectProtocol] = []
 
     // Render-loop lifecycle (begin/registration, active-task set/cancel,

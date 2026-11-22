@@ -4,6 +4,32 @@ import Testing
 
 @Suite("Specialized pipeline lifecycle")
 struct PipelineCacheLifecycleTests {
+    @Test("Invalidation retains compiler capacity and rejects the old completion")
+    func visionBuildInvalidation() {
+        var builds = PipelineBuildRegistry()
+        let old = builds.begin("CXa_FI8")
+        let unrelated = builds.begin("FT0_FI8")
+        builds.invalidate(prefix: "CXa_")
+        #expect(builds.count == 2)
+        #expect(builds.contains(old.key))
+        #expect(builds.complete(old) == .invalidated)
+        let replacement = builds.begin(old.key)
+        #expect(builds.complete(old) == .unknown)
+        #expect(builds.contains(replacement.key))
+        #expect(builds.complete(unrelated) == .accepted)
+        #expect(builds.complete(replacement) == .accepted)
+        #expect(builds.count == 0)
+    }
+
+    @Test("Force recompile rejects both render and compute outstanding tickets")
+    func visionClear() {
+        var builds = PipelineBuildRegistry()
+        let tickets = [builds.begin("built-in"), builds.begin("custom")]
+        builds.invalidate()
+        builds.invalidate()
+        for ticket in tickets { #expect(builds.complete(ticket) == .invalidated) }
+        #expect(builds.count == 0)
+    }
     @Test("An evicted in-flight build cannot repopulate the cache")
     func evictedBuild() throws {
         let cache = SpecializationCache<Int>()

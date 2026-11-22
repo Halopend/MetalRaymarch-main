@@ -972,6 +972,14 @@ extension ContentView {
             VStack(alignment: .leading, spacing: 8) {
                 HStack { Image(systemName: AppIcons.timer).foregroundStyle(themeColor); Text("Performance Sweep").font(.headline) }
                 let runner = appModel.perfSweepRunner
+                Picker("Measurement", selection: Binding(get: { runner.measurementMode },
+                                                         set: { runner.measurementMode = $0 })) {
+                    ForEach(PerfMeasurementMode.allCases, id: \.self) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }.pickerStyle(.segmented).disabled(runner.isRunning)
+                Text("Frame timing measures normal rendering. March steps counts raymarch work and adds measurement overhead.")
+                    .font(.caption2).foregroundStyle(.secondary)
                 Button {
                     if runner.isRunning { runner.cancel() }
                     else { runner.start(appModel: appModel) }

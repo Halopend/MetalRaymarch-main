@@ -254,6 +254,27 @@ struct EnvironmentSDFTests {
 
     // MARK: - makeEnvScrunchParams conversion (world → grid, farClamp pin)
 
+    @Test("Cancelled mesh bakes stop without publishing a partial grid")
+    func cancelledMeshBake() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let triangles = [SIMD3<Float>(-4, 0, -4), SIMD3<Float>(4, 0, -4), SIMD3<Float>(0, 0, 4)]
+        let origin = SIMD3<Float>(-4, -0.5, -4)
+        let cancelledBeforeStart = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return EnvironmentSDFGrid.bake(device: device, triangles: triangles, originWorld: origin) == nil
+        }.value
+        #expect(cancelledBeforeStart)
+
+        var checks = 0
+        let interrupted = EnvironmentSDFGrid.bake(device: device, triangles: triangles, originWorld: origin) {
+            checks += 1
+            return checks >= 5
+        }
+        #expect(interrupted == nil)
+        #expect(checks == 5)
+        #expect(EnvironmentSDFGrid.bake(device: device, triangles: triangles, originWorld: origin) != nil)
+    }
+
     @Test("makeEnvScrunchParams: grid-coord conversion, containment gating, farClampModel (#19 pin)")
     func envScrunchParamsConversion() {
         let settings = RenderSettings()

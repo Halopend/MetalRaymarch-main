@@ -1,3 +1,4 @@
+import Foundation
 import Metal
 
 /// Filters completed physical pixels without applying the compositor's rate map
@@ -13,17 +14,32 @@ final class StereoConvolutionFilter {
 
     func pipeline(for format: MTLPixelFormat) -> MTLRenderPipelineState? {
         if let pipeline = pipelines[format] { return pipeline }
+        guard let pipeline = try? Self.buildPipeline(device: device, format: format) else { return nil }
+        pipelines[format] = pipeline
+        return pipeline
+    }
+
+    func hasPipeline(for format: MTLPixelFormat) -> Bool { pipelines[format] != nil }
+
+    func installPipeline(_ pipeline: MTLRenderPipelineState, for format: MTLPixelFormat) {
+        pipelines[format] = pipeline
+    }
+
+    static func buildPipeline(device: MTLDevice, format: MTLPixelFormat,
+                              archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
         guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
               let vertex = library.makeFunction(name: "macBlitVertex"),
-              let fragment = library.makeFunction(name: "stereoConvolutionFragment") else { return nil }
+              let fragment = library.makeFunction(name: "stereoConvolutionFragment") else {
+            throw NSError(domain: "Threshold.Convolution", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Convolution shader unavailable"])
+        }
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "Stereo Convolution"
         descriptor.vertexFunction = vertex
         descriptor.fragmentFunction = fragment
         descriptor.colorAttachments[0].pixelFormat = format
-        guard let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor) else { return nil }
-        pipelines[format] = pipeline
-        return pipeline
+        if let archive { return try archive.makeRenderPipeline(device: device, descriptor: descriptor) }
+        return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
     @discardableResult

@@ -1,0 +1,36 @@
+import Foundation
+
+/// Temporary measurement settings. Applying/restoring never persists a user's
+/// benchmark overrides, and scene loading may safely reapply this same policy.
+struct BenchmarkSweepPolicy {
+    let tileSize: Int
+    let resolutionScale: Float
+    let renderQuality: Float
+    let adaptiveRenderQualityEnabled: Bool
+
+    init(settings: RenderSettings) {
+        let quality = settings.qualityConfig
+        tileSize = quality.tileSize
+        resolutionScale = quality.resolutionScale
+        renderQuality = quality.renderQuality
+        adaptiveRenderQualityEnabled = quality.adaptiveRenderQualityEnabled
+    }
+
+    func apply(to settings: RenderSettings) {
+        settings.withPersistenceSuppressed {
+            settings.tileSize = 0
+            settings.resolutionScale = 1
+            settings.renderQuality = renderQuality
+            settings.adaptiveRenderQualityEnabled = false
+        }
+    }
+
+    func restore(to settings: RenderSettings) {
+        settings.withPersistenceSuppressed {
+            settings.tileSize = tileSize
+            settings.resolutionScale = resolutionScale
+            settings.renderQuality = renderQuality
+            settings.adaptiveRenderQualityEnabled = adaptiveRenderQualityEnabled
+        }
+    }
+}

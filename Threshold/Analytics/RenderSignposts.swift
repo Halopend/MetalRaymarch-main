@@ -27,6 +27,7 @@ import os
 import Metal
 
 enum RenderTrace {
+    private static let gpuLog = Logger(subsystem: "com.puppypower.Threshold", category: "GPUCompletion")
     /// Single shared signposter for all render-loop tracing. One category
     /// keeps every phase on the same Instruments track so frame phases line
     /// up visually against each other and against GPU work.
@@ -71,8 +72,14 @@ enum RenderTrace {
     /// phases, for correlating stalls.
     static func traceGPU(_ name: StaticString, commandBuffer: MTLCommandBuffer) {
         let state = begin(name)
-        commandBuffer.addCompletedHandler { _ in
+        commandBuffer.addCompletedHandler { command in
             end(name, state)
+            if command.status == .error {
+                // Persist GPU failures in unified logging even outside Xcode.
+                // Successful frames retain the existing signpost-only path.
+                let message = command.error?.localizedDescription ?? "Unknown Metal command-buffer error"
+                gpuLog.error("GPU frame failed: \(message, privacy: .public)")
+            }
         }
     }
 }

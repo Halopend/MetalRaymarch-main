@@ -17,6 +17,8 @@ import Synchronization
 let RENDERER_DEBUG = false
 
 actor Renderer {
+    let renderLoopID: UUID
+    private(set) var hasStopped = false
     let device: MTLDevice
     // Cache the asset after first use, including a failed load, to avoid per-frame I/O.
     var benchySDFAsset: BenchySDFGPUAsset?
@@ -47,8 +49,8 @@ actor Renderer {
     /// Used to suppress duplicate background builds while a cache miss is being served
     /// by a quality-preset fallback on-frame. Actor-isolated — only touched from the
     /// Renderer actor.
-    var pendingPipelineBuildKeys: Set<String> = []
-    var pendingComputePipelineBuildKeys: Set<String> = []
+    var pendingPipelineBuildKeys = PipelineBuildRegistry()
+    var pendingComputePipelineBuildKeys = PipelineBuildRegistry()
     var renderPipelineBuildRetryStates: [String: PipelineBuildRetryState] = [:]
     var computePipelineBuildRetryStates: [String: PipelineBuildRetryState] = [:]
 
@@ -109,18 +111,10 @@ actor Renderer {
     var edgeOutputTexture: MTLTexture?
     private var hasLoggedComputeMemoryFallback = false
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // NAVIER STROKES (2D fluid post-process layer)
-    // Stateful sim fields + pipelines live in `NavierStrokesRenderer`; this
-    // renderer only routes the frame: compute path — sim on the raymarch
-    // output then a kernel composite before the blit; fragment path — the
-    // primary pass renders into `postProcessFragmentSourceTexture` while the layer
-    // is active (same format/size as the drawable, drawable depth still
-    // attached), then the same sim + composite + blit chain runs. The layer is
-    // a blend OVER the composed image: `appliedAmount == 0` (gust gate closed)
-    // blits the untouched source — the identity bypass.
-    // ═══════════════════════════════════════════════════════════════════════════
-    private var navierStrokesRenderer: NavierStrokesRenderer?
+    // Convolution pipeline preparation and offscreen source ownership.
+    private var scenePreparation = ScenePreparationState()
+    var postProcessRetryAfter: TimeInterval = 0
+    nonisolated(unsafe) var postProcessPreparationTask: Task<Void, Never>?
     private var postProcessFragmentSourceTexture: MTLTexture?
     private lazy var convolutionFilter = StereoConvolutionFilter(device: device)
     private var hasLoggedPostProcessSkip = false
@@ -187,7 +181,7 @@ actor Renderer {
         set { shouldRunProfilerLock.withLock { $0 = newValue } }
     }
 
-    let inFlightSemaphore = DispatchSemaphore(value: maxBuffersInFlight)
+    let frameSlots = FrameSlotPool(count: maxBuffersInFlight)
 
     var uniformBufferOffset = 0
 
@@ -399,8 +393,10 @@ actor Renderer {
     init?(
         _ layerRenderer: LayerRenderer,
         appModel: AppModel,
+        renderLoopID: UUID,
         spatialRadialHierarchy: NavigationHierarchy
     ) {
+        self.renderLoopID = renderLoopID
         self.layerRenderer = layerRenderer
         self.device = layerRenderer.device
         self.displayEDRHeadroom = layerRenderer.configuration.colorFormat == .rgba16Float
@@ -442,11 +438,13 @@ actor Renderer {
 
         self.dynamicUniformBuffer.label = "UniformBuffer"
 
-        self.benchCounterBuffers = (0..<maxBuffersInFlight).compactMap { slot in
-            let b = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 2,
-                                      options: [MTLResourceOptions.storageModeShared])
-            b?.label = "BenchCounters[\(slot)]"
-            return b
+        for slot in 0..<maxBuffersInFlight {
+            guard let buffer = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 2,
+                                                options: .storageModeShared) else {
+                return nil
+            }
+            buffer.label = "BenchCounters[\(slot)]"
+            self.benchCounterBuffers.append(buffer)
         }
 
         uniforms = UnsafeMutableRawPointer(dynamicUniformBuffer.contents()).bindMemory(to:UniformsArray.self, capacity:1)
@@ -614,8 +612,8 @@ actor Renderer {
     }
 
     /// Starts nonessential renderer warm-up after CompositorServices has received
-    /// its first submitted frame. This is actor-isolated and idempotent because
-    /// every render path (including the GPU-stall fallback) reports submission.
+    /// its first submitted scene frame. Loading clears leave compiler capacity
+    /// available for that scene. This is actor-isolated and idempotent.
     private func startPostFirstFrameSetupIfNeeded() {
         guard setupTask == nil else { return }
 
@@ -647,13 +645,37 @@ actor Renderer {
             }
 
             await MainActor.run {
-                self.appModel.rendererStartupWarmupComplete = true
+                self.appModel.markRendererStartupComplete(renderLoopID: self.renderLoopID)
             }
         }
     }
 
+    /// Stop owned work when the loop exits, not when ARC eventually destroys
+    /// the renderer. Long-lived AR tasks retain self across suspension and can
+    /// otherwise prevent deinit (and therefore their own cancellation) forever.
+    func stopRendering() {
+        guard !hasStopped else { return }
+        hasStopped = true
+        setupTask?.cancel()
+        postProcessPreparationTask?.cancel()
+        archiveSerializeTask?.cancel()
+        handTrackingDispatchTask?.cancel()
+        roomUpdatesTask?.cancel()
+        meshUpdatesTask?.cancel()
+        envBakeTask?.cancel()
+        pendingPipelineBuildKeys.invalidate()
+        pendingComputePipelineBuildKeys.invalidate()
+        for task in backgroundRenderPipelineBuildTasks.values { task.cancel() }
+        for task in backgroundComputePipelineBuildTasks.values { task.cancel() }
+        pendingScreenshotContinuation?.resume(returning: nil)
+        pendingScreenshotContinuation = nil
+        shouldCaptureScreenshot = false
+        arSession.stop()
+    }
+
     deinit {
         setupTask?.cancel()
+        postProcessPreparationTask?.cancel()
         archiveSerializeTask?.cancel()
         handTrackingDispatchTask?.cancel()
         roomUpdatesTask?.cancel()
@@ -671,7 +693,9 @@ actor Renderer {
     
     @MainActor
     static func startRenderLoop(_ layerRenderer: LayerRenderer, appModel: AppModel) {
-        let renderLoopID = appModel.beginRenderLoopRegistration()
+        guard let renderLoopID = appModel.beginRenderLoopRegistration(
+            layerIdentity: ObjectIdentifier(layerRenderer)
+        ) else { return }
         let spatialRadialHierarchy = NavigationHierarchy.application(
             availability: .resolve(
                 profile: appModel.platformProfile,
@@ -686,6 +710,7 @@ actor Renderer {
             guard let renderer = Renderer(
                 layerRenderer,
                 appModel: appModel,
+                renderLoopID: renderLoopID,
                 spatialRadialHierarchy: spatialRadialHierarchy
             ) else {
                 await MainActor.run {
@@ -824,7 +849,10 @@ actor Renderer {
                 }
                 return true
             }
-            guard installedHandlers, !Task.isCancelled else { return }
+            guard installedHandlers, !Task.isCancelled else {
+                await renderer.stopRendering()
+                return
+            }
 
             // If an embedded formula was already registered (e.g. opening a
             // custom .threshscene/.threshfx from Finder, which opens the
@@ -849,6 +877,7 @@ actor Renderer {
             // The handler didSet owns startup preparation and deferred scene commits.
 
             guard !Task.isCancelled else {
+                await renderer.stopRendering()
                 await MainActor.run {
                     appModel.clearRendererHandlers(renderLoopID: renderLoopID)
                 }
@@ -868,6 +897,9 @@ actor Renderer {
             await renderer.renderLoop()
 
             await MainActor.run {
+                // Complete the current registration atomically; a queued state
+                // callback may otherwise arrive after its ID has been cleared.
+                appModel.updateImmersiveSpaceState(.closed, renderLoopID: renderLoopID)
                 appModel.clearRendererHandlers(renderLoopID: renderLoopID)
             }
         }
@@ -918,17 +950,9 @@ actor Renderer {
     // === PIPELINE SELECTION FAST-PATH CACHE ===
     // Avoids per-frame String interpolation + Dictionary lookup when parameters haven't changed.
     // selectPipeline() is called every frame; caching the last result short-circuits the common case.
-    var lastSelectIter: Int = -1
-    var lastSelectRS: Int = -1
-    var lastSelectNeon: Bool = false
-    var lastSelectColorIterations: Int32 = -1
-    var lastSelectFT: Int32 = -1
-    var lastSelectPower: Int32?
-    var lastSelectCustomHash: String?
-    var lastSelectBubble: Bool?
-    var lastSelectSpaceWarp: Bool?
-    var lastSelectEnvScrunch: Bool?
-    var lastSelectHandField: Bool?
+    var lastSelectedIdentity: FragmentPipelineIdentity?
+    var lastSelectionExpiresAt: TimeInterval = 0
+    var lastSelectedVariant = "generic"
     var lastSelectedPipeline: MTLRenderPipelineState?
     var lastSelectedIsSpecialized: Bool = false
     
@@ -963,6 +987,24 @@ actor Renderer {
         /// Per frame updates hare
 
         var frameBreakdown = FramePhaseBreakdown()
+
+        // Apply GPU backpressure before requesting a compositor frame or its
+        // drawable. A timeout owns no frame and must not present untouched
+        // textures. Two slots still allow CPU encoding to overlap GPU work.
+        let inFlightWaitStart = CACurrentMediaTime()
+        let inFlightWaitTraceState = RenderTrace.begin("InFlight Wait")
+        let frameSlot = frameSlots.acquire(timeout: .now() + .milliseconds(100))
+        RenderTrace.end("InFlight Wait", inFlightWaitTraceState)
+        frameBreakdown.inFlightWaitMs = (CACurrentMediaTime() - inFlightWaitStart) * 1000.0
+        guard let frameSlot else {
+            RenderTrace.event("GPU Stall", "Frame slot acquisition timed out before requesting a frame (100ms)")
+            return
+        }
+        var shouldReleaseFrameSlot = true
+        defer {
+            if shouldReleaseFrameSlot { frameSlots.release(frameSlot) }
+        }
+        guard !hasStopped, !Task.isCancelled else { return }
 
         guard let frame = layerRenderer.queryNextFrame() else {
             // The async render loop yields before each iteration; return here
@@ -1001,6 +1043,7 @@ actor Renderer {
             enabled: appModel.renderSettings.adaptiveRenderQualityEnabled
         )
         applyRenderQualityIfNeeded(renderQuality: effectiveRenderQuality)
+        frameBreakdown.renderQuality = effectiveRenderQuality
 
         guard let timing = frame.predictTiming() else {
             return
@@ -1062,6 +1105,12 @@ actor Renderer {
             }
         }
 
+        // Begin submission before acquiring drawable textures, matching the
+        // compositor frame lifecycle. Acquisition can itself wait on the
+        // compositor; delaying this notification until after CPU preparation
+        // leaves that wait outside the submission phase.
+        frame.startSubmission()
+
         // Query drawable using the appropriate API for the OS version
         // visionOS 26+ uses queryDrawables() which supports renderQuality and fovea
         let drawable: LayerRenderer.Drawable
@@ -1069,105 +1118,40 @@ actor Renderer {
             let drawables = frame.queryDrawables()
             guard let selectedDrawable = selectDrawable(from: drawables) else {
                 // CompositorServices documents a zero-count result as a cancelled,
-                // invalid frame. Do not call start/endSubmission (or access the
-                // frame in any other way) after this point.
+                // invalid frame. Do not call endSubmission (or access the frame
+                // in any other way) after this point.
                 return
             }
             drawable = selectedDrawable
         } else {
             guard let legacyDrawable = frame.queryDrawable() else {
-                // Nil means the layer is paused or invalidated. Discard the frame;
-                // beginning a submission on it is a compositor client violation.
+                // Nil means the layer is paused or invalidated. Discard it
+                // without any further frame access.
                 return
             }
             drawable = legacyDrawable
         }
+        // Install cleanup only after acquisition succeeds: an empty query
+        // invalidates the frame, including the right to end its submission.
+        defer { frame.endSubmission() }
 
         // Publish the actual drawable resolution + quality to the control window
         // so the user can confirm native render resolution in-headset.
         publishRenderDiagnostics(drawable: drawable)
-
-        // Wait for a buffer to become available. With maxBuffersInFlight=2, the
-        // cheap CPU encode of frame N+1 overlaps the GPU render of N, so encode
-        // time is hidden behind GPU work — a throughput win whenever we're
-        // GPU-bound (the steady state on Vision Pro, where we run below 45 FPS
-        // and never approach the compositor's vsync cadence). The cost is ~1
-        // frame of extra latency, which CompositorServices hides by reprojecting
-        // at present time from the device anchor. Going to 1 buffer would lower
-        // latency but serialize encode with GPU work, reducing throughput — net
-        // worse while GPU-bound. (Earlier comments framed this as "preventing a
-        // 45 FPS vsync lock"; that's a misnomer — there is no 45 FPS lock to hit
-        // when we're already below it.)
-        // Timeout at 100ms (~10 FPS floor) to detect GPU stalls instead of hanging forever.
-        let inFlightWaitStart = CACurrentMediaTime()
-        let inFlightWaitTraceState = RenderTrace.begin("InFlight Wait")
-        let waitResult = inFlightSemaphore.wait(timeout: .now() + .milliseconds(100))
-        RenderTrace.end("InFlight Wait", inFlightWaitTraceState)
-        frameBreakdown.inFlightWaitMs = (CACurrentMediaTime() - inFlightWaitStart) * 1000.0
-        if waitResult == .timedOut {
-            // GPU is severely behind — present an empty frame to satisfy CompositorServices,
-            // then skip rendering to avoid accumulating latency.
-            RenderTrace.event("GPU Stall", "inFlightSemaphore timed out (100ms)")
-            if RENDERER_DEBUG { print("⚠️ GPU stall detected: inFlightSemaphore timed out (100ms)") }
-            drawable.deviceAnchor = deviceAnchor
-            frame.startSubmission()
-            defer { frame.endSubmission() }
-            // Render context first (after the anchor, before any drawable
-            // encoding), then the portal pass, then present — see
-            // beginDrawableRenderContext.
-            let stallRenderContext = beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable)
-            encodeDrawableRenderContextPass(stallRenderContext, commandBuffer: commandBuffer, drawable: drawable)
-            drawable.encodePresent(commandBuffer: commandBuffer)
-            commandBuffer.commit()
-            startPostFirstFrameSetupIfNeeded()
-            return
-        }
-
-        var shouldSignalInFlightSemaphore = true
-        defer {
-            if shouldSignalInFlightSemaphore {
-                inFlightSemaphore.signal()
-            }
-        }
+        let physicalSize = drawable.rasterizationRateMaps.first?.physicalSize(layer: 0)
+        frameBreakdown.physicalWidth = physicalSize?.width ?? Int(drawable.views[0].textureMap.viewport.width)
+        frameBreakdown.physicalHeight = physicalSize?.height ?? Int(drawable.views[0].textureMap.viewport.height)
 
         // CPU work timing excludes the explicit clock wait + in-flight wait.
         let cpuEncodeStart = CACurrentMediaTime()
 
         drawable.deviceAnchor = deviceAnchor
 
-        // Calculate deltaTime (clamped only on the fast side for FPS tracking; pose smoothing removed)
-        let rawDelta = lastPresentationTime.map { $0.duration(to: presentationTime).timeInterval } ?? (1.0 / 90.0)
-        let deltaTime = max(1.0 / 240.0, rawDelta)  // Allow slow frames to surface instead of capping at 30 FPS
-        cachedDeltaTime = Float(deltaTime)  // Cache for use in updateGameState and other methods
+        let settings = appModel.renderSettings
 
-        // FPS tracking using frame-rate independent exponential decay (Freya Holmér technique)
-        // factor = 1 - e^(-speed * dt), speed=10 gives ~63% convergence in 100ms
-        let settings = appModel.renderSettings  // Capture settings early for use in Task closure
-        if deltaTime > 0 {
-            let instantFPS = 1.0 / deltaTime
-            let fpsSmoothFactor = 1.0 - exp(-10.0 * deltaTime)  // speed=10 for responsive but smooth FPS display
-            let updatedFPS = smoothedFPS + (instantFPS - smoothedFPS) * fpsSmoothFactor
-            smoothedFPS = updatedFPS
-            
-            // === UI UPDATE COORDINATION ===
-            // Use UIUpdateCoordinator to prevent UI blocking during heavy fractal rendering.
-            uiUpdateCoordinator?.scheduleUIUpdate(fps: updatedFPS, currentTime: time)
-            
-            // Periodic FPS console logging (every 2 seconds)
-            if RENDERER_DEBUG && time - lastFPSConsoleLogTime > 2.0 {
-                lastFPSConsoleLogTime = time
-                print("[FPS] \(String(format: "%.1f", updatedFPS)) fps | frame time: \(String(format: "%.2f", deltaTime * 1000))ms")
-            }
-            
-        }
-        lastPresentationTime = presentationTime
+        let frameResources = frameSlots
 
-        let semaphore = inFlightSemaphore
-        commandBuffer.addCompletedHandler { (_ commandBuffer)-> Swift.Void in
-            semaphore.signal()
-        }
-
-        self.updateDynamicBufferState()
+        self.updateDynamicBufferState(slot: frameSlot)
         // Update hand tracking and process gestures
         let handTrackingStart = CACurrentMediaTime()
         self.updateHandTracking(atTime: time, anchorQueryTime: handQueryTime)
@@ -1192,9 +1176,53 @@ actor Renderer {
                 rightRingPinch: pinch(right?.ringPinch)
             )
         )
-        let evaluatedFrame = sceneFrameCoordinator?.frame(input)
+        let candidateFrame = sceneFrameCoordinator?.frame(input)
             ?? EvaluatedSceneFrame.capture(settings, at: input.timestamp)
+        guard let evaluatedFrame = frameWithPreparedPipelines(candidateFrame) else {
+            // Do not count time spent compiling as the next scene's frame time.
+            lastPresentationTime = nil
+            let context = beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable)
+            guard encodeLoadingFrame(commandBuffer: commandBuffer, drawable: drawable),
+                  encodeDrawableRenderContextPass(context, commandBuffer: commandBuffer, drawable: drawable) else { return }
+            drawable.encodePresent(commandBuffer: commandBuffer)
+            commandBuffer.addFrameCompletionHandler(releasing: frameResources, slot: frameSlot)
+            shouldReleaseFrameSlot = false
+            commandBuffer.commit()
+            // Nonessential warm-up starts after the first scene frame, keeping
+            // compiler capacity available for the scene the user is loading.
+            return
+        }
+        // Loading clears are not scene FPS samples. Keep them out of the UI,
+        // benchmark stream, and adaptive-quality feedback.
+        // Calculate deltaTime (clamped only on the fast side for FPS tracking; pose smoothing removed)
+        let rawDelta = lastPresentationTime.map { $0.duration(to: presentationTime).timeInterval } ?? (1.0 / 90.0)
+        let deltaTime = max(1.0 / 240.0, rawDelta)  // Allow slow frames to surface instead of capping at 30 FPS
+        cachedDeltaTime = Float(deltaTime)  // Cache for use in updateGameState and other methods
+
+        // FPS tracking using frame-rate independent exponential decay (Freya Holmér technique)
+        // factor = 1 - e^(-speed * dt), speed=10 gives ~63% convergence in 100ms
+        if deltaTime > 0 {
+            let instantFPS = 1.0 / deltaTime
+            let fpsSmoothFactor = 1.0 - exp(-10.0 * deltaTime)  // speed=10 for responsive but smooth FPS display
+            let updatedFPS = smoothedFPS + (instantFPS - smoothedFPS) * fpsSmoothFactor
+            smoothedFPS = updatedFPS
+
+            // === UI UPDATE COORDINATION ===
+            // Use UIUpdateCoordinator to prevent UI blocking during heavy fractal rendering.
+            uiUpdateCoordinator?.scheduleUIUpdate(fps: updatedFPS, currentTime: time)
+
+            // Periodic FPS console logging (every 2 seconds)
+            if RENDERER_DEBUG && time - lastFPSConsoleLogTime > 2.0 {
+                lastFPSConsoleLogTime = time
+                print("[FPS] \(String(format: "%.1f", updatedFPS)) fps | frame time: \(String(format: "%.2f", deltaTime * 1000))ms")
+            }
+
+        }
+        lastPresentationTime = presentationTime
+
         let settingsSnapshot = evaluatedFrame.settings
+        frameBreakdown.sceneGeneration = evaluatedFrame.sceneGeneration
+        frameBreakdown.snapshotAgeMs = max(0, CACurrentMediaTime() - evaluatedFrame.timestamp) * 1000
         bindFrameShader(settingsSnapshot.shaderBinding)
         frameBreakdown.settingsUpdateMs = (CACurrentMediaTime() - settingsUpdateStart) * 1000.0
 
@@ -1215,11 +1243,6 @@ actor Renderer {
         }
         RenderTrace.end("Update Game State", updateGameStateTraceState)
         frameBreakdown.updateGameStateMs = (CACurrentMediaTime() - updateGameStateStart) * 1000.0
-
-        // Begin submission only once CPU updates are complete.
-        // Every path from here MUST call drawable.encodePresent() before endSubmission() fires.
-        frame.startSubmission()
-        defer { frame.endSubmission() }
 
         // Once the layer is configured with a render-context stencil format
         // (visionOS 26+), the compositor REQUIRES the drawable render context
@@ -1273,10 +1296,11 @@ actor Renderer {
                     drawable: drawable,
                     preserveSceneDepth: false
                 )
-                encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable)
+                guard encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable) else { return }
                 drawable.encodePresent(commandBuffer: commandBuffer)
                 observeAdaptiveComputeCompletion(commandBuffer)
-                shouldSignalInFlightSemaphore = false
+                commandBuffer.addFrameCompletionHandler(releasing: frameResources, slot: frameSlot)
+                shouldReleaseFrameSlot = false
                 commandBuffer.commit()
                 startPostFirstFrameSetupIfNeeded()
                 return  // Skip fragment-based rendering
@@ -1308,14 +1332,11 @@ actor Renderer {
 
         guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: fragmentPassPlan.renderPassDescriptor) else {
             if RENDERER_DEBUG { print("⚠️ Failed to create render encoder; skipping frame") }
-            encodeSpatialRadialMenuPass(
-                commandBuffer: commandBuffer,
-                drawable: drawable,
-                preserveSceneDepth: false
-            )
-            encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable)
+            guard encodeLoadingFrame(commandBuffer: commandBuffer, drawable: drawable),
+                  encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable) else { return }
             drawable.encodePresent(commandBuffer: commandBuffer)
-            shouldSignalInFlightSemaphore = false
+            commandBuffer.addFrameCompletionHandler(releasing: frameResources, slot: frameSlot)
+            shouldReleaseFrameSlot = false
             commandBuffer.commit()
             startPostFirstFrameSetupIfNeeded()
             return
@@ -1357,6 +1378,10 @@ actor Renderer {
             request: RenderPipelineRequest(settings: settingsSnapshot)
         )
         renderEncoder.setRenderPipelineState(selectedPipeline)
+        if BenchmarkManager.shared.isCapturing {
+            frameBreakdown.fragmentSpecializationKey = lastSelectedIdentity?.cacheKey
+            frameBreakdown.pipelineVariant = lastSelectedVariant
+        }
 
         renderEncoder.setDepthStencilState(depthState)
 
@@ -1371,9 +1396,14 @@ actor Renderer {
         // the completion handler once the GPU has finished writing this slot.
         // (Live dashboard step profiling is wired through the Mac path only; the
         // visionOS compute kernel isn't step-instrumented yet.)
-        let benchCollecting = BenchmarkManager.shared.collectIterations
-        let benchBuf: MTLBuffer? = benchCounterBuffers.isEmpty
-            ? nil : benchCounterBuffers[uniformBufferIndex % benchCounterBuffers.count]
+        // Use the flag actually submitted in this frame, even if the sweep
+        // toggles collection between uniform assembly and encoder creation.
+        let benchCollecting = uniforms[0].uniforms.0.benchCollectSteps != 0
+        frameBreakdown.iterationCollection = benchCollecting
+        if BenchmarkManager.shared.isCapturing {
+            frameBreakdown.gpuAllocatedBytes = UInt64(device.currentAllocatedSize)
+        }
+        let benchBuf: MTLBuffer? = benchCounterBuffers[uniformBufferIndex]
         if let benchBuf {
             if benchCollecting { memset(benchBuf.contents(), 0, MemoryLayout<UInt32>.stride * 2) }
             renderEncoder.setFragmentBuffer(benchBuf, offset: 0, index: BufferIndex.benchCounters.rawValue)
@@ -1423,22 +1453,13 @@ actor Renderer {
             settingsSnapshot: settingsSnapshot
         )
 
-        // Present the offscreen source even when the fluid gust is closed or
-        // the composite fails. Convolution also uses this source independently
-        // of Navier Strokes, on the normal native-resolution fragment path.
+        // Convolution consumes the native-resolution offscreen source.
         if let source = fragmentPassPlan.postProcessSource {
-            let strokesOutput = encodeNavierStrokes(
-                commandBuffer: commandBuffer,
-                drawable: drawable,
-                source: source,
-                settingsSnapshot: settingsSnapshot,
-                renderExtent: nil
-            )
             blitComputeOutputToDrawable(
                 commandBuffer: commandBuffer,
                 drawable: drawable,
                 useEdgeOutput: false,
-                explicitSource: strokesOutput ?? source,
+                explicitSource: source,
                 convolution: settingsSnapshot.convolutionEffect
             )
         }
@@ -1458,7 +1479,8 @@ actor Renderer {
         let drawableWidth = drawable.colorTextures[0].width
         let drawableHeight = drawable.colorTextures[0].height
         let frameBreakdownSnapshot = frameBreakdown
-        commandBuffer.addCompletedHandler { [weak self, completedBenchBuffer] cb in
+        commandBuffer.addFrameCompletionHandler(releasing: frameResources, slot: frameSlot) { [weak self, completedBenchBuffer] cb in
+            guard cb.status == .completed else { return }
             let gpuMs: Double?
             if cb.gpuEndTime > cb.gpuStartTime {
                 gpuMs = (cb.gpuEndTime - cb.gpuStartTime) * 1000.0
@@ -1490,16 +1512,61 @@ actor Renderer {
             }
         }
 
-        encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable)
+        guard encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable) else { return }
 
         drawable.encodePresent(commandBuffer: commandBuffer)
 
-        shouldSignalInFlightSemaphore = false
+        shouldReleaseFrameSlot = false
         commandBuffer.commit()
         startPostFirstFrameSetupIfNeeded()
     }
 
     // MARK: - Adaptive 8x8 Hierarchical Compute Rendering
+
+    /// The first frame of each scene waits for its exact scene pipelines and
+    /// all active post-processing. Preparation is asynchronous; nil asks the
+    /// compositor path to submit a valid, inexpensive loading frame instead.
+    private func frameWithPreparedPipelines(_ latest: EvaluatedSceneFrame) -> EvaluatedSceneFrame? {
+        let frame = scenePreparation.frameToPrepare(latest)
+        let sceneReady = !scenePreparation.needsStartupPipeline(for: frame)
+            || prepareStartupScenePipelines(for: frame.settings)
+        let format = layerRenderer.configuration.colorFormat
+        let needsConvolution = frame.settings.convolutionEffect.isActive
+            && !convolutionFilter.hasPipeline(for: format)
+        if needsConvolution { preparePostProcessing(format: format) }
+        return scenePreparation.resolve(frame, ready: sceneReady && !needsConvolution)
+    }
+
+    private func preparePostProcessing(format: MTLPixelFormat) {
+        if postProcessPreparationTask == nil, CACurrentMediaTime() >= postProcessRetryAfter {
+            let device = device
+            let renderArchive = renderPipelineArchive
+            postProcessPreparationTask = Task.detached(priority: .utility) { [weak self] in
+                do {
+                    let convolution = try StereoConvolutionFilter.buildPipeline(device: device, format: format, archive: renderArchive)
+                    guard !Task.isCancelled else { return }
+                    await self?.installPostProcessing(convolution: convolution, format: format)
+                } catch {
+                    await self?.postProcessingPreparationFailed(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func installPostProcessing(convolution: MTLRenderPipelineState, format: MTLPixelFormat) {
+        guard !hasStopped else { return }
+        convolutionFilter.installPipeline(convolution, for: format)
+        postProcessPreparationTask = nil
+        postProcessRetryAfter = 0
+        scheduleArchiveSerialize()
+    }
+
+    private func postProcessingPreparationFailed(_ detail: String) {
+        guard !hasStopped else { return }
+        postProcessPreparationTask = nil
+        postProcessRetryAfter = CACurrentMediaTime() + 4
+        print("⚠️ Effect preparation failed; retaining loading/previous complete frame: \(detail)")
+    }
     
     /// Dispatches the adaptive 8x8 hierarchical compute kernel for high-performance raymarching
     /// This uses a 3-level cascade: super-coarse (1 thread) → coarse (4 threads) → fine (64 threads)
@@ -1867,18 +1934,9 @@ actor Renderer {
         return texture
     }
 
-    // MARK: - Navier Strokes (2D fluid post-process layer)
+    // MARK: - Convolution output
 
-    /// Lazily builds the sim manager. Nil on allocation failure — the layer
-    /// then stays off for the session (other paths untouched).
-    private func ensureNavierStrokesRenderer() -> NavierStrokesRenderer? {
-        if let navierStrokesRenderer { return navierStrokesRenderer }
-        let renderer = NavierStrokesRenderer(device: device)
-        navierStrokesRenderer = renderer
-        return renderer
-    }
-
-    /// Offscreen color used by convolution and the fluid layer when active (drawable format/size, per-view slices, `.renderTarget` because
+    /// Offscreen color used by convolution when active (drawable format/size, per-view slices, `.renderTarget` because
     /// the primary fragment pass writes it). Gated by the same working-set
     /// reasoning as the compute path's auxiliary textures: rgba16Float is
     /// 8 B/px, and the blit/composite chain adds one full-size color target.
@@ -1922,96 +1980,13 @@ actor Renderer {
         _ settingsSnapshot: RenderSettingsSnapshot,
         drawable: LayerRenderer.Drawable
     ) -> MTLTexture? {
-        let effect = settingsSnapshot.navierStrokesEffect
-        if !effect.isActive {
-            navierStrokesRenderer?.releaseSimTextures()
-        }
-        let strokesReady = effect.isActive && ensureNavierStrokesRenderer()?.isReady(effect: effect) == true
         let convolutionReady = settingsSnapshot.convolutionEffect.isActive
-            && convolutionFilter.pipeline(for: drawable.colorTextures[0].pixelFormat) != nil
-        guard strokesReady || convolutionReady else {
+            && convolutionFilter.hasPipeline(for: drawable.colorTextures[0].pixelFormat)
+        guard convolutionReady else {
             postProcessFragmentSourceTexture = nil
             return nil
         }
         return ensurePostProcessFragmentSource(for: drawable)
-    }
-
-    /// The physical/viewport region (pixels) the upstream path wrote this
-    /// frame — the same convention the edge detector and the compute blit use.
-    private func strokesActiveRegion(
-        for drawable: LayerRenderer.Drawable,
-        renderExtent: SIMD2<Int>?
-    ) -> (width: Int, height: Int) {
-        if let renderExtent {
-            return (max(1, renderExtent.x), max(1, renderExtent.y))
-        }
-        // Fragment path: the drawable's per-eye physical region under
-        // foveation, else the drawable size.
-        let first = drawable.colorTextures[0]
-        if let map = drawable.rasterizationRateMaps.first {
-            let phys = map.physicalSize(layer: 0)
-            if phys.width <= first.width && phys.height <= first.height {
-                return (max(1, phys.width), max(1, phys.height))
-            }
-        }
-        let viewport = drawable.views.first?.textureMap.viewport
-        if let viewport, viewport.width > 0, viewport.height > 0 {
-            return (max(1, Int(viewport.width.rounded(.up))),
-                    max(1, Int(viewport.height.rounded(.up))))
-        }
-        return (max(1, first.width), max(1, first.height))
-    }
-
-    /// Advances the Navier-Strokes layer one frame: runs the sim chain and the
-    /// full-resolution kernel composite from `source` into a fresh composite
-    /// output texture. Returns the composite destination for the caller's blit,
-    /// or nil when the layer must be skipped this frame (identity bypass — the
-    /// source is untouched; the caller blits/presents it via its normal path).
-    private func encodeNavierStrokes(
-        commandBuffer: MTLCommandBuffer,
-        drawable: LayerRenderer.Drawable,
-        source: MTLTexture,
-        settingsSnapshot: RenderSettingsSnapshot,
-        renderExtent: SIMD2<Int>?
-    ) -> MTLTexture? {
-        let effect = settingsSnapshot.navierStrokesEffect
-        guard effect.isActive,
-              let strokes = ensureNavierStrokesRenderer(),
-              strokes.isReady(effect: effect),
-              let result = strokes.encodeSimulation(
-                  commandBuffer: commandBuffer,
-                  effect: effect,
-                  deltaTime: cachedDeltaTime,
-                  viewCount: drawable.views.count,
-                  regionWidth: strokesActiveRegion(for: drawable, renderExtent: renderExtent).width,
-                  regionHeight: strokesActiveRegion(for: drawable, renderExtent: renderExtent).height,
-                  audioBeat: settingsSnapshot.beatIntensity
-              ),
-              // The sim only runs while `appliedAmount` can be nonzero at some
-              // point this gust; a fully-closed gate skips the composite AND
-              // the blit swap — the caller presents the raw source.
-              result.appliedAmount > NavierStrokesEffect.activationEpsilon,
-              let output = strokes.ensureCompositeOutput(
-                  source: source,
-                  arrayLength: max(1, drawable.views.count)
-              ),
-              strokes.encodeKernelComposite(
-                  commandBuffer: commandBuffer,
-                  source: source,
-                  destination: output,
-                  regionWidth: strokesActiveRegion(for: drawable, renderExtent: renderExtent).width,
-                  regionHeight: strokesActiveRegion(for: drawable, renderExtent: renderExtent).height,
-                  viewCount: max(1, drawable.views.count),
-                  result: result
-              ) else {
-            // Inactive frame: drop the sim's allocations so the working set
-            // follows the effect (same policy as edgeOutputTexture).
-            if !effect.isActive {
-                navierStrokesRenderer?.releaseSimTextures()
-            }
-            return nil
-        }
-        return output
     }
 
     private func estimatedAdaptiveComputeAuxiliaryBytes(
@@ -2177,8 +2152,7 @@ actor Renderer {
     }
 
     /// Copies compute or offscreen fragment output to the drawable.
-    /// `explicitSource` (when set) is the Navier-Strokes composite output — the
-    /// fluid layer's result replaces the raymarch/edge source for this frame.
+    /// `explicitSource` supplies the offscreen fragment source for convolution.
     private func blitComputeOutputToDrawable(
         commandBuffer: MTLCommandBuffer,
         drawable: LayerRenderer.Drawable,
@@ -2336,10 +2310,6 @@ actor Renderer {
         // Render each eye. Propagate encoder creation failures so the caller can
         // use the fragment path instead of presenting stale intermediate data.
         var edgeAppliedToEveryView = edgeEnabled && edgeTexture != nil
-        // Per-eye render extents (the physical region the kernel wrote). The
-        // Navier-Strokes composite dispatches over the first eye's region —
-        // layered drawables share one physical layout across slices.
-        var firstEyeRenderExtent: SIMD2<Int>?
         for viewIndex in 0..<drawable.views.count {
             guard let renderExtent = encodeAdaptiveCompute(
                 commandBuffer: commandBuffer,
@@ -2357,7 +2327,6 @@ actor Renderer {
                 releaseAdaptiveComputeAuxiliaryTextures()
                 return false
             }
-            if viewIndex == 0 { firstEyeRenderExtent = renderExtent }
             if edgeAppliedToEveryView, let edgeTexture {
                 let encoded = encodeEdgeDetection(
                     commandBuffer: commandBuffer,
@@ -2380,26 +2349,11 @@ actor Renderer {
         temporalFrameCount += 1
         computeWarmStartGate.recordDepthWritten(settingsSnapshot)
 
-        // ── Navier Strokes (post-process layer) ──
-        // Composites the (edge-filtered, if active) raymarch output along the
-        // fluid into a fresh output texture. Returns nil while the layer is
-        // bypassed (gate closed) — the blit then presents the raw source.
-        let strokesCompositeSource = (edgeAppliedToEveryView && edgeOutputTexture != nil)
-            ? edgeOutputTexture! : outputTexture
-        let strokesOutput = encodeNavierStrokes(
-            commandBuffer: commandBuffer,
-            drawable: drawable,
-            source: strokesCompositeSource,
-            settingsSnapshot: settingsSnapshot,
-            renderExtent: firstEyeRenderExtent
-        )
-
         // Blit compute output to drawable for presentation
         blitComputeOutputToDrawable(
             commandBuffer: commandBuffer,
             drawable: drawable,
-            useEdgeOutput: edgeAppliedToEveryView && strokesOutput == nil,
-            explicitSource: strokesOutput,
+            useEdgeOutput: edgeAppliedToEveryView,
             convolution: settingsSnapshot.convolutionEffect
         )
 
@@ -2442,40 +2396,40 @@ actor Renderer {
         let device = self.device
         let commandQueue = self.commandQueue
         
-                guard let library = Renderer.bundledDefaultLibrary(device: device),
-              let diagnosticFunc = library.makeFunction(name: "diagnosticKernel"),
-              let diagnosticPipeline = try? device.makeComputePipelineState(function: diagnosticFunc) else {
-            print("⚠️ Could not create diagnostic pipeline")
-            return
-        }
-        
-        guard let uniformBuffer = device.makeBuffer(length: 512, options: .storageModeShared) else {
-            return
-        }
-        
-        let testSize = 512
-        let desc = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba16Float,
-            width: testSize, height: testSize,
-            mipmapped: false
-        )
-        desc.usage = [.shaderWrite]
-        desc.storageMode = .private
-        
-        guard let testTexture = device.makeTexture(descriptor: desc) else {
-            return
-        }
-        
         let currentIters = settingsSnapshot.fractalIterations
         let currentSteps = settingsSnapshot.maxRaySteps
         let currentScale = settingsSnapshot.fractalScale
         let currentFold = settingsSnapshot.foldingLimit
         let currentSphere = settingsSnapshot.sphereRadius
         let currentMinDist = settingsSnapshot.minDistance
-        
+
         // Run GPU profiler work on a background queue to avoid blocking the render thread.
         // All captured values are Sendable (value types, MTL objects).
         Task.detached(priority: .utility) {
+            guard let library = Renderer.bundledDefaultLibrary(device: device),
+                  let diagnosticFunc = library.makeFunction(name: "diagnosticKernel"),
+                  let diagnosticPipeline = try? await device.makeComputePipelineState(function: diagnosticFunc) else {
+                print("⚠️ Could not create diagnostic pipeline")
+                return
+            }
+
+            guard let uniformBuffer = device.makeBuffer(length: 512, options: .storageModeShared) else {
+                return
+            }
+
+            let testSize = 512
+            let desc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba16Float,
+                width: testSize, height: testSize,
+                mipmapped: false
+            )
+            desc.usage = [.shaderWrite]
+            desc.storageMode = .private
+
+            guard let testTexture = device.makeTexture(descriptor: desc) else {
+                return
+            }
+
             print("\n╔═══════════════════════════════════════════════════════════════╗")
             print("║        PIPELINE COMPONENT PROFILER                            ║")
             print("╠═══════════════════════════════════════════════════════════════╣")

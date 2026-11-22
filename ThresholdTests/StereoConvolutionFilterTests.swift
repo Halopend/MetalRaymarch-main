@@ -4,11 +4,18 @@ import Testing
 
 @Suite("Vision Pro stereo convolution")
 struct StereoConvolutionFilterTests {
-    @Test func preservesSRGBInDedicatedDestination() throws {
+    @Test(arguments: [false, true])
+    func preservesSRGBInDedicatedDestination(prepared: Bool) async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let queue = try #require(device.makeCommandQueue())
         let command = try #require(queue.makeCommandBuffer())
         let filter = StereoConvolutionFilter(device: device)
+        if prepared {
+            let pipeline = try await Task.detached {
+                try StereoConvolutionFilter.buildPipeline(device: device, format: .bgra8Unorm_srgb)
+            }.value
+            filter.installPipeline(pipeline, for: .bgra8Unorm_srgb)
+        }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb,
                                                                  width: 2, height: 2, mipmapped: false)
         descriptor.storageMode = .shared
@@ -27,7 +34,7 @@ struct StereoConvolutionFilterTests {
         #expect(filter.encode(commandBuffer: command, source: source, sourceSlice: 1,
                               destination: output, destinationSlice: 0, region: region, effect: effect))
         command.commit()
-        command.waitUntilCompleted()
+        await command.completed()
         #expect(command.status == .completed)
         var actual = Array(repeating: UInt8(0), count: 16)
         actual.withUnsafeMutableBytes {
@@ -38,12 +45,18 @@ struct StereoConvolutionFilterTests {
         }
     }
 
-    @Test(arguments: [1, 3, 5])
-    func filtersEachEyeWithinTheWrittenRegion(kernelSize: Int) throws {
+    @Test(arguments: [1, 3, 5], [false, true])
+    func filtersEachEyeWithinTheWrittenRegion(kernelSize: Int, prepared: Bool) async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let queue = try #require(device.makeCommandQueue())
         let command = try #require(queue.makeCommandBuffer())
         let filter = StereoConvolutionFilter(device: device)
+        if prepared {
+            let pipeline = try await Task.detached {
+                try StereoConvolutionFilter.buildPipeline(device: device, format: .rgba16Float)
+            }.value
+            filter.installPipeline(pipeline, for: .rgba16Float)
+        }
         let width = 7, height = 6
         let descriptor = MTLTextureDescriptor()
         descriptor.textureType = .type2DArray
@@ -95,7 +108,7 @@ struct StereoConvolutionFilterTests {
                                   region: active, effect: effect))
         }
         command.commit()
-        command.waitUntilCompleted()
+        await command.completed()
         #expect(command.status == .completed)
         #expect(command.error == nil)
         for eye in 0..<2 {

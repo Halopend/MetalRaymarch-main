@@ -11,28 +11,39 @@
 
 import Foundation
 import os
+import Synchronization
 
 final class BenchmarkManager: @unchecked Sendable {
     static let shared = BenchmarkManager()
 
-    /// Cheap, lock-free gate checked on the hot path so a normal (non-benchmark)
-    /// frame never takes the lock. Racy by design — correctness comes from the
-    /// lock inside the begin/record/end methods.
-    private(set) nonisolated(unsafe) var isCapturing = false
+    private let capturing = Atomic<Bool>(false)
+    private let collecting = Atomic<Bool>(false)
+    private let liveMeasurement = Atomic<Bool>(false)
+
+    /// Atomic hints avoid data races without taking the accumulation lock on
+    /// ordinary frames. Accumulator ownership still uses the lock below.
+    private(set) var isCapturing: Bool {
+        get { capturing.load(ordering: .relaxed) }
+        set { capturing.store(newValue, ordering: .relaxed) }
+    }
 
     /// When true the renderer enables the in-kernel iteration counter (binds the
     /// counter buffer + sets the uniform flag) so "iterations to converge" is only
-    /// measured during a sweep. Racy gate — set on the main actor, read on the
-    /// render thread; that's fine for a measurement toggle.
-    nonisolated(unsafe) var collectIterations = false
+    /// measured during a sweep.
+    var collectIterations: Bool {
+        get { collecting.load(ordering: .relaxed) }
+        set { collecting.store(newValue, ordering: .relaxed) }
+    }
 
     /// Continuous "steps to converge" profiling driven by the Performance ▸ Metrics
     /// dashboard toggle, independent of a benchmark sweep. Arms the same in-kernel
     /// counter so the average is surfaced live to RenderMetrics.avgStepsPerPixel.
     /// Default off: the per-hit-ray atomics add GPU cost that would distort the
-    /// frame-time reading shown beside it, so the user opts in to measure. Racy
-    /// gate — set on the main actor, read on the render thread.
-    nonisolated(unsafe) var liveStepMeasurement = false
+    /// frame-time reading shown beside it, so the user opts in to measure.
+    var liveStepMeasurement: Bool {
+        get { liveMeasurement.load(ordering: .relaxed) }
+        set { liveMeasurement.store(newValue, ordering: .relaxed) }
+    }
 
     /// The renderer arms the iteration counter (binds the buffer + sets
     /// `benchCollectSteps`) whenever a sweep OR the live dashboard wants it.
@@ -44,6 +55,13 @@ final class BenchmarkManager: @unchecked Sendable {
     private struct SceneAccum {
         let name: String
         let fractalType: Int
+        var sceneGeneration: UInt64?
+        var expectedRenderQuality: Float?
+        var expectedIterationCollection: Bool?
+        var iterationCollection: Bool?
+        var gpuAllocatedBytesPeak: UInt64?
+        var fragmentSpecializationKey: String?
+        var pipelineVariant: String?
         var frames = 0
         var gpu: [Double] = []           // all GPU-ms samples, for percentiles
         var totalCPU = 0.0
@@ -61,12 +79,21 @@ final class BenchmarkManager: @unchecked Sendable {
         var iters = 0
         var raySteps = 0
         var views = 0
+        var quality: Float?
+        var physicalWidth: Int?
+        var physicalHeight: Int?
+        var snapshotAge = 0.0
+        var inFlightWait = 0.0
+        var cpu: [Double] = []
+        var configurationStable = true
     }
 
     /// Start accumulating frames for a scene. Called after the scene has settled.
-    func beginScene(name: String, fractalType: Int) {
+    func beginScene(name: String, fractalType: Int, sceneGeneration: UInt64? = nil,
+                    expectedRenderQuality: Float? = nil, expectedIterationCollection: Bool? = nil) {
         os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
-        accum = SceneAccum(name: name, fractalType: fractalType)
+        accum = SceneAccum(name: name, fractalType: fractalType, sceneGeneration: sceneGeneration,
+                           expectedRenderQuality: expectedRenderQuality, expectedIterationCollection: expectedIterationCollection)
         isCapturing = true
     }
 
@@ -74,9 +101,45 @@ final class BenchmarkManager: @unchecked Sendable {
     func recordSample(gpuMs: Double?, cpuMs: Double, frameTimeMs: Double,
                       iterationsAvg: Double? = nil,
                       renderPath: String, drawableWidth: Int, drawableHeight: Int,
-                      tileSize: Int, iters: Int, raySteps: Int, views: Int) {
+                      tileSize: Int, iters: Int, raySteps: Int, views: Int,
+                      sceneGeneration: UInt64? = nil, renderQuality: Float? = nil,
+                      physicalWidth: Int? = nil, physicalHeight: Int? = nil,
+                      snapshotAgeMs: Double = 0, inFlightWaitMs: Double = 0,
+                      iterationCollection: Bool? = nil, gpuAllocatedBytes: UInt64? = nil,
+                      fragmentSpecializationKey: String? = nil, pipelineVariant: String? = nil) {
         os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
         guard accum != nil else { return }
+        if let expected = accum!.sceneGeneration, let sceneGeneration, expected != sceneGeneration { return }
+        if let expected = accum!.expectedRenderQuality, let renderQuality, expected != renderQuality {
+            accum!.configurationStable = false
+        }
+        if let expected = accum!.expectedIterationCollection, iterationCollection != expected {
+            // Includes frames submitted before the instrumentation mode changed.
+            accum!.configurationStable = false
+        }
+        if let bytes = gpuAllocatedBytes {
+            accum!.gpuAllocatedBytesPeak = max(accum!.gpuAllocatedBytesPeak ?? 0, bytes)
+        }
+        if accum!.frames > 0 {
+            accum!.configurationStable = accum!.configurationStable
+                && accum!.renderPath == renderPath && accum!.tileSize == tileSize
+                && accum!.iters == iters && accum!.raySteps == raySteps && accum!.views == views
+                && accum!.drawableWidth == drawableWidth && accum!.drawableHeight == drawableHeight
+                && accum!.quality == renderQuality
+                && accum!.physicalWidth == physicalWidth && accum!.physicalHeight == physicalHeight
+                && accum!.iterationCollection == iterationCollection
+                && accum!.fragmentSpecializationKey == fragmentSpecializationKey
+                && accum!.pipelineVariant == pipelineVariant
+        }
+        accum!.fragmentSpecializationKey = fragmentSpecializationKey
+        accum!.pipelineVariant = pipelineVariant
+        accum!.iterationCollection = iterationCollection
+        accum!.quality = renderQuality
+        accum!.physicalWidth = physicalWidth
+        accum!.physicalHeight = physicalHeight
+        accum!.snapshotAge += snapshotAgeMs
+        accum!.inFlightWait += inFlightWaitMs
+        accum!.cpu.append(cpuMs)
         accum!.frames += 1
         if let g = gpuMs, g > 0 { accum!.gpu.append(g) }
         if let it = iterationsAvg, it > 0 { accum!.iterSum += it; accum!.iterFrames += 1 }
@@ -107,7 +170,7 @@ final class BenchmarkManager: @unchecked Sendable {
         let gpuAvg = gpu.isEmpty ? 0 : gpu.reduce(0, +) / Double(gpu.count)
         let avgFrame = a.totalFrame / Double(a.frames)
 
-        return PerfSceneRecord(
+        var record = PerfSceneRecord(
             name: a.name, fractalType: a.fractalType, frames: a.frames, holdSeconds: holdSeconds,
             iterationsAvg: a.iterFrames > 0 ? a.iterSum / Double(a.iterFrames) : 0,
             gpuMsAvg: gpuAvg, gpuMsMin: gpu.first ?? 0, gpuMsMax: gpu.last ?? 0, gpuMsP95: percentile(0.95),
@@ -116,6 +179,19 @@ final class BenchmarkManager: @unchecked Sendable {
             cpuEncodeMsAvg: a.totalCPU / Double(a.frames),
             renderPath: a.renderPath, drawableWidth: a.drawableWidth, drawableHeight: a.drawableHeight,
             tileSize: a.tileSize, iters: a.iters, raySteps: a.raySteps, views: a.views)
+        record.renderQuality = a.quality
+        record.physicalWidth = a.physicalWidth
+        record.physicalHeight = a.physicalHeight
+        record.snapshotAgeMsAvg = a.snapshotAge / Double(a.frames)
+        record.inFlightWaitMsAvg = a.inFlightWait / Double(a.frames)
+        let cpu = a.cpu.sorted()
+        record.cpuEncodeMsP95 = cpu[min(cpu.count - 1, Int(Double(cpu.count) * 0.95))]
+        record.configurationStable = a.configurationStable
+        record.iterationCountersEnabled = a.iterationCollection
+        record.gpuAllocatedBytesPeak = a.gpuAllocatedBytesPeak
+        record.fragmentSpecializationKey = a.fragmentSpecializationKey
+        record.pipelineVariant = a.pipelineVariant
+        return record
     }
 
     /// Abort any in-progress capture (e.g. the sweep was cancelled).

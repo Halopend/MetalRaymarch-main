@@ -82,6 +82,9 @@ extension Renderer {
 
     /// Request a screenshot capture (async)
     func captureScreenshot() async -> Data? {
+        // One bounded capture owns the shared texture and uniforms through PNG
+        // readback. Reject overlap instead of replacing a waiting continuation.
+        guard !hasStopped, pendingScreenshotContinuation == nil, screenshotPipeline != nil else { return nil }
         return await withCheckedContinuation { continuation in
             self.pendingScreenshotContinuation = continuation
             self.shouldCaptureScreenshot = true
@@ -109,6 +112,20 @@ extension Renderer {
             from: dynamicUniformBuffer.contents().advanced(by: uniformBufferOffset),
             byteCount: MemoryLayout<UniformsArray>.size
         )
+        let captureUniforms = screenshotUniformBuffer.contents().assumingMemoryBound(to: UniformsArray.self)
+        captureUniforms.pointee.uniforms.0.benchCollectSteps = 0
+        captureUniforms.pointee.uniforms.1.benchCollectSteps = 0
+        // Ablation 99 has a separate counter-writing path in the marcher.
+        if captureUniforms.pointee.uniforms.0.benchAblate == 99 {
+            captureUniforms.pointee.uniforms.0.benchAblate = 0
+            captureUniforms.pointee.uniforms.1.benchAblate = 0
+        }
+        guard let captureCounters = device.makeBuffer(length: 2 * MemoryLayout<UInt32>.stride,
+                                                      options: .storageModeShared) else {
+            pendingScreenshotContinuation?.resume(returning: nil)
+            pendingScreenshotContinuation = nil
+            return
+        }
         let screenshotEnvironmentGrid = lastSubmittedEnvironmentGrid
 
         let renderPassDescriptor = MTLRenderPassDescriptor()
@@ -152,9 +169,7 @@ extension Renderer {
         }
         // fragmentShader declares the benchmark counter buffer; bind a dummy so
         // the screenshot pipeline validates (screenshots never benchmark).
-        if let benchBuf = benchCounterBuffers.first {
-            renderEncoder.setFragmentBuffer(benchBuf, offset: 0, index: BufferIndex.benchCounters.rawValue)
-        }
+        renderEncoder.setFragmentBuffer(captureCounters, offset: 0, index: BufferIndex.benchCounters.rawValue)
 
         let viewport = MTLViewport(originX: 0, originY: 0,
                                    width: Double(screenshotTexture.width),
@@ -185,18 +200,26 @@ extension Renderer {
         }
         #endif
 
-        // Capture continuation and texture ref before the closure to avoid actor re-entry
-        let continuation = pendingScreenshotContinuation
-        pendingScreenshotContinuation = nil
         let capturedTexture = screenshotTexture
 
-        commandBuffer.addCompletedHandler { [weak self, screenshotEnvironmentGrid] _ in
-            withExtendedLifetime(screenshotEnvironmentGrid) {
-                let imageData = self?.textureToImageData(capturedTexture)
-                continuation?.resume(returning: imageData)
+        commandBuffer.addCompletedHandler { [weak self, screenshotEnvironmentGrid] command in
+            // Keep GPU callbacks short. The pending continuation excludes a new
+            // capture until the worker has finished reading and encoding this one.
+            let succeeded = command.status == .completed
+            Task.detached(priority: .utility) {
+                let imageData = withExtendedLifetime(screenshotEnvironmentGrid) {
+                    succeeded ? self?.textureToImageData(capturedTexture) : nil
+                }
+                await self?.finishScreenshotCapture(imageData)
             }
         }
         commandBuffer.commit()
+    }
+
+    private func finishScreenshotCapture(_ data: Data?) {
+        let continuation = pendingScreenshotContinuation
+        pendingScreenshotContinuation = nil
+        continuation?.resume(returning: data)
     }
 
     /// Convert a Metal texture to PNG image data

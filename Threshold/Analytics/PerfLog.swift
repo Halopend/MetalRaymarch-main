@@ -60,6 +60,14 @@ enum BuildStamp {
 
 // MARK: - Record schema
 
+/// Timing excludes per-hit GPU atomics; iteration runs intentionally include them.
+enum PerfMeasurementMode: String, Codable, CaseIterable, Sendable {
+    case timing
+    case iterations
+    var label: String { self == .timing ? "Frame timing" : "March steps" }
+    var collectsIterations: Bool { self == .iterations }
+}
+
 /// One swept scene's measured stats.
 ///
 /// **Headline metric: `iterationsAvg`** — the average number of raymarch steps a
@@ -92,6 +100,18 @@ struct PerfSceneRecord: Codable, Sendable {
     var iters: Int
     var raySteps: Int
     var views: Int
+    // Optional additions preserve decoding of earlier performance logs.
+    var renderQuality: Float? = nil
+    var physicalWidth: Int? = nil
+    var physicalHeight: Int? = nil
+    var snapshotAgeMsAvg: Double? = nil
+    var inFlightWaitMsAvg: Double? = nil
+    var cpuEncodeMsP95: Double? = nil
+    var configurationStable: Bool? = nil
+    var iterationCountersEnabled: Bool? = nil
+    var gpuAllocatedBytesPeak: UInt64? = nil
+    var fragmentSpecializationKey: String? = nil
+    var pipelineVariant: String? = nil
 }
 
 /// The raymarch acceleration techniques active during a run, recorded as its own
@@ -134,6 +154,8 @@ struct PerfRunRecord: Codable, Sendable {
     var osVersion: String
     var raymarch: PerfRaymarchConfig
     var scenes: [PerfSceneRecord]
+    var measurementMode: PerfMeasurementMode? = nil
+    var buildConfiguration: String? = nil
 
     /// A compact human-readable block for PERF_LOG.md.
     var markdownSummary: String {
@@ -142,14 +164,15 @@ struct PerfRunRecord: Codable, Sendable {
             "## \(capturedAt) · build \(buildNumber) · \(gitSHA)\(dirtyTag) · \(deviceModel) \(osVersion)",
             "",
             "_raymarch: \(raymarch.summary)_",
+            "_measurement: \(measurementMode?.label ?? "Legacy / unspecified") · build: \(buildConfiguration ?? "unspecified")_",
             "",
             "| scene | iters avg | gpu avg | gpu p95 | fps avg | fps min | path |",
             "|---|---|---|---|---|---|---|",
         ]
         for s in scenes {
             lines.append(String(
-                format: "| %@ | %.1f | %.1f | %.1f | %.0f | %.0f | %@ |",
-                s.name, s.iterationsAvg, s.gpuMsAvg, s.gpuMsP95, s.fpsAvg, s.fpsMin, s.renderPath))
+                format: "| %@ | %@ | %.1f | %.1f | %.0f | %.0f | %@ |",
+                s.name, s.iterationCountersEnabled == false ? "—" : String(format: "%.1f", s.iterationsAvg), s.gpuMsAvg, s.gpuMsP95, s.fpsAvg, s.fpsMin, s.renderPath))
         }
         lines.append("")
         return lines.joined(separator: "\n")

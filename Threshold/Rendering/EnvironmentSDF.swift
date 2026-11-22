@@ -335,8 +335,9 @@ final class EnvironmentSDFGrid: @unchecked Sendable {
                      triangles: [SIMD3<Float>],
                      originWorld: SIMD3<Float>,
                      sizeWorld: SIMD3<Float> = SIMD3(8.0, 4.0, 8.0),
-                     splatRadius: Float = 1.25) -> EnvironmentSDFGrid? {
-        guard triangles.count >= 3,
+                     splatRadius: Float = 1.25,
+                     isCancelled: () -> Bool = { Task.isCancelled }) -> EnvironmentSDFGrid? {
+        guard !isCancelled(), triangles.count >= 3,
               originWorld.x.isFinite, originWorld.y.isFinite, originWorld.z.isFinite,
               sizeWorld.x.isFinite, sizeWorld.y.isFinite, sizeWorld.z.isFinite,
               sizeWorld.x > 0, sizeWorld.y > 0, sizeWorld.z > 0,
@@ -350,6 +351,7 @@ final class EnvironmentSDFGrid: @unchecked Sendable {
         var validTriangleOffsets: [Int] = []
         validTriangleOffsets.reserveCapacity(triangles.count / 3)
         for offset in stride(from: 0, to: triangles.count - 2, by: 3) {
+            guard !isCancelled() else { return nil }
             let a = triangles[offset], b = triangles[offset + 1], c = triangles[offset + 2]
             let finite = a.x.isFinite && a.y.isFinite && a.z.isFinite
                 && b.x.isFinite && b.y.isFinite && b.z.isFinite
@@ -378,6 +380,7 @@ final class EnvironmentSDFGrid: @unchecked Sendable {
         let zeroIndex = SIMD3<Float>(repeating: 0)
         let maxIndex = SIMD3<Float>(repeating: Float(dim - 1))
         for offset in validTriangleOffsets {
+            guard !isCancelled() else { return nil }
             let a = triangles[offset], b = triangles[offset + 1], c = triangles[offset + 2]
             let lo = simd_min(simd_min(a, b), c) - splatRadius
             let hi = simd_max(simd_max(a, b), c) + splatRadius
@@ -392,6 +395,10 @@ final class EnvironmentSDFGrid: @unchecked Sendable {
             let hiI = SIMD3<Int32>(simd_clamp(hiGrid, zeroIndex, maxIndex))
             guard loI.x <= hiI.x, loI.y <= hiI.y, loI.z <= hiI.z else { continue }
             for z in Int(loI.z)...Int(hiI.z) {
+                // A single large triangle can cover most of the grid. Check
+                // between slices so closing immersive space stops CPU baking
+                // promptly and never publishes an incomplete grid.
+                guard !isCancelled() else { return nil }
                 for y in Int(loI.y)...Int(hiI.y) {
                     for x in Int(loI.x)...Int(hiI.x) {
                         let idx = (z * dim + y) * dim + x

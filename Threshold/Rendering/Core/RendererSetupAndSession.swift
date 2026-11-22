@@ -49,6 +49,7 @@ extension Renderer {
     }
 
     func startARSession() async {
+        guard !hasStopped, !Task.isCancelled else { return }
         guard WorldTrackingProvider.isSupported else {
             print("⚠️ World tracking is not supported on this device – hand gestures unavailable")
             await MainActor.run { appModel.gestureStatus = "World tracking not supported" }
@@ -102,7 +103,10 @@ extension Renderer {
                 print("✓ Room tracking provider added (automatic space bounds)")
             }
             try await arSession.run(providers)
-            guard !Task.isCancelled else { return }
+            guard !hasStopped, !Task.isCancelled else {
+                arSession.stop()
+                return
+            }
             print("✓ ARKit session started with \(providers.count) providers")
             startRoomBoundsTask()
             startEnvironmentMeshTasks()
@@ -130,7 +134,7 @@ extension Renderer {
     /// avoiding adjacent-space leakage through doors that a global mesh AABB
     /// would otherwise include.
     func startRoomBoundsTask() {
-        guard let rt = roomTracking, roomUpdatesTask == nil else { return }
+        guard !hasStopped, let rt = roomTracking, roomUpdatesTask == nil else { return }
         roomUpdatesTask = Task.detached(priority: .utility) { [weak self] in
             func publishCurrentRoom(unavailableAnchorID: UUID? = nil) {
                 guard !Task.isCancelled, let self else { return }
@@ -203,7 +207,7 @@ extension Renderer {
     /// ms for a room at 64³) published atomically via the `environmentSDF`
     /// Mutex — a frame that captured the previous grid keeps a valid buffer.
     func startEnvironmentMeshTasks() {
-        guard let sr = sceneReconstruction, meshUpdatesTask == nil else { return }
+        guard !hasStopped, let sr = sceneReconstruction, meshUpdatesTask == nil else { return }
         meshUpdatesTask = Task.detached(priority: .utility) { [weak self] in
             for await update in sr.anchorUpdates {
                 guard !Task.isCancelled, let self else { return }
