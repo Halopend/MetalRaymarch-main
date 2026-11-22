@@ -11,19 +11,19 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 95,112 |
-| Net production reduction | — | 1,294 (1.34%) |
-| Remaining lines to remove for 40% | 38,563 | 37,269 |
+| Production Swift lines | 96,406 | 94,522 |
+| Net production reduction | — | 1,884 (1.95%) |
+| Remaining lines to remove for 40% | 38,563 | 36,679 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
 | 1 | Core model implemented; 601-line budget shortfall open | 1,500 | 899 |
-| 2 | Domain-storage foundation implemented; canonical-state work open | 6,000 | 395 |
+| 2 | Codec/capture and ordinary domain access consolidated; ownership migration open | 6,000 | 985 |
 | 3 | Not started | 14,000 | 0 |
 | 4 | Not started | 6,500 | 0 |
 | 5 | Not started | 4,500 | 0 |
 | 6 | Not started | 6,500 | 0 |
-| Total | In progress | 39,000 (40.45%) | 1,294 (1.34%) |
+| Total | In progress | 39,000 (40.45%) | 1,884 (1.95%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -63,6 +63,13 @@ Validation:
 - [x] Foundation: store the existing nine config domains directly, retiring 133 individual backing fields.
 - [x] Remove duplicate domain capture and plain-value apply mappings; preserve specialized display/shader side effects.
 - [x] Share effect-setter persistence/preset policy without changing normalization.
+- [x] Capture all canonical domains in one scene transaction and resolve surface appearance from that captured state.
+- [x] Define 86 legacy wire-field policies once for decoding, encoding, and canonical export projection.
+- [x] Define preset defaults once and reuse them for required-field decode fallback.
+- [x] Preserve distinct sparse legacy fallback rules, including AO/tone-map defaults versus canonical color inheritance.
+- [x] Replace 51 ordinary accessor proxies with typed domain forwarding; retain 29 scalar range policies and all specialized setters.
+- [x] Checkpoint 2B: macOS (including Quick Look), iOS, and visionOS Debug compile.
+- [x] Checkpoint 2B: one clean serial focused run — 126 tests across 13 suites passed.
 
 - [ ] Back authored state directly with typed domain values.
 - [ ] Separate device preferences and transient/smoothing/modulation state.
@@ -72,7 +79,7 @@ Validation:
 - [ ] Validate legacy/current round trips, preview cancel, session restore, and comfort policy.
 - [x] Storage foundation: compile all apps and Quick Look; run focused persistence/preparation checks.
 - [ ] Phase exit: revalidate complete canonical-state/compatibility migration after the remaining implementation.
-- [ ] Close phase after the remaining canonical-state and compatibility work (current reduction: 395 of 6,000 lines).
+- [ ] Close phase after the remaining canonical-state and compatibility work (current reduction: 985 of 6,000 lines).
 
 ## Phase 3 — controls and navigation (14,000-line target)
 
@@ -124,15 +131,16 @@ Validation:
 | --- | --- | ---: | --- |
 | 1A — `40655525` | Shared scalar bindings; value-typed scene modules | 361 lines (0.37%) | Three platform builds; 27 tests in three focused suites |
 | 1B/2A | Value-typed nodes, synchronized formula cache, typed playback bindings, nine domain backing values, unused code retirement | 1,294 lines (1.34%) cumulative | Three platform builds; clean serial 122 tests in 13 focused suites |
+| 2B | Atomic scene capture, typed legacy wire schema, shared defaults and domain accessors | 1,884 lines (1.95%) cumulative | Three platform builds; one clean serial run of 126 tests in 13 focused suites |
 
 
-Current checkpoint 1B/2A separates implementation from validation. The source
+Checkpoint 1B/2A separates implementation from validation. The source
 changes above are implemented; final platform compiles and the focused clean
 behavioral run passed. Phase 1 remains open on its reduction-budget item;
 Phase 2 is a storage foundation, not completion of authored/device/transient
 state separation or legacy-format normalization. Phases 3–6 are not started.
 
-The 1,294-line reduction includes 306 lines of compile-disabled App Intents draft
+The cumulative reduction includes 306 lines of compile-disabled App Intents draft
 code. Active App Intents remain in `Threshold/App/AppIntents.swift`. The unused
 sphere-projection/space-warp section factories were removed after their callers
 had already moved to the live transformation cards.
@@ -163,3 +171,37 @@ and formula-invalidation coverage is retained.
 - Local logs: `.build/swift-refactor-baseline/` (`*-checkpoint-final.log`).
 - Full-suite, Release, visual/device, signed iCloud, performance, and Quick Look
   render-gate acceptance remain unchecked for final completion.
+
+
+## Checkpoint 2B — codec/accessor batch implemented and validated
+
+This batch removes 590 further production Swift lines: 198 in the preset codec/
+projection and 392 in settings accessors. Phase 2 now accounts for 985 net lines
+against its 6,000-line target; 5,015 remain in that allocation. Total reduction
+is 1,884 lines (1.95%), leaving 36,679 lines to remove for the 40% threshold.
+
+- The wire schema retains every previously emitted key and captured export field.
+- Optional fields retain absence semantics; core defaults retain canonical
+  fallback, while AO and tone-map omissions retain their legacy zero defaults.
+- Alias, primitive, audio, warp-group, visibility-tag, and module migrations remain
+  explicit. Runtime legacy/canonical override precedence is unchanged.
+- Ordinary domain forwarding retains writable key-path syntax, scalar clamping,
+  locking, persistence suppression, and effect preset behavior. Geometry targets,
+  animation composition, shader selection, and exceptional setters stay explicit.
+- New focused coverage: sparse legacy fallback precedence and the 29 forwarded
+  scalar range contracts.
+- macOS Debug compile, including Quick Look targets: passed.
+- iOS and visionOS generic-device Debug compiles: passed.
+- Single clean serial focused run: 126 tests across 13 suites passed.
+- Focused suites: ParameterCatalogTests, ParameterCompositionTests,
+  SceneStatePersistenceTests, FractalPresetPersistenceTests,
+  QualityConfigCodableTests, SpaceModuleTests, RetiredEffectCompatibilityTests,
+  SurfaceEffectTests, ScenePreparationTests, SceneFrameEvaluatorTests,
+  AnimationKeyframeBatchTests, AnimationSceneStateTests, PresetCatalogVisibilityTests.
+- Logs: `.build/swift-refactor-baseline/` (`mac-phase-2b.log`,
+  `ios-phase-2b.log`, `vision-phase-2b.log`, `tests-phase-2b.log`).
+- Full-suite, Release, visual/device, signed iCloud, performance, and Quick Look
+  render-gate acceptance remain open.
+
+Authored/device/transient state partitioning and full normalization of legacy
+restore overlays remain open; this checkpoint does not close Phase 2.

@@ -5,6 +5,29 @@ import Testing
 @Suite("SceneState — canonical capture and restore")
 struct SceneStatePersistenceTests {
 
+    @Test("Sparse legacy projection retains field-specific canonical fallback rules")
+    func sparseLegacyProjectionFallbacks() throws {
+        let source = RenderSettings()
+        source.withPersistenceSuppressed {
+            source.aoStrength = 0.6
+            source.tonemapStrength = 0.7
+            source.colorSchemeVibrance = 0.63
+        }
+        let preset = FractalPreset.fromSettings(source, name: "Sparse projection")
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(preset)) as? [String: Any])
+        for key in ["aoStrength", "tonemapStrength", "colorSchemeVibrance"] { json.removeValue(forKey: key) }
+        let decoded = try JSONDecoder().decode(FractalPreset.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(decoded.sceneState?.color.aoStrength == 0.6)
+        #expect(decoded.aoStrength == 0)
+        #expect(decoded.tonemapStrength == 0)
+        #expect(decoded.colorSchemeVibrance == 0.63)
+        let restored = RenderSettings()
+        decoded.apply(to: restored, scope: .session)
+        #expect(restored.aoStrength == 0)
+        #expect(restored.tonemapStrength == 0)
+        #expect(restored.colorSchemeVibrance == 0.63)
+    }
+
     private struct CanonicalOnlyPreset: Encodable {
         let id: UUID
         let name: String

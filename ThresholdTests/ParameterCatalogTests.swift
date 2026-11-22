@@ -24,6 +24,34 @@ import Foundation
 @Suite("Parameter catalog — single-source-of-truth invariants")
 struct ParameterCatalogTests {
 
+    @Test("Domain scalar setters preserve each control's range", arguments: [
+        ControlCatalog.colorIterations, ControlCatalog.colorSchemeContrast,
+        ControlCatalog.colorSchemeGamma, ControlCatalog.colorSchemeVibrance,
+        ControlCatalog.lightingSoftness, ControlCatalog.cellShadingLevels,
+        ControlCatalog.aoStrength, ControlCatalog.tonemapStrength,
+        ControlCatalog.vignetteStrength, ControlCatalog.colorSchemeCurve,
+        ControlCatalog.colorSchemeShadows, ControlCatalog.colorSchemeHighlights,
+        ControlCatalog.foveationStrength, ControlCatalog.coneMarchStrength,
+        ControlCatalog.overRelaxationMax, ControlCatalog.boundingShapeRadius,
+        ControlCatalog.boundingShapeShadowDepth, ControlCatalog.boundSpaceWidth,
+        ControlCatalog.boundSpaceDepth, ControlCatalog.boundSpaceHeight,
+        ControlCatalog.boundAmbientStrength, ControlCatalog.surroundingsStrength,
+        ControlCatalog.surroundingsReach, ControlCatalog.surroundingsBlendWidth,
+        ControlCatalog.sphericalInversionRadius, ControlCatalog.sphereProjectionBlend,
+        ControlCatalog.sphereProjectionRadius, ControlCatalog.deIterationMismatch,
+        ControlCatalog.platformRadius
+    ])
+    func domainSetterRanges(_ spec: ControlSpec) throws {
+        let descriptor = try #require(ParameterCatalog.allByID[spec.id])
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            descriptor.settings.write(settings, spec.range.lowerBound - 1000)
+            #expect(descriptor.settings.read(settings) == spec.range.lowerBound)
+            descriptor.settings.write(settings, spec.range.upperBound + 1000)
+            #expect(descriptor.settings.read(settings) == spec.range.upperBound)
+        }
+    }
+
     // MARK: Catalog ⇄ ControlCatalog (the migration's golden net)
 
     @Test("Routed descriptors exactly cover ControlCatalog.allSpecs (no spec without descriptor, none extra)")

@@ -172,6 +172,10 @@ struct SceneDisplayState: Codable, Equatable {
         platformEnabled = config.platformEnabled
     }
 
+    var resolvedSurfaceEffect: SurfaceEffectConfig {
+        surfaceEffect ?? (lightingMode == .simple ? .simple(ambient: simpleAmbientFill) : .standard)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case spotlightBrightness
         case lightMotionSpeed
@@ -246,25 +250,28 @@ struct SceneState: Codable, Equatable {
     init() {}
 
     init(capturing settings: RenderSettings, immersionStyle: String? = nil) {
-        geometry = settings.geometryConfig
-        color = settings.colorConfig
-        lighting = settings.lightingConfig
-        quality = SceneQualityState(settings.qualityConfig)
-        display = SceneDisplayState(settings.displayConfig)
-        safetyBubble = settings.safetyBubbleConfig
-        handAttraction = settings.handAttractionConfig
-        audioReactive = settings.audioReactiveConfig
-        space = SceneSpaceState(
-            warpStrength: settings.spaceWarpStrength,
-            warpOrigin: settings.spaceWarpOrigin,
-            warpAxis: settings.spaceWarpAxis,
-            warpStack: settings.spaceWarpStack
-        )
-        motion = SceneMotionState(
-            infiniteZoomEnabled: settings.infiniteZoomEnabled,
-            infiniteZoomRate: settings.infiniteZoomRate
-        )
-        presentation = ScenePresentationState(immersionStyle: immersionStyle)
+        self.init()
+        settings.withSceneTransaction {
+            geometry = settings.geometryConfig
+            color = settings.colorConfig
+            lighting = settings.lightingConfig
+            quality = SceneQualityState(settings.qualityConfig)
+            display = SceneDisplayState(settings.displayConfig)
+            safetyBubble = settings.safetyBubbleConfig
+            handAttraction = settings.handAttractionConfig
+            audioReactive = settings.audioReactiveConfig
+            space = SceneSpaceState(
+                warpStrength: settings.spaceWarpStrength,
+                warpOrigin: settings.spaceWarpOrigin,
+                warpAxis: settings.spaceWarpAxis,
+                warpStack: settings.spaceWarpStack
+            )
+            motion = SceneMotionState(
+                infiniteZoomEnabled: settings.infiniteZoomEnabled,
+                infiniteZoomRate: settings.infiniteZoomRate
+            )
+            presentation = ScenePresentationState(immersionStyle: immersionStyle)
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -452,8 +459,7 @@ struct FractalPreset: Codable, Identifiable {
     var name: String
     /// User-authored labels used to build flexible collections in Explore.
     /// Empty for scenes written before tagging was introduced.
-    var tags: [String]
-    /// Platform gate. Optional so files written before the field existed decode
+    var tags: [String] = [] /// Platform gate. Optional so files written before the field existed decode
     /// to `nil` (unrestricted) after the legacy-tag shim runs.
     var platformVisibility: PlatformVisibility?
     /// Folder category this file was last saved into, relative to its kind root
@@ -472,34 +478,28 @@ struct FractalPreset: Codable, Identifiable {
     /// saved before this field existed (backward-compatible).
     var updatedAt: Date
     var thumbnailData: Data?  // PNG image data
-    var rating: Int  // 0-5 stars
+    var rating: Int = 0 // 0-5 stars
     
     // Common settings
-    var fractalIterations: Int
-    var maxRaySteps: Int
-    var colorMix: Float
-    var colorIterations: Float
-    var position: SIMD3<Float>
-    var scale: Float
-
-    // Scene-style settings
-    var fractalType: FractalModelType
-    var colorScheme: ColorScheme
-    var colorSchemeSaturation: Float
-    var colorSchemeContrast: Float
-    var colorSchemeGamma: Float
-    var colorSchemeVibrance: Float?
-    var colorSchemeCurve: Float?
-    var colorSchemeShadows: Float?
-    var colorSchemeHighlights: Float?
-    
-    // Mandelbox parameters
-    var minDistance: Float
-    var fractalScale: Float
-    var foldingLimit: Float
-    var sphereRadius: Float
-    
-    // Formula parameters (non-Mandelbox fractal types)
+    var fractalIterations: Int = QualityConfig.defaultFractalIterations
+    var maxRaySteps: Int = QualityConfig.defaultMaxRaySteps
+    var colorMix: Float = 0.5
+    var colorIterations: Float = 8.0
+    var position: SIMD3<Float> = .zero
+    var scale: Float = 1.0 // Scene-style settings
+    var fractalType: FractalModelType = .mandelbox
+    var colorScheme: ColorScheme = .classic
+    var colorSchemeSaturation: Float = 1.7
+    var colorSchemeContrast: Float = 1.08
+    var colorSchemeGamma: Float = 0.85
+    var colorSchemeVibrance: Float? = 0.8
+    var colorSchemeCurve: Float? = 0.0
+    var colorSchemeShadows: Float? = -0.018
+    var colorSchemeHighlights: Float? = 0.02 // Mandelbox parameters
+    var minDistance: Float = 0.8
+    var fractalScale: Float = 2.8
+    var foldingLimit: Float = 1.0
+    var sphereRadius: Float = 0.5 // Formula parameters (non-Mandelbox fractal types)
     // Stored as raw float array [0..15] to avoid C-struct Codable issues.
     var formulaParamValues: [Float]?
     
@@ -692,36 +692,152 @@ struct FractalPreset: Codable, Identifiable {
     init(id: UUID = UUID(), name: String, createdAt: Date = Date(), updatedAt: Date? = nil, thumbnailData: Data? = nil) {
         self.id = id
         self.name = name
-        self.tags = []
         self.createdAt = createdAt
         self.updatedAt = updatedAt ?? createdAt
         self.thumbnailData = thumbnailData
-        self.rating = 0
-        
-        // Initialize with defaults (DE budget = the Low quality preset, so a
-        // preset built without explicit quality opens at the factory default)
-        self.fractalIterations = QualityConfig.defaultFractalIterations
-        self.maxRaySteps = QualityConfig.defaultMaxRaySteps
-        self.colorMix = 0.5
-        self.colorIterations = 8.0
-        self.position = .zero
-        self.scale = 1.0
-
-        self.fractalType = .mandelbox
-        self.colorScheme = .classic
-        self.colorSchemeSaturation = 1.7
-        self.colorSchemeContrast = 1.08
-        self.colorSchemeGamma = 0.85
-        self.colorSchemeVibrance = 0.8
-        self.colorSchemeCurve = 0.0
-        self.colorSchemeShadows = -0.018
-        self.colorSchemeHighlights = 0.02
-        
-        self.minDistance = 0.8
-        self.fractalScale = 2.8
-        self.foldingLimit = 1.0
-        self.sphereRadius = 0.5
     }
+
+    /// One typed compatibility schema owns flat-field I/O and canonical export
+    /// projection. Format migrations and restore policy remain explicit below.
+    private struct LegacySceneField: Sendable {
+        let decode: @Sendable (inout FractalPreset, KeyedDecodingContainer<CodingKeys>, SceneState?) throws -> Void
+        let encode: @Sendable (FractalPreset, inout KeyedEncodingContainer<CodingKeys>) throws -> Void
+        let capture: @Sendable (inout FractalPreset, SceneState) -> Void
+
+        init<Value: Codable & Sendable>(
+            required key: CodingKeys,
+            _ path: WritableKeyPath<FractalPreset, Value> & Sendable,
+            canonical: KeyPath<SceneState, Value> & Sendable
+        ) {
+            decode = { preset, container, state in
+                let value = try container.decodeIfPresent(Value.self, forKey: key)
+                    ?? state?[keyPath: canonical] ?? preset[keyPath: path]
+                preset[keyPath: path] = value
+            }
+            encode = { preset, container in try container.encode(preset[keyPath: path], forKey: key) }
+            capture = { $0[keyPath: path] = $1[keyPath: canonical] }
+        }
+
+        init<Value: Codable & Sendable>(
+            optional key: CodingKeys,
+            _ path: WritableKeyPath<FractalPreset, Value?> & Sendable,
+            canonical: (KeyPath<SceneState, Value> & Sendable)? = nil
+        ) {
+            decode = { preset, container, _ in
+                preset[keyPath: path] = try container.decodeIfPresent(Value.self, forKey: key)
+            }
+            encode = { preset, container in try container.encodeIfPresent(preset[keyPath: path], forKey: key) }
+            capture = { preset, state in
+                if let canonical { preset[keyPath: path] = state[keyPath: canonical] }
+            }
+        }
+
+        init<Value: Codable & Sendable>(
+            defaulted key: CodingKeys,
+            _ path: WritableKeyPath<FractalPreset, Value?> & Sendable,
+            canonical: (KeyPath<SceneState, Value> & Sendable)? = nil,
+            fallback: Value,
+            inheritCanonical: Bool = true
+        ) {
+            decode = { preset, container, state in
+                preset[keyPath: path] = try container.decodeIfPresent(Value.self, forKey: key)
+                    ?? (inheritCanonical ? canonical.flatMap { state?[keyPath: $0] } : nil) ?? fallback
+            }
+            encode = { preset, container in try container.encodeIfPresent(preset[keyPath: path], forKey: key) }
+            capture = { preset, state in
+                if let canonical { preset[keyPath: path] = state[keyPath: canonical] }
+            }
+        }
+    }
+
+    private static let legacySceneFields: [LegacySceneField] = [
+        LegacySceneField(required: .fractalIterations, \.fractalIterations, canonical: \SceneState.quality.baseFractalIterations),
+        LegacySceneField(required: .maxRaySteps, \.maxRaySteps, canonical: \SceneState.quality.baseMaxRaySteps),
+        LegacySceneField(required: .colorMix, \.colorMix, canonical: \SceneState.color.colorMix),
+        LegacySceneField(required: .colorIterations, \.colorIterations, canonical: \SceneState.color.colorIterations),
+        LegacySceneField(required: .position, \.position, canonical: \SceneState.geometry.position),
+        LegacySceneField(required: .scale, \.scale, canonical: \SceneState.geometry.scale),
+        LegacySceneField(required: .fractalType, \.fractalType, canonical: \SceneState.geometry.fractalType),
+        LegacySceneField(required: .colorScheme, \.colorScheme, canonical: \SceneState.color.colorScheme),
+        LegacySceneField(required: .colorSchemeSaturation, \.colorSchemeSaturation, canonical: \SceneState.color.colorSchemeSaturation),
+        LegacySceneField(required: .colorSchemeContrast, \.colorSchemeContrast, canonical: \SceneState.color.colorSchemeContrast),
+        LegacySceneField(required: .colorSchemeGamma, \.colorSchemeGamma, canonical: \SceneState.color.colorSchemeGamma),
+        LegacySceneField(defaulted: .colorSchemeVibrance, \.colorSchemeVibrance, canonical: \SceneState.color.colorSchemeVibrance, fallback: 0.8),
+        LegacySceneField(defaulted: .colorSchemeCurve, \.colorSchemeCurve, canonical: \SceneState.color.colorSchemeCurve, fallback: 0.0),
+        LegacySceneField(defaulted: .colorSchemeShadows, \.colorSchemeShadows, canonical: \SceneState.color.colorSchemeShadows, fallback: -0.018),
+        LegacySceneField(defaulted: .colorSchemeHighlights, \.colorSchemeHighlights, canonical: \SceneState.color.colorSchemeHighlights, fallback: 0.02),
+        LegacySceneField(required: .minDistance, \.minDistance, canonical: \SceneState.geometry.minDistance),
+        LegacySceneField(required: .fractalScale, \.fractalScale, canonical: \SceneState.geometry.fractalScale),
+        LegacySceneField(required: .foldingLimit, \.foldingLimit, canonical: \SceneState.geometry.foldingLimit),
+        LegacySceneField(required: .sphereRadius, \.sphereRadius, canonical: \SceneState.geometry.sphereRadius),
+        LegacySceneField(optional: .resolutionScale, \.resolutionScale),
+        LegacySceneField(optional: .worldRotationX, \.worldRotationX, canonical: \SceneState.geometry.worldRotation.imag.x),
+        LegacySceneField(optional: .worldRotationY, \.worldRotationY, canonical: \SceneState.geometry.worldRotation.imag.y),
+        LegacySceneField(optional: .worldRotationZ, \.worldRotationZ, canonical: \SceneState.geometry.worldRotation.imag.z),
+        LegacySceneField(optional: .worldRotationW, \.worldRotationW, canonical: \SceneState.geometry.worldRotation.real),
+        LegacySceneField(optional: .detailScale, \.detailScale, canonical: \SceneState.geometry.detailScale),
+        LegacySceneField(optional: .safetyBubbleEnabled, \.safetyBubbleEnabled, canonical: \SceneState.safetyBubble.enabled),
+        LegacySceneField(optional: .safetyBubbleRadius, \.safetyBubbleRadius, canonical: \SceneState.safetyBubble.radius),
+        LegacySceneField(optional: .safetyBubbleShape, \.safetyBubbleShape, canonical: \SceneState.safetyBubble.shape),
+        LegacySceneField(optional: .safetyBubbleBlend, \.safetyBubbleBlend, canonical: \SceneState.safetyBubble.strength),
+        LegacySceneField(optional: .sphericalInversionMode, \.sphericalInversionMode, canonical: \SceneState.display.sphericalInversionMode),
+        LegacySceneField(optional: .sphericalInversionRadius, \.sphericalInversionRadius, canonical: \SceneState.display.sphericalInversionRadius),
+        LegacySceneField(optional: .sphereProjectionEnabled, \.sphereProjectionEnabled, canonical: \SceneState.display.sphereProjectionEnabled),
+        LegacySceneField(optional: .sphereProjectionBlend, \.sphereProjectionBlend, canonical: \SceneState.display.sphereProjectionBlend),
+        LegacySceneField(optional: .sphereProjectionRadius, \.sphereProjectionRadius, canonical: \SceneState.display.sphereProjectionRadius),
+        LegacySceneField(optional: .deIterationMismatch, \.deIterationMismatch, canonical: \SceneState.display.deIterationMismatch),
+        LegacySceneField(optional: .spotlightBrightness, \.spotlightBrightness, canonical: \SceneState.display.spotlightBrightness),
+        LegacySceneField(optional: .lightMotionSpeed, \.lightMotionSpeed, canonical: \SceneState.display.lightMotionSpeed),
+        LegacySceneField(optional: .surfaceEffect, \.surfaceEffect, canonical: \SceneState.display.resolvedSurfaceEffect),
+        LegacySceneField(optional: .simpleAmbientFill, \.simpleAmbientFill, canonical: \SceneState.display.simpleAmbientFill),
+        LegacySceneField(optional: .lightingMode, \.lightingMode, canonical: \SceneState.display.lightingMode),
+        LegacySceneField(optional: .lightingPreset, \.lightingPreset, canonical: \SceneState.lighting.lightingPreset),
+        LegacySceneField(optional: .hueRotationEffect, \.hueRotationEffect, canonical: \SceneState.lighting.hueRotationEffect),
+        LegacySceneField(optional: .pulseEffect, \.pulseEffect, canonical: \SceneState.lighting.pulseEffect),
+        LegacySceneField(optional: .glowEffect, \.glowEffect, canonical: \SceneState.lighting.glowEffect),
+        LegacySceneField(optional: .bloomEffect, \.bloomEffect, canonical: \SceneState.lighting.bloomEffect),
+        LegacySceneField(optional: .edgeDetectionEffect, \.edgeDetectionEffect, canonical: \SceneState.lighting.edgeDetectionEffect),
+        LegacySceneField(optional: .convolutionEffect, \.convolutionEffect, canonical: \SceneState.lighting.convolutionEffect),
+        LegacySceneField(optional: .fogEffect, \.fogEffect, canonical: \SceneState.lighting.fogEffect),
+        LegacySceneField(optional: .gradientCycleEffect, \.gradientCycleEffect, canonical: \SceneState.lighting.gradientCycleEffect),
+        LegacySceneField(optional: .linearRailEffect, \.linearRailEffect, canonical: \SceneState.lighting.linearRailEffect),
+        LegacySceneField(optional: .colorSchemeAutoTransition, \.colorSchemeAutoTransition, canonical: \SceneState.color.colorSchemeAutoTransition),
+        LegacySceneField(optional: .colorSchemeAutoInterval, \.colorSchemeAutoInterval, canonical: \SceneState.color.colorSchemeAutoInterval),
+        LegacySceneField(optional: .colorSchemeTransitionDuration, \.colorSchemeTransitionDuration, canonical: \SceneState.color.colorSchemeTransitionDuration),
+        LegacySceneField(optional: .gradientState, \.gradientState, canonical: \SceneState.color.gradientState),
+        LegacySceneField(optional: .lightingSoftness, \.lightingSoftness, canonical: \SceneState.color.lightingSoftness),
+        LegacySceneField(optional: .platformEnabled, \.platformEnabled, canonical: \SceneState.display.platformEnabled),
+        LegacySceneField(optional: .mixedModeScene, \.mixedModeScene),
+        LegacySceneField(optional: .boundingShapeEnabled, \.boundingShapeEnabled, canonical: \SceneState.quality.boundingShapeEnabled),
+        LegacySceneField(optional: .boundingShapeRadius, \.boundingShapeRadius, canonical: \SceneState.quality.boundingShapeRadius),
+        LegacySceneField(optional: .boundingShapeFogMode, \.boundingShapeFogMode, canonical: \SceneState.quality.boundingShapeFogMode),
+        LegacySceneField(optional: .boundingShapeShadowDepth, \.boundingShapeShadowDepth, canonical: \SceneState.quality.boundingShapeShadowDepth),
+        LegacySceneField(optional: .boundingShapeType, \.boundingShapeType, canonical: \SceneState.quality.boundingShapeType),
+        LegacySceneField(optional: .boundToSpaceEnabled, \.boundToSpaceEnabled, canonical: \SceneState.quality.boundToSpaceEnabled),
+        LegacySceneField(optional: .boundToSpaceMode, \.boundToSpaceMode, canonical: \SceneState.quality.boundToSpaceMode),
+        LegacySceneField(optional: .boundSpaceWidth, \.boundSpaceWidth, canonical: \SceneState.quality.boundSpaceWidth),
+        LegacySceneField(optional: .boundSpaceDepth, \.boundSpaceDepth, canonical: \SceneState.quality.boundSpaceDepth),
+        LegacySceneField(optional: .boundSpaceHeight, \.boundSpaceHeight, canonical: \SceneState.quality.boundSpaceHeight),
+        LegacySceneField(optional: .boundAmbientStrength, \.boundAmbientStrength, canonical: \SceneState.quality.boundAmbientStrength),
+        LegacySceneField(optional: .envScrunchEnabled, \.envScrunchEnabled, canonical: \SceneState.quality.envScrunchEnabled),
+        LegacySceneField(optional: .envScrunchMode, \.envScrunchMode, canonical: \SceneState.quality.envScrunchMode),
+        LegacySceneField(optional: .envScrunchStrength, \.envScrunchStrength, canonical: \SceneState.quality.envScrunchStrength),
+        LegacySceneField(optional: .envScrunchReach, \.envScrunchReach, canonical: \SceneState.quality.envScrunchReach),
+        LegacySceneField(optional: .envScrunchContain, \.envScrunchContain, canonical: \SceneState.quality.envScrunchContain),
+        LegacySceneField(optional: .envScrunchContainFeather, \.envScrunchContainFeather, canonical: \SceneState.quality.envScrunchContainFeather),
+        LegacySceneField(optional: .platformRadius, \.platformRadius, canonical: \SceneState.display.platformRadius),
+        LegacySceneField(optional: .cellShadingEnabled, \.cellShadingEnabled, canonical: \SceneState.color.cellShadingEnabled),
+        LegacySceneField(optional: .cellShadingLevels, \.cellShadingLevels, canonical: \SceneState.color.cellShadingLevels),
+        LegacySceneField(defaulted: .aoStrength, \.aoStrength, canonical: \SceneState.color.aoStrength, fallback: 0.0, inheritCanonical: false),
+        LegacySceneField(defaulted: .tonemapStrength, \.tonemapStrength, canonical: \SceneState.color.tonemapStrength, fallback: 0.0, inheritCanonical: false),
+        LegacySceneField(optional: .lightVariationRate, \.lightVariationRate, canonical: \SceneState.lighting.lightVariationRate),
+        LegacySceneField(optional: .beatFlashEffect, \.beatFlashEffect, canonical: \SceneState.lighting.beatFlashEffect),
+        LegacySceneField(optional: .polarRotationEffect, \.polarRotationEffect, canonical: \SceneState.lighting.polarRotationEffect),
+        LegacySceneField(optional: .juliaDriftEffect, \.juliaDriftEffect, canonical: \SceneState.lighting.juliaDriftEffect),
+        LegacySceneField(optional: .safetyBubbleFadeEnabled, \.safetyBubbleFadeEnabled, canonical: \SceneState.safetyBubble.fadeEnabled),
+        LegacySceneField(optional: .safetyBubbleFadeWidth, \.safetyBubbleFadeWidth, canonical: \SceneState.safetyBubble.fadeWidth),
+        LegacySceneField(optional: .handAttraction, \.handAttraction, canonical: \SceneState.handAttraction),
+    ]
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -733,33 +849,30 @@ struct FractalPreset: Codable, Identifiable {
             && container.contains(.colorIterations)
             && container.contains(.position)
             && container.contains(.scale)
-        id = try container.decode(UUID.self, forKey: .id)
-        name = try container.decode(String.self, forKey: .name)
+        let decodedID = try container.decode(UUID.self, forKey: .id)
+        let decodedName = try container.decode(String.self, forKey: .name)
         let rawTags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
         // Reserved visibility tags are a legacy encoding of `platformVisibility`:
         // strip them from the user-facing tag list now that the field is
         // authoritative, and derive the field when an older file only has tags.
-        tags = rawTags.filter { !PlatformVisibility.isReservedTag($0) }
-        platformVisibility = try container.decodeIfPresent(PlatformVisibility.self, forKey: .platformVisibility)
+        let decodedPlatformVisibility = try container.decodeIfPresent(PlatformVisibility.self, forKey: .platformVisibility)
             ?? PlatformVisibility.fromLegacyTags(rawTags)
-        categoryPath = try container.decodeIfPresent([String].self, forKey: .categoryPath)
-        jumpingOff = try container.decodeIfPresent(Bool.self, forKey: .jumpingOff)
-        createdAt = try container.decode(Date.self, forKey: .createdAt)
-        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
-        thumbnailData = try container.decodeIfPresent(Data.self, forKey: .thumbnailData)
-        rating = try container.decodeIfPresent(Int.self, forKey: .rating) ?? 0
-        fractalIterations = try container.decodeIfPresent(Int.self, forKey: .fractalIterations)
-            ?? decodedSceneState?.quality.baseFractalIterations ?? QualityConfig.defaultFractalIterations
-        maxRaySteps = try container.decodeIfPresent(Int.self, forKey: .maxRaySteps)
-            ?? decodedSceneState?.quality.baseMaxRaySteps ?? QualityConfig.defaultMaxRaySteps
-        colorMix = try container.decodeIfPresent(Float.self, forKey: .colorMix)
-            ?? decodedSceneState?.color.colorMix ?? 0.5
-        colorIterations = try container.decodeIfPresent(Float.self, forKey: .colorIterations)
-            ?? decodedSceneState?.color.colorIterations ?? 8.0
-        position = try container.decodeIfPresent(SIMD3<Float>.self, forKey: .position)
-            ?? decodedSceneState?.geometry.position ?? .zero
-        scale = try container.decodeIfPresent(Float.self, forKey: .scale)
-            ?? decodedSceneState?.geometry.scale ?? 1.0
+        let decodedCategoryPath = try container.decodeIfPresent([String].self, forKey: .categoryPath)
+        let decodedJumpingOff = try container.decodeIfPresent(Bool.self, forKey: .jumpingOff)
+        let decodedCreatedAt = try container.decode(Date.self, forKey: .createdAt)
+        let decodedUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? decodedCreatedAt
+        let decodedThumbnailData = try container.decodeIfPresent(Data.self, forKey: .thumbnailData)
+        let decodedRating = try container.decodeIfPresent(Int.self, forKey: .rating) ?? 0
+        self.init(id: decodedID, name: decodedName, createdAt: decodedCreatedAt,
+                  updatedAt: decodedUpdatedAt, thumbnailData: decodedThumbnailData)
+        tags = rawTags.filter { !PlatformVisibility.isReservedTag($0) }
+        platformVisibility = decodedPlatformVisibility
+        categoryPath = decodedCategoryPath
+        jumpingOff = decodedJumpingOff
+        rating = decodedRating
+        for field in Self.legacySceneFields {
+            try field.decode(&self, container, decodedSceneState)
+        }
         // Peek the raw fractalType marker BEFORE it maps through the alias so we
         // can detect a legacy "mandelboxSphereProjection" scene. The type itself
         // decodes to `.mandelbox` (FractalModelType back-compat alias); the
@@ -773,56 +886,14 @@ struct FractalPreset: Codable, Identifiable {
             }
             return false
         }()
-        fractalType = try container.decodeIfPresent(FractalModelType.self, forKey: .fractalType)
-            ?? decodedSceneState?.geometry.fractalType ?? .mandelbox
-        colorScheme = try container.decodeIfPresent(ColorScheme.self, forKey: .colorScheme)
-            ?? decodedSceneState?.color.colorScheme ?? .classic
-        colorSchemeSaturation = try container.decodeIfPresent(Float.self, forKey: .colorSchemeSaturation)
-            ?? decodedSceneState?.color.colorSchemeSaturation ?? 1.7
-        colorSchemeContrast = try container.decodeIfPresent(Float.self, forKey: .colorSchemeContrast)
-            ?? decodedSceneState?.color.colorSchemeContrast ?? 1.08
-        colorSchemeGamma = try container.decodeIfPresent(Float.self, forKey: .colorSchemeGamma)
-            ?? decodedSceneState?.color.colorSchemeGamma ?? 0.85
-        colorSchemeVibrance = try container.decodeIfPresent(Float.self, forKey: .colorSchemeVibrance)
-            ?? decodedSceneState?.color.colorSchemeVibrance ?? 0.8
-        colorSchemeCurve = try container.decodeIfPresent(Float.self, forKey: .colorSchemeCurve)
-            ?? decodedSceneState?.color.colorSchemeCurve ?? 0.0
-        colorSchemeShadows = try container.decodeIfPresent(Float.self, forKey: .colorSchemeShadows)
-            ?? decodedSceneState?.color.colorSchemeShadows ?? -0.018
-        colorSchemeHighlights = try container.decodeIfPresent(Float.self, forKey: .colorSchemeHighlights)
-            ?? decodedSceneState?.color.colorSchemeHighlights ?? 0.02
-        minDistance = try container.decodeIfPresent(Float.self, forKey: .minDistance)
-            ?? decodedSceneState?.geometry.minDistance ?? 0.8
-        fractalScale = try container.decodeIfPresent(Float.self, forKey: .fractalScale)
-            ?? decodedSceneState?.geometry.fractalScale ?? 2.8
-        foldingLimit = try container.decodeIfPresent(Float.self, forKey: .foldingLimit)
-            ?? decodedSceneState?.geometry.foldingLimit ?? 1.0
-        sphereRadius = try container.decodeIfPresent(Float.self, forKey: .sphereRadius)
-            ?? decodedSceneState?.geometry.sphereRadius ?? 0.5
         formulaParamValues = try container.decodeIfPresent([Float].self, forKey: .formulaParamValues)
             ?? decodedSceneState.map { state in
                 (0..<16).map { FormulaCatalog.getParam(state.geometry.formulaParams, index: $0) }
             }
-        resolutionScale = try container.decodeIfPresent(Float.self, forKey: .resolutionScale)
         let decodedTileSize = try container.decodeIfPresent(Int.self, forKey: .tileSize)
         tileSize = decodedTileSize == 2 ? nil : decodedTileSize  // Old "Quad Shared" mode removed → degrade to fragment
-        worldRotationX = try container.decodeIfPresent(Float.self, forKey: .worldRotationX)
-        worldRotationY = try container.decodeIfPresent(Float.self, forKey: .worldRotationY)
-        worldRotationZ = try container.decodeIfPresent(Float.self, forKey: .worldRotationZ)
-        worldRotationW = try container.decodeIfPresent(Float.self, forKey: .worldRotationW)
-        detailScale = try container.decodeIfPresent(Float.self, forKey: .detailScale)
-        safetyBubbleEnabled = try container.decodeIfPresent(Bool.self, forKey: .safetyBubbleEnabled)
-        safetyBubbleRadius = try container.decodeIfPresent(Float.self, forKey: .safetyBubbleRadius)
-        safetyBubbleShape = try container.decodeIfPresent(Float.self, forKey: .safetyBubbleShape)
-        safetyBubbleBlend = try container.decodeIfPresent(Float.self, forKey: .safetyBubbleBlend)
 
         // Space module (domain transforms) — optional; older files have none.
-        sphericalInversionMode = try container.decodeIfPresent(SphericalInversionMode.self, forKey: .sphericalInversionMode)
-        sphericalInversionRadius = try container.decodeIfPresent(Float.self, forKey: .sphericalInversionRadius)
-        sphereProjectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .sphereProjectionEnabled)
-        sphereProjectionBlend = try container.decodeIfPresent(Float.self, forKey: .sphereProjectionBlend)
-        sphereProjectionRadius = try container.decodeIfPresent(Float.self, forKey: .sphereProjectionRadius)
-        deIterationMismatch = try container.decodeIfPresent(Float.self, forKey: .deIterationMismatch)
         // Heal repeat groups split by an interloper op — external files can't be
         // trusted to keep one groupID contiguous (see `normalizingGroupContiguity`).
         spaceWarpOps = try container.decodeIfPresent([SpaceWarpOpValue].self, forKey: .spaceWarpOps)?
@@ -859,30 +930,10 @@ struct FractalPreset: Codable, Identifiable {
         }
 
         // v2.0 modular lighting effects
-        spotlightBrightness = try container.decodeIfPresent(Float.self, forKey: .spotlightBrightness)
-        lightMotionSpeed = try container.decodeIfPresent(Float.self, forKey: .lightMotionSpeed)
-        surfaceEffect = try container.decodeIfPresent(SurfaceEffectConfig.self, forKey: .surfaceEffect)
-        simpleAmbientFill = try container.decodeIfPresent(Float.self, forKey: .simpleAmbientFill)
-        lightingMode = try container.decodeIfPresent(LightingMode.self, forKey: .lightingMode)
-        lightingPreset = try container.decodeIfPresent(LightingPreset.self, forKey: .lightingPreset)
-        hueRotationEffect = try container.decodeIfPresent(HueRotationEffect.self, forKey: .hueRotationEffect)
-        pulseEffect = try container.decodeIfPresent(PulseEffect.self, forKey: .pulseEffect)
-        glowEffect = try container.decodeIfPresent(GlowEffect.self, forKey: .glowEffect)
-        bloomEffect = try container.decodeIfPresent(BloomEffect.self, forKey: .bloomEffect)
-        edgeDetectionEffect = try container.decodeIfPresent(EdgeDetectionEffect.self, forKey: .edgeDetectionEffect)
-        convolutionEffect = try container.decodeIfPresent(ConvolutionEffect.self, forKey: .convolutionEffect)
-        fogEffect = try container.decodeIfPresent(FogEffect.self, forKey: .fogEffect)
-        gradientCycleEffect = try container.decodeIfPresent(GradientCycleEffect.self, forKey: .gradientCycleEffect)
-        linearRailEffect = try container.decodeIfPresent(LinearRailEffect.self, forKey: .linearRailEffect)
         
         // Color scheme auto-transition
-        colorSchemeAutoTransition = try container.decodeIfPresent(Bool.self, forKey: .colorSchemeAutoTransition)
-        colorSchemeAutoInterval = try container.decodeIfPresent(Float.self, forKey: .colorSchemeAutoInterval)
-        colorSchemeTransitionDuration = try container.decodeIfPresent(Float.self, forKey: .colorSchemeTransitionDuration)
         
         // v2.1 gradient coloring system
-        gradientState = try container.decodeIfPresent(GradientState.self, forKey: .gradientState)
-        lightingSoftness = try container.decodeIfPresent(Float.self, forKey: .lightingSoftness)
         // Decode legacy mappings-only field (still needed to populate audioReactiveConfig
         // when reading files written by older builds that predate audioReactiveConfig).
         musicReactiveMappings = try container.decodeIfPresent([MusicReactiveMapping].self, forKey: .musicReactiveMappings)
@@ -950,42 +1001,12 @@ struct FractalPreset: Codable, Identifiable {
         appliesLegacyFlatFields = !explicitlyCanonicalOnly && (decodedSceneState == nil || hasLegacyCore)
 
         // Additional scene state (previously dropped) — all optional/backward-compatible.
-        platformEnabled = try container.decodeIfPresent(Bool.self, forKey: .platformEnabled)
-        mixedModeScene = try container.decodeIfPresent(Bool.self, forKey: .mixedModeScene)
-        boundingShapeEnabled = try container.decodeIfPresent(Bool.self, forKey: .boundingShapeEnabled)
-        boundingShapeRadius = try container.decodeIfPresent(Float.self, forKey: .boundingShapeRadius)
         boundingShapeFogEnabled = try container.decodeIfPresent(Bool.self, forKey: .boundingShapeFogEnabled)
-        boundingShapeFogMode = try container.decodeIfPresent(Int.self, forKey: .boundingShapeFogMode)
-        boundingShapeShadowDepth = try container.decodeIfPresent(Float.self, forKey: .boundingShapeShadowDepth)
-        boundingShapeType = try container.decodeIfPresent(Float.self, forKey: .boundingShapeType)
-        boundToSpaceEnabled = try container.decodeIfPresent(Bool.self, forKey: .boundToSpaceEnabled)
-        boundToSpaceMode = try container.decodeIfPresent(Int.self, forKey: .boundToSpaceMode)
-        boundSpaceWidth = try container.decodeIfPresent(Float.self, forKey: .boundSpaceWidth)
-        boundSpaceDepth = try container.decodeIfPresent(Float.self, forKey: .boundSpaceDepth)
-        boundSpaceHeight = try container.decodeIfPresent(Float.self, forKey: .boundSpaceHeight)
-        boundAmbientStrength = try container.decodeIfPresent(Float.self, forKey: .boundAmbientStrength)
-        envScrunchEnabled = try container.decodeIfPresent(Bool.self, forKey: .envScrunchEnabled)
-        envScrunchMode = try container.decodeIfPresent(Int.self, forKey: .envScrunchMode)
-        envScrunchStrength = try container.decodeIfPresent(Float.self, forKey: .envScrunchStrength)
-        envScrunchReach = try container.decodeIfPresent(Float.self, forKey: .envScrunchReach)
-        envScrunchContain = try container.decodeIfPresent(Int.self, forKey: .envScrunchContain)
-        envScrunchContainFeather = try container.decodeIfPresent(Float.self, forKey: .envScrunchContainFeather)
-        platformRadius = try container.decodeIfPresent(Float.self, forKey: .platformRadius)
-        cellShadingEnabled = try container.decodeIfPresent(Bool.self, forKey: .cellShadingEnabled)
-        cellShadingLevels = try container.decodeIfPresent(Float.self, forKey: .cellShadingLevels)
-        aoStrength = try container.decodeIfPresent(Float.self, forKey: .aoStrength) ?? 0.0
-        tonemapStrength = try container.decodeIfPresent(Float.self, forKey: .tonemapStrength) ?? 0.0
-        lightVariationRate = try container.decodeIfPresent(Float.self, forKey: .lightVariationRate)
-        beatFlashEffect = try container.decodeIfPresent(BeatFlashEffect.self, forKey: .beatFlashEffect)
-        polarRotationEffect = try container.decodeIfPresent(PolarRotationEffect.self, forKey: .polarRotationEffect)
-        juliaDriftEffect = try container.decodeIfPresent(JuliaDriftEffect.self, forKey: .juliaDriftEffect)
-        safetyBubbleFadeEnabled = try container.decodeIfPresent(Bool.self, forKey: .safetyBubbleFadeEnabled)
-        safetyBubbleFadeWidth = try container.decodeIfPresent(Float.self, forKey: .safetyBubbleFadeWidth)
-        handAttraction = try container.decodeIfPresent(HandAttractionConfig.self, forKey: .handAttraction)
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        for field in Self.legacySceneFields { try field.encode(self, &container) }
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
         // Emit the legacy reserved tag alongside the field for one release, so
@@ -1003,72 +1024,17 @@ struct FractalPreset: Codable, Identifiable {
         try container.encode(updatedAt, forKey: .updatedAt)
         try container.encodeIfPresent(thumbnailData, forKey: .thumbnailData)
         try container.encode(rating, forKey: .rating)
-        try container.encode(fractalIterations, forKey: .fractalIterations)
-        try container.encode(maxRaySteps, forKey: .maxRaySteps)
-        try container.encode(colorMix, forKey: .colorMix)
-        try container.encode(colorIterations, forKey: .colorIterations)
-        try container.encode(position, forKey: .position)
-        try container.encode(scale, forKey: .scale)
-        try container.encode(fractalType, forKey: .fractalType)
-        try container.encode(colorScheme, forKey: .colorScheme)
-        try container.encode(colorSchemeSaturation, forKey: .colorSchemeSaturation)
-        try container.encode(colorSchemeContrast, forKey: .colorSchemeContrast)
-        try container.encode(colorSchemeGamma, forKey: .colorSchemeGamma)
-        try container.encodeIfPresent(colorSchemeVibrance, forKey: .colorSchemeVibrance)
-        try container.encodeIfPresent(colorSchemeCurve, forKey: .colorSchemeCurve)
-        try container.encodeIfPresent(colorSchemeShadows, forKey: .colorSchemeShadows)
-        try container.encodeIfPresent(colorSchemeHighlights, forKey: .colorSchemeHighlights)
-        try container.encode(minDistance, forKey: .minDistance)
-        try container.encode(fractalScale, forKey: .fractalScale)
-        try container.encode(foldingLimit, forKey: .foldingLimit)
-        try container.encode(sphereRadius, forKey: .sphereRadius)
         try container.encodeIfPresent(formulaParamValues, forKey: .formulaParamValues)
-        try container.encodeIfPresent(resolutionScale, forKey: .resolutionScale)
         try container.encodeIfPresent(tileSize, forKey: .tileSize)
-        try container.encodeIfPresent(worldRotationX, forKey: .worldRotationX)
-        try container.encodeIfPresent(worldRotationY, forKey: .worldRotationY)
-        try container.encodeIfPresent(worldRotationZ, forKey: .worldRotationZ)
-        try container.encodeIfPresent(worldRotationW, forKey: .worldRotationW)
-        try container.encodeIfPresent(detailScale, forKey: .detailScale)
-        try container.encodeIfPresent(safetyBubbleEnabled, forKey: .safetyBubbleEnabled)
-        try container.encodeIfPresent(safetyBubbleRadius, forKey: .safetyBubbleRadius)
-        try container.encodeIfPresent(safetyBubbleShape, forKey: .safetyBubbleShape)
-        try container.encodeIfPresent(safetyBubbleBlend, forKey: .safetyBubbleBlend)
 
         // Space module (domain transforms)
-        try container.encodeIfPresent(sphericalInversionMode, forKey: .sphericalInversionMode)
-        try container.encodeIfPresent(sphericalInversionRadius, forKey: .sphericalInversionRadius)
-        try container.encodeIfPresent(sphereProjectionEnabled, forKey: .sphereProjectionEnabled)
-        try container.encodeIfPresent(sphereProjectionBlend, forKey: .sphereProjectionBlend)
-        try container.encodeIfPresent(sphereProjectionRadius, forKey: .sphereProjectionRadius)
-        try container.encodeIfPresent(deIterationMismatch, forKey: .deIterationMismatch)
         try container.encodeIfPresent(spaceWarpOps, forKey: .spaceWarpOps)
 
         // v2.0 modular lighting effects
-        try container.encodeIfPresent(spotlightBrightness, forKey: .spotlightBrightness)
-        try container.encodeIfPresent(lightMotionSpeed, forKey: .lightMotionSpeed)
-        try container.encodeIfPresent(surfaceEffect, forKey: .surfaceEffect)
-        try container.encodeIfPresent(simpleAmbientFill, forKey: .simpleAmbientFill)
-        try container.encodeIfPresent(lightingMode, forKey: .lightingMode)
-        try container.encodeIfPresent(lightingPreset, forKey: .lightingPreset)
-        try container.encodeIfPresent(hueRotationEffect, forKey: .hueRotationEffect)
-        try container.encodeIfPresent(pulseEffect, forKey: .pulseEffect)
-        try container.encodeIfPresent(glowEffect, forKey: .glowEffect)
-        try container.encodeIfPresent(bloomEffect, forKey: .bloomEffect)
-        try container.encodeIfPresent(edgeDetectionEffect, forKey: .edgeDetectionEffect)
-        try container.encodeIfPresent(convolutionEffect, forKey: .convolutionEffect)
-        try container.encodeIfPresent(fogEffect, forKey: .fogEffect)
-        try container.encodeIfPresent(gradientCycleEffect, forKey: .gradientCycleEffect)
-        try container.encodeIfPresent(linearRailEffect, forKey: .linearRailEffect)
         
         // Color scheme auto-transition
-        try container.encodeIfPresent(colorSchemeAutoTransition, forKey: .colorSchemeAutoTransition)
-        try container.encodeIfPresent(colorSchemeAutoInterval, forKey: .colorSchemeAutoInterval)
-        try container.encodeIfPresent(colorSchemeTransitionDuration, forKey: .colorSchemeTransitionDuration)
         
         // v2.1 gradient coloring system
-        try container.encodeIfPresent(gradientState, forKey: .gradientState)
-        try container.encodeIfPresent(lightingSoftness, forKey: .lightingSoftness)
         // Write full config (canonical) and flat mappings (legacy compat for older builds).
         try container.encodeIfPresent(audioReactiveConfig, forKey: .audioReactiveConfig)
         try container.encodeIfPresent(audioReactiveConfig?.musicReactiveMappings ?? musicReactiveMappings,
@@ -1084,37 +1050,6 @@ struct FractalPreset: Codable, Identifiable {
         }
 
         // Additional scene state (previously dropped on save)
-        try container.encodeIfPresent(platformEnabled, forKey: .platformEnabled)
-        try container.encodeIfPresent(mixedModeScene, forKey: .mixedModeScene)
-        try container.encodeIfPresent(boundingShapeEnabled, forKey: .boundingShapeEnabled)
-        try container.encodeIfPresent(boundingShapeRadius, forKey: .boundingShapeRadius)
-        try container.encodeIfPresent(boundingShapeFogMode, forKey: .boundingShapeFogMode)
-        try container.encodeIfPresent(boundingShapeShadowDepth, forKey: .boundingShapeShadowDepth)
-        try container.encodeIfPresent(boundingShapeType, forKey: .boundingShapeType)
-        try container.encodeIfPresent(boundToSpaceEnabled, forKey: .boundToSpaceEnabled)
-        try container.encodeIfPresent(boundToSpaceMode, forKey: .boundToSpaceMode)
-        try container.encodeIfPresent(boundSpaceWidth, forKey: .boundSpaceWidth)
-        try container.encodeIfPresent(boundSpaceDepth, forKey: .boundSpaceDepth)
-        try container.encodeIfPresent(boundSpaceHeight, forKey: .boundSpaceHeight)
-        try container.encodeIfPresent(boundAmbientStrength, forKey: .boundAmbientStrength)
-        try container.encodeIfPresent(envScrunchEnabled, forKey: .envScrunchEnabled)
-        try container.encodeIfPresent(envScrunchMode, forKey: .envScrunchMode)
-        try container.encodeIfPresent(envScrunchStrength, forKey: .envScrunchStrength)
-        try container.encodeIfPresent(envScrunchReach, forKey: .envScrunchReach)
-        try container.encodeIfPresent(envScrunchContain, forKey: .envScrunchContain)
-        try container.encodeIfPresent(envScrunchContainFeather, forKey: .envScrunchContainFeather)
-        try container.encodeIfPresent(platformRadius, forKey: .platformRadius)
-        try container.encodeIfPresent(cellShadingEnabled, forKey: .cellShadingEnabled)
-        try container.encodeIfPresent(cellShadingLevels, forKey: .cellShadingLevels)
-        try container.encodeIfPresent(aoStrength, forKey: .aoStrength)
-        try container.encodeIfPresent(tonemapStrength, forKey: .tonemapStrength)
-        try container.encodeIfPresent(lightVariationRate, forKey: .lightVariationRate)
-        try container.encodeIfPresent(beatFlashEffect, forKey: .beatFlashEffect)
-        try container.encodeIfPresent(polarRotationEffect, forKey: .polarRotationEffect)
-        try container.encodeIfPresent(juliaDriftEffect, forKey: .juliaDriftEffect)
-        try container.encodeIfPresent(safetyBubbleFadeEnabled, forKey: .safetyBubbleFadeEnabled)
-        try container.encodeIfPresent(safetyBubbleFadeWidth, forKey: .safetyBubbleFadeWidth)
-        try container.encodeIfPresent(handAttraction, forKey: .handAttraction)
     }
     
     // MARK: - Function Constant Derivation
@@ -1212,158 +1147,25 @@ struct FractalPreset: Codable, Identifiable {
 
     static func fromSettings(_ settings: RenderSettings, name: String, id: UUID = UUID(), createdAt: Date = Date(), thumbnailData: Data? = nil, embeddedFormula: EmbeddedFormula? = nil) -> FractalPreset {
         var preset = FractalPreset(id: id, name: name, createdAt: createdAt, thumbnailData: thumbnailData)
-        // Capture each authored lane once, then derive the legacy projection from
-        // this exact canonical value. This prevents canonical and compatibility
-        // fields from representing two different instants during live playback.
         let state = SceneState(capturing: settings)
+        for field in Self.legacySceneFields { field.capture(&preset, state) }
 
-        // ── Geometry domain (1 lock acquisition) ──
-        let geo = state.geometry
-        preset.fractalType = geo.fractalType
-        preset.minDistance = geo.minDistance
-        preset.fractalScale = geo.fractalScale
-        preset.foldingLimit = geo.foldingLimit
-        preset.sphereRadius = geo.sphereRadius
-        preset.position = geo.position
-        preset.scale = geo.scale
-        // Capture orientation and detail zoom
-        let rot = geo.worldRotation
-        preset.worldRotationX = rot.imag.x
-        preset.worldRotationY = rot.imag.y
-        preset.worldRotationZ = rot.imag.z
-        preset.worldRotationW = rot.real
-        preset.detailScale = geo.detailScale
-        // Capture formula params as [Float] for Codable
-        var vals = [Float](repeating: 0, count: 16)
-        for i in 0..<16 { vals[i] = FormulaCatalog.getParam(geo.formulaParams, index: i) }
-        preset.formulaParamValues = vals
-
-        // ── Quality domain (1 lock acquisition) ──
-        let qual = state.quality
-        preset.fractalIterations = qual.baseFractalIterations
-        preset.maxRaySteps = qual.baseMaxRaySteps
-        preset.resolutionScale = qual.resolutionScale
-        preset.tileSize = qual.tileSize
-
-        // ── Color domain (1 lock acquisition) ──
-        let col = state.color
-        preset.colorScheme = col.colorScheme
-        preset.colorMix = col.colorMix
-        preset.colorIterations = col.colorIterations
-        preset.colorSchemeSaturation = col.colorSchemeSaturation
-        preset.colorSchemeContrast = col.colorSchemeContrast
-        preset.colorSchemeGamma = col.colorSchemeGamma
-        preset.colorSchemeVibrance = col.colorSchemeVibrance
-        preset.colorSchemeCurve = col.colorSchemeCurve
-        preset.colorSchemeShadows = col.colorSchemeShadows
-        preset.colorSchemeHighlights = col.colorSchemeHighlights
-        preset.lightingSoftness = col.lightingSoftness
-        preset.colorSchemeAutoTransition = col.colorSchemeAutoTransition
-        preset.colorSchemeAutoInterval = col.colorSchemeAutoInterval
-        preset.colorSchemeTransitionDuration = col.colorSchemeTransitionDuration
-        preset.gradientState = col.gradientState
-        // Cell (toon) shading (previously dropped).
-        preset.cellShadingEnabled = col.cellShadingEnabled
-        preset.cellShadingLevels = col.cellShadingLevels
-        preset.aoStrength = col.aoStrength
-        preset.tonemapStrength = col.tonemapStrength
-
-        // ── Lighting domain (1 lock acquisition) ──
-        let lit = state.lighting
-        preset.lightingPreset = lit.lightingPreset
-        preset.hueRotationEffect = lit.hueRotationEffect
-        preset.pulseEffect = lit.pulseEffect
-        preset.glowEffect = lit.glowEffect
-        preset.bloomEffect = lit.bloomEffect
-        preset.edgeDetectionEffect = lit.edgeDetectionEffect
-        preset.convolutionEffect = lit.convolutionEffect
-        preset.fogEffect = lit.fogEffect
-        preset.gradientCycleEffect = lit.gradientCycleEffect
-        preset.linearRailEffect = lit.linearRailEffect
-        // Remaining lighting state (previously dropped).
-        preset.lightVariationRate = lit.lightVariationRate
-        preset.beatFlashEffect = lit.beatFlashEffect
-        preset.polarRotationEffect = lit.polarRotationEffect
-        preset.juliaDriftEffect = lit.juliaDriftEffect
-
-        // ── Display domain (1 lock acquisition) ──
-        let disp = state.display
-        preset.spotlightBrightness = disp.spotlightBrightness
-        preset.lightMotionSpeed = disp.lightMotionSpeed
-        preset.surfaceEffect = settings.surfaceEffect
-        preset.simpleAmbientFill = disp.simpleAmbientFill
-        preset.lightingMode = disp.lightingMode
-        // Space-module transforms live in DisplayConfig — capture them so they
-        // round-trip through save/load (previously dropped).
-        preset.sphericalInversionMode = disp.sphericalInversionMode
-        preset.sphericalInversionRadius = disp.sphericalInversionRadius
-        preset.sphereProjectionEnabled = disp.sphereProjectionEnabled
-        preset.sphereProjectionBlend = disp.sphereProjectionBlend
-        preset.sphereProjectionRadius = disp.sphereProjectionRadius
-        preset.deIterationMismatch = disp.deIterationMismatch
-        // Glass-floor platform (previously dropped).
-        preset.platformEnabled = disp.platformEnabled
-        preset.platformRadius = disp.platformRadius
-        // Bounding Shape (sphere) — artistic clip, round-trips with the scene.
-        preset.boundingShapeEnabled = qual.boundingShapeEnabled
-        preset.boundingShapeRadius = qual.boundingShapeRadius
-        preset.boundingShapeFogMode = qual.boundingShapeFogMode
-        preset.boundingShapeShadowDepth = qual.boundingShapeShadowDepth
-        preset.boundingShapeType = qual.boundingShapeType
-        // Bound to Space (assumed-room clip) — round-trips with the scene.
-        preset.boundToSpaceEnabled = qual.boundToSpaceEnabled
-        preset.boundToSpaceMode = qual.boundToSpaceMode
-        preset.boundSpaceWidth = qual.boundSpaceWidth
-        preset.boundSpaceDepth = qual.boundSpaceDepth
-        preset.boundSpaceHeight = qual.boundSpaceHeight
-        preset.boundAmbientStrength = qual.boundAmbientStrength
-        preset.envScrunchEnabled = qual.envScrunchEnabled
-        preset.envScrunchMode = qual.envScrunchMode
-        preset.envScrunchStrength = qual.envScrunchStrength
-        preset.envScrunchReach = qual.envScrunchReach
-        preset.envScrunchContain = qual.envScrunchContain
-        preset.envScrunchContainFeather = qual.envScrunchContainFeather
-        // Presentation is deliberately not inferred from the live headset mode.
-        // The user opts a scene into Mixed explicitly from its long-press editor.
-        // Composable domain-transform stack (Transformations section). Direct
-        // RenderSettings property, not in DisplayConfig. Empty array → nil so older
-        // readers and round-trips stay clean.
+        // Shape conversion and legacy migration are explicit; scalar domain
+        // projections above all come from the same atomic canonical snapshot.
+        preset.formulaParamValues = (0..<16).map { FormulaCatalog.getParam(state.geometry.formulaParams, index: $0) }
+        preset.resolutionScale = state.quality.resolutionScale
+        preset.tileSize = state.quality.tileSize
         let warpOps = state.space.warpStack
         preset.spaceWarpOps = warpOps.isEmpty ? nil : warpOps
-
-        // ── Safety bubble domain (1 lock acquisition) ──
-        let sb = state.safetyBubble
-        preset.safetyBubbleEnabled = sb.enabled
-        preset.safetyBubbleRadius = sb.radius
-        preset.safetyBubbleShape = sb.shape
-        preset.safetyBubbleBlend = sb.strength
-        // Bubble edge fade (previously dropped).
-        preset.safetyBubbleFadeEnabled = sb.fadeEnabled
-        preset.safetyBubbleFadeWidth = sb.fadeWidth
-
-        // ── Hand Attraction domain (1 lock acquisition) ──
-        preset.handAttraction = state.handAttraction
-
-        // ── Audio reactive domain (1 lock acquisition) ──
-        let arc = state.audioReactive
-        preset.audioReactiveConfig = arc
-        // Keep legacy field in sync so files remain readable by older builds.
-        preset.musicReactiveMappings = arc.musicReactiveMappings
-        // Persist any embedded effect (custom fractal OR space warp). The decoder
-        // only forces fractalType = .custom for a `.fractal` kind, so a warp
-        // round-trips on top of whatever built-in fractal is active.
+        preset.audioReactiveConfig = state.audioReactive
+        preset.musicReactiveMappings = state.audioReactive.musicReactiveMappings
+        // A warp stays on the selected built-in fractal; only a DE selects custom.
         preset.embeddedFormula = embeddedFormula
-
-        // Canonical v3 envelope. Keep every legacy field above populated so the
-        // same file remains useful to older app builds; current builds restore
-        // through this domain-shaped snapshot first, then apply those flat fields
-        // as compatibility overrides.
         preset.schemaVersion = Self.currentSchemaVersion
         preset.sceneState = state
-
         return preset
     }
-    
+
     /// Apply this preset without allowing scene-driven mutations to rewrite the
     /// user's persisted device preferences. `scope: .session` is used for exact
     /// preview rollback and relaunch checkpoints; ordinary shared scenes use the

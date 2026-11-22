@@ -208,6 +208,9 @@ Implementation and validation are tracked separately in the
 - Checkpoint 1B/2A: node/binding consolidation is implemented and domain-backed
   storage has started. Phase 1 budget reconciliation and Phase 2 canonical-state
   work remain open; Phases 3–6 have not started. Current status is in the checklist.
+- Checkpoint 2B: atomic canonical capture, a typed legacy wire schema, shared
+  preset defaults, and ordinary domain forwarding are implemented. See the
+  checklist for measured reduction and validation evidence.
 
 The focused run used the selected developer directory and headless host
 environment from `Scripts/build.sh`, with `xcodebuild clean test`, the macOS

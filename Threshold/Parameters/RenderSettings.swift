@@ -43,6 +43,7 @@ struct GestureConfigurationSnapshot: Sendable {
     )
 }
 
+@dynamicMemberLookup
 final class RenderSettings: @unchecked Sendable {
     // Shared depth pipeline settings (raymarch + depth output + MetalFX input)
     static let maxViewDistance: Float = 12.0
@@ -732,14 +733,6 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
     
-    var colorMix: Float {
-        get { withLock { colorValues.colorMix } }
-        set {
-            withLock { colorValues.colorMix = newValue }
-            persistColor()
-        }
-    }
-
     var lightingPlay: Bool {
         get { withLock { displayValues.lightingPlay } }
         set { withLock { displayValues.lightingPlay = newValue } }
@@ -766,52 +759,6 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { displayValues.sphericalInversionMode } }
         set {
             withLock { displayValues.sphericalInversionMode = newValue }
-            persistDisplay()
-        }
-    }
-
-    var sphericalInversionRadius: Float {
-        get { withLock { displayValues.sphericalInversionRadius } }
-        set {
-            withLock { displayValues.sphericalInversionRadius = ControlCatalog.sphericalInversionRadius.clamp(newValue) }
-            persistDisplay()
-        }
-    }
-
-    var sphereProjectionEnabled: Bool {
-        get { withLock { displayValues.sphereProjectionEnabled } }
-        set {
-            withLock { displayValues.sphereProjectionEnabled = newValue }
-            persistDisplay()
-        }
-    }
-
-    var sphereProjectionBlend: Float {
-        get { withLock { displayValues.sphereProjectionBlend } }
-        set {
-            withLock { displayValues.sphereProjectionBlend = ControlCatalog.sphereProjectionBlend.clamp(newValue) }
-            persistDisplay()
-        }
-    }
-
-    var sphereProjectionRadius: Float {
-        get { withLock { displayValues.sphereProjectionRadius } }
-        set {
-            withLock { displayValues.sphereProjectionRadius = ControlCatalog.sphereProjectionRadius.clamp(newValue) }
-            persistDisplay()
-        }
-    }
-
-    /// Legacy DE iteration mismatch δ ("Accidental Sphere Projection" look):
-    /// absScalePow is precomputed as if the fold loop ran `iterations + δ`.
-    /// 0 = off (correct DE). Deterministic recreation of the old compute-cache
-    /// pipeline-mismatch artifact.
-    var deIterationMismatch: Float {
-        get { withLock { displayValues.deIterationMismatch } }
-        set {
-            withLock {
-                displayValues.deIterationMismatch = newValue.clamped(to: ControlCatalog.deIterationMismatch)
-            }
             persistDisplay()
         }
     }
@@ -944,23 +891,6 @@ final class RenderSettings: @unchecked Sendable {
         return packed
     }
 
-    var platformRadius: Float {
-        get { withLock { displayValues.platformRadius } }
-        set {
-            withLock { displayValues.platformRadius = newValue.clamped(to: ControlCatalog.platformRadius) }
-            persistDisplay()
-        }
-    }
-
-    /// Whether the glass-floor platform is rendered in the immersive space.
-    /// Independent of `platformRadius` so toggling preserves the chosen size.
-    var platformEnabled: Bool {
-        get { withLock { displayValues.platformEnabled } }
-        set {
-            withLock { displayValues.platformEnabled = newValue }
-            persistDisplay()
-        }
-    }
     
     var audioLevel: Float {
         get { withLock { _audioLevel } }
@@ -1272,15 +1202,6 @@ final class RenderSettings: @unchecked Sendable {
         set { withLock { geometryValues.sphereRadius = newValue; writeBoundGeometryParamLocked(geometryBindingsLocked?.sphereRadius, newValue) } }
     }
     
-    var colorIterations: Float {
-        get { withLock { colorValues.colorIterations } }
-        set {
-            // Clamp via the single-source spec — feeds a per-pixel GPU loop count,
-            // so an unclamped value was a watchdog-hang risk (was raw assignment).
-            withLock { colorValues.colorIterations = ControlCatalog.colorIterations.clamp(newValue) }
-            persistColor()
-        }
-    }
     
     var resolutionScale: Float {
         get { withLock { qualityValues.resolutionScale } }
@@ -1300,17 +1221,6 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { qualityValues.renderQuality } }
         set {
             withLock { qualityValues.renderQuality = QualityConfig.clampedVisionRenderQuality(newValue) }
-            persistQuality()
-        }
-    }
-
-    /// visionOS-only: when on, the renderer auto-lowers the applied compositor
-    /// Render Quality to hold the frame rate and recovers toward `renderQuality`
-    /// (the ceiling) when FPS has headroom. See `AdaptiveRenderQualityController`.
-    var adaptiveRenderQualityEnabled: Bool {
-        get { withLock { qualityValues.adaptiveRenderQualityEnabled } }
-        set {
-            withLock { qualityValues.adaptiveRenderQualityEnabled = newValue }
             persistQuality()
         }
     }
@@ -1548,74 +1458,6 @@ final class RenderSettings: @unchecked Sendable {
         set { withLock { qualityValues.debugHierarchical = newValue } }
     }
 
-    /// Foveated raymarching strength (0...1). 0 = uniform full-quality march
-    /// everywhere; higher values march progressively fewer ray steps in the
-    /// peripheral 8x8 tiles. Only affects the 8x8 adaptive compute path.
-    var foveationStrength: Float {
-        get { withLock { qualityValues.foveationStrength } }
-        set {
-            let clamped = newValue.clamped(to: ControlCatalog.foveationStrength)
-            withLock { qualityValues.foveationStrength = clamped }
-            persistQuality()
-        }
-    }
-
-    /// Smart advance: grazing-aware lead-ahead sphere tracing. When on, the
-    /// march reads the along-ray DE gradient each step and steps further through
-    /// grazing/receding regions (where plain tracing creeps), guarded by the same
-    /// overstep-failure retreat as the Keinert over-relaxation. Opt-in because
-    /// it replaces the fixed over-relaxation policy and measured wins vary by scene;
-    /// affects every raymarch path (Mac fragment + visionOS compute).
-    var smartAdvanceEnabled: Bool {
-        get { withLock { qualityValues.smartAdvanceEnabled } }
-        set {
-            withLock { qualityValues.smartAdvanceEnabled = newValue }
-            persistQuality()
-        }
-    }
-
-    /// Cone-coverage anti-aliasing (CTSS-lite). Composites near-miss silhouette
-    /// pixels over the background by a coverage alpha derived from the cone
-    /// footprint, so the Cone Marching threshold can grow (fewer steps) without
-    /// inflating silhouettes. Fragment path only. Off by default.
-    var coneCoverageAAEnabled: Bool {
-        get { withLock { qualityValues.coneCoverageAAEnabled } }
-        set {
-            withLock { qualityValues.coneCoverageAAEnabled = newValue }
-            persistQuality()
-        }
-    }
-
-    /// Cone marching strength (0...2, 0 = off). Scales how far the march
-    /// acceptance threshold grows with ray distance, so a ray stops once the
-    /// distance field is within ~N projected pixels of footprint (after Mansour's
-    /// ConeMarchingPen). Higher = distant geometry resolves in far fewer steps
-    /// (faster) at the cost of softening far detail; near geometry keeps full
-    /// sharpness. Affects every raymarch path (Mac fragment + visionOS compute).
-    var coneMarchStrength: Float {
-        get { withLock { qualityValues.coneMarchStrength } }
-        set {
-            withLock {
-                qualityValues.coneMarchStrength = newValue.clamped(to: ControlCatalog.coneMarchStrength)
-            }
-            persistQuality()
-        }
-    }
-
-    /// Over-relaxation ceiling (Keinert enhanced sphere tracing). The largest
-    /// `stepMultiplier` the geometry-settle auto-ramp may reach. 1.0 = plain
-    /// conservative sphere tracing; up to 1.6 takes bigger over-relaxed steps
-    /// (faster, guarded by the in-shader overstep-failure retreat + per-type cap).
-    var overRelaxationMax: Float {
-        get { withLock { qualityValues.overRelaxationMax } }
-        set {
-            withLock {
-                qualityValues.overRelaxationMax = newValue.clamped(to: ControlCatalog.overRelaxationMax)
-            }
-            persistQuality()
-        }
-    }
-
     /// Legacy distance LOD setting. Specialized geometry currently ignores the
     /// runtime iteration count, so enabling this would disagree with hit caches.
     /// Ignore old values and writes until all geometry consumers agree.
@@ -1624,39 +1466,6 @@ final class RenderSettings: @unchecked Sendable {
         set {
             withLock {
                 qualityValues.distanceLODStrength = 0
-            }
-            persistQuality()
-        }
-    }
-
-    /// Self-shadowing. When false the two per-pixel shadow marches are skipped
-    /// for flatter, cheaper lighting.
-    var shadowsEnabled: Bool {
-        get { withLock { qualityValues.shadowsEnabled } }
-        set {
-            withLock { qualityValues.shadowsEnabled = newValue }
-            persistQuality()
-        }
-    }
-
-    /// Bounding Shape (sphere for now). When true the uniform builders feed
-    /// `boundingShapeRadius` so rays that miss the sphere skip the march
-    /// entirely — bounding the visible fractal to the shape.
-    var boundingSphereSkipEnabled: Bool {
-        get { withLock { qualityValues.boundingSphereSkipEnabled } }
-        set {
-            withLock { qualityValues.boundingSphereSkipEnabled = newValue }
-            persistQuality()
-        }
-    }
-
-    /// Radius of the bounding shape in model units. Only takes effect while
-    /// `boundingSphereSkipEnabled` is on.
-    var boundingShapeRadius: Float {
-        get { withLock { qualityValues.boundingShapeRadius } }
-        set {
-            withLock {
-                qualityValues.boundingShapeRadius = newValue.clamped(to: ControlCatalog.boundingShapeRadius)
             }
             persistQuality()
         }
@@ -1673,37 +1482,12 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
-    /// Inner Shadow band width, as a fraction of `boundingShapeRadius` (0...1).
-    /// Only takes effect while `boundingShapeFogMode == 2`.
-    var boundingShapeShadowDepth: Float {
-        get { withLock { qualityValues.boundingShapeShadowDepth } }
-        set {
-            withLock {
-                qualityValues.boundingShapeShadowDepth = newValue.clamped(
-                    to: ControlCatalog.boundingShapeShadowDepth
-                )
-            }
-            persistQuality()
-        }
-    }
-
     /// Bounding Shape family/preset. 0...1 = sphere/cube morph (no rotation),
     /// 2...6 select discrete platonic solids — same encoding as `safetyBubbleShape`.
     var boundingShapeType: Float {
         get { withLock { qualityValues.boundingShapeType } }
         set {
             withLock { qualityValues.boundingShapeType = max(0.0, min(SafetyBubbleShapePreset.maxStoredValue, newValue)) }
-            persistQuality()
-        }
-    }
-
-    /// Bound to Space: clip the fractal to a rectangular room in real meters.
-    /// Vision Pro automatically follows the sensed current room; these authored
-    /// dimensions and the historical world-origin placement are the fallback.
-    var boundToSpaceEnabled: Bool {
-        get { withLock { qualityValues.boundToSpaceEnabled } }
-        set {
-            withLock { qualityValues.boundToSpaceEnabled = newValue }
             persistQuality()
         }
     }
@@ -1718,86 +1502,12 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
-    /// Fallback room width, meters, used until sensing establishes the room.
-    var boundSpaceWidth: Float {
-        get { withLock { qualityValues.boundSpaceWidth } }
-        set {
-            withLock { qualityValues.boundSpaceWidth = newValue.clamped(to: ControlCatalog.boundSpaceWidth) }
-            persistQuality()
-        }
-    }
-
-    /// Fallback room depth, meters, used until sensing establishes the room.
-    var boundSpaceDepth: Float {
-        get { withLock { qualityValues.boundSpaceDepth } }
-        set {
-            withLock { qualityValues.boundSpaceDepth = newValue.clamped(to: ControlCatalog.boundSpaceDepth) }
-            persistQuality()
-        }
-    }
-
-    /// Fallback room height, meters, used until sensing establishes the room.
-    var boundSpaceHeight: Float {
-        get { withLock { qualityValues.boundSpaceHeight } }
-        set {
-            withLock { qualityValues.boundSpaceHeight = newValue.clamped(to: ControlCatalog.boundSpaceHeight) }
-            persistQuality()
-        }
-    }
-
-    /// Room Ambient: how strongly the bounded room's walls/floor/ceiling
-    /// occlude the ambient term (contact shadow from the room). 0 = off.
-    var boundAmbientStrength: Float {
-        get { withLock { qualityValues.boundAmbientStrength } }
-        set {
-            withLock {
-                qualityValues.boundAmbientStrength = newValue.clamped(to: ControlCatalog.boundAmbientStrength)
-            }
-            persistQuality()
-        }
-    }
-
-    /// Environment Scrunch: the scanned surroundings (visionOS scene
-    /// reconstruction) baked to a distance grid the fractal scrunches/bulges
-    /// around — a mixed
-    /// positive/negative proximity field, the hand-attraction model applied to
-    /// the room instead of a see-through cut.
-    var envScrunchEnabled: Bool {
-        get { withLock { qualityValues.envScrunchEnabled } }
-        set {
-            withLock { qualityValues.envScrunchEnabled = newValue }
-            persistQuality()
-        }
-    }
-
     /// 0 = Scrunch (bulge around surfaces), 1 = Shell (render only within
     /// Reach of real surfaces — the fractal coats the room instead of filling it).
     var envScrunchMode: Int {
         get { withLock { qualityValues.envScrunchMode } }
         set {
             withLock { qualityValues.envScrunchMode = max(0, min(1, newValue)) }
-            persistQuality()
-        }
-    }
-
-    /// How strongly the fractal blends toward the scrunched field (0...1).
-    var envScrunchStrength: Float {
-        get { withLock { qualityValues.envScrunchStrength } }
-        set {
-            withLock {
-                qualityValues.envScrunchStrength = newValue.clamped(to: ControlCatalog.surroundingsStrength)
-            }
-            persistQuality()
-        }
-    }
-
-    /// Band (meters) around real surfaces within which the scrunch engages.
-    var envScrunchReach: Float {
-        get { withLock { qualityValues.envScrunchReach } }
-        set {
-            withLock {
-                qualityValues.envScrunchReach = newValue.clamped(to: ControlCatalog.surroundingsReach)
-            }
             persistQuality()
         }
     }
@@ -1809,32 +1519,6 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { qualityValues.envScrunchContain } }
         set {
             withLock { qualityValues.envScrunchContain = max(0, min(2, newValue)) }
-            persistQuality()
-        }
-    }
-
-    /// Soft-blend feather half-width (meters) for containment mode 2 — how
-    /// gradually the fractal fades out crossing the room boundary.
-    var envScrunchContainFeather: Float {
-        get { withLock { qualityValues.envScrunchContainFeather } }
-        set {
-            withLock {
-                qualityValues.envScrunchContainFeather = newValue.clamped(
-                    to: ControlCatalog.surroundingsBlendWidth
-                )
-            }
-            persistQuality()
-        }
-    }
-
-    /// Zoom fog compensation: scale fog intensity down as the model zooms out so
-    /// the fog sphere's WORLD radius stays constant instead of swallowing the
-    /// fractal. Off = raw fog at every zoom (fog operates on model-space march
-    /// distance). Was previously hardcoded on for the Kleinian family.
-    var zoomFogCompensationEnabled: Bool {
-        get { withLock { qualityValues.zoomFogCompensationEnabled } }
-        set {
-            withLock { qualityValues.zoomFogCompensationEnabled = newValue }
             persistQuality()
         }
     }
@@ -1861,14 +1545,6 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
     
-    var showMusicShortcuts: Bool {
-        get { withLock { displayValues.showMusicShortcuts } }
-        set {
-            withLock { displayValues.showMusicShortcuts = newValue }
-            persistDisplay()
-        }
-    }
-
     /// Whether menu UI interaction is currently active.
     /// Used to suppress gesture motion bleed-through and bias rendering for UI responsiveness.
     var isMenuInteractionActive: Bool {
@@ -2436,114 +2112,7 @@ final class RenderSettings: @unchecked Sendable {
             persistColor()
         }
     }
-    
-    /// Contrast override
-    var colorSchemeContrast: Float {
-        get { withLock { colorValues.colorSchemeContrast } }
-        set {
-            withLock { colorValues.colorSchemeContrast = ControlCatalog.colorSchemeContrast.clamp(newValue) }
-            persistColor()
-        }
-    }
-    
-    /// Gamma override
-    var colorSchemeGamma: Float {
-        get { withLock { colorValues.colorSchemeGamma } }
-        set {
-            withLock { colorValues.colorSchemeGamma = ControlCatalog.colorSchemeGamma.clamp(newValue) }
-            persistColor()
-        }
-    }
-    
-    /// Vibrance boost (0-1)
-    var colorSchemeVibrance: Float {
-        get { withLock { colorValues.colorSchemeVibrance } }
-        set {
-            withLock { colorValues.colorSchemeVibrance = ControlCatalog.colorSchemeVibrance.clamp(newValue) }
-            persistColor()
-        }
-    }
-    
-    /// Lighting softness (0 = sharp vibrance-driven, 1 = classic soft)
-    var lightingSoftness: Float {
-        get { withLock { colorValues.lightingSoftness } }
-        set {
-            withLock { colorValues.lightingSoftness = ControlCatalog.lightingSoftness.clamp(newValue) }
-            persistColor()
-        }
-    }
 
-    var cellShadingEnabled: Bool {
-        get { withLock { colorValues.cellShadingEnabled } }
-        set {
-            withLock { colorValues.cellShadingEnabled = newValue }
-            persistColor()
-        }
-    }
-
-    var cellShadingLevels: Float {
-        get { withLock { colorValues.cellShadingLevels } }
-        set {
-            withLock { colorValues.cellShadingLevels = ControlCatalog.cellShadingLevels.clamp(newValue) }
-            persistColor()
-        }
-    }
-
-    /// Ambient-occlusion blend (0 = old flat hemisphere ambient, 1 = full SDF AO march)
-    var aoStrength: Float {
-        get { withLock { colorValues.aoStrength } }
-        set {
-            withLock { colorValues.aoStrength = ControlCatalog.aoStrength.clamp(newValue) }
-            persistColor()
-        }
-    }
-
-    /// Filmic (ACES) tonemap blend (0 = old plain clamp, 1 = full filmic curve)
-    var tonemapStrength: Float {
-        get { withLock { colorValues.tonemapStrength } }
-        set {
-            withLock { colorValues.tonemapStrength = ControlCatalog.tonemapStrength.clamp(newValue) }
-            persistColor()
-        }
-    }
-
-    /// Output vignette blend. Zero is an identity/off value; one preserves the
-    /// original fixed vignette response used before this became configurable.
-    var vignetteStrength: Float {
-        get { withLock { colorValues.vignetteStrength } }
-        set {
-            withLock { colorValues.vignetteStrength = ControlCatalog.vignetteStrength.clamp(newValue) }
-            persistColor()
-        }
-    }
-    
-    /// Midtone curve adjustment (-1 to 1)
-    var colorSchemeCurve: Float {
-        get { withLock { colorValues.colorSchemeCurve } }
-        set {
-            withLock { colorValues.colorSchemeCurve = ControlCatalog.colorSchemeCurve.clamp(newValue) }
-            persistColor()
-        }
-    }
-    
-    /// Shadow lift/crush (-0.05 to 0.05)
-    var colorSchemeShadows: Float {
-        get { withLock { colorValues.colorSchemeShadows } }
-        set {
-            withLock { colorValues.colorSchemeShadows = ControlCatalog.colorSchemeShadows.clamp(newValue) }
-            persistColor()
-        }
-    }
-    
-    /// Highlight boost/reduction (-0.5 to 1.0)
-    var colorSchemeHighlights: Float {
-        get { withLock { colorValues.colorSchemeHighlights } }
-        set {
-            withLock { colorValues.colorSchemeHighlights = ControlCatalog.colorSchemeHighlights.clamp(newValue) }
-            persistColor()
-        }
-    }
-    
     // ═══════════════════════════════════════════════════════════════════════════
     // GRADIENT COLORING SYSTEM
     // ═══════════════════════════════════════════════════════════════════════════
@@ -2694,24 +2263,6 @@ final class RenderSettings: @unchecked Sendable {
             persistLighting()
         }
     }
-    
-    /// Pulse effect (rhythmic brightness and saturation)
-    var pulseEffect: PulseEffect {
-        get { withLock { lightingValues.pulseEffect } }
-        set { updateLighting(\.pulseEffect, to: newValue) }
-    }
-    
-    /// Glow effect (ray-step based inner glow)
-    var glowEffect: GlowEffect {
-        get { withLock { lightingValues.glowEffect } }
-        set { updateLighting(\.glowEffect, to: newValue) }
-    }
-    
-    /// Bloom effect (bright areas bleed)
-    var bloomEffect: BloomEffect {
-        get { withLock { lightingValues.bloomEffect } }
-        set { updateLighting(\.bloomEffect, to: newValue) }
-    }
 
     /// Screen-space convolution-style edge detector.
     var edgeDetectionEffect: EdgeDetectionEffect {
@@ -2742,42 +2293,6 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
-    /// Fog effect (distance-based atmospheric haze)
-    var fogEffect: FogEffect {
-        get { withLock { lightingValues.fogEffect } }
-        set { updateLighting(\.fogEffect, to: newValue) }
-    }
-    
-    /// Gradient cycle effect (animates the gradient offset to rotate colors)
-    var gradientCycleEffect: GradientCycleEffect {
-        get { withLock { lightingValues.gradientCycleEffect } }
-        set { updateLighting(\.gradientCycleEffect, to: newValue) }
-    }
-
-    /// Linear rail effect (pulses the render position along a centered axis)
-    var linearRailEffect: LinearRailEffect {
-        get { withLock { lightingValues.linearRailEffect } }
-        set { updateLighting(\.linearRailEffect, to: newValue) }
-    }
-
-    /// Beat flash effect (music-driven edge flash)
-    var beatFlashEffect: BeatFlashEffect {
-        get { withLock { lightingValues.beatFlashEffect } }
-        set { updateLighting(\.beatFlashEffect, to: newValue) }
-    }
-
-    /// Polar rotation effect (animates polar angle for Mandelbulb / Quaternion Julia)
-    var polarRotationEffect: PolarRotationEffect {
-        get { withLock { lightingValues.polarRotationEffect } }
-        set { updateLighting(\.polarRotationEffect, to: newValue) }
-    }
-
-    /// Julia C drift effect (orbits Julia C vector for Mandelbulb Julia)
-    var juliaDriftEffect: JuliaDriftEffect {
-        get { withLock { lightingValues.juliaDriftEffect } }
-        set { updateLighting(\.juliaDriftEffect, to: newValue) }
-    }
-    
     // === GEOMETRY STABILITY STATE (read-only) ===
     
     /// Whether a geometry-affecting gesture is currently active (read-only).
@@ -4776,12 +4291,105 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     /// Persist the lighting config (throttled — effect intensity sliders may fire rapidly).
-    private func updateLighting<Value>(_ keyPath: WritableKeyPath<LightingConfig, Value>, to value: Value) {
-        withLock {
-            lightingValues[keyPath: keyPath] = value
-            lightingValues.lightingPreset = .custom
+    /// Scalar validation belongs to the canonical control spec. Color Mix's
+    /// direct setter intentionally remains raw; its input pipeline clamps it.
+    private static let colorScalarSpecs: [WritableKeyPath<ColorConfig, Float> & Sendable: ControlSpec] = [
+        \.colorIterations: ControlCatalog.colorIterations,
+        \.colorSchemeContrast: ControlCatalog.colorSchemeContrast,
+        \.colorSchemeGamma: ControlCatalog.colorSchemeGamma,
+        \.colorSchemeVibrance: ControlCatalog.colorSchemeVibrance,
+        \.lightingSoftness: ControlCatalog.lightingSoftness,
+        \.cellShadingLevels: ControlCatalog.cellShadingLevels,
+        \.aoStrength: ControlCatalog.aoStrength,
+        \.tonemapStrength: ControlCatalog.tonemapStrength,
+        \.vignetteStrength: ControlCatalog.vignetteStrength,
+        \.colorSchemeCurve: ControlCatalog.colorSchemeCurve,
+        \.colorSchemeShadows: ControlCatalog.colorSchemeShadows,
+        \.colorSchemeHighlights: ControlCatalog.colorSchemeHighlights,
+    ]
+
+    subscript(dynamicMember keyPath: WritableKeyPath<ColorConfig, Float> & Sendable) -> Float {
+        get { withLock { colorValues[keyPath: keyPath] } }
+        set {
+            withLock { colorValues[keyPath: keyPath] = Self.colorScalarSpecs[keyPath]?.clamp(newValue) ?? newValue }
+            persistColor()
         }
-        persistLighting()
+    }
+
+    subscript(dynamicMember keyPath: WritableKeyPath<ColorConfig, Bool> & Sendable) -> Bool {
+        get { withLock { colorValues[keyPath: keyPath] } }
+        set {
+            withLock { colorValues[keyPath: keyPath] = newValue }
+            persistColor()
+        }
+    }
+
+    subscript(dynamicMember keyPath: WritableKeyPath<QualityConfig, Bool> & Sendable) -> Bool {
+        get { withLock { qualityValues[keyPath: keyPath] } }
+        set {
+            withLock { qualityValues[keyPath: keyPath] = newValue }
+            persistQuality()
+        }
+    }
+
+    subscript(dynamicMember keyPath: WritableKeyPath<DisplayConfig, Bool> & Sendable) -> Bool {
+        get { withLock { displayValues[keyPath: keyPath] } }
+        set {
+            withLock { displayValues[keyPath: keyPath] = newValue }
+            persistDisplay()
+        }
+    }
+
+    private static let qualityScalarSpecs: [WritableKeyPath<QualityConfig, Float> & Sendable: ControlSpec] = [
+        \.foveationStrength: ControlCatalog.foveationStrength,
+        \.coneMarchStrength: ControlCatalog.coneMarchStrength,
+        \.overRelaxationMax: ControlCatalog.overRelaxationMax,
+        \.boundingShapeRadius: ControlCatalog.boundingShapeRadius,
+        \.boundingShapeShadowDepth: ControlCatalog.boundingShapeShadowDepth,
+        \.boundSpaceWidth: ControlCatalog.boundSpaceWidth,
+        \.boundSpaceDepth: ControlCatalog.boundSpaceDepth,
+        \.boundSpaceHeight: ControlCatalog.boundSpaceHeight,
+        \.boundAmbientStrength: ControlCatalog.boundAmbientStrength,
+        \.envScrunchStrength: ControlCatalog.surroundingsStrength,
+        \.envScrunchReach: ControlCatalog.surroundingsReach,
+        \.envScrunchContainFeather: ControlCatalog.surroundingsBlendWidth,
+    ]
+
+    subscript(dynamicMember keyPath: WritableKeyPath<QualityConfig, Float> & Sendable) -> Float {
+        get { withLock { qualityValues[keyPath: keyPath] } }
+        set {
+            withLock { qualityValues[keyPath: keyPath] = Self.qualityScalarSpecs[keyPath]?.clamp(newValue) ?? newValue }
+            persistQuality()
+        }
+    }
+
+    private static let displayScalarSpecs: [WritableKeyPath<DisplayConfig, Float> & Sendable: ControlSpec] = [
+        \.sphericalInversionRadius: ControlCatalog.sphericalInversionRadius,
+        \.sphereProjectionBlend: ControlCatalog.sphereProjectionBlend,
+        \.sphereProjectionRadius: ControlCatalog.sphereProjectionRadius,
+        \.deIterationMismatch: ControlCatalog.deIterationMismatch,
+        \.platformRadius: ControlCatalog.platformRadius,
+    ]
+
+    subscript(dynamicMember keyPath: WritableKeyPath<DisplayConfig, Float> & Sendable) -> Float {
+        get { withLock { displayValues[keyPath: keyPath] } }
+        set {
+            withLock { displayValues[keyPath: keyPath] = Self.displayScalarSpecs[keyPath]?.clamp(newValue) ?? newValue }
+            persistDisplay()
+        }
+    }
+
+    /// Ordinary effect fields share their domain's edit policy. Explicit
+    /// properties retain specialized normalization, preset, or shader behavior.
+    subscript<Value>(dynamicMember keyPath: WritableKeyPath<LightingConfig, Value> & Sendable) -> Value {
+        get { withLock { lightingValues[keyPath: keyPath] } }
+        set {
+            withLock {
+                lightingValues[keyPath: keyPath] = newValue
+                lightingValues.lightingPreset = .custom
+            }
+            persistLighting()
+        }
     }
 
     private func persistLighting() {
