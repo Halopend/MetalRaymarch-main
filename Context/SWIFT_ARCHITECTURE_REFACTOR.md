@@ -254,3 +254,25 @@ Local build/test logs are under `.build/swift-refactor-baseline/`.
   endpoint extrapolation, preserving the distinct interpolation and flat-wire
   policies. Three platform Debug builds and 28 focused tests passed; 137 net
   production lines removed. Application/provider consolidation remains open.
+
+- Checkpoint 3C removes the unreachable equation workbench's remaining backend
+  after checking it has no production callers. Stable catalog identities,
+  curriculum/progress state, legacy drafts, and runtime access rules remain.
+  All platform Debug builds and 15 retained tests passed. Measured reductions
+  and remaining acceptance work are tracked in the checklist.
+
+### Budget reassessment after the first migrations
+
+The original 39,000-line allocation is an aspiration, not a supported forecast.
+Completed migrations have delivered much less than their allocated budgets:
+Phase 1 removed 899 lines; canonical-state work removed 1,437; 49 native control
+rows removed 313; the scanner pilot removed 196; typed animation channels removed
+137. Unreachable presentation/backend retirement is tracked separately in the
+checklist and does not establish savings for live UI or renderer consolidation.
+
+Keep 40% as the requested outcome and require measured deletion at every boundary.
+Do not extrapolate the 14,000/6,500/4,500/6,500 remaining phase allocations into a
+completion promise: much navigation, music-provider presentation, frame
+preparation, and native renderer sharing already existed in the baseline.
+Remaining active paths need complete migrations with explicit feature parity;
+new adapters count against savings. None of the remaining budgets is achieved.

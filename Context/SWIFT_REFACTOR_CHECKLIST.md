@@ -11,19 +11,19 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 92,314 |
-| Net production reduction | — | 4,092 (4.24%) |
-| Remaining lines to remove for 40% | 38,563 | 34,471 |
+| Production Swift lines | 96,406 | 91,300 |
+| Net production reduction | — | 5,106 (5.30%) |
+| Remaining lines to remove for 40% | 38,563 | 33,457 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
 | 1 | Core model implemented; 601-line budget shortfall open | 1,500 | 899 |
 | 2 | Canonical backing, ownership partition, snapshots, and typed compatibility edits implemented; acceptance/budget open | 6,000 | 1,437 |
-| 3 | Catalog-native controls and unreachable presentation retirement implemented; broader navigation/acceptance open | 14,000 | 1,423 |
+| 3 | Catalog-native controls and unreachable presentation/backend retirement implemented; broader navigation/acceptance open | 14,000 | 2,437 |
 | 4 | Shared scene/animation scanner implemented; repository/browser work open | 6,500 | 196 |
 | 5 | Shared typed capture/interpolation channels implemented; application/provider work open | 4,500 | 137 |
 | 6 | Not started | 6,500 | 0 |
-| Total | In progress | 39,000 (40.45%) | 4,092 (4.24%) |
+| Total | In progress | 39,000 (40.45%) | 5,106 (5.30%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -97,6 +97,8 @@ Validation:
 - [ ] Preserve specialized editors, accessibility, and native input interactions.
 - [x] Retire the superseded module-only row renderer and migrated handwritten scalar wiring.
 - [x] Retire unreachable private smart-view grids and the already-unreachable equation workbench, plus unused route projections.
+- [x] Retire workbench-only answer text, parser, hint/check history backend, and 12 obsolete tests; retain progress, drafts, and runtime policy.
+- [x] Checkpoint 3C: macOS/Quick Look, iOS, visionOS Debug compile; clean serial 15 retained progress/migration/access-policy tests passed.
 - [ ] Retire the remaining handwritten standard sections as their callers migrate.
 - [x] Checkpoint 3B: macOS, iOS, and visionOS compile after presentation retirement; no additional intermediate test run.
 - [ ] Validate routes, saved state, input ownership, and before/after UI on each platform.
@@ -147,9 +149,9 @@ Validation:
 | 2C — `1d861004` | Canonical runtime backing; separate device/playback state; shared domain snapshots; resolved compatibility edits | 2,336 lines (2.42%) cumulative | Three platform builds; one clean serial run of 154 tests in 18 suites |
 | 3A — `995153e2` | Catalog-native standard pages and 49 control rows; staged edit/commit facets | 2,649 lines (2.75%) cumulative | Three platform builds; one clean serial run of 31 tests in four suites; 47-row source audit |
 | 3B — `5cb1bea0` | Retired unreachable private presentation trees and unused panel route shims | 3,759 lines (3.90%) cumulative | Three platform builds passed; retained-entry-point source audit; no extra test run |
-
 | 4A — `a71b5a30` | Shared typed file scanner for scene and animation libraries; checked Sendable transfer values | 3,955 lines (4.10%) cumulative | Three platform builds; clean serial 44 tests in six suites |
-| 5A | Shared typed keyframe capture and interpolation; synthesized compatible flat encoding | 4,092 lines (4.24%) cumulative | Three platform builds; clean serial 28 tests in four suites; 36-lane and 43-key source audit |
+| 5A — `267c3753` | Shared typed keyframe capture and interpolation; synthesized compatible flat encoding | 4,092 lines (4.24%) cumulative | Three platform builds; clean serial 28 tests in four suites; 36-lane and 43-key source audit |
+| 3C | Removed unreachable equation backend and 12 obsolete tests; retained progress/drafts/runtime policy | 5,106 lines (5.30%) cumulative | Three platform builds; clean serial 15 retained tests; baseline reachability and retained-body audit |
 
 Checkpoint 1B/2A separates implementation from validation. The source
 changes above are implemented; final platform compiles and the focused clean
@@ -346,7 +348,7 @@ run and no test deletions. The earlier clean 154-test state check and 31-test
 control check remain separate evidence for their respective changes.
 
 Measured: 1,110 lines in this batch, 1,423 for Phase 3 so far, 3,759 cumulative
-(3.90%). The 40% target still requires 34,471 further lines removed. Phase 3's
+(3.90%). At this checkpoint the 40% target required 34,804 further lines removed. Phase 3's
 original allocation still has 12,577 lines remaining; this checkpoint does not
 close navigation/presentation or final acceptance.
 
@@ -396,3 +398,26 @@ clean serial run. All platform Debug builds passed (`*-phase-5a.log`).
 
 Net removal: 137 production lines. Keyframe application, recording/attachment
 acceptance, music presentation, and the phase's remaining 4,363-line budget are open.
+
+### Checkpoint 3C — unreachable equation backend
+
+The baseline Transformations screen hard-codes direct-edit mode; its private
+`equationWorkbench` had no callers. After 3B retired that unreachable view tree,
+this batch removes the backend used only by it: authored answer text, strict
+Metal pattern lexer/matcher, vocabulary, hint progression, and check history.
+None has an external production caller. The catalog retains the same ordered
+20 stable lesson IDs/kinds. Runtime access policy, curriculum progression,
+progress reconciliation, unknown future IDs, and draft migration retain their
+previous bodies. Stored history keys are not cleared or rewritten.
+
+Twelve tests for the removed workbench-only APIs were deleted. The identity
+coverage test keeps its ID/kind assertions; progress, migration, runtime music
+gating, recipe authorization, and actual shader source checks remain.
+Source audit: `retired-equation-backend-phase3c.json` in the baseline log directory.
+
+Net removal: 1,014 production lines; cumulative 5,106 (5.30%). All platform Debug
+builds passed, including Quick Look in the macOS build. One clean serial run of
+TransformationEquationUnlockTests passed: 15 retained tests covering identity,
+progression, draft/progress migration, future IDs, runtime music gates, recipe
+authorization, and actual shader source. Logs: `*-phase-3c.log`. This does not
+close the broader presentation phase or its remaining 11,563-line allocation.
