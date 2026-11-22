@@ -11,7 +11,6 @@ import SwiftUI
 import UIKit
 #endif
 
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // MARK: - ContentView
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -121,31 +120,7 @@ struct ContentView: View {
     }
 
     private var activeWorkspaceRoot: WorkspaceRoot {
-        get { activeWorkspaceRoute.workspaceRoot ?? .explore }
-        nonmutating set { appModel.navigationStore.selectRoot(newValue) }
-    }
-
-    var performanceRailSection: PerformanceRailSection {
-        get {
-            guard case .quality(let section) = appModel.navigationStore.lastRoute(for: .quality) else {
-                return .tuning
-            }
-            return section
-        }
-        nonmutating set { appModel.navigationStore.select(.quality(newValue)) }
-    }
-
-    var fractalBrowseTab: FractalBrowseTab {
-        get {
-            guard case .explore(let section) = appModel.navigationStore.lastRoute(for: .explore) else {
-                return .jumpingOff
-            }
-            return section.browseTab
-        }
-        nonmutating set {
-            let section = ExploreRailSection.allCases.first { $0.browseTab == newValue } ?? .jumpingOff
-            appModel.navigationStore.select(.explore(section))
-        }
+        activeWorkspaceRoute.workspaceRoot ?? .explore
     }
 
     var settingsSubTab: SettingsSubTab {
@@ -154,10 +129,6 @@ struct ContentView: View {
             return section
         }
         nonmutating set { appModel.navigationStore.select(.settings(newValue)) }
-    }
-
-    var fractalBrowseTabBinding: Binding<FractalBrowseTab> {
-        Binding(get: { fractalBrowseTab }, set: { fractalBrowseTab = $0 })
     }
 
     var exploreLibrarySelectionBinding: Binding<LibrarySidebarSelection> {
@@ -340,9 +311,7 @@ struct ContentView: View {
 #if DEBUG
     @State var isBenchmarking = false
 #endif
-    
 
-    
     var body: some View {
         @Bindable var appModel = appModel
 
@@ -1808,14 +1777,6 @@ struct ContentView: View {
 
     private func activateShapeSection(_ section: ShapeRailSection) {
         appModel.navigationStore.select(.shape(section))
-    }
-
-    private func activateVisualizationsSection(_ section: VisualizationsRailSection) {
-        appModel.navigationStore.select(.look(section))
-    }
-
-    private func activatePerformanceSection(_ section: PerformanceRailSection) {
-        appModel.navigationStore.select(.quality(section))
     }
 
     private func activateMusicSection(_ section: MusicRailSection) {

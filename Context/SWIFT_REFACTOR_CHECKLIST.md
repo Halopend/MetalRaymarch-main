@@ -11,19 +11,19 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 93,757 |
-| Net production reduction | — | 2,649 (2.75%) |
-| Remaining lines to remove for 40% | 38,563 | 35,914 |
+| Production Swift lines | 96,406 | 92,647 |
+| Net production reduction | — | 3,759 (3.90%) |
+| Remaining lines to remove for 40% | 38,563 | 34,804 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
 | 1 | Core model implemented; 601-line budget shortfall open | 1,500 | 899 |
 | 2 | Canonical backing, ownership partition, snapshots, and typed compatibility edits implemented; acceptance/budget open | 6,000 | 1,437 |
-| 3 | Two standard pages and 49 rows migrated; remaining controls/navigation and acceptance open | 14,000 | 313 |
+| 3 | Catalog-native controls and unreachable presentation retirement implemented; broader navigation/acceptance open | 14,000 | 1,423 |
 | 4 | Not started | 6,500 | 0 |
 | 5 | Not started | 4,500 | 0 |
 | 6 | Not started | 6,500 | 0 |
-| Total | In progress | 39,000 (40.45%) | 2,649 (2.75%) |
+| Total | In progress | 39,000 (40.45%) | 3,759 (3.90%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -95,7 +95,10 @@ Validation:
 - [ ] Move screen-local state out of ContentView.
 - [ ] Share navigation/selection/presentation policy across platform shells.
 - [ ] Preserve specialized editors, accessibility, and native input interactions.
-- [ ] Delete migrated handwritten sections and repeated commit wiring.
+- [x] Retire the superseded module-only row renderer and migrated handwritten scalar wiring.
+- [x] Retire unreachable private smart-view grids and the already-unreachable equation workbench, plus unused route projections.
+- [ ] Retire the remaining handwritten standard sections as their callers migrate.
+- [x] Checkpoint 3B: macOS, iOS, and visionOS compile after presentation retirement; no additional intermediate test run.
 - [ ] Validate routes, saved state, input ownership, and before/after UI on each platform.
 - [ ] Compile affected targets; record actual reduction and close phase.
 
@@ -139,7 +142,8 @@ Validation:
 | 1B/2A | Value-typed nodes, synchronized formula cache, typed playback bindings, nine domain backing values, unused code retirement | 1,294 lines (1.34%) cumulative | Three platform builds; clean serial 122 tests in 13 focused suites |
 | 2B | Atomic scene capture, typed legacy wire schema, shared defaults and domain accessors | 1,884 lines (1.95%) cumulative | Three platform builds; one clean serial run of 126 tests in 13 focused suites |
 | 2C — `1d861004` | Canonical runtime backing; separate device/playback state; shared domain snapshots; resolved compatibility edits | 2,336 lines (2.42%) cumulative | Three platform builds; one clean serial run of 154 tests in 18 suites |
-| 3A | Catalog-native standard pages and 49 control rows; staged edit/commit facets | 2,649 lines (2.75%) cumulative | Three platform builds; one clean serial run of 31 tests in four suites; 47-row source audit |
+| 3A — `995153e2` | Catalog-native standard pages and 49 control rows; staged edit/commit facets | 2,649 lines (2.75%) cumulative | Three platform builds; one clean serial run of 31 tests in four suites; 47-row source audit |
+| 3B | Retired unreachable private presentation trees and unused panel route shims | 3,759 lines (3.90%) cumulative | Three platform builds passed; retained-entry-point source audit; no extra test run |
 
 
 Checkpoint 1B/2A separates implementation from validation. The source
@@ -311,3 +315,40 @@ Validation:
   manual offset composition during animation. No tests removed.
 - Logs: `.build/swift-refactor-baseline/` (`mac-phase-3a.log`,
   `ios-phase-3a.log`, `vision-phase-3a.log`, `tests-phase-3a.log`).
+
+
+## Checkpoint 3B — unreachable presentation retirement
+
+Removed 1,110 further production lines after tracing private declaration callers:
+three old smart-view grids and their private helpers; the unreferenced equation
+workbench and its private presentation/check/assistance helpers; unused local
+view state; an unconstructed private equation-typography view; and unused panel
+route projections/activation shims. The baseline Transformations body was already
+direct-edit/parameter-only and never referenced that workbench.
+
+The live scene/animation folder grids and selection handlers are unchanged.
+Transformations' body, parameter/management views, runtime access synchronization,
+lesson-progress migration, focused-lesson initialization, draft migration, and
+progress reconciliation were compared with the previous checkpoint and are
+unchanged apart from whitespace. Lesson catalogs, unlock logic, stored progress,
+drafts, check history data, and legacy route decoding remain. The current
+browser still supports ratings, tags, music traits, Mixed visibility, category
+selection, import/export, edit, delete/hide, and reveal actions.
+
+This batch changes no reachable feature behavior. It uses compile checks and
+source reachability/retained-handler audits, with no additional intermediate test
+run and no test deletions. The earlier clean 154-test state check and 31-test
+control check remain separate evidence for their respective changes.
+
+Measured: 1,110 lines in this batch, 1,423 for Phase 3 so far, 3,759 cumulative
+(3.90%). The 40% target still requires 34,804 further lines removed. Phase 3's
+original allocation still has 12,577 lines remaining; this checkpoint does not
+close navigation/presentation or final acceptance.
+
+- macOS Debug including Quick Look: passed before the final unused seven-line
+  private filter helper was retired.
+- iOS Debug: passed with the final source.
+- visionOS Debug: passed.
+- Logs: `.build/swift-refactor-baseline/` (`mac-phase-3b.log`,
+  `ios-phase-3b.log`, `vision-phase-3b.log`,
+  `retired-presentations-phase3b.json`).

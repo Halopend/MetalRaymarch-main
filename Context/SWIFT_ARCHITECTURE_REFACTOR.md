@@ -238,3 +238,9 @@ Local build/test logs are under `.build/swift-refactor-baseline/`.
   pages and 49 row presentations now use catalog-backed native rows. Specialized
   controls and conditional presentation remain explicit. All platform Debug builds and a clean focused run of 31 tests passed. See the
   checklist for actual savings and the first-screen budget reassessment.
+
+- Checkpoint 3B retires unreachable private presentation trees: legacy smart-view
+  grids, the already-disconnected equation workbench, and unused panel route
+  projections. Live folder browsing, direct transform editing, and retained
+  migration/runtime policies are unchanged. See the checklist for compile and
+  reachability evidence; broader presentation work and the reduction goal remain.
