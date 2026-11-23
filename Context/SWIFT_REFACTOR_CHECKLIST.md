@@ -11,9 +11,9 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 90,823 |
-| Net production reduction | — | 5,583 (5.79%) |
-| Remaining lines to remove for 40% | 38,563 | 32,980 |
+| Production Swift lines | 96,406 | 90,783 |
+| Net production reduction | — | 5,623 (5.83%) |
+| Remaining lines to remove for 40% | 38,563 | 32,940 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
@@ -22,8 +22,8 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 | 3 | Catalog-native controls and unreachable presentation/backend retirement implemented; broader navigation/acceptance open | 14,000 | 2,615 |
 | 4 | Shared scene/animation scanner implemented; repository/browser work open | 6,500 | 196 |
 | 5 | Shared typed capture/interpolation/application channels implemented; broader playback/provider work open | 4,500 | 286 |
-| 6 | Shared custom-shader activation session implemented; broader lifecycle/acceptance open | 6,500 | 150 |
-| Total | In progress | 39,000 (40.45%) | 5,583 (5.79%) |
+| 6 | Shared custom-shader activation and viewport lifecycle implemented; broader frame policy/acceptance open | 6,500 | 190 |
+| Total | In progress | 39,000 (40.45%) | 5,623 (5.83%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -135,6 +135,9 @@ Validation:
 ## Phase 6 — engine/platform adapters (6,500-line target)
 
 - [x] Share shader compile/prepare/publication, prewarm, cancellation, and stale-activation guards across flat and spatial renderers.
+- [x] Retire ViewportCustomShaderBox and Renderer.CustomShaderState in favor of the shared session.
+- [x] Share Mac/iOS viewport construction, handler installation, and owner-guarded teardown; guard late warmup callbacks.
+- [x] Checkpoint 6B: macOS/Quick Look, iOS, visionOS Debug compiles; one clean serial run of five tests in two lifecycle/input suites passed.
 - [ ] Consolidate remaining common frame preparation and lifecycle policy.
 - [ ] Retain native encoding, stereo/compositor, input, and upscaler requirements.
 - [ ] Delete superseded common orchestration and platform adapters.
@@ -158,7 +161,8 @@ Validation:
 | 5A — `267c3753` | Shared typed keyframe capture and interpolation; synthesized compatible flat encoding | 4,092 lines (4.24%) cumulative | Three platform builds; clean serial 28 tests in four suites; 36-lane and 43-key source audit |
 | 3C — `0052e2d1` | Removed unreachable equation backend and 12 obsolete tests; retained progress/drafts/runtime policy | 5,106 lines (5.30%) cumulative | Three platform builds; clean serial 15 retained tests; baseline reachability and retained-body audit |
 | 5B/6A — `78a32672` | Channel-owned playback writes; shared custom-shader activation with native builders | 5,326 lines (5.52%) cumulative | Three platform builds; clean serial 35 tests in six suites; ordered-write audit |
-| 3D/5C | Unused transform prototypes retired; shared easing canvas and compact music rows | 5,583 lines (5.79%) cumulative | Three platform builds; clean serial 25 retained persistence/packing tests; presentation audit |
+| 3D/5C — `f1c38b1d` | Unused transform prototypes retired; shared easing canvas and compact music rows | 5,583 lines (5.79%) cumulative | Three platform builds; clean serial 25 retained persistence/packing tests; presentation audit |
+| 6B | Shared native viewport setup and owner-guarded readiness/teardown | 5,623 lines (5.83%) cumulative | Three platform builds; clean serial five tests in two suites; 20-method native source audit |
 
 Checkpoint 1B/2A separates implementation from validation. The source
 changes above are implemented; final platform compiles and the focused clean
@@ -461,8 +465,8 @@ Native device rendering/performance and the broader phase exit gates remain open
 ### Checkpoint 3D/5C — remaining prototypes and presentation reuse
 
 Removed the unused affine-group metadata parser and MandelboxConstructionStage
-demo catalog after checking they have no external production references. Actual
-affine/spherical shader behavior and recurrence construction/packing are retained.
+demo catalog after checking they have no external production references. Coxeter
+shader behavior and recurrence construction/packing are retained.
 Two obsolete prototype tests were removed; the GPU recurrence assertions use the
 same explicit three-op fixture and remain in the retained suite. Phase 3 removes
 178 more lines. Audit: `unused-prototypes-phase3d.json`.
@@ -479,3 +483,24 @@ All three Debug platform builds passed, including Quick Look. One clean serial
 FractalPresetPersistenceTests run passed 25 retained tests. No extra UI tests
 were added. Logs: `*-phase-3d-5c.log`. Device/visual acceptance remains open.
 Cumulative production reduction: 5,583 lines (5.79%); 32,980 more required for 40%.
+
+### Checkpoint 6B — viewport lifecycle
+
+Mac and iOS coordinators now call the same viewport constructor/handler installer.
+The helper retains device/layer validation, failable renderer replacement,
+drawable-size and EDR configuration, startup observation, handler order, and weak
+input capture. iOS keeps its native layer color-space assignment. Native gestures,
+input release, drawable acquisition, and per-frame display headroom stay local.
+Twenty other native methods match the prior source; audit:
+`viewport-lifecycle-phase6b.json`.
+
+Queued teardown keeps the original captured owner ID and MainActor hop; one
+AppModel method owns its guard and clearing policy. Warmup completion now checks
+that owner too, so an old pipeline callback cannot ready its replacement. A
+regression test checks stale readiness, stale teardown, current readiness, and
+current teardown while preserving the hosted model's prior state.
+
+Net removal: 40 further production lines; cumulative 5,623 (5.83%). All platform
+Debug builds passed, including Quick Look. One clean serial run passed five tests
+in RendererLifecycleTests and InputOwnershipTests (`*-phase-6b.log`). Native
+device/input acceptance and broader frame-policy work remain open.

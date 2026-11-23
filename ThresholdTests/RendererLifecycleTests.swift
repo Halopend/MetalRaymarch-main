@@ -51,4 +51,42 @@ struct RendererLifecycleTests {
         #expect(app.beginRenderLoopRegistration(layerIdentity: ObjectIdentifier(secondLayer)) != nil)
         app.cancelActiveRenderLoop()
     }
+
+    @Test("Late viewport readiness and teardown cannot change a replacement's handlers")
+    func staleViewportCallbacks() throws {
+        let app = try #require(AppModel.shared)
+        let original = (owner: app.viewportCoordinatorID, ready: app.rendererStartupWarmupComplete,
+                        surface: app.prepareSurfaceEffectHandler, formula: app.activateEmbeddedFormulaHandler,
+                        recompile: app.forceShaderRecompileHandler, prewarm: app.warmCustomFormulaLibraryHandler,
+                        command: app.viewportCommandHandler)
+        defer {
+            app.viewportCoordinatorID = original.owner
+            app.rendererStartupWarmupComplete = original.ready
+            app.prepareSurfaceEffectHandler = original.surface
+            app.activateEmbeddedFormulaHandler = original.formula
+            app.forceShaderRecompileHandler = original.recompile
+            app.warmCustomFormulaLibraryHandler = original.prewarm
+            app.viewportCommandHandler = original.command
+        }
+        let oldOwner = NSObject()
+        let newOwner = NSObject()
+        app.viewportCoordinatorID = ObjectIdentifier(newOwner)
+        app.rendererStartupWarmupComplete = false
+        var commands = 0
+        app.viewportCommandHandler = { _ in commands += 1 }
+        app.markViewportStartupComplete(ownerID: ObjectIdentifier(oldOwner))
+        #expect(!app.rendererStartupWarmupComplete)
+        app.markViewportStartupComplete(ownerID: ObjectIdentifier(newOwner))
+        #expect(app.rendererStartupWarmupComplete)
+        app.clearViewportRendererHandlers(ownerID: ObjectIdentifier(oldOwner))
+        app.viewportCommandHandler?(.resetViewport)
+        #expect(commands == 1)
+        #expect(app.viewportCoordinatorID == ObjectIdentifier(newOwner))
+        #expect(app.rendererStartupWarmupComplete)
+        app.clearViewportRendererHandlers(ownerID: ObjectIdentifier(newOwner))
+        #expect(app.viewportCoordinatorID == nil)
+        #expect(app.viewportCommandHandler == nil)
+        #expect(!app.rendererStartupWarmupComplete)
+    }
+
 }

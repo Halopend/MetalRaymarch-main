@@ -10,6 +10,66 @@ import os
 import AppKit
 #endif
 
+/// Native shells share construction and handler installation; drawable/input
+/// acquisition and platform event handling remain in their coordinators.
+@MainActor
+private func configureViewport(_ view: MTKView, appModel: AppModel,
+                               inputController: ViewportInputAccumulator,
+                               ownerID: ObjectIdentifier, renderer: inout ViewportRenderer?) {
+    // Take ownership before touching any renderer-facing app state, so
+    // the outgoing coordinator's deferred teardown can tell that this
+    // state is no longer its to clear.
+    appModel.viewportCoordinatorID = ownerID
+    appModel.rendererStartupWarmupComplete = false
+    guard let device = view.device,
+          let metalLayer = view.layer as? CAMetalLayer else { return }
+    metalLayer.device = device
+    metalLayer.pixelFormat = view.colorPixelFormat
+    metalLayer.framebufferOnly = true
+    if view.drawableSize.width > 1, view.drawableSize.height > 1 {
+        metalLayer.drawableSize = view.drawableSize
+    }
+    // Ask the compositor for EDR; actual headroom is read per frame in
+    // draw(in:) and fed to the shader's display mapping.
+    #if os(iOS)
+    metalLayer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+    #endif
+    metalLayer.wantsExtendedDynamicRangeContent = true
+    renderer = ViewportRenderer(device: device,
+                                appModel: appModel,
+                                inputController: inputController,
+                                metalLayer: metalLayer,
+                                colorPixelFormat: view.colorPixelFormat,
+                                depthPixelFormat: view.depthStencilPixelFormat,
+                                clearColor: view.clearColor)
+    renderer?.drawableSizeDidChange(view.drawableSize)
+    // Warmup completes when the generic pipeline has compiled (off the
+    // main thread). Until then the root shows a "compiling shaders"
+    // state instead of a frozen app.
+    renderer?.genericPipelineSlot.setOnReady { [appModel] in
+        appModel.markViewportStartupComplete(ownerID: ownerID)
+    }
+    // Compile + activate runtime `.threshfx` formulas on Mac/iPad (was
+    // visionOS-only). Binding here triggers the handler's didSet, which
+    // re-activates any formula loaded before the view existed.
+    if let renderer {
+        appModel.prepareSurfaceEffectHandler = renderer.surfaceEffectPreparer(renderSettings: appModel.renderSettings)
+        appModel.activateEmbeddedFormulaHandler = renderer.embeddedFormulaActivator(renderSettings: appModel.renderSettings)
+        appModel.forceShaderRecompileHandler = renderer.shaderRecompiler(appModel: appModel)
+        // Browse-tab prewarm: compile custom formulas into the SAME
+        // compiler cache the activator installs from, so tapping a
+        // prewarmed scene skips the ~10–40 s compile.
+        appModel.warmCustomFormulaLibraryHandler = renderer.customFormulaPrecompiler(renderSettings: appModel.renderSettings)
+    }
+    appModel.viewportCommandHandler = { [weak inputController] command in
+        switch command {
+        case .resetViewport: inputController?.requestReset()
+        case .toggleRadialMenu, .dismissRadialMenu, .openAnimationEditor,
+             .toggleAnimationPlayback, .selectRoute: break
+        }
+    }
+}
+
 // MARK: - Native pipeline adapter for shared custom-shader activation
 
 extension CustomShaderSession {
@@ -118,73 +178,15 @@ struct ThresholdMacRenderView: NSViewRepresentable {
 
         @MainActor
         func configure(_ view: MTKView) {
-            // Take ownership before touching any renderer-facing app state, so
-            // the outgoing coordinator's deferred teardown can tell that this
-            // state is no longer its to clear.
-            appModel.viewportCoordinatorID = ObjectIdentifier(self)
-            appModel.rendererStartupWarmupComplete = false
-            guard let device = view.device,
-                  let metalLayer = view.layer as? CAMetalLayer else { return }
-            metalLayer.device = device
-            metalLayer.pixelFormat = view.colorPixelFormat
-            metalLayer.framebufferOnly = true
-            if view.drawableSize.width > 1, view.drawableSize.height > 1 {
-                metalLayer.drawableSize = view.drawableSize
-            }
-            // Ask the compositor for EDR; actual headroom is read per frame in
-            // draw(in:) and fed to the shader's display mapping.
-            metalLayer.wantsExtendedDynamicRangeContent = true
-            renderer = ViewportRenderer(device: device,
-                                            appModel: appModel,
-                                            inputController: inputAccumulator,
-                                            metalLayer: metalLayer,
-                                            colorPixelFormat: view.colorPixelFormat,
-                                            depthPixelFormat: view.depthStencilPixelFormat,
-                                            clearColor: view.clearColor)
-            renderer?.drawableSizeDidChange(view.drawableSize)
-            // Warmup completes when the generic pipeline has compiled (off the
-            // main thread). Until then the root shows a "compiling shaders"
-            // state instead of a frozen app.
-            renderer?.genericPipelineSlot.setOnReady { [appModel] in
-                appModel.rendererStartupWarmupComplete = true
-            }
-            // Compile + activate runtime `.threshfx` formulas on Mac/iPad (was
-            // visionOS-only). Binding here triggers the handler's didSet, which
-            // re-activates any formula loaded before the view existed.
-            if let renderer {
-                appModel.prepareSurfaceEffectHandler = renderer.surfaceEffectPreparer(renderSettings: appModel.renderSettings)
-                appModel.activateEmbeddedFormulaHandler = renderer.embeddedFormulaActivator(renderSettings: appModel.renderSettings)
-                appModel.forceShaderRecompileHandler = renderer.shaderRecompiler(appModel: appModel)
-                // Browse-tab prewarm: compile custom formulas into the SAME
-                // compiler cache the activator installs from, so tapping a
-                // prewarmed scene skips the ~10–40 s compile.
-                appModel.warmCustomFormulaLibraryHandler = renderer.customFormulaPrecompiler(renderSettings: appModel.renderSettings)
-            }
-            appModel.viewportCommandHandler = { [weak inputAccumulator] command in
-                switch command {
-                case .resetViewport: inputAccumulator?.requestReset()
-                case .toggleRadialMenu, .dismissRadialMenu, .openAnimationEditor,
-                     .toggleAnimationPlayback, .selectRoute: break
-                }
-            }
+            configureViewport(view, appModel: appModel, inputController: inputAccumulator,
+                              ownerID: ObjectIdentifier(self), renderer: &renderer)
         }
 
         func tearDown() {
             inputAccumulator.setFocus(false)
             renderer = nil
             Task { @MainActor [appModel, ownerID = ObjectIdentifier(self)] in
-                // A replacement viewport may have configured itself while this
-                // hop was pending. Clearing its handlers and warm-up flag would
-                // leave a live renderer behind a startup cover that never
-                // lifts, with no input reaching it.
-                guard appModel.viewportCoordinatorID == ownerID else { return }
-                appModel.viewportCoordinatorID = nil
-                appModel.prepareSurfaceEffectHandler = nil
-                appModel.activateEmbeddedFormulaHandler = nil
-                appModel.forceShaderRecompileHandler = nil
-                appModel.warmCustomFormulaLibraryHandler = nil
-                appModel.viewportCommandHandler = nil
-                appModel.rendererStartupWarmupComplete = false
+                appModel.clearViewportRendererHandlers(ownerID: ownerID)
             }
         }
 
@@ -2298,57 +2300,8 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
 
         @MainActor
         func configure(_ view: MTKView) {
-            // Take ownership before touching any renderer-facing app state, so
-            // the outgoing coordinator's deferred teardown can tell that this
-            // state is no longer its to clear.
-            appModel.viewportCoordinatorID = ObjectIdentifier(self)
-            appModel.rendererStartupWarmupComplete = false
-            guard let device = view.device,
-                  let metalLayer = view.layer as? CAMetalLayer else { return }
-            metalLayer.device = device
-            metalLayer.pixelFormat = view.colorPixelFormat
-            metalLayer.framebufferOnly = true
-            if view.drawableSize.width > 1, view.drawableSize.height > 1 {
-                metalLayer.drawableSize = view.drawableSize
-            }
-            // Extended linear sRGB (MTKView.colorspace is macOS-only) + ask the
-            // compositor for EDR; actual headroom is read per frame in
-            // draw(in:) and fed to the shader's display mapping.
-            metalLayer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
-            metalLayer.wantsExtendedDynamicRangeContent = true
-            renderer = ViewportRenderer(device: device,
-                                            appModel: appModel,
-                                            inputController: inputController,
-                                            metalLayer: metalLayer,
-                                            colorPixelFormat: view.colorPixelFormat,
-                                            depthPixelFormat: view.depthStencilPixelFormat,
-                                            clearColor: view.clearColor)
-            renderer?.drawableSizeDidChange(view.drawableSize)
-            // Warmup completes when the generic pipeline has compiled (off the
-            // main thread). Until then the root shows a "compiling shaders"
-            // state instead of a frozen app.
-            renderer?.genericPipelineSlot.setOnReady { [appModel] in
-                appModel.rendererStartupWarmupComplete = true
-            }
-            // Compile + activate runtime `.threshfx` formulas on Mac/iPad (was
-            // visionOS-only). Binding here triggers the handler's didSet, which
-            // re-activates any formula loaded before the view existed.
-            if let renderer {
-                appModel.prepareSurfaceEffectHandler = renderer.surfaceEffectPreparer(renderSettings: appModel.renderSettings)
-                appModel.activateEmbeddedFormulaHandler = renderer.embeddedFormulaActivator(renderSettings: appModel.renderSettings)
-                appModel.forceShaderRecompileHandler = renderer.shaderRecompiler(appModel: appModel)
-                // Browse-tab prewarm: compile custom formulas into the SAME
-                // compiler cache the activator installs from, so tapping a
-                // prewarmed scene skips the ~10–40 s compile.
-                appModel.warmCustomFormulaLibraryHandler = renderer.customFormulaPrecompiler(renderSettings: appModel.renderSettings)
-            }
-            appModel.viewportCommandHandler = { [weak inputController] command in
-                switch command {
-                case .resetViewport: inputController?.requestReset()
-                case .toggleRadialMenu, .dismissRadialMenu, .openAnimationEditor,
-                     .toggleAnimationPlayback, .selectRoute: break
-                }
-            }
+            configureViewport(view, appModel: appModel, inputController: inputController,
+                              ownerID: ObjectIdentifier(self), renderer: &renderer)
         }
 
         func attachGestures(to view: UIView) {
@@ -2456,18 +2409,7 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
             inputController.setFocus(false)
             renderer = nil
             Task { @MainActor [appModel, ownerID = ObjectIdentifier(self)] in
-                // A replacement viewport may have configured itself while this
-                // hop was pending. Clearing its handlers and warm-up flag would
-                // leave a live renderer behind a startup cover that never
-                // lifts, with no input reaching it.
-                guard appModel.viewportCoordinatorID == ownerID else { return }
-                appModel.viewportCoordinatorID = nil
-                appModel.prepareSurfaceEffectHandler = nil
-                appModel.activateEmbeddedFormulaHandler = nil
-                appModel.forceShaderRecompileHandler = nil
-                appModel.warmCustomFormulaLibraryHandler = nil
-                appModel.viewportCommandHandler = nil
-                appModel.rendererStartupWarmupComplete = false
+                appModel.clearViewportRendererHandlers(ownerID: ownerID)
             }
         }
 

@@ -286,3 +286,8 @@ new adapters count against savings. None of the remaining budgets is achieved.
   music row presentation. Runtime recurrence/GPU contracts, song attachment,
   provider actions, and native drill-down remain. All platform Debug builds
   and 25 retained persistence tests passed; 257 additional production lines removed.
+
+- Checkpoint 6B shares native viewport setup and handler teardown while retaining
+  per-platform input/drawable behavior. Late readiness now observes the same owner
+  boundary. All platform Debug builds and five lifecycle/input tests passed;
+  40 additional production lines removed. Device acceptance remains open.

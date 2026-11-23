@@ -64,6 +64,24 @@ extension AppModel {
         rendererStartupWarmupComplete = true
     }
 
+    func markViewportStartupComplete(ownerID: ObjectIdentifier) {
+        guard viewportCoordinatorID == ownerID else { return }
+        rendererStartupWarmupComplete = true
+    }
+
+    /// A deferred teardown may arrive after a replacement viewport configured
+    /// itself. Only the owner that installed these handlers may remove them.
+    func clearViewportRendererHandlers(ownerID: ObjectIdentifier) {
+        guard viewportCoordinatorID == ownerID else { return }
+        viewportCoordinatorID = nil
+        prepareSurfaceEffectHandler = nil
+        activateEmbeddedFormulaHandler = nil
+        forceShaderRecompileHandler = nil
+        warmCustomFormulaLibraryHandler = nil
+        viewportCommandHandler = nil
+        rendererStartupWarmupComplete = false
+    }
+
     private func clearRendererHandlers() {
         // Invalidate completions from presentation tasks owned by the renderer
         // whose handlers are about to be removed.
