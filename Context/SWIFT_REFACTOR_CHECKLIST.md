@@ -11,19 +11,19 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 90,783 |
-| Net production reduction | — | 5,623 (5.83%) |
-| Remaining lines to remove for 40% | 38,563 | 32,940 |
+| Production Swift lines | 96,406 | 90,510 |
+| Net production reduction | — | 5,896 (6.12%) |
+| Remaining lines to remove for 40% | 38,563 | 32,667 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
 | 1 | Core model implemented; 601-line budget shortfall open | 1,500 | 899 |
 | 2 | Canonical backing, ownership partition, snapshots, and typed compatibility edits implemented; acceptance/budget open | 6,000 | 1,437 |
 | 3 | Catalog-native controls and unreachable presentation/backend retirement implemented; broader navigation/acceptance open | 14,000 | 2,615 |
-| 4 | Shared scene/animation scanner implemented; repository/browser work open | 6,500 | 196 |
+| 4 | Shared scene/animation filesystem repository implemented; browser/formula/acceptance work open | 6,500 | 469 |
 | 5 | Shared typed capture/interpolation/application channels implemented; broader playback/provider work open | 4,500 | 286 |
 | 6 | Shared custom-shader activation and viewport lifecycle implemented; broader frame policy/acceptance open | 6,500 | 190 |
-| Total | In progress | 39,000 (40.45%) | 5,623 (5.83%) |
+| Total | In progress | 39,000 (40.45%) | 5,896 (6.12%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -110,7 +110,12 @@ Validation:
 - [ ] Migrate one complete repository/browser flow and reassess the budget.
 - [x] Share scene/animation enumeration, signatures, hydration, and cancellation; retain owner generation/root publication guards.
 - [x] Checkpoint 4A: three platform Debug builds; one clean serial run of 44 tests in six storage suites passed.
-- [ ] Share atomic writes/import/export/backups with typed format adapters.
+- [x] Share scene/animation atomic writes, decoding/export, attributed cleanup, and local backups through typed document adapters.
+- [x] Share metadata watchers/root-observer lifetime; retain owner debounce, generation checks, pending edits, and publication.
+- [x] Remove superseded private storage facades after migrating both managers.
+- [x] Keep cached-category writes within the selected root, including whole-library saves.
+- [x] Checkpoint 4B: macOS/Quick Look, iOS, visionOS Debug compile; clean serial 46-test storage batch and final three-test repository suite passed.
+- [ ] Complete shared import/collection composition for formula/browser flows.
 - [ ] Compose scene/animation/formula collection behavior without merging playback into storage.
 - [ ] Delete parallel repository and browser plumbing.
 - [ ] Validate root changes, unknown files, placeholders, corruption, nested folders, and relaunch.
@@ -162,7 +167,8 @@ Validation:
 | 3C — `0052e2d1` | Removed unreachable equation backend and 12 obsolete tests; retained progress/drafts/runtime policy | 5,106 lines (5.30%) cumulative | Three platform builds; clean serial 15 retained tests; baseline reachability and retained-body audit |
 | 5B/6A — `78a32672` | Channel-owned playback writes; shared custom-shader activation with native builders | 5,326 lines (5.52%) cumulative | Three platform builds; clean serial 35 tests in six suites; ordered-write audit |
 | 3D/5C — `f1c38b1d` | Unused transform prototypes retired; shared easing canvas and compact music rows | 5,583 lines (5.79%) cumulative | Three platform builds; clean serial 25 retained persistence/packing tests; presentation audit |
-| 6B | Shared native viewport setup and owner-guarded readiness/teardown | 5,623 lines (5.83%) cumulative | Three platform builds; clean serial five tests in two suites; 20-method native source audit |
+| 6B — `dfad4eae` | Shared native viewport setup and owner-guarded readiness/teardown | 5,623 lines (5.83%) cumulative | Three platform builds; clean serial five tests in two suites; 20-method native source audit |
+| 4B | Shared scene/animation filesystem repository; root-scoped category writes | 5,896 lines (6.12%) cumulative | Three platform builds; clean serial 46 storage tests plus final three repository tests; retained-method audit |
 
 Checkpoint 1B/2A separates implementation from validation. The source
 changes above are implemented; final platform compiles and the focused clean
@@ -504,3 +510,56 @@ Net removal: 40 further production lines; cumulative 5,623 (5.83%). All platform
 Debug builds passed, including Quick Look. One clean serial run passed five tests
 in RendererLifecycleTests and InputOwnershipTests (`*-phase-6b.log`). Native
 device/input acceptance and broader frame-policy work remain open.
+
+
+### Checkpoint 4B — shared scene-document filesystem repository
+
+Both managers now use `SceneDocumentStore<Document>` for typed scanning/cache,
+filename policy, atomic per-file saves, batch saves, export/decoding, attributed
+deletion, timestamped local backups, root observers, and metadata query lifetime.
+The old implementations and private forwarding facades are removed. Their
+observable collections, generation/root publication gates, pending-root edits,
+preset seeding/migrations, default animation overlays, and playback stay with
+the managers. All 30 preset and 46 animation public method names are retained.
+Source audit also found 33 preset and 67 animation retained method bodies
+unchanged after cache/codec field renames; changed storage callers were reviewed
+separately. Local audit: `repository-phase4b.json`.
+
+Format policies remain distinct: preset created-date ordering versus animation
+natural-name ordering; placeholder probe sizes and metadata URL policy; preset
+asynchronous token-guarded deletion versus synchronous animation deletion;
+legacy visibility tags; and backup intervals, retention, paths, and filenames.
+Replacement cleanup runs only after a successful write and targets decoded IDs.
+Unknown/corrupt files and unrelated records survive routine edits. Animation
+batch saves retain one cleanup scan rather than one per record.
+
+The migration also fixes a cached-location boundary: after switching libraries,
+a cached category URL from the old root cannot redirect single or batch saves.
+The repository checks the existing component/symlink-aware containment policy
+before reusing a cached directory. Regression coverage exercises both formats.
+
+Measured net removal: **273 additional production lines**, including the new
+342-line shared backend. Phase 4 now removes **469 of 6,500 targeted lines**;
+**6,031 remain unsubstantiated in that allocation**. Cumulative production:
+**90,510 lines**, **5,896 removed (6.12%)**, **32,667 more required for 40%**.
+Nonblank reduction is 5,545 (6.35%); byte reduction is 272,594 (6.35%).
+Tests remain separate at 17,413 lines. No tests were deleted in this batch.
+
+Validation before the final root guard: all three Debug platform builds,
+including Quick Look, passed. One clean serial run passed 46 tests in eight
+suites: SceneDocumentStoreTests, ICloudStoreDeletionTests,
+LibraryStoreLifecycleTests, LibraryFileScannerTests, SceneFileCodecTests,
+StorageLocationContainmentTests, PresetCatalogVisibilityTests, and
+SongAttachmentPersistenceTests. Logs: `*-phase-4b.log`.
+Final root-guard code: all three platform Debug builds passed, including Quick
+Look (`*-phase-4b-final.log`). A clean serial containment run passed three tests;
+its method-level filter skipped the root regression, so that run is not cited
+as root-regression evidence. The subsequent clean suite-level run passed all
+three SceneDocumentStoreTests, explicitly including the old-root single/batch
+save regression for both document formats (`tests-phase-4b-root-suite.log`).
+
+The complete filesystem migration confirms that the original repository budget
+was too optimistic. This layer is now shared; its remaining 6,031 lines cannot
+be claimed from further wrapper extraction. Remaining Phase 4 work is browser/
+editor collection composition, formula-specific identity/provenance policy, and
+local/signed-iCloud/device acceptance. Phase 4 and the 40% goal remain open.

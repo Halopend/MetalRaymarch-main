@@ -291,3 +291,16 @@ new adapters count against savings. None of the remaining budgets is achieved.
   per-platform input/drawable behavior. Late readiness now observes the same owner
   boundary. All platform Debug builds and five lifecycle/input tests passed;
   40 additional production lines removed. Device acceptance remains open.
+
+
+- Checkpoint 4B replaces parallel scene/animation filesystem backends with one
+  typed repository, including atomic saves, attributed cleanup, codec/export,
+  backups, and watcher lifetime. Managers keep domain/publication/playback policy.
+  Root-scoped category reuse also prevents edits from returning to an old library.
+  Net removal is 273 further lines after counting the new backend; Phase 4 has
+  removed 469 against 6,500 allocated. The remaining 6,031-line phase budget is
+  unsupported by the completed storage migration and must be reassessed against
+  complete browser/editor migrations. Current cumulative reduction is 5,896
+  production lines (6.12%); 32,667 more are required for 40%. See the checklist for
+  three-platform compile evidence, the 46-test clean storage batch, and final
+  three-test clean repository suite. Signed/device acceptance remains open.

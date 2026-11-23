@@ -22,28 +22,13 @@ struct BundledAnimationCollection: Sendable {
 @Observable
 final class AnimationManager {
     private static let defaultSegmentDuration: TimeInterval = 2.0
-    @ObservationIgnored private let sceneDecoder: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return decoder
-    }()
-    @ObservationIgnored private let sceneEncoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        return encoder
-    }()
-    @ObservationIgnored private let prettySceneEncoder: JSONEncoder = AnimationManager.makePrettySceneEncoder()
 
-    /// Observers that reload user scenes when the active store root resolves or the
-    /// mode changes. `nonisolated(unsafe)` so the nonisolated deinit can unregister
-    /// them (removal only; NotificationCenter is thread-safe).
-    @ObservationIgnored nonisolated(unsafe) private var storageObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private let documents = SceneDocumentStore<AnimationScene>()
+    @ObservationIgnored private let sceneEncoder = SceneDocumentStore<AnimationScene>.makeEncoder(pretty: false)
 
-    private typealias CachedSceneFile = CachedLibraryFile<AnimationScene>
     private typealias SceneScanRequest = LibraryScanRequest<AnimationScene>
     private typealias SceneScanResult = LibraryScanResult<AnimationScene>
 
-    @ObservationIgnored private var sceneFileCache: [URL: CachedSceneFile] = [:]
     @ObservationIgnored private var userSceneReloadTask: Task<Void, Never>?
     @ObservationIgnored private var userSceneReloadGeneration: UInt64 = 0
     @ObservationIgnored private var failedPlaceholderProbeURLs: Set<URL> = []
@@ -64,140 +49,18 @@ final class AnimationManager {
     /// Folder category for every animation file in the store, keyed by scene id.
     /// Mirrors `PresetManager.categoryPathsByPresetID`; derived from the scan
     /// cache so it can never drift from where the file actually is.
-    var categoryPathsBySceneID: [UUID: [String]] {
-        guard let root = storeRoot else { return [:] }
-        var result: [UUID: [String]] = [:]
-        result.reserveCapacity(sceneFileCache.count)
-        for (url, cached) in sceneFileCache {
-            result[cached.record.id] = LibraryIndex.categoryPath(for: url, root: root) ?? []
-        }
-        return result
-    }
-
-    private nonisolated static func sanitizedSceneFileName(_ name: String, id: UUID, ext: String) -> String {
-        let invalid = CharacterSet(charactersIn: "/\\?%*|\"<>:\n\r")
-        let cleaned = name.components(separatedBy: invalid).joined()
-            .replacingOccurrences(of: " ", with: "_")
-            .trimmingCharacters(in: CharacterSet(charactersIn: "._- "))
-        let stem = cleaned.isEmpty ? "Untitled" : String(cleaned.prefix(64))
-        return "\(stem)_\(id.uuidString.prefix(8)).\(ext)"
-    }
+    var categoryPathsBySceneID: [UUID: [String]] { documents.categoryPaths(root: storeRoot) }
 
     /// Decode user scenes (non-default ids) from the store's Animations/ folder.
     /// Default scenes are handled by the built-in overlay, so any default files
     /// present in the folder (e.g. written by a prior sync) are ignored here.
-    private nonisolated static func scanUserScenes(_ request: SceneScanRequest) -> SceneScanResult {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return LibraryFileScanner.scan(
-            request, directories: [StorageLocation.animationsDir(request.root)],
-            extensions: ThresholdExportFormat.extensions(in: .animation),
-            maximumProbeSize: 1 * 1_024 * 1_024,
-            sortedBy: {
-                if $0.name != $1.name {
-                    return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-                }
-                return $0.id.uuidString < $1.id.uuidString
-            }
-        ) { data, url in
-            var scene = try SceneFileCodec.decode(AnimationScene.self, from: data, decoder: decoder)
-            guard !DefaultScenes.isDefault(scene.id) else { return nil }
-            scene.categoryPath = LibraryIndex.categoryPath(for: url, root: request.root)
-            return scene
-        }
-    }
 
-    /// Write one user scene as its own file. The replacement is written first;
-    /// old names/extensions are removed only after that succeeds, so a failed
-    /// encode/write cannot destroy the user's only copy.
-    @discardableResult
-    private func writeUserSceneFile(_ scene: AnimationScene) -> Bool {
-        writeUserSceneFiles([scene]).contains(scene.id)
-    }
-
-    /// Batch form used by whole-library saves. Every replacement is written
-    /// first, followed by one cleanup scan for all successful IDs; this keeps a
-    /// routine save O(scene + files) instead of decoding the folder once per
-    /// scene on the main actor.
-    @discardableResult
-    private func writeUserSceneFiles(_ scenes: [AnimationScene]) -> Set<UUID> {
-        guard let root = storeRoot else { return [] }
-        let defaultDir = StorageLocation.animationsDir(root)
-        invalidateUserSceneReloadForLocalMutation()
-        var successfulIDs: Set<UUID> = []
-        var writtenURLs: Set<URL> = []
-        do {
-            try FileManager.default.createDirectory(at: defaultDir, withIntermediateDirectories: true)
-        } catch {
-            print("❌ Failed to create animation directory: \(error)")
-            return []
-        }
-
-        for scene in scenes {
-            do {
-                let ext = ThresholdExportFormat.animationScene.ext
-                // Save back into the folder the scene already lives in, so an
-                // edit never relocates it out of its category.
-                let dir = storedDirectory(forSceneID: scene.id) ?? defaultDir
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let url = dir.appendingPathComponent(Self.sanitizedSceneFileName(scene.name, id: scene.id, ext: ext))
-                // Record where the file lives, and re-emit the legacy reserved
-                // visibility tag for one release (see PlatformVisibility).
-                var stored = scene
-                stored.categoryPath = LibraryIndex.categoryPath(for: url, root: root)
-                if let legacyTag = stored.platformVisibility?.legacyTag,
-                   !stored.tags.contains(where: { $0.caseInsensitiveCompare(legacyTag) == .orderedSame }) {
-                    stored.tags.insert(legacyTag, at: 0)
-                }
-                let data = try SceneFileCodec.encode(stored, encoder: prettySceneEncoder)
-                try data.write(to: url, options: .atomic)
-                successfulIDs.insert(scene.id)
-                writtenURLs.insert(url)
-            } catch {
-                print("❌ Failed to write scene file '\(scene.name)': \(error)")
-            }
-        }
-
-        removeUserSceneFiles(ids: successfulIDs, excluding: writtenURLs)
-        return successfulIDs
-    }
-
-    /// Directory currently holding `scene`'s store file, so an edit saves back
-    /// into the same folder category. nil when the scene has no store file yet.
-    private func storedDirectory(forSceneID id: UUID) -> URL? {
-        sceneFileCache.first { $0.value.record.id == id }?.key.deletingLastPathComponent()
-    }
 
     private func invalidateUserSceneReloadForLocalMutation() {
         userSceneReloadGeneration &+= 1
         userSceneReloadTask?.cancel()
         userSceneReloadTask = nil
         if libraryLoadTask == nil { loadingStatus = nil }
-    }
-
-    /// Delete every store file whose decoded id matches `id`.
-    private func removeUserSceneFile(id: UUID) {
-        invalidateUserSceneReloadForLocalMutation()
-        removeUserSceneFiles(ids: [id])
-    }
-
-    /// Delete every store file whose decoded id is in `ids`, in a single directory
-    /// scan (vs one scan per id). Used by the delete site and `replaceUserScenes`.
-    private func removeUserSceneFiles(ids: Set<UUID>, excluding: Set<URL> = []) {
-        guard !ids.isEmpty, let root = storeRoot else { return }
-        let dir = StorageLocation.animationsDir(root)
-        let excluded = Set(excluding.map(\.standardizedFileURL))
-        let exts = ThresholdExportFormat.extensions(in: .animation)
-        guard let enumerator = FileManager.default.enumerator(
-            at: dir, includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return }
-        for case let url as URL in enumerator where exts.contains(url.pathExtension.lowercased()) {
-            guard !excluded.contains(url.standardizedFileURL) else { continue }
-            if let data = try? Data(contentsOf: url),
-               let scene = try? SceneFileCodec.decode(AnimationScene.self, from: data, decoder: sceneDecoder), ids.contains(scene.id) {
-                try? FileManager.default.removeItem(at: url)
-            }
-        }
     }
 
     /// Reload user scenes from the store folder (the source of truth) — reflects
@@ -265,7 +128,7 @@ final class AnimationManager {
         guard let root = storeRoot else { return nil }
         return SceneScanRequest(
             root: root,
-            cachedFiles: sceneFileCache,
+            cachedFiles: documents.cache,
             allowsPlaceholderProbe: allowsPlaceholderProbe,
             failedPlaceholderProbeURLs: failedPlaceholderProbeURLs
         )
@@ -273,7 +136,7 @@ final class AnimationManager {
 
     private func performSceneScan(_ request: SceneScanRequest) async -> SceneScanResult {
         let worker = Task.detached(priority: .utility) {
-            Self.scanUserScenes(request)
+            SceneDocumentStore<AnimationScene>.scan(request)
         }
         return await withTaskCancellationHandler {
             await worker.value
@@ -283,7 +146,7 @@ final class AnimationManager {
     }
 
     private func applySceneScanResult(_ result: SceneScanResult, reason: String) {
-        sceneFileCache = result.cachedFiles
+        documents.cache = result.cachedFiles
         failedPlaceholderProbeURLs = result.failedPlaceholderProbeURLs
         if userScenes != result.records {
             withSceneRebuildBatch { userScenes = result.records }
@@ -318,13 +181,13 @@ final class AnimationManager {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let legacy = try decoder.decode([AnimationScene].self, from: Data(contentsOf: legacyURL))
-            let existing = scanUserScenes(.init(root: root, cachedFiles: [:], allowsPlaceholderProbe: false,
+            let existing = SceneDocumentStore<AnimationScene>.scan(.init(root: root, cachedFiles: [:], allowsPlaceholderProbe: false,
                                                failedPlaceholderProbeURLs: []))
             let present = Set(existing.records.map(\.id)).union(defaultIDs)
             let dir = StorageLocation.animationsDir(root)
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             for scene in legacy where !present.contains(scene.id) {
-                let url = dir.appendingPathComponent(sanitizedSceneFileName(
+                let url = dir.appendingPathComponent(SceneDocumentStore<AnimationScene>.fileName(
                     scene.name, id: scene.id, ext: ThresholdExportFormat.animationScene.ext))
                 try SceneFileCodec.encode(scene, encoder: makePrettySceneEncoder()).write(to: url, options: .atomic)
             }
@@ -336,10 +199,7 @@ final class AnimationManager {
 
     /// Shared encoder config for scene persistence and (off-main) export.
     nonisolated static func makePrettySceneEncoder() -> JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return encoder
+        SceneDocumentStore<AnimationScene>.makeEncoder()
     }
     
     // ═══════════════════════════════════════════════════════════════════════════
@@ -1154,89 +1014,18 @@ final class AnimationManager {
     // iCLOUD DROP-IN WATCHER
     // ═══════════════════════════════════════════════════════════════════════════
 
-    /// Metadata query watching the iCloud Animations/ folder for new scene files.
-    @ObservationIgnored private var iCloudQuery: NSMetadataQuery?
-    /// The Animations/ folder URL currently being watched.
-    @ObservationIgnored private var iCloudAnimDir: URL?
-    @ObservationIgnored private var iCloudQueryObservers: [NSObjectProtocol] = []
 
     /// Start watching `animDir` (the iCloud Drive Animations/ subfolder) for new
     /// `.threshanim` / `.threshanimv` files. Idempotent — calling again with the
     /// same URL is a no-op; calling with a new URL restarts the query.
     func startWatchingiCloudAnimations(animDir: URL) {
-        guard iCloudAnimDir != animDir else { return }
-        stopWatchingiCloudAnimations()
-        iCloudAnimDir = animDir
-
-        // Do an immediate import pass for files already sitting in the folder.
-        importScenesFromiCloud(animDir: animDir)
-
-        // Then set up an NSMetadataQuery to catch files added later (including
-        // those that are still downloading from the cloud).
-        let query = NSMetadataQuery()
-        // Scope Spotlight to the resolved Animations folder itself; using the
-        // broad ubiquitous-documents scope can trigger sandboxed file-provider
-        // permission noise for unrelated iCloud content on macOS.
-        query.searchScopes = [animDir]
-        // Restrict to files inside our Animations subfolder.
-        query.predicate = NSPredicate(
-            format: "%K BEGINSWITH %@ AND (%K ENDSWITH[c] '.threshanim' OR %K ENDSWITH[c] '.threshanimv')",
-            NSMetadataItemPathKey, animDir.path,
-            NSMetadataItemFSNameKey,
-            NSMetadataItemFSNameKey
-        )
-        // File Provider can emit a burst of metadata events while iCloud is
-        // hydrating the folder. Keep query gathering/notification delivery off
-        // the main actor; only the debounced reload hop below touches observable
-        // scene state.
-        let queryQueue = OperationQueue()
-        queryQueue.maxConcurrentOperationCount = 1
-        queryQueue.qualityOfService = .utility
-        query.operationQueue = queryQueue
-
-        let finishObserver = NotificationCenter.default.addObserver(
-            forName: .NSMetadataQueryDidFinishGathering,
-            object: query,
-            queue: .main
-        ) { [weak self] _ in
-                Task { @MainActor in
-                    self?.handleiCloudQueryUpdate()
-                }
+        if documents.watch(directories: [animDir], initial: { importScenesFromiCloud(animDir: animDir) },
+                           reload: { [weak self] in self?.scheduleUserSceneReload(reason: "iCloud metadata") }) {
+            print("☁️ Watching iCloud Animations folder: \(animDir.lastPathComponent)")
         }
-        let updateObserver = NotificationCenter.default.addObserver(
-            forName: .NSMetadataQueryDidUpdate,
-            object: query,
-            queue: .main
-        ) { [weak self] _ in
-                Task { @MainActor in
-                    self?.handleiCloudQueryUpdate()
-                }
-        }
-        iCloudQueryObservers = [finishObserver, updateObserver]
-
-        query.start()
-        iCloudQuery = query
-        print("☁️ Watching iCloud Animations folder: \(animDir.lastPathComponent)")
     }
 
-    func stopWatchingiCloudAnimations() {
-        if let query = iCloudQuery {
-            query.stop()
-            iCloudQuery = nil
-        }
-        for observer in iCloudQueryObservers {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        iCloudQueryObservers.removeAll()
-        iCloudAnimDir = nil
-    }
-
-    private func handleiCloudQueryUpdate() {
-        // The Animations/ folder is the source of truth — re-mirror it so files
-        // added OR removed in iCloud Drive both reflect (the old additive import
-        // could never reflect a delete).
-        scheduleUserSceneReload(reason: "iCloud metadata")
-    }
+    func stopWatchingiCloudAnimations() { documents.stopWatching() }
 
     /// Re-mirror the store's Animations/ folder into `userScenes`. Kept for the
     /// watcher's immediate first pass; delegates to `reloadUserScenesFromStore`.
@@ -1254,10 +1043,7 @@ final class AnimationManager {
         }
     }
 
-    func decodeScene(from url: URL) throws -> AnimationScene {
-        let data = try Data(contentsOf: url)
-        return try SceneFileCodec.decode(AnimationScene.self, from: data, decoder: sceneDecoder)
-    }
+    func decodeScene(from url: URL) throws -> AnimationScene { try documents.decode(from: url) }
 
     @discardableResult
     func importScene(_ scene: AnimationScene) -> AnimationScene {
@@ -1287,74 +1073,19 @@ final class AnimationManager {
         return documentsPath.appendingPathComponent(scenesFileName)
     }
 
-    /// Timestamped backups of user scenes — always local, mode-independent safety
-    /// net (mirrors PresetManager, under the shared Backups root).
-    private var scenesBackupsDirectory: URL {
-        let dir = StorageLocation.shared.backupsRoot.appendingPathComponent("Scenes", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    private var lastSceneBackupAt: Date?
-    private let sceneBackupInterval: TimeInterval = 60
-    private let maxSceneBackupCount = 20
-
-    private static let sceneBackupTimestampFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f
-    }()
-
-    /// Write a timestamped backup of the given scene data (throttled).
-    private func writeSceneBackup(data: Data) {
-        let now = Date()
-        if let lastSceneBackupAt, now.timeIntervalSince(lastSceneBackupAt) < sceneBackupInterval {
-            return
-        }
-        lastSceneBackupAt = now
-        let stamp = Self.sceneBackupTimestampFormatter.string(from: now)
-        let url = scenesBackupsDirectory.appendingPathComponent("scenes-\(stamp).json")
-        do {
-            try data.write(to: url, options: .atomic)
-            pruneSceneBackups(keeping: maxSceneBackupCount)
-        } catch {
-            print("❌ Failed to write scenes backup: \(error)")
-        }
-    }
-
-    /// Force an immediate backup of the CURRENT user scenes, bypassing the
-    /// throttle. Call before any destructive replace (e.g. iCloud restore).
+    /// Force a local recovery snapshot before a destructive replace.
     func backupCurrentScenesNow() {
         guard !userScenes.isEmpty else { return }
         do {
-            let data = try prettySceneEncoder.encode(userScenes)
-            lastSceneBackupAt = nil // defeat the throttle for this safety snapshot
-            writeSceneBackup(data: data)
+            let data = try documents.encoder.encode(userScenes)
+            documents.lastBackupAt = nil // defeat the throttle for this safety snapshot
+            documents.backup(data: data)
         } catch {
             print("❌ Failed to write pre-restore scenes backup: \(error)")
         }
     }
 
-    private func pruneSceneBackups(keeping count: Int) {
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: scenesBackupsDirectory,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: .skipsHiddenFiles
-        ) else { return }
-        let sorted = files.sorted { a, b in
-            let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return da > db
-        }
-        for url in sorted.dropFirst(count) {
-            try? FileManager.default.removeItem(at: url)
-        }
-    }
-
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // INITIALIZATION
+    // MARK: - Initialization
     // ═══════════════════════════════════════════════════════════════════════════
     
     init(renderSettings: RenderSettings? = nil,
@@ -1367,21 +1098,15 @@ final class AnimationManager {
         rebuildScenes()
         // The store folder is the source of truth: reload user scenes when the
         // active root resolves (iCloud discovery) or the user switches storage mode.
-        for name in [StorageLocation.rootResolvedNotification, StorageLocation.modeChangedNotification] {
-            let observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in
-                    self?.flushPendingRootWrites()
-                    self?.loadScenes()
-                }
-            }
-            storageObservers.append(observer)
+        documents.observeRootChanges { [weak self] in
+            self?.flushPendingRootWrites()
+            self?.loadScenes()
         }
     }
 
     deinit {
         libraryLoadTask?.cancel()
         userSceneReloadTask?.cancel()
-        storageObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     nonisolated private static func loadBundledScenesOffMain() async -> BundledAnimationCollection {
@@ -1468,7 +1193,8 @@ final class AnimationManager {
             pendingRootWrites.removeValue(forKey: scene.id)
             // Removing the file IS the deletion — under folder-as-truth that
             // removal is what propagates (iCloud syncs the delete to other devices).
-            removeUserSceneFile(id: scene.id)
+            invalidateUserSceneReloadForLocalMutation()
+            if let root = storeRoot { documents.remove(ids: [scene.id], root: root) }
             saveScenes()
             print("🗑️ Deleted scene '\(scene.name)'")
         }
@@ -2273,24 +1999,26 @@ final class AnimationManager {
     /// dataless placeholder at reload, then materialized moments later) would be
     /// absent from the in-memory list and get deleted from the shared folder on
     /// the next routine edit — propagating the delete to every device. A real
-    /// deletion removes its file at the delete site (`removeUserSceneFile`) or via
+    /// deletion removes its file at the delete site (`deleteScene`) or via
     /// `replaceUserScenes`, both of which only ever drop ids the app already knew.
     private func saveScenes() {
-        if storeRoot == nil {
-            for scene in userScenes { pendingRootWrites[scene.id] = scene }
-        } else {
-            let written = writeUserSceneFiles(userScenes)
+        if let root = storeRoot {
+            invalidateUserSceneReloadForLocalMutation()
+            let written = documents.saveAll(userScenes, root: root)
             for id in written {
                 pendingRootWrites.removeValue(forKey: id)
             }
+        } else {
+            for scene in userScenes { pendingRootWrites[scene.id] = scene }
         }
-        if let data = try? prettySceneEncoder.encode(userScenes) { writeSceneBackup(data: data) }
+        if let data = try? documents.encoder.encode(userScenes) { documents.backup(data: data) }
         print("💾 Saved \(userScenes.count) user scenes")
     }
 
     private func flushPendingRootWrites() {
-        guard storeRoot != nil, !pendingRootWrites.isEmpty else { return }
-        let written = writeUserSceneFiles(Array(pendingRootWrites.values))
+        guard let root = storeRoot, !pendingRootWrites.isEmpty else { return }
+        invalidateUserSceneReloadForLocalMutation()
+        let written = documents.saveAll(Array(pendingRootWrites.values), root: root)
         for id in written {
             pendingRootWrites.removeValue(forKey: id)
         }
@@ -2305,7 +2033,7 @@ final class AnimationManager {
     func replaceUserScenes(with scenes: [AnimationScene]) {
         let droppedIDs = Set(userScenes.map(\.id)).subtracting(scenes.map(\.id))
         invalidateUserSceneReloadForLocalMutation()
-        removeUserSceneFiles(ids: droppedIDs)
+        if let root = storeRoot { documents.remove(ids: droppedIDs, root: root) }
         for id in droppedIDs { pendingRootWrites.removeValue(forKey: id) }
         userScenes = scenes
         saveScenes()
@@ -2358,27 +2086,7 @@ final class AnimationManager {
     /// Nonisolated: encode + write can take tens of ms — call it off the main
     /// actor (see `exportOffMain`).
     nonisolated static func exportSceneFile(_ scene: AnimationScene) -> URL? {
-        let sanitizedName = PresetManager.sanitizedExportFileNameStem(scene.name)
-        // One animation format regardless of an attached song (a trait, not a type).
-        let format: ThresholdExportFormat = .animationScene
-        let fileName = "\(sanitizedName).\(format.ext)"
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-
-        do {
-            // `AnimationScene`'s encoder is synthesized, so the legacy reserved
-            // visibility tag is re-emitted here for one-release back-compat.
-            var exported = scene
-            if let legacyTag = exported.platformVisibility?.legacyTag,
-               !exported.tags.contains(where: { $0.caseInsensitiveCompare(legacyTag) == .orderedSame }) {
-                exported.tags.insert(legacyTag, at: 0)
-            }
-            let data = try SceneFileCodec.encode(exported, encoder: makePrettySceneEncoder())
-            try data.write(to: tempURL)
-            return tempURL
-        } catch {
-            print("❌ Failed to export scene file: \(error)")
-            return nil
-        }
+        SceneDocumentStore<AnimationScene>.export(scene)
     }
     
     // ═══════════════════════════════════════════════════════════════════════════
