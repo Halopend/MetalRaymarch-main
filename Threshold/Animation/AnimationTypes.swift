@@ -316,6 +316,15 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
         return result
     }
 
+    /// Apply optional presentation lanes before the batched geometry/audio writes.
+    /// Raw-keyframe gates must compare the previous input, never music-modulated
+    /// settings. A nil lane clears that comparison when this frame is retained.
+    func applyVisualOverrides(to settings: RenderSettings, previous: Self?) {
+        for channel in KeyframeChannel.all { channel.apply(self, settings, previous) }
+        let music = musicReactiveConfig ?? AudioReactiveConfig()
+        if settings.audioReactiveConfig != music { settings.audioReactiveConfig = music }
+    }
+
     // Backward-compatible coding support: old scenes may not contain detail transform keys.
     enum CodingKeys: String, CodingKey {
         case id, name, duration
@@ -993,6 +1002,8 @@ enum EasingFunction: String, Codable, CaseIterable {
 /// Captured lanes and their interpolation policy. Quaternion components are
 /// captured verbatim; sampling uses the normalized quaternion as one channel.
 private struct KeyframeChannel: Sendable {
+    private enum WritePolicy { case always, liveValue, keyframeValue }
+    var apply: @Sendable (AnimationKeyframe, RenderSettings, AnimationKeyframe?) -> Void = { _, _, _ in }
     let capture: @Sendable (inout AnimationKeyframe, SceneState) -> Void
     let sample: @Sendable (inout AnimationKeyframe, AnimationKeyframe, AnimationKeyframe, Float) -> Void
     var splinePath: (WritableKeyPath<AnimationKeyframe, Float> & Sendable)?
@@ -1000,8 +1011,10 @@ private struct KeyframeChannel: Sendable {
     private init<Value: Sendable>(
         _ path: WritableKeyPath<AnimationKeyframe, Value> & Sendable,
         from source: KeyPath<SceneState, Value> & Sendable,
-        blend: @escaping @Sendable (Value, Value, Float) -> Value = { $2 < 0.5 ? $0 : $1 }
+        blend: @escaping @Sendable (Value, Value, Float) -> Value = { $2 < 0.5 ? $0 : $1 },
+        write: @escaping @Sendable (Value, RenderSettings) -> Void = { _, _ in }
     ) {
+        apply = { frame, settings, _ in write(frame[keyPath: path], settings) }
         capture = { $0[keyPath: path] = $1[keyPath: source] }
         sample = { $0[keyPath: path] = blend($1[keyPath: path], $2[keyPath: path], $3) }
     }
@@ -1015,13 +1028,28 @@ private struct KeyframeChannel: Sendable {
         return channel
     }
 
-    private static func optional<Value: Sendable>(
+    private static func optional<Value: Equatable & Sendable>(
         _ path: WritableKeyPath<AnimationKeyframe, Value?> & Sendable,
         from source: KeyPath<SceneState, Value> & Sendable,
-        blend: @escaping @Sendable (Value?, Value?, Float) -> Value? = { $2 < 0.5 ? $0 : $1 }
+        blend: @escaping @Sendable (Value?, Value?, Float) -> Value? = { $2 < 0.5 ? $0 : $1 },
+        writingTo setting: (ReferenceWritableKeyPath<RenderSettings, Value> & Sendable)? = nil,
+        policy: WritePolicy = .always,
+        normalize: @escaping @Sendable (Value) -> Value = { $0 }
     ) -> Self {
-        Self(capture: { $0[keyPath: path] = $1[keyPath: source] },
-             sample: { $0[keyPath: path] = blend($1[keyPath: path], $2[keyPath: path], $3) })
+        var channel = Self(capture: { $0[keyPath: path] = $1[keyPath: source] },
+                           sample: { $0[keyPath: path] = blend($1[keyPath: path], $2[keyPath: path], $3) })
+        if let setting {
+            channel.apply = { frame, settings, previous in
+                guard let value = frame[keyPath: path] else { return }
+                switch policy {
+                case .always: break
+                case .liveValue: guard settings[keyPath: setting] != value else { return }
+                case .keyframeValue: guard previous?[keyPath: path] != value else { return }
+                }
+                settings[keyPath: setting] = normalize(value)
+            }
+        }
+        return channel
     }
 
     private init(capture: @escaping @Sendable (inout AnimationKeyframe, SceneState) -> Void,
@@ -1046,27 +1074,49 @@ private struct KeyframeChannel: Sendable {
         Self(\.worldRotationW, from: \.geometry.worldRotation.real),
         Self(\.baseFractalIterations, from: \.quality.baseFractalIterations),
         Self(\.baseMaxRaySteps, from: \.quality.baseMaxRaySteps),
-        .optional(\.lightingMode, from: \.display.lightingMode),
-        .optional(\.lightingPreset, from: \.lighting.lightingPreset),
-        .optional(\.hueRotationEffect, from: \.lighting.hueRotationEffect, blend: KeyframeLerp.lerpHue),
-        .optional(\.pulseEffect, from: \.lighting.pulseEffect, blend: KeyframeLerp.lerpPulse),
-        .optional(\.glowEffect, from: \.lighting.glowEffect, blend: KeyframeLerp.lerpGlow),
-        .optional(\.bloomEffect, from: \.lighting.bloomEffect, blend: KeyframeLerp.lerpBloom),
-        .optional(\.fogEffect, from: \.lighting.fogEffect, blend: KeyframeLerp.lerpFog),
-        .optional(\.gradientCycleEffect, from: \.lighting.gradientCycleEffect, blend: KeyframeLerp.lerpGradientCycle),
-        .optional(\.colorMappingMode, from: \.color.gradientState.gradient.mappingMode),
-        .optional(\.gradientRepeat, from: \.color.gradientState.gradient.repeatCount, blend: KeyframeLerp.lerpOpt),
-        .optional(\.gradientOffset, from: \.color.gradientState.gradient.offset, blend: KeyframeLerp.lerpOpt),
-        .optional(\.gradientSmoothing, from: \.color.gradientState.gradient.smoothing, blend: KeyframeLerp.lerpOpt),
-        .optional(\.colorSchemeSaturation, from: \.color.colorSchemeSaturation, blend: KeyframeLerp.lerpOpt),
-        .optional(\.colorSchemeContrast, from: \.color.colorSchemeContrast, blend: KeyframeLerp.lerpOpt),
-        .optional(\.colorSchemeGamma, from: \.color.colorSchemeGamma, blend: KeyframeLerp.lerpOpt),
-        .optional(\.colorSchemeVibrance, from: \.color.colorSchemeVibrance, blend: KeyframeLerp.lerpOpt),
-        .optional(\.colorSchemeCurve, from: \.color.colorSchemeCurve, blend: KeyframeLerp.lerpOpt),
-        .optional(\.colorSchemeShadows, from: \.color.colorSchemeShadows, blend: KeyframeLerp.lerpOpt),
-        .optional(\.colorSchemeHighlights, from: \.color.colorSchemeHighlights, blend: KeyframeLerp.lerpOpt),
-        .optional(\.lightingSoftness, from: \.color.lightingSoftness, blend: KeyframeLerp.lerpOpt),
-        Self(\.gradientPreset, from: \.color.gradientState.gradientPreset),
+        .optional(\.lightingMode, from: \.display.lightingMode,
+                  writingTo: \RenderSettings.lightingMode, policy: .liveValue),
+        .optional(\.lightingPreset, from: \.lighting.lightingPreset,
+                  writingTo: \RenderSettings.lightingPreset, policy: .liveValue),
+        .optional(\.hueRotationEffect, from: \.lighting.hueRotationEffect, blend: KeyframeLerp.lerpHue,
+                  writingTo: \RenderSettings.hueRotationEffect, policy: .keyframeValue),
+        .optional(\.pulseEffect, from: \.lighting.pulseEffect, blend: KeyframeLerp.lerpPulse,
+                  writingTo: \RenderSettings.pulseEffect, policy: .liveValue),
+        .optional(\.glowEffect, from: \.lighting.glowEffect, blend: KeyframeLerp.lerpGlow,
+                  writingTo: \RenderSettings.glowEffect, policy: .keyframeValue),
+        .optional(\.bloomEffect, from: \.lighting.bloomEffect, blend: KeyframeLerp.lerpBloom,
+                  writingTo: \RenderSettings.bloomEffect, policy: .keyframeValue),
+        .optional(\.fogEffect, from: \.lighting.fogEffect, blend: KeyframeLerp.lerpFog,
+                  writingTo: \RenderSettings.fogEffect, policy: .keyframeValue),
+        .optional(\.gradientCycleEffect, from: \.lighting.gradientCycleEffect, blend: KeyframeLerp.lerpGradientCycle,
+                  writingTo: \RenderSettings.gradientCycleEffect, policy: .liveValue),
+        Self(\.gradientPreset, from: \.color.gradientState.gradientPreset, write: { preset, settings in
+            if let preset, settings.gradientPreset != preset { settings.applyGradientPreset(preset) }
+        }),
+        .optional(\.colorMappingMode, from: \.color.gradientState.gradient.mappingMode,
+                  writingTo: \RenderSettings.colorMappingMode),
+        .optional(\.gradientRepeat, from: \.color.gradientState.gradient.repeatCount, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.gradientRepeat),
+        .optional(\.gradientOffset, from: \.color.gradientState.gradient.offset, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.gradientOffset),
+        .optional(\.gradientSmoothing, from: \.color.gradientState.gradient.smoothing, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.gradientSmoothing),
+        .optional(\.colorSchemeSaturation, from: \.color.colorSchemeSaturation, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.colorSchemeSaturation, policy: .keyframeValue, normalize: { max(0, min(3, $0)) }),
+        .optional(\.colorSchemeContrast, from: \.color.colorSchemeContrast, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.colorSchemeContrast),
+        .optional(\.colorSchemeGamma, from: \.color.colorSchemeGamma, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.colorSchemeGamma),
+        .optional(\.colorSchemeVibrance, from: \.color.colorSchemeVibrance, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.colorSchemeVibrance),
+        .optional(\.colorSchemeCurve, from: \.color.colorSchemeCurve, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.colorSchemeCurve),
+        .optional(\.colorSchemeShadows, from: \.color.colorSchemeShadows, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.colorSchemeShadows),
+        .optional(\.colorSchemeHighlights, from: \.color.colorSchemeHighlights, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.colorSchemeHighlights),
+        .optional(\.lightingSoftness, from: \.color.lightingSoftness, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.lightingSoftness),
         .optional(\.musicReactiveConfig, from: \.audioReactive),
         Self(capture: { keyframe, state in
             keyframe.formulaParamValues = (0..<16).map { FormulaCatalog.getParam(state.geometry.formulaParams, index: $0) }

@@ -276,3 +276,8 @@ completion promise: much navigation, music-provider presentation, frame
 preparation, and native renderer sharing already existed in the baseline.
 Remaining active paths need complete migrations with explicit feature parity;
 new adapters count against savings. None of the remaining budgets is achieved.
+
+- Checkpoint 5B/6A shares optional animation write policy and custom-shader
+  activation across renderer adapters. Native pipeline construction and
+  per-frame composition remain explicit. Three platform Debug builds and one
+  combined focused clean test batch passed; net reduction: 220 further lines.

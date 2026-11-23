@@ -15,8 +15,8 @@ struct PreparedFormulaActivationTests {
         func release() { continuation?.resume(); continuation = nil }
     }
 
-    @Test("A superseded preparation cannot overwrite a newer activation or detach")
-    func supersededPreparation() async throws {
+    @Test("A superseded preparation cannot overwrite a newer activation or detach", arguments: [false, true])
+    func supersededPreparation(duringPipeline: Bool) async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try await device.makeLibrary(source: """
         #include <metal_stdlib>
@@ -27,16 +27,22 @@ struct PreparedFormulaActivationTests {
         for detach in [false, true] {
             let gate = Gate()
             let compiler = CustomShaderCompiler(device: device) { source in
-                if source.contains("WAIT_FOR_NEWER") { await gate.suspend() }
+                if !duringPipeline, source.contains("WAIT_FOR_NEWER") { await gate.suspend() }
                 return library
             }
-            let box = ViewportCustomShaderBox(compiler: compiler)
+            let box = CustomShaderSession(compiler: compiler)
             let builder = ViewportSpecializedPipelineBuilder(device: device,
                 colorPixelFormat: .rgba16Float, depthPixelFormat: .depth32Float,
                 vertexDescriptor: MTLVertexDescriptor(), cache: ViewportSpecializedPipelineCache())
             var older = FractalPrimitiveKind.sphere.formula
             older.metalSource += "\n// WAIT_FOR_NEWER"
-            let pending = Task { try await box.activate(older, device: device, builder: builder) }
+            let waitingFormula = older
+            let pending = Task {
+                try await box.prepare(waitingFormula, device: device) { library, hash in
+                    if duringPipeline { await gate.suspend() }
+                    return try await builder.prepareGeneric(library: library, hash: hash)
+                }.binding
+            }
             while !(await gate.waiting) { await Task.yield() }
             try await box.activate(detach ? nil : FractalPrimitiveKind.box.formula, device: device, builder: builder)
             let winner = box.snapshot()
@@ -63,7 +69,7 @@ struct PreparedFormulaActivationTests {
         let compiler = CustomShaderCompiler(device: device) { source in
             source.contains("FAIL_PIPELINE") ? badLibrary : goodLibrary
         }
-        let box = ViewportCustomShaderBox(compiler: compiler)
+        let box = CustomShaderSession(compiler: compiler)
         let cache = ViewportSpecializedPipelineCache()
         let builder = ViewportSpecializedPipelineBuilder(device: device,
             colorPixelFormat: .rgba16Float, depthPixelFormat: .depth32Float,
@@ -73,6 +79,22 @@ struct PreparedFormulaActivationTests {
         let ready = box.snapshot()
         #expect(ready.library != nil)
         #expect(ready.pipeline != nil)
+        let pipeline = try #require(ready.pipeline)
+        let preparations = Mutex(0)
+        let prepare: CustomShaderSession.PipelinePreparer = { _, _ in
+            preparations.withLock { $0 += 1 }
+            return pipeline
+        }
+        var warmed = formula
+        warmed.metalSource += "\n// PREWARM_ONLY"
+        try await box.prewarm(warmed, device: device, pipeline: prepare)
+        #expect(box.snapshot().hash == ready.hash)
+        let unchanged = try await box.prepare(formula, device: device, pipeline: prepare)
+        #expect(!unchanged.changed)
+        #expect(preparations.withLock { $0 } == 1)
+        let forced = try await box.prepare(formula, device: device, force: true, pipeline: prepare)
+        #expect(forced.changed)
+        #expect(preparations.withLock { $0 } == 2)
         formula.metalSource += "\n// FAIL_PIPELINE"
         do {
             try await box.activate(formula, device: device, builder: builder)

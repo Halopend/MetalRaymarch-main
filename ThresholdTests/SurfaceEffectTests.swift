@@ -136,7 +136,7 @@ struct SurfaceEffectTests {
             if source.contains("FAIL_SURFACE") { throw NSError(domain: "test", code: 1) }
             return library
         }
-        let box = ViewportCustomShaderBox(compiler: compiler)
+        let box = CustomShaderSession(compiler: compiler)
         let builder = ViewportSpecializedPipelineBuilder(device: device,
             colorPixelFormat: .rgba16Float, depthPixelFormat: .depth32Float,
             vertexDescriptor: MTLVertexDescriptor(), cache: ViewportSpecializedPipelineCache())

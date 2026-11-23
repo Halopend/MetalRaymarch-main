@@ -418,3 +418,86 @@ actor CustomShaderCompiler {
             .replacingOccurrences(of: orbitMarker, with: orbitArm)
     }
 }
+
+
+/// Shared activation transaction for flat and spatial renderers. Compilation
+/// and pipeline preparation complete before one atomic publication. A superseded
+/// or cancelled request leaves the previous complete binding intact.
+final class CustomShaderSession: @unchecked Sendable {
+    struct Activation: Sendable {
+        let binding: SceneShaderBinding?
+        let changed: Bool
+    }
+    typealias PipelinePreparer = @Sendable (MTLLibrary, String) async throws -> MTLRenderPipelineState
+
+    private let lock = NSLock()
+    private var binding: SceneShaderBinding?
+    private var cachedCompiler: CustomShaderCompiler?
+    private var generation: UInt64 = 0
+
+    init(compiler: CustomShaderCompiler? = nil) { cachedCompiler = compiler }
+
+    func snapshot() -> (library: MTLLibrary?, hash: String?, pipeline: MTLRenderPipelineState?) {
+        lock.lock(); defer { lock.unlock() }
+        return (binding?.library, binding?.hash, binding?.pipeline)
+    }
+
+    func compiler(for device: MTLDevice) -> CustomShaderCompiler {
+        lock.lock(); defer { lock.unlock() }
+        if let cachedCompiler { return cachedCompiler }
+        let compiler = CustomShaderCompiler(device: device, profile: .fragment)
+        cachedCompiler = compiler
+        return compiler
+    }
+
+    private func begin() -> UInt64 {
+        lock.lock(); defer { lock.unlock() }
+        generation &+= 1
+        return generation
+    }
+
+    private func publish(_ prepared: SceneShaderBinding?, generation expected: UInt64) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard generation == expected else { throw CancellationError() }
+        binding = prepared
+    }
+
+    private func effects(_ formula: EmbeddedFormula?) -> (fractal: EmbeddedFormula?, warp: EmbeddedFormula?) {
+        formula?.effectKind == .spaceWarp ? (nil, formula) : (formula, nil)
+    }
+
+    func prepare(_ formula: EmbeddedFormula?, surfaceEffect: SurfaceEffectConfig = .standard,
+                 device: MTLDevice, force: Bool = false,
+                 pipeline: PipelinePreparer) async throws -> Activation {
+        let ticket = begin()
+        let current = snapshot()
+        guard formula != nil || surfaceEffect.customEffect != nil else {
+            try publish(nil, generation: ticket)
+            return Activation(binding: nil, changed: current.library != nil)
+        }
+        let (fractal, warp) = effects(formula)
+        let hash = CustomShaderCompiler.combinedHash(fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect)
+        if !force, current.hash == hash, let library = current.library, let pipeline = current.pipeline {
+            return Activation(binding: SceneShaderBinding(library: library, hash: hash, pipeline: pipeline,
+                              formula: formula, surfaceEffect: surfaceEffect), changed: false)
+        }
+        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect)
+        let prepared = SceneShaderBinding(library: library, hash: hash,
+            pipeline: try await pipeline(library, hash), formula: formula, surfaceEffect: surfaceEffect)
+        try Task.checkCancellation()
+        try publish(prepared, generation: ticket)
+        return Activation(binding: prepared, changed: true)
+    }
+
+    /// Warm the same compiler/cache without changing the active binding. Native
+    /// builders choose whether prewarming includes their generic pipeline.
+    func prewarm(_ formula: EmbeddedFormula, surfaceEffect: SurfaceEffectConfig = .standard,
+                 device: MTLDevice, pipeline: PipelinePreparer? = nil) async throws {
+        let (fractal, warp) = effects(formula)
+        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect)
+        if let pipeline {
+            _ = try await pipeline(library, CustomShaderCompiler.combinedHash(
+                fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect))
+        }
+    }
+}

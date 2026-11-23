@@ -11,9 +11,9 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 91,300 |
-| Net production reduction | — | 5,106 (5.30%) |
-| Remaining lines to remove for 40% | 38,563 | 33,457 |
+| Production Swift lines | 96,406 | 91,080 |
+| Net production reduction | — | 5,326 (5.52%) |
+| Remaining lines to remove for 40% | 38,563 | 33,237 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
@@ -21,9 +21,9 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 | 2 | Canonical backing, ownership partition, snapshots, and typed compatibility edits implemented; acceptance/budget open | 6,000 | 1,437 |
 | 3 | Catalog-native controls and unreachable presentation/backend retirement implemented; broader navigation/acceptance open | 14,000 | 2,437 |
 | 4 | Shared scene/animation scanner implemented; repository/browser work open | 6,500 | 196 |
-| 5 | Shared typed capture/interpolation channels implemented; application/provider work open | 4,500 | 137 |
-| 6 | Not started | 6,500 | 0 |
-| Total | In progress | 39,000 (40.45%) | 5,106 (5.30%) |
+| 5 | Shared typed capture/interpolation/application channels implemented; broader playback/provider work open | 4,500 | 207 |
+| 6 | Shared custom-shader activation session implemented; broader lifecycle/acceptance open | 6,500 | 150 |
+| Total | In progress | 39,000 (40.45%) | 5,326 (5.52%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -120,7 +120,8 @@ Validation:
 
 - [x] Describe continuous/discrete/optional interpolation and capture lanes once; retain explicit normalized quaternion sampling.
 - [x] Share atomic capture and linear/spline field evaluation through typed channels.
-- [ ] Share keyframe application while retaining gated persistence and per-frame composition.
+- [x] Share optional keyframe application while retaining live/raw-input write gates, order, nil policy, and per-frame batch composition.
+- [x] Checkpoint 5B/6A: macOS/Quick Look, iOS, visionOS Debug compiles; one combined clean serial batch of 35 animation/shader tests in six suites passed.
 - [x] Checkpoint 5A: three platform Debug builds; one clean serial run of 28 tests in four animation/fixture suites passed.
 - [ ] Preserve recording, seeking, sequencing, attachment timing/fades, and manual/audio composition.
 - [ ] Consolidate provider and mapping presentation through the existing provider abstraction.
@@ -130,6 +131,7 @@ Validation:
 
 ## Phase 6 — engine/platform adapters (6,500-line target)
 
+- [x] Share shader compile/prepare/publication, prewarm, cancellation, and stale-activation guards across flat and spatial renderers.
 - [ ] Consolidate remaining common frame preparation and lifecycle policy.
 - [ ] Retain native encoding, stereo/compositor, input, and upscaler requirements.
 - [ ] Delete superseded common orchestration and platform adapters.
@@ -151,7 +153,8 @@ Validation:
 | 3B — `5cb1bea0` | Retired unreachable private presentation trees and unused panel route shims | 3,759 lines (3.90%) cumulative | Three platform builds passed; retained-entry-point source audit; no extra test run |
 | 4A — `a71b5a30` | Shared typed file scanner for scene and animation libraries; checked Sendable transfer values | 3,955 lines (4.10%) cumulative | Three platform builds; clean serial 44 tests in six suites |
 | 5A — `267c3753` | Shared typed keyframe capture and interpolation; synthesized compatible flat encoding | 4,092 lines (4.24%) cumulative | Three platform builds; clean serial 28 tests in four suites; 36-lane and 43-key source audit |
-| 3C | Removed unreachable equation backend and 12 obsolete tests; retained progress/drafts/runtime policy | 5,106 lines (5.30%) cumulative | Three platform builds; clean serial 15 retained tests; baseline reachability and retained-body audit |
+| 3C — `0052e2d1` | Removed unreachable equation backend and 12 obsolete tests; retained progress/drafts/runtime policy | 5,106 lines (5.30%) cumulative | Three platform builds; clean serial 15 retained tests; baseline reachability and retained-body audit |
+| 5B/6A | Channel-owned playback writes; shared custom-shader activation with native builders | 5,326 lines (5.52%) cumulative | Three platform builds; clean serial 35 tests in six suites; ordered-write audit |
 
 Checkpoint 1B/2A separates implementation from validation. The source
 changes above are implemented; final platform compiles and the focused clean
@@ -421,3 +424,32 @@ TransformationEquationUnlockTests passed: 15 retained tests covering identity,
 progression, draft/progress migration, future IDs, runtime music gates, recipe
 authorization, and actual shader source. Logs: `*-phase-3c.log`. This does not
 close the broader presentation phase or its remaining 11,563-line allocation.
+
+### Checkpoint 5B/6A — application channels and shader activation
+
+The animation channel schema now owns all 21 optional presentation writes in
+their prior order. Policies distinguish always-write, compare-live, and
+compare-raw-keyframe lanes. One previous input replaces five independent caches;
+nil lanes clear their comparison on the next input, saturation still normalizes,
+gradient presets precede overrides, and absent music config resets to defaults.
+The existing batched geometry/audio/manual-offset path stays explicit.
+Source audit: `channel-writes-phase5b.json`. Phase 5 reduction: 70 further lines.
+
+CustomShaderSession shares effect splitting/hashing, compiler ownership, cached
+activation, compile/prepare/publish, cancellation/generation guards, and prewarm.
+A complete SceneShaderBinding replaces parallel library/hash/pipeline storage.
+Each renderer keeps its native pipeline builder, cache/retention policy, force
+recompile actions, and ownership (per viewport versus process-wide spatial).
+The spatial actor retains its reentrancy guard around local cache publication.
+Phase 6 reduction: 150 lines. No shader or render-pass code changed.
+
+Validation: all platform Debug compiles passed, including Quick Look. One clean
+serial batch passed 35 tests in six suites: animation scene state, keyframe composition, music isolation,
+prepared formula activation, surface effects, and scene preparation. Existing
+stale-activation coverage now exercises supersession during compilation and
+pipeline construction. Prewarm isolation, unchanged-cache reuse, forced prepare,
+failure retention, and raw/live/nil animation gates are covered. Logs:
+`mac-phase-5b.log`, `mac-phase-6a.log`, and `*-phase-5b-6a.log`.
+
+Cumulative production reduction: 5,326 lines (5.52%); 33,237 more required for 40%.
+Native device rendering/performance and the broader phase exit gates remain open.

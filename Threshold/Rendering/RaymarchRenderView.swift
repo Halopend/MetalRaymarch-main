@@ -10,148 +10,32 @@ import os
 import AppKit
 #endif
 
-// MARK: - Custom Shader Box (runtime-compiled .threshfx → Mac/iPad)
+// MARK: - Native pipeline adapter for shared custom-shader activation
 
-/// NSLock-guarded holder for the active runtime-compiled custom `MTLLibrary` and
-/// its `EmbeddedFormula.shortHash`, plus the per-renderer `CustomShaderCompiler`.
-///
-/// `ViewportRenderer` is a plain class touched from two threads — the render
-/// thread reads `library`/`hash` every frame (in `resolveActivePipeline`), while
-/// the activation handler writes them after an off-thread compile — so this box
-/// serializes those accesses. It mirrors the visionOS `CustomShaderState`, and
-/// because it owns the compile logic the activation handler can capture only
-/// Sendable values (box + cache + device), never the non-Sendable renderer.
-final class ViewportCustomShaderBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _library: MTLLibrary?
-    private var _genericPipeline: MTLRenderPipelineState?
-    private var _hash: String?
-    private var _compiler: CustomShaderCompiler?
-    /// Bumped on every `activate` entry. A compile that finishes after a newer
-    /// activation started must not publish: without this, two overlapping
-    /// compiles (a dismissed editor's draft vs. a freshly selected scene) race
-    /// and the one that finishes LAST wins regardless of which was requested
-    /// last.
-    private var _activationGeneration: UInt64 = 0
-
-    init(compiler: CustomShaderCompiler? = nil) { _compiler = compiler }
-
-    /// The active custom library, or nil when no custom formula is installed.
-    var library: MTLLibrary? { lock.lock(); defer { lock.unlock() }; return _library }
-    /// `shortHash` of the active custom formula (used in the `CX{hash}_` cache key).
-    var hash: String? { lock.lock(); defer { lock.unlock() }; return _hash }
-
-    /// Atomic read of (library, hash) under a single lock. The render thread uses
-    /// this so the cache-key hash and the build library always come from the SAME
-    /// activation — two separate getter calls could otherwise tear if an
-    /// activation lands between them (caching a library-B pipeline under hash-A).
-    func snapshot() -> (library: MTLLibrary?, hash: String?, pipeline: MTLRenderPipelineState?) {
-        lock.lock(); defer { lock.unlock() }; return (_library, _hash, _genericPipeline)
-    }
-
-    private func sharedCompiler(device: MTLDevice) -> CustomShaderCompiler {
-        lock.lock(); defer { lock.unlock() }
-        if let existing = _compiler { return existing }
-        let made = CustomShaderCompiler(device: device, profile: .fragment)
-        _compiler = made
-        return made
-    }
-
-    private func publish(library: MTLLibrary?, hash: String?, pipeline: MTLRenderPipelineState?,
-                         generation: UInt64) throws {
-        lock.lock(); defer { lock.unlock() }
-        guard _activationGeneration == generation else { throw CancellationError() }
-        _library = library
-        _hash = hash
-        _genericPipeline = pipeline
-    }
-
-    private func nextActivationGeneration() -> UInt64 {
-        lock.lock(); defer { lock.unlock() }
-        _activationGeneration &+= 1
-        return _activationGeneration
-    }
-
-    /// Compile + install a custom embedded formula (or pass nil to deactivate).
-    /// The compile runs on the `CustomShaderCompiler` actor — off the render
-    /// and main threads. Library + hash are published together under one lock
-    /// so a frame never sees library-A with hash-B. NOTE: the synthesized
-    /// source is ~400 KB (full renderer scaffolding + the embedded DE), so a
-    /// COLD compile takes tens of seconds on current Apple Silicon
-    /// (~26–33 s on an M1 Pro, measured 2026-09); the Custom Scenes browse
-    /// tab prewarms formulas so taps can hit the compiler's cache.
+extension CustomShaderSession {
     @discardableResult
-    func activate(_ formula: EmbeddedFormula?,
-                  surfaceEffect: SurfaceEffectConfig = .standard,
-                  device: MTLDevice,
-                  builder: ViewportSpecializedPipelineBuilder,
+    func activate(_ formula: EmbeddedFormula?, surfaceEffect: SurfaceEffectConfig = .standard,
+                  device: MTLDevice, builder: ViewportSpecializedPipelineBuilder,
                   force: Bool = false) async throws -> SceneShaderBinding? {
-        // Effect set = optional .threshfx (fractal DE OR space warp) + the composable
-        // transform-stack codegen. Key the library + pipelines by the combined hash so
-        // distinct effect sets never alias. A built-in fractal + non-empty stack rides
-        // a custom library exactly as a .threshfx warp on a built-in does.
-        let activation = nextActivationGeneration()
-        let isWarp = (formula?.effectKind == .spaceWarp)
-        let fractalEffect = isWarp ? nil : formula
-        let warpEffect = isWarp ? formula : nil
-        let hasEffect = (formula != nil) || surfaceEffect.customEffect != nil
-        guard hasEffect else {
-            try publish(library: nil, hash: nil, pipeline: nil, generation: activation)
-            // Hash-namespaced pipelines remain in the bounded LRU for reuse.
-            return nil
-        }
-        let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, surface: surfaceEffect.customEffect)
-        let current = snapshot()
-        if !force, current.hash == newHash, let library = current.library, let pipeline = current.pipeline {
-            return SceneShaderBinding(library: library, hash: newHash, pipeline: pipeline, formula: formula, surfaceEffect: surfaceEffect)
-        }
-        let compiled = try await sharedCompiler(device: device).library(forFractal: fractalEffect, spaceWarp: warpEffect, surface: surfaceEffect.customEffect)
-        let pipeline = try await builder.prepareGeneric(library: compiled, hash: newHash)
-        // The caller was cancelled (e.g. the formula editor was dismissed) or a
-        // newer activation has since started: leave whatever is current alone.
-        try Task.checkCancellation()
-        // Keep previous formulas in the bounded specialization cache. Selection
-        // uses the active hash, so switching back can reuse their pipelines.
-        try publish(library: compiled, hash: newHash, pipeline: pipeline, generation: activation)
-        return SceneShaderBinding(library: compiled, hash: newHash, pipeline: pipeline, formula: formula, surfaceEffect: surfaceEffect)
+        try await prepare(formula, surfaceEffect: surfaceEffect, device: device, force: force) {
+            try await builder.prepareGeneric(library: $0, hash: $1)
+        }.binding
     }
 
-    /// Compile `formula`'s MTLLibrary and its generic fallback pipeline into
-    /// shared caches WITHOUT installing it. Backs
-    /// `AppModel.warmCustomFormulaLibraryHandler`: the Custom Scenes browse tab
-    /// prewarms formulas on screen so a tap avoids both a ~10–40 s compile and
-    /// a cold generic pipeline build. Arguments must match
-    /// `activate`'s exactly (same effect-set split + stack signature) so the
-    /// produced combined hash — and therefore the cached entry — is the one
-    /// the eventual activation reuses.
-    func prewarm(_ formula: EmbeddedFormula,
-                 surfaceEffect: SurfaceEffectConfig = .standard,
-                 device: MTLDevice,
-                 builder: ViewportSpecializedPipelineBuilder) async throws {
-        let isWarp = (formula.effectKind == .spaceWarp)
-        let fractalEffect = isWarp ? nil : formula
-        let warpEffect = isWarp ? formula : nil
-        let library = try await sharedCompiler(device: device).library(
-            forFractal: fractalEffect,
-            spaceWarp: warpEffect, surface: surfaceEffect.customEffect)
-        let hash = CustomShaderCompiler.combinedHash(
-            fractal: fractalEffect,
-            spaceWarp: warpEffect, surface: surfaceEffect.customEffect)
-        _ = try await builder.prepareGeneric(library: library, hash: hash)
+    func prewarm(_ formula: EmbeddedFormula, surfaceEffect: SurfaceEffectConfig = .standard,
+                 device: MTLDevice, builder: ViewportSpecializedPipelineBuilder) async throws {
+        try await prewarm(formula, surfaceEffect: surfaceEffect, device: device) {
+            try await builder.prepareGeneric(library: $0, hash: $1)
+        }
     }
 
-    /// Debug "Force Recompile": drop every cached specialized pipeline and the
-    /// compiled custom library, then recompile + reinstall `formula` from source
-    /// (`nil` = a built-in fractal, nothing to recompile). The cleared pipelines
-    /// rebuild lazily in `resolveActivePipeline`, so this is safe to call while
-    /// the render thread is live. Returns a short status summary for the UI.
     func forceRecompile(formula: EmbeddedFormula?,
                         device: MTLDevice,
                         cache: ViewportSpecializedPipelineCache,
                         builder: ViewportSpecializedPipelineBuilder,
                         renderSettings: RenderSettings) async -> String {
         cache.evict(prefix: "")                       // drop ALL specialized pipelines
-        await sharedCompiler(device: device).evictAll()  // force a true source recompile
+        await compiler(for: device).evictAll()  // force a true source recompile
 
         guard formula != nil || renderSettings.surfaceEffect.customEffect != nil else {
             return "Cleared the pipeline cache — rebuilding on next frames."
@@ -628,7 +512,7 @@ final class ViewportRenderer {
     private let specializedPipelineBuilder: ViewportSpecializedPipelineBuilder
     /// Holds the active runtime-compiled custom (`.threshfx`) library + hash.
     /// Read on the render thread, written by the activation handler; guarded.
-    private let customShaderBox = ViewportCustomShaderBox()
+    private let customShaderBox = CustomShaderSession()
     private let spatialUpscaler: ViewportSpatialUpscaler
     private let temporalUpscaler: ViewportTemporalUpscaler
     private var blitPipelineState: MTLRenderPipelineState? { genericPipelineSlot.blit }

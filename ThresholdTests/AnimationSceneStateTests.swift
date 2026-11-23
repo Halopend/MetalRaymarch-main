@@ -130,6 +130,50 @@ struct AnimationSceneStateTests {
         #expect(sparseObject["glowEffect"] == nil && sparseObject["musicReactiveConfig"] == nil)
     }
 
+    @Test("Channel writes preserve raw-input gates, live gates, nil reset, and gradient override order")
+    func playbackWritePolicies() {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            var frame = keyframe(name: "Overrides", scale: 1)
+            frame.glowEffect = GlowEffect(enabled: true, intensity: 0.4, color: SIMD3<Float>(1, 0, 0))
+            frame.pulseEffect = PulseEffect(enabled: true, speed: 1, amount: 0.2)
+            frame.colorSchemeSaturation = 1.2
+            frame.gradientPreset = .ocean
+            frame.gradientRepeat = 2
+            frame.gradientOffset = 0.35
+            frame.applyVisualOverrides(to: settings, previous: nil)
+            #expect(settings.glowEffect == frame.glowEffect)
+            #expect(settings.pulseEffect == frame.pulseEffect)
+            #expect(settings.colorSchemeSaturation == 1.2)
+            #expect(settings.gradientRepeat == 2 && settings.gradientOffset == 0.35)
+
+            // Live modulation must survive unchanged raw keyframe values. Pulse
+            // intentionally follows the live-value gate instead of that cache.
+            var modulatedGlow = settings.glowEffect
+            modulatedGlow.color = SIMD3<Float>(0, 1, 0)
+            settings.glowEffect = modulatedGlow
+            settings.colorSchemeSaturation = 0.7
+            settings.pulseEffect = PulseEffect(enabled: false, speed: 2, amount: 0.6)
+            frame.applyVisualOverrides(to: settings, previous: frame)
+            #expect(settings.glowEffect.color == modulatedGlow.color)
+            #expect(settings.colorSchemeSaturation == 0.7)
+            #expect(settings.pulseEffect == frame.pulseEffect)
+
+            var empty = frame
+            empty.glowEffect = nil
+            empty.colorSchemeSaturation = nil
+            empty.applyVisualOverrides(to: settings, previous: frame)
+            frame.applyVisualOverrides(to: settings, previous: empty)
+            #expect(settings.glowEffect == frame.glowEffect)
+            #expect(settings.colorSchemeSaturation == 1.2)
+
+            settings.audioReactiveConfig.fractalAudioReactiveEnabled = true
+            empty.musicReactiveConfig = nil
+            empty.applyVisualOverrides(to: settings, previous: frame)
+            #expect(settings.audioReactiveConfig == AudioReactiveConfig())
+        }
+    }
+
     @Test("Canonical animation baseline survives Codable")
     func baselineRoundTrip() throws {
         let settings = RenderSettings()

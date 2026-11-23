@@ -2080,26 +2080,11 @@ final class AnimationManager {
         }
     }
 
-    // Last scene-keyframe effect structs actually written through the persisting setters.
-    // The effect setters flip the lighting preset to .custom and persist to disk, so we
-    // only call them when the scene's keyframe value changes — NOT every frame. Music
-    // modulation is layered on afterwards via the non-persisting audioModulate* setters,
-    // so these caches must compare the raw keyframe value, not the live (modulated) value.
-    private var lastKeyframeGlow: GlowEffect?
-    private var lastKeyframeBloom: BloomEffect?
-    private var lastKeyframeFog: FogEffect?
-    private var lastKeyframeHue: HueRotationEffect?
-    private var lastKeyframeSaturation: Float?
+    // Raw input for effect write gates; live settings include gesture/music
+    // modulation and cannot safely serve as the comparison baseline.
+    private var lastAppliedKeyframe: AnimationKeyframe?
 
-    /// Reset the per-effect keyframe caches so the next `applyKeyframe` re-asserts the
-    /// scene's effect values (call when playback starts/stops or the scene changes).
-    private func resetKeyframeEffectCaches() {
-        lastKeyframeGlow = nil
-        lastKeyframeBloom = nil
-        lastKeyframeFog = nil
-        lastKeyframeHue = nil
-        lastKeyframeSaturation = nil
-    }
+    private func resetKeyframeEffectCaches() { lastAppliedKeyframe = nil }
 
     /// Apply a keyframe's values to render settings
     /// During playback, we set IMMEDIATE values (bypassing smoothing) for responsive animation.
@@ -2116,7 +2101,7 @@ final class AnimationManager {
     ///
     /// Split into two halves:
     /// 1. Change-gated writes stay ordinary setters — they fire once per
-    ///    keyframe change (guarded by the lastKeyframe* caches / != checks)
+    ///    keyframe change (guarded by channel write policy)
     ///    and carry persistence and preset side effects.
     /// 2. The ~45 unconditional per-frame writes go through one batched
     ///    settings lock (`applyAnimationKeyframeBatch`) instead of ~45
@@ -2125,113 +2110,8 @@ final class AnimationManager {
     ///    matching the original statement order.
     private func applyKeyframeWithoutPersistence(_ keyframe: AnimationKeyframe,
                                                  to settings: RenderSettings) {
-          if let lightingMode = keyframe.lightingMode,
-              settings.lightingMode != lightingMode {
-            settings.lightingMode = lightingMode
-        }
-          if let lightingPreset = keyframe.lightingPreset,
-              settings.lightingPreset != lightingPreset {
-            settings.lightingPreset = lightingPreset
-        }
-        // Hue / Glow / Bloom / Fog / Saturation: write the full effect struct
-        // (which persists + flips the lighting preset to .custom) only when
-        // the scene's keyframe changes; the batch below layers gesture +
-        // music offsets onto the live value every frame without persisting.
-        // Comparing against the cached raw keyframe (not the live, modulated
-        // value) keeps the expensive persisting write from firing once music
-        // is active.
-        if let hueRotationEffect = keyframe.hueRotationEffect {
-            if lastKeyframeHue != hueRotationEffect {
-                lastKeyframeHue = hueRotationEffect
-                settings.hueRotationEffect = hueRotationEffect
-            }
-        } else {
-            lastKeyframeHue = nil
-        }
-          if let pulseEffect = keyframe.pulseEffect,
-              settings.pulseEffect != pulseEffect {
-            settings.pulseEffect = pulseEffect
-        }
-        if let glowEffect = keyframe.glowEffect {
-            if lastKeyframeGlow != glowEffect {
-                lastKeyframeGlow = glowEffect
-                settings.glowEffect = glowEffect
-            }
-        } else {
-            lastKeyframeGlow = nil
-        }
-        if let bloomEffect = keyframe.bloomEffect {
-            if lastKeyframeBloom != bloomEffect {
-                lastKeyframeBloom = bloomEffect
-                settings.bloomEffect = bloomEffect
-            }
-        } else {
-            lastKeyframeBloom = nil
-        }
-        if let fogEffect = keyframe.fogEffect {
-            if lastKeyframeFog != fogEffect {
-                lastKeyframeFog = fogEffect
-                settings.fogEffect = fogEffect
-            }
-        } else {
-            lastKeyframeFog = nil
-        }
-          if let gradientCycleEffect = keyframe.gradientCycleEffect,
-              settings.gradientCycleEffect != gradientCycleEffect {
-            settings.gradientCycleEffect = gradientCycleEffect
-        }
-
-        // ── Per-keyframe color overrides ─────────────────────────────────
-        if let preset = keyframe.gradientPreset,
-           settings.gradientPreset != preset {
-            settings.applyGradientPreset(preset)
-        }
-        if let mode = keyframe.colorMappingMode {
-            settings.colorMappingMode = mode
-        }
-        if let rep = keyframe.gradientRepeat {
-            settings.gradientRepeat = rep
-        }
-        if let off = keyframe.gradientOffset {
-            settings.gradientOffset = off
-        }
-        if let sm = keyframe.gradientSmoothing {
-            settings.gradientSmoothing = sm
-        }
-        if let sat = keyframe.colorSchemeSaturation {
-            if lastKeyframeSaturation != sat {
-                lastKeyframeSaturation = sat
-                settings.colorSchemeSaturation = max(0.0, min(3.0, sat))
-            }
-        } else {
-            lastKeyframeSaturation = nil
-        }
-        if let con = keyframe.colorSchemeContrast {
-            settings.colorSchemeContrast = con
-        }
-        if let gam = keyframe.colorSchemeGamma {
-            settings.colorSchemeGamma = gam
-        }
-        if let vib = keyframe.colorSchemeVibrance {
-            settings.colorSchemeVibrance = vib
-        }
-        if let cur = keyframe.colorSchemeCurve {
-            settings.colorSchemeCurve = cur
-        }
-        if let shd = keyframe.colorSchemeShadows {
-            settings.colorSchemeShadows = shd
-        }
-        if let hlt = keyframe.colorSchemeHighlights {
-            settings.colorSchemeHighlights = hlt
-        }
-        if let soft = keyframe.lightingSoftness {
-            settings.lightingSoftness = soft
-        }
-
-        let resolvedMusicConfig = keyframe.musicReactiveConfig ?? AudioReactiveConfig()
-        if settings.audioReactiveConfig != resolvedMusicConfig {
-            settings.audioReactiveConfig = resolvedMusicConfig
-        }
+        keyframe.applyVisualOverrides(to: settings, previous: lastAppliedKeyframe)
+        lastAppliedKeyframe = keyframe
 
         // Legacy "mandelboxSphereProjection" scenes fold into base `.mandelbox` +
         // the Space-tab Sphere Projection. The old MSP type read projection
