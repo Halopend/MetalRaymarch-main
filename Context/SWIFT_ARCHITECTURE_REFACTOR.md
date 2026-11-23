@@ -281,3 +281,8 @@ new adapters count against savings. None of the remaining budgets is achieved.
   activation across renderer adapters. Native pipeline construction and
   per-frame composition remain explicit. Three platform Debug builds and one
   combined focused clean test batch passed; net reduction: 220 further lines.
+
+- Checkpoint 3D/5C retires two unused transform prototypes and shares easing/compact
+  music row presentation. Runtime recurrence/GPU contracts, song attachment,
+  provider actions, and native drill-down remain. All platform Debug builds
+  and 25 retained persistence tests passed; 257 additional production lines removed.

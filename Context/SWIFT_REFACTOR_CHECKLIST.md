@@ -11,19 +11,19 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 91,080 |
-| Net production reduction | — | 5,326 (5.52%) |
-| Remaining lines to remove for 40% | 38,563 | 33,237 |
+| Production Swift lines | 96,406 | 90,823 |
+| Net production reduction | — | 5,583 (5.79%) |
+| Remaining lines to remove for 40% | 38,563 | 32,980 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
 | 1 | Core model implemented; 601-line budget shortfall open | 1,500 | 899 |
 | 2 | Canonical backing, ownership partition, snapshots, and typed compatibility edits implemented; acceptance/budget open | 6,000 | 1,437 |
-| 3 | Catalog-native controls and unreachable presentation/backend retirement implemented; broader navigation/acceptance open | 14,000 | 2,437 |
+| 3 | Catalog-native controls and unreachable presentation/backend retirement implemented; broader navigation/acceptance open | 14,000 | 2,615 |
 | 4 | Shared scene/animation scanner implemented; repository/browser work open | 6,500 | 196 |
-| 5 | Shared typed capture/interpolation/application channels implemented; broader playback/provider work open | 4,500 | 207 |
+| 5 | Shared typed capture/interpolation/application channels implemented; broader playback/provider work open | 4,500 | 286 |
 | 6 | Shared custom-shader activation session implemented; broader lifecycle/acceptance open | 6,500 | 150 |
-| Total | In progress | 39,000 (40.45%) | 5,326 (5.52%) |
+| Total | In progress | 39,000 (40.45%) | 5,583 (5.79%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -98,6 +98,7 @@ Validation:
 - [x] Retire the superseded module-only row renderer and migrated handwritten scalar wiring.
 - [x] Retire unreachable private smart-view grids and the already-unreachable equation workbench, plus unused route projections.
 - [x] Retire workbench-only answer text, parser, hint/check history backend, and 12 obsolete tests; retain progress, drafts, and runtime policy.
+- [x] Retire two unused transform prototypes and their obsolete cases; retain actual recurrence/GPU packing coverage.
 - [x] Checkpoint 3C: macOS/Quick Look, iOS, visionOS Debug compile; clean serial 15 retained progress/migration/access-policy tests passed.
 - [ ] Retire the remaining handwritten standard sections as their callers migrate.
 - [x] Checkpoint 3B: macOS, iOS, and visionOS compile after presentation retirement; no additional intermediate test run.
@@ -124,7 +125,9 @@ Validation:
 - [x] Checkpoint 5B/6A: macOS/Quick Look, iOS, visionOS Debug compiles; one combined clean serial batch of 35 animation/shader tests in six suites passed.
 - [x] Checkpoint 5A: three platform Debug builds; one clean serial run of 28 tests in four animation/fixture suites passed.
 - [ ] Preserve recording, seeking, sequencing, attachment timing/fades, and manual/audio composition.
-- [ ] Consolidate provider and mapping presentation through the existing provider abstraction.
+- [x] Share compact song/playlist/album row rendering without changing provider playback actions.
+- [x] Share ordinary/Bezier easing canvases while retaining Bezier handles and native metrics.
+- [ ] Consolidate remaining provider and mapping presentation through the existing provider abstraction.
 - [ ] Delete superseded animation/channel/provider UI paths.
 - [ ] Validate playback endpoints, isolation, fallback, backgrounding, cancellation, and restore.
 - [ ] Compile affected targets; run focused checks and record actual reduction.
@@ -154,7 +157,8 @@ Validation:
 | 4A — `a71b5a30` | Shared typed file scanner for scene and animation libraries; checked Sendable transfer values | 3,955 lines (4.10%) cumulative | Three platform builds; clean serial 44 tests in six suites |
 | 5A — `267c3753` | Shared typed keyframe capture and interpolation; synthesized compatible flat encoding | 4,092 lines (4.24%) cumulative | Three platform builds; clean serial 28 tests in four suites; 36-lane and 43-key source audit |
 | 3C — `0052e2d1` | Removed unreachable equation backend and 12 obsolete tests; retained progress/drafts/runtime policy | 5,106 lines (5.30%) cumulative | Three platform builds; clean serial 15 retained tests; baseline reachability and retained-body audit |
-| 5B/6A | Channel-owned playback writes; shared custom-shader activation with native builders | 5,326 lines (5.52%) cumulative | Three platform builds; clean serial 35 tests in six suites; ordered-write audit |
+| 5B/6A — `78a32672` | Channel-owned playback writes; shared custom-shader activation with native builders | 5,326 lines (5.52%) cumulative | Three platform builds; clean serial 35 tests in six suites; ordered-write audit |
+| 3D/5C | Unused transform prototypes retired; shared easing canvas and compact music rows | 5,583 lines (5.79%) cumulative | Three platform builds; clean serial 25 retained persistence/packing tests; presentation audit |
 
 Checkpoint 1B/2A separates implementation from validation. The source
 changes above are implemented; final platform compiles and the focused clean
@@ -453,3 +457,25 @@ failure retention, and raw/live/nil animation gates are covered. Logs:
 
 Cumulative production reduction: 5,326 lines (5.52%); 33,237 more required for 40%.
 Native device rendering/performance and the broader phase exit gates remain open.
+
+### Checkpoint 3D/5C — remaining prototypes and presentation reuse
+
+Removed the unused affine-group metadata parser and MandelboxConstructionStage
+demo catalog after checking they have no external production references. Actual
+affine/spherical shader behavior and recurrence construction/packing are retained.
+Two obsolete prototype tests were removed; the GPU recurrence assertions use the
+same explicit three-op fixture and remain in the retained suite. Phase 3 removes
+178 more lines. Audit: `unused-prototypes-phase3d.json`.
+
+A single canvas now draws ordinary easing and Bezier curves; the Bezier wrapper
+keeps the optional handle lines/dots, while evaluation functions remain separate.
+Compact song/playlist/album rows share artwork/text/chrome rendering; each owner
+retains its original playback action, optional owner/duration rules, and data.
+The attachment song picker and native library/drill-down flow are unchanged.
+Source audit retains the exact Bezier overlay, plot metrics, and compact row
+geometry (`presentations-phase5c.json`). Phase 5 removes 79 more lines.
+
+All three Debug platform builds passed, including Quick Look. One clean serial
+FractalPresetPersistenceTests run passed 25 retained tests. No extra UI tests
+were added. Logs: `*-phase-3d-5c.log`. Device/visual acceptance remains open.
+Cumulative production reduction: 5,583 lines (5.79%); 32,980 more required for 40%.

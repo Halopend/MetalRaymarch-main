@@ -680,7 +680,11 @@ struct FractalPresetPersistenceTests {
 
         // A deconstructed Mandelbox recurrence occupies three packed ops regardless
         // of iteration count; the first op carries group length + repeat count.
-        let recurrence = MandelboxConstructionStage.sixIterations.stack
+        let recurrence = warpGroup([
+            warpOp(.boxFold, p1: 1.0),
+            warpOp(.sphereFold, strength: 1.0, p1: 0.5, p2: 1.0),
+            warpOp(.scale, strength: -1.5),
+        ], iterations: 6, mode: .mandelboxRecurrence)
         let packedRecurrence = cSpaceWarpStack(from: recurrence)
         #expect(packedRecurrence.count == 3)
         withUnsafePointer(to: packedRecurrence.ops) { tuplePtr in
@@ -695,23 +699,6 @@ struct FractalPresetPersistenceTests {
                 #expect(abs(base[2].strength - (-1.5)) < 1e-5)
             }
         }
-    }
-
-    @Test("Mandelbox construction progresses from primitive techniques to recurrence")
-    func mandelboxConstructionStages() {
-        #expect(MandelboxConstructionStage.primitive.stack.isEmpty)
-        #expect(MandelboxConstructionStage.boxFold.stack.map(\.kind) == [.boxFold])
-        #expect(MandelboxConstructionStage.sphereFold.stack.map(\.kind) == [.boxFold, .sphereFold])
-        #expect(MandelboxConstructionStage.scaled.stack.map(\.kind) == [.boxFold, .sphereFold, .scale])
-        let three = MandelboxConstructionStage.threeIterations.stack
-        #expect(three.map(\.kind) == [.boxFold, .sphereFold, .scale])
-        #expect(three.first?.groupID != nil)
-        #expect(three.allSatisfy { $0.groupID == three.first?.groupID })
-        #expect(three.allSatisfy { $0.effectiveGroupIterations == 3 })
-        #expect(three.allSatisfy { $0.effectiveGroupMode == .mandelboxRecurrence })
-        let six = MandelboxConstructionStage.sixIterations.stack
-        #expect(six.count == 3)
-        #expect(six.allSatisfy { $0.effectiveGroupIterations == 6 })
     }
 
     @Test("Current primitive scenes preserve authored dimensions through file round trips")
@@ -1013,28 +1000,6 @@ struct FractalPresetPersistenceTests {
         // Hyperbolic (1/p + 1/q < 1/2).
         #expect(coxeterSymmetryName(p: 7, q: 3) == "Hyperbolic")
         #expect(coxeterSymmetryName(p: 5, q: 4) == "Hyperbolic")
-    }
-
-    @Test("Affine Coxeter parser: named groups → rank, renderability, aliases")
-    func affineCoxeterParser() throws {
-        // Renderable (tiles ≤ 3-D), catalogued symbols.
-        guard case let .ok(c3) = AffineCoxeter.parse("C3~") else { Issue.record("C3~ should parse"); return }
-        #expect(c3.rank == 3 && c3.actingDim == 3 && c3.coxeterSymbol == "[4,3,4]")
-        guard case let .ok(g2) = AffineCoxeter.parse("G2~") else { Issue.record("G2~ should parse"); return }
-        #expect(g2.rank == 2 && g2.coxeterSymbol == "[6,3]")
-        // Tilde optional + lowercase both parse to the same group.
-        #expect(AffineCoxeter.parse("c3") == AffineCoxeter.parse("C3~"))
-        // Low-rank aliases: B̃₂ ≡ C̃₂, D̃₃ ≡ Ã₃.
-        if case let .ok(b2) = AffineCoxeter.parse("B2~") { #expect(b2.family == "C" && b2.rank == 2) } else { Issue.record("B2~") }
-        if case let .ok(d3) = AffineCoxeter.parse("D3~") { #expect(d3.family == "A" && d3.rank == 3) } else { Issue.record("D3~") }
-        // Valid but NOT renderable (acts on > 3-D).
-        guard case let .notRenderable(f4) = AffineCoxeter.parse("F4~") else { Issue.record("F4~ should be non-renderable"); return }
-        #expect(f4.actingDim == 4 && !f4.renderable)
-        if case .notRenderable = AffineCoxeter.parse("E8~") {} else { Issue.record("E8~ should be non-renderable") }
-        // Invalid names / impossible ranks.
-        if case .invalid = AffineCoxeter.parse("Z9~") {} else { Issue.record("Z9~ should be invalid") }
-        if case .invalid = AffineCoxeter.parse("G3~") {} else { Issue.record("G3~ should be invalid (only G̃₂ exists)") }
-        if case .invalid = AffineCoxeter.parse("F5~") {} else { Issue.record("F5~ should be invalid") }
     }
 
     @Test("Older scenes without the new keys decode to nil and apply as DEFAULTS (authoritative reset)")

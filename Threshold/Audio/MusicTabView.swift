@@ -1320,85 +1320,50 @@ struct MusicTabContent: View {
     // MARK: - Unified Library Rows
 
     private func unifiedSongRow(_ track: UnifiedTrack) -> some View {
-        Button { viewModel.playSong(track) } label: {
-            HStack(spacing: 8) {
-                if let url = track.artworkURL {
-                    AsyncImage(url: url) { img in
-                        img.resizable().aspectRatio(contentMode: .fill)
-                    } placeholder: {
-                        Image(systemName: AppIcons.musicNote).font(.caption2).foregroundStyle(.secondary)
-                    }
-                    .frame(width: 28, height: 28)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                } else {
-                    Image(systemName: AppIcons.musicNote).font(.caption2).foregroundStyle(.secondary)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(track.title).font(.caption).lineLimit(1)
-                    Text(track.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer()
-                if track.durationSeconds > 0 {
-                    Text(track.durationString).font(.caption2).foregroundStyle(.tertiary)
-                }
-            }
-            .padding(6)
-            .background(RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.4)))
-            .contentShape(Rectangle())
+        libraryItemRow(title: track.title, subtitle: track.artist, artworkURL: track.artworkURL,
+                       icon: AppIcons.musicNote, detail: track.durationSeconds > 0 ? track.durationString : nil) {
+            viewModel.playSong(track)
         }
-        .buttonStyle(.plain)
     }
 
-    private func unifiedPlaylistRow(_ pl: UnifiedPlaylist) -> some View {
-        Button { viewModel.playPlaylist(pl) } label: {
-            HStack(spacing: 8) {
-                if let url = pl.artworkURL {
-                    AsyncImage(url: url) { img in
-                        img.resizable().aspectRatio(contentMode: .fill)
-                    } placeholder: {
-                        Image(systemName: AppIcons.musicNoteList).font(.caption2).foregroundStyle(.secondary)
-                    }
-                    .frame(width: 28, height: 28)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                } else {
-                    Image(systemName: AppIcons.musicNoteList).font(.caption2).foregroundStyle(.secondary)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(pl.name).font(.caption).lineLimit(1)
-                    if let owner = pl.ownerName {
-                        Text(owner).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
-                Spacer()
-                Text("\(pl.trackCount)").font(.caption2).foregroundStyle(.tertiary)
-            }
-            .padding(6)
-            .background(RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.4)))
-            .contentShape(Rectangle())
+    private func unifiedPlaylistRow(_ playlist: UnifiedPlaylist) -> some View {
+        libraryItemRow(title: playlist.name, subtitle: playlist.ownerName, artworkURL: playlist.artworkURL,
+                       icon: AppIcons.musicNoteList, detail: "\(playlist.trackCount)") {
+            viewModel.playPlaylist(playlist)
         }
-        .buttonStyle(.plain)
     }
 
     private func unifiedAlbumRow(_ album: UnifiedAlbum) -> some View {
-        Button { viewModel.playAlbum(album) } label: {
+        libraryItemRow(title: album.title, subtitle: album.artist, artworkURL: album.artworkURL,
+                       icon: AppIcons.squareStack, detail: "\(album.trackCount)") {
+            viewModel.playAlbum(album)
+        }
+    }
+
+    /// Shared native row chrome; each collection keeps its own playback action.
+    private func libraryItemRow(title: String, subtitle: String?, artworkURL: URL?, icon: String,
+                                detail: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 8) {
-                if let url = album.artworkURL {
-                    AsyncImage(url: url) { img in
-                        img.resizable().aspectRatio(contentMode: .fill)
+                if let url = artworkURL {
+                    AsyncImage(url: url) { image in
+                        image.resizable().aspectRatio(contentMode: .fill)
                     } placeholder: {
-                        Image(systemName: AppIcons.squareStack).font(.caption2).foregroundStyle(.secondary)
+                        Image(systemName: icon).font(.caption2).foregroundStyle(.secondary)
                     }
                     .frame(width: 28, height: 28)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                 } else {
-                    Image(systemName: AppIcons.squareStack).font(.caption2).foregroundStyle(.secondary)
+                    Image(systemName: icon).font(.caption2).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(album.title).font(.caption).lineLimit(1)
-                    Text(album.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(title).font(.caption).lineLimit(1)
+                    if let subtitle {
+                        Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
                 Spacer()
-                Text("\(album.trackCount)").font(.caption2).foregroundStyle(.tertiary)
+                if let detail { Text(detail).font(.caption2).foregroundStyle(.tertiary) }
             }
             .padding(6)
             .background(RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.4)))

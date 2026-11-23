@@ -694,69 +694,6 @@ enum SpaceWarpGroupMode: String, Codable, Hashable, Sendable {
     case mandelboxRecurrence
 }
 
-/// Pack-ready snapshots for constructing a Mandelbox from a terminal sphere.
-/// The first four stages expose the individual techniques. The last two place the
-/// same three editable transforms in a recurrence group and iterate that series.
-enum MandelboxConstructionStage: Int, CaseIterable, Identifiable {
-    case primitive
-    case boxFold
-    case sphereFold
-    case scaled
-    case threeIterations
-    case sixIterations
-
-    var id: Int { rawValue }
-
-    var name: String {
-        switch self {
-        case .primitive: return "0 · Terminal Sphere"
-        case .boxFold: return "1 · Add Box Fold"
-        case .sphereFold: return "2 · Add Sphere Fold"
-        case .scaled: return "3 · Add Scale"
-        case .threeIterations: return "4 · Repeat 3 Times"
-        case .sixIterations: return "5 · Final Mandelbox (6×)"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .primitive: return "circle.fill"
-        case .boxFold: return "cube"
-        case .sphereFold: return "circle.circle"
-        case .scaled: return "arrow.up.left.and.arrow.down.right"
-        case .threeIterations, .sixIterations: return "cube.transparent"
-        }
-    }
-
-    var stack: [SpaceWarpOpValue] {
-        switch self {
-        case .primitive:
-            return []
-        case .boxFold:
-            return [warpOp(.boxFold, p1: 1.0)]
-        case .sphereFold:
-            return [warpOp(.boxFold, p1: 1.0),
-                    warpOp(.sphereFold, strength: 1.0, p1: 0.5, p2: 1.0)]
-        case .scaled:
-            return [warpOp(.boxFold, p1: 1.0),
-                    warpOp(.sphereFold, strength: 1.0, p1: 0.5, p2: 1.0),
-                    warpOp(.scale, strength: -1.5)]
-        case .threeIterations:
-            return Self.recurrence(count: 3)
-        case .sixIterations:
-            return Self.recurrence(count: 6)
-        }
-    }
-
-    private static func recurrence(count: Int) -> [SpaceWarpOpValue] {
-        warpGroup([
-            warpOp(.boxFold, p1: 1.0),
-            warpOp(.sphereFold, strength: 1.0, p1: 0.5, p2: 1.0),
-            warpOp(.scale, strength: -1.5),
-        ], iterations: count, mode: .mandelboxRecurrence)
-    }
-}
-
 /// Mark a contiguous series as one repeat group. The flat editable array remains
 /// backward-compatible; shared metadata tells the packer/GPU to feed each pass's
 /// output into the next without duplicating the operators.
