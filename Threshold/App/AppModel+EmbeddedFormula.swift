@@ -140,10 +140,8 @@ extension AppModel {
     private func publishEmbeddedFormula(_ formula: EmbeddedFormula) {
         if formula.isBundledConstructionPrimitive || formula.effectKind == .spaceWarp {
             FormulaCatalog.shared.unregisterEphemeral()
-            FractalTypeRegistry.unregisterCustom()
         } else {
             FormulaCatalog.shared.registerEphemeral(formula)
-            FractalTypeRegistry.registerCustom(formula)
         }
         activeEmbeddedFormula = formula
         activeEmbeddedFormulaHash = formula.shortHash
@@ -187,7 +185,7 @@ extension AppModel {
     }
 
     /// Install a custom formula at runtime: register with FormulaCatalog +
-    /// FractalTypeRegistry, then ask the renderer to compile and swap in the
+    /// FormulaCatalog, then ask the renderer to compile and swap in the
     /// MTLLibrary. No-op when `formula` is nil or already active.
     func installEmbeddedFormulaIfNeeded(_ formula: EmbeddedFormula?) {
         Task { @MainActor in
@@ -229,7 +227,6 @@ extension AppModel {
         // strength the warp set. (Harmless no-op for custom fractals.)
         let wasWarp = (activeEmbeddedFormula?.effectKind == .spaceWarp)
         FormulaCatalog.shared.unregisterEphemeral()
-        FractalTypeRegistry.unregisterCustom()
         activeEmbeddedFormula = nil
         activeEmbeddedFormulaHash = nil
         if selectForRendering {

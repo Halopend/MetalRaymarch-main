@@ -304,3 +304,14 @@ new adapters count against savings. None of the remaining budgets is achieved.
   production lines (6.12%); 32,667 more are required for 40%. See the checklist for
   three-platform compile evidence, the 46-test clean storage batch, and final
   three-test clean repository suite. Signed/device acceptance remains open.
+
+
+- Checkpoint 1C/2D replaces the fractal descriptor inheritance tree and parallel
+  runtime registry with one value-based FormulaDefinition publication. Custom
+  controls retain their source definition; type-switch defaults and gesture
+  validation share one capture. All platform Debug builds, including Quick Look,
+  and a clean serial run of 71 tests in six suites passed. Net production removal:
+  426 further lines; cumulative 6,322 (6.56%). Phase 1 has removed 1,325/1,500 lines;
+  its remaining 175-line allocation and the broader 40% target stay open. The
+  audit did not substantiate thousands more removable lines in a single remaining
+  subsystem; the original aggregate forecast remains unsupported.

@@ -209,7 +209,8 @@ struct ParameterLayerStack: Sendable {
 // MARK: - Batching + Registration
 
 struct ParameterNodeBatch: Sendable {
-    let fractalType: FractalModelType
+    let definition: FormulaDefinition
+    var fractalType: FractalModelType { definition.type }
     let floatNodes: [ParameterNode]
     let boolNodes: [ParameterNode]
     let floatNodeByFormulaIndex: [Int: ParameterNode]
@@ -219,11 +220,11 @@ struct ParameterNodeBatch: Sendable {
         floatNodes + boolNodes
     }
 
-    init(fractalType: FractalModelType,
+    init(definition: FormulaDefinition,
          floatNodes: [ParameterNode] = [],
          boolNodes: [ParameterNode] = [],
          floatNodeByFormulaIndex: [Int: ParameterNode] = [:]) {
-        self.fractalType = fractalType
+        self.definition = definition
         self.floatNodes = floatNodes
         self.boolNodes = boolNodes
         self.floatNodeByFormulaIndex = floatNodeByFormulaIndex
@@ -235,12 +236,8 @@ struct ParameterNodeBatch: Sendable {
 final class ParameterNodeRegistry: Sendable {
     static let shared = ParameterNodeRegistry()
 
-    private struct FormulaState: Sendable {
-        var batches: [FractalModelType: ParameterNodeBatch]
-        // Revision, not just formula ID: editing the same formula must rebuild.
-        var customBatchToken: String?
-    }
-    private let formulaState: Mutex<FormulaState>
+    private let bundledBatches: [FractalModelType: ParameterNodeBatch]
+    private let customBatch = Mutex<ParameterNodeBatch?>(nil)
     let routedNodes: [String: ParameterNode]
 
     private init() {
@@ -250,28 +247,19 @@ final class ParameterNodeRegistry: Sendable {
             return (descriptor.id, ParameterNode(descriptor: descriptor, group: ParameterGroup(title: title)))
         })
 
-        var batches: [FractalModelType: ParameterNodeBatch] = [:]
-        for type in FractalModelType.allCases {
-            batches[type] = Self.buildFormulaBatch(for: type)
-        }
-        self.formulaState = Mutex(FormulaState(
-            batches: batches,
-            customBatchToken: FormulaCatalog.shared.customRegistrationToken()
-        ))
+        bundledBatches = Dictionary(uniqueKeysWithValues: FractalModelType.allCases.filter { $0 != .custom }.map {
+            ($0, Self.buildFormulaBatch(FormulaCatalog.shared.definition(for: $0)))
+        })
     }
 
     func formulaBatch(for type: FractalModelType) -> ParameterNodeBatch {
-        formulaState.withLock { state in
-            if type == .custom {
-                let token = FormulaCatalog.shared.customRegistrationToken()
-                if token != state.customBatchToken {
-                    state.batches[type] = token == nil
-                        ? ParameterNodeBatch(fractalType: type)
-                        : Self.buildFormulaBatch(for: type)
-                    state.customBatchToken = token
-                }
-            }
-            return state.batches[type] ?? ParameterNodeBatch(fractalType: type)
+        guard type == .custom else { return bundledBatches[type]! }
+        return customBatch.withLock { cached in
+            let definition = FormulaCatalog.shared.definition(for: type)
+            if let cached, cached.definition.registrationToken == definition.registrationToken { return cached }
+            let batch = Self.buildFormulaBatch(definition)
+            cached = batch
+            return batch
         }
     }
 
@@ -280,8 +268,8 @@ final class ParameterNodeRegistry: Sendable {
     }
 
     func gestureBindableTriplets(for type: FractalModelType) -> [GestureBindableTriplet] {
-        guard let descriptor = FormulaCatalog.shared.descriptor(for: type) else { return [] }
         let batch = formulaBatch(for: type)
+        guard let descriptor = batch.definition.parameters else { return [] }
 
         // Detect xyz groups by looking for params with names ending in .x, .y, .z
         // that share the same prefix (e.g. "Mins.x", "Mins.y", "Mins.z")
@@ -387,10 +375,9 @@ final class ParameterNodeRegistry: Sendable {
         return routedNodes[binding.parameterNodeID]
     }
 
-    private static func buildFormulaBatch(for type: FractalModelType) -> ParameterNodeBatch {
-        guard let descriptor = FormulaCatalog.shared.descriptor(for: type) else {
-            return ParameterNodeBatch(fractalType: type)
-        }
+    private static func buildFormulaBatch(_ definition: FormulaDefinition) -> ParameterNodeBatch {
+        let type = definition.type
+        guard let descriptor = definition.parameters else { return ParameterNodeBatch(definition: definition) }
 
         let group = ParameterGroup(title: descriptor.name)
         var seenFormulaIndices: Set<Int> = []
@@ -405,7 +392,7 @@ final class ParameterNodeRegistry: Sendable {
                 "Duplicate formula parameter index \(param.index) for fractal type \(type.rawValue)"
             )
 
-            let node = Self.makeFormulaNode(for: type, param: param, group: group)
+            let node = Self.makeFormulaNode(definition: definition, param: param, group: group)
             if node.kind == .toggle {
                 boolNodes.append(node)
                 continue
@@ -416,7 +403,7 @@ final class ParameterNodeRegistry: Sendable {
         }
 
         return ParameterNodeBatch(
-            fractalType: type,
+            definition: definition,
             floatNodes: floatNodes,
             boolNodes: boolNodes,
             floatNodeByFormulaIndex: floatNodeByFormulaIndex
@@ -453,14 +440,10 @@ final class ParameterNodeRegistry: Sendable {
         return "slider.horizontal.3"
     }
 
-    private static func formulaMotionStrategy(for type: FractalModelType,
-                                              index: Int) -> ParameterMotionStrategy {
-        type.descriptor.geometryBindings?.indices.contains(index) == true ? .smoothDamp : .layerLerp
-    }
-
-    private static func makeFormulaNode(for type: FractalModelType,
+    private static func makeFormulaNode(definition: FormulaDefinition,
                                         param: FormulaParamDescriptor,
                                         group: ParameterGroup) -> ParameterNode {
+        let type = definition.type
         let index = param.index
         let isToggle = param.isBool == true
         let spec = ControlSpec(
@@ -469,7 +452,8 @@ final class ParameterNodeRegistry: Sendable {
             icon: Self.icon(for: param.name),
             range: param.min...param.max,
             defaultValue: param.default,
-            motionStrategy: isToggle ? .none : Self.formulaMotionStrategy(for: type, index: index))
+            motionStrategy: isToggle ? .none
+                : definition.metadata.geometryBindings?.indices.contains(index) == true ? .smoothDamp : .layerLerp)
         return ParameterNode(
             spec: spec, group: group, isGestureMappable: !isToggle,
             kind: isToggle ? .toggle : .scalar,

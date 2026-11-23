@@ -85,7 +85,7 @@ actor GestureProcessor {
         guard let settings = renderSettings else { return }
         let current = settings.fractalType
         guard current != cachedFractalType else { return }
-        let desc = FractalTypeRegistry.descriptor(for: current)
+        let desc = FormulaCatalog.shared.definition(for: current).metadata
         cachedScaleClamp = desc.grabScaleClamp
         cachedRanges = desc.gestureRanges
         cachedFractalType = current

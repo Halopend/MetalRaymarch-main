@@ -11,19 +11,19 @@ budgets are targets; completed checkboxes do not imply the reduction goal is met
 
 | Metric | Baseline | Current implementation |
 | --- | ---: | ---: |
-| Production Swift lines | 96,406 | 90,510 |
-| Net production reduction | — | 5,896 (6.12%) |
-| Remaining lines to remove for 40% | 38,563 | 32,667 |
+| Production Swift lines | 96,406 | 90,084 |
+| Net production reduction | — | 6,322 (6.56%) |
+| Remaining lines to remove for 40% | 38,563 | 32,241 |
 
 | Phase | Implementation status | Net reduction target | Measured removal |
 | --- | --- | ---: | ---: |
-| 1 | Core model implemented; 601-line budget shortfall open | 1,500 | 899 |
+| 1 | Value-based parameter/type metadata and coherent formula definitions implemented; 175-line budget shortfall open | 1,500 | 1,325 |
 | 2 | Canonical backing, ownership partition, snapshots, and typed compatibility edits implemented; acceptance/budget open | 6,000 | 1,437 |
 | 3 | Catalog-native controls and unreachable presentation/backend retirement implemented; broader navigation/acceptance open | 14,000 | 2,615 |
 | 4 | Shared scene/animation filesystem repository implemented; browser/formula/acceptance work open | 6,500 | 469 |
 | 5 | Shared typed capture/interpolation/application channels implemented; broader playback/provider work open | 4,500 | 286 |
 | 6 | Shared custom-shader activation and viewport lifecycle implemented; broader frame policy/acceptance open | 6,500 | 190 |
-| Total | In progress | 39,000 (40.45%) | 5,896 (6.12%) |
+| Total | In progress | 39,000 (40.45%) | 6,322 (6.56%) |
 
 Run `python3 Scripts/swift_refactor_metrics.py` after each implementation batch.
 Test-source reductions remain separate. Update this table, the checkpoint log,
@@ -48,7 +48,12 @@ Implementation:
 - [x] Encapsulate mutable formula-batch caching in compiler-checked synchronized state.
 - [x] Consolidate remaining engine/UI binding declarations around the typed model.
 - [x] Remove superseded node/module facades and obsolete structural tests.
-- [ ] Resolve the remaining phase reduction budget: 899 lines removed against 1,500 targeted (601 short).
+- [x] Replace the fractal metadata base class and 12 concrete subclasses with Sendable value definitions.
+- [x] Retire FractalTypeRegistry and publish parameters, capabilities, defaults, and revision together through FormulaCatalog.
+- [x] Build custom controls/triplets from the same captured definition; retain built-in batches as immutable values.
+- [x] Preserve the scene-local selected-shader metadata copy; registry edits cannot mutate a captured scene.
+- [x] Checkpoint 1C/2D validation: three platform builds, clean serial 71 tests in six suites, concurrent registration regression, and metadata contract comparison.
+- [ ] Resolve the remaining phase reduction budget: 1,325 lines removed against 1,500 targeted (175 short).
 
 Validation:
 
@@ -168,7 +173,8 @@ Validation:
 | 5B/6A — `78a32672` | Channel-owned playback writes; shared custom-shader activation with native builders | 5,326 lines (5.52%) cumulative | Three platform builds; clean serial 35 tests in six suites; ordered-write audit |
 | 3D/5C — `f1c38b1d` | Unused transform prototypes retired; shared easing canvas and compact music rows | 5,583 lines (5.79%) cumulative | Three platform builds; clean serial 25 retained persistence/packing tests; presentation audit |
 | 6B — `dfad4eae` | Shared native viewport setup and owner-guarded readiness/teardown | 5,623 lines (5.83%) cumulative | Three platform builds; clean serial five tests in two suites; 20-method native source audit |
-| 4B | Shared scene/animation filesystem repository; root-scoped category writes | 5,896 lines (6.12%) cumulative | Three platform builds; clean serial 46 storage tests plus final three repository tests; retained-method audit |
+| 4B — `12e39c73` | Shared scene/animation filesystem repository; root-scoped category writes | 5,896 lines (6.12%) cumulative | Three platform builds; clean serial 46 storage tests plus final three repository tests; retained-method audit |
+| 1C/2D | One formula-definition owner; value metadata; coherent derived controls | 6,322 lines (6.56%) cumulative | Three platform builds; clean serial 71 tests in six suites; 15-definition metadata comparison |
 
 Checkpoint 1B/2A separates implementation from validation. The source
 changes above are implemented; final platform compiles and the focused clean
@@ -563,3 +569,64 @@ was too optimistic. This layer is now shared; its remaining 6,031 lines cannot
 be claimed from further wrapper extraction. Remaining Phase 4 work is browser/
 editor collection composition, formula-specific identity/provenance policy, and
 local/signed-iCloud/device acceptance. Phase 4 and the 40% goal remain open.
+
+
+### Checkpoint 1C/2D — coherent formula definitions
+
+FormulaCatalog now owns a single immutable FormulaDefinition per custom
+registration: parameter schema, type/capability metadata, defaults, and revision
+are published together under a Mutex. Built-in catalog entries and control
+batches are immutable. The parallel FractalTypeRegistry, its independently
+published custom overlay, and the metadata base class plus 12 subclasses are
+removed; every production caller is migrated. FormulaCatalog is compiler-checked
+Sendable rather than unchecked Sendable with several mutable dictionaries.
+
+ParameterNodeRegistry caches a custom batch by its captured definition's token.
+The batch retains that definition, so triplets, ranges, geometry-driven motion,
+and UI metadata cannot come from different live edits. RenderSettings also
+captures one definition for type-switch defaults and gesture validation. Its
+selected shader metadata remains a scene-local value, preserving prepared-scene
+isolation from later catalog edits. Same-ID re-registration still invalidates;
+unregistering restores the placeholder and empty custom control batch.
+
+The value table retains all 11 built-ins plus the custom placeholder: raw/wire
+identities, names/icons/categories, picker visibility, fallback slots, quality
+tiers, equations, supported effects/transforms, camera/shape defaults, gesture
+assignments/ranges, and grab clamps. Custom sparse-slot defaults, declared
+geometry/polar/march contracts, and reserved capability gates remain explicit.
+No file-format or shader ABI change is intended.
+
+Net removal: **426 additional production lines**, credited once to Phase 1.
+Phase 1 now removes **1,325/1,500** lines, with **175** still open. Cumulative:
+**6,322 lines (6.56%)**; **90,084** production lines remain and **32,241** further
+lines must be removed for 40%. Nonblank reduction: 5,920 (6.78%); byte reduction:
+289,057 (6.74%). Tests remain separate; no retained behavior tests were removed.
+The two custom-descriptor tests now use the value factory; two focused tests
+cover immutable captures and concurrent publication/control coherence.
+
+Validation:
+
+- macOS Debug build, including Quick Look: passed (`mac-phase-2d-final.log`).
+- iOS and visionOS Debug builds: passed (`ios-phase-2d.log`, `vision-phase-2d.log`).
+- One clean serial run: **71 tests in six suites passed** (`tests-phase-2d.log`):
+  FormulaBatchInvalidationTests, BuiltInFormulaStudioDraftTests,
+  ParameterCatalogTests, FractalPresetPersistenceTests, SceneStatePersistenceTests,
+  and PreparedFormulaActivationTests. The new concurrent case publishes 256
+  replacements while checking each captured definition and derived control batch.
+- A standalone source comparison compiled the old and new metadata against the
+  same external-type stand-ins. All **19 metadata policy groups** matched for
+  **12 built-in/placeholder definitions and three custom contract variants**,
+  including sparse, duplicate, and invalid parameter indices. This compares
+  metadata policy; platform builds and retained tests check integration. Audit:
+  `formula-metadata-comparison/{before,after}.json` and
+  `metadata-comparison-phase-2d.log`.
+- Full-suite, Release, target-device input/rendering, and performance acceptance
+  remain open. This batch introduces no rendering or format implementation changes.
+
+The audit of the largest files and exact repeated blocks did not establish a
+safe thousands-line deletion. Rendering, navigation, animation lists, formula
+controls, and library cards already share substantial behavior in the baseline.
+This checkpoint removes a complete duplicate ownership mechanism, but its net
+savings are hundreds, not thousands. The original 39,000-line allocation remains
+unsupported; no feature removal, generated implementation relocation, or source
+minification is authorized to close that gap.

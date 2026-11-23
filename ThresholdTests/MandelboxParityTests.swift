@@ -139,7 +139,7 @@ struct MandelboxParityTests {
             #expect(settings.snapshot().minDistance == stopped.minDistance)
         }
         #expect(Set(formula.shaderContract!.geometryBindings!.indices) == [0, 1, 2, 3])
-        #expect(Set(CustomFractalDescriptor(formula: formula).supportedCoreGestureActions) == Set(FractalModelType.mandelbox.descriptor.supportedCoreGestureActions))
+        #expect(Set(FractalTypeDescriptor.custom(formula).supportedCoreGestureActions) == Set(FractalModelType.mandelbox.descriptor.supportedCoreGestureActions))
     }
 
     @Test("Bindings work at arbitrary parameter indices without a Mandelbox type check")
@@ -163,7 +163,7 @@ struct MandelboxParityTests {
         #expect(abs(settings.foldingLimit - 2) < 0.001)
         #expect(abs(settings.fractalScale - 6) < 0.001)
         #expect(settings.geometryBindings?.index(for: .foldingLimit) == 5)
-        #expect(CustomFractalDescriptor(formula: formula).supportedCoreGestureActions.contains(.fractalScale))
+        #expect(FractalTypeDescriptor.custom(formula).supportedCoreGestureActions.contains(.fractalScale))
         settings.isAnimationPlaying = true
         settings.setAudioFormulaParamOffset(index: 6, offset: 0.2)
         #expect(settings.audioOffsetSphereRadius == 0.2)

@@ -549,7 +549,6 @@ final class ControlStateStore {
         )
 
         FormulaCatalog.shared.registerEphemeral(draft)
-        FractalTypeRegistry.registerCustom(draft)
         parameterPipeline?.clearFormulaStacks()
 
         if let settings {

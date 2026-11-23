@@ -6,12 +6,13 @@
 //
 
 import Foundation
+import Synchronization
 import simd
 
 // MARK: - Catalog Models
 
 /// Metadata for a single adjustable parameter within a formula.
-struct FormulaParamDescriptor: Codable, Identifiable {
+struct FormulaParamDescriptor: Codable, Identifiable, Sendable {
     let index: Int
     let name: String
     let `default`: Float
@@ -25,7 +26,7 @@ struct FormulaParamDescriptor: Codable, Identifiable {
 }
 
 /// Full description of a fractal formula loaded from the catalog.
-struct FormulaDescriptor: Codable, Identifiable {
+struct FormulaDescriptor: Codable, Identifiable, Sendable {
     let id: String
     let name: String
     let fractalType: Int32
@@ -43,23 +44,58 @@ private struct CatalogRoot: Codable {
 
 // MARK: - FormulaCatalog
 
-/// Thread-safe, lazily-loaded formula catalog. Reads `Formulas/catalog.json` from the bundle.
-final class FormulaCatalog: @unchecked Sendable {
-    
+/// One coherent definition: catalog parameters and runtime capabilities always
+/// describe the same registration, even while a formula is being edited.
+struct FormulaDefinition: Sendable {
+    let type: FractalModelType
+    let parameters: FormulaDescriptor?
+    let metadata: FractalTypeDescriptor
+    let registrationToken: String?
+
+    /// Missing catalog entries retain the metadata fallback. Overrides follow
+    /// declared defaults, including repeated/invalid slots and rotation flags.
+    func buildParams(overrides: [(Int, Float)] = []) -> FormulaParams {
+        guard let parameters else { return metadata.defaultFormulaParams() }
+        var params = FractalTypeDescriptor.baseFormulaParams()
+        for parameter in parameters.params {
+            FormulaCatalog.setParam(&params, index: parameter.index, value: parameter.default)
+        }
+        for (index, value) in overrides { FormulaCatalog.setParam(&params, index: index, value: value) }
+        FormulaCatalog.normalizeRotationFlags(&params)
+        return params
+    }
+
+}
+
+/// Immutable bundled definitions plus one mutex-owned custom registration.
+/// Render and editor consumers copy values; no metadata overlay is published
+/// separately and no reader can observe partially updated dictionaries.
+final class FormulaCatalog: Sendable {
     static let shared = FormulaCatalog()
     private static let rot1NonIdentityFlag: UInt32 = UInt32(FormulaRotationFlagRot1NonIdentity)
     private static let rot2NonIdentityFlag: UInt32 = UInt32(FormulaRotationFlagRot2NonIdentity)
-    
-    /// All formula descriptors in declaration order.
-    private(set) var formulas: [FormulaDescriptor] = []
-    
-    /// Lookup by `FractalModelType.rawValue`.
-    private var byType: [Int32: FormulaDescriptor] = [:]
-    
-    /// Lookup by string id (e.g. "mandelbulb").
-    private var byId: [String: FormulaDescriptor] = [:]
+    private let bundled: [Int32: FormulaDescriptor]
+    private struct Registration: Sendable {
+        var revision: UInt64 = 0
+        var definition: FormulaDefinition?
+    }
+    private let registration = Mutex(Registration())
+
     private init() {
-        load()
+        let url = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: "Formulas")
+            ?? Bundle.main.url(forResource: "catalog", withExtension: "json")
+        do {
+            let data = try url.map { try Data(contentsOf: $0) }
+            let root = try data.map { try JSONDecoder().decode(CatalogRoot.self, from: $0) }
+            bundled = Dictionary((root?.formulas ?? []).map { ($0.fractalType, $0) },
+                                 uniquingKeysWith: { _, latest in latest })
+        } catch {
+            print("[FormulaCatalog] Failed to decode catalog.json: \(error)")
+            bundled = [:]
+        }
+        assert(FractalTypeDescriptor.builtins.count == FractalModelType.allCases.count)
+        assert(Set(FractalTypeDescriptor.builtins.values.map(\.codableString)).count == FractalModelType.allCases.count)
+        assert(FractalTypeDescriptor.builtins.allSatisfy { $0.key.rawValue == $0.value.rawValue })
     }
 
     private static let specializedMandelbulbPowers: Set<Int> = [2, 3, 4, 5, 6, 8, 10, 12, 16]
@@ -81,73 +117,20 @@ final class FormulaCatalog: @unchecked Sendable {
         return specializedMandelbulbPower(rawPower: getParam(formulaParams, index: 0))
     }
     
-    // MARK: - Loading
-    
-    private func load() {
-        guard let url = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: "Formulas") ??
-                Bundle.main.url(forResource: "catalog", withExtension: "json") else {
-            print("[FormulaCatalog] catalog.json not found in bundle")
-            return
-        }
-        do {
-            let data = try Data(contentsOf: url)
-            let root = try JSONDecoder().decode(CatalogRoot.self, from: data)
-            self.formulas = root.formulas
-            for f in root.formulas {
-                byType[f.fractalType] = f
-                byId[f.id] = f
-            }
-        } catch {
-            print("[FormulaCatalog] Failed to decode catalog.json: \(error)")
-        }
+    /// Capturing under one lock keeps parameter defaults, capability gates, and
+    /// invalidation identity coherent for the caller's entire operation.
+    func definition(for type: FractalModelType) -> FormulaDefinition {
+        if type == .custom, let definition = registration.withLock({ $0.definition }) { return definition }
+        return FormulaDefinition(type: type, parameters: bundled[type.rawValue],
+            metadata: FractalTypeDescriptor.builtins[type]!, registrationToken: nil)
     }
-    
-    // MARK: - Queries
 
-    /// Descriptor for a given `FractalModelType`.
-    /// LOCKED READ: the ephemeral (custom) registration mutates `formulas` /
-    /// `byType` under `ephemeralLock`, and this reader runs on the render
-    /// thread (`RenderSettings._clampFormulaParamValue_locked`) concurrently
-    /// with live-editor keystrokes — an unlocked read was a Swift-Dictionary
-    /// read/write race (crash potential).
-    func descriptor(for type: FractalModelType) -> FormulaDescriptor? {
-        Self.ephemeralLock.lock()
-        defer { Self.ephemeralLock.unlock() }
-        return byType[type.rawValue]
-    }
+    func descriptor(for type: FractalModelType) -> FormulaDescriptor? { definition(for: type).parameters }
 
     // MARK: - FormulaParams Builder
     
-    /// Build a `FormulaParams` from an array of `(paramIndex, value)` overrides.
-    /// Missing params get their catalog default. Falls back to `FractalModelType.defaultFormulaParams()`.
     func buildParams(for type: FractalModelType, overrides: [(Int, Float)] = []) -> FormulaParams {
-        // Locked snapshot of the descriptor (see `descriptor(for:)` — the
-        // dictionaries are mutated from the MainActor under the same lock).
-        Self.ephemeralLock.lock()
-        let desc = byType[type.rawValue]
-        Self.ephemeralLock.unlock()
-        guard let desc else {
-            return type.defaultFormulaParams()
-        }
-        
-        var fp = FormulaParams()
-        fp.rotMatrix1 = matrix_identity_float3x3
-        fp.rotMatrix2 = matrix_identity_float3x3
-        fp.params = (0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0)
-        
-        // Apply catalog defaults
-        for p in desc.params {
-            setParam(&fp, index: p.index, value: p.`default`)
-        }
-        
-        // Apply overrides
-        for (idx, val) in overrides {
-            setParam(&fp, index: idx, value: val)
-        }
-
-        Self.normalizeRotationFlags(&fp)
-        
-        return fp
+        definition(for: type).buildParams(overrides: overrides)
     }
 
     // MARK: - Param Accessors
@@ -196,72 +179,22 @@ final class FormulaCatalog: @unchecked Sendable {
         }
     }
     
-    /// Convenience instance wrapper.
-    private func setParam(_ fp: inout FormulaParams, index: Int, value: Float) {
-        Self.setParam(&fp, index: index, value: value)
-    }
-
     // MARK: - Ephemeral (custom) formula registration
 
-    /// Register a formula descriptor at runtime under `FractalModelType.custom`.
-    /// Replaces any previously-registered ephemeral formula. Thread-safe.
+    /// Every replacement receives a fresh identity, including edits with the
+    /// same formula ID. All derived metadata is constructed before publication.
     func registerEphemeral(_ formula: EmbeddedFormula) {
-        let descriptor = FormulaDescriptor(
-            id: formula.id,
-            name: formula.name,
-            fractalType: FractalModelType.custom.rawValue,
-            category: formula.category ?? "Custom",
-            description: formula.formulaDescription ?? "",
-            params: formula.params,
-            author: formula.author
-        )
-        // Mutate caches under serial access. `FormulaCatalog` is otherwise read-only
-        // after `init`, so we just synchronize through a private NSLock.
-        Self.ephemeralLock.lock()
-        defer { Self.ephemeralLock.unlock() }
-
-        // Drop any previous custom registration first.
-        unregisterEphemeralLocked()
-
-        formulas.append(descriptor)
-        byType[descriptor.fractalType] = descriptor
-        byId[descriptor.id] = descriptor
-        ephemeralCustomId = descriptor.id
-        ephemeralCategory = descriptor.category
-        ephemeralRevision &+= 1
+        let parameters = FormulaDescriptor(id: formula.id, name: formula.name,
+            fractalType: FractalModelType.custom.rawValue, category: formula.category ?? "Custom",
+            description: formula.formulaDescription ?? "", params: formula.params, author: formula.author)
+        let metadata = FractalTypeDescriptor.custom(formula)
+        registration.withLock { state in
+            state.revision &+= 1
+            state.definition = FormulaDefinition(type: .custom, parameters: parameters,
+                metadata: metadata, registrationToken: "\(formula.id)|\(state.revision)")
+        }
     }
 
-    /// Identity of the current ephemeral registration, changing on EVERY
-    /// registration — including re-registering the same formula id with
-    /// edited params or source. Consumers that cache anything derived from
-    /// the custom descriptor (e.g. `ParameterNodeRegistry`'s node batch) must
-    /// compare this token, not the descriptor id: a live edit keeps the id
-    /// stable while changing everything the cache was built from.
-    func customRegistrationToken() -> String? {
-        Self.ephemeralLock.lock()
-        defer { Self.ephemeralLock.unlock() }
-        return ephemeralCustomId.map { "\($0)|\(ephemeralRevision)" }
-    }
-
-    /// Remove the active ephemeral formula registration, if any.
-    func unregisterEphemeral() {
-        Self.ephemeralLock.lock()
-        defer { Self.ephemeralLock.unlock() }
-        unregisterEphemeralLocked()
-    }
-
-    private func unregisterEphemeralLocked() {
-        guard let id = ephemeralCustomId else { return }
-        formulas.removeAll { $0.id == id }
-        byId.removeValue(forKey: id)
-        byType.removeValue(forKey: FractalModelType.custom.rawValue)
-        ephemeralCustomId = nil
-        ephemeralCategory = nil
-    }
-
-    private static let ephemeralLock = NSLock()
-    private var ephemeralCustomId: String?
-    private var ephemeralCategory: String?
-    /// Monotonic count of ephemeral registrations; see `customRegistrationToken()`.
-    private var ephemeralRevision: UInt64 = 0
+    func customRegistrationToken() -> String? { registration.withLock { $0.definition?.registrationToken } }
+    func unregisterEphemeral() { registration.withLock { $0.definition = nil } }
 }

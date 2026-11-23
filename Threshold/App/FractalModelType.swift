@@ -31,11 +31,11 @@ enum FractalModelType: Int32, CaseIterable {
     // it decode to `.mandelbox` (see the Codable extension below).
     /// Sentinel for runtime-compiled DE shaders (.threshfx). Mirrors
     /// `FractalTypeCustom` in ShaderTypes.h. The single active embedded formula
-    /// is registered with `FractalTypeRegistry` and `FormulaCatalog` at load time.
+    /// is registered with `FormulaCatalog` at load time.
     case custom                  = 1000
     
     /// Descriptor from the registry — all metadata is defined there.
-    var descriptor: FractalTypeDescriptor { FractalTypeRegistry.descriptor(for: self) }
+    var descriptor: FractalTypeDescriptor { FormulaCatalog.shared.definition(for: self).metadata }
 
     var displayName: String { descriptor.displayName }
     
@@ -50,10 +50,7 @@ enum FractalModelType: Int32, CaseIterable {
     func supports(_ transform: SpaceTransform) -> Bool { descriptor.supportedSpaceTransforms.contains(transform) }
 
     func defaultFormulaParams() -> FormulaParams {
-        if FormulaCatalog.shared.descriptor(for: self) != nil {
-            return FormulaCatalog.shared.buildParams(for: self)
-        }
-        return descriptor.defaultFormulaParams()
+        FormulaCatalog.shared.buildParams(for: self)
     }
 
     // ── DE MARCH PROFILE ──────────────────────────────────────────────────────

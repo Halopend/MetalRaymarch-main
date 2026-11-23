@@ -154,7 +154,7 @@ final class RenderSettings: @unchecked Sendable {
         return (formulaHash ?? "0") + ":" + surface.shaderKey
     }
     private var selectedFormula: EmbeddedFormula?
-    private var selectedFormulaDescriptor = CustomFractalDescriptor.placeholder
+    private var selectedFormulaDescriptor = FractalTypeDescriptor.customPlaceholder
 
     /// Preparation cannot change the visible scene. Rebinding the same formula
     /// after renderer startup is safe: its settings already request that formula.
@@ -186,7 +186,7 @@ final class RenderSettings: @unchecked Sendable {
     func selectFormulaShader(_ formula: EmbeddedFormula?) {
         withSceneTransaction {
             selectedFormula = formula
-            selectedFormulaDescriptor = formula.map { CustomFractalDescriptor(formula: $0) } ?? .placeholder
+            selectedFormulaDescriptor = formula.map { FractalTypeDescriptor.custom($0) } ?? .customPlaceholder
             requestedShaderHash = shaderSelectionKey(formula, surface: surfaceEffect)
             selectedShader = requestedShaderHash.flatMap { preparedShaders[$0] }
             if authored.geometry.fractalType == .custom, let bindings = geometryBindingsLocked {
@@ -1257,7 +1257,8 @@ final class RenderSettings: @unchecked Sendable {
                 let oldValue = authored.geometry.fractalType
                 authored.geometry.fractalType = newValue
                 // Single descriptor lookup — reused for params and gesture validation.
-                let desc = FractalTypeRegistry.descriptor(for: newValue)
+                let definition = FormulaCatalog.shared.definition(for: newValue)
+                let desc = definition.metadata
 
                 // ── Per-fractal gesture binding save / restore ───────────
                 // Save current gesture bindings under the old fractal type.
@@ -1270,11 +1271,7 @@ final class RenderSettings: @unchecked Sendable {
                 }
 
                 // Auto-set default formula params when switching types
-                if FormulaCatalog.shared.descriptor(for: newValue) != nil {
-                    authored.geometry.formulaParams = FormulaCatalog.shared.buildParams(for: newValue)
-                } else {
-                    authored.geometry.formulaParams = desc.defaultFormulaParams()
-                }
+                authored.geometry.formulaParams = definition.buildParams()
                 _syncAnimationBaseFormulaParamsFromCurrent_locked()
                 playback.manualOffsetFormulaParams = Array(repeating: 0.0, count: 16)
 

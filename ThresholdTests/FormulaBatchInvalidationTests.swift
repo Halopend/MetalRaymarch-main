@@ -110,4 +110,77 @@ struct FormulaBatchInvalidationTests {
         #expect(second != nil)
         #expect(first != second)
     }
+
+    @Test("One registration owns capabilities, defaults, and control batches; captured definitions survive edits")
+    func definitionOwnsMetadataAndControls() throws {
+        defer { FormulaCatalog.shared.unregisterEphemeral() }
+        var original = makeFormula(id: "test.definition", params: [
+            FormulaParamDescriptor(index: 0, name: "Size", default: 1, min: 0, max: 2, step: 0.01),
+            FormulaParamDescriptor(index: 9, name: "Angle", default: 0.75, min: -2, max: 2, step: 0.01)
+        ])
+        original.shaderContract = FormulaShaderContract(polarRotation: .angle(index: 9),
+            marchProfile: DEMarchProfile(omegaCap: 1.1, hitThresholdScale: 0.25, startDistance: 0.005),
+            geometryBindings: FormulaGeometryBindings(minDistance: 0))
+        FormulaCatalog.shared.registerEphemeral(original)
+        let captured = FormulaCatalog.shared.definition(for: .custom)
+        let originalBatch = ParameterNodeRegistry.shared.formulaBatch(for: .custom)
+        #expect(captured.metadata.geometryBindings?.minDistance == 0)
+        #expect(FractalModelType.custom.deMarchProfile == original.shaderContract?.marchProfile)
+        #expect(captured.metadata.supportedEffectTags.contains(.polarRotation))
+        #expect(originalBatch.floatNodeByFormulaIndex[0]?.motionStrategy == .smoothDamp)
+        #expect(FormulaCatalog.getParam(captured.buildParams(), index: 9) == 0.75)
+
+        var edited = makeFormula(id: original.id, params: [
+            FormulaParamDescriptor(index: 0, name: "Radius", default: 4, min: 0, max: 8, step: 0.01)
+        ])
+        edited.name = "Edited Definition"
+        edited.supportedEffectTagsRaw = [EffectTag.polarRotation.rawValue]
+        FormulaCatalog.shared.registerEphemeral(edited)
+        let current = FormulaCatalog.shared.definition(for: .custom)
+        let currentBatch = ParameterNodeRegistry.shared.formulaBatch(for: .custom)
+        #expect(current.registrationToken != captured.registrationToken)
+        #expect(FractalModelType.custom.displayName == edited.name)
+        #expect(current.metadata.geometryBindings == nil)
+        #expect(!current.metadata.supportedEffectTags.contains(.polarRotation))
+        #expect(currentBatch.floatNodeByFormulaIndex[0]?.motionStrategy == .layerLerp)
+        #expect(currentBatch.floatNodeByFormulaIndex[0]?.range == 0...8)
+        #expect(FormulaCatalog.getParam(current.buildParams(), index: 0) == 4)
+        #expect(FormulaCatalog.getParam(captured.buildParams(), index: 0) == 1)
+        #expect(originalBatch.definition.registrationToken == captured.registrationToken)
+        #expect(originalBatch.floatNodeByFormulaIndex[0]?.motionStrategy == .smoothDamp)
+
+        FormulaCatalog.shared.unregisterEphemeral()
+        #expect(FormulaCatalog.shared.definition(for: .custom).parameters == nil)
+        #expect(FractalModelType.custom.displayName == "Custom Formula")
+        #expect(ParameterNodeRegistry.shared.formulaBatch(for: .custom).allNodes.isEmpty)
+    }
+
+    @Test("Concurrent replacements cannot mix a control revision with another definition")
+    func concurrentDefinitionsRemainCoherent() async {
+        defer { FormulaCatalog.shared.unregisterEphemeral() }
+        let prototype = makeFormula(id: "test.definition.concurrent", params: [])
+        await withTaskGroup(of: Void.self) { group in
+            for worker in 0..<4 {
+                group.addTask {
+                    for iteration in 0..<64 {
+                        var formula = prototype
+                        let value = Float(worker * 64 + iteration)
+                        formula.name = "Definition \(value)"
+                        formula.params = [FormulaParamDescriptor(index: 0, name: "Size", default: value,
+                            min: 0, max: 300, step: 0.01)]
+                        FormulaCatalog.shared.registerEphemeral(formula)
+                        let definition = FormulaCatalog.shared.definition(for: .custom)
+                        #expect(definition.metadata.displayName == definition.parameters?.name)
+                        #expect(FormulaCatalog.getParam(definition.metadata.defaultFormulaParams(), index: 0)
+                            == definition.parameters?.params.first?.default)
+                        let batch = ParameterNodeRegistry.shared.formulaBatch(for: .custom)
+                        #expect(batch.floatNodeByFormulaIndex[0]?.spec.defaultValue
+                            == batch.definition.parameters?.params.first?.default)
+                        #expect(batch.floatNodeByFormulaIndex[0]?.group?.title == batch.definition.metadata.displayName)
+                    }
+                }
+            }
+        }
+    }
+
 }

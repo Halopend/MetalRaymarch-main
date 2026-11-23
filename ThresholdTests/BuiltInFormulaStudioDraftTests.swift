@@ -78,7 +78,7 @@ struct BuiltInFormulaStudioDraftTests {
             let restored = try JSONDecoder().decode(EmbeddedFormula.self, from: JSONEncoder().encode(formula))
             var portable = native
             type.descriptor.applyPolarRotation(into: &native, accum: 0.73)
-            let descriptor = CustomFractalDescriptor(formula: restored)
+            let descriptor = FractalTypeDescriptor.custom(restored)
             #expect(descriptor.declaredMarchProfile == type.deMarchProfile)
             descriptor.applyPolarRotation(into: &portable, accum: 0.73)
             #expect(descriptor.supportedEffectTags.contains(.polarRotation) == type.descriptor.supportedEffectTags.contains(.polarRotation))
