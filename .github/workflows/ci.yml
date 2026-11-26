@@ -22,7 +22,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate scripts
-        run: bash -n Scripts/*.sh .githooks/pre-commit
+        run: |
+          for script in Scripts/*.sh .githooks/pre-commit; do
+            bash -n "$script"
+          done
       - name: Reject duplicate artifacts
         run: Scripts/check_no_duplicate_suffix.sh --all
       - name: Reject oversized files
