@@ -67,10 +67,9 @@ and record Vision Pro measurements for performance-sensitive changes.
   and the six missing `{}` decode pins (#8b).
 - Unify the triplicated trace-horizon derivation before the next horizon change
   (#23); `boxFoldMandelbulb` family/identity seam (#22).
-- Hygiene decisions: reclaim ~600 MB of unreachable `.git` packs, resolve the
-  `Sources/` tracked-vs-ignored half-state, delete the empty
-  `MetalRaymarch.xcodeproj` husk, probe `/Applications/Xcode.app` in `build.sh`
-  (#40–#42, #44).
+- Hygiene decisions: review recovery requirements before reclaiming unreachable
+  `.git` packs (#40). Shared reference assets and local tooling now have explicit
+  ignore rules; the retired project husk is removed (#41).
 - Keep rebuild-dependent architecture work parked until the recorded go/no-go
   inputs in [`Context/REBUILD_ARCHITECTURE.md`](Context/REBUILD_ARCHITECTURE.md)
   are available — and record that call: its inputs are aging while in-place work
@@ -78,6 +77,10 @@ and record Vision Pro measurements for performance-sensitive changes.
 
 ## Completed progression log
 
+- **2026-11-25 — repository cleanup:** removed local-only skill aliases and their
+  lockfile, moved the Instruments helper into `Scripts/`, removed obsolete
+  FractalBench launch settings and retired Xcode workspace state, documented
+  shared reference assets, and made CI syntax-check every shell script.
 - **2026-07-18 — CI foundation:** automatic tests, cross-platform builds, Quick
   Look rendering, failure artifacts, repository hygiene, and structured
   regression/progression tracking.

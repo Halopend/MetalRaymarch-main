@@ -1,4 +1,4 @@
-FractalBench/.build
+# macOS metadata
 .DS_Store
 Traces
 
@@ -12,28 +12,37 @@ Traces
 .windsurf
 .claude/
 .firecrawl/
-build/*
-.build/*
-Sources/*
+
+# Locally installed agent skills and their installation manifest
+/skills/
+/skills-lock.json
+
+# Generated build output
+/build/
+/.build/
+
+# Reference assets are shared; loose local media stays out of Git.
+/Sources/*
+!/Sources/README.md
+!/Sources/GenericDocumentIcon.icns
+!/Sources/HybridPKFraments/
+!/Sources/ICON.icon/
+!/Sources/IconSource/
+# Local rendered previews of the editable artwork
+/Sources/IconSource/*.pdf
+
+# Keep accidental workspace state for the retired project local.
+/MetalRaymarch.xcodeproj/
 
 # LLVM/Clang profiling artifacts (e.g. default.profraw from instrumented runs)
 *.profraw
-Threshold/uml-generated/Animation.err
-Threshold/uml-generated/Animation.puml
-Threshold/uml-generated/App.err
-Threshold/uml-generated/App.puml
-Threshold/uml-generated/Audio.err
-Threshold/uml-generated/Audio.puml
-Threshold/uml-generated/Formulas.err
-Threshold/uml-generated/Formulas.puml
-Threshold/uml-generated/Gestures.err
-Threshold/uml-generated/Gestures.puml
-Threshold/uml-generated/Parameters.err
-Threshold/uml-generated/Parameters.puml
-Threshold/uml-generated/Rendering.err
-Threshold/uml-generated/Rendering.puml
-Threshold/CLASS_DIAGRAM.md
-Sources/93878A53-B8CC-4913-879F-B44D4556DF1F.mov
+/Threshold/uml-generated/*.err
+/Threshold/uml-generated/*.puml
+/Threshold/CLASS_DIAGRAM.md
+
+# Python caches created by repository utilities
+__pycache__/
+*.py[cod]
 
 # xcodebuild result bundles (retained locally for diagnosis; CI uploads failure bundles as artifacts)
 *.xcresult

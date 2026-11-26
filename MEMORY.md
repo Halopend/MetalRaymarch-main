@@ -2,8 +2,9 @@
 
 Derived from a full code scan (Swift/Metal/scripts; README used for orientation only).
 Everything below is verified against code unless marked UNCERTAIN. Repo root: this directory.
-Live Xcode project: **`Threshold.xcodeproj`** (the `MetalRaymarch.xcodeproj/` on disk is a vestigial
-untracked `project.xcworkspace` with no `project.pbxproj`; the legacy project left git at "Major Refactor").
+Live Xcode project: **`Threshold.xcodeproj`**. The legacy project left Git at
+"Major Refactor"; its remaining local workspace state was removed during the
+2026-11-25 cleanup, and the retired project path is ignored.
 
 ---
 

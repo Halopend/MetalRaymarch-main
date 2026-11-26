@@ -49,6 +49,23 @@ DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" Scripts/build.sh mac
 
 Builds pass `CODE_SIGNING_ALLOWED=NO` to avoid provisioning friction locally.
 
+## Repository layout and local tooling
+
+`Threshold/` contains the application, `ThresholdQuickLook/` its Finder extensions,
+`ThresholdTests/` the unit suite, and `Scripts/` the development utilities.
+[`Sources/`](Sources/README.md) holds shared reference shaders and icon artwork;
+loose local media there is ignored. Design notes and historical audits live in
+`Context/`. Build output belongs in the ignored `.build/` or `build/` directories.
+
+Agent skills are optional, local tooling. Their `skills/` aliases,
+`skills-lock.json`, and agent installation directories are ignored; builds and
+tests do not require them. `Scripts/trace_summary.py` is a standalone Instruments
+trace utility; run `python3 -B Scripts/trace_summary.py --help` for its options.
+
+Enable the lightweight commit checks with `git config core.hooksPath .githooks`.
+They reject duplicate artifacts and oversized files; CI also checks shell syntax,
+scene metadata, and version consistency.
+
 ## Continuous integration
 
 Every push and pull request runs the same repository-owned commands used

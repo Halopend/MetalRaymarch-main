@@ -12,6 +12,10 @@ it changes the space feeding a built-in DE rather than defining the DE itself.
 Older payloads may omit `kind`; Threshold treats those as fractal DEs for
 backward compatibility.
 
+For a visual introduction to domain transformations, open the
+[Space Transformations Explorer](SpaceTransformationsExplorer.html) in a browser.
+It is a standalone reference alongside the shader contracts below.
+
 ## The portable workflow
 
 ```mermaid
