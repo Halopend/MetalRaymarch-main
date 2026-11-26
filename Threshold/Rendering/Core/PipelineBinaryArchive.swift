@@ -38,9 +38,11 @@
 //  An archive miss is transparent: the make* helpers probe with
 //  `.failOnBinaryArchiveMiss` ONLY to detect a hit (so a warm launch skips the
 //  recompile and the re-serialize), and on a miss fall back to a normal compile
-//  and capture the result. A missing, corrupt, stale, or wrong-GPU file therefore
-//  simply recompiles as today — a regression is impossible; the cache can only
-//  ever save work.
+//  and capture the result. A missing, corrupt, stale, or wrong-GPU file that Metal
+//  rejects with an error therefore falls back to a normal compile.
+//  Simulator builds skip archives entirely: serialization can abort inside
+//  MTLLoader when the simulated device has no target GPU architecture. That
+//  assertion is not a Swift error and cannot be handled by do/catch.
 //
 //  INVALIDATION
 //  ------------
@@ -81,6 +83,12 @@ final class PipelineBinaryArchive: @unchecked Sendable {
     ///   - purpose: short tag distinguishing archives (e.g. `"compute"`), so the
     ///     compute and render paths keep separate files under one directory.
     init?(device: MTLDevice, purpose: String) {
+        #if targetEnvironment(simulator)
+        // iOS 26.5 Simulator can build pipelines but aborts during archive
+        // serialization with "Target device architecture is nil". Return before
+        // any archive or disk access; callers already compile normally when nil.
+        return nil
+        #else
         guard let dir = Self.cacheDirectory() else { return nil }
         let key = Self.invalidationKey(device: device)
         let url = dir.appendingPathComponent("\(purpose)-\(key).metallib")
@@ -94,6 +102,7 @@ final class PipelineBinaryArchive: @unchecked Sendable {
         if archive == nil {
             Self.log.debug("Pipeline archive unavailable; falling back to per-launch compile.")
         }
+        #endif
     }
 
     // MARK: - Pipeline integration

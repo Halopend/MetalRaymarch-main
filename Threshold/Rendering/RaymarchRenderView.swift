@@ -465,9 +465,9 @@ final class ViewportRenderer {
     /// `setDepthClipMode(.clamp)` there trips
     /// `MTLValidateFeatureSupport: 'Depth Clip Mode is not supported on this
     /// device'` and aborts the process the moment API validation is on, which is
-    /// Xcode's Debug default. Skipping it costs only the zoomed-in background
-    /// hole described at the call site, and only in the Simulator; every real
-    /// device keeps the clamp.
+    /// Xcode's Debug default. screenshotVertexShader clamps the proxy's far
+    /// depth before rasterization so zoomed-in scenes still cover the screen
+    /// without this API. Real devices also keep the hardware clamp.
     private static let supportsDepthClamp: Bool = {
         #if targetEnvironment(simulator)
         false
@@ -1277,7 +1277,8 @@ final class ViewportRenderer {
         // punching a background hole that widens as you zoom. Clamp depth instead of
         // clipping so the proxy always covers the screen; the fragment shader writes
         // its own per-pixel hit depth anyway, so clamped proxy z is inert.
-        // Guarded: the Simulator has no depth clamp and aborts under API validation.
+        // The mono vertex shader also clamps far depth, preserving proxy coverage
+        // on Simulator, where this API aborts under validation.
         if Self.supportsDepthClamp {
             encoder.setDepthClipMode(.clamp)
         }

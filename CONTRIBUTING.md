@@ -131,6 +131,10 @@ self-contained `.threshfx` formulas while staying in sync with the static build.
 
 - The iOS simulator target is finicky; prefer the macOS target for quick checks
   and a real device / visionOS for behavioral and performance validation.
+- Simulator builds skip persistent Metal pipeline archives. On iOS 26.5,
+  serializing an archive can abort in `MTLLoader` with
+  `Target device architecture is nil`; `do/catch` cannot intercept it. Pipelines
+  compile normally in the simulator, with in-memory caching still available.
 - visionOS-only code paths only compile under the `Threshold` scheme — build that
   scheme (`Scripts/build.sh vision`) before assuming a visionOS-only change is sound.
 - Performance-sensitive changes (the per-frame render/audio paths) must be
