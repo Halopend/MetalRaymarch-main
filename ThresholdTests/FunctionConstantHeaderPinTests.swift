@@ -33,7 +33,6 @@ struct FunctionConstantHeaderPinTests {
         (.safetyBubbleEnabled, "FCIndexSafetyBubbleEnabled"),
         (.hasSpaceWarp, "FCIndexHasSpaceWarp"),
         (.qualityMode, "FCIndexQualityMode"),
-        (.maxRaySteps, "FCIndexMaxRaySteps"),
         (.fractalType, "FCIndexFractalType"),
         (.neonModeEnabled, "FCIndexNeonModeEnabled"),
         (.colorIterations, "FCIndexColorIterations"),
@@ -41,6 +40,11 @@ struct FunctionConstantHeaderPinTests {
         (.mandelbulbPower, "FCIndexMandelbulbPower"),
         (.sphereProjectionEnabled, "FCIndexSphereProjection"),
         (.hasHandField, "FCIndexHasHandField"),
+        (.warpTypeMask, "FCIndexWarpTypeMask"),
+        (.hasScenePrimitives, "FCIndexHasScenePrimitives"),
+        (.bubbleSphere, "FCIndexBubbleSphere"),
+        (.smartAdvance, "FCIndexSmartAdvance"),
+        (.coneCoverageAA, "FCIndexConeCoverageAA"),
     ]
 
     @Test("FunctionConstantIndex aliases agree with the ShaderTypes.h C enum")

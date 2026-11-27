@@ -60,7 +60,7 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     FCIndexHasSpaceWarp        = 3,  // bool: Compile out the space-warp seam when unused
     FCIndexQualityMode         = 4,  // int: 0=high, 1=medium, 2=low - controls feature degradation
     // 5 was FCIndexDebugHierarchical (removed); the slot stays unused.
-    FCIndexMaxRaySteps         = 6,  // int: Max raymarch steps (enables loop optimization)
+    // 6 was FCIndexMaxRaySteps (removed: the step budget is a uniform); the slot stays unused.
     FCIndexFractalType         = 7,  // int: Devirtualize FractalDE_Dispatch
     FCIndexNeonModeEnabled     = 8,  // bool: Toggle neon orbit traps
     FCIndexColorIterations     = 9,  // int: Loop unrolling for ColourWithScheme
@@ -70,6 +70,11 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     // 16 was FCIndexHasEnvScrunch (removed); the slot stays unused.
     FCIndexSphereProjection    = 17, // bool: Compile out per-fold sphere projection when unused
     FCIndexHasHandField        = 18, // bool: Compile out the tracked-hand DE tail when unused
+    FCIndexWarpTypeMask        = 19, // int: bitmask of space-warp op types in the authored stack (bit 20 = repeat groups)
+    FCIndexHasScenePrimitives  = 20, // bool: Compile out the scene-primitive union tail when the scene has none
+    FCIndexBubbleSphere        = 21, // bool: Safety bubble is the pure sphere (shape 0); only ever baked true
+    FCIndexSmartAdvance        = 22, // bool: Bake the smart-advance march toggle
+    FCIndexConeCoverageAA      = 23, // bool: Bake the cone-coverage silhouette AA toggle
 };
 
 // Fractal type selection

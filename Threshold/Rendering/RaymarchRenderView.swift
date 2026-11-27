@@ -431,6 +431,48 @@ final class ViewportRenderer {
     }()
     nonisolated(unsafe) static var benchAblateMode: UInt32 = benchAblateModeEnvDefault
 
+    /// Benchmark-only device-parity anchor (THRESHOLD_BENCHMARK_DEVICE_PARITY=1):
+    /// bake FC_QUALITY_MODE, FC_SHADOW_ITERATIONS and FC_HAS_HANDFIELD into the
+    /// Mac specialized pipeline with the visionOS rule (`FragmentPipelineIdentity`),
+    /// so a Mac launch measures the shadow/AO tier and DE tail Vision Pro actually
+    /// compiles. The harness also applies the visionOS safety-bubble default.
+    /// Always false outside a THRESHOLD_BENCHMARK run, so no shipped image changes.
+    /// Benchmark-only A/B lever: THRESHOLD_BENCHMARK_FC_SKIP=warpMask,scenePrimitives,bubbleSphere,smartAdvance
+    /// leaves the named function constants undefined (their runtime path) so each
+    /// specialization can be measured alone on one binary. Empty outside a benchmark.
+    private static let benchSkippedConstants: Set<String> = BenchmarkMode.isActive
+        ? Set((ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_FC_SKIP"] ?? "")
+            .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+        : []
+    static func benchSkipsConstant(_ name: String) -> Bool { benchSkippedConstants.contains(name) }
+    static let benchBakesConeCoverageAA: Bool = BenchmarkMode.isActive
+        && ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_FC_BAKE"] == "coneCoverageAA"
+
+    /// Benchmark-only (THRESHOLD_BENCHMARK_HAND=1, with device parity): one
+    /// synthetic tracked palm 0.45 m in front of the camera, so the hand-field
+    /// DE tail and its normal-path gate can be measured without ARKit.
+    static let benchSyntheticHand: Bool = BenchmarkMode.isActive
+        && ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_HAND"] == "1"
+
+    private static func benchHandField(settings: RenderSettingsSnapshot,
+                                       inverseModelView: matrix_float4x4,
+                                       effectiveScale: Float) -> HandFieldParams {
+        var hand = HandFieldParams.off
+        guard settings.handAttractionEnabled else { return hand }
+        hand.enabled = 1
+        hand.radius = settings.handAttractionRadius / max(effectiveScale, 0.001)
+        hand.strength = settings.handAttractionStrength
+        hand.pocketEnabled = settings.handAttractionPocketEnabled ? 1 : 0
+        hand.shape = SIMD4<Float>(settings.handAttractionBallScale, settings.handAttractionSoftness,
+                                  settings.handAttractionPocketSize, settings.handAttractionPocketSoftness)
+        let palm = inverseModelView * SIMD4<Float>(0.15, -0.2, -0.45, 1)
+        hand.leftHand = SIMD4<Float>(palm.x, palm.y, palm.z, 1)
+        return hand
+    }
+
+    static let benchDeviceParity: Bool = BenchmarkMode.isActive
+        && ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_DEVICE_PARITY"] == "1"
+
     private static let alignedUniformsSize = (MemoryLayout<UniformsArray>.size + 0xFF) & -0x100
     private static let maxBuffersInFlight = 2
     private static let defaultTargetPosition = SIMD3<Float>(0.1, 0.1, 0.1)
@@ -1282,7 +1324,6 @@ final class ViewportRenderer {
         // See Context/ACCIDENTAL_SPHERE_PROJECTION.md.
         let geomIterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
         let iterations = Int32(geomIterations)
-        let raySteps = Int32(settings.maxRaySteps)
         let fractalType = settings.fractalType.rawValue
         let colorIterations = Int32(settings.colorIterations)
         let power = FormulaCatalog.specializedMandelbulbPower(
@@ -1322,8 +1363,32 @@ final class ViewportRenderer {
         // The hand field adds a tail to EVERY DE. Hand tracking is a
         // visionOS-only renderer input, so the desktop variants always compile
         // the tail out.
-        let hasHandField = false
-        let key = customPrefix + "FT\(fractalType)_FI\(iterations)_RS\(raySteps)_CI\(colorIterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
+        // The benchmark device-parity anchor compiles the tail in with the
+        // visionOS rule (it stays runtime-idle: no hand is ever tracked here).
+        let hasHandField = Self.benchDeviceParity && settings.handAttractionEnabled
+        // Authored op types only (never slider values), so the key is stable under
+        // live edits. Custom libraries keep every kernel (their warp bypasses the stack).
+        let warpTypeMask: Int32? = custom.hash == nil && !Self.benchSkipsConstant("warpMask")
+            ? settings.spaceWarpTypeMask : nil
+        let hasScenePrimitives: Bool? = Self.benchSkipsConstant("scenePrimitives")
+            ? nil : settings.hasScenePrimitives
+        let bubbleSphere = settings.bakesSphereBubble && !Self.benchSkipsConstant("bubbleSphere")
+        let smartAdvance: Bool? = Self.benchSkipsConstant("smartAdvance") ? nil : settings.smartAdvanceEnabled
+        // Not baked in shipped pipelines: compiling the silhouette-AA bookkeeping
+        // out of the march loop is semantically exact but shifts float rounding
+        // (124 of 2M pixels on the Bulatov capture), so it stays a benchmark
+        // opt-in (THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA) until signed off.
+        let coneCoverageAA: Bool? = Self.benchBakesConeCoverageAA ? settings.coneCoverageAAEnabled : nil
+        let deviceTier: (shadowIterations: Int32, qualityMode: Int32)? = Self.benchDeviceParity
+            ? (reducedSecondaryIterationsForShader(iterations: geomIterations,
+                                                   fractalType: settings.fractalType, forShadow: true),
+               FragmentPipelineIdentity.qualityMode(forIterations: geomIterations))
+            : nil
+        let key = customPrefix + "FT\(fractalType)_FI\(iterations)_CI\(colorIterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
+            + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
+            + (hasScenePrimitives.map { "_PR\($0 ? 1 : 0)" } ?? "") + (bubbleSphere ? "_BS1" : "")
+            + (smartAdvance.map { "_SA\($0 ? 1 : 0)" } ?? "") + (coneCoverageAA.map { "_CA\($0 ? 1 : 0)" } ?? "")
+            + (deviceTier.map { "_Q\($0.qualityMode)_SI\($0.shadowIterations)" } ?? "")
 
         if let specialized = specializedPipelineCache.pipeline(for: key) {
             appModel.isUsingSpecializedPipeline = true
@@ -1336,7 +1401,6 @@ final class ViewportRenderer {
             buildSpecializedPipeline(
                 ticket: ticket,
                 iterations: iterations,
-                raySteps: raySteps,
                 fractalType: fractalType,
                 colorIterations: colorIterations,
                 power: power,
@@ -1345,6 +1409,12 @@ final class ViewportRenderer {
                 sphereProjectionEnabled: sphereProjectionEnabled,
                 hasSpaceWarp: hasSpaceWarp,
                 hasHandField: hasHandField,
+                warpTypeMask: warpTypeMask,
+                hasScenePrimitives: hasScenePrimitives,
+                bubbleSphere: bubbleSphere,
+                smartAdvance: smartAdvance,
+                coneCoverageAA: coneCoverageAA,
+                deviceTier: deviceTier,
                 customLibrary: custom.library
             )
         }
@@ -1357,7 +1427,6 @@ final class ViewportRenderer {
     /// iteration/ray-step loops and devirtualizes the fractal DE dispatch.
     private func buildSpecializedPipeline(ticket: PipelineBuildTicket,
                                           iterations: Int32,
-                                          raySteps: Int32,
                                           fractalType: Int32,
                                           colorIterations: Int32,
                                           power: Int32?,
@@ -1366,11 +1435,16 @@ final class ViewportRenderer {
                                           sphereProjectionEnabled: Bool,
                                           hasSpaceWarp: Bool,
                                           hasHandField: Bool,
+                                          warpTypeMask: Int32?,
+                                          hasScenePrimitives: Bool?,
+                                          bubbleSphere: Bool,
+                                          smartAdvance: Bool?,
+                                          coneCoverageAA: Bool?,
+                                          deviceTier: (shadowIterations: Int32, qualityMode: Int32)?,
                                           customLibrary: MTLLibrary?) {
         specializedPipelineBuilder.request(.init(
             ticket: ticket,
             iterations: iterations,
-            raySteps: raySteps,
             fractalType: fractalType,
             colorIterations: colorIterations,
             power: power,
@@ -1379,6 +1453,13 @@ final class ViewportRenderer {
             sphereProjectionEnabled: sphereProjectionEnabled,
             hasSpaceWarp: hasSpaceWarp,
             hasHandField: hasHandField,
+            warpTypeMask: warpTypeMask,
+            hasScenePrimitives: hasScenePrimitives,
+            bubbleSphere: bubbleSphere,
+            smartAdvance: smartAdvance,
+            coneCoverageAA: coneCoverageAA,
+            deviceShadowIterations: deviceTier?.shadowIterations,
+            deviceQualityMode: deviceTier?.qualityMode,
             customLibrary: customLibrary
         ))
     }
@@ -1910,7 +1991,10 @@ final class ViewportRenderer {
                 viewportHeight: Float(drawableSize.height)),
             safetyBubbleRadiusMeters: settings.safetyBubbleRadius,
             // Hand Attraction needs ARKit hand tracking — visionOS only.
-            handField: .off,
+            handField: Self.benchSyntheticHand
+                ? Self.benchHandField(settings: settings, inverseModelView: inverseModelView,
+                                      effectiveScale: effectiveScale)
+                : .off,
             precomputedFractal: precomputedFractal,
             precomputedLighting: precomputedLighting,
             precomputedAudio: precomputedAudio,

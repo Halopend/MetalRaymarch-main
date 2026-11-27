@@ -42,9 +42,9 @@ fragment float4 stereoConvolutionFragment(MacBlitVertexOut in [[stage_in]],
     int size = clamp(int(params.convolution.z), 1, 5);
     int radius = (size - 1) / 2;
     float3 filtered = float3(0.0f);
-    for (int y = -2; y <= 2; ++y) {
-        for (int x = -2; x <= 2; ++x) {
-            if (abs(x) > radius || abs(y) > radius) continue;
+    // Visit only the kernel's taps (radius <= 2), in the same row-major order.
+    for (int y = -radius; y <= radius; ++y) {
+        for (int x = -radius; x <= radius; ++x) {
             int index = (y + radius) * size + x + radius;
             filtered += source.read(uint2(clamp(p + int2(x, y), lo, hi)), eye).rgb
                 * macConvolutionWeight(params, index);
@@ -66,9 +66,8 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
         int radius = (size - 1) / 2;
         float2 texel = 1.0f / float2(source.get_width(), source.get_height());
         float3 filtered = float3(0.0f);
-        for (int y = -2; y <= 2; ++y) {
-            for (int x = -2; x <= 2; ++x) {
-                if (abs(x) > radius || abs(y) > radius) continue;
+        for (int y = -radius; y <= radius; ++y) {
+            for (int x = -radius; x <= radius; ++x) {
                 int index = (y + radius) * size + (x + radius);
                 filtered += source.sample(s, in.texCoord + float2(x, y) * texel).rgb
                     * macConvolutionWeight(params, index);

@@ -116,8 +116,7 @@ struct PipelineCacheLifecycleTests {
                 for type in [FractalModelType.mandelbulb, .custom, .mandelbox] {
                     settings.fractalType = type
                     let frame = settings.snapshot()
-                    let identity = FragmentPipelineIdentity(settings: frame, iterations: frame.fractalIterations,
-                                                            raySteps: frame.maxRaySteps, neon: false)
+                    let identity = FragmentPipelineIdentity(settings: frame, iterations: frame.fractalIterations, neon: false)
                     #expect(identity.bubble == enabled)
                     let preset = FractalPreset.fromSettings(settings, name: "Bounding parity")
                     #expect(preset.effectiveSafetyBubbleEnabled == enabled)
@@ -139,8 +138,7 @@ struct PipelineCacheLifecycleTests {
             settings.shadowsEnabled = false
             settings.sphereProjectionEnabled = false
             func identity(_ snapshot: RenderSettingsSnapshot) -> FragmentPipelineIdentity {
-                FragmentPipelineIdentity(settings: snapshot, iterations: snapshot.fractalIterations,
-                                         raySteps: snapshot.maxRaySteps, neon: false)
+                FragmentPipelineIdentity(settings: snapshot, iterations: snapshot.fractalIterations, neon: false)
             }
             let captured = identity(frame)
             #expect(captured.bubble)

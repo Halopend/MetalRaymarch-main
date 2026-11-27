@@ -111,9 +111,17 @@ final class FormulaCatalog: Sendable {
         return Int32(rounded)
     }
 
+    /// Formula types whose DE is `DE_Mandelbulb` with `params[0]` = Power: the
+    /// Julia variant dispatches to it directly and Box-Fold calls it after its
+    /// domain fold, so all three run the same `fastPow` chain FC_MANDELBULB_POWER
+    /// folds. One predicate for the live identity and the preset prewarm key.
+    static func bakesMandelbulbPower(_ fractalType: FractalModelType) -> Bool {
+        fractalType == .mandelbulb || fractalType == .mandelbulbJulia || fractalType == .boxFoldMandelbulb
+    }
+
     static func specializedMandelbulbPower(fractalType: FractalModelType,
                                            formulaParams: FormulaParams) -> Int32? {
-        guard fractalType == .mandelbulb else { return nil }
+        guard bakesMandelbulbPower(fractalType) else { return nil }
         return specializedMandelbulbPower(rawPower: getParam(formulaParams, index: 0))
     }
     

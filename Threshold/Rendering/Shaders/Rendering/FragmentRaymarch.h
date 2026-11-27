@@ -17,6 +17,11 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     float quality = 1.0;
     int lodIterations = max(int(uniforms.fractalIterations), 2);
     int maxSteps = uniforms.maxRaySteps;
+    // Frame-uniform march toggles, baked per scene pipeline when defined.
+    const bool smartAdvance = is_function_constant_defined(FC_SMART_ADVANCE)
+        ? FC_SMART_ADVANCE : (uniforms.smartAdvanceEnabled != 0);
+    const bool coneCoverageAA = is_function_constant_defined(FC_CONE_COVERAGE_AA)
+        ? FC_CONE_COVERAGE_AA : (uniforms.coneCoverageAAEnabled != 0);
 
     float3 marchOrigin = cameraPos;
     float3 marchDir = rd;
@@ -54,7 +59,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         } else {
             // Live fragment rendering keeps the authored iteration count at all
             // distances. A literal zero folds out the legacy LOD in this inline march.
-            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, uniforms.smartAdvanceEnabled != 0, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, marchStartT, uniforms.coneCoverageAAEnabled, uniforms.pixelFootprintPerDist);
+            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist);
         }
     }
     ret = sceneResult.distGlow;
@@ -83,7 +88,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     // shades the recorded edge sample and composites it over the background by its
     // coverage (see the fog step below). edgeAA is frame-uniform-gated so it stays
     // coherent; sceneResult.edgeCoverage is 0 unless the feature actually ran.
-    bool edgeAA = (uniforms.coneCoverageAAEnabled != 0) && (ret.x >= kRayMissThreshold)
+    bool edgeAA = coneCoverageAA && (ret.x >= kRayMissThreshold)
                   && (sceneResult.edgeCoverage > 0.0f);
     float hitDist = edgeAA ? sceneResult.edgeT : ret.x;
 

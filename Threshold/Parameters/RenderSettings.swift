@@ -2667,6 +2667,7 @@ final class RenderSettings: @unchecked Sendable {
                 maxRaySteps: _maxRaySteps,
                 convolutionEffect: authored.lighting.convolutionEffect,
                 spaceWarpStack: packedSpaceWarpStackLocked(),
+                spaceWarpTypeMask: spaceWarpTypeMask(authored.space.warpStack),
                 audioLevel: dynamics.audioLevel,
                 bassLevel: dynamics.bassLevel,
                 midLevel: dynamics.midLevel,

@@ -26,4 +26,22 @@ struct MandelbulbPowerSpecializationTests {
             #expect(FormulaCatalog.specializedMandelbulbPower(rawPower: power) == nil)
         }
     }
+
+    @Test("Every formula that runs DE_Mandelbulb bakes its power; others never do")
+    func bulbFamilyBakesPower() {
+        for type in FractalModelType.allCases {
+            var params = type.defaultFormulaParams()
+            FormulaCatalog.setParam(&params, index: 0, value: 8)
+            let baked = FormulaCatalog.specializedMandelbulbPower(fractalType: type, formulaParams: params)
+            let isBulb = type == .mandelbulb || type == .mandelbulbJulia || type == .boxFoldMandelbulb
+            #expect(baked == (isBulb ? 8 : nil), "\(type)")
+            #expect(FormulaCatalog.bakesMandelbulbPower(type) == isBulb)
+
+            // The preset prewarm key must agree with the live identity.
+            var preset = FractalPreset(name: "Power \(type)")
+            preset.fractalType = type
+            preset.formulaParamValues = [8]
+            #expect(preset.deriveFunctionConstants().mandelbulbPower == (isBulb ? 8 : nil), "\(type)")
+        }
+    }
 }

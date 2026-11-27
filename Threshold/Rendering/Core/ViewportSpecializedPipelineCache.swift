@@ -145,7 +145,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         let ticket: PipelineBuildTicket
         var key: String { ticket.key }
         let iterations: Int32
-        let raySteps: Int32
         let fractalType: Int32
         let colorIterations: Int32
         let power: Int32?
@@ -154,6 +153,14 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         let sphereProjectionEnabled: Bool
         let hasSpaceWarp: Bool
         let hasHandField: Bool
+        let warpTypeMask: Int32?
+        let hasScenePrimitives: Bool?
+        let bubbleSphere: Bool
+        let smartAdvance: Bool?
+        let coneCoverageAA: Bool?
+        /// Benchmark device-parity anchor only (nil in every shipped launch).
+        var deviceShadowIterations: Int32? = nil
+        var deviceQualityMode: Int32? = nil
         let customLibrary: MTLLibrary?
     }
 
@@ -288,8 +295,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         let constants = MTLFunctionConstantValues()
         var iterations = request.iterations
         constants.setConstantValue(&iterations, type: .int, index: FunctionConstantIndex.fractalIterations.rawValue)
-        var raySteps = request.raySteps
-        constants.setConstantValue(&raySteps, type: .int, index: FunctionConstantIndex.maxRaySteps.rawValue)
         var fractalType = request.fractalType
         constants.setConstantValue(&fractalType, type: .int, index: FunctionConstantIndex.fractalType.rawValue)
         var colorIterations = request.colorIterations
@@ -307,6 +312,28 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         constants.setConstantValue(&spaceWarp, type: .bool, index: FunctionConstantIndex.hasSpaceWarp.rawValue)
         var handField = request.hasHandField
         constants.setConstantValue(&handField, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
+        if var warpTypeMask = request.warpTypeMask {
+            constants.setConstantValue(&warpTypeMask, type: .int, index: FunctionConstantIndex.warpTypeMask.rawValue)
+        }
+        if var scenePrimitives = request.hasScenePrimitives {
+            constants.setConstantValue(&scenePrimitives, type: .bool, index: FunctionConstantIndex.hasScenePrimitives.rawValue)
+        }
+        if request.bubbleSphere {
+            var bubbleSphere = true
+            constants.setConstantValue(&bubbleSphere, type: .bool, index: FunctionConstantIndex.bubbleSphere.rawValue)
+        }
+        if var smartAdvance = request.smartAdvance {
+            constants.setConstantValue(&smartAdvance, type: .bool, index: FunctionConstantIndex.smartAdvance.rawValue)
+        }
+        if var coneCoverageAA = request.coneCoverageAA {
+            constants.setConstantValue(&coneCoverageAA, type: .bool, index: FunctionConstantIndex.coneCoverageAA.rawValue)
+        }
+        if var shadowIterations = request.deviceShadowIterations {
+            constants.setConstantValue(&shadowIterations, type: .int, index: FunctionConstantIndex.shadowIterations.rawValue)
+        }
+        if var qualityMode = request.deviceQualityMode {
+            constants.setConstantValue(&qualityMode, type: .int, index: FunctionConstantIndex.qualityMode.rawValue)
+        }
 
         guard let fragmentFunction = try? library.makeFunction(
             name: "fragmentShaderMono",

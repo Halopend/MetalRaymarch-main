@@ -103,10 +103,6 @@ constant bool FC_SAFETY_BUBBLE_ENABLED [[function_constant(FCIndexSafetyBubbleEn
 // Quality mode - enables aggressive optimizations for lower quality settings
 constant int FC_QUALITY_MODE [[function_constant(FCIndexQualityMode)]]; // 0=high, 1=medium, 2=low
 
-// Max ray marching steps - controls main raymarch loop unrolling
-// This is the second most critical loop after Map()
-constant int FC_MAX_RAY_STEPS [[function_constant(FCIndexMaxRaySteps)]];
-
 // Devirtualize fractal type dispatch to eliminate unused formulas
 constant int FC_FRACTAL_TYPE [[function_constant(FCIndexFractalType)]];
 
@@ -143,6 +139,40 @@ constant bool FC_SPHERE_PROJECTION_ON = is_function_constant_defined(FC_SPHERE_P
 // off, and only for scenes provably without any warp.
 constant bool FC_HAS_SPACEWARP [[function_constant(FCIndexHasSpaceWarp)]];
 constant bool FC_HAS_SPACEWARP_ON = is_function_constant_defined(FC_HAS_SPACEWARP) ? FC_HAS_SPACEWARP : true;
+
+// Scene-primitive union tail (up to 8 placed SDF objects, 12 kinds). Scene
+// pipelines bake FALSE when the scene has no primitives, which removes the loop
+// and every kind's SDF from each DE call site. Defaults TRUE when unset.
+constant bool FC_HAS_SCENE_PRIMITIVES [[function_constant(FCIndexHasScenePrimitives)]];
+constant bool FC_HAS_SCENE_PRIMITIVES_ON = is_function_constant_defined(FC_HAS_SCENE_PRIMITIVES)
+    ? FC_HAS_SCENE_PRIMITIVES : true;
+
+// Safety-bubble shape. Baked TRUE only when the authored bubble is the pure
+// sphere (shape == 0): the DE tail then evaluates length - radius directly and
+// the cube morph and the five solids drop out. Never baked false; unset keeps
+// the runtime shape dispatch (morphs, solids, animated shape).
+constant bool FC_BUBBLE_SPHERE [[function_constant(FCIndexBubbleSphere)]];
+constant bool FC_BUBBLE_SPHERE_ON = is_function_constant_defined(FC_BUBBLE_SPHERE) ? FC_BUBBLE_SPHERE : false;
+
+// March-loop toggles: frame-uniform settings read inside the hottest loop.
+// Scene pipelines bake smart-advance so the unused step update is compiled
+// out. FC_CONE_COVERAGE_AA is only set by the Mac benchmark opt-in: baking it
+// is exact in source terms but shifts float rounding in the generated code.
+// Unset keeps the uniform.
+constant bool FC_SMART_ADVANCE [[function_constant(FCIndexSmartAdvance)]];
+constant bool FC_CONE_COVERAGE_AA [[function_constant(FCIndexConeCoverageAA)]];
+
+// Space-warp op-type mask. Bit `t` is set when an op of type `t` can be in the
+// packed stack; bit kWarpTypeMaskGroupBit when any op carries a repeat group.
+// Scene pipelines bake the mask of the AUTHORED, enabled stack (a superset of
+// what the simplifier packs, see spaceWarpTypeMask in Swift), so every absent
+// kernel and the group walker are dead-code-eliminated from each DE call site.
+// Unset (generic, screenshot, Quick Look, custom-warp) = every type present.
+constant int FC_WARP_TYPE_MASK [[function_constant(FCIndexWarpTypeMask)]];
+constant int FC_WARP_TYPE_MASK_V = is_function_constant_defined(FC_WARP_TYPE_MASK) ? FC_WARP_TYPE_MASK : 0x7fffffff;
+#define kWarpTypeMaskGroupBit 20
+#define WARP_HAS(t) (((FC_WARP_TYPE_MASK_V >> (t)) & 1) != 0)
+#define WARP_HAS_GROUPS WARP_HAS(kWarpTypeMaskGroupBit)
 
 // Compiles out the hand-field sculpting tail (hand balls + forearm carves).
 // macOS has no hand tracking and always bakes this off; visionOS keys it off

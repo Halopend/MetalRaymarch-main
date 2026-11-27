@@ -945,6 +945,41 @@ func spaceWarpOpsFittingGPUCap(_ ops: [SpaceWarpOpValue]) -> [SpaceWarpOpValue] 
     return Array(ops.prefix(fit))
 }
 
+/// Bit set by `spaceWarpTypeMask` when any enabled op belongs to a repeat group
+/// (`kWarpTypeMaskGroupBit` in ShaderConfig.h).
+let kSpaceWarpTypeMaskGroupBit: Int32 = 20
+
+/// FC_WARP_TYPE_MASK for an AUTHORED stack: bit `type` for every enabled op of a
+/// known type (0...19), plus the group bit when any enabled op is grouped.
+/// Deliberately a function of type / enabled / grouping only — never of slider
+/// or audio-driven values — so live edits and music modulation cannot change the
+/// pipeline key. The packer only drops or fuses ops, so every packed stack is
+/// covered by its authored mask (asserted in `cSpaceWarpStack`).
+func spaceWarpTypeMask(_ ops: [SpaceWarpOpValue]) -> Int32 {
+    var mask: Int32 = 0
+    for op in ops where op.isEnabled {
+        if (0...19).contains(op.type) { mask |= 1 << op.type }
+        if op.groupID != nil { mask |= 1 << kSpaceWarpTypeMaskGroupBit }
+    }
+    return mask
+}
+
+/// The mask the shader would need to execute `stack` exactly as packed.
+func spaceWarpTypeMask(packed stack: SpaceWarpStack) -> Int32 {
+    var stack = stack
+    let count = min(Int(stack.count), Int(kMaxSpaceWarpOps))
+    var mask: Int32 = 0
+    withUnsafePointer(to: &stack.ops) { tuplePtr in
+        tuplePtr.withMemoryRebound(to: SpaceWarpOp.self, capacity: Int(kMaxSpaceWarpOps)) { base in
+            for index in 0..<count {
+                if (0...19).contains(base[index].type) { mask |= 1 << base[index].type }
+                if base[index].groupControl != 0 { mask |= 1 << kSpaceWarpTypeMaskGroupBit }
+            }
+        }
+    }
+    return mask
+}
+
 /// Pack the enabled ops (in order) into the GPU `SpaceWarpStack`, precomputing each
 /// (`precomputedGPUOp`). Disabled ops are dropped; the list is capped at `kMaxSpaceWarpOps`.
 func cSpaceWarpStack(from ops: [SpaceWarpOpValue]) -> SpaceWarpStack {
@@ -979,6 +1014,10 @@ func cSpaceWarpStack(from ops: [SpaceWarpOpValue]) -> SpaceWarpStack {
         }
     }
     stack.count = Int32(active.count)
+    // A scene pipeline compiles out every warp kernel missing from the authored
+    // mask; a packed op outside it would silently render as identity.
+    assert(spaceWarpTypeMask(packed: stack) & ~spaceWarpTypeMask(ops) == 0,
+           "packed space-warp stack uses an op type or group missing from the authored FC_WARP_TYPE_MASK")
     return stack
 }
 

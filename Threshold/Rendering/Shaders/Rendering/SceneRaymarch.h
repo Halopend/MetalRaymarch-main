@@ -147,10 +147,10 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
     float glow = 0.0;
 
-    // When FC_MAX_RAY_STEPS is defined, baseMaxSteps is compile-time constant
-    // and compiler can make optimal unrolling decisions per quality preset
-    const int baseMaxSteps = is_function_constant_defined(FC_MAX_RAY_STEPS) ? FC_MAX_RAY_STEPS : maxStepsParam;
-    int maxSteps = max(int(float(baseMaxSteps) * quality), 4);
+    // The step budget is a uniform, scaled by the per-ray quality factor. It
+    // is not a function constant: the bound was never unrollable, and keying
+    // pipelines on it recompiled every variant on each slider tick.
+    int maxSteps = max(int(float(maxStepsParam) * quality), 4);
 
     // === RELAXED SPHERE TRACING (Keinert et al., "Enhanced Sphere Tracing") ===
     // Take omega× over-relaxed steps; relaxedStepUpdate() retreats inside the

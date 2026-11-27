@@ -30,8 +30,14 @@ struct ThresholdMacApp: App {
         }
     }
 
+    /// True for the unit-test host and for the offscreen benchmark harness.
+    /// The harness renders into its own offscreen targets; a window that does
+    /// materialize runs a second renderer on the same settings (target
+    /// smoothing, orbit, pointer input), which made launches measure and
+    /// capture different scene states.
     private var isHeadlessTestHost: Bool {
         ProcessInfo.processInfo.environment["THRESHOLD_HEADLESS_TEST_HOST"] == "1"
+            || BenchmarkMode.isActive
     }
 
     var body: some Scene {

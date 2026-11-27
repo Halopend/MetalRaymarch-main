@@ -1181,7 +1181,7 @@ struct SpaceWarpPipelineKeyTests {
 
     @Test("The _SW segment sits in the scene slot, matching RenderPipelineKeyContext")
     func keySegmentPosition() {
-        // RenderPipelineKeyContext builds `..._RS{n}{sceneKey}_N{neon}...` with
+        // RenderPipelineKeyContext builds `..._FI{n}{sceneKey}_N{neon}...` with
         // sceneKey = "_B{bubble}_SW{sw}{deTail}"; the preset key must mirror it
         // exactly. macOS presets prewarm the DE-tail-OFF variant, appending
         // "_HF0" after _SW; other platforms leave the de-tail segment empty.

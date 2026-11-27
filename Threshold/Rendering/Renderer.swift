@@ -32,7 +32,7 @@ actor Renderer {
 
     // === UNIFIED PIPELINE CACHE ===
     // All specialized pipelines stored in a single cache with consistent key format.
-    // Key format: "FI{iterations}_RS{raySteps}_N{0|1}_Q{0|1|2}"
+    // Key format: "FT{type}_FI{iterations}..._N{0|1}_Q{0|1|2}" (FragmentPipelineIdentity.cacheKey)
     // This allows preset pipelines and quality preset pipelines to be looked up uniformly.
     //
     // Pipeline specialization strategy:
@@ -494,13 +494,11 @@ actor Renderer {
                 
                 // Setup pipeline preparation for specific iteration/ray step values
                 // Called when sliders change to pre-compile the needed pipeline
-                appModel.preparePipelineForValuesHandler = { iterations, raySteps in
+                appModel.preparePipelineForValuesHandler = { iterations, _ in
                     // Build the render PSO detached, awaiting it without holding
-                    // the renderer actor's serial executor.
-                    _ = await renderer.getPipeline(
-                        forIterations: iterations,
-                        raySteps: raySteps
-                    )
+                    // the renderer actor's serial executor. The ray-step budget
+                    // is a uniform, not part of the pipeline identity.
+                    _ = await renderer.getPipeline(forIterations: iterations)
                 }
 
                 // Setup force-recompile handler (debug "Force Recompile" button).

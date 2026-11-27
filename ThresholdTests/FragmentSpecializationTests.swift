@@ -16,11 +16,24 @@ struct FragmentSpecializationTests {
             settings.baseMaxRaySteps = 128
             settings.maxRaySteps = 128
             let frame = settings.snapshot()
-            let identity = FragmentPipelineIdentity(settings: frame, iterations: 10, raySteps: 128,
+            let identity = FragmentPipelineIdentity(settings: frame, iterations: 10,
                                                     neon: frame.colorSchemeParams.neonIntensity > 0)
             let preset = FractalPreset.fromSettings(settings, name: "Parity")
             #expect(identity.prewarmed.cacheKey == preset.pipelineCacheKey)
-            for axis in [\FragmentPipelineIdentity.hands, \.sphereProjection, \.shadows] {
+            // The step budget is a uniform: dragging it must not select (or
+            // compile) another pipeline.
+            settings.baseMaxRaySteps = 200
+            settings.maxRaySteps = 200
+            #expect(FragmentPipelineIdentity(settings: settings.snapshot(), iterations: 10,
+                                             neon: identity.neon) == identity)
+            #expect(identity.scenePrimitives == false)
+            #expect(identity.bubbleSphere == nil || frame.bakesSphereBubble)
+            var sphere = identity
+            sphere.bubbleSphere = true
+            #expect(sphere.cacheKey != identity.prewarmed.cacheKey && sphere.cacheKey.contains("_BS1"))
+            #expect(sphere.prewarmed.cacheKey == identity.prewarmed.cacheKey)
+            for axis in [\FragmentPipelineIdentity.hands, \.sphereProjection, \.shadows, \.scenePrimitives,
+                         \.smartAdvance] {
                 var off = identity, on = identity
                 off[keyPath: axis] = false
                 on[keyPath: axis] = true
@@ -35,10 +48,9 @@ struct FragmentSpecializationTests {
             #expect(secondary.cacheKey != identity.cacheKey)
             settings.sphereProjectionEnabled.toggle()
             settings.shadowsEnabled.toggle()
-            #expect(identity == FragmentPipelineIdentity(settings: frame, iterations: 10, raySteps: 128,
+            #expect(identity == FragmentPipelineIdentity(settings: frame, iterations: 10,
                                                         neon: frame.colorSchemeParams.neonIntensity > 0))
-            #expect(identity != FragmentPipelineIdentity(settings: settings.snapshot(), iterations: 10,
-                                                         raySteps: 128, neon: identity.neon))
+            #expect(identity != FragmentPipelineIdentity(settings: settings.snapshot(), iterations: 10, neon: identity.neon))
         }
     }
 
@@ -88,7 +100,7 @@ struct FragmentSpecializationTests {
                     settings.shadowsEnabled = mask & 8 != 0
                 }
                 let frame = settings.snapshot()
-                var exact = FragmentPipelineIdentity(settings: frame, iterations: 10, raySteps: 128, neon: false)
+                var exact = FragmentPipelineIdentity(settings: frame, iterations: 10, neon: false)
                 exact.hands = mask & 2 != 0
                 if custom { exact.fractalType = FractalModelType.custom.rawValue; exact.spaceWarp = true }
                 var baseline = exact

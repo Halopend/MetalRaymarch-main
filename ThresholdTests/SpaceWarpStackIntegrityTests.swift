@@ -474,4 +474,96 @@ struct SpaceWarpStackIntegrityTests {
         #expect(destination.spaceWarpStack.map(\.kind) == split.map(\.kind))
         #expect(destination.spaceWarpStack.map(\.id) == split.map(\.id))
     }
+    // MARK: - FC_WARP_TYPE_MASK
+
+    /// A scene pipeline compiles out every warp kernel whose bit is missing
+    /// from the authored mask, so a packed op outside the mask would silently
+    /// render as identity. The mask must cover whatever the packer emits, for
+    /// any slider / audio state.
+    @Test("The authored type mask covers every packed stack, including audio-modulated ones")
+    func typeMaskCoversPackedStack() {
+        var state: UInt64 = 0x9E3779B97F4A7C15
+        func next(_ bound: Int) -> Int {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Int((state >> 33) % UInt64(bound))
+        }
+        func unit() -> Float { Float(next(10_001)) / 10_000 }
+        let kinds = SpaceWarpKind.allCases
+        let fields: [SpaceWarpField] = [.strength, .param1, .param2, .axisX, .axisY, .axisZ]
+        for _ in 0..<400 {
+            var authored: [SpaceWarpOpValue] = []
+            while authored.count < 1 + next(10) {
+                var run = (0..<(1 + next(3))).map { _ -> SpaceWarpOpValue in
+                    var op = SpaceWarpOpValue(kind: kinds[next(kinds.count)])
+                    let range = op.kind.strengthRange
+                    // Bias toward the values the simplifier treats as identity.
+                    switch next(4) {
+                    case 0: op.strength = 0
+                    case 1: op.strength = 1
+                    default: op.strength = range.lowerBound + (range.upperBound - range.lowerBound) * unit()
+                    }
+                    op.isEnabled = next(5) != 0
+                    return op
+                }
+                if next(3) == 0 {
+                    run = warpGroup(run, iterations: 1 + next(4),
+                                    mode: next(2) == 0 ? .repeatOutput : .mandelboxRecurrence)
+                }
+                authored += run
+            }
+            let mask = spaceWarpTypeMask(authored)
+            #expect(mask & ~((1 << 21) - 1) == 0)
+            for op in authored where !op.isEnabled {
+                let others = authored.contains { $0.isEnabled && $0.type == op.type }
+                #expect(others || mask & (1 << op.type) == 0)
+            }
+
+            var modulated = authored
+            for index in modulated.indices where next(2) == 0 {
+                modulated[index].applyAudioDelta((unit() - 0.5) * 4, field: fields[next(fields.count)])
+            }
+            #expect(spaceWarpTypeMask(modulated) == mask, "audio motion must not change the pipeline key")
+            for stack in [authored, modulated] {
+                let packed = cSpaceWarpStack(from: stack)
+                let packedMask = spaceWarpTypeMask(packed: packed)
+                #expect(packedMask & ~mask == 0,
+                        "packed mask \(String(packedMask, radix: 2)) escapes authored mask \(String(mask, radix: 2))")
+            }
+        }
+    }
+
+    @Test("The type mask is part of the pipeline identity and matches the preset prewarm key")
+    func typeMaskKeysThePipeline() {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.spaceWarpStack = [SpaceWarpOpValue(kind: .twist)]
+            let twist = settings.snapshot()
+            #expect(twist.spaceWarpTypeMask == 1 << SpaceWarpKind.twist.rawValue)
+            let twistIdentity = FragmentPipelineIdentity(settings: twist, iterations: 10, neon: false)
+            #expect(twistIdentity.cacheKey.hasSuffix("_WM1"))
+            #expect(FractalPreset.fromSettings(settings, name: "Twist").pipelineCacheKey.hasSuffix("_WM1"))
+
+            // A slider at its identity value empties the packed stack but must
+            // not move the mask (the key may not depend on live values).
+            var silent = SpaceWarpOpValue(kind: .twist)
+            silent.strength = 0
+            settings.spaceWarpStack = [silent]
+            let silentFrame = settings.snapshot()
+            #expect(silentFrame.spaceWarpStack.count == 0)
+            #expect(silentFrame.spaceWarpTypeMask == twist.spaceWarpTypeMask)
+
+            settings.spaceWarpStack = warpGroup([SpaceWarpOpValue(kind: .boxFold),
+                                                 SpaceWarpOpValue(kind: .sphereFold),
+                                                 SpaceWarpOpValue(kind: .scale)], iterations: 3)
+            let grouped = settings.snapshot()
+            #expect(grouped.spaceWarpTypeMask
+                    == (1 << 3) | (1 << 4) | (1 << 15) | (1 << kSpaceWarpTypeMaskGroupBit))
+            let groupedIdentity = FragmentPipelineIdentity(settings: grouped, iterations: 10, neon: false)
+            #expect(groupedIdentity != twistIdentity)
+            #expect(groupedIdentity.cacheKey != twistIdentity.cacheKey)
+
+            settings.spaceWarpStack = []
+            #expect(settings.snapshot().spaceWarpTypeMask == 0)
+        }
+    }
 }

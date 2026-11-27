@@ -417,47 +417,47 @@ FORCE_INLINE float warpMandelboxDEUpdate(float3 p, float currentDE, float origin
 FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
     switch (op.type) {
         default: return p;
-        case 0: return warpTwist(p, op);
-        case 1: return warpBend(p, op);
-        case 2: return warpMirror(p, op);
-        case 3: return warpBoxFold(p, op);
-        case 4: return warpSphereFold(p, op);
-        case 5: return warpInversion(p, op);
-        case 6: return warpKaleido(p, op);
-        case 7: return warpRipple(p, op);
-        case 8: return warpCircle(p, op);
-        case 9: return warpShells(p, op);
-        case 10: return warpScaleRepeat(p, op);
-        case 11: return warpCoxeter(p, op);
-        case 12: return warpPlaneFold(p, op);
-        case 13: return warpMengerFold(p, op);
-        case 14: return warpTiling(p, op);
-        case 15: return warpScale(p, op);
-        case 16: return warpOffsetFold(p, op);
-        case 17: return warpMandelboxStep(p, stackOrigin, op);
-        case 18: return warpCoxeter(p, op);
-        case 19: return warpCompressionShells(p, op);
+        case 0: return WARP_HAS(0) ? warpTwist(p, op) : p;
+        case 1: return WARP_HAS(1) ? warpBend(p, op) : p;
+        case 2: return WARP_HAS(2) ? warpMirror(p, op) : p;
+        case 3: return WARP_HAS(3) ? warpBoxFold(p, op) : p;
+        case 4: return WARP_HAS(4) ? warpSphereFold(p, op) : p;
+        case 5: return WARP_HAS(5) ? warpInversion(p, op) : p;
+        case 6: return WARP_HAS(6) ? warpKaleido(p, op) : p;
+        case 7: return WARP_HAS(7) ? warpRipple(p, op) : p;
+        case 8: return WARP_HAS(8) ? warpCircle(p, op) : p;
+        case 9: return WARP_HAS(9) ? warpShells(p, op) : p;
+        case 10: return WARP_HAS(10) ? warpScaleRepeat(p, op) : p;
+        case 11: return WARP_HAS(11) ? warpCoxeter(p, op) : p;
+        case 12: return WARP_HAS(12) ? warpPlaneFold(p, op) : p;
+        case 13: return WARP_HAS(13) ? warpMengerFold(p, op) : p;
+        case 14: return WARP_HAS(14) ? warpTiling(p, op) : p;
+        case 15: return WARP_HAS(15) ? warpScale(p, op) : p;
+        case 16: return WARP_HAS(16) ? warpOffsetFold(p, op) : p;
+        case 17: return WARP_HAS(17) ? warpMandelboxStep(p, stackOrigin, op) : p;
+        case 18: return WARP_HAS(18) ? warpCoxeter(p, op) : p;
+        case 19: return WARP_HAS(19) ? warpCompressionShells(p, op) : p;
     }
 }
 // Conservative DE divisor for one op (radial / scaling warps stretch distance;
 // twist/bend shears stretch it too — see warpTwistDEScale/warpBendDEScale).
 FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
     switch (op.type) {
-        case 0:  return warpTwistDEScale(p, op);
-        case 1:  return warpBendDEScale(p, op);
-        case 4:  return warpSphereFoldDEScale(p, op);
-        case 5:  return warpInversionDEScale(p, op);
-        case 8:  return warpCircleDEScale(p, op);
-        case 10: return warpScaleRepeatDEScale(p, op);
-        case 15: return warpScaleDEScale(p, op);
-        case 19: return warpCompressionShellsDEScale(p, op);
+        case 0:  return WARP_HAS(0) ? warpTwistDEScale(p, op) : 1.0f;
+        case 1:  return WARP_HAS(1) ? warpBendDEScale(p, op) : 1.0f;
+        case 4:  return WARP_HAS(4) ? warpSphereFoldDEScale(p, op) : 1.0f;
+        case 5:  return WARP_HAS(5) ? warpInversionDEScale(p, op) : 1.0f;
+        case 8:  return WARP_HAS(8) ? warpCircleDEScale(p, op) : 1.0f;
+        case 10: return WARP_HAS(10) ? warpScaleRepeatDEScale(p, op) : 1.0f;
+        case 15: return WARP_HAS(15) ? warpScaleDEScale(p, op) : 1.0f;
+        case 19: return WARP_HAS(19) ? warpCompressionShellsDEScale(p, op) : 1.0f;
         default: return 1.0f;
     }
 }
 // Update the accumulated DE divisor. Most transforms are multiplicative; the
 // Mandelbox recurrence has the standard derivative +1 term and is special-cased.
 FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, SpaceWarpOp op) {
-    if (op.type == 17) return warpMandelboxDEUpdate(p, currentDE, originDE, op);
+    if (WARP_HAS(17) && op.type == 17) return warpMandelboxDEUpdate(p, currentDE, originDE, op);
     return currentDE * warpOpDEScale(p, op);
 }
 
@@ -500,6 +500,7 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
     SpaceTransform r = input;
     switch (op.type) {
         case 0: {
+            if (!WARP_HAS(0)) return r;
             if (op.strength <= 0.0f) return r;
             float3 axis = warpAxisNorm(op);
             float along = dot(p, axis);
@@ -513,17 +514,19 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             return r;
         }
         case 1:
+            if (!WARP_HAS(1)) return r;
             // Keep these separate: sharing intermediates changes Metal's floating-
             // point contraction and amplified DE rounding in repeated bend groups.
             r.deScale *= warpBendDEScale(p, op);
             r.point = warpBend(p, op);
             return r;
-        case 2: r.point = warpMirror(p, op); return r;
-        case 3: r.point = warpBoxFold(p, op); return r;
-        case 6: r.point = warpKaleido(p, op); return r;
-        case 7: r.point = warpRipple(p, op); return r;
-        case 9: r.point = warpShells(p, op); return r;
+        case 2: if (WARP_HAS(2)) r.point = warpMirror(p, op); return r;
+        case 3: if (WARP_HAS(3)) r.point = warpBoxFold(p, op); return r;
+        case 6: if (WARP_HAS(6)) r.point = warpKaleido(p, op); return r;
+        case 7: if (WARP_HAS(7)) r.point = warpRipple(p, op); return r;
+        case 9: if (WARP_HAS(9)) r.point = warpShells(p, op); return r;
         case 10: {
+            if (!WARP_HAS(10)) return r;
             // The point and derivative share the log-radial octave. Preserve
             // the legacy near-origin contract: the point stays unchanged below
             // 1e-5, while the derivative evaluates the clamped radius.
@@ -537,22 +540,26 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             r.point = mix(p, p * scale, t);
             return r;
         }
-        case 11: case 18: r.point = warpCoxeter(p, op); return r;
-        case 12: r.point = warpPlaneFold(p, op); return r;
-        case 13: r.point = warpMengerFold(p, op); return r;
-        case 14: r.point = warpTiling(p, op); return r;
+        case 11: case 18: if (WARP_HAS(11) || WARP_HAS(18)) r.point = warpCoxeter(p, op); return r;
+        case 12: if (WARP_HAS(12)) r.point = warpPlaneFold(p, op); return r;
+        case 13: if (WARP_HAS(13)) r.point = warpMengerFold(p, op); return r;
+        case 14: if (WARP_HAS(14)) r.point = warpTiling(p, op); return r;
         case 15:
+            if (!WARP_HAS(15)) return r;
             r.deScale *= warpScaleDEScale(p, op);
             r.point = warpScale(p, op);
             return r;
-        case 16: r.point = warpOffsetFold(p, op); return r;
+        case 16: if (WARP_HAS(16)) r.point = warpOffsetFold(p, op); return r;
         case 19:
+            if (!WARP_HAS(19)) return r;
             r.deScale *= warpCompressionShellsDEScale(p, op);
             r.point = warpCompressionShells(p, op);
             return r;
         case 4: case 5: case 8:
+            if (!(WARP_HAS(4) || WARP_HAS(5) || WARP_HAS(8))) return r;
             return transformRadialWarpOp(input, op, op.type);
         case 17: { // Affine derivative recurrence must preserve origin feedback.
+            if (!WARP_HAS(17)) return r;
             float3 folded = fma(clamp(p, -op.p1, op.p1), float3(2.0f), -p);
             float factor = mandelboxStepSphereScale(folded, op);
             r.point = fma(folded, factor * op.strength, origin);
@@ -638,7 +645,7 @@ FORCE_INLINE float3 spaceWarpStackApply(float3 p, FractalParams params) {
             kMaxSpaceWarpGroupIterations);
         bool addOriginFeedback =
             (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
-        if (groupLength > 0 && iterations > 0) {
+        if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
             groupLength = min(groupLength, n - i);
             float3 groupOrigin = p;
             if (isBoxSphereScaleGroup(params.spaceWarpOps, i, groupLength)) {
@@ -674,7 +681,7 @@ FORCE_INLINE float spaceWarpStackDEScale(float3 p, FractalParams params) {
             kMaxSpaceWarpGroupIterations);
         bool addOriginFeedback =
             (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
-        if (groupLength > 0 && iterations > 0) {
+        if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
             groupLength = min(groupLength, n - i);
             float3 groupOrigin = pt;
             float groupOriginScale = scale;
@@ -727,7 +734,7 @@ FORCE_INLINE SpaceTransform spaceWarpStackTransform(float3 p, FractalParams para
             kMaxSpaceWarpGroupIterations);
         bool addOriginFeedback =
             (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
-        if (groupLength > 0 && iterations > 0) {
+        if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
             groupLength = min(groupLength, n - i);
             float3 groupOrigin = r.point;
             float groupOriginScale = r.deScale;
@@ -986,15 +993,28 @@ FORCE_INLINE float applyScenePrimitives(float d, float3 pos, FractalParams param
 //   Inner radius: geometry fully carved out (safe zone)
 //   Outer radius (inner + fadeWidth): geometry fully visible
 //   Between: smooth blend using polynomial smooth-max
+// The safety bubble's own distance. With FC_BUBBLE_SPHERE baked the shape is
+// known to be 0, where safetyBubbleDistance returns mix(sphere, cube, 0), i.e.
+// exactly the sphere term. applySafetyBubble and worldFieldsMayAlterDistance
+// must both use this wrapper (the normal-band predicate relies on the same
+// distance). The shared safetyBubbleDistance stays unspecialized: the Bounding
+// Shape calls it with its own, independent shape.
+FORCE_INLINE float safetyBubbleFieldDistance(float3 pos, FractalParams params) {
+    if (FC_BUBBLE_SPHERE_ON) {
+        return length(pos - params.bubbleCenter) - params.bubbleRadius;
+    }
+    return safetyBubbleDistance(pos, params.bubbleCenter, params.bubbleRadius, params.bubbleShape);
+}
+
 FORCE_INLINE float applySafetyBubble(float d, float3 pos, FractalParams params) {
-    d = applyScenePrimitives(d, pos, params);
+    if (FC_HAS_SCENE_PRIMITIVES_ON) d = applyScenePrimitives(d, pos, params);
     const bool bubbleEnabled = is_function_constant_defined(FC_SAFETY_BUBBLE_ENABLED)
         ? FC_SAFETY_BUBBLE_ENABLED : (params.bubbleEnabled != 0);
     if (!bubbleEnabled) return d;
     // Temporal fade: skip work when strength is near zero
     if (params.bubbleStrength < 0.001f) return d;
 
-    float bubbleDist = safetyBubbleDistance(pos, params.bubbleCenter, params.bubbleRadius, params.bubbleShape);
+    float bubbleDist = safetyBubbleFieldDistance(pos, params);
 
     float dBubbled;
     if (params.bubbleFadeEnabled != 0 && params.bubbleFadeWidth > 0.001f) {
@@ -1040,6 +1060,7 @@ FORCE_INLINE float applyHandAttractionOne(float d, float3 pos, float3 handPos, f
     // saturate/mix math for the common case of a march step nowhere near a hand.
     // shape.x<=1, shape.y<=2, shape.z<=1.5, shape.w<=1.5 (HandAttractionConfig
     // clamps) cap the worst-case reach at ~3.75x radius; 4x leaves margin.
+    // handFieldMayAlterDistance mirrors this cull (the 4.0 reach); change both together.
     float distSq = dot(pos - handPos, pos - handPos);
     float cullReach = radius * 4.0f;
     if (distSq > cullReach * cullReach) return d;
@@ -1103,6 +1124,7 @@ FORCE_INLINE float applyForearmOne(float d, float3 pos, float4 A, float4 B, floa
     // capsule's blend reach (radius + softness width) the smooth subtraction
     // always resolves to `d` — skip the sqrt + saturate/mix math. t/closest
     // are sqrt-free, so this check is nearly free even when it doesn't fire.
+    // handFieldMayAlterDistance mirrors this cull (the 1.5 reach); change both together.
     float cullReach = (radius + k) * 1.5f;
     float distSq = dot(closest, closest);
     if (distSq > cullReach * cullReach) return d;
@@ -1141,6 +1163,49 @@ FORCE_INLINE float applyHandAttraction(float d, float3 pos, FractalParams params
     return d;
 }
 
+// Position-aware hand-field term for worldFieldsMayAlterDistance. Every hand
+// and forearm compose in applyHandAttraction starts with a squared-distance
+// cull that returns `d` untouched, so beyond those reaches the composed field
+// IS the raw field bit-exactly and the analytic / 2-probe / lean normal paths
+// stay valid. This mirrors the SAME cull predicates (4x radius for a palm,
+// 1.5x (radius + blend) for a forearm) widened by a margin, because the
+// identity must also hold at the finite-difference probe points: probes reach
+// e <= 0.001 * hitT, a few millimetres at arm's length, against a margin of
+// half the influence radius (>= 0.025 m at the 0.05 m minimum) with a 2e-3
+// floor for the probe-epsilon floor at extreme zoom. Without this, a tracked
+// hand forced the finite-difference path onto every hit pixel of the frame.
+FORCE_INLINE bool handFieldMayAlterDistance(float3 pos, FractalParams params) {
+    if (!FC_HAS_HANDFIELD_ON) { return false; }
+    constant HandFieldParams* hf = params.handField;
+    if (hf == nullptr || hf->enabled == 0) return false;
+    bool active = false;
+    if (fabs(hf->strength) >= 0.001f) {
+        float reach = hf->radius * 4.0f + max(hf->radius * 0.5f, 2e-3f);
+        float reachSq = reach * reach;
+        float3 toLeft = pos - hf->leftHand.xyz;
+        float3 toRight = pos - hf->rightHand.xyz;
+        active = (hf->leftHand.w > 0.5f && dot(toLeft, toLeft) <= reachSq)
+              || (hf->rightHand.w > 0.5f && dot(toRight, toRight) <= reachSq);
+    }
+    if (hf->leftForearmA.w > 0.5f && hf->leftForearmB.w > 0.0f) {
+        float radius = hf->leftForearmB.w;
+        float3 pa = pos - hf->leftForearmA.xyz;
+        float3 ba = hf->leftForearmB.xyz - hf->leftForearmA.xyz;
+        float3 closest = pa - ba * saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6f));
+        float reach = (radius + max(radius * hf->shape.y, 1e-4f)) * 1.5f + max(radius * 0.5f, 2e-3f);
+        active = active || dot(closest, closest) <= reach * reach;
+    }
+    if (hf->rightForearmA.w > 0.5f && hf->rightForearmB.w > 0.0f) {
+        float radius = hf->rightForearmB.w;
+        float3 pa = pos - hf->rightForearmA.xyz;
+        float3 ba = hf->rightForearmB.xyz - hf->rightForearmA.xyz;
+        float3 closest = pa - ba * saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6f));
+        float reach = (radius + max(radius * hf->shape.y, 1e-4f)) * 1.5f + max(radius * 0.5f, 2e-3f);
+        active = active || dot(closest, closest) <= reach * reach;
+    }
+    return active;
+}
+
 // The Mandelbox analytic Jacobian describes only its raw fractal DE. Any active
 // model/world-space CSG field changes the final gradient and therefore requires
 // the finite-difference normal path.
@@ -1177,16 +1242,14 @@ FORCE_INLINE bool worldFieldsMayAlterDistance(float3 pos, FractalParams params) 
         // band(+margin) the CSG compose is a bit-exact identity.
         float band = ((params.bubbleFadeEnabled != 0) ? params.bubbleFadeWidth : 0.0f)
                    + kSafetyBubbleNormalBandMargin;
-        bubbleActive = safetyBubbleDistance(pos, params.bubbleCenter,
-                                            params.bubbleRadius, params.bubbleShape) < band;
+        // safetyBubbleDistance(pos, ...) through the same wrapper applySafetyBubble uses.
+        bubbleActive = safetyBubbleFieldDistance(pos, params) < band;
     }
-    bool scenePrimitiveActive = params.sceneFields != nullptr
+    bool scenePrimitiveActive = FC_HAS_SCENE_PRIMITIVES_ON && params.sceneFields != nullptr
         && params.sceneFields->scenePrimitiveCount > 0
         && scenePrimitivesDistance(pos, params) < kSafetyBubbleNormalBandMargin;
-    bool handEnabled = FC_HAS_HANDFIELD_ON
-        && params.handField != nullptr
-        && params.handField->enabled != 0;
-    return bubbleActive || scenePrimitiveActive || handEnabled;
+    bool handActive = handFieldMayAlterDistance(pos, params);
+    return bubbleActive || scenePrimitiveActive || handActive;
 }
 
 // OPTIMIZED: Use precomputed values from CPU to avoid per-pixel powr() and division

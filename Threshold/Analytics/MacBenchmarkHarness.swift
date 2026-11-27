@@ -45,6 +45,19 @@
 //    THRESHOLD_BENCHMARK_FREEZE_INTRINSICS=1
 //                                          hold the first keyframe's fractal
 //                                          geometry while other lanes animate.
+//    THRESHOLD_BENCHMARK_DEVICE_PARITY=1   bake the visionOS shadow/AO tier
+//                                          (FC_QUALITY_MODE, FC_SHADOW_ITERATIONS)
+//                                          into the Mac pipeline: device-equivalent
+//                                          anchor, benchmark launches only.
+//    THRESHOLD_BENCHMARK_HAND=1            with device parity: one synthetic tracked
+//                                          palm near the camera (hand-field tail).
+//    THRESHOLD_BENCHMARK_FC_SKIP=a,b       leave function constants undefined for an
+//                                          A/B: warpMask, scenePrimitives, bubbleSphere,
+//                                          smartAdvance.
+//    THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA
+//                                          also bake FC_CONE_COVERAGE_AA (not baked
+//                                          in shipped pipelines: rounding-level
+//                                          image change, see RaymarchRenderView).
 //    THRESHOLD_BENCHMARK_FRACTAL_ITERATIONS=24
 //                                          force every animation keyframe to the
 //                                          same DE iteration cost for cache A/Bs.
@@ -208,6 +221,10 @@ enum MacBenchmarkHarness {
             case "boundSpaceDepth":              qc.boundSpaceDepth = v
             case "boundSpaceHeight":             qc.boundSpaceHeight = v
             case "boundAmbientStrength":         qc.boundAmbientStrength = v
+            // Scene-state levers riding the same hook (not QualityConfig fields).
+            case "safetyBubbleEnabled":          settings.safetyBubbleEnabled = v != 0
+            case "safetyBubbleShape":            settings.safetyBubbleShape = v
+            case "spaceWarpEnabled":             if v == 0 { settings.spaceWarpStack = [] }
             // Not a QualityConfig field, but riding the same override hook:
             // legacy DE mismatch δ for headless A/B captures.
             case "deIterationMismatch":          settings.deIterationMismatch = v
@@ -674,6 +691,24 @@ enum MacBenchmarkHarness {
         // Re-pin every config axis after the scene's own values applied.
         if let s = job.shadows { settings.shadowsEnabled = s; log("  forced shadows=\(s)") }
         applyQCOverride(job.qc, to: settings)
+        if ViewportRenderer.benchDeviceParity {
+            // visionOS starts every scene that does not author the bubble with
+            // it ON (SafetyBubbleConfig.defaultEnabled); desktop defaults to off.
+            settings.safetyBubbleEnabled = true
+        }
+        log("  bubble enabled=\(settings.safetyBubbleEnabled) radius=\(settings.safetyBubbleRadius) "
+            + "shape=\(settings.safetyBubbleShape) fade=\(settings.safetyBubbleFadeEnabled ? settings.safetyBubbleFadeWidth : 0) "
+            + "strength=\(settings.safetyBubbleStrength) hands=\(settings.handAttractionEnabled) "
+            + "warpMask=0x\(String(settings.snapshot().spaceWarpTypeMask, radix: 16)) "
+            + "smartAdvance=\(settings.snapshot().smartAdvanceEnabled) coneAA=\(settings.snapshot().coneCoverageAAEnabled)")
+
+        // Target smoothing normally advances in the render-thread scene-frame
+        // evaluation, which only a presented window drives. A background launch
+        // usually has no window, so the scene stayed at its pre-smoothing state
+        // while a launch whose window did draw measured the settled one: two
+        // "modes" with different step counts and PNGs. Settle here on a fixed
+        // clock so every launch measures the same, fully-applied scene.
+        for _ in 0..<1200 { settings.interpolateToTargets(deltaTime: 1.0 / 60.0) }
 
         // Dev hook: force a zoom level (detail scale) for zoom-out captures.
         // Set the target too — interpolateToTargets stomps the raw value.
@@ -682,6 +717,7 @@ enum MacBenchmarkHarness {
             settings.targetDetailScale = ds
             log("  forced detailScale=\(ds)")
             try? await Task.sleep(for: .seconds(1))
+            for _ in 0..<1200 { settings.interpolateToTargets(deltaTime: 1.0 / 60.0) }
         }
 
         // Ablation mode is read by the renderer per frame; racy-by-design gate
@@ -711,6 +747,22 @@ enum MacBenchmarkHarness {
             try? await Task.sleep(for: .milliseconds(300))
         }
 
+        // The specialized pipeline compiles asynchronously and the generic one
+        // renders until it lands. Without this wait a launch measured (and
+        // captured) whichever pipeline happened to be live, so identical builds
+        // reported two different step counts, GPU times and PNGs.
+        let specializedDeadline = CACurrentMediaTime() + 120
+        var specializationFrames = 0
+        repeat {
+            _ = renderer.renderBenchmarkFrame(appModel: appModel, width: job.width, height: job.height)
+            specializationFrames += 1
+            if appModel.isUsingSpecializedPipeline { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        } while CACurrentMediaTime() < specializedDeadline
+        log("  specialized pipeline \(appModel.isUsingSpecializedPipeline ? "ready" : "NOT READY (measuring the generic pipeline)") "
+            + "after \(specializationFrames) frame(s)"
+            + (ViewportRenderer.benchDeviceParity ? " [device parity]" : ""))
+
         for _ in 0..<job.warmup {
             _ = renderer.renderBenchmarkFrame(appModel: appModel, width: job.width, height: job.height)
         }
@@ -720,13 +772,18 @@ enum MacBenchmarkHarness {
         var stepSum = 0.0
         var stepN = 0
         var measured = 0
+        var genericFrames = 0
         for _ in 0..<job.frames {
             guard let m = renderer.renderBenchmarkFrame(appModel: appModel,
                                                         width: job.width, height: job.height) else { continue }
             measured += 1
+            if !appModel.isUsingSpecializedPipeline { genericFrames += 1 }
             if m.gpuMs > 0 { gpu.append(m.gpuMs) }
             cpuSum += m.cpuEncodeMs
             if m.avgSteps > 0 { stepSum += m.avgSteps; stepN += 1 }
+        }
+        if genericFrames > 0 {
+            log("  WARN \(genericFrames)/\(measured) measured frame(s) used the generic pipeline")
         }
 
         let rec = makeRecord(preset: preset, gpu: gpu,

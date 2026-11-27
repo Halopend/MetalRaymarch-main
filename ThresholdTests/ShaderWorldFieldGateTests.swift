@@ -140,6 +140,48 @@ struct ShaderWorldFieldGateTests {
                 "gate no longer includes the probe-reach margin")
     }
 
+    @Test("The hand-field term is position-aware and mirrors the hand culls")
+    func handGateIsPositionAware() throws {
+        let shader = try Self.shaderSource()
+        guard let gateStart = shader.range(of: "FORCE_INLINE bool worldFieldsMayAlterDistance("),
+              let helperStart = shader.range(of: "FORCE_INLINE bool handFieldMayAlterDistance(") else {
+            Issue.record("hand / world-field gate not found in Shaders.metal")
+            return
+        }
+        let gate = String(shader[gateStart.lowerBound...].prefix(1400))
+        // An enabled-only hand term forces finite-difference normals onto every
+        // hit pixel of the frame whenever a hand is tracked.
+        #expect(gate.contains("handFieldMayAlterDistance(pos, params)"))
+        #expect(!gate.contains("handField->enabled != 0"))
+        let helper = String(shader[helperStart.lowerBound..<gateStart.lowerBound])
+        #expect(helper.contains("FC_HAS_HANDFIELD_ON"))
+        // Same reach factors as the culls in applyHandAttractionOne / applyForearmOne.
+        #expect(helper.contains("hf->radius * 4.0f"))
+        #expect(shader.contains("float cullReach = radius * 4.0f;"))
+        #expect(helper.components(separatedBy: "* 1.5f").count == 3)
+        #expect(shader.contains("float cullReach = (radius + k) * 1.5f;"))
+
+        // Swift port: wherever the gate is false, the palm cull fires at the hit
+        // AND at every finite-difference probe (widest reach e = 0.001 * hitT),
+        // so the composed field there is the raw field.
+        for radius in [Float(0.05), 0.36, 1.0, 4.0] {
+            let cull = radius * 4
+            let gateReach = cull + max(radius * 0.5, 2e-3)
+            for hitT in [Float(0.1), 1, 3, 12] {
+                let e = max(hitT * 0.001, 1e-4)
+                for scale in [Float(1.000_01), 1.5, 10] {
+                    let pos = SIMD3<Float>(0.6, -0.48, 0.64) * (gateReach * scale)
+                    #expect(simd_length_squared(pos) > gateReach * gateReach)
+                    for probe in [SIMD3<Float>(0, 0, 0), SIMD3<Float>(-e, 0, 0), SIMD3<Float>(0, e, 0),
+                                  SIMD3<Float>(0, 0, -e), SIMD3<Float>(-e, e, -e)] {
+                        #expect(simd_length_squared(pos + probe) > cull * cull,
+                                "probe inside the hand cull at radius \(radius), hitT \(hitT)")
+                    }
+                }
+            }
+        }
+    }
+
     @Test("smooth-max compose is a bit-exact identity outside the fade band")
     func smaxIdentityOutsideBand() {
         // The gate's exactness claim: whenever bubbleDist + d >= fadeWidth the

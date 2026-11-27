@@ -91,18 +91,15 @@ extension Renderer {
         return pipelineState
     }
 
-    /// Gets or asynchronously builds a specialized pipeline for specific
-    /// iteration/ray-step values. Call this when sliders change to pre-compile
-    /// the needed pipeline without blocking compositor frame submission.
-    func getPipeline(
-        forIterations iterations: Int,
-        raySteps: Int
-    ) async -> MTLRenderPipelineState? {
+    /// Gets or asynchronously builds a specialized pipeline for a specific
+    /// iteration count. Call this when sliders change to pre-compile the needed
+    /// pipeline without blocking compositor frame submission.
+    func getPipeline(forIterations iterations: Int) async -> MTLRenderPipelineState? {
         let settings = appModel.renderSettings.snapshot()
         bindFrameShader(settings.shaderBinding)
         guard settings.fractalType != .custom || renderingLibrary() != nil else { return pipelineState }
         let identity = FragmentPipelineIdentity(settings: settings,
-            iterations: iterations, raySteps: raySteps, neon: settings.colorSchemeParams.neonIntensity > 0)
+            iterations: iterations, neon: settings.colorSchemeParams.neonIntensity > 0)
         let cacheKey = identity.cacheKey
         if let cached = pipelineCache[cacheKey] { return cached }
         await waitForBackgroundRenderPipelineBuild(
@@ -209,7 +206,6 @@ extension Renderer {
     private func fragmentIdentity(for settings: RenderSettingsSnapshot) -> FragmentPipelineIdentity {
         let iterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
         return FragmentPipelineIdentity(settings: settings, iterations: iterations,
-                                        raySteps: settings.maxRaySteps,
                                         neon: settings.colorSchemeParams.neonIntensity > 0)
     }
 

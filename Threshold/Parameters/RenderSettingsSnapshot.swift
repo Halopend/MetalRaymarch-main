@@ -58,6 +58,13 @@ struct RenderSettingsSnapshot: Sendable {
     var safetyBubbleEnabled: Bool { safetyBubble.enabled }
     var safetyBubbleRadius: Float { safetyBubble.radius }
     var safetyBubbleShape: Float { safetyBubble.shape }
+    /// The uniform builders upload `prefix(kMaxScenePrimitives)` with no enabled
+    /// filter, so "any authored primitive" is exactly "count > 0" on the GPU.
+    var hasScenePrimitives: Bool { !geometry.scenePrimitives.isEmpty }
+    /// FC_BUBBLE_SPHERE may be baked: an enabled bubble authored as the exact
+    /// sphere. Any other shape (morph, solid, a shape mid-animation) keeps the
+    /// runtime dispatch, so the constant can never disagree with the uniform.
+    var bakesSphereBubble: Bool { safetyBubbleEnabled && safetyBubbleShape == 0 }
     var safetyBubbleFadeEnabled: Bool { safetyBubble.fadeEnabled }
     var safetyBubbleFadeWidth: Float { safetyBubble.fadeWidth }
     var safetyBubbleStrength: Float { safetyBubble.strength }
@@ -91,6 +98,9 @@ struct RenderSettingsSnapshot: Sendable {
     let maxRaySteps: Int
     let convolutionEffect: ConvolutionEffect
     let spaceWarpStack: SpaceWarpStack
+    /// `spaceWarpTypeMask` of the authored stack (FC_WARP_TYPE_MASK); always a
+    /// superset of the types in the packed `spaceWarpStack` of the same snapshot.
+    let spaceWarpTypeMask: Int32
     let audioLevel: Float
     let bassLevel: Float
     let midLevel: Float
@@ -159,7 +169,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     var shaderHash: String?
     var fractalType: Int32
     var iterations: Int32
-    var raySteps: Int32
     var shadowIterations: Int32
     var qualityMode: Int32
     var neon: Bool
@@ -167,25 +176,41 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     var power: Int32?
     var bubble: Bool
     var spaceWarp: Bool
+    /// FC_WARP_TYPE_MASK. nil leaves the constant undefined (every warp kernel
+    /// compiled in): custom libraries, whose warp bypasses the built-in stack.
+    var warpTypeMask: Int32?
+    /// FC_HAS_SCENE_PRIMITIVES. nil (preset prewarm) keeps the runtime count check.
+    var scenePrimitives: Bool?
+    /// FC_BUBBLE_SPHERE: true only for an enabled, pure-sphere bubble; never false.
+    var bubbleSphere: Bool?
+    /// FC_SMART_ADVANCE: the frame's smart-advance march toggle. nil (preset
+    /// prewarm: it is a device setting) keeps the uniform read.
+    var smartAdvance: Bool?
     var hands: Bool?
     var sphereProjection: Bool?
     var shadows: Bool?
 
-    init(settings: RenderSettingsSnapshot, iterations: Int,
-         raySteps: Int, neon: Bool) {
+    /// The march step budget is deliberately NOT part of the identity: the
+    /// loop bound is scaled by a per-ray quality factor at run time, so baking
+    /// it bought no unrolling and only forced a recompile (and a slow generic
+    /// fallback window) on every Max Ray Steps slider tick or preset click.
+    init(settings: RenderSettingsSnapshot, iterations: Int, neon: Bool) {
         shaderHash = settings.shaderBinding?.hash
         fractalType = settings.fractalType.rawValue
         self.iterations = Int32(iterations)
-        self.raySteps = Int32(raySteps)
         shadowIterations = reducedSecondaryIterationsForShader(iterations: iterations,
             fractalType: settings.fractalType, forShadow: true)
-        qualityMode = iterations <= 7 ? 2 : (iterations <= 9 ? 1 : 0)
+        qualityMode = Self.qualityMode(forIterations: iterations)
         self.neon = neon
         colorIterations = Int32(settings.colorIterations)
         power = FormulaCatalog.specializedMandelbulbPower(fractalType: settings.fractalType,
                                                          formulaParams: settings.formulaParams)
         bubble = settings.safetyBubbleEnabled
         spaceWarp = settings.spaceWarpStack.count > 0 || settings.shaderBinding != nil
+        warpTypeMask = settings.shaderBinding == nil ? settings.spaceWarpTypeMask : nil
+        scenePrimitives = settings.hasScenePrimitives
+        bubbleSphere = settings.bakesSphereBubble ? true : nil
+        smartAdvance = settings.smartAdvanceEnabled
         #if os(macOS)
         hands = false
         #else
@@ -197,11 +222,16 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         shadows = settings.shadowsEnabled
     }
 
+    /// visionOS shadow/AO tier rule: 2 = no shadow or AO march, 1 = 2-step
+    /// short-range shadows, 0 = full.
+    static func qualityMode(forIterations iterations: Int) -> Int32 {
+        iterations <= 7 ? 2 : (iterations <= 9 ? 1 : 0)
+    }
+
     init(preset: FractalPreset) {
         let fc = preset.deriveFunctionConstants()
         fractalType = preset.fractalType.rawValue
         iterations = fc.fractalIterations
-        raySteps = fc.maxRaySteps
         shadowIterations = fc.shadowIterations
         qualityMode = fc.qualityMode
         neon = fc.neonModeEnabled
@@ -209,6 +239,8 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         power = fc.mandelbulbPower
         bubble = preset.effectiveSafetyBubbleEnabled
         spaceWarp = preset.effectiveHasSpaceWarp
+        warpTypeMask = preset.fractalType == .custom || preset.embeddedFormula != nil
+            ? nil : spaceWarpTypeMask(preset.spaceWarpOps ?? [])
         #if os(macOS)
         hands = false
         #endif
@@ -223,11 +255,15 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         #endif
         copy.sphereProjection = nil
         copy.shadows = nil
+        copy.scenePrimitives = nil
+        copy.bubbleSphere = nil
+        copy.smartAdvance = nil
         return copy
     }
 
     private var suffix: String {
         "_Q\(qualityMode)_CI\(colorIterations)_SI\(shadowIterations)" + (power.map { "_P\($0)" } ?? "")
+            + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
     }
 
     var cacheKey: String {
@@ -235,9 +271,12 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         if let hands { features += "_HF\(hands ? 1 : 0)" }
         if let sphereProjection { features += "_SP\(sphereProjection ? 1 : 0)" }
         if let shadows { features += "_SH\(shadows ? 1 : 0)" }
+        if let scenePrimitives { features += "_PR\(scenePrimitives ? 1 : 0)" }
+        if bubbleSphere == true { features += "_BS1" }
+        if let smartAdvance { features += "_SA\(smartAdvance ? 1 : 0)" }
         // Secondary iteration count is derived from type and primary count.
         let prefix = shaderHash.map { "CX\($0)_" } ?? ""
-        return prefix + "FT\(fractalType)_FI\(iterations)_RS\(raySteps)" + features
+        return prefix + "FT\(fractalType)_FI\(iterations)" + features
             + "_N\(neon ? 1 : 0)" + suffix
     }
 
@@ -253,17 +292,20 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         }
         integer(iterations, .FCIndexFractalIterations)
         integer(shadowIterations, .FCIndexShadowIterations)
-        integer(raySteps, .FCIndexMaxRaySteps)
         integer(fractalType, .FCIndexFractalType)
         integer(qualityMode, .FCIndexQualityMode)
         integer(colorIterations, .FCIndexColorIterations)
         if let power { integer(power, .FCIndexMandelbulbPower) }
+        if let warpTypeMask { integer(warpTypeMask, .FCIndexWarpTypeMask) }
         boolean(neon, .FCIndexNeonModeEnabled)
         boolean(bubble, .FCIndexSafetyBubbleEnabled)
         boolean(spaceWarp, .FCIndexHasSpaceWarp)
         boolean(hands, .FCIndexHasHandField)
         boolean(sphereProjection, .FCIndexSphereProjection)
         boolean(shadows, .FCIndexShadowsEnabled)
+        boolean(scenePrimitives, .FCIndexHasScenePrimitives)
+        boolean(bubbleSphere == true ? true : nil, .FCIndexBubbleSphere)
+        boolean(smartAdvance, .FCIndexSmartAdvance)
         return constants
     }
 }

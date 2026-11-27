@@ -836,7 +836,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     /// The derived constants include:
     /// - `fractalIterations`: Enables Map() loop unrolling
     /// - `shadowIterations`: The designed reduced secondary (shadow/AO) count
-    /// - `maxRaySteps`: Enables raymarch loop optimization
     /// - `neonModeEnabled`: Eliminates neon orbit tracking when false
     /// - `colorIterations`: Enables color loop unrolling
     /// - `safetyBubbleEnabled`: Eliminates bubble distance check when false
@@ -849,7 +848,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     func deriveFunctionConstants() -> (
         fractalIterations: Int32,
         shadowIterations: Int32,
-        maxRaySteps: Int32,
         neonModeEnabled: Bool,
         colorIterations: Int32,
         safetyBubbleEnabled: Bool,
@@ -865,7 +863,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         }
 
         let mandelbulbPower: Int32? = {
-            guard fractalType == .mandelbulb,
+            guard FormulaCatalog.bakesMandelbulbPower(fractalType),
                   let rawPower = formulaParamValues?.first else { return nil }
             return FormulaCatalog.specializedMandelbulbPower(rawPower: rawPower)
         }()
@@ -879,7 +877,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
                 iterations: Int(fractalIterations),
                 fractalType: fractalType,
                 forShadow: true),
-            maxRaySteps: Int32(maxRaySteps),
             neonModeEnabled: colorScheme.isNeonMode,
             colorIterations: Int32(colorIterations),
             safetyBubbleEnabled: safetyBubbleEnabled ?? true,

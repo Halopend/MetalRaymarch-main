@@ -446,7 +446,9 @@ FORCE_INLINE float3 ApproximateMandelbulbNormal(float3 pos, float distance, Frac
 //   1. Analytic Jacobian (cache.hasJacobian) — ZERO extra Map() calls
 //      Normal = normalize(J^T * normalize(p.xyz))
 //      where J = dF/dp0 accumulated during MapWithOrbitCache iteration
-//   2. Cached center distance — 3 extra Map() calls with reduced iterations
+//   2. Cached center distance — 3 extra Map() calls (reduced iterations on
+//      generic pipelines; on specialized ones the warped / world-field
+//      branches also reuse the cached centre instead of a 4th evaluation)
 //   3. Standard finite differences — 4 Map() calls with full iterations
 FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, int iterations, int fractalType, FormulaParams fp = {}, OrbitCache cache = {})
 {
@@ -478,10 +480,18 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // Probe the same final composed field as the primary march. In
         // particular, the hand field stays anchored in original model/world
         // space instead of being sampled at the warped Mandelbox coordinates.
-        // Use the same reduced iteration count for center and probes. Comparing
-        // reduced probes against the full-iteration cached center injects a
-        // constant offset into every gradient component.
-        float d0 = MapUnified(pos, params, normalIters, type, fp);
+        // Centre and probes must run at the same iteration count: comparing
+        // reduced probes against a full-iteration centre injects a constant
+        // offset into every gradient component. On a specialized pipeline
+        // MapUnified ignores `normalIters` and runs FC_FRACTAL_ITERATIONS, the
+        // count the hit evaluation used, so the cached centre distance (the
+        // same composed field at the same point) IS the matching centre and a
+        // fourth full DE evaluation is redundant. Generic pipelines (reduced
+        // probes) and Custom formulas (orbit and distance variants are not
+        // guaranteed equal) keep the evaluated centre.
+        const bool reuseCenter = is_function_constant_defined(FC_FRACTAL_ITERATIONS)
+            && type != FractalTypeCustom;
+        float d0 = reuseCenter ? cache.distance : MapUnified(pos, params, normalIters, type, fp);
         float dx = MapUnified(pos + float3(e, 0, 0), params,
                               normalIters, type, fp);
         float dy = MapUnified(pos + float3(0, e, 0), params,
@@ -508,7 +518,12 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             // Environment, hand, and safety fields are composed outside the raw
             // formula DE. Probe MapUnified so normals follow their clipped or
             // generated surfaces instead of the underlying fractal alone.
-            float d0 = MapUnified(pos, params, normalIters, type, fp);
+            // Same centre reuse as the context branch above (specialized
+            // pipelines only; `type` is never Custom-with-context here, but a
+            // plain Custom DE keeps its evaluated centre).
+            const bool reuseCenter = is_function_constant_defined(FC_FRACTAL_ITERATIONS)
+                && type != FractalTypeCustom;
+            float d0 = reuseCenter ? cache.distance : MapUnified(pos, params, normalIters, type, fp);
             float3 gradient = float3(
                 MapUnified(pos + float3(e,0,0), params, normalIters, type, fp) - d0,
                 MapUnified(pos + float3(0,e,0), params, normalIters, type, fp) - d0,
