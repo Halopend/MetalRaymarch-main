@@ -402,7 +402,7 @@ class AppModel {
     /// Central audio composition root. It owns a dedicated analyzer per PCM
     /// capture source, media-feature fallback policy, and the immutable
     /// snapshot read by every renderer.
-    let audioHub: AudioHub
+    nonisolated let audioHub: AudioHub
     
     // Hand tracking state
     var handTrackingEnabled: Bool = {

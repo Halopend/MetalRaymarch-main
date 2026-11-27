@@ -27,23 +27,40 @@ struct EvaluatedSceneFrame: Sendable {
     }
 }
 
-/// One evaluator per scene session. Main-actor adapters supply audio and animation;
-/// the evaluator itself has no dependency on AppModel, SwiftUI, Metal or a device.
-/// Rendering does not wait for a NEW main-actor evaluation; it consumes the last
-/// complete frame. Settings access can briefly contend with a scene transaction.
-/// Mutable evaluation state is MainActor-isolated; request/publication state uses Mutex.
+/// One evaluator per scene session. The evaluator itself has no dependency on
+/// AppModel, SwiftUI, Metal or a device.
+///
+/// Two evaluation paths share one clock and one modulation history:
+/// - `evaluateLive` runs on the CALLING (render) thread. Music modulation,
+///   smoothing and the snapshot are computed for the frame being encoded, so
+///   hand/audio response is same-frame and never waits for the main actor.
+/// - `request` + `evaluate` run on the main actor while keyframe playback is
+///   active, because the animation transport is main-actor state and must run
+///   between music deposit and smoothing. Rendering then consumes the last
+///   completed frame, as before.
+///
+/// Evaluation state (`previousTime`, `music`, `generation`) is guarded by the
+/// settings scene transaction: it is only touched inside
+/// `settings.withSceneTransaction`. Request/publication state uses Mutex.
 final class SceneFrameEvaluator: @unchecked Sendable {
     private struct Requests {
         var latest: SceneFrameInput?
         var scheduled = false
         var completed: EvaluatedSceneFrame?
+        var serviceScheduled = false
+        var clockReset = false
     }
     nonisolated init() {}
 
     private let requests = Mutex(Requests())
-    @MainActor private var previousTime: TimeInterval?
-    @MainActor private lazy var music = MusicReactiveEngine()
-    @MainActor private var generation: UInt64?
+    // Guarded by the settings scene transaction (see the type comment).
+    private var previousTime: TimeInterval?
+    private lazy var music = MusicReactiveEngine()
+    private var generation: UInt64?
+
+    /// Requests closer together than this share one evaluation (several views
+    /// of one session in the same display refresh).
+    private static let minimumLiveInterval: TimeInterval = 0.001
 
     /// Coalesce multiple view/display requests into one scene evaluation. The
     /// newest input wins; time comes from the clock, not the number of views.
@@ -82,13 +99,50 @@ final class SceneFrameEvaluator: @unchecked Sendable {
         }
     }
 
+    /// The clock itself is reset by the next evaluation, inside its settings
+    /// transaction, so this never races a render-thread evaluation.
     @MainActor
     func resetClock() {
-        previousTime = nil
         requests.withLock { state in
             state.latest = nil
             state.completed = nil
+            state.clockReset = true
         }
+    }
+
+    /// Coalesced main-actor servicing for work that cannot leave the main actor
+    /// (audio source envelopes) while frames are evaluated on the render thread.
+    func scheduleService(_ body: @escaping @MainActor @Sendable () -> Void) {
+        let shouldSchedule = requests.withLock { state -> Bool in
+            guard !state.serviceScheduled else { return false }
+            state.serviceScheduled = true
+            return true
+        }
+        guard shouldSchedule else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.requests.withLock { $0.serviceScheduled = false }
+            body()
+        }
+    }
+
+    /// Evaluate this frame on the calling thread and publish it. Used whenever
+    /// keyframe playback is not running; safe from any thread.
+    func evaluateLive(_ input: SceneFrameInput, settings: RenderSettings,
+                      pipeline: ParameterPipeline, audio: AudioFeatureSnapshot) -> EvaluatedSceneFrame {
+        let published = requests.withLock { $0.completed }
+        let frame: EvaluatedSceneFrame = settings.withSceneTransaction {
+            if let published, let previousTime = self.previousTime,
+               published.sceneGeneration == settings.sceneLoadGeneration,
+               input.timestamp.isFinite,
+               input.timestamp - previousTime < Self.minimumLiveInterval {
+                return published
+            }
+            return evaluateLocked(input, settings: settings, pipeline: pipeline,
+                                  audio: audio, advanceAnimation: { _ in })
+        }
+        requests.withLock { $0.completed = frame }
+        return frame
     }
 
     func latestCompletedFrame() -> EvaluatedSceneFrame? {
@@ -102,6 +156,22 @@ final class SceneFrameEvaluator: @unchecked Sendable {
     func evaluate(_ input: SceneFrameInput, settings: RenderSettings,
                   pipeline: ParameterPipeline, audio: AudioFeatureSnapshot,
                   advanceAnimation: (TimeInterval) -> Void) -> EvaluatedSceneFrame {
+        settings.withSceneTransaction {
+            evaluateLocked(input, settings: settings, pipeline: pipeline,
+                           audio: audio, advanceAnimation: advanceAnimation)
+        }
+    }
+
+    /// Call only inside `settings.withSceneTransaction`.
+    private func evaluateLocked(_ input: SceneFrameInput, settings: RenderSettings,
+                                pipeline: ParameterPipeline, audio: AudioFeatureSnapshot,
+                                advanceAnimation: (TimeInterval) -> Void) -> EvaluatedSceneFrame {
+        let clockReset = requests.withLock { state -> Bool in
+            let reset = state.clockReset
+            state.clockReset = false
+            return reset
+        }
+        if clockReset { previousTime = nil }
         let requestedTime = input.timestamp.isFinite ? input.timestamp : (previousTime ?? 0)
         let now = max(previousTime ?? requestedTime, requestedTime)
         let elapsed = previousTime.map { max(0, now - $0) } ?? 0
@@ -109,29 +179,26 @@ final class SceneFrameEvaluator: @unchecked Sendable {
         // Bound integrators after suspension; the animation transport still
         // receives actual elapsed time, so a slow UI cannot slow down a song.
         let integrationDelta = Float(min(elapsed, 1.0 / 15.0))
-        return settings.withSceneTransaction {
-            if generation != settings.sceneLoadGeneration {
-                // The new scene is already authoritative. Discard old layer
-                // history WITHOUT writing outgoing values over the new scene.
-                pipeline.prepareForScene(settings.sceneLoadGeneration)
-                music.discardState()
-                generation = settings.sceneLoadGeneration
-            }
-            updateMusic(input: input, settings: settings, pipeline: pipeline,
-                        audio: audio, deltaTime: integrationDelta, timestamp: now)
-            advanceAnimation(elapsed)
-            // The keyframe batch establishes animated targets before smoothing
-            // folds manual offsets into them. Reversing these steps erases a
-            // manual geometry adjustment every frame during playback.
-            settings.interpolateToTargets(deltaTime: integrationDelta)
-            settings.updateLimitFlash(deltaTime: integrationDelta)
-            settings.updateColorSchemeTransition(deltaTime: integrationDelta,
-                                                  mixedImmersionActive: input.mixedImmersion)
-            return EvaluatedSceneFrame.capture(settings, at: now, deltaTime: elapsed)
+        if generation != settings.sceneLoadGeneration {
+            // The new scene is already authoritative. Discard old layer
+            // history WITHOUT writing outgoing values over the new scene.
+            pipeline.prepareForScene(settings.sceneLoadGeneration)
+            music.discardState()
+            generation = settings.sceneLoadGeneration
         }
+        updateMusic(input: input, settings: settings, pipeline: pipeline,
+                    audio: audio, deltaTime: integrationDelta, timestamp: now)
+        advanceAnimation(elapsed)
+        // The keyframe batch establishes animated targets before smoothing
+        // folds manual offsets into them. Reversing these steps erases a
+        // manual geometry adjustment every frame during playback.
+        settings.interpolateToTargets(deltaTime: integrationDelta)
+        settings.updateLimitFlash(deltaTime: integrationDelta)
+        settings.updateColorSchemeTransition(deltaTime: integrationDelta,
+                                              mixedImmersionActive: input.mixedImmersion)
+        return EvaluatedSceneFrame.capture(settings, at: now, deltaTime: elapsed)
     }
 
-    @MainActor
     private func updateMusic(input: SceneFrameInput, settings: RenderSettings,
                              pipeline: ParameterPipeline, audio: AudioFeatureSnapshot,
                              deltaTime: Float, timestamp: TimeInterval) {

@@ -107,6 +107,54 @@ struct SceneFrameEvaluatorTests {
         #expect(pipeline.liveValue(for: ParameterTargetID.Effect.glow)?.base == 0.6)
     }
 
+    @Test("Render-thread evaluation applies this frame's audio and publishes the frame")
+    func liveEvaluation() {
+        let settings = RenderSettings()
+        let pipeline = ParameterPipeline()
+        let evaluator = SceneFrameEvaluator()
+        settings.withPersistenceSuppressed {
+            settings.lightingMode = .audioReactive
+            settings.fractalAudioReactiveEnabled = false
+            settings.bassSensitivity = 1
+            let frame = evaluator.evaluateLive(.init(timestamp: 10), settings: settings,
+                                               pipeline: pipeline, audio: audio(at: 10))
+            #expect(frame.settings.bassLevel == 0.6)
+            #expect(!frame.animationPlaying)
+            #expect(evaluator.latestCompletedFrame()?.timestamp == 10)
+        }
+    }
+
+    @Test("Views requesting the same instant share one render-thread evaluation")
+    func liveEvaluationSharesDuplicateRequests() {
+        let settings = RenderSettings()
+        let pipeline = ParameterPipeline()
+        let evaluator = SceneFrameEvaluator()
+        let first = evaluator.evaluateLive(.init(timestamp: 10), settings: settings,
+                                           pipeline: pipeline, audio: .empty(at: 10))
+        let duplicate = evaluator.evaluateLive(.init(timestamp: 10.0002), settings: settings,
+                                               pipeline: pipeline, audio: .empty(at: 10.0002))
+        let next = evaluator.evaluateLive(.init(timestamp: 10.5), settings: settings,
+                                          pipeline: pipeline, audio: .empty(at: 10.5))
+        #expect(first.timestamp == 10)
+        #expect(duplicate.timestamp == 10)
+        #expect(next.timestamp == 10.5)
+        #expect(next.deltaTime == 0.5)
+    }
+
+    @Test("A clock reset is applied by the next evaluation")
+    func liveEvaluationHonoursClockReset() {
+        let settings = RenderSettings()
+        let pipeline = ParameterPipeline()
+        let evaluator = SceneFrameEvaluator()
+        _ = evaluator.evaluateLive(.init(timestamp: 10), settings: settings,
+                                   pipeline: pipeline, audio: .empty(at: 10))
+        evaluator.resetClock()
+        let resumed = evaluator.evaluateLive(.init(timestamp: 500), settings: settings,
+                                             pipeline: pipeline, audio: .empty(at: 500))
+        #expect(resumed.timestamp == 500)
+        #expect(resumed.deltaTime == 0)
+    }
+
     @Test("Multiple renderers coalesce to the latest input before publishing")
     func coalesces() async {
         let settings = RenderSettings()
