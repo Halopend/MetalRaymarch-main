@@ -503,65 +503,6 @@ struct SceneStatePersistenceTests {
         #expect(!FractalDistanceCache.isEligible(settings: settings.snapshot()))
     }
 
-    @Test("Buddhabrot user controls have a complete session checkpoint")
-    func buddhabrotSessionCheckpoint() throws {
-        let settings = BuddhabrotSettings()
-        settings.power = 11.5
-        settings.renderMode = .volumeRayMarch
-        settings.colorMid = SIMD3<Float>(0.1, 0.7, 0.2)
-        settings.volumeScale = 1.4
-        settings.autoRotate = false
-        settings.maxSplatCount = 131_072
-
-        let data = try JSONEncoder().encode(settings.config)
-        let decoded = try JSONDecoder().decode(BuddhabrotConfig.self, from: data)
-        let restored = BuddhabrotSettings()
-        restored.config = decoded
-
-        #expect(abs(restored.power - 11.5) < 1e-5)
-        #expect(restored.renderMode == .volumeRayMarch)
-        #expect(restored.colorMid == SIMD3<Float>(0.1, 0.7, 0.2))
-        #expect(abs(restored.volumeScale - 1.4) < 1e-5)
-        #expect(restored.autoRotate == false)
-        #expect(restored.maxSplatCount == 131_072)
-        #expect(restored.needsClear)
-    }
-
-    @Test("Buddhabrot restore validates allocation-sensitive and non-finite values")
-    func buddhabrotRestoreValidation() throws {
-        let malformedJSON = """
-        {
-          "resolution": 999999,
-          "power": -40,
-          "maxIterations": 999999,
-          "batchSize": -1,
-          "batchesPerFrame": 99,
-          "normalizationInterval": 0,
-          "maxSplatCount": -5,
-          "splatOpacity": 8,
-          "brightnessScale": -4
-        }
-        """
-        let decoded = try JSONDecoder().decode(BuddhabrotConfig.self, from: Data(malformedJSON.utf8))
-        #expect(decoded.resolution == 756)
-        #expect(decoded.power == 2)
-        #expect(decoded.maxIterations == 500)
-        #expect(decoded.batchSize == 4_096)
-        #expect(decoded.batchesPerFrame == 8)
-        #expect(decoded.normalizationInterval == 1)
-        #expect(decoded.maxSplatCount == 65_536)
-        #expect(decoded.splatOpacity == 1)
-        #expect(decoded.brightnessScale == 0.1)
-
-        var constructed = BuddhabrotConfig()
-        constructed.power = .infinity
-        constructed.colorMid = SIMD3<Float>(.nan, -2, 3)
-        let restored = BuddhabrotSettings()
-        restored.config = constructed
-        #expect(restored.power == 8)
-        #expect(restored.colorMid == SIMD3<Float>(0.6, 0, 1))
-    }
-
     @Test("SharePlay updates cannot disable local comfort")
     func sharePlayComfortPolicy() {
         let source = RenderSettings()

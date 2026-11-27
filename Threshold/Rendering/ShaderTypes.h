@@ -674,9 +674,6 @@ typedef struct
     vector_float3 boundingShapeCenter;
 } TileUniforms;
 
-// Include Buddhabrot types so they're visible through the bridging header
-#include "../Formulas/Buddhabrot/BuddhabrotTypes.h"
-
 #ifdef __METAL_VERSION__
 // Size gates (TECH_DEBT.md #8d): these structs live in the constant address
 // space (not by-value), so the concern is growth awareness + keeping the

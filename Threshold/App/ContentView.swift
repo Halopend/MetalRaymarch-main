@@ -1828,43 +1828,39 @@ struct ContentView: View {
 
     private var contentPanel: some View {
         Group {
-            if appModel.runtimeViewMode == .buddhabrot {
-                BuddhabrotControlsView()
-            } else {
-                switch appModel.navigationStore.currentRoute {
-                case .explore, .shape, .quality:
-                    fractalTabContent
-                case .input(.parameters):
-                    parameterTabContent
-                case .animationLibrary:
-                    animateTabContent
-                case .look(.color), .look(.mapping), .look(.grading):
-                    coloringTabContent
-                case .look(.motion), .look(.surface), .look(.atmosphere):
-                    effectsTabContent
-                case .input, .look(.reactive):
-                    MusicTabContent(cache: cache,
-                                    musicService: appModel.musicService,
-                                    audioHub: appModel.audioHub,
-                                    renderSettings: appModel.renderSettings,
-                                    tabSelection: musicSectionBinding)
-                case .look(.transition):
-                    if let animationManager = appModel.animationManager {
-                        TransitionTabContent(animationManager: animationManager)
-                    } else {
-                        EmptyView()
-                    }
-                case .gestures:
-                    if supportsGestureEditing {
-                        gesturesTabContent
-                    } else {
-                        settingsTabContent
-                    }
-                case .quickToggles:
-                    quickTogglesTabContent
-                case .settings:
+            switch appModel.navigationStore.currentRoute {
+            case .explore, .shape, .quality:
+                fractalTabContent
+            case .input(.parameters):
+                parameterTabContent
+            case .animationLibrary:
+                animateTabContent
+            case .look(.color), .look(.mapping), .look(.grading):
+                coloringTabContent
+            case .look(.motion), .look(.surface), .look(.atmosphere):
+                effectsTabContent
+            case .input, .look(.reactive):
+                MusicTabContent(cache: cache,
+                                musicService: appModel.musicService,
+                                audioHub: appModel.audioHub,
+                                renderSettings: appModel.renderSettings,
+                                tabSelection: musicSectionBinding)
+            case .look(.transition):
+                if let animationManager = appModel.animationManager {
+                    TransitionTabContent(animationManager: animationManager)
+                } else {
+                    EmptyView()
+                }
+            case .gestures:
+                if supportsGestureEditing {
+                    gesturesTabContent
+                } else {
                     settingsTabContent
                 }
+            case .quickToggles:
+                quickTogglesTabContent
+            case .settings:
+                settingsTabContent
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

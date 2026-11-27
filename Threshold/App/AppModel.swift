@@ -197,7 +197,6 @@ class AppModel {
 
     enum RuntimeViewMode: String, Codable {
         case raymarch
-        case buddhabrot
     }
 
     private static let runtimeViewModeDefaultsKey = "AppModel.runtimeViewMode"
@@ -242,15 +241,11 @@ class AppModel {
     /// Presentation hosts use this transient flag to reveal the live renderer
     /// without changing the user's normal controls visibility.
     var isAudioReactivityIsolationPreviewActive = false
-    /// Sanitize the persisted view mode. The Buddhabrot renderer is DORMANT
-    /// (never constructed), but a stale persisted `"buddhabrot"` from an older
-    /// build booted the app into the Buddhabrot-only panel, replacing all
-    /// navigation. Only the live `.raymarch` mode may restore.
+    /// Sanitize the persisted view mode. A stale value from an older build
+    /// (the removed Buddhabrot mode) falls back to `.raymarch`.
     private static func restoredRuntimeViewMode() -> RuntimeViewMode {
         let raw = UserDefaults.standard.string(forKey: runtimeViewModeDefaultsKey)
-        guard raw != RuntimeViewMode.buddhabrot.rawValue,
-              let mode = RuntimeViewMode(rawValue: raw ?? "") else { return .raymarch }
-        return mode
+        return RuntimeViewMode(rawValue: raw ?? "") ?? .raymarch
     }
 
     var runtimeViewMode: RuntimeViewMode = AppModel.restoredRuntimeViewMode() {
@@ -392,8 +387,6 @@ class AppModel {
     nonisolated let parameterPipeline = ParameterPipeline()
     nonisolated let sceneFrameEvaluator = SceneFrameEvaluator()
 
-    // Buddhabrot volume renderer settings (shared between UI and render loop)
-    nonisolated let buddhabrotSettings = BuddhabrotSettings()
 
     // Microphone FFT backend. `AudioHub` owns source selection and publishes
     // the coherent render-facing snapshot; this remains available during the
@@ -854,9 +847,6 @@ class AppModel {
         // persistence, so startup cannot write a half-applied hybrid back into
         // these blobs.
         SettingsPersistence.restoreAll(into: renderSettings)
-        if let buddhabrot = SettingsPersistence.load(BuddhabrotConfig.self, domain: .buddhabrot) {
-            buddhabrotSettings.config = buddhabrot
-        }
 
         // Restore last scene/session state if available. If it carries an
         // embedded formula, install it so custom scenes survive app relaunch.
@@ -941,7 +931,6 @@ class AppModel {
         // user-originated debounced writes; a blanket save of the live renderer
         // would undo the scene mutation boundary and overwrite device defaults.
         SettingsPersistence.flushPendingSaves()
-        SettingsPersistence.save(buddhabrotSettings.config, domain: .buddhabrot)
         // Flush the AnimationManager's 100 ms coalesced hidden-defaults /
         // override writes (they live only in UserDefaults): quit/kill within
         // the coalesce window — or a visionOS SIGKILL teardown that skips the

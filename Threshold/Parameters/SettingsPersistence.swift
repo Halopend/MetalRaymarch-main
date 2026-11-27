@@ -31,7 +31,6 @@ enum SettingsPersistence {
         case safetyBubble   = "cfg.safetyBubble"
         case handAttraction = "cfg.handAttraction"
         case display        = "cfg.display"
-        case buddhabrot     = "cfg.buddhabrot"
         case music          = "cfg.music"
     }
 
