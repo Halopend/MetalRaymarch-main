@@ -1,6 +1,43 @@
 # Threshold 90 fps implementation plan (synthesised from the verified candidates)
 
-Nothing here was built or measured; every figure is a reviewer estimate from the verified candidates unless a baseline file is named. Paths are relative to `/Users/jeanfradet/Documents/Threshold/MetalRaymarch-main`.
+## Status (2026-11-27)
+
+Measured only on the bundled "Bulatov Limit Set" scene, Mac benchmark harness, Debug build, 1920x1080. The Stress test was not run. Nothing has been run on a Vision Pro.
+
+**Measured, Bulatov, gpuMsAvg (fastest frame in brackets):**
+
+| | accel-on | accel-off (raw) |
+|---|---|---|
+| Before (base tree + harness fix, 3 launches) | 18.09 18.13 18.13 (17.3) | 22.23 21.55 21.48 (20.8) |
+| After the speed items (2 and 1 launches, quiet machine) | 12.38 12.38 (12.31) | 15.14 (15.05) |
+| Final tree after the review fixes (3 launches; the first two with the machine busy, load average above 20, the third quiet) | 12.88 13.39 12.38 (12.33) | 17.56 15.62 15.13 (15.08) |
+
+That is -32% accel-on and -30% raw, still above 11.1 ms on this Debug Mac proxy. Steps (21.9 / 27.4) and the PNGs are unchanged from the base tree in every launch; the harness now has one mode.
+
+**Landed**
+- Harness: scene settles on a fixed clock, no window in benchmark launches, waits for the specialized pipeline. `THRESHOLD_BENCHMARK_DEVICE_PARITY=1` bakes the visionOS tier.
+- Item 4 warp type mask (FC index 19): -25%. A mask-only cache miss now falls back to an already-built superset-mask variant before the generic shader (`WarpMaskPipelineFallback`); adding a new warp kind to a non-empty stack still renders generic while its variant compiles.
+- Item 2 scene primitives (20), 2b sphere bubble (21), item 9 smart-advance bake (22), item 10 ray steps out of the key (index 6 is a gap), item 12 GetNormal centre reuse, item 11 convolution loop bounds, item 6 rotation gate.
+- Item 3 position-aware hand-field gate: -12% with a tracked hand and no warp (synthetic palm on Mac).
+- Item 7 Mandelbulb power for Julia / Box-Fold: bakes only an exactly integer power (plain Mandelbulb keeps its 0.01 snap).
+- Item 15 governor on GPU time (`AdaptiveRenderQualityController.swift`), with the review fixes: recovery predicts from a measured fixed + per-pixel cost so it cannot stick at the floor; fallback-pipeline frames are not sampled; GPU timing is latched and loading frames / pauses hold the controller; FPS sheds need a 0.5 s deficit while GPU timing is live; the display-interval estimator ignores anything slower than 85 Hz and needs 4 steady frames.
+- `Scripts/perf-gate.sh` gates on Bulatov (`Baselines/mac-bulatov-1080p-accel-{on,off}.json`).
+
+**Reverted / not shipped**
+- Item 1 bubble early-out: slower (13.6 -> 14.1-14.6 ms parity), reverted.
+- Item 9 cone-coverage AA bake: a further -9% (11.58 ms accel-on) but 124 pixels change (max channel delta 11). Constant exists (index 23); only `THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA` sets it. Needs an owner decision.
+- Item 8 (shadow iterations on Mac): within noise, skipped. Items 5, 13, 14, 16: not attempted.
+
+**Needs a headset**
+- A real frame time. Every number above is a Mac Debug proxy.
+- Item 3 look: with Hands on, pixels outside hand reach now get the same normals as with Hands off (analytic / lean path) instead of finite differences, with a boundary at about 4.5x the influence radius around each hand. If the boundary shows, restore the `handField->enabled != 0` term in `worldFieldsMayAlterDistance` (FractalCommon.h) for the normal decision.
+- Governor tuning: every threshold in `AdaptiveRenderQualityTuning` is a first guess (budget fraction 0.90, settle 0.35 s, recover +0.02 / 2 s, FPS hold 0.5 s). Log `renderQuality`, GPU ms and fps per scene and watch for hunting, especially near the 0.05 floor. Convergence is shown only against a simulated fixed + k*q^2 plant.
+- Whether any supported headset mode is 120 Hz, and that presentation deltas are vsync-quantized (the interval estimator assumes it).
+- Items 6, 7, 11 have no measurement or capture (Bulatov exercises none of them).
+
+---
+
+The plan below was written before any of this was built; its figures are reviewer estimates unless a baseline file is named. Paths are relative to `/Users/jeanfradet/Documents/Threshold/MetalRaymarch-main`.
 
 **Bottom line:** the shader candidates do not plausibly reach 11.1 ms on the Stress test on their own. Realistic image-preserving gain is about 1-2.5 ms of a 27 ms Mac frame; the rest has to come from resolution on device (section 5).
 

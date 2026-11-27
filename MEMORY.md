@@ -292,7 +292,7 @@ compiled at runtime and grafted into the renderer. Unofficial bundle IDs say `co
   hitches≥3, renderQuality<0.65); archive format "THRESH-PERF-1\0" + zlib JSON.
 - Perf tooling: `PerfLog` appends `PerfRunRecord` (headline metric **iterationsAvg**) to Documents/PerfLog/perf-log.jsonl+md
   (repo-root `PERF_LOG.jsonl/md` are manually appended tracked copies). `BenchmarkMode` env `THRESHOLD_BENCHMARK=1`
-  bypasses the power gate; `MacBenchmarkHarness` PLAN/ENV modes; `perf-gate.sh` compares vs `Baselines/mac-stress-1080p-accel-*.json`
+  bypasses the power gate; `MacBenchmarkHarness` PLAN/ENV modes; `perf-gate.sh` runs "Bulatov Limit Set" and compares vs `Baselines/mac-bulatov-1080p-accel-*.json` (was Stress test until 2026-11-27)
   (5% gpuMs / 2% steps tolerance, `--rebaseline`). `RenderTrace` OSSignposter (`com.puppypower.Threshold`/Rendering) ships in Release.
 - SharePlay: `FractalShareActivity` (GroupActivity) + `FractalShareSession` (GroupSessionMessenger; driver/viewer/collaborative,
   last-write-wins, 30 Hz cap, monotonic timestamp dedup; **peers may enable but never remotely disable a safety bubble**);

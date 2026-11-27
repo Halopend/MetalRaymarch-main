@@ -302,6 +302,12 @@ extension Renderer {
         drawableHeight: Int
     ) {
         let shouldLogSlowFrame = consumeSlowFrameLogPermit(nowTime: nowTime, frameTimeSeconds: frameTimeSeconds)
+        adaptiveRenderQuality.recordGPUFrame(
+            ms: gpuMs,
+            renderQuality: frameBreakdown.renderQuality,
+            now: CACurrentMediaTime(),
+            transient: frameBreakdown.fallbackPipeline
+        )
         Self.recordFramePerf(
             frameTimeSeconds: frameTimeSeconds,
             cpuEncodeMs: cpuEncodeMs,

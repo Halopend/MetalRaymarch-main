@@ -15,6 +15,8 @@ struct FramePhaseBreakdown {
     var gpuAllocatedBytes: UInt64?
     var fragmentSpecializationKey: String?
     var pipelineVariant: String?
+    /// Drawn by a fallback pipeline while the exact specialization compiles.
+    var fallbackPipeline = false
 
     static let zero = FramePhaseBreakdown()
 }

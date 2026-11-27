@@ -1418,6 +1418,12 @@ final class ViewportRenderer {
                 customLibrary: custom.library
             )
         }
+        // Same shader with extra warp kernels compiled in: draws identically
+        // and far faster than generic while the exact mask variant compiles.
+        if custom.hash == nil, let standIn = specializedPipelineCache.warpMaskSuperset(for: key) {
+            appModel.isUsingSpecializedPipeline = true
+            return standIn
+        }
         appModel.isUsingSpecializedPipeline = false
         return custom.pipeline ?? genericPipeline
     }

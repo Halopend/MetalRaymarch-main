@@ -1,0 +1,44 @@
+{
+  "buildNumber" : "34",
+  "capturedAt" : "2026-11-27T05:30:06Z",
+  "deviceModel" : "arm64",
+  "gitDirty" : true,
+  "gitSHA" : "5f8a2814292a",
+  "marketingVersion" : "1.0.2",
+  "osVersion" : "27.0.1",
+  "raymarch" : {
+    "baseFractalIterations" : 12,
+    "baseMaxRaySteps" : 200,
+    "boundingSphereSkipEnabled" : false,
+    "coneMarchStrength" : 1,
+    "distanceLODStrength" : 0,
+    "overRelaxationMax" : 1.399999976158142,
+    "shadowsEnabled" : true,
+    "smartAdvanceEnabled" : false,
+    "tileSize" : 0
+  },
+  "scenes" : [
+    {
+      "cpuEncodeMsAvg" : 0.07204947566303115,
+      "drawableHeight" : 1080,
+      "drawableWidth" : 1920,
+      "fpsAvg" : 66.09033146603078,
+      "fpsMin" : 65.61069904630494,
+      "fractalType" : 0,
+      "frames" : 240,
+      "gpuMsAvg" : 15.130806243784415,
+      "gpuMsMax" : 15.24141663685441,
+      "gpuMsMin" : 15.06725000217557,
+      "gpuMsP95" : 15.187958255410194,
+      "holdSeconds" : 0,
+      "iterationsAvg" : 27.428422175395365,
+      "iters" : 12,
+      "name" : "Bulatov Limit Set",
+      "raySteps" : 200,
+      "renderPath" : "mac-offscreen",
+      "tileSize" : 0,
+      "views" : 1
+    }
+  ],
+  "schemaVersion" : 1
+}

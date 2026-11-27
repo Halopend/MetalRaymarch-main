@@ -58,6 +58,14 @@ final class SpecializationCache<Value: Sendable>: Sendable {
         }
     }
 
+    /// A built variant that differs from `key` only by a superset warp-type
+    /// mask (see `WarpMaskPipelineFallback`); used while `key` compiles.
+    func warpMaskSuperset(for key: String) -> Value? {
+        state.withLock { current in
+            WarpMaskPipelineFallback.supersetKey(of: key, in: current.cache.keys).flatMap { current.cache[$0] }
+        }
+    }
+
     func beginBuildIfNeeded(_ key: String,
                             now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> PipelineBuildTicket? {
         state.withLock { current in

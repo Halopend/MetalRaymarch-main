@@ -44,6 +44,11 @@ extension Renderer {
         let exactReady = pipelineCache[identity.cacheKey] != nil
         lastSelectionExpiresAt = exactReady ? .infinity : CFAbsoluteTimeGetCurrent() + 0.25
         lastSelectedVariant = exactReady ? "exact" : (isSpecialized ? "preset" : "generic")
+        if exactReady {
+            fallbackPipelineSince = nil
+        } else if fallbackPipelineSince == nil {
+            fallbackPipelineSince = CFAbsoluteTimeGetCurrent()
+        }
         lastSelectedPipeline = pipeline
         lastSelectedIsSpecialized = isSpecialized
         appModel.isUsingSpecializedPipeline = isSpecialized
@@ -188,8 +193,21 @@ extension Renderer {
             // with new feature gates left runtime-controlled. Shared quality
             // pipelines also bake lighting/secondary counts and are not generally
             // equivalent to this exact request; use the fully generic shader otherwise.
-            if let pipeline = pipelineCache[identity.prewarmed.cacheKey] {
+            //
+            // Before either: a variant that differs only by a superset warp-type
+            // mask is the same shader with extra (unused) warp kernels compiled
+            // in, so enabling/disabling a warp kind does not drop to generic.
+            let prewarmedKey = identity.prewarmed.cacheKey
+            if let key = WarpMaskPipelineFallback.supersetKey(of: cacheKey, in: pipelineCache.keys),
+               let pipeline = pipelineCache[key] {
+                recordPipelineTelemetry(renderSource: "warp-mask-superset")
+                result = pipeline
+            } else if let pipeline = pipelineCache[prewarmedKey] {
                 recordPipelineTelemetry(renderSource: "preset-runtime-features")
+                result = pipeline
+            } else if let key = WarpMaskPipelineFallback.supersetKey(of: prewarmedKey, in: pipelineCache.keys),
+                      let pipeline = pipelineCache[key] {
+                recordPipelineTelemetry(renderSource: "preset-warp-mask-superset")
                 result = pipeline
             } else {
                 recordPipelineTelemetry(renderSource: "generic-fallback")

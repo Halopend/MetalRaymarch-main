@@ -863,9 +863,8 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         }
 
         let mandelbulbPower: Int32? = {
-            guard FormulaCatalog.bakesMandelbulbPower(fractalType),
-                  let rawPower = formulaParamValues?.first else { return nil }
-            return FormulaCatalog.specializedMandelbulbPower(rawPower: rawPower)
+            guard let rawPower = formulaParamValues?.first else { return nil }
+            return FormulaCatalog.specializedMandelbulbPower(fractalType: fractalType, rawPower: rawPower)
         }()
 
         return (

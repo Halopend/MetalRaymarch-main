@@ -3,12 +3,15 @@
 #
 # Runs the headless benchmark harness (THRESHOLD_BENCHMARK=1, hermetic — it
 # ignores and never touches the user's persisted settings) on the canonical
-# "Stress test" scene at 1080p in two configs:
+# "Bulatov Limit Set" scene at 1080p in two configs:
 #
 #   accel-on   the acceleration levers a real install runs with (cone march,
-#              distance LOD, over-relaxation, bounding-sphere skip) — ~19.6 ms
-#   accel-off  raw march at code defaults — ~52 ms, exercises the unaccelerated
+#              distance LOD, over-relaxation, bounding-sphere skip) — ~12.4 ms
+#   accel-off  raw march at code defaults — ~15.1 ms, exercises the unaccelerated
 #              path the levers hide
+#
+# The gate deliberately does NOT run the "Stress test" scene (owner's rule);
+# only the Bulatov scene file is staged into the benchmark store.
 #
 # and fails if either config's gpuMsAvg regresses more than TOLERANCE_PCT vs
 # the checked-in baseline, if the measured steps-to-converge drift (behavior
@@ -29,7 +32,9 @@ cd "$REPO"
 
 TOLERANCE_PCT="${PERF_GATE_TOLERANCE_PCT:-5}"
 STEPS_TOLERANCE_PCT="${PERF_GATE_STEPS_TOLERANCE_PCT:-2}"
-SCENE="Stress test"
+SCENE="Bulatov Limit Set"
+SCENE_FILE="Bulatov_Limit_Set.threshscene"
+BASELINE_PREFIX="mac-bulatov-1080p"
 SIZE="1920x1080"
 ACCEL_QC="coneMarchStrength=1,distanceLODStrength=0.98,overRelaxationMax=1.6,boundingSphereSkipEnabled=1"
 BASE="$REPO/Baselines"
@@ -68,7 +73,7 @@ trap 'rm -rf "$WORK"' EXIT
 # unsigned debug build cannot resolve). Stage it into a temp store root and
 # point the app there via THRESHOLD_BENCHMARK_STORE_ROOT.
 mkdir -p "$WORK/store/Scenes"
-cp "$REPO/Baselines/scenes/"*.threshscene "$WORK/store/Scenes/"
+cp "$REPO/Baselines/scenes/$SCENE_FILE" "$WORK/store/Scenes/"
 
 run_config() { # $1=name  $2=qc-override ("" for none)
     local name="$1" qc="$2"
@@ -109,8 +114,8 @@ if bad:
     sys.exit(1)
 EOF
     mkdir -p "$BASE/png-accel-on" "$BASE/png-accel-off"
-    cp "$WORK/accel-on.json"  "$BASE/mac-stress-1080p-accel-on.json"
-    cp "$WORK/accel-off.json" "$BASE/mac-stress-1080p-accel-off.json"
+    cp "$WORK/accel-on.json"  "$BASE/$BASELINE_PREFIX-accel-on.json"
+    cp "$WORK/accel-off.json" "$BASE/$BASELINE_PREFIX-accel-off.json"
     cp "$WORK/png-accel-on/$SCENE.png"  "$BASE/png-accel-on/"
     cp "$WORK/png-accel-off/$SCENE.png" "$BASE/png-accel-off/"
     echo "==> REBASELINED. Review + commit the Baselines/ changes."
@@ -118,9 +123,9 @@ EOF
 fi
 
 rc=0
-python3 - "$WORK" "$BASE" "$TOLERANCE_PCT" "$STEPS_TOLERANCE_PCT" "$SCENE" <<'EOF' || rc=$?
+python3 - "$WORK" "$BASE" "$TOLERANCE_PCT" "$STEPS_TOLERANCE_PCT" "$SCENE" "$BASELINE_PREFIX" <<'EOF' || rc=$?
 import json, sys, pathlib
-work, base, tol, steps_tol, scene = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5]
+work, base, tol, steps_tol, scene, prefix = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5], sys.argv[6]
 fail = False
 
 def instrumentation_loss(record):
@@ -133,7 +138,7 @@ def instrumentation_loss(record):
 
 for name in ("accel-on", "accel-off"):
     cur = json.load(open(work / f"{name}.json"))["scenes"][0]
-    ref = json.load(open(base / f"mac-stress-1080p-{name}.json"))["scenes"][0]
+    ref = json.load(open(base / f"{prefix}-{name}.json"))["scenes"][0]
     loss = instrumentation_loss(cur)
     if loss:
         print(f"{name}: INSTRUMENTATION LOSS — zero {', '.join(loss)}; failing the gate instead of reading it as an improvement.")

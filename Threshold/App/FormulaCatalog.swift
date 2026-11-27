@@ -121,8 +121,17 @@ final class FormulaCatalog: Sendable {
 
     static func specializedMandelbulbPower(fractalType: FractalModelType,
                                            formulaParams: FormulaParams) -> Int32? {
+        specializedMandelbulbPower(fractalType: fractalType, rawPower: getParam(formulaParams, index: 0))
+    }
+
+    static func specializedMandelbulbPower(fractalType: FractalModelType, rawPower: Float) -> Int32? {
         guard bakesMandelbulbPower(fractalType) else { return nil }
-        return specializedMandelbulbPower(rawPower: getParam(formulaParams, index: 0))
+        // Plain Mandelbulb has always snapped a power within 0.01 of a
+        // specialized integer. The Julia and Box-Fold variants rendered the
+        // runtime value until now, so they bake only an exact integer: a
+        // near-integer or animated power keeps its previous surface.
+        guard fractalType == .mandelbulb || rawPower == roundf(rawPower) else { return nil }
+        return specializedMandelbulbPower(rawPower: rawPower)
     }
     
     /// Capturing under one lock keeps parameter defaults, capability gates, and

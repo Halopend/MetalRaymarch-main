@@ -134,10 +134,14 @@ actor Renderer {
     var lastPresentationTime: LayerRenderer.Clock.Instant?
     var smoothedFPS: Double = 0
 
-    // FPS-holding governor: lowers the applied compositor Render Quality when the
-    // frame rate sags and recovers toward the user's slider (the ceiling) when it
-    // has headroom. Driven once per frame from `smoothedFPS`.
+    // Frame-budget governor: lowers the applied compositor Render Quality when
+    // GPU frame time exceeds the display's frame budget and recovers toward the
+    // user's slider (the ceiling) when it has headroom. Updated once per frame;
+    // GPU times arrive from `recordFramePerf`, FPS is a secondary signal.
     var adaptiveRenderQuality = AdaptiveRenderQualityController()
+    // Display frame interval, estimated from presentation-time deltas (the
+    // compositor reports no refresh rate). Sets the governor's GPU budget.
+    var displayFrameInterval = DisplayFrameIntervalEstimator()
 
     // Last render-quality target pushed to layerRenderer.renderQuality. The
     // compositor smooths transitions, so we only re-set it when the target
@@ -676,6 +680,10 @@ actor Renderer {
     var lastSelectedIdentity: FragmentPipelineIdentity?
     var lastSelectionExpiresAt: TimeInterval = 0
     var lastSelectedVariant = "generic"
+    /// When the current selection started being served by a fallback (generic
+    /// or runtime-gated) pipeline; nil while the exact one is bound.
+    var fallbackPipelineSince: TimeInterval?
+    static let fallbackPipelineGovernorHold: TimeInterval = 8
     var lastSelectedPipeline: MTLRenderPipelineState?
     var lastSelectedIsSpecialized: Bool = false
     
@@ -751,10 +759,10 @@ actor Renderer {
         // drawable, so the drawable is sized for the requested quality. This is the
         // visionOS-native (and foveation-aware) resolution control — see
         // applyRenderQualityIfNeeded. The user's Render Quality slider is the
-        // ceiling; the adaptive governor lowers the applied value to hold FPS and
-        // recovers toward the ceiling when there's headroom (no-op when disabled).
-        // smoothedFPS is the prior frame's value here (updated later this frame),
-        // which is exactly the signal we want for this frame's decision.
+        // ceiling; the adaptive governor lowers the applied value to keep GPU time
+        // inside the display's frame budget and recovers toward the ceiling when
+        // there's headroom (no-op when disabled). smoothedFPS is the prior frame's
+        // value here (updated later this frame); GPU times lag a few frames.
         let renderQualityCeiling = appModel.renderSettings.renderQuality
         let effectiveRenderQuality = adaptiveRenderQuality.update(
             smoothedFPS: smoothedFPS,
@@ -763,7 +771,8 @@ actor Renderer {
             // policy, so the governor floor is the constant global minimum.
             sceneFloor: QualityConfig.visionMinRenderQuality,
             now: CACurrentMediaTime(),
-            enabled: appModel.renderSettings.adaptiveRenderQualityEnabled
+            enabled: appModel.renderSettings.adaptiveRenderQualityEnabled,
+            frameInterval: displayFrameInterval.interval
         )
         applyRenderQualityIfNeeded(renderQuality: effectiveRenderQuality)
         frameBreakdown.renderQuality = effectiveRenderQuality
@@ -903,6 +912,7 @@ actor Renderer {
         let drawableRenderContext = beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable)
         func presentLoadingFrame() {
             lastPresentationTime = nil
+            adaptiveRenderQuality.holdForNonSceneFrame(now: CACurrentMediaTime())
             guard encodeLoadingFrame(commandBuffer: commandBuffer, drawable: drawable),
                   encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable) else { return }
             drawable.encodePresent(commandBuffer: commandBuffer)
@@ -918,6 +928,7 @@ actor Renderer {
         // benchmark stream, and adaptive-quality feedback.
         // Calculate deltaTime (clamped only on the fast side for FPS tracking; pose smoothing removed)
         let rawDelta = lastPresentationTime.map { $0.duration(to: presentationTime).timeInterval } ?? (1.0 / 90.0)
+        if lastPresentationTime != nil { displayFrameInterval.observe(delta: rawDelta) }
         let deltaTime = max(1.0 / 240.0, rawDelta)  // Allow slow frames to surface instead of capping at 30 FPS
         cachedDeltaTime = Float(deltaTime)  // Cache for use in updateGameState and other methods
 
@@ -985,6 +996,11 @@ actor Renderer {
         renderEncoder.setFrontFacing(.counterClockwise)
 
         renderEncoder.setRenderPipelineState(prepared.pipeline)
+        // Fallback-pipeline frames are not steady-state cost for the governor.
+        // Bounded, so a build that keeps failing does not blind it for good.
+        frameBreakdown.fallbackPipeline = fallbackPipelineSince.map {
+            CFAbsoluteTimeGetCurrent() - $0 < Self.fallbackPipelineGovernorHold
+        } ?? false
         if BenchmarkManager.shared.isCapturing {
             frameBreakdown.fragmentSpecializationKey = lastSelectedIdentity?.cacheKey
             frameBreakdown.pipelineVariant = lastSelectedVariant
