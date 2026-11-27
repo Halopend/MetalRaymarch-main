@@ -68,7 +68,7 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     FCIndexShareShadows        = 10, // bool: Share shadows (set in shader)
     FCIndexShadowsEnabled      = 11, // bool: Toggle shadow computation
     FCIndexMandelbulbPower     = 12, // int: Bake Mandelbulb power for fastPowR optimization
-    FCIndexHasEnvScrunch       = 16, // bool: Compile out the environment-scrunch DE tail when unused
+    // 16 was FCIndexHasEnvScrunch (removed); the slot stays unused.
     FCIndexSphereProjection    = 17, // bool: Compile out per-fold sphere projection when unused
     FCIndexHasHandField        = 18, // bool: Compile out the tracked-hand DE tail when unused
 };
@@ -311,62 +311,18 @@ typedef struct
 // directly in the frame-uniform block: eight objects cost 256 bytes but avoid a
 // second mutable bindless allocation and keep all render paths in lockstep.
 #define kMaxScenePrimitives 8
-#define BENCHY_SDF_DIM 96
 typedef struct
 {
     vector_float4 positionScale;  // xyz = model-space position, w = uniform scale
     vector_float4 dimensionsKind; // xyz = kind-specific dimensions, w = stable selector
 } ScenePrimitiveGPU;
 
-// === ENVIRONMENT SCRUNCH (scanned-room proximity field) ===
-// The scanned surroundings (visionOS scene-reconstruction mesh) are baked on
-// the CPU into a band-limited unsigned distance grid in WORLD meters. Desktop
-// pipelines compile this field out entirely. The DE samples it and applies a mixed
-// positive/negative field — a smooth-union "hug" shell at a small standoff
-// above real surfaces plus a smooth-subtraction clearance at the surface
-// itself — so the fractal scrunches/bulges around the room and its objects
-// (the hand-attraction model applied to the environment).
-#define ENV_SCRUNCH_DIM 64   // grid resolution per axis (half floats, DIM^3)
+// The scene-object block: analytic objects use dimensionsKind directly.
 typedef struct
 {
-    int enabled;              // 0 = off (grid is never dereferenced)
-    float strength;           // 0..1 blend toward the scrunched field
-    float bandModel;          // engage band around surfaces, model units
-    float softModel;          // smooth-blend k, model units
-    float hugModel;           // bulge-shell standoff above surfaces, model units
-    float carveModel;         // clearance kept empty around surfaces, model units
-    float metersToModel;      // world meters → model units distance scale
-    int mode;                 // 0 = Scrunch (bulge around surfaces), 1 = Shell (render only within band of surfaces)
-    matrix_float4x4 modelToGrid; // model space → grid texel coords (0..DIM)
-    uint64_t gridAddress;     // MTLBuffer.gpuAddress of half[DIM^3] distances (meters); 0 = none
-    // === CONTAINMENT (clip to the scanned room box) ===
-    // The grid is UNSIGNED distance, so any surface-keyed effect mirrors on both
-    // sides of a wall → an "outside shell"/doubling. Clipping the fractal to the
-    // scanned surfaces' AABB (in grid coords, so `modelToGrid` handles rotation)
-    // restores a sign and cuts the mirror. 0 = off, 1 = hard clip, 2 = soft blend.
-    int containMode;
-    float containFeatherModel;  // soft-blend feather half-width, model units (mode 2)
-    // The bake's far-distance clamp converted to MODEL units. envScrunchSample
-    // returns this for out-of-grid points ("far from every scanned surface"),
-    // so Shell mode cuts space beyond the grid instead of skinning its
-    // boundary. Carried here (from EnvironmentSDFGrid.clampFar at build time)
-    // so the shader and the bake can never drift (TECH_DEBT.md #19).
-    float farClampModel;
-    vector_float3 containMinGrid; // room AABB min, grid texel coords
-    vector_float3 containMaxGrid; // room AABB max, grid texel coords
-    vector_float3 cellModel;      // model units per grid cell, per axis (metric box SDF)
-    // Headset/camera position in model space. Shell mode uses this to keep the
-    // shell on the viewer-visible side of scanned surfaces instead of the
-    // mirrored "outside" side of the unsigned distance field.
-    vector_float3 viewerModel;
-
-    // Scene object union. Benchy instances share one immutable signed-distance
-    // volume; analytic objects use dimensionsKind directly.
     ScenePrimitiveGPU scenePrimitives[kMaxScenePrimitives];
     int scenePrimitiveCount;
-    int _scenePrimitivePad0;
-    uint64_t benchySDFAddress; // half[BENCHY_SDF_DIM^3], canonical local units
-} EnvScrunchParams;
+} SceneFieldParams;
 
 // === FRACTAL DISTANCE CACHE (conservative distance-field grid) ===
 // The fractal DE itself baked into a low-res MODEL-space grid of PROVABLY
@@ -383,7 +339,7 @@ typedef struct
 // never stale and static frames pay nothing. Model space makes it ZOOM-
 // INVARIANT: camera motion and detail-scale zoom never dirty it.
 // CPU-side gating (see FractalDistanceCache.swift): enabled only for stable,
-// unprojected Mandelboxes without distance-reducing hands, env scrunch, or
+// unprojected Mandelboxes without distance-reducing hands or
 // distance-LOD. Safety-bubble subtraction is compatible because it can only
 // increase the canonical distance.
 #define DIST_CACHE_DIM 128   // grid resolution per axis (uint8 fixed-point, DIM^3)
@@ -399,7 +355,7 @@ typedef struct
 // Hand Attraction + forearm capsules, grouped so the block lives ONCE in the
 // constant Uniforms/TileUniforms buffer and FractalParams (by-value through
 // the DE hot path) carries only a `constant HandFieldParams*` — the same
-// pointer indirection as SpaceWarpOp/EnvScrunchParams (TECH_DEBT.md #8d: the
+// pointer indirection as SpaceWarpOp/SceneFieldParams (TECH_DEBT.md #8d: the
 // flat copy of these fields was 168 B of the 320 B FractalParams).
 // Hand active flags ride in the position .w lanes (1 = tracked / 0) to avoid
 // float3+int padding waste.
@@ -540,7 +496,7 @@ typedef struct
     float boundAmbientStrength;
     matrix_float4x4 modelToBoundSpaceMatrix; // march/model space → centered room meters
 
-    EnvScrunchParams envScrunch;        // scanned-environment scrunch field (grid via bindless address)
+    SceneFieldParams sceneFields;       // scene-level SDF objects
 
     // Conservative fractal distance cache (grid via bindless address).
     // Mac fragment path only for now; zero/disabled elsewhere.
@@ -661,7 +617,7 @@ typedef struct
     float boundAmbientStrength;         // room-derived ambient occlusion, 0 = off (see Uniforms)
     matrix_float4x4 modelToBoundSpaceMatrix; // march/model space → centered room meters
 
-    EnvScrunchParams envScrunch;        // scanned-environment scrunch field (grid via bindless address)
+    SceneFieldParams sceneFields;       // scene-level SDF objects
     // Bounding Shape family/preset — same encoding as Uniforms.boundingShapeType /
     // safetyBubbleShape (0...1 sphere→cube morph, 2...6 platonic solids). The
     // compute tile path has no per-hit edge fade, so it HARD-clips hits outside
@@ -681,16 +637,14 @@ typedef struct
 // conscious act. If you added a field on purpose, bump the bound in the same
 // commit. EmbeddedMetalSources.swift is regenerated automatically. The by-value
 // FractalParams gate lives next to its definition in Shaders.metal.
-// 2026-07-04: +48 B in both — EnvScrunchParams gained the containment box
-// (containMode/Feather + 3× grid-space float3), 112 → 160 B.
 // 2026-07-05: Uniforms +48 B — DistanceCacheParams (fractal distance cache,
 // Mac fragment path), 1936 → 1984. TileUniforms unchanged.
 // 2026-07-06: both +16 B — boundingShapeCenter (vector_float3) so the Linear
 // Rail moves content INSIDE a pinned Bounding Shape instead of dragging the
 // shape along, 1984 → 2048 bound.
-// 2026-07-26: both +272 B — eight fixed scene-SDF records + shared Benchy
-// volume address. The hot FractalParams struct is unchanged; records remain
-// behind its existing EnvScrunchParams pointer.
+// 2026-07-26: both +272 B — eight fixed scene-SDF records. The hot
+// FractalParams struct is unchanged; records sit behind a SceneFieldParams
+// pointer.
 // 2026-11-12: +192 B — independent surface effect parameter bank and selectors.
 static_assert(sizeof(Uniforms) <= 2528,
               "Uniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");

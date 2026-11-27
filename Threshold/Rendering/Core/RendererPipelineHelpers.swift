@@ -66,7 +66,6 @@ extension Renderer {
         var shadowIterations: Int32?       // FC index 1
         var safetyBubbleEnabled: Bool?     // FC index 2
         var hasSpaceWarp: Bool?            // FC index 3 — nil leaves it undefined (shader defaults ON = full stack)
-        var hasEnvScrunch: Bool?           // FC index 16 — nil leaves it undefined (shader defaults ON = scrunch code present)
         var hasHandField: Bool?            // FC index 18 — nil leaves it undefined (shader defaults ON = hand-field code present)
         var qualityMode: Int32?            // FC index 4 (0=high, 1=medium, 2=low)
         var debugHierarchical: Bool?       // FC index 5
@@ -95,9 +94,6 @@ extension Renderer {
             }
             if var sw = hasSpaceWarp {
                 constants.setConstantValue(&sw, type: .bool, index: FunctionConstantIndex.hasSpaceWarp.rawValue)
-            }
-            if var es = hasEnvScrunch {
-                constants.setConstantValue(&es, type: .bool, index: FunctionConstantIndex.hasEnvScrunch.rawValue)
             }
             if var hasHands = hasHandField {
                 constants.setConstantValue(&hasHands, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)

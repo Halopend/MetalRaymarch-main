@@ -116,6 +116,7 @@ final class MusicReactiveEngine {
                  pipeline: ParameterPipeline,
                  timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         layerActive = true
+        isIdle = false
 
         let sceneGeneration = settings.sceneLoadGeneration
         if let last = lastSceneLoadGeneration, last != sceneGeneration {
@@ -345,8 +346,11 @@ final class MusicReactiveEngine {
     }
 
     /// Forget the outgoing scene without restoring any of its parameter values.
+    private var isIdle = false
+
     func discardState() {
         layerActive = false
+        isIdle = false
         lastSceneLoadGeneration = nil
         clearCurveState()
         resetDamping()
@@ -355,6 +359,10 @@ final class MusicReactiveEngine {
     /// Clears the active music layer (if any) and resets all per-target and
     /// damping state. Call when music reactivity is disabled or sources go away.
     func reset(settings: RenderSettings, pipeline: ParameterPipeline) {
+        // Called every frame while music modulation is off; only the first call
+        // after activity (or a scene change) has anything to clear.
+        guard !isIdle else { return }
+        isIdle = true
         if layerActive {
             pipeline.clearMusicLayers(settings: settings)
         }

@@ -49,7 +49,7 @@ struct SceneFrameEvaluatorTests {
             _ = evaluator.evaluate(.init(timestamp: time), settings: settings,
                                    pipeline: pipeline, audio: .empty(at: time)) { deltas.append($0) }
         }
-        #expect(deltas == [0, 0.5, 0, 0, 0.5])
+        #expect(deltas == [0, 0.5, 0.5])
     }
 
     @Test("Turning off an audio mode clears levels instead of retaining the last beat")
@@ -116,7 +116,7 @@ struct SceneFrameEvaluatorTests {
             settings.lightingMode = .audioReactive
             settings.fractalAudioReactiveEnabled = false
             settings.bassSensitivity = 1
-            let frame = evaluator.evaluateLive(.init(timestamp: 10), settings: settings,
+            let frame = evaluator.evaluate(.init(timestamp: 10), settings: settings,
                                                pipeline: pipeline, audio: audio(at: 10))
             #expect(frame.settings.bassLevel == 0.6)
             #expect(!frame.animationPlaying)
@@ -129,11 +129,11 @@ struct SceneFrameEvaluatorTests {
         let settings = RenderSettings()
         let pipeline = ParameterPipeline()
         let evaluator = SceneFrameEvaluator()
-        let first = evaluator.evaluateLive(.init(timestamp: 10), settings: settings,
+        let first = evaluator.evaluate(.init(timestamp: 10), settings: settings,
                                            pipeline: pipeline, audio: .empty(at: 10))
-        let duplicate = evaluator.evaluateLive(.init(timestamp: 10.0002), settings: settings,
+        let duplicate = evaluator.evaluate(.init(timestamp: 10.0002), settings: settings,
                                                pipeline: pipeline, audio: .empty(at: 10.0002))
-        let next = evaluator.evaluateLive(.init(timestamp: 10.5), settings: settings,
+        let next = evaluator.evaluate(.init(timestamp: 10.5), settings: settings,
                                           pipeline: pipeline, audio: .empty(at: 10.5))
         #expect(first.timestamp == 10)
         #expect(duplicate.timestamp == 10)
@@ -146,31 +146,13 @@ struct SceneFrameEvaluatorTests {
         let settings = RenderSettings()
         let pipeline = ParameterPipeline()
         let evaluator = SceneFrameEvaluator()
-        _ = evaluator.evaluateLive(.init(timestamp: 10), settings: settings,
+        _ = evaluator.evaluate(.init(timestamp: 10), settings: settings,
                                    pipeline: pipeline, audio: .empty(at: 10))
         evaluator.resetClock()
-        let resumed = evaluator.evaluateLive(.init(timestamp: 500), settings: settings,
+        let resumed = evaluator.evaluate(.init(timestamp: 500), settings: settings,
                                              pipeline: pipeline, audio: .empty(at: 500))
         #expect(resumed.timestamp == 500)
         #expect(resumed.deltaTime == 0)
-    }
-
-    @Test("Multiple renderers coalesce to the latest input before publishing")
-    func coalesces() async {
-        let settings = RenderSettings()
-        let evaluator = SceneFrameEvaluator()
-        var times: [Double] = []
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            let evaluate: @MainActor @Sendable (SceneFrameInput) -> EvaluatedSceneFrame = { input in
-                times.append(input.timestamp)
-                done.resume()
-                return .capture(settings, at: input.timestamp)
-            }
-            _ = evaluator.request(.init(timestamp: 10), settings: settings, evaluate: evaluate)
-            _ = evaluator.request(.init(timestamp: 11), settings: settings, evaluate: evaluate)
-        }
-        #expect(times == [11])
-        #expect(evaluator.latestCompletedFrame()?.timestamp == 11)
     }
 }
 

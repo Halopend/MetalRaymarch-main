@@ -15,10 +15,6 @@ enum DisplayFormat {
     }
 }
 
-// NOTE: SharePlay UI (formerly `SharePlayControlsView`) is intentionally not
-// shipped. The backend (`FractalShareSession` / `FractalShareActivity`) is kept
-// for future use but no view exposes it, so the feature is dormant.
-
 // MARK: - Menu Adjustment Environment
 
 enum VisionSliderFocusSettings {

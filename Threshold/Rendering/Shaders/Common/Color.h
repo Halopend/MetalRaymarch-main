@@ -476,7 +476,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         int normalIters = ReducedSecondaryIterations(iterations, type, false);
         float e = max(distance * 0.0005f, 0.0001f);
         // Probe the same final composed field as the primary march. In
-        // particular, Environment Scrunch stays anchored in original model/world
+        // particular, the hand field stays anchored in original model/world
         // space instead of being sampled at the warped Mandelbox coordinates.
         // Use the same reduced iteration count for center and probes. Comparing
         // reduced probes against the full-iteration cached center injects a

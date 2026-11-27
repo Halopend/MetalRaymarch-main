@@ -34,7 +34,6 @@
 //       * usedAudioReactive (Int64)
 //       * usedHandGestures (Int64)
 //       * usedRecording (Int64)
-//       * usedSharePlay (Int64)
 //       * usedGradientColoring (Int64)
 //       * usedAnimation (Int64)
 //       * presetsLoaded (Int64)
@@ -82,7 +81,6 @@ struct UsageSnapshot: Codable, Sendable {
     var usedAudioReactive: Bool
     var usedHandGestures: Bool
     var usedRecording: Bool
-    var usedSharePlay: Bool
     var usedGradientColoring: Bool
     var usedAnimation: Bool
     
@@ -155,7 +153,6 @@ private actor UsageCloudKitUploader {
         record["usedAudioReactive"] = snapshot.usedAudioReactive ? 1 : 0
         record["usedHandGestures"] = snapshot.usedHandGestures ? 1 : 0
         record["usedRecording"] = snapshot.usedRecording ? 1 : 0
-        record["usedSharePlay"] = snapshot.usedSharePlay ? 1 : 0
         record["usedGradientColoring"] = snapshot.usedGradientColoring ? 1 : 0
         record["usedAnimation"] = snapshot.usedAnimation ? 1 : 0
         if let value = jsonString(snapshot.fractalTypeDistribution) { record["fractalTypeDistribution"] = value }
@@ -265,7 +262,6 @@ final class UsageAnalytics {
     private var usedAudioReactive = false
     private var usedHandGestures = false
     private var usedRecording = false
-    private var usedSharePlay = false
     private var usedGradientColoring = false
     private var usedAnimation = false
     
@@ -443,7 +439,6 @@ final class UsageAnalytics {
             usedAudioReactive: usedAudioReactive,
             usedHandGestures: usedHandGestures,
             usedRecording: usedRecording,
-            usedSharePlay: usedSharePlay,
             usedGradientColoring: usedGradientColoring,
             usedAnimation: usedAnimation,
             fractalTypeDistribution: fractalTypeDist,
@@ -533,12 +528,6 @@ final class UsageAnalytics {
         usedHandGestures = true
     }
     
-    
-    /// Mark that SharePlay was used
-    func trackSharePlayUsed() {
-        guard analyticsEnabled else { return }
-        usedSharePlay = true
-    }
     
     /// Mark that animation playback was used
     func trackAnimationUsed() {

@@ -153,7 +153,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         let shadowsEnabled: Bool
         let sphereProjectionEnabled: Bool
         let hasSpaceWarp: Bool
-        let hasEnvScrunch: Bool
         let hasHandField: Bool
         let customLibrary: MTLLibrary?
     }
@@ -205,7 +204,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
                 do {
                     let constants = MTLFunctionConstantValues()
                     var disabled = false
-                    constants.setConstantValue(&disabled, type: .bool, index: FunctionConstantIndex.hasEnvScrunch.rawValue)
                     constants.setConstantValue(&disabled, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
                     let descriptor = MTLRenderPipelineDescriptor()
                     descriptor.vertexFunction = library.makeFunction(name: "screenshotVertexShader")
@@ -307,8 +305,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         constants.setConstantValue(&sphereProjection, type: .bool, index: FunctionConstantIndex.sphereProjectionEnabled.rawValue)
         var spaceWarp = request.hasSpaceWarp
         constants.setConstantValue(&spaceWarp, type: .bool, index: FunctionConstantIndex.hasSpaceWarp.rawValue)
-        var environment = request.hasEnvScrunch
-        constants.setConstantValue(&environment, type: .bool, index: FunctionConstantIndex.hasEnvScrunch.rawValue)
         var handField = request.hasHandField
         constants.setConstantValue(&handField, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
 

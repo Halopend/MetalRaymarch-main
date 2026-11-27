@@ -37,10 +37,6 @@ struct TransformationsSection: View {
     @State private var expandedGroups: Set<UUID> = []
     @State private var expandedOperationIDs: Set<UUID> = []
     @State private var expandedTechnicalDetailIDs: Set<UUID> = []
-    @SceneStorage("Transformations.educationEquationDraft.v1")
-    private var legacyEquationDraft = ""
-    @SceneStorage("Transformations.focusedEquationRawID.v1")
-    private var legacyFocusedEquationRawID = -1
     @SceneStorage("Transformations.educationEquationDrafts.v2")
     private var equationDraftsRaw = ""
     @SceneStorage("Transformations.focusedEquationLessonID.v2")
@@ -52,8 +48,6 @@ struct TransformationsSection: View {
     private var experienceModeRaw = TransformationExperienceMode.justUse.rawValue
     @AppStorage(TransformationUnlockProgress.defaultsKey)
     private var mappedLessonIDsRaw = ""
-    @AppStorage(TransformationUnlockProgress.legacyDefaultsKey)
-    private var legacyMappedTransformationIDsRaw = ""
 
     private var ops: [SpaceWarpOpValue] {
         // Observe structure only. Slider samples mutate the ignored value mirror and
@@ -68,10 +62,7 @@ struct TransformationsSection: View {
         .justUse
     }
     private var mappedLessonIDs: Set<TransformationLessonID> {
-        TransformationUnlockProgress.decode(
-            mappedLessonIDsRaw,
-            legacyEncoded: legacyMappedTransformationIDsRaw
-        )
+        TransformationUnlockProgress.decode(mappedLessonIDsRaw)
     }
     private var mappedTransformationIDs: Set<Int32> {
         TransformationUnlockProgress.runtimeKindIDs(from: mappedLessonIDs)
@@ -259,9 +250,7 @@ struct TransformationsSection: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))
         .onAppear {
-            migrateLegacyLessonProgressIfNeeded()
             initializeFocusedEquationIfNeeded()
-            migrateLegacyEquationDraftIfNeeded()
             synchronizeRuntimeInteractionAccess(
                 mode: experienceMode,
                 mappedIDs: mappedTransformationIDs
@@ -277,22 +266,12 @@ struct TransformationsSection: View {
             synchronizeRuntimeInteractionAccess(
                 mode: experienceMode,
                 mappedIDs: TransformationUnlockProgress.runtimeKindIDs(
-                    from: TransformationUnlockProgress.decode(
-                        currentRaw,
-                        legacyEncoded: legacyMappedTransformationIDsRaw
-                    )
+                    from: TransformationUnlockProgress.decode(currentRaw)
                 )
             )
             reconcileEducationPresentation(
                 previousRaw: previousRaw,
                 currentRaw: currentRaw
-            )
-        }
-        .onChange(of: legacyMappedTransformationIDsRaw) { _, _ in
-            migrateLegacyLessonProgressIfNeeded()
-            synchronizeRuntimeInteractionAccess(
-                mode: experienceMode,
-                mappedIDs: mappedTransformationIDs
             )
         }
         .onChange(of: experienceModeRaw) { _, currentRaw in
@@ -453,65 +432,18 @@ struct TransformationsSection: View {
         focusedEquationLessonIDRaw = id?.rawValue ?? ""
     }
 
-    private func migrateLegacyLessonProgressIfNeeded() {
-        let migrated = TransformationUnlockProgress.migratedEncoding(
-            mappedLessonIDsRaw,
-            legacyEncoded: legacyMappedTransformationIDsRaw
-        )
-        guard migrated != mappedLessonIDsRaw else { return }
-        mappedLessonIDsRaw = migrated
-    }
-
     private func initializeFocusedEquationIfNeeded() {
         guard focusedEquationID == nil else { return }
-        if !legacyEquationDraft.isEmpty,
-           let legacyLessonID = legacyDraftLessonID,
-           educationGuideLessons.contains(where: { $0.id == legacyLessonID }) {
-            focusEquation(legacyLessonID)
-            return
-        }
         guard let initial = TransformationEducationPath.preferredLesson(
             mappedIDs: mappedLessonIDs
         ) else { return }
         focusEquation(initial.id)
     }
 
-    private func migrateLegacyEquationDraftIfNeeded() {
-        guard !legacyEquationDraft.isEmpty,
-              let lessonID = legacyDraftLessonID else { return }
-        if TransformationEquationDraftStore.draft(
-            for: lessonID,
-            in: equationDraftsRaw
-        ).isEmpty {
-            equationDraftsRaw = TransformationEquationDraftStore.update(
-                legacyEquationDraft,
-                for: lessonID,
-                in: equationDraftsRaw
-            )
-        }
-        legacyEquationDraft = ""
-        legacyFocusedEquationRawID = -1
-    }
-
-    /// V1 stored one draft plus a renderer raw ID. `-1` meant the original
-    /// default lesson (Mirror); preserve that historical meaning even though V2
-    /// intentionally starts new learners with the simpler Scale lesson.
-    private var legacyDraftLessonID: TransformationLessonID? {
-        TransformationEquationDraftStore.legacyLessonID(
-            focusedRawID: legacyFocusedEquationRawID
-        )
-    }
-
     private func reconcileEducationPresentation(previousRaw: String,
                                                 currentRaw: String) {
-        let previous = TransformationUnlockProgress.decode(
-            previousRaw,
-            legacyEncoded: legacyMappedTransformationIDsRaw
-        )
-        let current = TransformationUnlockProgress.decode(
-            currentRaw,
-            legacyEncoded: legacyMappedTransformationIDsRaw
-        )
+        let previous = TransformationUnlockProgress.decode(previousRaw)
+        let current = TransformationUnlockProgress.decode(currentRaw)
         guard previous != current else { return }
 
         if pendingNextEquationID != nil {

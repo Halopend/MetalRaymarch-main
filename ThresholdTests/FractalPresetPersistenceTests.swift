@@ -11,11 +11,7 @@
 //  exception: the Bound-to-Space room clip — its enable+mode are scene-authored
 //  art (round-trip tested below). The manual room dims ride along for now, but
 //  intent (2026-07-04) is auto-sizing from the sensed room, manual dims a
-//  Mac/dev fallback — see REBUILD_ARCHITECTURE.md §4.5. Environment Scrunch's
-//  PARAMETERS (mode/strength/reach/contain) are now scene-authored too (reverses
-//  the earlier envScrunchStaysDeviceLocal decision, TECH_DEBT.md #14) — round-trip
-//  tested below. Only the scanned-room SDF grid stays live/device-local: it
-//  describes the user's physical space and is never serialized.
+//  Mac/dev fallback — see REBUILD_ARCHITECTURE.md §4.5.
 //
 
 import Testing
@@ -325,97 +321,40 @@ struct FractalPresetPersistenceTests {
         #expect(fresh.boundingShapeType == SafetyBubbleShapePreset.icosahedron.storedValue)
     }
 
-    @Test("Environment Scrunch PARAMETERS survive fromSettings → encode → decode → scene-load apply")
-    func envScrunchRoundTrip() throws {
-        // The scrunch look (mode/strength/reach/contain) travels with the scene,
-        // like the bounding fields. The scanned-room grid itself is not part of
-        // the preset — only these parameters.
-        let settings = RenderSettings()
-        settings.fractalType = .mandelbox
-        settings.envScrunchEnabled = true                 // default false
-        settings.envScrunchMode = 1                       // Shell (default 0)
-        settings.envScrunchStrength = 0.6                 // default 0.8
-        settings.envScrunchReach = 1.0                    // default 0.75
-        settings.envScrunchContain = 2                    // soft blend (default 0)
-        settings.envScrunchContainFeather = 0.2           // default 0.1
-
-        let preset = FractalPreset.fromSettings(settings, name: "Scrunched")
-        let data = try JSONEncoder().encode(preset)
-        let decoded = try JSONDecoder().decode(FractalPreset.self, from: data)
-
-        #expect(decoded.envScrunchEnabled == true)
-        #expect(decoded.envScrunchMode == 1)
-        #expect(abs((decoded.envScrunchStrength ?? -1) - 0.6) < 1e-5)
-        #expect(abs((decoded.envScrunchReach ?? -1) - 1.0) < 1e-5)
-        #expect(decoded.envScrunchContain == 2)
-        #expect(abs((decoded.envScrunchContainFeather ?? -1) - 0.2) < 1e-5)
-
-        let fresh = RenderSettings()
-        fresh.fractalType = .mandelbox
-        decoded.apply(to: fresh, includePerformance: false)   // the scene-switch path
-
-        #expect(fresh.envScrunchEnabled == true)
-        #expect(fresh.envScrunchMode == 1)
-        #expect(abs(fresh.envScrunchStrength - 0.6) < 1e-5)
-        #expect(abs(fresh.envScrunchReach - 1.0) < 1e-5)
-        #expect(fresh.envScrunchContain == 2)
-        #expect(abs(fresh.envScrunchContainFeather - 0.2) < 1e-5)
-
-        // AUTHORITATIVE: a scene WITHOUT scrunch clears it back to the default,
-        // rather than leaking the previous scene's scrunch forward.
-        let bare = FractalPreset(name: "Bare")
-        let user = RenderSettings()
-        user.envScrunchEnabled = true
-        user.envScrunchStrength = 0.9
-        bare.apply(to: user, includePerformance: false)
-        #expect(user.envScrunchEnabled == false)
-        #expect(abs(user.envScrunchStrength - 0.8) < 1e-5)
-    }
-
-    @Test("Containment mode round-trips: a Surroundings scene stays UNBOUNDED on load")
+    @Test("Containment mode round-trips: an Open scene stays UNBOUNDED on load")
     func containmentModeRoundTrip() throws {
-        // The Containment concept (MixedContainment) is derived from two saved
-        // flags — boundingShapeEnabled (Bounded) and envScrunchEnabled
-        // (Surroundings). This pins the intent the picker exists for: a scene
-        // deliberately authored UNBOUNDED (Surroundings — bounding off, scrunch
-        // on) must NOT be forced back to Bounded on load. The bounding-shape
-        // apply defaults an ABSENT flag to `mixedModeScene == true`, so the
-        // saved explicit `false` is what keeps a Mixed scene unbounded.
-        let surroundings = RenderSettings()
-        surroundings.fractalType = .mandelbox
-        surroundings.boundingSphereSkipEnabled = false   // no bounding shape
-        surroundings.envScrunchEnabled = true            // grounded to the room
-        surroundings.envScrunchContain = 2               // Blend
+        // A scene deliberately authored UNBOUNDED must NOT be forced back to
+        // Bounded on load. The bounding-shape apply defaults an ABSENT flag to
+        // `mixedModeScene == true`, so the saved explicit `false` is what keeps
+        // a Mixed scene unbounded.
+        let open = RenderSettings()
+        open.fractalType = .mandelbox
+        open.boundingSphereSkipEnabled = false   // no bounding shape
 
-        let preset = FractalPreset.fromSettings(surroundings, name: "Grounded")
+        let preset = FractalPreset.fromSettings(open, name: "Open")
         let decoded = try JSONDecoder().decode(
             FractalPreset.self, from: try JSONEncoder().encode(preset))
 
         // Explicit false is saved (not nil) so load can't fall back to the
         // Mixed→Bounded default.
         #expect(decoded.boundingShapeEnabled == false)
-        #expect(decoded.envScrunchEnabled == true)
 
         let fresh = RenderSettings()
         fresh.fractalType = .mandelbox
         fresh.boundingSphereSkipEnabled = true           // a Bounded scene was live before
         decoded.apply(to: fresh, includePerformance: false)
 
-        #expect(fresh.boundingSphereSkipEnabled == false, "Surroundings scene must load unbounded, not forced back to Bounded")
-        #expect(fresh.envScrunchEnabled == true)
-        #expect(fresh.envScrunchContain == 2)
+        #expect(fresh.boundingSphereSkipEnabled == false, "Open scene must load unbounded, not forced back to Bounded")
 
         // And a Bounded scene loading afterward flips it back — no leak.
         let bounded = RenderSettings()
         bounded.fractalType = .mandelbox
         bounded.boundingSphereSkipEnabled = true
-        bounded.envScrunchEnabled = false
         let boundedDecoded = try JSONDecoder().decode(
             FractalPreset.self, from: try JSONEncoder().encode(
                 FractalPreset.fromSettings(bounded, name: "Held")))
         boundedDecoded.apply(to: fresh, includePerformance: false)
         #expect(fresh.boundingSphereSkipEnabled == true)
-        #expect(fresh.envScrunchEnabled == false)
     }
 
     @Test("Scene apply is ORDER-INDEPENDENT: loading A then B equals loading B fresh")
@@ -547,11 +486,6 @@ struct FractalPresetPersistenceTests {
         expectNoLeak(try recapture(fresh), try recapture(chained), label: "current-format B")
         expectNoLeak(try recapture(legacyFresh), try recapture(legacyChained), label: "legacy B")
     }
-
-    // NOTE: the former `envScrunchStaysDeviceLocal` test was removed 2026-07-05
-    // when scrunch PARAMETERS became scene-authored (see envScrunchRoundTrip
-    // above and the file header). Only the scanned-room SDF grid stays live/
-    // device-local — it is never part of a FractalPreset in the first place.
 
     @Test("Composable Transformations STACK survives fromSettings → encode → decode → apply (order + per-op params)")
     func transformationsStackRoundTrip() throws {
@@ -1250,11 +1184,11 @@ struct SpaceWarpPipelineKeyTests {
         // RenderPipelineKeyContext builds `..._RS{n}{sceneKey}_N{neon}...` with
         // sceneKey = "_B{bubble}_SW{sw}{deTail}"; the preset key must mirror it
         // exactly. macOS presets prewarm the DE-tail-OFF variant, appending
-        // "_ES0_HF0" after _SW; other platforms leave the de-tail segment empty.
+        // "_HF0" after _SW; other platforms leave the de-tail segment empty.
         let warped = preset { $0.spaceWarpStack = [SpaceWarpOpValue(kind: .boxFold)] }
         #if os(macOS)
-        #expect(warped.pipelineCacheKey.contains("_SW1_ES0_HF0_N"),
-                "expected `_SW1_ES0_HF0` immediately before `_N` (the scene-segment slot): \(warped.pipelineCacheKey)")
+        #expect(warped.pipelineCacheKey.contains("_SW1_HF0_N"),
+                "expected `_SW1_HF0` immediately before `_N` (the scene-segment slot): \(warped.pipelineCacheKey)")
         #else
         #expect(warped.pipelineCacheKey.contains("_SW1_N"),
                 "expected `_SW1` immediately before `_N` (the scene-segment slot): \(warped.pipelineCacheKey)")

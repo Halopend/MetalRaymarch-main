@@ -485,7 +485,6 @@ final class ViewportRenderer {
     private static let keyboardMoveSpeed: Float = 1.6
 
     private let device: MTLDevice
-    private let benchySDFAsset: BenchySDFGPUAsset
     private let metalLayer: CAMetalLayer
     #if os(iOS)
     private let drawableProvider: NonBlockingDrawableProvider
@@ -600,7 +599,6 @@ final class ViewportRenderer {
           depthPixelFormat: MTLPixelFormat,
           clearColor: MTLClearColor) {
         self.device = device
-        self.benchySDFAsset = BenchySDFGPUAsset(device: device)
         self.metalLayer = metalLayer
         #if os(iOS)
         self.drawableProvider = NonBlockingDrawableProvider(layer: metalLayer)
@@ -1292,9 +1290,6 @@ final class ViewportRenderer {
         if let buffer = distCacheFrameState?.renderBuffer {
             encoder.useResource(buffer, usage: .read, stages: .fragment)
         }
-        if let buffer = benchySDFAsset.buffer {
-            encoder.useResource(buffer, usage: .read, stages: .fragment)
-        }
         // fragmentShaderMono declares benchCounters at this index; bind every
         // frame so the argument is satisfied even when profiling is off.
         encoder.setFragmentBuffer(benchBuffer, offset: 0, index: BufferIndex.benchCounters.rawValue)
@@ -1375,12 +1370,11 @@ final class ViewportRenderer {
         // first transform flips the key → cache miss → the generic pipeline (FC unset
         // → defaults ON) renders correctly while the new variant compiles.
         let hasSpaceWarp = settings.spaceWarpStack.count > 0 || custom.hash != nil
-        // Environment Scrunch and the hand field each add a tail to EVERY DE.
-        // Scanned surroundings and hand tracking are visionOS-only renderer
-        // inputs, so the desktop variants always compile both tails out.
-        let hasEnvScrunch = false
+        // The hand field adds a tail to EVERY DE. Hand tracking is a
+        // visionOS-only renderer input, so the desktop variants always compile
+        // the tail out.
         let hasHandField = false
-        let key = customPrefix + "FT\(fractalType)_FI\(iterations)_RS\(raySteps)_CI\(colorIterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_ES\(hasEnvScrunch ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
+        let key = customPrefix + "FT\(fractalType)_FI\(iterations)_RS\(raySteps)_CI\(colorIterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
 
         if let specialized = specializedPipelineCache.pipeline(for: key) {
             appModel.isUsingSpecializedPipeline = true
@@ -1401,7 +1395,6 @@ final class ViewportRenderer {
                 shadowsEnabled: shadowsEnabled,
                 sphereProjectionEnabled: sphereProjectionEnabled,
                 hasSpaceWarp: hasSpaceWarp,
-                hasEnvScrunch: hasEnvScrunch,
                 hasHandField: hasHandField,
                 customLibrary: custom.library
             )
@@ -1423,7 +1416,6 @@ final class ViewportRenderer {
                                           shadowsEnabled: Bool,
                                           sphereProjectionEnabled: Bool,
                                           hasSpaceWarp: Bool,
-                                          hasEnvScrunch: Bool,
                                           hasHandField: Bool,
                                           customLibrary: MTLLibrary?) {
         specializedPipelineBuilder.request(.init(
@@ -1437,7 +1429,6 @@ final class ViewportRenderer {
             shadowsEnabled: shadowsEnabled,
             sphereProjectionEnabled: sphereProjectionEnabled,
             hasSpaceWarp: hasSpaceWarp,
-            hasEnvScrunch: hasEnvScrunch,
             hasHandField: hasHandField,
             customLibrary: customLibrary
         ))
@@ -1971,9 +1962,6 @@ final class ViewportRenderer {
             precomputedFog,
             enabled: settings.zoomFogCompensationEnabled,
             effectiveScale: effectiveScale)
-        // Scanned-environment containment is a visionOS renderer feature.
-        let envScrunch = EnvScrunchParams()
-
         // Stamp the per-frame display headroom into the color scheme (display
         // state, not artistic — see ColorSchemeParams.edrHeadroom). Non-float
         // targets (benchmark harness renderers) stay pinned at SDR.
@@ -2021,9 +2009,7 @@ final class ViewportRenderer {
             boundToSpaceMode: settings.resolvedBoundToSpaceMode,
             boundSpaceSize: settings.boundSpaceSize,
             boundAmbientStrength: settings.boundAmbientStrength,
-            envScrunch: envScrunch,
-            distCache: distCacheParams,
-            benchySDFAddress: benchySDFAsset.gpuAddress)
+            distCache: distCacheParams)
 
         return assembleUniforms(settings: settings,
                                 effectiveScale: effectiveScale,
@@ -2041,12 +2027,10 @@ final class ViewportRenderer {
         }
 
         let constants = MTLFunctionConstantValues()
-        // Scene reconstruction and tracked-hand fields belong to the visionOS
-        // compositor renderer. Compile both tails out of the desktop/iPad
-        // fallback from its very first (generic) pipeline, not only after an
-        // asynchronous scene specialization arrives.
-        var hasEnvScrunch = false
-        constants.setConstantValue(&hasEnvScrunch, type: .bool, index: FunctionConstantIndex.hasEnvScrunch.rawValue)
+        // Tracked-hand fields belong to the visionOS compositor renderer.
+        // Compile the tail out of the desktop/iPad fallback from its very
+        // first (generic) pipeline, not only after an asynchronous scene
+        // specialization arrives.
         var hasHandField = false
         constants.setConstantValue(&hasHandField, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
         let fragmentFunction = try library.makeFunction(name: "fragmentShaderMono", constantValues: constants)

@@ -390,7 +390,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var mixedModeScene: Bool?             // visionOS — explicit per-scene request for Mixed immersion (passthrough background)
     var boundingShapeEnabled: Bool?       // Bounding Shape (sphere) clip on/off
     var boundingShapeRadius: Float?       // Bounding Shape radius, model units
-    var boundingShapeFogEnabled: Bool?    // legacy — migrated into boundingShapeFogMode on load
     var boundingShapeFogMode: Int?        // Bounding edge treatment: 0=off, 1=Ghost Fade, 2=Inner Shadow
     var boundingShapeShadowDepth: Float?  // Inner Shadow band width, fraction of boundingShapeRadius
     var boundingShapeType: Float?         // Bounding Shape family/preset (sphere/cube/platonic), same encoding as safetyBubbleShape
@@ -400,17 +399,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var boundSpaceDepth: Float?           // assumed room depth (world z), meters
     var boundSpaceHeight: Float?          // assumed room height (world y), meters
     var boundAmbientStrength: Float?      // room-derived ambient occlusion, 0 = off
-    // Environment Scrunch — scene-authored artistic parameters (mode/strength/
-    // reach/contain). The room SCAN itself is always live/device-local and never
-    // saved; only how the fractal scrunches travels with the scene. (Reverses the
-    // earlier envScrunchStaysDeviceLocal decision — TECH_DEBT #14 — so a bounded
-    // scene can carry its scrunch look.)
-    var envScrunchEnabled: Bool?          // Scrunch to Surroundings on/off
-    var envScrunchMode: Int?              // 0 = Scrunch (bulge), 1 = Shell
-    var envScrunchStrength: Float?        // 0…1 blend toward the scrunched field
-    var envScrunchReach: Float?           // engage band / shell thickness, meters
-    var envScrunchContain: Int?           // 0 = off, 1 = hard clip, 2 = soft blend
-    var envScrunchContainFeather: Float?  // soft-blend feather half-width, meters
     var platformRadius: Float?            // DisplayConfig — glass-floor size
     var cellShadingEnabled: Bool?         // ColorConfig — toon shading on/off
     var cellShadingLevels: Float?         // ColorConfig — toon banding levels
@@ -452,12 +440,10 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         case schemaVersion, modules, sceneState, canonicalStateOnly // canonical state + legacy module layer
         // Additional scene state (previously dropped on save)
         case platformEnabled, platformRadius
-        case mixedModeScene, boundingShapeEnabled, boundingShapeRadius, boundingShapeFogEnabled
+        case mixedModeScene, boundingShapeEnabled, boundingShapeRadius
         case boundingShapeFogMode, boundingShapeShadowDepth, boundingShapeType
         case boundToSpaceEnabled, boundToSpaceMode, boundSpaceWidth, boundSpaceDepth, boundSpaceHeight
         case boundAmbientStrength
-        case envScrunchEnabled, envScrunchMode, envScrunchStrength, envScrunchReach
-        case envScrunchContain, envScrunchContainFeather
         case cellShadingEnabled, cellShadingLevels, aoStrength, tonemapStrength
         case lightVariationRate, beatFlashEffect, polarRotationEffect, juliaDriftEffect
         case safetyBubbleFadeEnabled, safetyBubbleFadeWidth
@@ -615,12 +601,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         LegacySceneField(optional: .boundSpaceDepth, \.boundSpaceDepth, canonical: \SceneState.quality.boundSpaceDepth, target: \RenderSettings.boundSpaceDepth, absent: 4.0),
         LegacySceneField(optional: .boundSpaceHeight, \.boundSpaceHeight, canonical: \SceneState.quality.boundSpaceHeight, target: \RenderSettings.boundSpaceHeight, absent: 2.5),
         LegacySceneField(optional: .boundAmbientStrength, \.boundAmbientStrength, canonical: \SceneState.quality.boundAmbientStrength, target: \RenderSettings.boundAmbientStrength, absent: 0.5),
-        LegacySceneField(optional: .envScrunchEnabled, \.envScrunchEnabled, canonical: \SceneState.quality.envScrunchEnabled, target: \RenderSettings.envScrunchEnabled, absent: false),
-        LegacySceneField(optional: .envScrunchMode, \.envScrunchMode, canonical: \SceneState.quality.envScrunchMode, target: \RenderSettings.envScrunchMode, absent: 0),
-        LegacySceneField(optional: .envScrunchStrength, \.envScrunchStrength, canonical: \SceneState.quality.envScrunchStrength, target: \RenderSettings.envScrunchStrength, absent: 0.8),
-        LegacySceneField(optional: .envScrunchReach, \.envScrunchReach, canonical: \SceneState.quality.envScrunchReach, target: \RenderSettings.envScrunchReach, absent: 0.75),
-        LegacySceneField(optional: .envScrunchContain, \.envScrunchContain, canonical: \SceneState.quality.envScrunchContain, target: \RenderSettings.envScrunchContain, absent: 0),
-        LegacySceneField(optional: .envScrunchContainFeather, \.envScrunchContainFeather, canonical: \SceneState.quality.envScrunchContainFeather, target: \RenderSettings.envScrunchContainFeather, absent: 0.1),
         LegacySceneField(optional: .platformRadius, \.platformRadius, canonical: \SceneState.display.platformRadius, target: \RenderSettings.platformRadius, absent: ControlCatalog.platformRadius.defaultValue),
         LegacySceneField(optional: .cellShadingEnabled, \.cellShadingEnabled, canonical: \SceneState.color.cellShadingEnabled, target: \RenderSettings.cellShadingEnabled, absent: false),
         LegacySceneField(optional: .cellShadingLevels, \.cellShadingLevels, canonical: \SceneState.color.cellShadingLevels, target: \RenderSettings.cellShadingLevels, absent: 4.0),
@@ -797,7 +777,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         appliesLegacyFlatFields = !explicitlyCanonicalOnly && (decodedSceneState == nil || hasLegacyCore)
 
         // Additional scene state (previously dropped) — all optional/backward-compatible.
-        boundingShapeFogEnabled = try container.decodeIfPresent(Bool.self, forKey: .boundingShapeFogEnabled)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1156,14 +1135,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         } else {
             settings.boundingSphereSkipEnabled = (mixedModeScene == true)
         }
-        // Preserve the pre-mode fog toggle migration.
-        if let boundingShapeFogMode = boundingShapeFogMode {
-            settings.boundingShapeFogMode = boundingShapeFogMode
-        } else if let boundingShapeFogEnabled = boundingShapeFogEnabled {
-            settings.boundingShapeFogMode = boundingShapeFogEnabled ? 1 : 0
-        } else {
-            settings.boundingShapeFogMode = 0
-        }
+        settings.boundingShapeFogMode = boundingShapeFogMode ?? 0
         // Scene-driven immersion (visionOS). Only the explicit Mixed marker may
         // override the user's sticky presentation preference. Exact session
         // restores (last state / preview rollback) never change presentation.

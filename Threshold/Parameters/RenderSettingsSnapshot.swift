@@ -154,93 +154,6 @@ extension RenderSettingsSnapshot {
     var resolvedBoundToSpaceMode: Int32 {
         self.boundToSpaceEnabled ? Int32(self.boundToSpaceMode + 1) : 0
     }
-
-    /// Shader-facing Environment Scrunch block: the toggle + knobs from this
-    /// snapshot fused with the caller's live grid (world-anchored distance
-    /// field) and the frame's model→world transform. Address 0 or the toggle
-    /// off → default (enabled 0, never dereferenced). Distances are converted
-    /// to MODEL units here so the DE needs no per-sample unit math beyond one
-    /// multiply; hug/carve/soft are fixed world-scale constants chosen to sit
-    /// comfortably above the grid's cell size.
-    func makeEnvScrunchParams(modelToWorld: matrix_float4x4,
-                              viewerWorld: SIMD3<Float>,
-                              gridOrigin: SIMD3<Float>,
-                              gridCell: SIMD3<Float>,
-                              gridAddress: UInt64,
-                              surfaceMinWorld: SIMD3<Float>,
-                              surfaceMaxWorld: SIMD3<Float>,
-                              farClampMeters: Float) -> EnvScrunchParams {
-        var p = EnvScrunchParams()
-        guard self.envScrunchEnabled, gridAddress != 0,
-              gridCell.x > 0, gridCell.y > 0, gridCell.z > 0 else { return p }
-        // Uniform-scale assumption (same as Bound to Space): model→world
-        // distance scale = length of any basis column.
-        let sx = modelToWorld.columns.0
-        let scale = simd_length(SIMD3<Float>(sx.x, sx.y, sx.z))
-        guard scale > 1e-6 else { return p }
-        let metersToModel = 1.0 / scale
-        p.enabled = 1
-        p.mode = Int32(self.envScrunchMode)
-        p.strength = self.envScrunchStrength
-        p.bandModel = self.envScrunchReach * metersToModel
-        p.softModel = 0.12 * metersToModel   // blend k, meters
-        p.hugModel = 0.15 * metersToModel    // bulge-shell standoff, meters
-        p.carveModel = 0.08 * metersToModel  // clearance kept empty, meters
-        p.metersToModel = metersToModel
-        let viewerModel4 = modelToWorld.inverse * SIMD4<Float>(viewerWorld.x, viewerWorld.y, viewerWorld.z, 1.0)
-        p.viewerModel = SIMD3<Float>(viewerModel4.x, viewerModel4.y, viewerModel4.z)
-        // Bake far-clamp in model units — the shader's out-of-grid return.
-        // Passed in from EnvironmentSDFGrid.clampFar by the callers so the
-        // shader and the bake can never drift (TECH_DEBT.md #19).
-        p.farClampModel = farClampMeters * metersToModel
-        // model → grid texels: scale(1/cell) ∘ translate(-origin) ∘ modelToWorld
-        var toGrid = matrix_identity_float4x4
-        toGrid.columns.0.x = 1.0 / gridCell.x
-        toGrid.columns.1.y = 1.0 / gridCell.y
-        toGrid.columns.2.z = 1.0 / gridCell.z
-        toGrid.columns.3 = SIMD4<Float>(-gridOrigin.x / gridCell.x,
-                                        -gridOrigin.y / gridCell.y,
-                                        -gridOrigin.z / gridCell.z, 1.0)
-        p.modelToGrid = toGrid * modelToWorld
-        p.gridAddress = gridAddress
-        // Shell-mode gradients need the real voxel step even when containment
-        // is off or the scan has not established a full 3-D envelope yet.
-        p.cellModel = gridCell * metersToModel
-        // Containment box: scanned surface AABB → grid texel coords (so the same
-        // modelToGrid transform handles rotation). Scene reconstruction often
-        // arrives as one floor/wall plane first. When two axes are established,
-        // use the grid extent for the one unconstrained axis so containment can
-        // become useful immediately without collapsing the fractal to a plane.
-        // A line/point scan remains too underconstrained and stays off.
-        let dimF = Float(ENV_SCRUNCH_DIM)
-        let zero = SIMD3<Float>(repeating: 0)
-        let dimV = SIMD3<Float>(repeating: dimF)
-        var cmin = simd_clamp((surfaceMinWorld - gridOrigin) / gridCell, zero, dimV)
-        var cmax = simd_clamp((surfaceMaxWorld - gridOrigin) / gridCell, zero, dimV)
-        let extent = cmax - cmin
-        // Treat sub-voxel thickness as reconstruction noise, not a resolved
-        // room dimension. Real AR floor/wall meshes are rarely mathematically
-        // flat, so an epsilon-scale test turns them into razor-thin clip boxes.
-        let resolvedAxisThreshold: Float = 1.0
-        let xResolved = extent.x > resolvedAxisThreshold
-        let yResolved = extent.y > resolvedAxisThreshold
-        let zResolved = extent.z > resolvedAxisThreshold
-        let resolvedAxisCount = (xResolved ? 1 : 0)
-            + (yResolved ? 1 : 0)
-            + (zResolved ? 1 : 0)
-        if resolvedAxisCount >= 2 {
-            if !xResolved { cmin.x = 0; cmax.x = dimF }
-            if !yResolved { cmin.y = 0; cmax.y = dimF }
-            if !zResolved { cmin.z = 0; cmax.z = dimF }
-        }
-        if self.envScrunchContain > 0, resolvedAxisCount >= 2 {
-            p.containMode = Int32(self.envScrunchContain)
-            p.containFeatherModel = self.envScrunchContainFeather * metersToModel
-            p.containMinGrid = cmin
-            p.containMaxGrid = cmax
-        }
-        return p
-    }
 }
 
 /// One value owns every fragment specialization decision: cache identity,
@@ -257,7 +170,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     var power: Int32?
     var bubble: Bool
     var spaceWarp: Bool
-    var environment: Bool?
     var hands: Bool?
     var sphereProjection: Bool?
     var shadows: Bool?
@@ -278,10 +190,8 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         bubble = settings.safetyBubbleEnabled
         spaceWarp = settings.spaceWarpStack.count > 0 || settings.shaderBinding != nil
         #if os(macOS)
-        environment = false
         hands = false
         #else
-        environment = settings.envScrunchEnabled
         hands = settings.handAttractionEnabled
         #endif
         // Specialize authored toggles, never transient tracking/grid availability
@@ -303,7 +213,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         bubble = preset.effectiveSafetyBubbleEnabled
         spaceWarp = preset.effectiveHasSpaceWarp
         #if os(macOS)
-        environment = false
         hands = false
         #endif
         // Presets do not own all device toggles. Prewarm a runtime-controlled
@@ -313,7 +222,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     var prewarmed: Self {
         var copy = self
         #if !os(macOS)
-        copy.environment = nil
         copy.hands = nil
         #endif
         copy.sphereProjection = nil
@@ -327,7 +235,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
 
     var cacheKey: String {
         var features = "_B\(bubble ? 1 : 0)_SW\(spaceWarp ? 1 : 0)"
-        if let environment { features += "_ES\(environment ? 1 : 0)" }
         if let hands { features += "_HF\(hands ? 1 : 0)" }
         if let sphereProjection { features += "_SP\(sphereProjection ? 1 : 0)" }
         if let shadows { features += "_SH\(shadows ? 1 : 0)" }
@@ -357,7 +264,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         boolean(neon, .FCIndexNeonModeEnabled)
         boolean(bubble, .FCIndexSafetyBubbleEnabled)
         boolean(spaceWarp, .FCIndexHasSpaceWarp)
-        boolean(environment, .FCIndexHasEnvScrunch)
         boolean(hands, .FCIndexHasHandField)
         boolean(sphereProjection, .FCIndexSphereProjection)
         boolean(shadows, .FCIndexShadowsEnabled)

@@ -56,6 +56,6 @@ FORCE_INLINE FractalParams makeAdaptiveFractalParams(constant TileUniforms& unif
         uniforms.precomputedFractal,
         uniforms.minDistance,
         marchOrigin, uniforms.safetyBubbleRadius, uniforms.safetyBubbleEnabled, uniforms.safetyBubbleShape, uniforms.safetyBubbleFadeEnabled, uniforms.safetyBubbleFadeWidth, uniforms.safetyBubbleStrength, uniforms.sphereProjectionBlend, uniforms.sphereProjectionRadius, uniforms.spaceWarpStrength, uniforms.spaceWarpParam1, uniforms.spaceWarpParam2, uniforms.spaceWarpParam3, uniforms.spaceWarpAxis, uniforms.spaceWarpStack.ops, uniforms.spaceWarpStack.count,
-        &uniforms.envScrunch,
+        &uniforms.sceneFields,
         &uniforms.handField);
 }

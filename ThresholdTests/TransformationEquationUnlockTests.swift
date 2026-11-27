@@ -58,7 +58,6 @@ struct TransformationEquationUnlockTests {
         let encoded = TransformationUnlockProgress.encode(expected)
 
         #expect(TransformationUnlockProgress.defaultsKey == "Transformations.unlockedEquationLessonIDs.v2")
-        #expect(TransformationUnlockProgress.legacyDefaultsKey == "Transformations.unlockedEquationRawIDs.v1")
         #expect(encoded == #"["core.mirror","core.scale","core.tiling"]"#)
         #expect(TransformationUnlockProgress.decode(encoded) == expected)
         #expect(TransformationUnlockProgress.runtimeKindIDs(from: expected) == [
@@ -100,31 +99,6 @@ struct TransformationEquationUnlockTests {
             == "mirror work")
         #expect(TransformationEquationDraftStore.draft(for: future, in: encoded)
             == "future work")
-        #expect(TransformationEquationDraftStore.legacyLessonID(focusedRawID: -1)
-            == .core(.mirror))
-        #expect(TransformationEquationDraftStore.legacyLessonID(
-            focusedRawID: Int(SpaceWarpKind.scale.rawValue)
-        ) == .core(.scale))
-        #expect(TransformationEquationDraftStore.legacyLessonID(focusedRawID: 999) == nil)
-    }
-
-    @Test("Representative V1 learners never lose an already-open level")
-    func legacyCurriculumCompatibility() {
-        let legacySnapshots: [(String, Set<Int>)] = [
-            ("2,15", [1, 2]),
-            ("2,3,7,12,15", [1, 2, 3]),
-            ("2,3,4,5,6,7,9,12,15", [1, 2, 3, 4]),
-            ("0,2,3,4,5,6,7,9,12,13,15", [1, 2, 3, 4, 5]),
-        ]
-
-        for (legacy, expectedOpenLevels) in legacySnapshots {
-            let mapped = TransformationUnlockProgress.decode(
-                "",
-                legacyEncoded: legacy
-            )
-            #expect(TransformationEducationPath.unlockedLevelIDs(mappedIDs: mapped)
-                .isSuperset(of: expectedOpenLevels))
-        }
     }
 
     @Test("Education levels open at their authored boundaries")
@@ -443,26 +417,15 @@ struct TransformationEquationUnlockTests {
         #expect(abs(packedStrength(settings) - 0.9) < 1e-5)
     }
 
-    @Test("V1 progress migrates while unknown V2 pack IDs survive")
-    func progressMigrationAndUnknownPreservation() {
+    @Test("Unknown V2 pack IDs survive an unlock")
+    func unknownPackIDPreservation() {
         let encoded = #"["future.wave","core.mirror","core.mirror","bad id"]"#
-        let legacy = "999, 2, 2, -1, nope, 15"
 
-        #expect(TransformationUnlockProgress.decode(
-            encoded,
-            legacyEncoded: legacy
-        ) == [
-            .core(.mirror), .core(.scale),
-        ])
-        #expect(TransformationUnlockProgress.migratedEncoding(
-            encoded,
-            legacyEncoded: legacy
-        ) == #"["core.mirror","core.scale","future.wave"]"#)
+        #expect(TransformationUnlockProgress.decode(encoded) == [.core(.mirror)])
         #expect(TransformationUnlockProgress.unlock(
             .tiling,
-            in: encoded,
-            legacyEncoded: legacy
-        ) == #"["core.mirror","core.scale","core.tiling","future.wave"]"#)
+            in: encoded
+        ) == #"["core.mirror","core.tiling","future.wave"]"#)
         #expect(TransformationUnlockProgress.encode([
             TransformationLessonID(rawValue: "future.wave"),
             TransformationLessonID(rawValue: "bad id"),
@@ -488,14 +451,12 @@ struct TransformationEquationUnlockTests {
         let freshlyPersisted = #"["core.scale","pack.echo"]"#
         let merged = TransformationUnlockProgress.unlock(
             .tiling,
-            merging: [cached, freshlyPersisted],
-            legacyEncodedValues: ["7,999"]
+            merging: [cached, freshlyPersisted]
         )
 
-        #expect(merged == #"["core.mirror","core.ripple","core.scale","core.tiling","future.wave","pack.echo"]"#)
+        #expect(merged == #"["core.mirror","core.scale","core.tiling","future.wave","pack.echo"]"#)
         #expect(TransformationUnlockProgress.decode(merged) == [
             .core(.mirror),
-            .core(.ripple),
             .core(.tiling),
             .core(.scale),
         ])

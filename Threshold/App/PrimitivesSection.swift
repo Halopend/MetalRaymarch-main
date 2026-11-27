@@ -338,7 +338,7 @@ struct PrimitivesSection: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if cache.scenePrimitives.isEmpty {
-                Text("No scene objects yet. Add an analytic solid or the baked 3DBenchy SDF.")
+                Text("No scene objects yet. Add an analytic solid.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -401,12 +401,6 @@ struct PrimitivesSection: View {
                         }
                     }
                 }
-            }
-
-            if primitive.kind == .benchy {
-                Text("Signed-distance volume baked from 3dbenchy-2.stl.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
             }
         }
         .padding(9)
@@ -488,7 +482,6 @@ private extension ScenePrimitiveKind {
         case .tetrahedron: return "Tetrahedron"
         case .icosahedron: return "Icosahedron"
         case .dodecahedron: return "Dodecahedron"
-        case .benchy: return "3DBenchy"
         }
     }
 
@@ -503,7 +496,6 @@ private extension ScenePrimitiveKind {
         case .cone, .pyramid, .tetrahedron: return "triangle.fill"
         case .hexagonalPrism, .icosahedron: return "hexagon.fill"
         case .dodecahedron: return "pentagon.fill"
-        case .benchy: return "ferry.fill"
         }
     }
 
@@ -547,8 +539,6 @@ private extension ScenePrimitiveKind {
                 DimensionDescriptor(index: 0, name: "Height"),
                 DimensionDescriptor(index: 1, name: "Base Half Width")
             ]
-        case .benchy:
-            return []
         }
     }
 }

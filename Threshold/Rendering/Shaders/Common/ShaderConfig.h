@@ -150,14 +150,6 @@ constant bool FC_SPHERE_PROJECTION_ON = is_function_constant_defined(FC_SPHERE_P
 constant bool FC_HAS_SPACEWARP [[function_constant(FCIndexHasSpaceWarp)]];
 constant bool FC_HAS_SPACEWARP_ON = is_function_constant_defined(FC_HAS_SPACEWARP) ? FC_HAS_SPACEWARP : true;
 
-// Compiles out the Environment Scrunch DE-tail (grid sample + containment) when
-// the device-local toggle is off. Same DEFAULTS-TRUE-when-unset contract as
-// FC_HAS_SPACEWARP: generic/fallback pipelines keep the full path; specialized
-// pipelines bake it off. The scrunch tail runs in every DE evaluation, so even
-// runtime-disabled it costs march-loop registers (measured ~12% GPU on Mac).
-constant bool FC_HAS_ENVSCRUNCH [[function_constant(FCIndexHasEnvScrunch)]];
-constant bool FC_HAS_ENVSCRUNCH_ON = is_function_constant_defined(FC_HAS_ENVSCRUNCH) ? FC_HAS_ENVSCRUNCH : true;
-
 // Compiles out the hand-field sculpting tail (hand balls + forearm carves).
 // macOS has no hand tracking and always bakes this off; visionOS keys it off
 // the Hands toggle. Same defaults-true contract (measured ~20% GPU on Mac).

@@ -224,7 +224,6 @@ struct RenderCheck {
             settings.sphereProjectionEnabled = false
             settings.boundingSphereSkipEnabled = false
             settings.boundToSpaceEnabled = false
-            settings.envScrunchEnabled = false
             settings.scenePrimitives = []
         }
         let fm = FileManager.default

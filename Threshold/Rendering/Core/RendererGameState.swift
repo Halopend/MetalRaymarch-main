@@ -4,15 +4,6 @@ import Metal
 import QuartzCore
 import simd
 
-struct RendererFramePreparation {
-    /// The exact grid whose GPU address is stored in the uniforms. A scene-
-    /// reconstruction rebake can publish a replacement at any time, so every
-    /// encoder in this frame must declare and retain this same buffer rather
-    /// than looking the grid up again.
-    var environmentGrid: EnvironmentSDFGrid?
-    var benchyBuffer: MTLBuffer?
-}
-
 /// Hand Attraction (visionOS only): per-hand interaction sphere state, already
 /// converted to model space and scale-corrected for the fragment uniforms.
 struct HandAttractionUniforms {
@@ -180,17 +171,10 @@ extension Renderer {
         return state
     }
 
-    func updateGameState(drawable: LayerRenderer.Drawable, settingsSnapshot: RenderSettingsSnapshot, evaluationTime: TimeInterval) -> RendererFramePreparation {
+    func updateGameState(drawable: LayerRenderer.Drawable, settingsSnapshot: RenderSettingsSnapshot, evaluationTime: TimeInterval) {
         // A sweep can toggle on another thread. Both eyes must agree on whether
         // this frame writes counters, and encoder setup reads this captured flag.
         let collectIterations = BenchmarkManager.shared.collectIterations
-        // Match the shader's primitive limit: objects beyond it are not rendered.
-        let usesBenchy = settingsSnapshot.scenePrimitives
-            .prefix(Int(kMaxScenePrimitives)).contains { $0.kind == .benchy }
-        if usesBenchy && benchySDFAsset == nil {
-            benchySDFAsset = BenchySDFGPUAsset(device: device)
-        }
-        let benchyBuffer = usesBenchy ? benchySDFAsset?.buffer : nil
         /// Update any game state before rendering
 
         // Use already-smoothed position from settings (interpolated above)
@@ -272,18 +256,6 @@ extension Renderer {
             modelMatrix: modelMatrix,
             effectiveScale: effectiveScale,
             deviceTransform: deviceTransform
-        )
-        // Snapshot the published grid exactly once for this frame. Keeping the
-        // object beside the derived bindless address prevents a rebake from
-        // pairing grid A's address with grid B's residency declaration.
-        let environmentGrid = settingsSnapshot.envScrunchEnabled
-            ? environmentSDF.withLock { $0 }
-            : nil
-        let envScrunchParams = makeEnvScrunchParams(
-            settingsSnapshot: settingsSnapshot,
-            modelMatrix: modelMatrix,
-            deviceTransform: deviceTransform,
-            grid: environmentGrid
         )
         // Prefer ARKit's current-room anchor, then the broader scene mesh, and
         // retain authored dimensions as the deterministic fallback until a
@@ -398,10 +370,8 @@ extension Renderer {
                 boundToSpaceMode: settingsSnapshot.resolvedBoundToSpaceMode,
                 boundSpaceSize: resolvedRoomBounds.sizeWorld,
                 boundAmbientStrength: settingsSnapshot.boundAmbientStrength,
-                envScrunch: envScrunchParams,
                 // Fractal distance cache is a Mac fragment-path prototype; inert here.
-                distCache: DistanceCacheParams(),
-                benchySDFAddress: benchyBuffer?.gpuAddress ?? 0)
+                distCache: DistanceCacheParams())
 
             return assembleUniforms(settings: settingsSnapshot,
                                     effectiveScale: effectiveScale,
@@ -413,38 +383,5 @@ extension Renderer {
         if drawable.views.count > 1 {
             self.uniforms[0].uniforms.1 = uniforms(forViewIndex: 1)
         }
-
-        return RendererFramePreparation(
-            environmentGrid: environmentGrid,
-            benchyBuffer: benchyBuffer
-        )
-    }
-
-    /// Environment Scrunch: fuse the latest published environment-SDF grid
-    /// (scene-reconstruction bake) with this frame's model matrix and the
-    /// user's knobs. Default (enabled 0) whenever the feature is off or no
-    /// bake has been published yet.
-    private func makeEnvScrunchParams(
-        settingsSnapshot: RenderSettingsSnapshot,
-        modelMatrix: matrix_float4x4,
-        deviceTransform: matrix_float4x4,
-        grid: EnvironmentSDFGrid?
-    ) -> EnvScrunchParams {
-        guard settingsSnapshot.envScrunchEnabled,
-              let grid else { return EnvScrunchParams() }
-        let viewerWorld = SIMD3<Float>(
-            deviceTransform.columns.3.x,
-            deviceTransform.columns.3.y,
-            deviceTransform.columns.3.z
-        )
-        return settingsSnapshot.makeEnvScrunchParams(
-            modelToWorld: modelMatrix,
-            viewerWorld: viewerWorld,
-            gridOrigin: grid.originWorld,
-            gridCell: grid.cellSize,
-            gridAddress: grid.gpuAddress,
-            surfaceMinWorld: grid.surfaceMinWorld,
-            surfaceMaxWorld: grid.surfaceMaxWorld,
-            farClampMeters: EnvironmentSDFGrid.clampFar)
     }
 }

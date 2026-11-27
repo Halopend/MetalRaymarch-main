@@ -210,12 +210,6 @@ enum MacBenchmarkHarness {
             case "boundSpaceDepth":              qc.boundSpaceDepth = v
             case "boundSpaceHeight":             qc.boundSpaceHeight = v
             case "boundAmbientStrength":         qc.boundAmbientStrength = v
-            case "envScrunchEnabled":            qc.envScrunchEnabled = v != 0
-            case "envScrunchMode":               qc.envScrunchMode = Int(v)
-            case "envScrunchStrength":           qc.envScrunchStrength = v
-            case "envScrunchReach":              qc.envScrunchReach = v
-            case "envScrunchContain":            qc.envScrunchContain = Int(v)
-            case "envScrunchContainFeather":     qc.envScrunchContainFeather = v
             // Not a QualityConfig field, but riding the same override hook:
             // legacy DE mismatch δ for headless A/B captures.
             case "deIterationMismatch":          settings.deIterationMismatch = v
@@ -270,15 +264,15 @@ enum MacBenchmarkHarness {
         // Fixed non-type constants so only the DE differs run-to-run. Iteration
         // count drives loop-unroll register cost, so probe a low and a high count.
         //
-        // deTailBaked controls FC 3/16/18 (hasSpaceWarp/hasEnvScrunch/hasHandField):
+        // deTailBaked controls FC 3/18 (hasSpaceWarp/hasHandField):
         //   nil   → left UNDEFINED (not set at all) — this is what
         //           `buildComputePipeline` produced for every compute pipeline
         //           BEFORE the selectComputePipeline DE-tail plumbing: the shader's
         //           is_function_constant_defined(...) fallback makes them default
-        //           ON, so every DE eval pays the full space-warp/env-scrunch/
+        //           ON, so every DE eval pays the full space-warp/
         //           hand-field tail regardless of runtime state.
         //   false → explicitly baked OFF — what selectComputePipeline now bakes
-        //           for a clean scene (no active space warp, env scrunch off,
+        //           for a clean scene (no active space warp,
         //           hand attraction off), letting the whole tail DCE.
         // Comparing these two isolates exactly the register/occupancy delta the
         // fix unlocks, independent of every other function constant (which stay
@@ -299,7 +293,6 @@ enum MacBenchmarkHarness {
             setI(8, FunctionConstantIndex.mandelbulbPower.rawValue)
             if let deTailBaked {
                 setB(deTailBaked, FunctionConstantIndex.hasSpaceWarp.rawValue)
-                setB(deTailBaked, FunctionConstantIndex.hasEnvScrunch.rawValue)
                 setB(deTailBaked, FunctionConstantIndex.hasHandField.rawValue)
             }
             return c

@@ -69,8 +69,7 @@ struct ControlStateStoreTests {
         let settings = RenderSettings()
         settings.withPersistenceSuppressed {
             settings.boundingSphereSkipEnabled = true
-            settings.boundToSpaceEnabled = false
-            settings.envScrunchEnabled = true
+            settings.boundToSpaceEnabled = true
             let cache = ControlStateStore(renderSettings: settings)
 
             #expect(cache.mixedContainment == .custom)
@@ -79,10 +78,8 @@ struct ControlStateStoreTests {
             #expect(cache.mixedContainment == .space)
             #expect(cache.quality.boundToSpaceEnabled)
             #expect(!cache.quality.boundingSphereSkipEnabled)
-            #expect(!cache.quality.envScrunchEnabled)
             #expect(settings.boundToSpaceEnabled)
             #expect(!settings.boundingSphereSkipEnabled)
-            #expect(!settings.envScrunchEnabled)
         }
     }
 
@@ -105,10 +102,6 @@ struct ControlStateStoreTests {
             cache.applyMixedContainment(.bounded)
             #expect(cache.containmentSectionOrder.first == .shape)
 
-            // Surroundings (Scrunch) leads when picked.
-            cache.applyMixedContainment(.surroundings)
-            #expect(cache.containmentSectionOrder.first == .surroundings)
-
             // Free selects no card → the stable default order.
             cache.applyMixedContainment(.free)
             #expect(cache.containmentSectionOrder == ContainmentSection.defaultOrder)
@@ -127,14 +120,9 @@ struct ControlStateStoreTests {
             #expect(cache.mixedContainment == .custom)
             #expect(cache.containmentSectionOrder.first == .space)
 
-            // Scrunch activated next takes the top; Shape stays enabled below it.
-            cache.setScrunchEnabled(true)
-            #expect(cache.mixedContainment == .custom)
-            #expect(cache.containmentSectionOrder.first == .surroundings)
-
             // Turning the leading card off falls back to the next enabled card.
-            cache.setScrunchEnabled(false)
-            #expect(cache.containmentSectionOrder.first == .space)
+            cache.setBoundToSpaceEnabled(false)
+            #expect(cache.containmentSectionOrder.first == .shape)
         }
     }
 
@@ -147,12 +135,11 @@ struct ControlStateStoreTests {
             cache.applyMixedContainment(.space)
 
             // Scene load flips the flags directly on RenderSettings.
-            settings.boundingSphereSkipEnabled = false
+            settings.boundingSphereSkipEnabled = true
             settings.boundToSpaceEnabled = false
-            settings.envScrunchEnabled = true
             cache.loadFromSettings()
 
-            #expect(cache.containmentSectionOrder.first == .surroundings)
+            #expect(cache.containmentSectionOrder.first == .shape)
         }
     }
 

@@ -51,8 +51,6 @@ struct MusicTabContent: View {
     private var transformationExperienceModeRaw = TransformationExperienceMode.justUse.rawValue
     @AppStorage(TransformationUnlockProgress.defaultsKey)
     private var mappedLessonIDsRaw = ""
-    @AppStorage(TransformationUnlockProgress.legacyDefaultsKey)
-    private var legacyMappedTransformationIDsRaw = ""
     @AppStorage(AudioInputLaunchPreference.microphoneStartsAtLaunchDefaultsKey)
     private var microphoneStartsAtLaunch = false
     @State private var isShowingVisualizationAddPopover = false
@@ -69,10 +67,7 @@ struct MusicTabContent: View {
 
     private var mappedTransformationIDs: Set<Int32> {
         TransformationUnlockProgress.runtimeKindIDs(
-            from: TransformationUnlockProgress.decode(
-                mappedLessonIDsRaw,
-                legacyEncoded: legacyMappedTransformationIDsRaw
-            )
+            from: TransformationUnlockProgress.decode(mappedLessonIDsRaw)
         )
     }
 

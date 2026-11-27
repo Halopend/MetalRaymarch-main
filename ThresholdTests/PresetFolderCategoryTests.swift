@@ -27,8 +27,6 @@ struct PresetFolderCategoryTests {
             .appendingPathComponent("PresetFolderCategory-\(UUID().uuidString)", isDirectory: true)
         StorageLocation.shared.ensureLayout(at: root)
         StorageLocation.shared.testRootOverride = root
-        UserDefaults.standard.set(true, forKey: "Scene.legacyMigrated")
-        UserDefaults.standard.set(true, forKey: "Preset.legacyMigrated")
         return root
     }
 
@@ -44,10 +42,6 @@ struct PresetFolderCategoryTests {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(ids).write(
             to: root.appendingPathComponent(PresetManager.bundledCatalogMarkerFileName)
-        )
-        // Also suppress the targeted `w` scene migration marker.
-        try Data("[]".utf8).write(
-            to: root.appendingPathComponent(PresetManager.wSceneEdgeDetectionFixMarkerFileName)
         )
     }
 

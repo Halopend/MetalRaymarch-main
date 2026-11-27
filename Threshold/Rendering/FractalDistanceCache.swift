@@ -834,7 +834,6 @@ final class FractalDistanceCache {
             && !settings.isGeometryGestureActive
             && !settings.sphereProjectionEnabled
             && !handFieldActive
-            && !settings.envScrunchEnabled
             && settings.scenePrimitives.isEmpty
             && settings.distanceLODStrength <= 0
     }

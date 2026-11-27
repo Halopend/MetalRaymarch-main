@@ -21,8 +21,6 @@ struct BundledAnimationCollection: Sendable {
 @MainActor
 @Observable
 final class AnimationManager {
-    private static let defaultSegmentDuration: TimeInterval = 2.0
-
     @ObservationIgnored private let documents = SceneDocumentStore<AnimationScene>()
     @ObservationIgnored private let sceneEncoder = SceneDocumentStore<AnimationScene>.makeEncoder(pretty: false)
 
@@ -167,36 +165,6 @@ final class AnimationManager {
         }
     }
 
-    /// One-time migration of the legacy single-blob animation_scenes.json into the
-    /// per-file store layout. Deferred until a store root exists so nothing is lost.
-    private nonisolated static func migrateLegacyUserScenes(root: URL, legacyURL: URL, defaultIDs: Set<UUID>) {
-        let key = "Scene.legacyMigrated"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: legacyURL.path) else {
-            UserDefaults.standard.set(true, forKey: key)
-            return
-        }
-        do {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let legacy = try decoder.decode([AnimationScene].self, from: Data(contentsOf: legacyURL))
-            let existing = SceneDocumentStore<AnimationScene>.scan(.init(root: root, cachedFiles: [:], allowsPlaceholderProbe: false,
-                                               failedPlaceholderProbeURLs: []))
-            let present = Set(existing.records.map(\.id)).union(defaultIDs)
-            let dir = StorageLocation.animationsDir(root)
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            for scene in legacy where !present.contains(scene.id) {
-                let url = dir.appendingPathComponent(SceneDocumentStore<AnimationScene>.fileName(
-                    scene.name, id: scene.id, ext: ThresholdExportFormat.animationScene.ext))
-                try SceneFileCodec.encode(scene, encoder: makePrettySceneEncoder()).write(to: url, options: .atomic)
-            }
-            UserDefaults.standard.set(true, forKey: key)
-        } catch {
-            print("❌ Legacy animation migration deferred: \(error)")
-        }
-    }
-
     /// Shared encoder config for scene persistence and (off-main) export.
     nonisolated static func makePrettySceneEncoder() -> JSONEncoder {
         SceneDocumentStore<AnimationScene>.makeEncoder()
@@ -330,6 +298,7 @@ final class AnimationManager {
     /// Currently selected scene for editing/playback
     var currentScene: AnimationScene? {
         didSet {
+            publishTimeline()
             // Reset playhead when scene changes
             if currentScene?.id != oldValue?.id {
                 surfacePreparationTask?.cancel()
@@ -362,7 +331,9 @@ final class AnimationManager {
     /// adjustment wins for the rest of this scene's playback. Reset to `false`
     /// each time the user switches to a different scene, so the scene's saved
     /// budget is restored on the first run.
-    @ObservationIgnored var userIterationBudgetOverride: Bool = false
+    @ObservationIgnored var userIterationBudgetOverride: Bool = false {
+        didSet { transport.iterationBudgetOverridden = userIterationBudgetOverride }
+    }
 
     /// Mark the iteration budget as user-overridden so animation playback
     /// stops clobbering it. Call from any UI control that mutates
@@ -933,7 +904,15 @@ final class AnimationManager {
     
     /// Internal playhead — drives precise per-frame animation timing.
     /// Marked @ObservationIgnored so 90Hz writes don't trigger SwiftUI invalidation.
-    @ObservationIgnored var playhead = AnimationPlayhead()
+    @ObservationIgnored var playhead: AnimationPlayhead {
+        get { transport.playhead }
+        set { transport.playhead = newValue }
+    }
+    /// Shared with the render thread, which samples keyframes for each frame.
+    @ObservationIgnored nonisolated let transport: AnimationTransport
+    private func publishTimeline() {
+        transport.timeline = currentScene.map { AnimationTimeline(scene: $0, globalEasing: easingFunction) }
+    }
     
     /// Throttled snapshot of playhead for SwiftUI views (updated ~15Hz).
     /// Views should read this instead of `playhead` to avoid per-frame re-renders.
@@ -943,14 +922,18 @@ final class AnimationManager {
     
     /// Global easing function for all transitions
     /// Default to .smooth for continuous motion through keyframes (no stopping)
-    var easingFunction: EasingFunction = .smooth
+    var easingFunction: EasingFunction = .smooth { didSet { publishTimeline() } }
     
     /// Playback speed multiplier (1.0 = normal, 2.0 = double speed, 0.5 = half speed)
-    var playbackSpeed: Double = 1.0
+    var playbackSpeed: Double = 1.0 {
+        didSet { transport.velocity = playbackSpeed * attachedSongFadeVelocityScale }
+    }
 
     /// True when current playback should auto-stop once an attached song finishes.
     @ObservationIgnored private var stopWhenAttachedSongEnds = false
-    @ObservationIgnored private var attachedSongFadeVelocityScale: Double = 1.0
+    @ObservationIgnored private var attachedSongFadeVelocityScale: Double = 1.0 {
+        didSet { transport.velocity = playbackSpeed * attachedSongFadeVelocityScale }
+    }
     private let minimumAttachedSongFadeVelocityScale: Double = 0.05
     
     /// Whether animation is currently playing.
@@ -992,12 +975,6 @@ final class AnimationManager {
     
     private weak var renderSettings: RenderSettings?
 
-    @inline(__always)
-    private func segmentDuration(for keyframes: [AnimationKeyframe], toIndex: Int) -> TimeInterval {
-        let duration = toIndex == 0 ? keyframes[0].duration : keyframes[toIndex].duration
-        return duration > 0 ? duration : Self.defaultSegmentDuration
-    }
-    
     /// Callback to prepare shader pipeline for specific iteration/step values
     /// Set this from AppModel to enable precompilation for animation keyframes
     var preparePipelineHandler: ((Int, Int) -> Void)?
@@ -1066,13 +1043,7 @@ final class AnimationManager {
     // FILE STORAGE
     // ═══════════════════════════════════════════════════════════════════════════
     
-    private let scenesFileName = "animation_scenes.json"
     
-    private var scenesFileURL: URL {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return documentsPath.appendingPathComponent(scenesFileName)
-    }
-
     /// Force a local recovery snapshot before a destructive replace.
     func backupCurrentScenesNow() {
         guard !userScenes.isEmpty else { return }
@@ -1089,8 +1060,10 @@ final class AnimationManager {
     // ═══════════════════════════════════════════════════════════════════════════
     
     init(renderSettings: RenderSettings? = nil,
+         transport: AnimationTransport = AnimationTransport(),
          loadBundledScenes: @escaping @Sendable () async -> BundledAnimationCollection = AnimationManager.loadBundledScenesOffMain) {
         self.renderSettings = renderSettings
+        self.transport = transport
         self.loadBundledScenes = loadBundledScenes
         renderSettings?.sceneTransitionStyle = sceneTransitionStyle
         renderSettings?.sceneTransitionDuration = Float(sceneTransitionDuration)
@@ -1644,161 +1617,20 @@ final class AnimationManager {
     // ANIMATION UPDATE (called every frame)
     // ═══════════════════════════════════════════════════════════════════════════
 
-    /// Outcome of advancing the playhead from one keyframe segment to the next.
-    private enum SegmentAdvance {
-        case next(toIndex: Int, goingForward: Bool)
-        case stop
-    }
-
-    /// Pure direction/boundary logic shared by the initial segment resolve and the
-    /// carry-over loop in `update(deltaTime:)`: given the current segment origin and
-    /// direction it returns the next target keyframe (handling loop / ping-pong
-    /// bounce) or `.stop` when a non-looping animation runs off the end. Extracted so
-    /// the two call sites can never drift apart.
-    private enum SegmentAdvancer {
-        static func advance(fromIndex: Int,
-                            goingForward: Bool,
-                            mode: AnimationPlaybackMode,
-                            isLooping: Bool,
-                            keyframeCount: Int) -> SegmentAdvance {
-            if goingForward {
-                var toIndex = fromIndex + 1
-                if toIndex >= keyframeCount {
-                    switch mode {
-                    case .forward:
-                        if isLooping { toIndex = 0 } else { return .stop }
-                    case .pingPong:
-                        // Bounce: reverse direction, go back one step.
-                        toIndex = fromIndex - 1
-                        if toIndex < 0 { return .stop }   // only the 2-keyframe edge case
-                        return .next(toIndex: toIndex, goingForward: false)
-                    case .reverse:
-                        break  // unreachable: reverse mode never goes forward
-                    }
-                }
-                return .next(toIndex: toIndex, goingForward: true)
-            } else {
-                var toIndex = fromIndex - 1
-                if toIndex < 0 {
-                    switch mode {
-                    case .reverse:
-                        if isLooping { toIndex = keyframeCount - 1 } else { return .stop }
-                    case .pingPong:
-                        // Bounce: forward again.
-                        toIndex = fromIndex + 1
-                        if toIndex >= keyframeCount { return .stop }
-                        return .next(toIndex: toIndex, goingForward: true)
-                    case .forward:
-                        break  // unreachable: forward mode never goes backward
-                    }
-                }
-                return .next(toIndex: toIndex, goingForward: false)
-            }
-        }
-    }
-
-    /// Update animation state. Call this every frame with delta time.
-    /// - Parameter deltaTime: Time since last frame in seconds
+    /// Advance playback on the calling (main) thread. Rendering advances the
+    /// same transport from the render thread; this entry point serves tests,
+    /// benchmarks and offline timelines.
     func update(deltaTime: TimeInterval) {
-        guard playhead.state == .playing,
-              let scene = currentScene,
-              scene.keyframes.count >= 2 else { return }
-        let keyframes = scene.keyframes
-        let keyframeCount = keyframes.count
-        let mode = scene.playbackMode
+        guard let settings = renderSettings else { return }
+        settings.withSceneTransaction { transport.advance(by: deltaTime, settings: settings) }
+        serviceTransport()
+    }
 
-        // Advance time. Attached-song fade can temporarily damp velocity near track end.
-        let activityFactor = Double(renderSettings?.animationActivityFactor ?? 1.0)
-        let effectivePlaybackVelocity = playbackSpeed * attachedSongFadeVelocityScale * activityFactor
-        playhead.elapsedInSegment += deltaTime * effectivePlaybackVelocity
-
-        // Resolve the current segment (from → to) based on playback mode.
-        // `fromIndex` is the keyframe we started the segment at.
-        // `toIndex`   = the keyframe we are interpolating toward.
-        // The stored playhead index can point past the end of the list after a
-        // keyframe delete/reorder while playing (e.g. the keyframe list is
-        // edited during looping playback) — clamp it instead of crashing on
-        // the subscript below.
-        var fromIndex = min(max(playhead.currentKeyframeIndex, 0), keyframeCount - 1)
-        if fromIndex != playhead.currentKeyframeIndex {
-            // The segment we were in no longer exists: restart it at the
-            // clamped keyframe rather than carrying a stale elapsed time.
-            playhead.currentKeyframeIndex = fromIndex
-            playhead.elapsedInSegment = 0
-        }
-        var toIndex: Int
-        var goingForward = mode == .forward ? true : (mode == .reverse ? false : playhead.isGoingForward)
-
-        switch SegmentAdvancer.advance(fromIndex: fromIndex, goingForward: goingForward,
-                                       mode: mode, isLooping: scene.isLooping, keyframeCount: keyframeCount) {
-        case .stop:
-            stop(); return
-        case .next(let nextTo, let nextForward):
-            toIndex = nextTo
-            goingForward = nextForward
-            playhead.isGoingForward = nextForward
-        }
-
-        // The segment duration is keyed to the destination keyframe (same as forward mode).
-        // For reverse segments we use the from-index's duration so timing is symmetric.
-        var fromKeyframe = keyframes[fromIndex]
-        var toKeyframe   = keyframes[toIndex]
-        // Use the later keyframe's duration for the segment regardless of direction.
-        let durationIndex = max(fromIndex, toIndex)
-        var actualDuration = segmentDuration(for: keyframes, toIndex: durationIndex)
-
-        // Check if current segment is complete — advance and carry over excess time
-        while playhead.elapsedInSegment >= actualDuration {
-            playhead.elapsedInSegment -= actualDuration
-            playhead.currentKeyframeIndex = toIndex
-            fromIndex = toIndex
-
-            switch SegmentAdvancer.advance(fromIndex: fromIndex, goingForward: goingForward,
-                                           mode: mode, isLooping: scene.isLooping, keyframeCount: keyframeCount) {
-            case .stop:
-                stop(); return
-            case .next(let nextTo, let nextForward):
-                toIndex = nextTo
-                goingForward = nextForward
-                playhead.isGoingForward = nextForward
-            }
-
-            fromKeyframe  = keyframes[fromIndex]
-            toKeyframe    = keyframes[toIndex]
-            let durIdx    = max(fromIndex, toIndex)
-            actualDuration = segmentDuration(for: keyframes, toIndex: durIdx)
-        }
-
-        // Calculate progress through current segment (0 to 1)
-        let rawProgress = Float(playhead.elapsedInSegment / actualDuration)
-
-        // Interpolate using the appropriate method
-        let interpolated: AnimationKeyframe
-
-        // Easing is always the per-keyframe easingType; the global easingFunction
-        // only feeds the spline-gate OR condition below (it can promote a .bezier
-        // keyframe to spline interpolation), never replacing effectiveEasing.
-        let effectiveEasing = toKeyframe.easingType
-
-        if effectiveEasing.usesSplineInterpolation || (easingFunction.usesSplineInterpolation && effectiveEasing == .bezier) {
-            interpolated = CatmullRomSpline.interpolateKeyframes(
-                keyframes,
-                fromIndex: fromIndex,
-                toIndex: toIndex,
-                t: rawProgress,
-                isLooping: scene.isLooping
-            )
-        } else if effectiveEasing.usesBezierHandles {
-            let easedProgress = CubicBezier.evaluate(rawProgress, handle: toKeyframe.bezierHandle)
-            interpolated = fromKeyframe.interpolated(to: toKeyframe, t: easedProgress)
-        } else {
-            let easedProgress = effectiveEasing.apply(rawProgress)
-            interpolated = fromKeyframe.interpolated(to: toKeyframe, t: easedProgress)
-        }
-
-        applyKeyframe(interpolated)
-
-        // Throttle UI playhead updates to ~15Hz to avoid per-frame SwiftUI invalidation
+    /// Main-actor follow-up to render-thread playback: perform the stop when
+    /// the timeline ran off its end, and refresh the UI playhead at ~15 Hz.
+    func serviceTransport() {
+        if transport.consumeReachedEnd() { stop(); return }
+        guard playhead.state == .playing else { return }
         uiThrottleCounter += 1
         if uiThrottleCounter >= Self.uiThrottleInterval {
             uiThrottleCounter = 0
@@ -1806,128 +1638,19 @@ final class AnimationManager {
         }
     }
 
-    // Raw input for effect write gates; live settings include gesture/music
-    // modulation and cannot safely serve as the comparison baseline.
-    private var lastAppliedKeyframe: AnimationKeyframe?
+    private func resetKeyframeEffectCaches() { transport.resetEffectCache() }
 
-    private func resetKeyframeEffectCaches() { lastAppliedKeyframe = nil }
-
-    /// Apply a keyframe's values to render settings
-    /// During playback, we set IMMEDIATE values (bypassing smoothing) for responsive animation.
-    /// Targets are also updated so hand gestures can blend in when animation stops.
+    /// Immediate values bypass smoothing; targets follow so gestures blend in
+    /// when playback stops.
     private func applyKeyframe(_ keyframe: AnimationKeyframe) {
         guard let settings = renderSettings else { return }
-        settings.withPersistenceSuppressed {
-            applyKeyframeWithoutPersistence(keyframe, to: settings)
-        }
+        settings.withSceneTransaction { transport.apply(keyframe, to: settings) }
     }
 
-    /// Inner hot path. The caller establishes the scene-mutation boundary once
-    /// so effect setters cannot rewrite device/user preference blobs.
-    ///
-    /// Split into two halves:
-    /// 1. Change-gated writes stay ordinary setters — they fire once per
-    ///    keyframe change (guarded by channel write policy)
-    ///    and carry persistence and preset side effects.
-    /// 2. The ~45 unconditional per-frame writes go through one batched
-    ///    settings lock (`applyAnimationKeyframeBatch`) instead of ~45
-    ///    individual acquisitions at 90 Hz. The gated struct writes run
-    ///    FIRST so the batch's per-frame modulated values land on top,
-    ///    matching the original statement order.
-    private func applyKeyframeWithoutPersistence(_ keyframe: AnimationKeyframe,
-                                                 to settings: RenderSettings) {
-        keyframe.applyVisualOverrides(to: settings, previous: lastAppliedKeyframe)
-        lastAppliedKeyframe = keyframe
-
-        // Legacy "mandelboxSphereProjection" scenes fold into base `.mandelbox` +
-        // the Space-tab Sphere Projection. The old MSP type read projection
-        // blend/radius from formula params[4]/[5] and always projected; reproduce
-        // that every frame so animated projection radius/blend tracks the
-        // interpolated keyframe (e.g. Kaleidoscope animates params[5]).
-        let legacyMSP = currentScene?.legacyMandelboxSphereProjection == true
-        let mspParams: (blend: Float, radius: Float)? = {
-            guard legacyMSP, let vals = keyframe.formulaParamValues, vals.count > 5 else { return nil }
-            return (vals[4], vals[5])
-        }()
-
-        settings.applyAnimationKeyframeBatch(.init(
-            minDistance: keyframe.minDistance,
-            foldingLimit: keyframe.foldingLimit,
-            sphereRadius: keyframe.sphereRadius,
-            fractalScale: keyframe.fractalScale,
-            scale: keyframe.scale,
-            position: keyframe.position,
-            detailScale: keyframe.detailScale,
-            worldRotation: keyframe.worldRotation,
-            // Iteration budget: skip when the user has manually overridden it
-            // for this scene. The override is cleared on every scene switch so
-            // the scene's saved budget restores on first run.
-            baseFractalIterations: userIterationBudgetOverride ? nil : keyframe.baseFractalIterations,
-            baseMaxRaySteps: userIterationBudgetOverride ? nil : keyframe.baseMaxRaySteps,
-            formulaParamValues: keyframe.formulaParamValues,
-            legacyProjectionBlend: mspParams?.blend,
-            legacyProjectionRadius: mspParams?.radius,
-            hueSpeedBase: keyframe.hueRotationEffect?.speed,
-            glowIntensityBase: keyframe.glowEffect?.intensity,
-            bloomStrengthBase: keyframe.bloomEffect?.strength,
-            fogIntensityBase: keyframe.fogEffect?.intensity,
-            saturationBase: keyframe.colorSchemeSaturation
-        ))
-    }
-
-    /// Returns the keyframe state corresponding to the current playhead time.
-    /// Does not mutate playhead time/index.
     private func interpolatedKeyframeAtCurrentPlayhead(in scene: AnimationScene) -> AnimationKeyframe? {
-        let keyframes = scene.keyframes
-        guard keyframes.count >= 1 else { return nil }
-        guard keyframes.count >= 2 else { return keyframes[0] }
-
-        let keyframeCount = keyframes.count
-        let fromIndex = min(max(playhead.currentKeyframeIndex, 0), keyframeCount - 1)
-        let goingForward = scene.playbackMode == .forward ? true
-            : (scene.playbackMode == .reverse ? false : playhead.isGoingForward)
-        let toIndex: Int
-        switch SegmentAdvancer.advance(fromIndex: fromIndex, goingForward: goingForward,
-                                       mode: scene.playbackMode, isLooping: scene.isLooping,
-                                       keyframeCount: keyframeCount) {
-        case .stop: return keyframes[fromIndex]
-        case .next(let next, _): toIndex = next
-        }
-
-        let segmentDuration = segmentDuration(for: keyframes, toIndex: max(fromIndex, toIndex))
-        let rawProgress: Float
-        if segmentDuration > 0 {
-            rawProgress = Float(min(max(playhead.elapsedInSegment / segmentDuration, 0.0), 1.0))
-        } else {
-            rawProgress = 1.0
-        }
-
-        let fromKeyframe = keyframes[fromIndex]
-        let toKeyframe = keyframes[toIndex]
-
-        // Easing is always the per-keyframe easingType; the global easingFunction
-        // only feeds the spline-gate OR condition below (it can promote a .bezier
-        // keyframe to spline interpolation), never replacing effectiveEasing.
-        let effectiveEasing = toKeyframe.easingType
-        if effectiveEasing.usesSplineInterpolation || (easingFunction.usesSplineInterpolation && effectiveEasing == .bezier) {
-            return CatmullRomSpline.interpolateKeyframes(
-                keyframes,
-                fromIndex: fromIndex,
-                toIndex: toIndex,
-                t: rawProgress,
-                isLooping: scene.isLooping
-            )
-        }
-
-        if effectiveEasing.usesBezierHandles {
-            let easedProgress = CubicBezier.evaluate(rawProgress, handle: toKeyframe.bezierHandle)
-            return fromKeyframe.interpolated(to: toKeyframe, t: easedProgress)
-        }
-
-        let easedProgress = effectiveEasing.apply(rawProgress)
-        return fromKeyframe.interpolated(to: toKeyframe, t: easedProgress)
+        AnimationTimeline(scene: scene, globalEasing: easingFunction).sample(at: playhead)
     }
-    
+
     // ═══════════════════════════════════════════════════════════════════════════
     // PERSISTENCE
     // ═══════════════════════════════════════════════════════════════════════════
@@ -1946,7 +1669,6 @@ final class AnimationManager {
         loadingStatus = .init(title: "Loading animations…")
         let loader = loadBundledScenes
         let root = storeRoot
-        let legacyURL = scenesFileURL
         let hiddenRevision = hiddenDefaultsRevision
         let overridesRevision = defaultOverridesRevision
         let hadPendingHiddenSave = pendingSaveHidden
@@ -1959,10 +1681,6 @@ final class AnimationManager {
                 let ids = UserDefaults.standard.stringArray(forKey: "hiddenDefaultSceneIDs") ?? []
                 let overrides = UserDefaults.standard.data(forKey: "editedDefaultOverrides")
                     .flatMap { try? decoder.decode([AnimationScene].self, from: $0) } ?? []
-                if let root {
-                    Self.migrateLegacyUserScenes(root: root, legacyURL: legacyURL,
-                                                defaultIDs: Set(bundled.scenes.map(\.id)))
-                }
                 return StoredAnimationOverrides(
                     hiddenIDs: Set(ids.compactMap(UUID.init(uuidString:))),
                     overrides: Dictionary(overrides.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })

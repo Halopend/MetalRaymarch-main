@@ -353,20 +353,15 @@ enum TransformationAccessPolicy {
 
 enum TransformationUnlockProgress {
     /// User-level progress stays out of scene/preset formats. V2 stores stable,
-    /// namespaced curriculum IDs; V1 remains readable so existing learners keep
-    /// everything they previously mapped.
+    /// namespaced curriculum IDs.
     static let defaultsKey = "Transformations.unlockedEquationLessonIDs.v2"
-    static let legacyDefaultsKey = "Transformations.unlockedEquationRawIDs.v1"
 
     /// UI callers see only lessons understood by this build. Unknown semantic IDs
     /// remain in the V2 payload whenever another lesson is unlocked, allowing a
     /// build without an optional transformation pack to preserve that pack's data.
-    static func decode(_ encoded: String,
-                       legacyEncoded: String = "") -> Set<TransformationLessonID> {
+    static func decode(_ encoded: String) -> Set<TransformationLessonID> {
         let knownIDs = Set(TransformationEquationCatalog.lessons.map(\.id))
-        return storedLessonIDs(encoded)
-            .union(migratedLegacyIDs(legacyEncoded))
-            .intersection(knownIDs)
+        return storedLessonIDs(encoded).intersection(knownIDs)
     }
 
     /// Runtime access is still expressed in renderer IDs at the final boundary.
@@ -392,38 +387,24 @@ enum TransformationUnlockProgress {
         return encoded
     }
 
-    /// Returns a canonical V2 snapshot that merges any already-present pack IDs
-    /// with known lessons imported from the legacy raw-ID store.
-    static func migratedEncoding(_ encoded: String, legacyEncoded: String) -> String {
-        encode(storedLessonIDs(encoded).union(migratedLegacyIDs(legacyEncoded)))
-    }
-
-    static func unlock(_ kind: SpaceWarpKind,
-                       in encoded: String,
-                       legacyEncoded: String = "") -> String {
-        unlock(kind, merging: [encoded], legacyEncodedValues: [legacyEncoded])
+    static func unlock(_ kind: SpaceWarpKind, in encoded: String) -> String {
+        unlock(kind, merging: [encoded])
     }
 
     /// Merges cached and freshly persisted snapshots before adding a mapping. This
     /// prevents two scene windows from overwriting one another's recently earned ID.
     static func unlock(_ kind: SpaceWarpKind,
-                       merging encodedValues: [String],
-                       legacyEncodedValues: [String] = []) -> String {
+                       merging encodedValues: [String]) -> String {
         var lessonIDs = encodedValues.reduce(into: Set<TransformationLessonID>()) {
             result, encoded in
             result.formUnion(storedLessonIDs(encoded))
-        }
-        for legacyEncoded in legacyEncodedValues {
-            lessonIDs.formUnion(migratedLegacyIDs(legacyEncoded))
         }
         lessonIDs.insert(.core(kind))
         return encode(lessonIDs)
     }
 
-    static func contains(_ kind: SpaceWarpKind,
-                         in encoded: String,
-                         legacyEncoded: String = "") -> Bool {
-        decode(encoded, legacyEncoded: legacyEncoded).contains(.core(kind))
+    static func contains(_ kind: SpaceWarpKind, in encoded: String) -> Bool {
+        decode(encoded).contains(.core(kind))
     }
 
     private static func storedLessonIDs(_ encoded: String) -> Set<TransformationLessonID> {
@@ -434,15 +415,6 @@ enum TransformationUnlockProgress {
         return Set(rawValues.compactMap { rawValue in
             let lessonID = TransformationLessonID(rawValue: rawValue)
             return lessonID.isSafeForLocalStorage ? lessonID : nil
-        })
-    }
-
-    private static func migratedLegacyIDs(_ encoded: String) -> Set<TransformationLessonID> {
-        Set(encoded.split(separator: ",").compactMap { token in
-            let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let rawID = Int32(trimmed), rawID >= 0,
-                  let kind = SpaceWarpKind(rawValue: rawID) else { return nil }
-            return .core(kind)
         })
     }
 
@@ -474,16 +446,6 @@ enum TransformationEquationDraftStore {
 
     static func decode(_ encoded: String) -> [TransformationLessonID: String] {
         storedDrafts(encoded)
-    }
-
-    /// V1 used `-1` for its original default lesson (Mirror) and otherwise stored
-    /// `SpaceWarpKind.rawValue`. Unknown future raw IDs remain unresolved instead
-    /// of being filed under the wrong lesson.
-    static func legacyLessonID(focusedRawID: Int) -> TransformationLessonID? {
-        if focusedRawID < 0 { return .core(.mirror) }
-        guard let rawID = Int32(exactly: focusedRawID),
-              let kind = SpaceWarpKind(rawValue: rawID) else { return nil }
-        return .core(kind)
     }
 
     private static func storedDrafts(

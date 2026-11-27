@@ -312,10 +312,9 @@ class AppModel {
             }
             immersionStyleForRenderer = immersionStylePreference
             // Containment follows immersion. Entering Mixed resets to the safe,
-            // pre-gated default — Bounded (bounding shape on, Scrunch off) — so a
+            // pre-gated default — Bounded (bounding shape on) — so a
             // fractal doesn't dump unbounded into the room. Entering Immersive
-            // means you're inside the fractal, so drop all containment (bounding
-            // shape and Scrunch). This only flips
+            // means you're inside the fractal, so drop all containment. This only flips
             // on a manual style change — the user can re-pick a containment mode
             // afterward, and scene loads set these authoritatively themselves so
             // they suppress the coupling via immersionChangeIsSceneDriven.
@@ -323,11 +322,9 @@ class AppModel {
                 if immersionStylePreference != .immersive {
                     renderSettings.boundingSphereSkipEnabled = true
                     renderSettings.boundToSpaceEnabled = false
-                    renderSettings.envScrunchEnabled = false
                 } else {
                     renderSettings.boundingSphereSkipEnabled = false
                     renderSettings.boundToSpaceEnabled = false
-                    renderSettings.envScrunchEnabled = false
                 }
                 // RenderSettings is intentionally lock-backed/non-observable.
                 // Resync every ControlStateStore after this coupled write so the
@@ -386,6 +383,7 @@ class AppModel {
     nonisolated let renderSettings = RenderSettings()
     nonisolated let parameterPipeline = ParameterPipeline()
     nonisolated let sceneFrameEvaluator = SceneFrameEvaluator()
+    nonisolated let animationTransport = AnimationTransport()
 
 
     // Microphone FFT backend. `AudioHub` owns source selection and publishes
@@ -731,9 +729,6 @@ class AppModel {
         triggerProfilerHandler?()
     }
     
-    // SharePlay session for collaborative fractal exploration
-    var shareSession: FractalShareSession?
-
     var parameterOperationDebugTrace: Bool = false {
         didSet {
             parameterPipeline.setDebugTraceEnabled(parameterOperationDebugTrace)
@@ -769,7 +764,7 @@ class AppModel {
         Task { await gestureProcessor.setDebugTraceEnabled(parameterOperationDebugTrace) }
         
         // Initialize animation manager
-        animationManager = AnimationManager(renderSettings: renderSettings)
+        animationManager = AnimationManager(renderSettings: renderSettings, transport: animationTransport)
 
         // The cue group can include both animations and saved static scenes.
         // Keep static-scene loading routed through AppModel so custom formulas,
@@ -833,9 +828,6 @@ class AppModel {
             )
         }
         
-        // Initialize SharePlay session
-        shareSession = FractalShareSession(renderSettings: renderSettings)
-        
         refreshMenuInteractionState()
         
         // Add built-in presets if this is first launch
@@ -859,12 +851,7 @@ class AppModel {
             }
         }
         
-        migrateDistinctWindowGestureDefaultsIfNeeded()
-        migrateMenuGestureOwnershipIfNeeded()
         
-        // Configure SharePlay session listener
-        shareSession?.configureGroupSessions()
-
         // Live-watch the active store folder so external adds/deletes in iCloud
         // Drive reflect without a relaunch. Re-evaluated when the store root
         // resolves (async iCloud discovery) or the user switches storage mode.
@@ -910,10 +897,7 @@ class AppModel {
             defaults.string(forKey: TransformationExperienceMode.defaultsKey) ?? ""
         )
         let mappedLessonIDs = TransformationUnlockProgress.decode(
-            defaults.string(forKey: TransformationUnlockProgress.defaultsKey) ?? "",
-            legacyEncoded: defaults.string(
-                forKey: TransformationUnlockProgress.legacyDefaultsKey
-            ) ?? ""
+            defaults.string(forKey: TransformationUnlockProgress.defaultsKey) ?? ""
         )
         let mappedIDs = TransformationUnlockProgress.runtimeKindIDs(
             from: mappedLessonIDs
@@ -1655,60 +1639,6 @@ class AppModel {
     /// Capture a screenshot for preset thumbnails
     func captureScreenshot() async -> Data? {
         return await captureScreenshotHandler?()
-    }
-
-    /// One-time migration to keep menu opening easy with either finger and
-    /// normalize older menu sensitivity defaults to a faster/easier-open setup.
-    private func migrateDistinctWindowGestureDefaultsIfNeeded() {
-        let migrationKey = "gestureDistinctWindowMapping.v8"
-        guard UserDefaults.standard.bool(forKey: migrationKey) == false else { return }
-
-        // Ensure gesture toggle is enabled so menu recovery remains possible.
-        renderSettings.menuToggleGestureEnabled = true
-
-        // Keep menu recovery easy even for installs that persisted an older or
-        // harder-to-perform mode before the current default existed.
-        renderSettings.menuToggleGestureMode = .middleOrRingToPalm
-
-        let priorLeftDefault: [PerFingerTapAction] = [.none, .none, .none, .openShapeMenu, .none]
-        if renderSettings.perFingerTapLeftActions == [.none, .none, .none, .none, .none]
-            || renderSettings.perFingerTapLeftActions == priorLeftDefault {
-            renderSettings.perFingerTapLeftActions = GestureDefaults.perFingerTapLeftActions
-            GestureDefaults.savePerFingerTapActions(renderSettings.perFingerTapLeftActions, keyPrefix: "perFingerTapLeft")
-        }
-
-        // Adopt the Open Quick Toggles gesture on the right ring finger for installs
-        // that predate it, as long as that slot is still unassigned.
-        var rightActions = renderSettings.perFingerTapRightActions
-        if rightActions.count == 5, rightActions[3] == .none {
-            rightActions[3] = .openQuickToggles
-            renderSettings.perFingerTapRightActions = rightActions
-            GestureDefaults.savePerFingerTapActions(rightActions, keyPrefix: "perFingerTapRight")
-        }
-
-        UserDefaults.standard.set(true, forKey: migrationKey)
-    }
-
-    /// Keep menu open/close controlled by the explicit menu gesture picker.
-    /// Earlier builds also mapped right-middle per-finger tap to Toggle Menu,
-    /// which made changing "Open Menu With" look ineffective.
-    private func migrateMenuGestureOwnershipIfNeeded() {
-        let migrationKey = "gestureMenuToggleOwnership.v1"
-        guard UserDefaults.standard.bool(forKey: migrationKey) == false else { return }
-
-        let leftActions = renderSettings.perFingerTapLeftActions.removingMenuToggleActions
-        if leftActions != renderSettings.perFingerTapLeftActions {
-            renderSettings.perFingerTapLeftActions = leftActions
-            GestureDefaults.savePerFingerTapActions(leftActions, keyPrefix: "perFingerTapLeft")
-        }
-
-        let rightActions = renderSettings.perFingerTapRightActions.removingMenuToggleActions
-        if rightActions != renderSettings.perFingerTapRightActions {
-            renderSettings.perFingerTapRightActions = rightActions
-            GestureDefaults.savePerFingerTapActions(rightActions, keyPrefix: "perFingerTapRight")
-        }
-
-        UserDefaults.standard.set(true, forKey: migrationKey)
     }
 
     deinit {

@@ -35,8 +35,7 @@ struct ParameterCatalogTests {
         ControlCatalog.overRelaxationMax, ControlCatalog.boundingShapeRadius,
         ControlCatalog.boundingShapeShadowDepth, ControlCatalog.boundSpaceWidth,
         ControlCatalog.boundSpaceDepth, ControlCatalog.boundSpaceHeight,
-        ControlCatalog.boundAmbientStrength, ControlCatalog.surroundingsStrength,
-        ControlCatalog.surroundingsReach, ControlCatalog.surroundingsBlendWidth,
+        ControlCatalog.boundAmbientStrength,
         ControlCatalog.sphericalInversionRadius, ControlCatalog.sphereProjectionBlend,
         ControlCatalog.sphereProjectionRadius, ControlCatalog.deIterationMismatch,
         ControlCatalog.platformRadius

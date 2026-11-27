@@ -62,8 +62,7 @@ private func hr_matrix4x4(from q: simd_quatf) -> matrix_float4x4 {
 // timing is fixed.
 func packUniforms(_ settings: RenderSettingsSnapshot,
                   drawableSize: CGSize,
-                  elapsedTime: Float,
-                  benchySDFAddress: UInt64 = 0) -> Uniforms {
+                  elapsedTime: Float) -> Uniforms {
     let smoothedScale = settings.scale
 
     let userRotationMatrix = hr_matrix4x4(from: settings.worldRotation)
@@ -163,9 +162,7 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
         boundToSpaceMode: 0,
         boundSpaceSize: settings.boundSpaceSize,
         boundAmbientStrength: settings.boundAmbientStrength,
-        envScrunch: EnvScrunchParams(),
-        distCache: DistanceCacheParams(),
-        benchySDFAddress: benchySDFAddress)
+        distCache: DistanceCacheParams())
 
     return assembleUniforms(settings: settings,
                             effectiveScale: effectiveScale,
@@ -184,7 +181,6 @@ final class HeadlessRenderer: @unchecked Sendable {
     static let shared: HeadlessRenderer? = try? HeadlessRenderer()
 
     private let device: MTLDevice
-    private let benchySDFAsset: BenchySDFGPUAsset
     private let commandQueue: MTLCommandQueue
     private let pipelineState: MTLRenderPipelineState        // built-in fractals
     private let depthState: MTLDepthStencilState
@@ -209,10 +205,6 @@ final class HeadlessRenderer: @unchecked Sendable {
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw Failure.noDevice }
         self.device = device
-        self.benchySDFAsset = BenchySDFGPUAsset(
-            device: device,
-            bundle: Bundle(for: HeadlessRenderer.self)
-        )
         guard let queue = device.makeCommandQueue() else { throw Failure.noQueue }
         self.commandQueue = queue
 
@@ -303,8 +295,7 @@ final class HeadlessRenderer: @unchecked Sendable {
         let uniforms = packUniforms(
             snapshot,
             drawableSize: CGSize(width: side, height: side),
-            elapsedTime: 0,
-            benchySDFAddress: benchySDFAsset.gpuAddress
+            elapsedTime: 0
         )
         return renderImage(uniforms: uniforms, side: side, pipeline: pipeline, onGPUDuration: onGPUDuration)
     }
@@ -322,8 +313,7 @@ final class HeadlessRenderer: @unchecked Sendable {
         let uniforms = packUniforms(
             snapshot,
             drawableSize: size,
-            elapsedTime: 0,
-            benchySDFAddress: benchySDFAsset.gpuAddress
+            elapsedTime: 0
         )
         rpd.colorAttachments[0].loadAction = .clear
         rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -436,9 +426,6 @@ final class HeadlessRenderer: @unchecked Sendable {
         enc.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(width), height: Double(height), znear: 0, zfar: 1))
         enc.setVertexBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
         enc.setFragmentBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
-        if let buffer = benchySDFAsset.buffer {
-            enc.useResource(buffer, usage: .read, stages: .fragment)
-        }
         enc.setFragmentBuffer(benchBuffer, offset: 0, index: BufferIndex.benchCounters.rawValue)
         for (i, vb) in mesh.vertexBuffers.enumerated() {
             enc.setVertexBuffer(vb.buffer, offset: vb.offset, index: i)

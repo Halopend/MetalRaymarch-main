@@ -1,66 +1,6 @@
 import Foundation
 import Observation
 
-/// Decoder used only by the one-time navigation import. It deliberately does
-/// not leak into live UI state.
-private enum LegacySidebarSelection: String {
-    case fractal = "Fractal"
-    case animate = "Video"
-    case coloring = "Coloring"
-    case effects = "Effects"
-    case music = "Music"
-    case transition = "Transition"
-    case quickToggles = "Quick Toggles"
-    case gestures = "Gestures"
-    case settings = "Settings"
-}
-
-private enum LegacyTopDockTab: String {
-    case explore = "Explore"
-    case shape = "Shape"
-    case visualizations = "Visualizations"
-    case music = "Music"
-    case performance = "Performance"
-}
-
-private enum LegacyFractalSubTab: String {
-    case browse = "Browse"
-    case shape = "Shape"
-    case space = "Space"
-    case transform = "Transform"
-    case bounding = "Bounding"
-    case render = "Render"
-}
-
-private enum LegacyShapeInnerTab: String {
-    case parameters = "Parameters"
-    case formula = "Formula"
-    case primitives = "Primitives"
-    case hands = "Hands"
-}
-
-private enum LegacyColoringSubTab: String {
-    case gradient = "Gradient"
-    case mapping = "Mapping"
-    case grading = "Grading"
-}
-
-private enum LegacyEffectsSubTab: String {
-    case dynamic = "Dynamic Color"
-    case `static` = "Atmosphere"
-}
-
-private enum LegacyMusicPanelTab: String {
-    case music = "Music"
-    case reactive = "Reactive"
-    case mappings = "Mappings"
-    case presets = "Presets"
-    case songs = "Songs"
-    case playlists = "Playlists"
-    case albums = "Albums"
-    case visualizations = "Visualizations"
-}
-
 enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
     case explore
     case input
@@ -290,16 +230,15 @@ final class NavigationStore {
                 allowsCustomScenes: self.allowsCustomScenes,
                 includesMixedRealityScenes: MixedRealitySceneCatalogSettings.includesScenes
             )
-            persist()
         } else {
-            state = Self.importLegacyState(
-                defaults: defaults,
+            state = Self.canonicalized(
+                NavigationState(returnRoute: .explore(.jumpingOff)),
                 profile: profile,
                 allowsCustomScenes: self.allowsCustomScenes,
                 includesMixedRealityScenes: MixedRealitySceneCatalogSettings.includesScenes
             )
-            persistAndRemoveLegacyKeysAfterVerification()
         }
+        persist()
     }
 
     func dispatch(_ action: NavigationAction) {
@@ -393,15 +332,6 @@ final class NavigationStore {
         defaults.set(data, forKey: Self.snapshotKey)
     }
 
-    private func persistAndRemoveLegacyKeysAfterVerification() {
-        guard let data = try? encoder.encode(state) else { return }
-        defaults.set(data, forKey: Self.snapshotKey)
-        guard defaults.data(forKey: Self.snapshotKey) == data,
-              let verified = try? decoder.decode(NavigationState.self, from: data),
-              verified == state else { return }
-        Self.legacyKeys.forEach(defaults.removeObject(forKey:))
-    }
-
     private static func canonicalized(
         _ decoded: NavigationState,
         profile: PlatformProfile,
@@ -485,164 +415,4 @@ final class NavigationStore {
             return route
         }
     }
-
-    private static func importLegacyState(
-        defaults: UserDefaults,
-        profile: PlatformProfile,
-        allowsCustomScenes: Bool,
-        includesMixedRealityScenes: Bool
-    ) -> NavigationState {
-        func value<E: RawRepresentable>(_ key: String, as: E.Type) -> E? where E.RawValue == String {
-            guard let raw = defaults.string(forKey: key) else { return nil }
-            return E(rawValue: raw)
-        }
-
-        let explore = value("ContentView.exploreRailSection", as: ExploreRailSection.self) ?? .jumpingOff
-        let shape = value("ContentView.shapeRailSection", as: ShapeRailSection.self) ?? .formula
-        let look = value("ContentView.visualizationsRailSection", as: VisualizationsRailSection.self) ?? .color
-        let input = (value("ContentView.musicRailSection", as: MusicRailSection.self) ?? .playback).canonical
-        let quality = value("ContentView.performanceRailSection.v3", as: PerformanceRailSection.self) ?? .tuning
-
-        var state = NavigationState(lastRouteByWorkspace: [
-            WorkspaceRoot.explore.rawValue: .explore(explore),
-            WorkspaceRoot.input.rawValue: .input(input),
-            WorkspaceRoot.shape.rawValue: .shape(shape),
-            WorkspaceRoot.look.rawValue: .look(look),
-            WorkspaceRoot.quality.rawValue: .quality(quality)
-        ])
-
-        let preciseRoute: AppRoute? = {
-            guard let tab = value("ContentView.selectedTab", as: LegacySidebarSelection.self) else { return nil }
-            switch tab {
-            case .fractal:
-                let sub = value("ContentView.fractalSubTab", as: LegacyFractalSubTab.self) ?? .shape
-                switch sub {
-                case .browse:
-                    let browse = value("FractalGridView.innerTab", as: FractalBrowseTab.self) ?? .jumpingOff
-                    return .explore(ExploreRailSection.allCases.first { $0.browseTab == browse } ?? .jumpingOff)
-                case .shape:
-                    switch value("ContentView.shapeInnerTab", as: LegacyShapeInnerTab.self) ?? .parameters {
-                    case .parameters: return .input(.parameters)
-                    case .formula: return .shape(.primitives)
-                    case .primitives: return .shape(.primitives)
-                    case .hands: return .shape(.hands)
-                    }
-                case .space: return .shape(.space)
-                case .transform: return .shape(.transformations)
-                case .bounding: return .shape(.bounding)
-                case .render: return .quality(.tuning)
-                }
-            case .animate: return .animationLibrary
-            case .coloring:
-                switch value("ContentView.coloringSubTab", as: LegacyColoringSubTab.self) ?? .gradient {
-                case .gradient: return .look(.color)
-                case .mapping: return .look(.mapping)
-                case .grading: return .look(.grading)
-                }
-            case .effects:
-                return value("ContentView.effectsSubTab", as: LegacyEffectsSubTab.self) == .static
-                    ? .look(.atmosphere) : .look(.motion)
-            case .music:
-                let panel = value("MusicTabContent.innerTab", as: LegacyMusicPanelTab.self) ?? .music
-                switch panel {
-                case .music: return .input(.playback)
-                case .songs: return .input(.songs)
-                case .playlists: return .input(.playlists)
-                case .albums: return .input(.albums)
-                case .reactive, .mappings, .presets, .visualizations: return .input(.reactive)
-                }
-            case .transition: return .look(.transition)
-            case .quickToggles: return .quickToggles
-            case .gestures: return .gestures
-            case .settings:
-                return .settings(value("ContentView.settingsSubTab", as: SettingsSubTab.self) ?? .display)
-            }
-        }()
-
-        let fallbackRoute: AppRoute = {
-            let tab = value("ContentView.topDockTab", as: LegacyTopDockTab.self) ?? .explore
-            switch tab {
-            case .explore: return .explore(explore)
-            case .shape: return .shape(shape)
-            case .visualizations: return .look(look)
-            case .music: return .input(input)
-            case .performance: return .quality(quality)
-            }
-        }()
-
-        state.currentRoute = preciseRoute ?? fallbackRoute
-        if let root = state.currentRoute.workspaceRoot {
-            state.returnRoute = state.currentRoute
-            state.setLastRoute(state.currentRoute, for: root)
-        } else {
-            let fallback = canonical(
-                fallbackRoute,
-                profile: profile,
-                allowsCustomScenes: allowsCustomScenes,
-                includesMixedRealityScenes: includesMixedRealityScenes
-            )
-            state.returnRoute = fallback
-            if let root = fallback.workspaceRoot { state.setLastRoute(fallback, for: root) }
-        }
-
-        let pins = (defaults.string(forKey: "ContentView.pinnedRailControls") ?? "")
-            .split(separator: ",")
-            .compactMap { legacyPinnedRoute(String($0)) }
-        state.pinnedRouteIDs = pins.map(\.stableID)
-        return canonicalized(
-            state,
-            profile: profile,
-            allowsCustomScenes: allowsCustomScenes,
-            includesMixedRealityScenes: includesMixedRealityScenes
-        )
-    }
-
-    private static func legacyPinnedRoute(_ raw: String) -> AppRoute? {
-        switch raw {
-        case "exploreJumpingOff": return .explore(.jumpingOff)
-        case "exploreMusicReactive": return .explore(.musicReactive)
-        case "exploreAnimated": return .explore(.animated)
-        case "exploreMixed": return .explore(.mixed)
-        case "exploreCustomScenes": return .explore(.customScenes)
-        case "shapeParameters": return .input(.parameters)
-        case "shapeFormula": return .shape(.primitives)
-        case "shapePrimitives": return .shape(.primitives)
-        case "shapeHands": return .shape(.hands)
-        case "shapeSpace": return .shape(.space)
-        case "shapeTransformations": return .shape(.transformations)
-        case "shapeBounding": return .shape(.bounding)
-        case "shapePerformance": return .quality(.tuning)
-        case "visualizationsColor": return .look(.color)
-        case "visualizationsMapping": return .look(.mapping)
-        case "visualizationsGrading": return .look(.grading)
-        case "visualizationsMotion": return .look(.motion)
-        case "visualizationsAtmosphere": return .look(.atmosphere)
-        case "visualizationsTransition": return .look(.transition)
-        case "visualizationsReactive", "musicReactive", "musicMappings", "musicPresets": return .input(.reactive)
-        case "musicPlayback": return .input(.playback)
-        case "musicSongs": return .input(.songs)
-        case "musicPlaylists": return .input(.playlists)
-        case "musicAlbums": return .input(.albums)
-        default: return nil
-        }
-    }
-
-    private static let legacyKeys = [
-        "ContentView.topDockTab",
-        "ContentView.exploreRailSection",
-        "ContentView.shapeRailSection",
-        "ContentView.visualizationsRailSection",
-        "ContentView.musicRailSection",
-        "ContentView.performanceRailSection.v3",
-        "ContentView.skipOuterNavigationSync",
-        "ContentView.selectedTab",
-        "FractalGridView.innerTab",
-        "ContentView.fractalSubTab",
-        "ContentView.shapeInnerTab",
-        "ContentView.coloringSubTab",
-        "ContentView.effectsSubTab",
-        "MusicTabContent.innerTab",
-        "ContentView.settingsSubTab",
-        "ContentView.pinnedRailControls"
-    ]
 }

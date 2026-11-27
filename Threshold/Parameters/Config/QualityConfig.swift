@@ -230,8 +230,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// Vision Pro is the most
     /// thermally constrained target, so a fresh install opens as low as the
     /// desktop's Low preset and lets the adaptive governor recover sharpness
-    /// headroom-first from there. Existing installs are nudged off the former
-    /// 0.5 default once (see `SettingsPersistence.migrateVisionRenderQualityDefault`).
+    /// headroom-first from there.
     static let visionDefaultRenderQuality: Float = 0.33
 
     /// Sanitizes values before they cross into CompositorServices. Passing NaN
@@ -285,13 +284,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
         self.boundAmbientStrength = self.boundAmbientStrength.clamped(
             to: ControlCatalog.boundAmbientStrength
         )
-        self.envScrunchMode = self.envScrunchMode.clamped(to: 0...1)
-        self.envScrunchStrength = self.envScrunchStrength.clamped(to: ControlCatalog.surroundingsStrength)
-        self.envScrunchReach = self.envScrunchReach.clamped(to: ControlCatalog.surroundingsReach)
-        self.envScrunchContain = self.envScrunchContain.clamped(to: 0...2)
-        self.envScrunchContainFeather = self.envScrunchContainFeather.clamped(
-            to: ControlCatalog.surroundingsBlendWidth
-        )
         self.baseFractalIterations = self.baseFractalIterations.clamped(
             to: ControlCatalog.iterations.integerRange
         )
@@ -310,9 +302,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
 
     // MARK: - Flat compatibility codec
 
-    private enum CodingKeys: String, CodingKey {
-        case resolutionScale, renderQuality, tileSize, boundingShapeFogEnabled, boundingShapeFogMode
-    }
     private static let sceneWireNames = ["boundingShapeEnabled": "boundingSphereSkipEnabled"]
     init() {}
     init(scene: SceneQualityValues, device: DeviceQualityValues) {
@@ -329,10 +318,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
         try ConfigField.decode(DeviceQualityValues.fields, into: &device, from: decoder)
         self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)
         if self.tileSize == 2 { self.tileSize = 0 } // Removed Quad Shared mode.
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        if try !c.contains(.boundingShapeFogMode) || c.decodeNil(forKey: .boundingShapeFogMode) {
-            self.boundingShapeFogMode = (try c.decodeIfPresent(Bool.self, forKey: .boundingShapeFogEnabled) ?? false) ? 1 : 0
-        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -375,16 +360,6 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
     var boundSpaceDepth: Float = 4.0
     var boundSpaceHeight: Float = 2.5
     var boundAmbientStrength: Float = 0.5 // room-derived ambient occlusion, 0 = off
-    // Environment Scrunch: the scanned surroundings (visionOS scene
-    // reconstruction; synthetic primitives on Mac) baked to a distance grid
-    // that the fractal scrunches/bulges around — a mixed positive/negative
-    // proximity field (the hand-attraction model applied to the room).
-    var envScrunchEnabled: Bool = false
-    var envScrunchMode: Int = 0 // 0 = Scrunch (bulge around surfaces), 1 = Shell (render only within Reach of surfaces)
-    var envScrunchStrength: Float = 0.8 // 0-1 blend toward the scrunched field
-    var envScrunchReach: Float = 0.75 // engage band / shell thickness around surfaces, meters
-    var envScrunchContain: Int = 0 // 0 = off, 1 = hard clip to scanned room box, 2 = soft blend
-    var envScrunchContainFeather: Float = 0.1 // soft-blend feather half-width, meters (mode 2)
     // Zoom fog compensation: scale fog intensity down on zoom-out so the fog
     // sphere's world radius stays constant instead of swallowing the fractal.
     // Off = raw fog at every zoom (was hardcoded on for the Kleinian family).
@@ -406,12 +381,6 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
         ConfigField("boundSpaceDepth", \.boundSpaceDepth),
         ConfigField("boundSpaceHeight", \.boundSpaceHeight),
         ConfigField("boundAmbientStrength", \.boundAmbientStrength),
-        ConfigField("envScrunchEnabled", \.envScrunchEnabled),
-        ConfigField("envScrunchMode", \.envScrunchMode),
-        ConfigField("envScrunchStrength", \.envScrunchStrength),
-        ConfigField("envScrunchReach", \.envScrunchReach),
-        ConfigField("envScrunchContain", \.envScrunchContain),
-        ConfigField("envScrunchContainFeather", \.envScrunchContainFeather),
         ConfigField("zoomFogCompensationEnabled", \.zoomFogCompensationEnabled),
     ]
 

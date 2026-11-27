@@ -30,29 +30,22 @@ struct EvaluatedSceneFrame: Sendable {
 /// One evaluator per scene session. The evaluator itself has no dependency on
 /// AppModel, SwiftUI, Metal or a device.
 ///
-/// Two evaluation paths share one clock and one modulation history:
-/// - `evaluateLive` runs on the CALLING (render) thread. Music modulation,
-///   smoothing and the snapshot are computed for the frame being encoded, so
-///   hand/audio response is same-frame and never waits for the main actor.
-/// - `request` + `evaluate` run on the main actor while keyframe playback is
-///   active, because the animation transport is main-actor state and must run
-///   between music deposit and smoothing. Rendering then consumes the last
-///   completed frame, as before.
+/// `evaluate` runs on the CALLING (render) thread: music modulation, keyframe
+/// sampling, smoothing and the snapshot are computed for the frame being
+/// encoded, so nothing a frame displays waits for the main actor.
 ///
 /// Evaluation state (`previousTime`, `music`, `generation`) is guarded by the
 /// settings scene transaction: it is only touched inside
-/// `settings.withSceneTransaction`. Request/publication state uses Mutex.
+/// `settings.withSceneTransaction`. Publication state uses Mutex.
 final class SceneFrameEvaluator: @unchecked Sendable {
-    private struct Requests {
-        var latest: SceneFrameInput?
-        var scheduled = false
+    private struct Published {
         var completed: EvaluatedSceneFrame?
         var serviceScheduled = false
         var clockReset = false
     }
     nonisolated init() {}
 
-    private let requests = Mutex(Requests())
+    private let requests = Mutex(Published())
     // Guarded by the settings scene transaction (see the type comment).
     private var previousTime: TimeInterval?
     private lazy var music = MusicReactiveEngine()
@@ -60,58 +53,19 @@ final class SceneFrameEvaluator: @unchecked Sendable {
 
     /// Requests closer together than this share one evaluation (several views
     /// of one session in the same display refresh).
-    private static let minimumLiveInterval: TimeInterval = 0.001
-
-    /// Coalesce multiple view/display requests into one scene evaluation. The
-    /// newest input wins; time comes from the clock, not the number of views.
-    func request(_ input: SceneFrameInput, settings: RenderSettings,
-                 evaluate: @escaping @MainActor @Sendable (SceneFrameInput) -> EvaluatedSceneFrame) -> EvaluatedSceneFrame {
-        let shouldSchedule = requests.withLock { state in
-            if state.latest == nil || input.timestamp >= state.latest!.timestamp {
-                state.latest = input
-            }
-            guard !state.scheduled else { return false }
-            state.scheduled = true
-            return true
-        }
-        if shouldSchedule {
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let pending = self.requests.withLock { state -> SceneFrameInput? in
-                    let pending = state.latest
-                    state.latest = nil
-                    state.scheduled = false
-                    return pending
-                }
-                guard let pending else { return }
-                let frame = evaluate(pending)
-                self.requests.withLock { $0.completed = frame }
-            }
-        }
-        let completed = requests.withLock { $0.completed }
-        // A committed scene must not display the previous scene while waiting
-        // for its first evaluation. Capture its entire new state atomically.
-        return settings.withSceneTransaction {
-            if let completed, completed.sceneGeneration == settings.sceneLoadGeneration {
-                return completed
-            }
-            return EvaluatedSceneFrame.capture(settings, at: input.timestamp)
-        }
-    }
+    private static let minimumInterval: TimeInterval = 0.001
 
     /// The clock itself is reset by the next evaluation, inside its settings
     /// transaction, so this never races a render-thread evaluation.
-    @MainActor
     func resetClock() {
         requests.withLock { state in
-            state.latest = nil
             state.completed = nil
             state.clockReset = true
         }
     }
 
     /// Coalesced main-actor servicing for work that cannot leave the main actor
-    /// (audio source envelopes) while frames are evaluated on the render thread.
+    /// (audio source envelopes, transport follow-up).
     func scheduleService(_ body: @escaping @MainActor @Sendable () -> Void) {
         let shouldSchedule = requests.withLock { state -> Bool in
             guard !state.serviceScheduled else { return false }
@@ -126,20 +80,23 @@ final class SceneFrameEvaluator: @unchecked Sendable {
         }
     }
 
-    /// Evaluate this frame on the calling thread and publish it. Used whenever
-    /// keyframe playback is not running; safe from any thread.
-    func evaluateLive(_ input: SceneFrameInput, settings: RenderSettings,
-                      pipeline: ParameterPipeline, audio: AudioFeatureSnapshot) -> EvaluatedSceneFrame {
+    /// Evaluate this frame on the calling thread and publish it; safe from any
+    /// thread. `advanceAnimation` receives actual elapsed time AFTER music
+    /// offsets are deposited, so a keyframe batch composes this frame's
+    /// base + manual + audio values, and BEFORE smoothing.
+    func evaluate(_ input: SceneFrameInput, settings: RenderSettings,
+                  pipeline: ParameterPipeline, audio: AudioFeatureSnapshot,
+                  advanceAnimation: (TimeInterval) -> Void = { _ in }) -> EvaluatedSceneFrame {
         let published = requests.withLock { $0.completed }
         let frame: EvaluatedSceneFrame = settings.withSceneTransaction {
             if let published, let previousTime = self.previousTime,
                published.sceneGeneration == settings.sceneLoadGeneration,
                input.timestamp.isFinite,
-               input.timestamp - previousTime < Self.minimumLiveInterval {
+               input.timestamp - previousTime < Self.minimumInterval {
                 return published
             }
             return evaluateLocked(input, settings: settings, pipeline: pipeline,
-                                  audio: audio, advanceAnimation: { _ in })
+                                  audio: audio, advanceAnimation: advanceAnimation)
         }
         requests.withLock { $0.completed = frame }
         return frame
@@ -147,19 +104,6 @@ final class SceneFrameEvaluator: @unchecked Sendable {
 
     func latestCompletedFrame() -> EvaluatedSceneFrame? {
         requests.withLock { $0.completed }
-    }
-
-    /// Explicit clock and inputs make this path usable in replay/export tests.
-    /// The animation adapter runs AFTER music offsets are deposited, so its
-    /// keyframe batch composes this frame's base + manual + audio values.
-    @MainActor
-    func evaluate(_ input: SceneFrameInput, settings: RenderSettings,
-                  pipeline: ParameterPipeline, audio: AudioFeatureSnapshot,
-                  advanceAnimation: (TimeInterval) -> Void) -> EvaluatedSceneFrame {
-        settings.withSceneTransaction {
-            evaluateLocked(input, settings: settings, pipeline: pipeline,
-                           audio: audio, advanceAnimation: advanceAnimation)
-        }
     }
 
     /// Call only inside `settings.withSceneTransaction`.

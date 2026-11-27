@@ -390,10 +390,6 @@ private struct ThresholdMacRootView: View {
     @State private var isControlFinderPresented = false
     @State private var radialRestoreAnchor: CGPoint?
     @State private var radialRestorePath: [String] = []
-    /// Retained only to migrate the previous on/off launcher preference into the
-    /// three explicit navigation modes.
-    @AppStorage("MacTabLauncher.enabled") private var legacyLauncherEnabled = true
-    @AppStorage("MacTabLauncher.navigationModeMigrated.v1") private var didMigrateNavigationMode = false
     @State private var sliderPreview = ParameterSliderPreview()
     @AppStorage("MacTabLauncher.style") private var launcherStyle: NavigationPresentationStyle = .controlPanel
     @AppStorage("RadialMenu.enabled") private var radialMenuEnabled = false
@@ -680,7 +676,6 @@ private struct ThresholdMacRootView: View {
             if hasCompletedIntroOnboarding && !StorageLocation.shared.hasChosenMode {
                 showStorageChoice = true
             }
-            migrateLegacyNavigationPreferenceIfNeeded()
             if !radialMenuEnabled && launcherStyle == .radial {
                 launcherStyle = .controlPanel
             }
@@ -1268,15 +1263,6 @@ private struct ThresholdMacRootView: View {
             }
             showRadialLauncher(anchor: anchor, windowSize: windowSize)
         }
-    }
-
-    private func migrateLegacyNavigationPreferenceIfNeeded() {
-        guard !didMigrateNavigationMode else { return }
-        if !legacyLauncherEnabled {
-            launcherStyle = .controlPanel
-        }
-        legacyLauncherEnabled = true
-        didMigrateNavigationMode = true
     }
 
     /// Applies the recording-mode state toggled by H. The persisted FPS

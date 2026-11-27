@@ -766,7 +766,7 @@ extension ContentView {
             #if os(visionOS)
             // Containment — the headline mode framing, so it sits at the very top
             // of the tab. The MUTUALLY EXCLUSIVE picker sets a single canonical combo
-            // (Shape / Space / Surroundings / Free); individual toggles below are
+            // (Shape / Space / Free); individual toggles below are
             // independent and can override it (e.g. both on) — when they do, the
             // picker shows the read-only "Custom" segment. The mode is derived
             // from the same enable flags.
@@ -865,10 +865,10 @@ extension ContentView {
                 Spacer()
             }
             Picker("Fractal bounds", selection: Binding(
-                get: { cache.mixedContainment.pickerMode },
+                get: { cache.mixedContainment },
                 set: { cache.applyMixedContainment($0) }
             )) {
-                ForEach(MixedContainment.allCases.filter { $0 != .environment }) { mode in
+                ForEach(MixedContainment.allCases) { mode in
                     Text(mode.rawValue).tag(mode)
                 }
             }
@@ -885,7 +885,6 @@ extension ContentView {
     @ViewBuilder
     private func containmentSectionCard(_ section: ContainmentSection) -> some View {
         switch section {
-        case .surroundings: scrunchToSurroundingsSection
         case .space: boundToSpaceSection
         case .shape: boundingShapeSection
         }
@@ -894,7 +893,6 @@ extension ContentView {
     private var enabledContainmentSections: [ContainmentSection] {
         cache.containmentSectionOrder.filter { section in
             switch section {
-            case .surroundings: return cache.quality.envScrunchEnabled
             case .space: return cache.quality.boundToSpaceEnabled
             case .shape: return cache.quality.boundingSphereSkipEnabled
             }
@@ -1009,7 +1007,7 @@ extension ContentView {
                     set: { v in cache.setBoundingShapeEnabled(v) }
                 ))
                 .labelsHidden()
-                .help("Bounds the visible fractal to the shape below: rays that miss it skip the march entirely. Large sizes just cull background; tight sizes deliberately clip the fractal to the shape. Independent of Bound to Space and Surroundings Containment; combinations appear as Custom.")
+                .help("Bounds the visible fractal to the shape below: rays that miss it skip the march entirely. Large sizes just cull background; tight sizes deliberately clip the fractal to the shape. Independent of Bound to Space; the combination appears as Custom.")
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -1084,85 +1082,6 @@ extension ContentView {
             .opacity(cache.quality.boundingSphereSkipEnabled ? 1 : 0.45)
         }
     }
-
-    #if os(visionOS)
-    /// "Surroundings Containment" (Environment Scrunch): the scanned surroundings
-    /// (scene reconstruction on visionOS) become a distance field the fractal
-    /// scrunches and bulges around — a proximity field like the hands, not a
-    /// see-through cut. Surfaced as a containment card in the Bounding tab; it
-    /// rises to the top when Surroundings/Environment is the selected mode.
-    @ViewBuilder
-    private var scrunchToSurroundingsSection: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "square.3.layers.3d").foregroundStyle(.cyan)
-            Text("Surroundings").font(.headline)
-            Spacer()
-            Toggle("", isOn: Binding(
-                get: { cache.quality.envScrunchEnabled },
-                // Independent toggle — does NOT turn the Bounding shape off. With
-                // Bounding also on, the Containment picker shows Custom. Turning
-                // Scrunch on defaults Contain to Blend when it was still Off.
-                set: { v in cache.setScrunchEnabled(v) }
-            ))
-            .labelsHidden()
-            .help("Scrunches the fractal around your scanned surroundings: it bulges toward nearby real surfaces while keeping a small clearance at the surface itself. Uses the headset's room scan. Independent of the Bounding shape — turning both on is the Custom containment mode. Turning this on defaults Contain to Blend.")
-        }
-
-        VStack(alignment: .leading, spacing: 6) {
-            Picker("Mode", selection: Binding(
-                get: { cache.quality.envScrunchMode },
-                set: { v in
-                    cache.quality.envScrunchMode = v; cache.push(\.envScrunchMode, value: v)
-                    if v == 1 {
-                        cache.quality.envScrunchContain = 1; cache.push(\.envScrunchContain, value: 1)
-                    }
-            }
-        )) {
-            Text("Scrunch").tag(0)
-            Text("Shell").tag(1)
-        }
-        .pickerStyle(.segmented)
-            .help("Scrunch: the fractal bulges around nearby real surfaces. Shell: the fractal only renders within Reach of walls and objects, coating the room instead of filling open space.")
-            accelSliderCompact("Strength",
-                        value: cache.quality.envScrunchStrength,
-                        range: ControlCatalog.surroundingsStrength.range,
-                        display: "\(Int((cache.quality.envScrunchStrength * 100).rounded()))%",
-                        help: "How strongly the fractal deforms toward the scrunched shape. Low values bump gently; 100% fully conforms within the reach band.") { v in
-                cache.quality.envScrunchStrength = v; cache.push(\.envScrunchStrength, value: v)
-            }
-            accelSliderCompact("Reach",
-                        value: cache.quality.envScrunchReach,
-                        range: ControlCatalog.surroundingsReach.range,
-                        display: String(format: "%.1f m", cache.quality.envScrunchReach),
-                        help: "Scrunch: how far from a real surface the pull engages. Shell: the thickness of the rendered layer around walls and objects.") { v in
-                cache.quality.envScrunchReach = v; cache.push(\.envScrunchReach, value: v)
-            }
-            Picker("Contain", selection: Binding(
-                get: { cache.quality.envScrunchContain },
-                set: { v in
-                    cache.quality.envScrunchContain = v; cache.push(\.envScrunchContain, value: v)
-                }
-            )) {
-                Text("Off").tag(0)
-                Text("Hard").tag(1)
-                Text("Blend").tag(2)
-            }
-            .pickerStyle(.segmented)
-            .help("Keeps the fractal stuck to your scanned room. The room scan is an unsigned distance field, so on its own the scrunch mirrors an outside shell / doubling beyond real walls — Contain clips the fractal to the scanned room box to cut that. Hard: a crisp boundary. Blend: a soft feathered edge (width below). Works with Strength 0 too, for pure auto-containment.")
-            if cache.quality.envScrunchContain == 2 {
-                accelSliderCompact("Blend Width",
-                            value: cache.quality.envScrunchContainFeather,
-                            range: ControlCatalog.surroundingsBlendWidth.range,
-                            display: String(format: "%.2f m", cache.quality.envScrunchContainFeather),
-                            help: "How gradually the fractal fades out as it crosses the scanned room boundary.") { v in
-                    cache.quality.envScrunchContainFeather = v; cache.push(\.envScrunchContainFeather, value: v)
-                }
-            }
-        }
-        .disabled(!cache.quality.envScrunchEnabled)
-        .opacity(cache.quality.envScrunchEnabled ? 1 : 0.45)
-    }
-    #endif
 
     /// The edge treatment applies to both authored space and shape bounds.
     private var boundingEdgeTreatmentActive: Bool {

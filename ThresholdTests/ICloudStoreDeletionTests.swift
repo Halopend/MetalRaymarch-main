@@ -118,10 +118,6 @@ struct ICloudStoreDeletionTests {
             .appendingPathComponent("ThresholdStoreTest-\(UUID().uuidString)", isDirectory: true)
         StorageLocation.shared.ensureLayout(at: root)
         StorageLocation.shared.testRootOverride = root
-        // Skip legacy-blob migration so the temp store starts clean and
-        // deterministic regardless of the host machine's real Documents.
-        UserDefaults.standard.set(true, forKey: "Scene.legacyMigrated")
-        UserDefaults.standard.set(true, forKey: "Preset.legacyMigrated")
         return root
     }
 
@@ -133,15 +129,6 @@ struct ICloudStoreDeletionTests {
     /// Mark a harness store as having received every built-in catalog update so
     /// tests that are unrelated to catalog seeding stay small and deterministic.
     private func markPresetStoreAsSeeded(_ root: URL) throws {
-        try markPresetStoreAsSeededBeforeWSceneEdgeDetectionFix(root)
-        try Data("[]".utf8).write(
-            to: root.appendingPathComponent(PresetManager.wSceneEdgeDetectionFixMarkerFileName)
-        )
-    }
-
-    /// Simulate a store seeded by the release immediately before the targeted
-    /// `w` edge-contour correction.
-    private func markPresetStoreAsSeededBeforeWSceneEdgeDetectionFix(_ root: URL) throws {
         let seenIDs = PresetManager.bundledPresetsForBenchmark().map(\.id)
         try isoEncoder.encode(seenIDs).write(
             to: root.appendingPathComponent(PresetManager.bundledCatalogMarkerFileName)
@@ -203,22 +190,6 @@ struct ICloudStoreDeletionTests {
             }
         }
         return nil
-    }
-
-    private func legacyWScene() -> FractalPreset {
-        let edge = EdgeDetectionEffect(
-            enabled: true,
-            strength: 0.98378974,
-            threshold: 0.10392282,
-            softness: 0.043115318,
-            windowRadius: 3
-        )
-        var preset = FractalPreset(id: PresetManager.wSceneID, name: "w")
-        preset.edgeDetectionEffect = edge
-        var sceneState = SceneState()
-        sceneState.lighting.edgeDetectionEffect = edge
-        preset.sceneState = sceneState
-        return preset
     }
 
     // MARK: - Scenes
@@ -483,71 +454,5 @@ struct ICloudStoreDeletionTests {
         await manager.loadPresetsNow()
         #expect(!presetFileExists(id: mountain.id, in: root),
                 "an automatically discovered preset must not resurrect after deletion")
-    }
-
-    @Test("Legacy w scene disables only its shipped synthetic edge contour")
-    func legacyWSceneEdgeDetectionMigrates() async throws {
-        let root = makeStoreRoot()
-        try markPresetStoreAsSeededBeforeWSceneEdgeDetectionFix(root)
-        defer { teardown(root) }
-
-        try plantPreset(legacyWScene(), in: root)
-        let manager = PresetManager()
-        await manager.loadPresetsNow()
-
-        let migrated = try #require(storedPreset(id: PresetManager.wSceneID, in: root))
-        let flat = try #require(migrated.edgeDetectionEffect)
-        #expect(!flat.enabled)
-        #expect(flat.strength == 0)
-        #expect(flat.threshold == 0.10392282)
-        #expect(flat.softness == 0.043115318)
-        #expect(flat.windowRadius == 3)
-
-        let canonical = migrated.sceneState?.lighting.edgeDetectionEffect
-        #expect(canonical?.isActive == false)
-        #expect(canonical?.threshold == 0.10392282)
-        #expect(canonical?.softness == 0.043115318)
-        #expect(canonical?.windowRadius == 3)
-        #expect(FileManager.default.fileExists(atPath: root
-            .appendingPathComponent(PresetManager.wSceneEdgeDetectionFixMarkerFileName).path))
-    }
-
-    @Test("Custom w edge settings are never overwritten by the contour migration")
-    func customWSceneEdgeDetectionRemainsUntouched() async throws {
-        let root = makeStoreRoot()
-        try markPresetStoreAsSeededBeforeWSceneEdgeDetectionFix(root)
-        defer { teardown(root) }
-
-        var custom = legacyWScene()
-        var edge = try #require(custom.edgeDetectionEffect)
-        edge.strength = 0.6
-        custom.edgeDetectionEffect = edge
-        var sceneState = try #require(custom.sceneState)
-        sceneState.lighting.edgeDetectionEffect = edge
-        custom.sceneState = sceneState
-        try plantPreset(custom, in: root)
-
-        let manager = PresetManager()
-        await manager.loadPresetsNow()
-
-        let stored = try #require(storedPreset(id: PresetManager.wSceneID, in: root))
-        #expect(stored.edgeDetectionEffect == edge)
-        #expect(stored.sceneState?.lighting.edgeDetectionEffect == edge)
-        #expect(FileManager.default.fileExists(atPath: root
-            .appendingPathComponent(PresetManager.wSceneEdgeDetectionFixMarkerFileName).path))
-    }
-
-    @Test("Deleted w scene stays deleted during the contour migration")
-    func missingWSceneIsNotReseededByContourMigration() async throws {
-        let root = makeStoreRoot()
-        try markPresetStoreAsSeededBeforeWSceneEdgeDetectionFix(root)
-        defer { teardown(root) }
-
-        let manager = PresetManager()
-        await manager.loadPresetsNow()
-
-        #expect(!presetFileExists(id: PresetManager.wSceneID, in: root))
-        #expect(FileManager.default.fileExists(atPath: root
-            .appendingPathComponent(PresetManager.wSceneEdgeDetectionFixMarkerFileName).path))
     }
 }

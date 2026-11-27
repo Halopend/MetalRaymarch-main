@@ -412,18 +412,6 @@ enum ControlCatalog {
         id: "space.boundingShapeShadowDepth", name: "Shadow Depth", icon: "moon",
         range: 0.02...0.95, defaultValue: 0.35)
 
-    static let surroundingsStrength = ControlSpec(
-        id: "space.surroundingsStrength", name: "Surroundings Strength", icon: "square.3.layers.3d",
-        range: 0.0...1.0, defaultValue: 0.8)
-
-    static let surroundingsReach = ControlSpec(
-        id: "space.surroundingsReach", name: "Surroundings Reach", icon: "dot.scope",
-        range: 0.2...2.0, defaultValue: 0.75)
-
-    static let surroundingsBlendWidth = ControlSpec(
-        id: "space.surroundingsBlendWidth", name: "Surroundings Blend Width", icon: "aqi.medium",
-        range: 0.0...0.5, defaultValue: 0.1)
-
     static let safetyBubbleMixedRadius = ControlSpec(
         id: "space.safetyBubbleMixedRadius", name: "Mixed Safety Radius", icon: "circle.dashed",
         range: 0.05...1.0, defaultValue: 0.3)
@@ -561,8 +549,7 @@ enum ControlCatalog {
         overRelaxationMax, coneMarchStrength, distanceLODStrength,
         foveationStrength, boundSpaceWidth, boundSpaceDepth,
         boundSpaceHeight, boundAmbientStrength, boundingShapeRadius,
-        boundingShapeShadowDepth, surroundingsStrength,
-        surroundingsReach, surroundingsBlendWidth,
+        boundingShapeShadowDepth,
         safetyBubbleMixedRadius, safetyBubbleBlend,
         platformRadius, deIterationMismatch,
         colorSchemeContrast, colorSchemeVibrance, colorSchemeCurve,

@@ -132,7 +132,7 @@ struct ControlFinderDestination: Identifiable {
             }(),
             keywords: {
                 #if os(visionOS)
-                ["containment", "bound", "safety bubble", "viewpoint safety", "sphere", "cube", "platonic", "scrunch", "shell", "environment", "room"]
+                ["containment", "bound", "safety bubble", "viewpoint safety", "sphere", "cube", "platonic", "room"]
                 #else
                 ["containment", "bound", "safety bubble", "viewpoint safety", "space", "sphere", "cube", "platonic", "room"]
                 #endif

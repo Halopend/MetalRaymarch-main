@@ -1,0 +1,102 @@
+# Threshold 90 fps implementation plan (synthesised from the verified candidates)
+
+Nothing here was built or measured; every figure is a reviewer estimate from the verified candidates unless a baseline file is named. Paths are relative to `/Users/jeanfradet/Documents/Threshold/MetalRaymarch-main`.
+
+**Bottom line:** the shader candidates do not plausibly reach 11.1 ms on the Stress test on their own. Realistic image-preserving gain is about 1-2.5 ms of a 27 ms Mac frame; the rest has to come from resolution on device (section 5).
+
+## 0. Do first: fix the proxy and get a device number
+
+- **Mac measures shadows the device never runs.** visionOS bakes `qualityMode = 2` for scenes with 7 or fewer iterations (`Threshold/Parameters/RenderSettingsSnapshot.swift:273`), so the 6-iteration Stress test has no shadow march there. The Mac viewport path bakes neither constant, so about 4.3 ms of its 27.0-27.3 ms is a Mac-only cost (`Baselines/mac-ablation-2026-07-26-shadow-nl-skip.json`: 22.86 ms without shadows).
+- **Add a benchmark-only device-parity anchor** (the verified "Option A": an env override, or `THRESHOLD_BENCHMARK_SHADOWS=0` as an approximate proxy). Record it beside the existing baselines. No shipped image changes.
+- **Take one Vision Pro baseline.** None exists in the perf log, and items 3, 9, 13 and 15 below can only be measured on device.
+- **Check the bubble state in the Mac Stress run.** The verified candidates disagree: one says the scene file has `safetyBubbleEnabled true`, another says the bubble is off on the Mac Stress test. Items 1 and 2b cannot be interpreted until this is settled.
+
+## 1. Ranked speed table (Vision Pro ms per unit of risk; image-preserving first)
+
+| # | Change | Main files | Expected gain (unmeasured) | Image | Risk |
+|---|---|---|---|---|---|
+| 1 | Safety-bubble squared-distance early-out in `applySafetyBubble`. Morph (shape 0..1) and Negative Cube only; skip shapes 2, 4, 5, 6; add the 1.001 + 1e-4 margin. | `Shaders/Common/FractalCommon.h:1033-1064` | 0.3-1.5 ms of the 27 ms Mac Stress frame; applies on visionOS where the bubble is on by default. Zero if the compiler if-converts. | Same | Low. One file. Revert if the A/B is null. |
+| 2 | `FC_HAS_SCENE_PRIMITIVES` gate. Run the 10-minute stub A/B first; plumb only if it shows 2% or more. | `FractalCommon.h:996,1034,1357`, `ShaderConfig.h`, `ShaderTypes.h`, pipeline identity | 0-1 ms (0-5%) on scenes without primitives, all platforms | Same | Low for rendering; adds one pipeline-key axis. |
+| 2b | `FC_BUBBLE_SPHERE` wrapper, baked true only for authored shape == 0 and not animated. Drop the fade constant. | Same as 2 | About 1-2% on visionOS with the bubble on; zero on Stress (shape 0.5) | Same | Low. Must not edit the shared `safetyBubbleDistance` (Bounding Shape uses it). |
+| 3 | Position-aware hand-field term in `worldFieldsMayAlterDistance` (new `handFieldMayAlterDistance` helper mirroring the two cull predicates). | `FractalCommon.h:1341-1366` | Device only: 0.5-1.5 ms Mac-equivalent on Mandelbox scenes, 0.3-0.5 ms on 3-probe formulas, while a hand is tracked. Only pixels beyond about 1.5-2 m benefit. | **Mac same. Device: far pixels switch from finite-difference to analytic normals, with a moving seam at hand reach.** | Low. Keep the helper separate so `ShaderWorldFieldGateTests` still passes. |
+| 4 | Warp-stack type mask `FC_WARP_TYPE_MASK`, computed from the authored stack. | `FractalCommon.h:420-762`, five constant-building paths | 0-2 ms (0-8%) on scenes with a warp stack, probably low single digits; zero otherwise | Expected same; verify generic vs specialised PNG | Medium. One async compile per distinct type set; a wrong mask silently drops an op, so add the pack-time assert and test. Revert under 2%. |
+| 5 | Fold the visionOS 26 portal pass into the scene pass (common path only; keep the fallback pass). | `Core/RendererRenderSupport.swift:97-296`, `Renderer.swift:992-1143` | 0.1-0.5 ms on device. The stencil cull is a separate experiment and may not cull because the fragment writes depth. | Same in principle; check portal rim on device | Medium. Compositor contract; render context must end exactly once per frame. |
+| 6 | Gate the identity rotation in Menger, MengerSphere and Octahedron with `hasRot1Precomputed`. | `Threshold/Formulas/Menger/Menger.h`, `MengerSphere/MengerSphere.h`, `Octahedron/Octahedron.h` | 5-15% of frame on those three formula types; zero on both benchmark scenes | Same | Low. |
+| 7 | Bake Mandelbulb power for Julia and BoxFold (part 2 only). | `App/FormulaCatalog.swift:116`, `Parameters/FractalPreset.swift:888-892` | 1-3% on those scenes | Same | Low. Both guards must change together. |
+| 8 | Bake secondary-ray iteration count (reuse `FC_SHADOW_ITERATIONS` in `ReducedSecondaryIterations`; add `_SI` to the Mac key). | `Shaders/Common/Color.h:401-409`, `Core/ViewportSpecializedPipelineCache.swift` | 0-0.2 ms, likely noise | Same only with the unbiased count; visionOS normals change when `deIterationMismatch` is non-zero | Low. Optional. |
+| 9 | Bake smart-advance and cone-coverage-AA toggles. Only as a rider on another key change. | `Shaders/Rendering/SceneRaymarch.h:183-370` | 0-0.2 ms | Same | Low. Must be wired on visionOS or the device sees nothing. |
+| 10 | Stop keying pipelines on `FC_MAX_RAY_STEPS`. | `RenderSettingsSnapshot.swift`, `SceneRaymarch.h:164-167`, Mac viewport cache | 0 ms steady state; removes 50-500 ms generic-fallback windows on slider drags and preset clicks | Same | Low. One before/after pair to confirm no regression. |
+| 11 | Convolution loop bounds. | `Shaders/Post/MetalFXResolve.h:33-77` | 0.02-0.08 ms, only with the filter on | Same | Low. Cleanup only. |
+| — | **Image-changing from here** | | | | |
+| 12 | `GetNormal`: reuse `cache.distance` as the centre sample, gated on `is_function_constant_defined(FC_FRACTAL_ITERATIONS)` and not Custom. | `Color.h:474-518` | 0.2-0.8 ms Mac Stress; 0.2-0.4 ms on Bulatov-class scenes; on device with hands tracked, 25% of normal cost frame-wide (less if item 3 lands first) | **Changes, rounding-level, in the bubble band** | Low. |
+| 13 | Foveation-aware cone threshold from `dfdx/dfdy(rd)`, gated by a visionOS-only uniform. Log the rate map first; drop it if physical is within about 1.5x of logical. | `Shaders/Rendering/FragmentRaymarch.h:12-57`, `ShaderTypes.h` | 1-5% of device frame; zero on Mac | **Changes on visionOS periphery; gaze-dependent** | Medium. Keep only at 3% or more with no visible breathing. |
+| 14 | Trig-free Mandelbulb iteration for baked integer powers (part 1). | `Formulas/Mandelbulb/Mandelbulb.h`, `Formulas/FractalFormulaCommon.h` | 20-35% of frame on bulb scenes; zero on both benchmark scenes | **Changes, LSB-level plus possible pole differences** | Medium. |
+| 15 | Retarget the visionOS quality governor to GPU time. | `Core/AdaptiveRenderQualityController.swift`, `Renderer.swift:786-794` | 0 ms of shader time. Holds 90 on scenes now parked at 72-84 fps by shedding about 10-35% of pixels. | **Softer image on heavy scenes** | Medium. Thresholds are guesses; needs on-device tuning. |
+| 16 | Drop the sun shadow march (use a constant, not `shaSun = shaSpot`). Add ablation 14 first. | `FragmentRaymarch.h:144-147` | Mac Stress 1.3-2.0 ms. **Vision Pro: zero on scenes with 7 or fewer iterations, including Stress.** | **Changes, up to about 0.12 x albedo** | Needs your sign-off; the architecture note rules out "fewer shadow samples". |
+
+Not in the table: the post/overlay audit found no idle pass costing GPU time, so there is nothing to do there.
+
+## 2. Prunes ranked by lines removed (all 0 ms)
+
+| # | Prune | Lines | Notes |
+|---|---|---|---|
+| P1 | Spatial radial menu (gate is a hard-coded `false`) | about 3,150 | **Product decision**: unfinished feature, not legacy. Fallback: delete only `struct SpatialRadialMenuView` (about 485 lines, zero callers). Keep `PlatformCapabilities.spatialMenu`, the gesture-side fields and `NavigationHierarchy`. |
+| P2 | Fractal distance cache (`FractalDistanceCache.swift`, two `Shaders/Cache` headers, march-loop block, `DistanceCacheParams`) | about 1,150-1,200 | **Decision**: drops an unmeasured Mac-only Mandelbox experiment. Optionally one `THRESHOLD_DIST_CACHE=1` A/B first to satisfy promote-or-delete. |
+| P3 | Retired adaptive 8x8 kernel: 8 headers, `TileUniforms`, occupancy probe, `FC_SHARE_SHADOWS` / `FC_DEBUG_HIERARCHICAL`, `foveationStrength`, `distanceLODFalloff` parameter | about 730-900 | **Decision**: loses the occupancy probe (`PERF_PUSH.md:94` cites it). Leave `tileSize`, `MapContinuous*` (pinned by `MandelboxParityTests`), `ShadeSimpleSurface` and the `MapDistOnly` fold alone. |
+| P4 | Unreachable profiler and `ProgressiveShaders.metal` | about 455 | No decision needed. Remove `Scripts/metal_embed_inputs.xcfilelist:42` in the same commit. |
+| P5 | Zero-reference Swift sweep (`TwistShapingSection.swift`, `SystemAudioTapCapture.swift`, kill switch, external-capture trio, one-liners) | about 300 | After the in-flight state-core work lands. `recenterBase` needs owner sign-off. |
+| P6 | SpringBlob overlay | about 175-185 | Remove `xcfilelist:25` in the same commit. Uniforms shrink 32 bytes. |
+| P7 | `FunctionConstantConfig` collapse to `FragmentPipelineIdentity?` | about 70 | visionOS-only files; needs a visionOS build. |
+| P8 | Notes shipped in the app bundle (4 `.md`, `figma/`, `Shaders/README.md`) | 372 if the stale Figma/UI-audit files are deleted; otherwise a move | Removes about 90 KB from each bundle. `PERF_TECHNIQUES.md` has uncommitted edits; do last. |
+| P9 | `raySteps` key removal (item 10) | 15-100 | |
+
+## 3. Sequencing: who must own what
+
+One owner in sequence per group; groups can run in parallel except where noted.
+
+- **Group A — DE tail in `FractalCommon.h`:** items 1, 2, 2b, 3, 4. Start after the Benchy and Environment Scrunch removals land (they touch `scenePrimitivesDistance` and `EnvScrunchParams`). Order: 1, 3 (no plumbing), then 2 / 2b, then 4.
+- **Group B — pipeline identity and function constants:** items 2, 2b, 4, 7, 8, 9, 10, P3's constant removal, P7. Files: `ShaderTypes.h` FCIndex enum, `ShaderConfig.h`, `Core/FunctionConstantIndices.swift`, `RenderSettingsSnapshot.swift`, `Core/ViewportSpecializedPipelineCache.swift`, `RaymarchRenderView.swift:1377-1441`, `Core/RendererPipelineHelpers.swift`, `FunctionConstantHeaderPinTests`, `FragmentSpecializationTests`. Groups A and B overlap, so one person should own both. The candidates propose the same free indices twice (13/14 and 19/20); allocate them once. Do P7 before adding new constants, and batch key changes so the binary archive is invalidated once.
+- **Group C — march loop and fragment entry (`SceneRaymarch.h`, `FragmentRaymarch.h`):** P2, P3 (`distanceLODFalloff`), P6, items 9, 10, 13, 16. Order: P3, then P2, then P6, then speed items. Both P2 and P3 edit the positional `SceneWithCache` call at `FragmentRaymarch.h:57`.
+- **Group D — `Uniforms` layout in `ShaderTypes.h`:** P3 (delete `TileUniforms`), P2 (-48 bytes), P6 (-32 bytes), item 13 (+1 float). Same owner as Group C; doing P3 first means P6 no longer edits `TileUniforms`. Rebuild every target including Quick Look after each.
+- **Group E — shading (`Color.h`, `Lighting.h`):** items 8, 12, 16. One owner; item 12 and item 3 interact on device gain but not on code.
+- **Group F — visionOS renderer and app model (`Renderer.swift`, `AppModel.swift`, `RendererFrameLoopHelpers.swift`):** P4, P1, items 5, 15. `AppModel.swift` is dirty and adjacent to the SharePlay removal. Order: P4, P1, then 5, then 15.
+- **Shared touch points:** `Scripts/metal_embed_inputs.xcfilelist` (P1, P2, P3, P4, P6) and `MacBenchmarkHarness.swift` (P2, P3, step 0, item 4). Conflicts are trivial but each list change invalidates the shader fingerprint once.
+- **Independent:** item 6, item 14 (same file family as 7, so do 7 first), item 11, P5 (wait for state-core), P8 (last).
+
+## 4. How to measure
+
+Run builds, tests and `Scripts/perf-gate.sh` serially, only when the other engineer is not building. One lever per measurement; accel-on is bimodal across launches, so use several launches.
+
+- **Must stay byte-identical against `Baselines/png-accel-on` and `png-accel-off` (a diff is a bug, not a rebaseline):** items 1, 2, 2b, 3, 4, 6, 7, 8, 9, 10, 11 and all prunes.
+- **Legitimately change the PNG and need a rebaseline:**
+  - Item 12 — Stress test bubble-band pixels; rebaseline both PNGs after a visual diff.
+  - Item 16 — both PNGs and both `mac-stress-1080p-accel-*.json`.
+  - Full Mac quality-mode parity (the non-benchmark option) — Stress PNGs lose shadows and the JSON improves about 16%. Not recommended; use the step 0 anchor.
+- **No Mac PNG change, but the Mac gate cannot see the effect:**
+  - Items 3, 5, 13, 15 — device only. Compare GPU ms at fixed `renderQuality` with the governor off (sweeps already pin it off). Item 3: hands in view, default Mandelbox, attraction on vs off. Item 5: `.immersive`, `.window`, `.mixed`, with convolution, radial menu and a scene load. Item 15 is not a fixed-quality gain; log it as policy only.
+  - Items 6, 7, 14 — no bulb or Menger baseline scene exists. Add scenes to `Baselines/scenes` first; item 14 then needs new PNGs by definition.
+- **Per-item checks:**
+  - Item 1: the baseline only covers shape 0.5; check shape 3 with a temporary scene.
+  - Item 2b: capture one bubble-on scene at shape 0 and one at shape 0.5 or 4.
+  - Item 4: add the mask as its own harness toggle; measure Stress (Coxeter) and Bulatov (Twist).
+  - Item 16: add `benchAblate == 14` first; its delta is the exact ceiling.
+- **Prunes:** expect gpuMs within noise. Run `EmbedFreshnessTests`, `FunctionConstantHeaderPinTests`, `MandelboxParityTests`, `ShaderWorldFieldGateTests`, and `Scripts/ql_render_check.sh` after P2, P3, P6. Do not take a perf reading on the first launch after a fingerprint or cache-key change.
+
+## 5. Does the sum reach 11.1 ms?
+
+No, not from shader work on the canonical scene.
+
+- **Mac Stress today:** about 27 ms at 1080p accel-on (19-29 ms across launches).
+- **Device-equivalent start:** about 22.9 ms, because the device does not run the shadow march on this scene.
+- **Image-preserving items (1, 2, 4, 8, 9):** nominal sum 0.3-4.9 ms. Items 1, 2, 4 and 9 all claim the same register and code-size relief, so they will not add. Realistic: 1-2.5 ms, with zero possible for any of them.
+- **Image-changing shader items:** item 12 adds 0.2-0.8 ms; item 13 adds 1-5% on device. Item 16 adds nothing on device for this scene.
+- **Realistic result:** about 19-21 ms Mac-equivalent on Stress, against an 11.1 ms target.
+- **This is a Mac 1080p proxy.** The device runs at `renderQuality` 0.33 with compositor foveation and no device measurement exists, so the real gap is unknown.
+
+What closes the rest is resolution, and only one such lever is in the candidate set:
+
+- **Governor retarget (item 15).** If cost scales with pixels, going from about 20 ms to 11.1 ms needs roughly 0.55x the pixels (about 0.74x per axis). Scenes far over budget will sit at the 0.05 floor and look soft.
+- **Foveation-aware threshold (item 13)** helps a little on top.
+- **Not available on visionOS today and not among the candidates:** an upscaler (MetalFX is Mac/iOS only), second-eye reprojection, a coarse prepass, temporal warm start. Reaching 90 fps on Stress-class scenes at today's sharpness would need something of that class.
+
+Decisions for you: P1 (radial menu), P2 (distance cache), P3 (occupancy probe), item 16 (sun shadow), item 15 (softer image for 90 fps), and whether Mac should adopt the device shadow policy or just gain a parity benchmark anchor.

@@ -298,7 +298,6 @@ struct AnimationSceneStateTests {
             destination.sphereProjectionEnabled = true
             destination.platformEnabled = false
             destination.boundingSphereSkipEnabled = true
-            destination.envScrunchEnabled = true
             destination.safetyBubbleEnabled = true
         }
 
@@ -317,7 +316,6 @@ struct AnimationSceneStateTests {
         #expect(destination.sphereProjectionEnabled == false)
         #expect(destination.platformEnabled)
         #expect(destination.boundingSphereSkipEnabled == false)
-        #expect(destination.envScrunchEnabled == false)
         #expect(destination.safetyBubbleEnabled)
 
         manager.stop()

@@ -169,7 +169,7 @@ struct ImmersionStylePicker: View {
 /// is the natural follow-up to picking an immersion style on Vision Pro —
 /// entering Mixed immersion pre-gates the fractal behind the Bounded default,
 /// and the Bounding page owns every way to change that (Bounding Shape /
-/// Bound to Space / Surroundings scrunch) — so the page gets a launch point
+/// Bound to Space) — so the page gets a launch point
 /// right beside the switcher instead of sitting two levels deep in the rail.
 struct BoundingShortcutButton: View {
     @Environment(AppModel.self) private var appModel
@@ -181,7 +181,6 @@ struct BoundingShortcutButton: View {
         let quality = appModel.controlStateStore.quality
         return quality.boundingSphereSkipEnabled
             || quality.boundToSpaceEnabled
-            || quality.envScrunchEnabled
     }
 
     /// Mirrors the top dock's renderer-readiness gate: control pages target
@@ -208,7 +207,7 @@ struct BoundingShortcutButton: View {
         }
         .disabled(!isRendererReady)
         .fontWeight(.semibold)
-        .help("Open the Bounding section — containment mode, the bounding shape, Bound to Space, and Surroundings scrunch.")
+        .help("Open the Bounding section — containment mode, the bounding shape, and Bound to Space.")
         .accessibilityLabel("Bounding controls")
     }
 }

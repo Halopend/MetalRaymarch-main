@@ -1548,7 +1548,6 @@ struct ContentView: View {
             return cache.spaceWarpStack.contains { $0.isEnabled } || isSphericalInversionActive
         case .shape(.bounding):
             return cache.quality.boundingSphereSkipEnabled || cache.quality.boundToSpaceEnabled
-                || cache.quality.envScrunchEnabled
         case .look(.grading):
             return cache.lighting.edgeDetectionEffect.enabled || cache.lighting.convolutionEffect.enabled
                 || cache.color.cellShadingEnabled || cache.color.vignetteStrength > 0

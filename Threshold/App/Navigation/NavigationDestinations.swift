@@ -214,45 +214,30 @@ enum MusicRailSection: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-/// How a scene is contained in the room — the headline framing over the two
-/// mutually-exclusive grounding modes (Bounding Shape vs surroundings
-/// containment). This is the concept that distinguishes an intentionally
-/// *unbounded* Mixed scene from a bounded one:
+/// How a scene is contained in the room. This is the concept that
+/// distinguishes an intentionally *unbounded* Mixed scene from a bounded one:
 ///
 ///  - `.bounded`      — a bounding shape holds the fractal. The safe default:
 ///                      big/overwhelming fractals stay pre-gated behind a shape.
 ///  - `.space`        — an authored room-sized box holds the fractal in world
 ///                      space without depending on a scanned environment.
-///  - `.surroundings` — no bounding shape; the fractal conforms to the scanned
-///                      room (Scrunch), grounding it to real surfaces. Best in
-///                      Mixed immersion.
-///  - `.environment`  — no bounding shape; Shell mode renders only near scanned
-///                      walls/objects, leaving open space empty.
 ///  - `.free`         — no containment; the fractal fills the space unbounded.
 ///
 /// Derived from the underlying enable flags (all scene-persisted), so it needs
 /// no separate saved field — a scene records its mode simply by saving its
-/// Bounding Shape / Scrunch toggles.
+/// Bounding Shape / Bound to Space toggles.
 enum MixedContainment: String, CaseIterable, Identifiable {
     case bounded = "Shape"
     case space = "Room"
-    case surroundings = "Surroundings"
-    case environment = "Environment"
     case free = "Open"
     /// Derived, read-only override state: multiple containment systems are on
     /// at once. Only reachable by flipping the individual side/quick toggles
     /// (the top-bar picker is mutually exclusive); tapping it in the picker is a
-    /// no-op. Pick Shape/Surroundings/Environment/Free to snap back to a
+    /// no-op. Pick Shape/Room/Open to snap back to a
     /// single mode.
     case custom = "Custom"
 
     var id: String { rawValue }
-
-    /// Shell is a variation of the Surroundings mode, selected inside its card.
-    /// The top-level picker therefore presents one choice for both states.
-    var pickerMode: MixedContainment {
-        self == .environment ? .surroundings : self
-    }
 
     var help: String {
         switch self {
@@ -260,10 +245,6 @@ enum MixedContainment: String, CaseIterable, Identifiable {
             return "Clip the fractal to a chosen shape to give it a clear outer edge."
         case .space:
             return "Fit the fractal to your scanned room. Fallback dimensions apply until room tracking is ready."
-        case .surroundings:
-            return "Let the fractal respond to nearby walls and objects. Choose Scrunch or Shell in the card below."
-        case .environment:
-            return "Show the fractal as a shell on scanned walls and objects, leaving open space empty."
         case .free:
             return "No outer limit. The fractal can fill outward freely."
         case .custom:
@@ -279,7 +260,6 @@ enum MixedContainment: String, CaseIterable, Identifiable {
         switch self {
         case .bounded: return .shape
         case .space: return .space
-        case .surroundings, .environment: return .surroundings
         case .free, .custom: return nil
         }
     }

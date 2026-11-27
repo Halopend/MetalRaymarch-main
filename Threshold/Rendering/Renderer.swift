@@ -20,8 +20,6 @@ actor Renderer {
     let renderLoopID: UUID
     private(set) var hasStopped = false
     let device: MTLDevice
-    // Cache the asset after first use, including a failed load, to avoid per-frame I/O.
-    var benchySDFAsset: BenchySDFGPUAsset?
     let commandQueue: MTLCommandQueue
     /// Wall-clock anchor for ambient time-motion (light-orbit drift, dither, spring
     /// vibration). Replaces the removed AppClock; mirrors the Mac/iOS path's
@@ -103,11 +101,6 @@ actor Renderer {
     var screenshotPipeline: MTLRenderPipelineState?
     var screenshotDepthTexture: MTLTexture?
     var screenshotUniformBuffer: MTLBuffer?
-    /// Grid referenced by the uniforms in the most recently submitted ring
-    /// slot. Screenshot capture copies those uniforms and must retain this
-    /// exact resource rather than whichever grid has since been published.
-    var lastSubmittedEnvironmentGrid: EnvironmentSDFGrid?
-    var lastSubmittedBenchyBuffer: MTLBuffer?
     var pendingScreenshotContinuation: CheckedContinuation<Data?, Never>?
     var shouldCaptureScreenshot: Bool = false
     
@@ -276,19 +269,15 @@ actor Renderer {
 
     // === ENVIRONMENT UNDERSTANDING ===
     // Room tracking supplies a current-room mesh whose oriented rectangular fit
-    // drives Bound to Space. Scene reconstruction remains the denser source for
-    // Environment Scrunch and provides a lower-confidence bounds fallback until
-    // Room Tracking identifies the current room.
+    // drives Bound to Space. Scene reconstruction provides a lower-confidence
+    // bounds fallback until Room Tracking identifies the current room.
     var roomTracking: RoomTrackingProvider?
     // The scanned surroundings as world-space triangle soup per mesh anchor.
     // The anchorUpdates stream task writes the cache and flags it dirty; a
-    // throttled bake task periodically folds all anchors into a fresh
-    // EnvironmentSDFGrid and publishes it. updateGameState reads the published
-    // grid each frame, so Mutexes bridge the contexts.
+    // throttled task periodically refits `meshRoomBounds` from all anchors.
     var sceneReconstruction: SceneReconstructionProvider?
     let environmentMeshes = Mutex<[UUID: [SIMD3<Float>]]>([:])  // world tri soup (v0,v1,v2 triples)
     let environmentMeshesDirty = Mutex<Bool>(false)
-    let environmentSDF = Mutex<EnvironmentSDFGrid?>(nil)
     struct TrackedRoomBoundsState: Sendable {
         var anchorID: UUID
         var bounds: EnvironmentRoomBounds
@@ -978,19 +967,7 @@ actor Renderer {
 
         let updateGameStateStart = CACurrentMediaTime()
         let updateGameStateTraceState = RenderTrace.begin("Update Game State")
-        let framePreparation = self.updateGameState(drawable: drawable, settingsSnapshot: settingsSnapshot, evaluationTime: evaluatedFrame.timestamp)
-        lastSubmittedEnvironmentGrid = framePreparation.environmentGrid
-        lastSubmittedBenchyBuffer = framePreparation.benchyBuffer
-        // `EnvScrunchParams.gridAddress` is a bindless pointer, so Metal cannot
-        // infer its owner from an ordinary buffer binding. Hold the frame's exact
-        // grid snapshot until GPU completion in addition to declaring it on each
-        // encoder below. This is intentionally the same object used to build the
-        // address in updateGameState.
-        if let environmentGrid = framePreparation.environmentGrid {
-            commandBuffer.addCompletedHandler { _ in
-                withExtendedLifetime(environmentGrid) {}
-            }
-        }
+        self.updateGameState(drawable: drawable, settingsSnapshot: settingsSnapshot, evaluationTime: evaluatedFrame.timestamp)
         RenderTrace.end("Update Game State", updateGameStateTraceState)
         frameBreakdown.updateGameStateMs = (CACurrentMediaTime() - updateGameStateStart) * 1000.0
 
@@ -1015,15 +992,6 @@ actor Renderer {
             presentLoadingFrame()
             return
         }
-        // Environment Scrunch grid is reached bindlessly (GPU address in the
-        // uniforms) — make it resident for the fragment march.
-        if let envGrid = framePreparation.environmentGrid {
-            renderEncoder.useResource(envGrid.buffer, usage: .read, stages: .fragment)
-        }
-        if let buffer = framePreparation.benchyBuffer {
-            renderEncoder.useResource(buffer, usage: .read, stages: .fragment)
-        }
-
         renderEncoder.label = "Primary Render Encoder"
 
         renderEncoder.pushDebugGroup("Draw Box")

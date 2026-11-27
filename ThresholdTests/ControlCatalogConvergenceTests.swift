@@ -106,7 +106,6 @@ struct ControlCatalogConvergenceTests {
         })
         #expect(ids == [
             ControlID("toggle.space.boundingShape"),
-            ControlID("toggle.space.surroundings"),
             ControlID("toggle.quality.selfShadows"),
             ControlID("toggle.quality.smartAdvance"),
             ControlID("toggle.input.audioReactive"),

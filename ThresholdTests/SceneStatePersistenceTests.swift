@@ -446,7 +446,7 @@ struct SceneStatePersistenceTests {
     @Test("scene primitive instances preserve kind, identity, dimensions, and exact placement")
     func scenePrimitiveRoundTrip() throws {
         let sphereID = UUID()
-        let benchyID = UUID()
+        let torusID = UUID()
         let source = RenderSettings()
         source.scenePrimitives = [
             ScenePrimitive(
@@ -457,8 +457,8 @@ struct SceneStatePersistenceTests {
                 dimensions: SIMD3<Float>(1.4, 0, 0)
             ),
             ScenePrimitive(
-                id: benchyID,
-                kind: .benchy,
+                id: torusID,
+                kind: .torus,
                 position: SIMD3<Float>(-4, -0.8, 2),
                 scale: 1.25
             )
@@ -478,9 +478,26 @@ struct SceneStatePersistenceTests {
         #expect(destination.scenePrimitives[0].position == SIMD3<Float>(1.125, -2.25, 3.5))
         #expect(destination.scenePrimitives[0].scale == 0.75)
         #expect(destination.scenePrimitives[0].dimensions == SIMD3<Float>(1.4, 0, 0))
-        #expect(destination.scenePrimitives[1].id == benchyID)
-        #expect(destination.scenePrimitives[1].kind == .benchy)
+        #expect(destination.scenePrimitives[1].id == torusID)
+        #expect(destination.scenePrimitives[1].kind == .torus)
         #expect(destination.scenePrimitives[1].position == SIMD3<Float>(-4, -0.8, 2))
+    }
+
+    @Test("a scene referencing a removed primitive kind still decodes without it")
+    func removedPrimitiveKindIsDropped() throws {
+        var geometry = GeometryConfig()
+        geometry.scenePrimitives = [
+            ScenePrimitive(kind: .sphere, position: SIMD3<Float>(1, 2, 3)),
+            ScenePrimitive(kind: .torus)
+        ]
+        let json = try #require(String(data: JSONEncoder().encode(geometry), encoding: .utf8))
+        let legacy = json.replacingOccurrences(of: "\"torus\"", with: "\"benchy\"")
+        #expect(legacy != json)
+
+        let decoded = try JSONDecoder().decode(GeometryConfig.self, from: Data(legacy.utf8))
+        #expect(decoded.scenePrimitives.count == 1)
+        #expect(decoded.scenePrimitives[0].kind == .sphere)
+        #expect(decoded.scenePrimitives[0].position == SIMD3<Float>(1, 2, 3))
     }
 
     @Test("scene primitive array is capped at the GPU ABI limit")
@@ -497,30 +514,10 @@ struct SceneStatePersistenceTests {
     func scenePrimitiveDisablesDistanceCache() {
         let settings = RenderSettings()
         settings.scenePrimitives = [
-            ScenePrimitive(kind: .benchy, position: SIMD3<Float>(2, -0.8, 0))
+            ScenePrimitive(kind: .torus, position: SIMD3<Float>(2, -0.8, 0))
         ]
 
         #expect(!FractalDistanceCache.isEligible(settings: settings.snapshot()))
-    }
-
-    @Test("SharePlay updates cannot disable local comfort")
-    func sharePlayComfortPolicy() {
-        let source = RenderSettings()
-        source.withPersistenceSuppressed {
-            source.safetyBubbleEnabled = false
-            source.position = SIMD3<Float>(4, 5, 6)
-        }
-        let message = FractalSyncMessage(from: source, senderID: UUID())
-
-        let destination = RenderSettings()
-        destination.withPersistenceSuppressed {
-            destination.safetyBubbleEnabled = true
-            destination.position = .zero
-        }
-        message.apply(to: destination)
-
-        #expect(destination.safetyBubbleEnabled)
-        #expect(destination.targetPosition == SIMD3<Float>(4, 5, 6))
     }
 
     @Test("lifecycle flush commits the pending user-origin snapshot, not later scene mutations")

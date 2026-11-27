@@ -28,12 +28,9 @@ struct FractalParams {
     // pointer with count 0 is safe). count == 0 = stack off → identity.
     constant SpaceWarpOp* spaceWarpOps;
     int spaceWarpCount;
-    // Environment Scrunch (scanned-room proximity field): params live ONCE in
-    // the constant Uniforms buffer (pointer, like spaceWarpOps); the distance
-    // grid is a separate buffer reached bindlessly via its GPU address. Both
-    // null/disabled ⇒ identity. Dereferenced only behind the enabled guard.
-    constant EnvScrunchParams* envScrunch;
-    device const half* envGrid;
+    // Scene-level SDF objects: the block lives ONCE in the constant Uniforms
+    // buffer (pointer, like spaceWarpOps). nullptr or count 0 ⇒ identity.
+    constant SceneFieldParams* sceneFields;
     // Hand Attraction (visionOS): per-hand interaction sphere + forearm
     // capsules. The block lives ONCE in the constant Uniforms buffer
     // (uniforms.handField); FractalParams carries only this pointer — the
@@ -47,7 +44,7 @@ struct FractalParams {
 // an embedded array once pushed it to 272 B and collapsed occupancy, and the
 // 2026-07 hand/forearm flat fields pushed it to 320 B before moving behind
 // `handField` (harness-verified byte-identical). Currently 160 B: DE scalars
-// plus POINTERS for the space-warp stack, Environment Scrunch, and the hand
+// plus POINTERS for the space-warp stack, scene objects, and the hand
 // field (their data lives once in constant/device memory — the indirection
 // this rule demands). Do NOT bump this bound without a before/after harness
 // measurement (PERF_PUSH.md protocol); prefer packing or pointer indirection.
@@ -907,46 +904,10 @@ FORCE_INLINE float boundingCullSphereRadius(float radius, float shapeType) {
 }
 
 // === SCENE-LEVEL SDF UNION ===
-// Canonical 3DBenchy volume bounds after converting the supplied STL from
-// millimetres/Z-up into Threshold's model units/Y-up. A thin positive padding
-// shell keeps trilinear samples well-defined around the mesh.
-constant float3 kBenchySDFMin = float3(-1.08f, -0.08f, -0.60f);
-constant float3 kBenchySDFMax = float3( 1.08f,  1.68f,  0.60f);
-
-FORCE_INLINE float sampleBenchySDF(float3 p, device const half* grid) {
-    if (grid == nullptr) return kRayMissThreshold;
-    const float dim = float(BENCHY_SDF_DIM);
-    float3 cell = (kBenchySDFMax - kBenchySDFMin) / dim;
-    float3 g = (p - kBenchySDFMin) / cell - 0.5f;
-    float3 clampedG = clamp(g, float3(0.0f), float3(dim - 1.0f));
-    int3 i0 = min(int3(floor(clampedG)), int3(BENCHY_SDF_DIM - 2));
-    float3 f = clampedG - float3(i0);
-    int base = (i0.z * BENCHY_SDF_DIM + i0.y) * BENCHY_SDF_DIM + i0.x;
-    const int sy = BENCHY_SDF_DIM;
-    const int sz = BENCHY_SDF_DIM * BENCHY_SDF_DIM;
-    float c000 = float(grid[base]);
-    float c100 = float(grid[base + 1]);
-    float c010 = float(grid[base + sy]);
-    float c110 = float(grid[base + sy + 1]);
-    float c001 = float(grid[base + sz]);
-    float c101 = float(grid[base + sz + 1]);
-    float c011 = float(grid[base + sz + sy]);
-    float c111 = float(grid[base + sz + sy + 1]);
-    float sampled = mix(
-        mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y),
-        mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y),
-        f.z
-    );
-    // Continue the field monotonically outside the baked box instead of
-    // clamping to its border value (which would create a false outer shell).
-    return sampled + length((g - clampedG) * cell);
-}
-
 FORCE_INLINE float scenePrimitiveLocalDistance(
     float3 p,
     int kind,
-    float3 dimensions,
-    device const half* benchyGrid
+    float3 dimensions
 ) {
     float primary = max(dimensions.x, 0.001f);
     float secondary = max(dimensions.y, 0.001f);
@@ -989,18 +950,14 @@ FORCE_INLINE float scenePrimitiveLocalDistance(
     if (kind == 9) return DE_ConstructionTetrahedron_Dist(p, primary);
     if (kind == 10) return DE_ConstructionIcosahedron_Dist(p, primary);
     if (kind == 11) return DE_ConstructionDodecahedron_Dist(p, primary);
-    if (kind == 12) return sampleBenchySDF(p, benchyGrid);
     return kRayMissThreshold;
 }
 
 FORCE_INLINE float scenePrimitivesDistance(float3 pos, FractalParams params) {
-    constant EnvScrunchParams* fields = params.envScrunch;
+    constant SceneFieldParams* fields = params.sceneFields;
     if (fields == nullptr || fields->scenePrimitiveCount <= 0) {
         return kRayMissThreshold;
     }
-    device const half* benchyGrid = fields->benchySDFAddress != 0
-        ? reinterpret_cast<device const half*>(fields->benchySDFAddress)
-        : nullptr;
     float distance = kRayMissThreshold;
     int count = min(fields->scenePrimitiveCount, kMaxScenePrimitives);
     for (int index = 0; index < count; ++index) {
@@ -1011,8 +968,7 @@ FORCE_INLINE float scenePrimitivesDistance(float3 pos, FractalParams params) {
         float objectDistance = scenePrimitiveLocalDistance(
             local,
             kind,
-            object.dimensionsKind.xyz,
-            benchyGrid
+            object.dimensionsKind.xyz
         ) * scale;
         distance = min(distance, objectDistance);
     }
@@ -1159,135 +1115,9 @@ FORCE_INLINE float applyForearmOne(float d, float3 pos, float4 A, float4 B, floa
     return mix(a, b, h) + k * h * (1.0f - h);
 }
 
-// === ENVIRONMENT SCRUNCH (scanned-room proximity field) ===
-// Trilinear sample of the CPU-baked band-limited unsigned distance grid
-// (world meters, ENV_SCRUNCH_DIM^3 halfs). `pos` is MODEL space; the params
-// carry a fused model→grid matrix and the meters→model distance scale.
-// Outside the grid (or beyond its clamp) returns bandModel, i.e. "no effect".
-FORCE_INLINE float envScrunchSample(float3 pos, constant EnvScrunchParams& es, device const half* grid) {
-    float3 g = (es.modelToGrid * float4(pos, 1.0f)).xyz;
-    const float DIMf = float(ENV_SCRUNCH_DIM);
-    // Outside the grid = far from every scanned surface: return the bake's
-    // far clamp (carried in the params from EnvironmentSDFGrid.clampFar, so
-    // the two can't drift — TECH_DEBT.md #19), NOT the band, so Shell mode
-    // cuts space beyond the grid instead of skinning its boundary. Scrunch
-    // mode treats anything >= band the same, unaffected.
-    // `i0 + 1` remains valid until g reaches the outermost center + 1 cell
-    // (DIM - 0.5). The old DIM - 1.5 check discarded an entire valid
-    // interpolation slab on each positive grid edge.
-    if (any(g < float3(0.5f)) || any(g >= float3(DIMf - 0.5f))) return es.farClampModel;
-    float3 gf = g - 0.5f;
-    int3 i0 = int3(floor(gf));
-    float3 f = gf - float3(i0);
-    int base = (i0.z * ENV_SCRUNCH_DIM + i0.y) * ENV_SCRUNCH_DIM + i0.x;
-    const int sy = ENV_SCRUNCH_DIM;
-    const int sz = ENV_SCRUNCH_DIM * ENV_SCRUNCH_DIM;
-    float c000 = float(grid[base]);
-    float c100 = float(grid[base + 1]);
-    float c010 = float(grid[base + sy]);
-    float c110 = float(grid[base + sy + 1]);
-    float c001 = float(grid[base + sz]);
-    float c101 = float(grid[base + sz + 1]);
-    float c011 = float(grid[base + sz + sy]);
-    float c111 = float(grid[base + sz + sy + 1]);
-    float e = mix(mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y),
-                  mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y), f.z);
-    return e * es.metersToModel;
-}
-
-// Signed box SDF (model units) of the scanned-room containment AABB. Evaluated
-// in grid space so `modelToGrid` folds in the model→world rotation for free;
-// per-axis `cellModel` converts grid-cell steps to model units, so the distance
-// stays metric despite anisotropic cells. Positive outside the room, negative in.
-FORCE_INLINE float envContainBox(float3 pos, constant EnvScrunchParams& es) {
-    float3 g = (es.modelToGrid * float4(pos, 1.0f)).xyz;
-    float3 c = 0.5f * (es.containMinGrid + es.containMaxGrid);
-    float3 hExt = max(0.5f * (es.containMaxGrid - es.containMinGrid), float3(0.0f));
-    float3 q = (abs(g - c) - hExt) * es.cellModel;
-    return length(max(q, float3(0.0f))) + min(max(q.x, max(q.y, q.z)), 0.0f);
-}
-
-FORCE_INLINE float3 envScrunchGradient(float3 pos, constant EnvScrunchParams& es, device const half* grid) {
-    float h = max(min(es.cellModel.x, min(es.cellModel.y, es.cellModel.z)), 1e-3f);
-    float dx = envScrunchSample(pos + float3(h, 0, 0), es, grid)
-             - envScrunchSample(pos - float3(h, 0, 0), es, grid);
-    float dy = envScrunchSample(pos + float3(0, h, 0), es, grid)
-             - envScrunchSample(pos - float3(0, h, 0), es, grid);
-    float dz = envScrunchSample(pos + float3(0, 0, h), es, grid)
-             - envScrunchSample(pos - float3(0, 0, h), es, grid);
-    float3 g = float3(dx, dy, dz);
-    float len2 = dot(g, g);
-    return (len2 > 1e-8f) ? g * rsqrt(len2) : float3(0.0f, 1.0f, 0.0f);
-}
-
-// Environment Scrunch: pulls the fractal into a shell that hugs the scanned
-// real-world surfaces (smooth union at a small standoff above them) while
-// keeping the surfaces themselves clear (smooth subtraction inside the
-// clearance) — a mixed positive/negative field, so the fractal scrunches and
-// bulges around the room and its objects instead of punching windows through
-// them. Same strength-blended, not-strictly-Lipschitz approach as the hand
-// ball; the march epsilon margins absorb it. Optional containment then clips the
-// result to the scanned room's AABB — the grid is UNSIGNED so the hug/shell
-// mirrors beyond real walls (an "outside shell"/doubling); the box restores a
-// sign and cuts it. Single return so containment covers the scrunch early-outs
-// too (a point OUTSIDE the room, far from any wall, must still be clipped).
-FORCE_INLINE float applyEnvScrunch(float d, float3 pos, FractalParams params) {
-    if (!FC_HAS_ENVSCRUNCH_ON) { return d; }   // no-scrunch variant: tail compiled out
-    constant EnvScrunchParams* es = params.envScrunch;
-    if (es == nullptr || es->enabled == 0 || params.envGrid == nullptr) return d;
-    float e = envScrunchSample(pos, *es, params.envGrid);
-    float k = max(es->softModel, 1e-4f);
-    float out = d;
-
-    if (es->mode == 1) {
-        // SHELL: the fractal exists ONLY within the reach band of real
-        // surfaces, and only on the viewer-visible side of those surfaces.
-        // The room scan is unsigned, so the raw band appears on both sides of
-        // a wall. Use the local distance-gradient to estimate the nearest
-        // surface and keep the side shared with the headset/camera.
-        float3 grad = envScrunchGradient(pos, *es, params.envGrid);
-        float viewerSide = dot(grad, es->viewerModel - pos) + e;
-        float sideCut = -viewerSide;                // > 0 on the hidden/back side
-        float bandCut = e - es->bandModel;          // > 0 outside the shell band
-        float ch = saturate(0.5f + 0.5f * (sideCut - bandCut) / k);
-        float cut = mix(bandCut, sideCut, ch) + k * ch * (1.0f - ch); // smax
-        float h = saturate(0.5f + 0.5f * (cut - d) / k);
-        float sc = mix(d, cut, h) + k * h * (1.0f - h);   // smax(d, cut)
-        float b = es->carveModel - e;
-        float ph = saturate(0.5f + 0.5f * (b - sc) / k);
-        sc = mix(sc, b, ph) + k * ph * (1.0f - ph);       // smax(sc, carve)
-        out = mix(d, sc, saturate(es->strength));
-    } else if (e < es->bandModel) {
-        // SCRUNCH: bulge toward surfaces within the band (else `out` stays d).
-        // Hug shell at hugModel above the real surface (smooth union).
-        float hug = e - es->hugModel;
-        float h = saturate(0.5f + 0.5f * (hug - d) / k);
-        float sc = mix(hug, d, h) - k * h * (1.0f - h);
-        // Clearance carve so the real surface (passthrough) stays visible.
-        float b = es->carveModel - e;
-        float ph = saturate(0.5f + 0.5f * (b - sc) / k);
-        sc = mix(sc, b, ph) + k * ph * (1.0f - ph);
-        float w = saturate(es->strength) * (1.0f - smoothstep(0.0f, es->bandModel, e));
-        out = mix(d, sc, w);
-    }
-
-    // Containment: smax(out, box) — hard intersection (mode 1, k→0) or a soft
-    // feathered boundary (mode 2, k = containFeatherModel). Removing geometry
-    // increases the distance outside the retained shape.
-    if (es->containMode != 0) {
-        float box = envContainBox(pos, *es);
-        float k2 = (es->containMode == 2) ? max(es->containFeatherModel, 1e-4f) : 1e-4f;
-        float hc = saturate(0.5f + 0.5f * (box - out) / k2);
-        out = mix(out, box, hc) + k2 * hc * (1.0f - hc);
-    }
-    return out;
-}
-
-// Composes BOTH proximity fields: the scanned-environment scrunch first, then
-// the hand field sculpting on top (hands are the nearest-to-user priority).
-// Every DE tail calls this, so all fractal types and Map variants get both.
+// Hand field sculpting. Every DE tail calls this, so all fractal types and Map
+// variants get it.
 FORCE_INLINE float applyHandAttraction(float d, float3 pos, FractalParams params) {
-    d = applyEnvScrunch(d, pos, params);
     if (!FC_HAS_HANDFIELD_ON) { return d; }   // no-hands variant: tail compiled out
     // Hand block lives behind a constant pointer (TECH_DEBT.md #8d) — nullptr
     // or disabled is the common case and returns before any field loads.
@@ -1350,17 +1180,13 @@ FORCE_INLINE bool worldFieldsMayAlterDistance(float3 pos, FractalParams params) 
         bubbleActive = safetyBubbleDistance(pos, params.bubbleCenter,
                                             params.bubbleRadius, params.bubbleShape) < band;
     }
-    bool environmentEnabled = FC_HAS_ENVSCRUNCH_ON
-        && params.envScrunch != nullptr
-        && params.envScrunch->enabled != 0
-        && params.envGrid != nullptr;
-    bool scenePrimitiveActive = params.envScrunch != nullptr
-        && params.envScrunch->scenePrimitiveCount > 0
+    bool scenePrimitiveActive = params.sceneFields != nullptr
+        && params.sceneFields->scenePrimitiveCount > 0
         && scenePrimitivesDistance(pos, params) < kSafetyBubbleNormalBandMargin;
     bool handEnabled = FC_HAS_HANDFIELD_ON
         && params.handField != nullptr
         && params.handField->enabled != 0;
-    return bubbleActive || environmentEnabled || scenePrimitiveActive || handEnabled;
+    return bubbleActive || scenePrimitiveActive || handEnabled;
 }
 
 // OPTIMIZED: Use precomputed values from CPU to avoid per-pixel powr() and division
@@ -1375,7 +1201,7 @@ FORCE_INLINE FractalParams makeFractalParamsFromPrecomputed(
     float spaceWarpParam2 = 0.0f, float spaceWarpParam3 = 0.0f,
     float3 spaceWarpAxis = float3(0.0f, 1.0f, 0.0f),
     constant SpaceWarpOp* spaceWarpOps = nullptr, int spaceWarpCount = 0,
-    constant EnvScrunchParams* envScrunch = nullptr,
+    constant SceneFieldParams* sceneFields = nullptr,
     constant HandFieldParams* handField = nullptr)
 {
     FractalParams params;
@@ -1392,9 +1218,7 @@ FORCE_INLINE FractalParams makeFractalParamsFromPrecomputed(
     params.bubbleFadeEnabled = bubbleFadeEnabled;
     params.bubbleFadeWidth = bubbleFadeWidth;
     params.bubbleStrength = bubbleStrength;
-    params.envScrunch = envScrunch;
-    params.envGrid = (envScrunch != nullptr && envScrunch->gridAddress != 0)
-        ? reinterpret_cast<device const half*>(envScrunch->gridAddress) : nullptr;
+    params.sceneFields = sceneFields;
     // No copy: retain the constant-buffer pointer (same rule as spaceWarpOps).
     params.handField = handField;
     params.sphereProjBlend = sphereProjBlend;

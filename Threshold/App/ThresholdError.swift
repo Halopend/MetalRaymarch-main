@@ -15,7 +15,6 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
     case pipeline(PipelineError)
     case music(MusicError)
     case preset(PresetError)
-    case collaboration(CollaborationError)
     case animation(AnimationError)
 
     // MARK: - Rendering
@@ -112,22 +111,6 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
         }
     }
 
-    // MARK: - Collaboration
-
-    enum CollaborationError: Error, Equatable, CustomStringConvertible {
-        case sessionStartFailed(String)
-        case syncFailed(String)
-        case disconnected(String)
-
-        var description: String {
-            switch self {
-            case .sessionStartFailed(let msg): return "SharePlay session failed: \(msg)"
-            case .syncFailed(let msg):         return "Sync failed: \(msg)"
-            case .disconnected(let msg):       return "Disconnected: \(msg)"
-            }
-        }
-    }
-
     // MARK: - Animation
 
     enum AnimationError: Error, Equatable, CustomStringConvertible {
@@ -170,7 +153,6 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
         case .music(.noServiceConnected):             return .info
         case .preset(.corruptedData):                 return .critical
         case .preset:                                 return .warning
-        case .collaboration:                          return .warning
         case .animation:                              return .warning
         }
     }
@@ -182,7 +164,6 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
         case .pipeline(let e):       return e.description
         case .music(let e):          return e.description
         case .preset(let e):         return e.description
-        case .collaboration(let e):  return e.description
         case .animation(let e):      return e.description
         }
     }

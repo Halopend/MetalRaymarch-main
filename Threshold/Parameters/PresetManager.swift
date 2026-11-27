@@ -183,18 +183,6 @@ class PresetManager {
     /// Discover those files by prefix so their recorded IDs can be folded into
     /// the automatic manifest without carrying a hard-coded catalog ledger.
     private nonisolated static let legacyBundledCatalogMarkerPrefix = ".seeded-official-scenes-"
-    /// Existing installs seeded the original `w` asset with a near-max edge
-    /// detector. Keep this correction independent from catalog seeding: it must
-    /// update that exact bad payload without recreating a scene the user deleted.
-    nonisolated static let wSceneEdgeDetectionFixMarkerFileName = ".migrated-w-edge-detection-v1.json"
-    nonisolated static let wSceneID = UUID(uuidString: "35AB0B54-3FCB-4CB0-A7D2-D6F7FFDAD1D1")!
-    private nonisolated static let legacyWSceneEdgeDetection = EdgeDetectionEffect(
-        enabled: true,
-        strength: 0.98378974,
-        threshold: 0.10392282,
-        softness: 0.043115318,
-        windowRadius: 3
-    )
     private var pendingSaveTask: Task<Void, Never>?
     private let saveDebounceNanoseconds: UInt64 = 250_000_000
 
@@ -241,10 +229,6 @@ class PresetManager {
         return presetsPath
     }
     
-    /// Legacy single-blob store (pre-folder). Migration SOURCE only.
-    private var legacyPresetsFileURL: URL {
-        presetsDirectory.appendingPathComponent("presets.json")
-    }
 
     // MARK: - Folder store (source of truth)
 
@@ -358,7 +342,7 @@ class PresetManager {
     /// `presets` deliberately remains the unfiltered source of truth so bundled
     /// seeding, iCloud sync, export, and diagnostics retain every scene. Catalog
     /// filtering keys off bundled source IDs, which also catches copies already
-    /// seeded into the preset store without hiding user-authored environment scenes.
+    /// seeded into the preset store.
     /// Mixed-reality scenes additionally respect the live Settings → Display
     /// opt-in (`MixedRealitySceneCatalogSettings`) on flat-display hosts.
     var sceneCatalogPresets: [FractalPreset] {
@@ -372,7 +356,6 @@ class PresetManager {
             // store results now; the load's following scan publishes the full
             // catalog. A UI read must never decode every bundled asset.
             bundledPresets: Self.bundledPresetsCache ?? [],
-            supportsEnvironmentReconstruction: Self.supportsEnvironmentReconstructionInSceneCatalog,
             includesScreenOnlyScenes: Self.includesScreenOnlyScenesInSceneCatalog,
             includesMacOnlyScenes: Self.includesMacOnlyScenesInSceneCatalog,
             includesMixedRealityScenes: Self.includesMixedRealityScenesInSceneCatalog
@@ -421,18 +404,9 @@ class PresetManager {
         MixedRealitySceneCatalogSettings.includesScenes
     }
 
-    private static var supportsEnvironmentReconstructionInSceneCatalog: Bool {
-#if os(visionOS)
-        true
-#else
-        false
-#endif
-    }
-
     nonisolated static func filterSceneCatalogPresets(
         _ presets: [FractalPreset],
         bundledPresets: [FractalPreset],
-        supportsEnvironmentReconstruction: Bool,
         includesScreenOnlyScenes: Bool = true,
         includesMacOnlyScenes: Bool = true,
         includesMixedRealityScenes: Bool = true
@@ -457,7 +431,7 @@ class PresetManager {
         let mixedRealityBundledIDs = Set(bundledPresets.compactMap {
             $0.mixedModeScene == true ? $0.id : nil
         })
-        let platformVisiblePresets = presets.filter {
+        return presets.filter {
             let visibility = bundledVisibilityByID[$0.id]
                 ?? PlatformVisibility.resolved($0.platformVisibility)
             guard includesMacOnlyScenes || visibility != .mac else {
@@ -472,30 +446,19 @@ class PresetManager {
             }
             return true
         }
-
-        guard !supportsEnvironmentReconstruction else { return platformVisiblePresets }
-
-        let environmentBundledIDs = Set(bundledPresets.compactMap { preset -> UUID? in
-            let requiresEnvironment = preset.envScrunchEnabled == true
-                || preset.sceneState?.quality.envScrunchEnabled == true
-            return requiresEnvironment ? preset.id : nil
-        })
-
-        guard !environmentBundledIDs.isEmpty else { return platformVisiblePresets }
-        return platformVisiblePresets.filter { !environmentBundledIDs.contains($0.id) }
     }
 
     // MARK: - Folder store: scan / migrate / seed
 
 
 
-    /// Migrate the legacy blob and merge newly bundled presets into this store.
+    /// Merge newly bundled presets into this store.
     /// The seed marker is a monotonic, automatically generated manifest of bundle
     /// IDs the store has already seen. A set difference discovers new assets while
     /// preserving deletions of older bundled presets.
     @discardableResult
     private nonisolated static func migrateAndSeedIfNeeded(root: URL, presentPresetIDs: Set<UUID>,
-                                                          bundled: [FractalPreset], legacyPresetsFileURL: URL) -> Bool {
+                                                          bundled: [FractalPreset]) -> Bool {
         let marker = root.appendingPathComponent(Self.bundledCatalogMarkerFileName)
 
         // The off-main scan supplies the IDs actually present in this root. Do not
@@ -503,34 +466,6 @@ class PresetManager {
         // still belongs to the previous root.
         var present = presentPresetIDs
         var wroteFiles = false
-
-        // Legacy migration runs once, globally (the blob only exists in the old
-        // sandbox location and migrates into whichever store is first active).
-        let legacyMigratedKey = "Preset.legacyMigrated"
-        if !UserDefaults.standard.bool(forKey: legacyMigratedKey) {
-            var migrationSucceeded = true
-            if FileManager.default.fileExists(atPath: legacyPresetsFileURL.path) {
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                guard let data = try? Data(contentsOf: legacyPresetsFileURL),
-                      let legacy = try? decoder.decode([FractalPreset].self, from: data) else {
-                    print("❌ Legacy preset migration deferred: presets.json could not be decoded")
-                    return wroteFiles
-                }
-                for preset in legacy where !present.contains(preset.id) {
-                    if (try? SceneDocumentStore<FractalPreset>.write(preset, root: root)) != nil {
-                        present.insert(preset.id)
-                        wroteFiles = true
-                    } else {
-                        migrationSucceeded = false
-                    }
-                }
-                print("📦 Migrated \(legacy.count) preset(s) from legacy presets.json")
-            }
-            if migrationSucceeded {
-                UserDefaults.standard.set(true, forKey: legacyMigratedKey)
-            }
-        }
 
         let catalogMarkerURLs = bundledCatalogMarkerURLs(root: root, primary: marker)
         guard let seenIDs = readSeenBundledPresetIDs(from: catalogMarkerURLs) else {
@@ -605,76 +540,6 @@ class PresetManager {
             return false
         }
     }
-
-    /// Correct the exact `w` scene payload shipped before the edge-contour fix.
-    ///
-    /// This is intentionally not another catalog seed: a user may have deleted
-    /// `w`, or tuned its edge detector themselves. Only the original dual
-    /// representation is changed, and a missing scene remains missing.
-    @discardableResult
-    private nonisolated static func migrateLegacyWSceneEdgeDetectionIfNeeded(
-        root: URL,
-        placeholderPresetIDs: Set<UUID>,
-        presets: [FractalPreset],
-        storedURLs: [URL]
-    ) -> Bool {
-        let marker = root.appendingPathComponent(Self.wSceneEdgeDetectionFixMarkerFileName)
-        guard !FileManager.default.fileExists(atPath: marker.path) else { return false }
-
-        // A bundled fallback represents an existing but unhydrated iCloud file.
-        // Wait for the real file rather than treating it as a missing/deleted scene.
-        guard !placeholderPresetIDs.contains(Self.wSceneID) else { return false }
-
-        guard let index = presets.firstIndex(where: { $0.id == Self.wSceneID }) else {
-            _ = markLegacyWSceneEdgeDetectionFixApplied(at: marker)
-            return false
-        }
-
-        var preset = presets[index]
-        guard let flatEffect = preset.edgeDetectionEffect,
-              flatEffect == Self.legacyWSceneEdgeDetection,
-              var sceneState = preset.sceneState,
-              sceneState.lighting.edgeDetectionEffect == Self.legacyWSceneEdgeDetection
-        else {
-            // The scene is either user-authored or has already been corrected.
-            _ = markLegacyWSceneEdgeDetectionFixApplied(at: marker)
-            return false
-        }
-
-        // Keep the authored threshold, softness, and radius so the user can turn
-        // the effect back on later without losing its original tuning.
-        var correctedFlatEffect = flatEffect
-        correctedFlatEffect.enabled = false
-        correctedFlatEffect.strength = 0
-        preset.edgeDetectionEffect = correctedFlatEffect
-
-        var correctedCanonicalEffect = sceneState.lighting.edgeDetectionEffect
-        correctedCanonicalEffect.enabled = false
-        correctedCanonicalEffect.strength = 0
-        sceneState.lighting.edgeDetectionEffect = correctedCanonicalEffect
-        preset.sceneState = sceneState
-
-        guard let writtenURL = try? SceneDocumentStore<FractalPreset>.write(
-            preset, root: root, directory: storedURLs.first?.deletingLastPathComponent()
-        ) else { return false }
-        for url in storedURLs where url != writtenURL {
-            try? FileManager.default.removeItem(at: url)
-        }
-        _ = markLegacyWSceneEdgeDetectionFixApplied(at: marker)
-        return true
-    }
-
-    private nonisolated static func markLegacyWSceneEdgeDetectionFixApplied(at marker: URL) -> Bool {
-        guard let data = try? JSONEncoder().encode([Self.wSceneID]) else { return false }
-        do {
-            try data.write(to: marker, options: .atomic)
-            return true
-        } catch {
-            print("❌ Failed to write w edge-detection migration marker: \(error)")
-            return false
-        }
-    }
-
 
     // MARK: - Folder store: per-file write / remove
 
@@ -931,23 +796,12 @@ class PresetManager {
         await ensureBundledPresetsLoaded()
         guard !Task.isCancelled, generation == presetReloadGeneration, storeRoot == root else { return }
         let bundled = Self.bundledPresetsCache ?? []
-        // Resolving this path must not create/read a directory on MainActor.
-        let legacyURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("FractalPresets/presets.json")
-        let wSceneURLs = result.cachedFiles.compactMap { url, entry in
-            entry.record.id == Self.wSceneID ? url : nil
-        }
         loadingStatus = .init(title: "Preparing scene library…")
         let worker = Task.detached(priority: .utility) {
-            let wroteSeeds = Self.migrateAndSeedIfNeeded(
+            Self.migrateAndSeedIfNeeded(
                 root: root,
                 presentPresetIDs: Set((result.records + result.placeholderFallbacks).map(\.id)),
-                bundled: bundled, legacyPresetsFileURL: legacyURL)
-            if wroteSeeds { return true }
-            return Self.migrateLegacyWSceneEdgeDetectionIfNeeded(
-                root: root,
-                placeholderPresetIDs: Set(result.placeholderFallbacks.map(\.id)),
-                presets: result.records, storedURLs: wSceneURLs)
+                bundled: bundled)
         }
         let wroteFiles = await worker.value
         // A root switch or local mutation while disk work was running must not

@@ -117,8 +117,8 @@ extension Renderer {
     private func updateEnvironmentProviders(baseProviders: [any DataProvider]) async {
         while !Task.isCancelled, !hasStopped {
             let demand = Self.environmentDemand(appModel.renderSettings)
-            let needsRoom = hasSubmittedScene && demand.bounds && RoomTrackingProvider.isSupported
-            let needsMesh = hasSubmittedScene && (demand.bounds || demand.scrunch) && SceneReconstructionProvider.isSupported
+            let needsRoom = hasSubmittedScene && demand && RoomTrackingProvider.isSupported
+            let needsMesh = hasSubmittedScene && demand && SceneReconstructionProvider.isSupported
             if needsRoom != (roomTracking != nil) || needsMesh != (sceneReconstruction != nil) {
                 let room = needsRoom ? (roomTracking ?? RoomTrackingProvider()) : nil
                 let mesh = needsMesh ? (sceneReconstruction ?? SceneReconstructionProvider()) : nil
@@ -150,7 +150,6 @@ extension Renderer {
                         envBakeTask = nil
                         environmentMeshes.withLock { $0.removeAll() }
                         environmentMeshesDirty.withLock { $0 = false }
-                        environmentSDF.withLock { $0 = nil }
                         meshRoomBounds.withLock { $0 = nil }
                     } else {
                         startEnvironmentMeshTasks()
@@ -165,10 +164,9 @@ extension Renderer {
         }
     }
 
-    private nonisolated static func environmentDemand(_ settings: RenderSettings) -> (bounds: Bool, scrunch: Bool) {
-        settings.withSceneTransaction {
-            (settings.boundToSpaceEnabled, settings.envScrunchEnabled)
-        }
+    /// Whether the rendered scene needs sensed room bounds (Bound to Space).
+    private nonisolated static func environmentDemand(_ settings: RenderSettings) -> Bool {
+        settings.withSceneTransaction { settings.boundToSpaceEnabled }
     }
 
     /// Tracks ARKit's current room and publishes a smoothed, oriented rectangular
@@ -232,11 +230,8 @@ extension Renderer {
     }
 
     /// Consumes the scene-reconstruction anchor stream into `environmentMeshes`
-    /// (world-space triangle soup per anchor) and runs a throttled bake loop
-    /// that folds every anchor into a fresh EnvironmentSDFGrid whenever the
-    /// cache is dirty. Bakes are full rebakes on a utility task (~hundreds of
-    /// ms for a room at 64³) published atomically via the `environmentSDF`
-    /// Mutex — a frame that captured the previous grid keeps a valid buffer.
+    /// (world-space triangle soup per anchor) and runs a throttled loop that
+    /// refits the fallback room bounds whenever the cache is dirty.
     func startEnvironmentMeshTasks() {
         guard !hasStopped, let sr = sceneReconstruction, meshUpdatesTask == nil else { return }
         meshUpdatesTask = Task.detached(priority: .utility) { [weak self] in
@@ -254,23 +249,18 @@ extension Renderer {
             }
         }
         guard envBakeTask == nil else { return }
-        let bakeDevice = device
         let settings = appModel.renderSettings
         envBakeTask = Task.detached(priority: .utility) { [weak self] in
-            var previousDemand = (bounds: false, scrunch: false)
+            var previouslyNeeded = false
             while !Task.isCancelled {
                 guard let self else { return }
-                let demand = Renderer.environmentDemand(settings)
                 // RoomTracking's fit takes precedence. Still keep mesh anchors
-                // as a source for scrunch and as a fallback if the room is lost.
-                let needed = (bounds: demand.bounds && self.trackedRoomBounds.withLock { $0 == nil },
-                              scrunch: demand.scrunch)
-                if !needed.scrunch, previousDemand.scrunch {
-                    self.environmentSDF.withLock { $0 = nil }
-                }
-                let demandChanged = needed != previousDemand
-                previousDemand = needed
-                guard needed.bounds || needed.scrunch else {
+                // as a fallback if the room is lost.
+                let needed = Renderer.environmentDemand(settings)
+                    && self.trackedRoomBounds.withLock { $0 == nil }
+                let demandChanged = needed != previouslyNeeded
+                previouslyNeeded = needed
+                guard needed else {
                     try? await Task.sleep(for: .milliseconds(250))
                     continue
                 }
@@ -287,51 +277,22 @@ extension Renderer {
                 if tris.count < 3 {
                     // Do not keep clipping against a room that ARKit has removed
                     // (session reset, tracking relocation, or anchor teardown).
-                    self.environmentSDF.withLock { $0 = nil }
                     self.meshRoomBounds.withLock { $0 = nil }
-                } else {
+                } else if let candidate = EnvironmentRoomBounds.estimateRectangularRoom(
+                    triangles: tris,
+                    trimFraction: 0.01
+                ) {
                     // Fit a lower-confidence rectangular fallback from scene
                     // reconstruction. RoomTracking wins whenever it has a
                     // current room, but this makes automatic sizing useful while
                     // that provider is still converging or unavailable.
-                    if needed.bounds, let candidate = EnvironmentRoomBounds.estimateRectangularRoom(
-                        triangles: tris,
-                        trimFraction: 0.01
-                    ) {
-                        self.meshRoomBounds.withLock { current in
-                            guard let previous = current else {
-                                current = candidate
-                                return
-                            }
-                            guard previous.isMeaningfullyDifferent(from: candidate) else { return }
-                            current = previous.blended(toward: candidate, alpha: 0.18)
+                    self.meshRoomBounds.withLock { current in
+                        guard let previous = current else {
+                            current = candidate
+                            return
                         }
-                    }
-
-                    guard needed.scrunch else {
-                        try? await Task.sleep(for: .seconds(2))
-                        continue
-                    }
-                    // Size the grid around the actual scan plus its useful SDF
-                    // band. The former fixed 8×4×8 m volume silently cropped
-                    // larger rooms and rooms whose floor/ceiling were offset
-                    // from the AR session origin.
-                    var lo = tris[0], hi = tris[0]
-                    for t in tris { lo = simd_min(lo, t); hi = simd_max(hi, t) }
-                    let center = (lo + hi) * 0.5
-                    let bandPadding = SIMD3<Float>(repeating: 1.25 * 2)
-                    let desiredSize = (hi - lo) + bandPadding
-                    let gridSize = simd_min(
-                        simd_max(desiredSize, SIMD3<Float>(8.0, 4.0, 8.0)),
-                        SIMD3<Float>(20.0, 10.0, 20.0)
-                    )
-                    let origin = center - gridSize * 0.5
-                    if let grid = EnvironmentSDFGrid.bake(device: bakeDevice,
-                                                          triangles: tris,
-                                                          originWorld: origin,
-                                                          sizeWorld: gridSize),
-                       !Task.isCancelled, settings.envScrunchEnabled {
-                        self.environmentSDF.withLock { $0 = grid }
+                        guard previous.isMeaningfullyDifferent(from: candidate) else { return }
+                        current = previous.blended(toward: candidate, alpha: 0.18)
                     }
                 }
                 // Coalesce the continuous scene-reconstruction update stream.

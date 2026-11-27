@@ -41,7 +41,6 @@ struct FunctionConstantHeaderPinTests {
         (.shareShadows, "FCIndexShareShadows"),
         (.shadowsEnabled, "FCIndexShadowsEnabled"),
         (.mandelbulbPower, "FCIndexMandelbulbPower"),
-        (.hasEnvScrunch, "FCIndexHasEnvScrunch"),
         (.sphereProjectionEnabled, "FCIndexSphereProjection"),
         (.hasHandField, "FCIndexHasHandField"),
     ]

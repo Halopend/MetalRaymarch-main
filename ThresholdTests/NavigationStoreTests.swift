@@ -78,62 +78,15 @@ struct NavigationStoreTests {
     func canonicalPinning() {
         let (defaults, name) = isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: name) }
-        defaults.set(
-            "musicMappings,exploreJumpingOff,musicReactive,musicPresets,visualizationsReactive,musicPlayback,exploreJumpingOff",
-            forKey: "ContentView.pinnedRailControls"
-        )
-
         let store = NavigationStore(profile: .visionOS, defaults: defaults, allowsCustomScenes: true)
+        for route in [AppRoute.input(.mappings), .explore(.jumpingOff), .input(.playback)] {
+            store.dispatch(.togglePin(route))
+        }
         #expect(store.pinnedRouteIDs == [
             AppRoute.input(.reactive).stableID,
             AppRoute.explore(.jumpingOff).stableID,
             AppRoute.input(.playback).stableID
         ])
-    }
-
-    @Test("Legacy nested selection wins over dock state")
-    func preciseLegacyRouteWins() {
-        let (defaults, name) = isolatedDefaults()
-        defer { defaults.removePersistentDomain(forName: name) }
-        defaults.set("Performance", forKey: "ContentView.topDockTab")
-        defaults.set("Fractal", forKey: "ContentView.selectedTab")
-        defaults.set("Shape", forKey: "ContentView.fractalSubTab")
-        defaults.set("Formula", forKey: "ContentView.shapeInnerTab")
-
-        let store = NavigationStore(profile: .visionOS, defaults: defaults, allowsCustomScenes: true)
-        #expect(store.currentRoute == .shape(.primitives))
-        #expect(defaults.data(forKey: NavigationStore.snapshotKey) != nil)
-        #expect(defaults.object(forKey: "ContentView.selectedTab") == nil)
-        #expect(defaults.object(forKey: "ContentView.topDockTab") == nil)
-    }
-
-    @Test("Every removed legacy route has a canonical destination", arguments: [
-        ("Visualizations", VisualizationsRailSection.reactive.rawValue, AppRoute.input(.reactive)),
-        ("Music", MusicRailSection.mappings.rawValue, AppRoute.input(.reactive)),
-        ("Music", MusicRailSection.presets.rawValue, AppRoute.input(.reactive)),
-        ("Shape", ShapeRailSection.performance.rawValue, AppRoute.quality(.tuning))
-    ])
-    func removedLegacyRoutes(
-        tab: String,
-        legacySection: String,
-        expected: AppRoute
-    ) {
-        let (defaults, name) = isolatedDefaults()
-        defer { defaults.removePersistentDomain(forName: name) }
-        defaults.set(tab, forKey: "ContentView.topDockTab")
-        switch tab {
-        case "Visualizations":
-            defaults.set(legacySection, forKey: "ContentView.visualizationsRailSection")
-        case "Music":
-            defaults.set(legacySection, forKey: "ContentView.musicRailSection")
-        case "Shape":
-            defaults.set(legacySection, forKey: "ContentView.shapeRailSection")
-        default:
-            break
-        }
-
-        let store = NavigationStore(profile: .visionOS, defaults: defaults, allowsCustomScenes: true)
-        #expect(store.currentRoute == expected)
     }
 
     @Test("Unavailable routes fall back by injected platform profile")

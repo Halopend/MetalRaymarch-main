@@ -20,7 +20,7 @@ struct FragmentSpecializationTests {
                                                     neon: frame.colorSchemeParams.neonIntensity > 0)
             let preset = FractalPreset.fromSettings(settings, name: "Parity")
             #expect(identity.prewarmed.cacheKey == preset.pipelineCacheKey)
-            for axis in [\FragmentPipelineIdentity.environment, \.hands, \.sphereProjection, \.shadows] {
+            for axis in [\FragmentPipelineIdentity.hands, \.sphereProjection, \.shadows] {
                 var off = identity, on = identity
                 off[keyPath: axis] = false
                 on[keyPath: axis] = true
@@ -79,13 +79,6 @@ struct FragmentSpecializationTests {
             settings.safetyBubbleEnabled = false
             settings.sphereProjectionBlend = 0.4
         }
-        let grid = try #require(device.makeBuffer(length: 64 * 64 * 64 * 2, options: .storageModeShared))
-        let distances = grid.contents().bindMemory(to: Float16.self, capacity: 64 * 64 * 64)
-        for z in 0..<64 {
-            for y in 0..<64 {
-                for x in 0..<64 { distances[(z * 64 + y) * 64 + x] = Float16(abs(Float(z) - 36) / 8) }
-            }
-        }
         var observedColorError: Float = 0, observedDepthError: Float = 0
         for custom in [false, true] {
             var baselineImages: [Int: [SIMD4<Float>]] = [:]
@@ -96,11 +89,10 @@ struct FragmentSpecializationTests {
                 }
                 let frame = settings.snapshot()
                 var exact = FragmentPipelineIdentity(settings: frame, iterations: 10, raySteps: 128, neon: false)
-                exact.environment = mask & 1 != 0
                 exact.hands = mask & 2 != 0
                 if custom { exact.fractalType = FractalModelType.custom.rawValue; exact.spaceWarp = true }
                 var baseline = exact
-                baseline.environment = nil; baseline.hands = nil
+                baseline.hands = nil
                 baseline.sphereProjection = nil; baseline.shadows = nil
                 var uniforms = Self.uniforms(frame, eye: -0.03)
                 uniforms.fractalType = exact.fractalType
@@ -109,20 +101,6 @@ struct FragmentSpecializationTests {
                 uniforms.handField.strength = 0.7
                 uniforms.handField.shape = SIMD4(1, 0.3, 0.5, 0.2)
                 uniforms.handField.leftHand = SIMD4(0.3, 0, 0.8, 1)
-                uniforms.envScrunch.enabled = exact.environment == true ? 1 : 0
-                uniforms.envScrunch.gridAddress = grid.gpuAddress
-                uniforms.envScrunch.strength = 0.4
-                uniforms.envScrunch.bandModel = 0.8
-                uniforms.envScrunch.softModel = 0.1
-                uniforms.envScrunch.hugModel = 0.2
-                uniforms.envScrunch.carveModel = 0.05
-                uniforms.envScrunch.metersToModel = 1
-                uniforms.envScrunch.farClampModel = 10
-                uniforms.envScrunch.modelToGrid = matrix_identity_float4x4
-                uniforms.envScrunch.modelToGrid.columns.0.x = 8
-                uniforms.envScrunch.modelToGrid.columns.1.y = 8
-                uniforms.envScrunch.modelToGrid.columns.2.z = 8
-                uniforms.envScrunch.modelToGrid.columns.3 = SIMD4(32, 32, 32, 1)
                 var right = uniforms
                 right.inverseModelViewMatrix.columns.3.x = 0.03
                 right.modelViewMatrix.columns.3.x = -0.03
@@ -160,7 +138,6 @@ struct FragmentSpecializationTests {
                         encoder.setFragmentBuffer(input, offset: 0, index: 0)
                         var eyeIndex = UInt32(eye)
                         encoder.setFragmentBytes(&eyeIndex, length: 4, index: 1)
-                        encoder.useResource(grid, usage: .read, stages: .fragment)
                         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                         encoder.endEncoding()
                     }
@@ -201,7 +178,7 @@ struct FragmentSpecializationTests {
                 #expect(results[0].enumerated().contains { $0.offset.isMultiple(of: 2) && $0.element.x > 0.01 })
                 #expect(results[0].enumerated().contains { !$0.offset.isMultiple(of: 2) && $0.element.x < 0.999 })
             }
-            for bit in [1, 2, 4, 8] {
+            for bit in [2, 4, 8] {
                 #expect((0..<16).contains { mask in
                     mask & bit == 0 && baselineImages[mask] != baselineImages[mask | bit]
                 }, "Fixture did not exercise feature bit \(bit), custom=\(custom)")
@@ -229,7 +206,7 @@ struct FragmentSpecializationTests {
             benchCollectSteps: 0, benchAblate: 0, passthroughBackground: 0,
             boundingFogEnabled: 0, boundingShadowDepth: 0, boundingShapeType: 0, boundingShapeCenter: .zero,
             boundToSpaceMode: 0, boundSpaceSize: SIMD3(4, 4, 4), boundAmbientStrength: 0,
-            envScrunch: EnvScrunchParams(), distCache: DistanceCacheParams(), benchySDFAddress: 0)
+            distCache: DistanceCacheParams())
         return assembleUniforms(settings: settings, effectiveScale: 1, time: 1, platform: platform)
     }
 }

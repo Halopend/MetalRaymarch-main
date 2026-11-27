@@ -133,7 +133,6 @@ extension Renderer {
             pendingScreenshotContinuation = nil
             return
         }
-        let screenshotEnvironmentGrid = lastSubmittedEnvironmentGrid
 
         let renderPassDescriptor = MTLRenderPassDescriptor()
         renderPassDescriptor.colorAttachments[0].texture = screenshotTexture
@@ -160,20 +159,6 @@ extension Renderer {
 
         renderEncoder.setVertexBuffer(screenshotUniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
         renderEncoder.setFragmentBuffer(screenshotUniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
-        if let screenshotEnvironmentGrid {
-            // EnvScrunchParams carries a GPU address, so Metal needs both an
-            // explicit residency declaration and a strong lifetime through
-            // command-buffer completion.
-            renderEncoder.useResource(
-                screenshotEnvironmentGrid.buffer,
-                usage: .read,
-                stages: .fragment
-            )
-        }
-        // Use the resource paired with the copied uniforms, even after a scene switch.
-        if let buffer = lastSubmittedBenchyBuffer {
-            renderEncoder.useResource(buffer, usage: .read, stages: .fragment)
-        }
         // fragmentShader declares the benchmark counter buffer; bind a dummy so
         // the screenshot pipeline validates (screenshots never benchmark).
         renderEncoder.setFragmentBuffer(captureCounters, offset: 0, index: BufferIndex.benchCounters.rawValue)
@@ -209,14 +194,12 @@ extension Renderer {
 
         let capturedTexture = screenshotTexture
 
-        commandBuffer.addCompletedHandler { [weak self, screenshotEnvironmentGrid] command in
+        commandBuffer.addCompletedHandler { [weak self] command in
             // Keep GPU callbacks short. The pending continuation excludes a new
             // capture until the worker has finished reading and encoding this one.
             let succeeded = command.status == .completed
             Task.detached(priority: .utility) {
-                let imageData = withExtendedLifetime(screenshotEnvironmentGrid) {
-                    succeeded ? self?.textureToImageData(capturedTexture) : nil
-                }
+                let imageData = succeeded ? self?.textureToImageData(capturedTexture) : nil
                 await self?.finishScreenshotCapture(imageData)
             }
         }

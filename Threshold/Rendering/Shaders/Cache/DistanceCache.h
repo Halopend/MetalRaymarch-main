@@ -1,5 +1,5 @@
 // Cache policy: retain canonical parameters and transform metadata, exclude
-// camera-dependent bubble, environment scrunch, and hand fields. Bake evaluates
+// camera-dependent bubble and hand fields. Bake evaluates
 // Map with world fields disabled; validation also exercises transformed reuse.
 FORCE_INLINE FractalParams makeDistanceCacheFractalParams(constant Uniforms& uniforms) {
     return makeFractalParamsFromPrecomputed(
@@ -11,7 +11,7 @@ FORCE_INLINE FractalParams makeDistanceCacheFractalParams(constant Uniforms& uni
         uniforms.spaceWarpParam2, uniforms.spaceWarpParam3,
         uniforms.spaceWarpAxis,
         uniforms.spaceWarpStack.ops, uniforms.spaceWarpStack.count,
-        /*envScrunch (excluded)*/ nullptr,
+        /*sceneFields (excluded)*/ nullptr,
         /*handField (excluded)*/ nullptr);
 }
 
@@ -25,8 +25,8 @@ FORCE_INLINE FractalParams makeDistanceCacheFractalParams(constant Uniforms& uni
 // — a lower bound on the DE anywhere inside the voxel while the local
 // Lipschitz constant stays ≤ the slack. Camera-dependent DE terms are excluded
 // here. Safety-bubble subtraction only increases the canonical DE, so this
-// lower bound remains conservative after composition. Distance-reducing hands,
-// environment scrunch, and scene-object unions remain CPU-gated. Dispatched in
+// lower bound remains conservative after composition. Distance-reducing hands
+// and scene-object unions remain CPU-gated. Dispatched in
 // the frame's own command buffer before the render pass, only on DE-parameter
 // change — never stale.
 kernel void distanceCacheBake(device uchar* outGrid [[buffer(0)]],

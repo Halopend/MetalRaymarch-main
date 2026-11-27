@@ -659,24 +659,6 @@ enum ParameterCatalog {
             ui: { \.quality.boundingShapeShadowDepth }, settings: \.boundingShapeShadowDepth
         ),
         staticDescriptor(
-            ControlCatalog.surroundingsStrength,
-            route: .shape(.bounding), section: "Surroundings", order: 0,
-            requiredPlatformCapabilities: [.spatialMenu],
-            ui: { \.quality.envScrunchStrength }, settings: \.envScrunchStrength
-        ),
-        staticDescriptor(
-            ControlCatalog.surroundingsReach,
-            route: .shape(.bounding), section: "Surroundings", order: 1,
-            requiredPlatformCapabilities: [.spatialMenu],
-            ui: { \.quality.envScrunchReach }, settings: \.envScrunchReach
-        ),
-        staticDescriptor(
-            ControlCatalog.surroundingsBlendWidth,
-            route: .shape(.bounding), section: "Surroundings", order: 2,
-            requiredPlatformCapabilities: [.spatialMenu],
-            ui: { \.quality.envScrunchContainFeather }, settings: \.envScrunchContainFeather
-        ),
-        staticDescriptor(
             ControlCatalog.colorSchemeContrast,
             route: .look(.grading), section: "Color Grade", order: 1,
             ui: { \.color.colorSchemeContrast }, settings: \.colorSchemeContrast
@@ -946,13 +928,6 @@ enum ParameterCatalog {
             requiredPlatformCapabilities: [],
             read: { $0.quality.boundingSphereSkipEnabled },
             write: { $0.setBoundingShapeEnabled($1) }
-        ),
-        ToggleDescriptor(
-            controlID: ControlID("toggle.space.surroundings"), name: "Surroundings", icon: "square.3.layers.3d",
-            placement: .presented(route: .shape(.bounding), section: "Space", order: 3, presentations: [.fullControls, .quickToggles, .spatialRadial]),
-            requiredPlatformCapabilities: [.spatialMenu],
-            read: { $0.quality.envScrunchEnabled },
-            write: { $0.setScrunchEnabled($1) }
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.beatFlash"), name: "Beat Flash", icon: "bolt",
