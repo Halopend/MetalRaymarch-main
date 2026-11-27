@@ -119,7 +119,7 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
         effectiveScale: effectiveScale)
 
     // Platform inputs the shared assembler can't derive; the identical field list
-    // + derived math (bubble scaling, epsilon/LOD, spring, animated color/glow)
+    // + derived math (bubble scaling, epsilon/LOD, animated color/glow)
     // now live once in assembleUniforms (TECH_DEBT.md #2).
     let platform = UniformsPlatformInputs(
         projectionMatrix: jitteredProjection,
@@ -161,8 +161,7 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
         // unclipped (mode pinned off), but the SIZE still rides the scene.
         boundToSpaceMode: 0,
         boundSpaceSize: settings.boundSpaceSize,
-        boundAmbientStrength: settings.boundAmbientStrength,
-        distCache: DistanceCacheParams())
+        boundAmbientStrength: settings.boundAmbientStrength)
 
     return assembleUniforms(settings: settings,
                             effectiveScale: effectiveScale,

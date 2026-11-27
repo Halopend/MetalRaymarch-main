@@ -171,9 +171,6 @@ struct FrameDynamics {
     var trebleLevel: Float = 0.0
     var beatIntensity: Float = 0.0
     var limitFlash: Float = 0.0
-    var springDisplacement: SIMD3<Float> = .zero
-    var springVelocity: SIMD3<Float> = .zero
-    var springActive: Bool = false
     var colorSchemeTransitionProgress: Float = 1.0
     var colorSchemeAutoTimer: Float = 0.0
     var colorSchemeCycleIndex: Int = 0
@@ -184,9 +181,6 @@ struct FrameDynamics {
     var fogHuePhase: Float = 0.0
     var gradientPhase: Float = 0.0
     var animationActivityFactor: Float = 1.0
-    var animationKillSwitchActive: Bool = false
-    var animationKillSwitchRemaining: Float = 0.0
-    var animationKillSwitchDuration: Float = 0.7
     var mixedFogMultiplier: Float = 1.0
     var mixedFogMultiplierPrimed = false
     var polarRotationAccum: Float = 0.0
@@ -225,8 +219,6 @@ struct FrameDynamics {
 final class RenderSettings: @unchecked Sendable {
     // Shared depth pipeline settings (raymarch + depth output + MetalFX input)
     static let maxViewDistance: Float = 12.0
-    static let logDepthScale: Float = 4.0
-    static let depthMissValue: Float = 2.0
 
     // ── INFINITE ZOOM (continuous auto-descent on the detailScale channel) ──
     // Phase 1: a steady multiplicative dive bounded to an fp32-safe scale band.
@@ -496,7 +488,7 @@ final class RenderSettings: @unchecked Sendable {
         authored.lighting = Self.initialLightingConfig()
         device.gestures = Self.initialGestureConfig()
         device.showMusicShortcuts = Self.loadBool("showMusicShortcuts", default: false)
-        // One-time migration: existing installs persisted foveationStrength under bare UserDefaults keys (still read at declaration
+        // One-time migration: existing installs persisted quality values under bare UserDefaults keys (still read at declaration
         // above). The QualityConfig domain was never written, so seed it once from
         // the already-initialized quality fields. New installs (domain present) and
         // subsequent launches skip this.
@@ -513,7 +505,6 @@ final class RenderSettings: @unchecked Sendable {
         #if os(visionOS)
         value.resolutionScale = 1.0
         #endif
-        value.foveationStrength = loadFloat("foveationStrength", default: 0.0)
         value.smartAdvanceEnabled = loadBool("smartAdvanceEnabled", default: false)
         value.adaptiveRenderQualityEnabled = loadBool("adaptiveRenderQualityEnabled", default: true)
         value.coneMarchStrength = ControlCatalog.coneMarchStrength.clamp(
@@ -631,9 +622,6 @@ final class RenderSettings: @unchecked Sendable {
     private var _gestureConfigurationVersion: UInt64 = 1
 
     // macOS-only: orbit the fractal by tilting the laptop (Sudden Motion Sensor).
-
-    // === SPRING BLOB NAVIGATION (retained renderer subsystem; currently never activated) ===
-    // Spring physics state — driven by translate gesture, ticked in Renderer
 
     // Safety bubble controls (defaults live on SafetyBubbleConfig: on for
     // visionOS comfort, off on desktop)
@@ -1520,11 +1508,6 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
     
-    var debugHierarchical: Bool {
-        get { withLock { device.quality.debugHierarchical } }
-        set { withLock { device.quality.debugHierarchical = newValue } }
-    }
-
     /// Legacy distance LOD setting. Specialized geometry currently ignores the
     /// runtime iteration count, so enabling this would disagree with hit caches.
     /// Ignore old values and writes until all geometry consumers agree.
@@ -1846,64 +1829,6 @@ final class RenderSettings: @unchecked Sendable {
             withLock { device.viewportTiltControlEnabled = newValue }
             // Retain the persisted key so existing users do not lose the setting.
             UserDefaults.standard.set(newValue, forKey: "macTiltControlEnabled")
-        }
-    }
-
-    // MARK: - Spring Blob State (retained renderer subsystem; no longer gesture-activated)
-
-    var springDisplacement: SIMD3<Float> {
-        get { withLock { dynamics.springDisplacement } }
-        set { withLock { dynamics.springDisplacement = newValue } }
-    }
-
-    var springVelocity: SIMD3<Float> {
-        get { withLock { dynamics.springVelocity } }
-        set { withLock { dynamics.springVelocity = newValue } }
-    }
-
-    var springActive: Bool {
-        get { withLock { dynamics.springActive } }
-        set { withLock { dynamics.springActive = newValue } }
-    }
-
-    /// Tick spring physics. Call once per frame from render loop.
-    /// Returns the position delta to apply to the fractal this frame.
-    func tickSpring(dt: Float) -> SIMD3<Float> {
-        withLock {
-            let stiffness: Float = 45.0   // Spring constant (higher = snappier return)
-            let damping: Float = 6.0      // Damping (higher = less oscillation)
-            let maxDisplacement: Float = 0.5 // Max stretch in logical units
-            let flingMultiplier: Float = 2.5 // How much velocity converts to position fling
-
-            if dynamics.springActive {
-                // While pulling: spring provides resistance (displacement grows sublinearly)
-                // Velocity is stored for fling on release
-                // No position delta applied while pulling — movement happens on release
-                let force = -stiffness * dynamics.springDisplacement - damping * dynamics.springVelocity
-                dynamics.springVelocity += force * dt
-                // Clamp displacement magnitude
-                let mag = simd_length(dynamics.springDisplacement)
-                if mag > maxDisplacement {
-                    dynamics.springDisplacement = simd_normalize(dynamics.springDisplacement) * maxDisplacement
-                }
-                return .zero
-            } else {
-                // Released: spring drives position via velocity fling + decay
-                let force = -stiffness * dynamics.springDisplacement - damping * dynamics.springVelocity
-                dynamics.springVelocity += force * dt
-                dynamics.springDisplacement += dynamics.springVelocity * dt
-
-                // Position delta: velocity scaled for fling effect
-                let positionDelta = dynamics.springVelocity * dt * flingMultiplier
-
-                // Kill tiny oscillations
-                if simd_length(dynamics.springDisplacement) < 0.001 && simd_length(dynamics.springVelocity) < 0.001 {
-                    dynamics.springDisplacement = .zero
-                    dynamics.springVelocity = .zero
-                }
-
-                return positionDelta
-            }
         }
     }
 
@@ -2355,21 +2280,6 @@ final class RenderSettings: @unchecked Sendable {
     /// has no AppModel) leave fog at full authored strength.
     func updateColorSchemeTransition(deltaTime: Float, mixedImmersionActive: Bool = false) {
         withLock {
-            if dynamics.animationKillSwitchActive {
-                dynamics.animationKillSwitchRemaining = max(0.0, dynamics.animationKillSwitchRemaining - deltaTime)
-                if dynamics.animationKillSwitchDuration > 0.0001 {
-                    dynamics.animationActivityFactor = max(0.0, min(1.0, dynamics.animationKillSwitchRemaining / dynamics.animationKillSwitchDuration))
-                } else {
-                    dynamics.animationActivityFactor = 0.0
-                }
-
-                if dynamics.animationKillSwitchRemaining <= 0.0001 {
-                    dynamics.animationKillSwitchRemaining = 0.0
-                    dynamics.animationActivityFactor = 0.0
-                    dynamics.animationKillSwitchActive = false
-                }
-            }
-
             // Update animation time. dynamics.colorAnimTime is the raw clock (position effects);
             // dynamics.lightAnimTime is scaled by the master variation rate so the user can slow
             // down flashy hue/pulse/gradient cycling without freezing camera motion.
@@ -2773,8 +2683,6 @@ final class RenderSettings: @unchecked Sendable {
                 geometryState: dynamics.geometryState,
                 isGeometryGestureActive: dynamics.isGeometryGestureActive,
                 stepMultiplier: dynamics.stepMultiplier,
-                springDisplacement: dynamics.springDisplacement,
-                springActive: dynamics.springActive,
                 leftHandedMode: device.leftHandedMode
             )
         }
@@ -2899,25 +2807,6 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { dynamics.animationActivityFactor } }
     }
 
-    func beginAnimationKillSwitch(duration: TimeInterval) {
-        let clampedDuration = max(Float(duration), 0.01)
-        withLock {
-            dynamics.animationKillSwitchDuration = clampedDuration
-            dynamics.animationKillSwitchRemaining = clampedDuration
-            dynamics.animationActivityFactor = 1.0
-            dynamics.animationKillSwitchActive = true
-        }
-    }
-
-    func cancelAnimationKillSwitch() {
-        withLock {
-            dynamics.animationKillSwitchActive = false
-            dynamics.animationKillSwitchRemaining = 0.0
-            dynamics.animationKillSwitchDuration = 0.7
-            dynamics.animationActivityFactor = 1.0
-        }
-    }
-
     /// Gesture override of rotation during animation, as a delta quaternion composed
     /// onto the scene's animated base: effective = manualRotationOffset * animationBaseWorldRotation.
     /// identity == no override.
@@ -2982,12 +2871,6 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
     
-    var effectiveTargetPosition: SIMD3<Float> {
-        withLock {
-            playback.isAnimationPlaying ? playback.animationBasePosition + playback.manualOffsetPosition : dynamics.targetPosition
-        }
-    }
-
     func setAnimationBaseFormulaParams(_ values: [Float]) {
         withLock {
             for index in 0..<16 {
@@ -3767,7 +3650,7 @@ final class RenderSettings: @unchecked Sendable {
             let allGeometrySettled = minDistSettled && foldSettled && sphereSettled && scaleSettled
 
             // Geometry stability is independent of camera convergence. Canonicalize
-            // settled values here so exact consumers (notably the Mandelbox atlas)
+            // settled values here so exact consumers
             // do not see endless sub-threshold float drift while the camera is still
             // easing toward its own target.
             if allGeometrySettled && !dynamics.isGeometryGestureActive {
@@ -4128,7 +4011,6 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     private static let qualityScalarSpecs: [WritableKeyPath<QualityConfig, Float> & Sendable: ControlSpec] = [
-        \.foveationStrength: ControlCatalog.foveationStrength,
         \.coneMarchStrength: ControlCatalog.coneMarchStrength,
         \.overRelaxationMax: ControlCatalog.overRelaxationMax,
         \.boundingShapeRadius: ControlCatalog.boundingShapeRadius,

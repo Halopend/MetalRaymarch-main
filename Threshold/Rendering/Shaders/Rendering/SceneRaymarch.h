@@ -116,26 +116,12 @@ FORCE_INLINE bool smartStepUpdate(float h,
 // deOmegaCap / deHitThresholdScale / deStartDistance are the formula-declared
 // march profile (see the DE MARCH PROFILE note) — the march is type-blind.
 // The defaults are the conservative profile for DEs that declare nothing.
-FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float distanceLODFalloff = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, constant DistanceCacheParams* distCache = nullptr, device atomic_uint* distCacheCounters = nullptr)
+FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f)
 {
     SceneResult result;
     result.cache = makeEmptyOrbitCache();
     result.steps = 0;
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
-
-    // Fractal distance cache: resolve the bindless grid pointer once. The
-    // enable decision is frame-uniform (CPU-gated), so the per-step branch
-    // below stays wavefront-coherent. nullptr ⇒ feature fully compiled around.
-    device const uchar* dcGrid = (distCache != nullptr && distCache->enabled != 0 && distCache->gridAddress != 0)
-        ? reinterpret_cast<device const uchar*>(distCache->gridAddress) : nullptr;
-    // Atlas traversal is a one-way coarse phase. Once a ray reaches a cell
-    // without a useful conservative bound, stay on the analytic DE instead of
-    // paying a cache lookup on every subsequent near-surface step.
-    // No type gate here: the CPU eligibility check (FractalDistanceCache) only
-    // ever arms the cache for the formula the atlas was baked from — the shader
-    // trusts `distCache->enabled` and stays type-blind.
-    bool distCacheAvailable = dcGrid != nullptr;
-    bool distCacheActive = distCacheAvailable;
 
     float dither = interleavedGradientNoise(fragCoord, time) * 0.015;
     // Formula-declared near-camera start (tiny-DE formulas start closer so
@@ -212,111 +198,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
         float3 p = fma(rD, float3(t), rO);
         // Use unified dispatch for the march loop (no Jacobian overhead)
-        // Distance iteration LOD: faraway samples drop fractal iterations (their
-        // detail is sub-pixel). effIter == iterations when off (distanceLODFalloff 0).
-        int effIter = (distanceLODFalloff > 0.0f) ? max(2, iterations - int(t * distanceLODFalloff)) : iterations;
-        // A seed lookup only amortizes when it replaces a sufficiently expensive
-        // analytic step. Calibrate the default at 0.8 model units for the
-        // 24-iteration path and become progressively more selective for cheaper
-        // formulas. A positive host near-band remains an explicit override.
-        float cacheAcceptBand = threshold;
-        if (distCacheAvailable) {
-            float amortizedBand =
-                0.8f * (24.0f / float(max(effIter, 1)));
-            float configuredBand = distCache->nearBandModel > 0.0f
-                ? distCache->nearBandModel
-                : amortizedBand;
-            cacheAcceptBand = max(configuredBand, threshold);
-        }
-        // Fractal distance cache: while the baked conservative bound is
-        // comfortably above the near band, it IS a valid empty-sphere radius —
-        // step by it and skip the analytic DE entirely. Near the surface (or
-        // outside the grid, where the sample reads 0) run the exact DE, so the
-        // hit test below only ever sees analytic values (nearBand >> threshold).
-        // An underestimated h is still a valid unbounding-sphere radius, so the
-        // relaxed/smart step logic below stays overshoot-safe unchanged.
-        float h;
-        float cachedBound = 0.0f;
-        bool cacheInGrid = false;
-        bool cacheNearGrid = false;
-        if (distCacheActive) {
-            if (distCacheCounters != nullptr) {
-                atomic_fetch_add_explicit(&distCacheCounters[2], 1u, memory_order_relaxed);
-            }
-            // The atlas stores the CANONICAL, unwarped Mandelbox. Apply the
-            // current domain-transform stack to the query point after the fact,
-            // exactly as MapUnified does, and divide by its conservative
-            // Jacobian stretch. Translation/rotation/model scale already live
-            // outside model-space marching and likewise never enter the atlas.
-            SpaceTransform atlasTransform = applySpaceTransforms(p, type, params);
-            if (distCacheCounters != nullptr) {
-                float3 transformedPositive = max(atlasTransform.point, 0.0f);
-                float3 transformedNegative = max(-atlasTransform.point, 0.0f);
-                atomic_fetch_max_explicit(
-                    &distCacheCounters[5], as_type<uint>(transformedPositive.x),
-                    memory_order_relaxed);
-                atomic_fetch_max_explicit(
-                    &distCacheCounters[6], as_type<uint>(transformedNegative.x),
-                    memory_order_relaxed);
-                atomic_fetch_max_explicit(
-                    &distCacheCounters[7], as_type<uint>(transformedPositive.y),
-                    memory_order_relaxed);
-                atomic_fetch_max_explicit(
-                    &distCacheCounters[8], as_type<uint>(transformedNegative.y),
-                    memory_order_relaxed);
-                atomic_fetch_max_explicit(
-                    &distCacheCounters[9], as_type<uint>(transformedPositive.z),
-                    memory_order_relaxed);
-                atomic_fetch_max_explicit(
-                    &distCacheCounters[10], as_type<uint>(transformedNegative.z),
-                    memory_order_relaxed);
-            }
-            float3 cacheCoord =
-                (atlasTransform.point - distCache->originModel.xyz) * distCache->invCellModel;
-            float cacheDimension = float(distCacheDimension(*distCache));
-            cacheInGrid = all(cacheCoord >= 0.0f) &&
-                all(cacheCoord < cacheDimension);
-            // Keep probing just outside the volume so a camera that starts near
-            // a face does not permanently disarm the atlas before entering it.
-            // Keep a four-model-unit guard around spatially focused pages.
-            // Expressing it in cells makes the guard independent of tier
-            // resolution and page extent.
-            float guardCells = 4.0f * distCache->invCellModel.x;
-            cacheNearGrid = all(cacheCoord >= -guardCells) &&
-                all(cacheCoord < cacheDimension + guardCells);
-            if (distCacheCounters != nullptr) {
-                if (cacheInGrid) {
-                    atomic_fetch_add_explicit(
-                        &distCacheCounters[3], 1u, memory_order_relaxed);
-                }
-            }
-            cachedBound = distCacheSample(
-                atlasTransform.point, *distCache, dcGrid
-            ) / max(atlasTransform.deScale, 1e-6f);
-        }
-        // A lower bound is safe to march by whenever it is above the current
-        // hit threshold. At or below that threshold, evaluate the analytic DE
-        // so a small lower bound cannot be mistaken for an actual surface hit.
-        if (distCacheActive && cachedBound > cacheAcceptBand) {
-            if (distCacheCounters != nullptr) {
-                atomic_fetch_add_explicit(&distCacheCounters[4], 1u, memory_order_relaxed);
-            }
-            h = cachedBound;
-        } else {
-            h = MapUnified(p, params, effIter, type, fp);
-            // Re-arm only after the analytic DE makes a genuinely coarse move.
-            // Near the surface, small exact steps keep the atlas off and avoid
-            // repeated zero-bound lookups.
-            if (distCacheAvailable) {
-                float rearmBand = max(
-                    cacheAcceptBand,
-                    1.0f / distCache->invCellModel.x);
-                distCacheActive = h > rearmBand ||
-                    (!cacheInGrid && cacheNearGrid);
-            } else {
-                distCacheActive = false;
-            }
-        }
+        float h = MapUnified(p, params, iterations, type, fp);
 
         bool sorFail = smartAdvance
             ? smartStepUpdate(h, smartCap, gaveUp, prevH, stepLen)
@@ -326,7 +208,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
         {
             // Re-iterate with full orbit cache + Jacobian for normals/colors.
             OrbitCache hitCache;
-            MapWithOrbitCacheUnified(p, params, effIter, type, fp, colorIterations, hitCache);
+            MapWithOrbitCacheUnified(p, params, iterations, type, fp, colorIterations, hitCache);
             result.cache = hitCache;
             result.distGlow = float2(t, finalizeGlow(glow));
             result.steps = j;
@@ -358,10 +240,8 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
         float cov = 1.0f - smoothstep(0.0f, 1.0f, minConeRatio);
         if (cov > (1.0f / 255.0f))
         {
-            int edgeIter = (distanceLODFalloff > 0.0f)
-                ? max(2, iterations - int(edgeTLocal * distanceLODFalloff)) : iterations;
             OrbitCache edgeCache;
-            MapWithOrbitCacheUnified(edgeP, params, edgeIter, type, fp, colorIterations, edgeCache);
+            MapWithOrbitCacheUnified(edgeP, params, iterations, type, fp, colorIterations, edgeCache);
             result.cache = edgeCache;
             result.edgeCoverage = cov;
             result.edgePos = edgeP;

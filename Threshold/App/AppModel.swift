@@ -708,9 +708,6 @@ class AppModel {
         }
     }
     
-    // Pipeline profiler trigger (set by Renderer)
-    var triggerProfilerHandler: (() -> Void)?
-
     // Force shader/pipeline recompile (set by the live renderer — the visionOS
     // `Renderer` actor or the macOS/iOS `ViewportRenderer`). Clears the
     // specialized pipeline caches and recompiles the active custom `.threshfx`
@@ -722,11 +719,6 @@ class AppModel {
     /// from source. Returns a human-readable summary of what happened.
     func forceShaderRecompile() async -> String {
         await forceShaderRecompileHandler?() ?? "No renderer is active."
-    }
-    
-    /// Run the pipeline profiler to analyze rendering costs
-    func runProfiler() {
-        triggerProfilerHandler?()
     }
     
     var parameterOperationDebugTrace: Bool = false {

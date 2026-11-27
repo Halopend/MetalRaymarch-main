@@ -31,7 +31,7 @@ struct ParameterCatalogTests {
         ControlCatalog.aoStrength, ControlCatalog.tonemapStrength,
         ControlCatalog.vignetteStrength, ControlCatalog.colorSchemeCurve,
         ControlCatalog.colorSchemeShadows, ControlCatalog.colorSchemeHighlights,
-        ControlCatalog.foveationStrength, ControlCatalog.coneMarchStrength,
+        ControlCatalog.coneMarchStrength,
         ControlCatalog.overRelaxationMax, ControlCatalog.boundingShapeRadius,
         ControlCatalog.boundingShapeShadowDepth, ControlCatalog.boundSpaceWidth,
         ControlCatalog.boundSpaceDepth, ControlCatalog.boundSpaceHeight,

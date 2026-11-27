@@ -13,12 +13,10 @@ extension FunctionConstantIndex {
     static let safetyBubbleEnabled = Self.FCIndexSafetyBubbleEnabled
     static let hasSpaceWarp = Self.FCIndexHasSpaceWarp
     static let qualityMode = Self.FCIndexQualityMode
-    static let debugHierarchical = Self.FCIndexDebugHierarchical
     static let maxRaySteps = Self.FCIndexMaxRaySteps
     static let fractalType = Self.FCIndexFractalType
     static let neonModeEnabled = Self.FCIndexNeonModeEnabled
     static let colorIterations = Self.FCIndexColorIterations
-    static let shareShadows = Self.FCIndexShareShadows
     static let shadowsEnabled = Self.FCIndexShadowsEnabled
     static let mandelbulbPower = Self.FCIndexMandelbulbPower
     static let sphereProjectionEnabled = Self.FCIndexSphereProjection
@@ -26,8 +24,8 @@ extension FunctionConstantIndex {
 
     static let shaderSpecializationCases: [Self] = [
         .fractalIterations, .shadowIterations, .safetyBubbleEnabled,
-        .hasSpaceWarp, .qualityMode, .debugHierarchical, .maxRaySteps,
-        .fractalType, .neonModeEnabled, .colorIterations, .shareShadows,
+        .hasSpaceWarp, .qualityMode, .maxRaySteps,
+        .fractalType, .neonModeEnabled, .colorIterations,
         .shadowsEnabled, .mandelbulbPower,
         .sphereProjectionEnabled, .hasHandField,
     ]

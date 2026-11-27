@@ -73,14 +73,6 @@ struct GrabZoomMapping {
                             rotateOffset: { deltaRotation.act($0) })
     }
 
-    /// Scale-only evaluation: rotation stays at startRotation (pre-breakaway phase).
-    func evaluateScaleOnly(leftPos: SIMD3<Float>, rightPos: SIMD3<Float>,
-                           scaleClamp: ClosedRange<Float> = 0.001...500.0
-    ) -> (position: SIMD3<Float>, rotation: simd_quatf, detailScale: Float) {
-        evaluateCore(leftPos: leftPos, rightPos: rightPos, scaleClamp: scaleClamp,
-                     rotation: startRotation, rotateOffset: { $0 })
-    }
-
     /// Shared scale + pivot-position logic.
     private func evaluateCore(
         leftPos: SIMD3<Float>, rightPos: SIMD3<Float>,

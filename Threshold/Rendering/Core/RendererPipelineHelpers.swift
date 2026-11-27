@@ -60,91 +60,12 @@ extension Renderer {
         return try device.makeRenderPipelineState(descriptor: pipelineDescriptor)
     }
 
-    /// Function constant configuration for shader specialization
-    struct FunctionConstantConfig {
-        var fractalIterations: Int32?      // FC index 0
-        var shadowIterations: Int32?       // FC index 1
-        var safetyBubbleEnabled: Bool?     // FC index 2
-        var hasSpaceWarp: Bool?            // FC index 3 — nil leaves it undefined (shader defaults ON = full stack)
-        var hasHandField: Bool?            // FC index 18 — nil leaves it undefined (shader defaults ON = hand-field code present)
-        var qualityMode: Int32?            // FC index 4 (0=high, 1=medium, 2=low)
-        var debugHierarchical: Bool?       // FC index 5
-        var maxRaySteps: Int32?            // FC index 6 - max ray marching steps
-        var fractalType: Int32?            // FC index 7 - devirtualizes FractalDE_Dispatch
-        var neonModeEnabled: Bool?         // FC index 8 - eliminates neon orbit tracking
-        var colorIterations: Int32?        // FC index 9 - enables loop unrolling in color
-        var shadowsEnabled: Bool?          // FC index 11 - GMT-fractals: compile-out shadows entirely
-        var mandelbulbPower: Int32?        // FC index 12 - bakes integer power for fastPowR optimization
-
-        var fragmentSpecialization: FragmentPipelineIdentity?
-
-        /// Creates MTLFunctionConstantValues from this config
-        func toMTLConstants() -> MTLFunctionConstantValues {
-            if let fragmentSpecialization { return fragmentSpecialization.makeConstants() }
-            let constants = MTLFunctionConstantValues()
-
-            if var iterations = fractalIterations {
-                constants.setConstantValue(&iterations, type: .int, index: FunctionConstantIndex.fractalIterations.rawValue)
-            }
-            if var shadowIters = shadowIterations {
-                constants.setConstantValue(&shadowIters, type: .int, index: FunctionConstantIndex.shadowIterations.rawValue)
-            }
-            if var bubble = safetyBubbleEnabled {
-                constants.setConstantValue(&bubble, type: .bool, index: FunctionConstantIndex.safetyBubbleEnabled.rawValue)
-            }
-            if var sw = hasSpaceWarp {
-                constants.setConstantValue(&sw, type: .bool, index: FunctionConstantIndex.hasSpaceWarp.rawValue)
-            }
-            if var hasHands = hasHandField {
-                constants.setConstantValue(&hasHands, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
-            }
-            if var quality = qualityMode {
-                constants.setConstantValue(&quality, type: .int, index: FunctionConstantIndex.qualityMode.rawValue)
-            }
-            if var debug = debugHierarchical {
-                constants.setConstantValue(&debug, type: .bool, index: FunctionConstantIndex.debugHierarchical.rawValue)
-            }
-            if var raySteps = maxRaySteps {
-                constants.setConstantValue(&raySteps, type: .int, index: FunctionConstantIndex.maxRaySteps.rawValue)
-            }
-            if var fType = fractalType {
-                constants.setConstantValue(&fType, type: .int, index: FunctionConstantIndex.fractalType.rawValue)
-            }
-            if var neon = neonModeEnabled {
-                constants.setConstantValue(&neon, type: .bool, index: FunctionConstantIndex.neonModeEnabled.rawValue)
-            }
-            if var colorIters = colorIterations {
-                constants.setConstantValue(&colorIters, type: .int, index: FunctionConstantIndex.colorIterations.rawValue)
-            }
-            if var shadows = shadowsEnabled {
-                constants.setConstantValue(&shadows, type: .bool, index: FunctionConstantIndex.shadowsEnabled.rawValue)
-            }
-            if var power = mandelbulbPower {
-                constants.setConstantValue(&power, type: .int, index: FunctionConstantIndex.mandelbulbPower.rawValue)
-            }
-            return constants
-        }
-
-        /// Creates a fully-specialized config from a saved FractalPreset.
-        /// This enables maximum shader optimization by providing all known constants.
-        ///
-        /// Example usage:
-        /// ```swift
-        /// let preset = presetManager.presets.first!
-        /// let config = FunctionConstantConfig.fromPreset(preset)
-        /// let pipeline = try Renderer.buildSpecializedPipeline(config: config, ...)
-        /// ```
-        static func fromPreset(_ preset: FractalPreset) -> FunctionConstantConfig {
-            FunctionConstantConfig(fragmentSpecialization: FragmentPipelineIdentity(preset: preset))
-        }
-    }
-
     /// Build a specialized pipeline with function constants for compile-time optimization
     static func buildSpecializedPipeline(device: MTLDevice,
                                          layerRenderer: LayerRenderer,
                                          rasterSampleCount: Int,
                                          mtlVertexDescriptor: MTLVertexDescriptor,
-                                         config: FunctionConstantConfig,
+                                         identity: FragmentPipelineIdentity?,
                                          fragmentFunctionName: String = "fragmentShader",
                                          library: MTLLibrary? = nil,
                                          archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
@@ -154,7 +75,7 @@ extension Renderer {
             rasterSampleCount: rasterSampleCount,
             mtlVertexDescriptor: mtlVertexDescriptor,
             fragmentFunctionName: fragmentFunctionName,
-            functionConstants: config.toMTLConstants(),
+            functionConstants: identity?.makeConstants() ?? MTLFunctionConstantValues(),
             library: library,
             archive: archive
         )

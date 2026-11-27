@@ -74,12 +74,12 @@ extension Renderer {
             return cached
         }
 
-        let config = FunctionConstantConfig.fromPreset(preset)
+        let identity = FragmentPipelineIdentity(preset: preset)
         if RENDERER_DEBUG { print("🔧 [ShaderCompilation] Queueing NEW pipeline for: \(preset.name) [\(cacheKey)]") }
 
         await waitForBackgroundRenderPipelineBuild(
             cacheKey: cacheKey,
-            config: config
+            identity: identity
         )
 
         if let pipeline = pipelineCache[cacheKey] {
@@ -105,11 +105,9 @@ extension Renderer {
             iterations: iterations, raySteps: raySteps, neon: settings.colorSchemeParams.neonIntensity > 0)
         let cacheKey = identity.cacheKey
         if let cached = pipelineCache[cacheKey] { return cached }
-        let config = FunctionConstantConfig(fragmentSpecialization: identity)
-
         await waitForBackgroundRenderPipelineBuild(
             cacheKey: cacheKey,
-            config: config
+            identity: identity
         )
         return pipelineCache[cacheKey] ?? pipelineState
     }
@@ -127,8 +125,7 @@ extension Renderer {
         let identity = fragmentIdentity(for: settings)
         let fragmentReady = pipelineCache[identity.cacheKey] != nil
         if !fragmentReady {
-            enqueueBackgroundPipelineBuild(cacheKey: identity.cacheKey,
-                config: FunctionConstantConfig(fragmentSpecialization: identity))
+            enqueueBackgroundPipelineBuild(cacheKey: identity.cacheKey, identity: identity)
         }
         return fragmentReady
     }
@@ -183,9 +180,7 @@ extension Renderer {
         else {
             recordPipelineTelemetry(renderHit: false, renderMissKey: cacheKey)
 
-            let exactConfig = FunctionConstantConfig(fragmentSpecialization: identity)
-
-            enqueueBackgroundPipelineBuild(cacheKey: cacheKey, config: exactConfig)
+            enqueueBackgroundPipelineBuild(cacheKey: cacheKey, identity: identity)
             if let generic = frameShaderBinding?.pipeline {
                 recordPipelineTelemetry(renderSource: "custom-generic-ready")
                 return cacheSelectedRenderPipeline(generic, identity: identity, isSpecialized: false)
@@ -294,12 +289,12 @@ extension Renderer {
     /// without holding the Renderer actor while Metal compiles.
     fileprivate func waitForBackgroundRenderPipelineBuild(
         cacheKey: String,
-        config: FunctionConstantConfig
+        identity: FragmentPipelineIdentity
     ) async {
         while pipelineCache[cacheKey] == nil, !Task.isCancelled, !hasStopped {
             if let buildTask = enqueueBackgroundPipelineBuild(
                 cacheKey: cacheKey,
-                config: config
+                identity: identity
             ) {
                 await buildTask.value
                 return
@@ -329,7 +324,7 @@ extension Renderer {
     @discardableResult
     fileprivate func enqueueBackgroundPipelineBuild(
         cacheKey: String,
-        config: FunctionConstantConfig
+        identity: FragmentPipelineIdentity
     ) -> Task<Void, Never>? {
         guard !hasStopped else { return nil }
         if pendingPipelineBuildKeys.contains(cacheKey) {
@@ -364,7 +359,7 @@ extension Renderer {
                     layerRenderer: layerRenderer,
                     rasterSampleCount: rasterSampleCount,
                     mtlVertexDescriptor: vertexDescriptor,
-                    config: config,
+                    identity: identity,
                     fragmentFunctionName: fragmentName,
                     library: customLibrary,
                     archive: await archiveTask.value

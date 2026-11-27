@@ -82,9 +82,6 @@ struct UniformsPlatformInputs {
     var boundToSpaceMode: Int32
     var boundSpaceSize: SIMD3<Float>
     var boundAmbientStrength: Float
-
-    // Fractal distance cache (bindless grid).
-    var distCache: DistanceCacheParams
 }
 
 func packedSceneFields(primitives: [ScenePrimitive]) -> SceneFieldParams {
@@ -173,10 +170,6 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
     let animatedColorMix = settings.lightingPlay ? min(max(baseColorMix + lightingWave * 0.08, 0.0), 1.0) : baseColorMix
     let animatedGlow = settings.lightingPlay ? min(max(baseGlow + max(0, lightingWave) * 0.25, 0.0), 2.0) : baseGlow
 
-    // Spring blob navigation widget.
-    let springLen = simd_length(settings.springDisplacement)
-    let springVisible: Int32 = (settings.springActive || springLen > 0.001) ? 1 : 0
-
     return Uniforms(projectionMatrix: platform.projectionMatrix,
                     modelViewMatrix: platform.modelViewMatrix,
                     inverseModelViewMatrix: platform.inverseModelViewMatrix,
@@ -220,13 +213,11 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     shadowsEnabled: settings.shadowsEnabled ? 1 : 0,
                     benchCollectSteps: platform.benchCollectSteps,
                     pixelFootprintPerDist: platform.pixelFootprintPerDist,
-                    springDisplacementX: settings.springDisplacement.x,
-                    springDisplacementY: settings.springDisplacement.y,
-                    springDisplacementZ: settings.springDisplacement.z,
-                    springStretch: springLen,
-                    springAnchorNDC: SIMD2<Float>(0.7, -0.7),
-                    springVisible: springVisible,
-                    springRestRadius: 0.06,
+                    // Spring blob overlay is never shown. Its shader call stays because
+                    // removing it changes 0.2% of benchmark pixels by one 8-bit level.
+                    springDisplacementX: 0, springDisplacementY: 0, springDisplacementZ: 0,
+                    springStretch: 0, springAnchorNDC: SIMD2<Float>(0.7, -0.7),
+                    springVisible: 0, springRestRadius: 0.06,
                     floorPlane: platform.floorPlane,
                     floorCenterRadius: platform.floorCenterRadius,
                     formulaParams: settings.formulaParams,
@@ -246,6 +237,5 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     boundAmbientStrength: platform.boundAmbientStrength,
                     modelToBoundSpaceMatrix: platform.boundSpaceWorldToLocalMatrix * platform.modelToWorldMatrix,
                     sceneFields: packedSceneFields(primitives: settings.scenePrimitives),
-                    distCache: platform.distCache,
                     boundingShapeCenter: platform.boundingShapeCenter)
 }

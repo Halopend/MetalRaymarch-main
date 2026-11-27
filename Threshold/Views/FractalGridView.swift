@@ -25,10 +25,6 @@ enum FractalBrowseTab: String, CaseIterable, Sendable {
         case .customScenes: return "chevron.left.forwardslash.chevron.right"
         }
     }
-
-    /// Whether this view browses the scene store (rather than animations), and
-    /// therefore offers the scene folder categories in the sidebar.
-    var browsesScenes: Bool { self != .animated }
 }
 
 /// Category-ordered list of selectable formulas, used by both the Browse and

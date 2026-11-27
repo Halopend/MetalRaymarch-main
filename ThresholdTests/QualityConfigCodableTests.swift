@@ -47,7 +47,7 @@ struct QualityConfigCodableTests {
         )
         let settings = RenderSettings()
         settings.qualityConfig = legacy
-        for spec in [ControlCatalog.distanceLODStrength, ControlCatalog.overRelaxationMax, ControlCatalog.foveationStrength] {
+        for spec in [ControlCatalog.distanceLODStrength, ControlCatalog.overRelaxationMax] {
             let descriptor = try #require(ParameterCatalog.allDescriptors.first { $0.id == spec.id })
             #expect(descriptor.placement == .internalOnly)
             #expect(descriptor.placement.route == nil)

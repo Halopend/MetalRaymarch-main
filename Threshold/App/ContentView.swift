@@ -305,9 +305,6 @@ struct ContentView: View {
 
     var effectiveDirectBudgetLabel: String { "Detail Budget" }
 
-    // Developer state
-    @State var isProfilerRunning = false
-    @State var isTestAnimationPlaying = false
 #if DEBUG
     @State var isBenchmarking = false
 #endif

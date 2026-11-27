@@ -227,7 +227,6 @@ struct SceneStatePersistenceTests {
         destination.withPersistenceSuppressed {
             // These are device/user preferences and must survive a shared scene.
             destination.showMusicShortcuts = true
-            destination.foveationStrength = 0.73
             destination.coneMarchStrength = 0.61
             destination.adaptiveRenderQualityEnabled = false
 
@@ -255,7 +254,6 @@ struct SceneStatePersistenceTests {
         #expect(abs(destination.safetyBubbleMixedRadius - 0.72) < 1e-5)
 
         #expect(destination.showMusicShortcuts)
-        #expect(abs(destination.foveationStrength - 0.73) < 1e-5)
         #expect(abs(destination.coneMarchStrength - 0.27) < 1e-5)
         #expect(destination.adaptiveRenderQualityEnabled == false)
     }
@@ -510,16 +508,6 @@ struct SceneStatePersistenceTests {
         #expect(settings.snapshot().scenePrimitives.count == ScenePrimitive.maximumCount)
     }
 
-    @Test("scene unions disable the base-only Mandelbox distance cache")
-    func scenePrimitiveDisablesDistanceCache() {
-        let settings = RenderSettings()
-        settings.scenePrimitives = [
-            ScenePrimitive(kind: .torus, position: SIMD3<Float>(2, -0.8, 0))
-        ]
-
-        #expect(!FractalDistanceCache.isEligible(settings: settings.snapshot()))
-    }
-
     @Test("lifecycle flush commits the pending user-origin snapshot, not later scene mutations")
     func persistenceOriginBoundary() {
         let defaults = UserDefaults.standard
@@ -536,11 +524,11 @@ struct SceneStatePersistenceTests {
         let settings = RenderSettings()
         settings.withPersistenceSuppressed {
             settings.shadowsEnabled = true
-            settings.foveationStrength = 0.1
+            settings.overRelaxationMax = 1.1
         }
 
         // Explicit user edit captures this complete quality-domain instant.
-        settings.foveationStrength = 0.73
+        settings.overRelaxationMax = 1.53
         // A subsequent scene apply changes the live renderer but is not a new
         // preference write and therefore must not alter the pending payload.
         settings.withPersistenceSuppressed {
@@ -549,7 +537,7 @@ struct SceneStatePersistenceTests {
         SettingsPersistence.flushPendingSaves()
 
         let persisted = SettingsPersistence.load(QualityConfig.self, domain: .quality)
-        #expect(abs((persisted?.foveationStrength ?? -1) - 0.73) < 1e-5)
+        #expect(abs((persisted?.overRelaxationMax ?? -1) - 1.53) < 1e-5)
         #expect(persisted?.shadowsEnabled == true)
         #expect(settings.shadowsEnabled == false)
     }

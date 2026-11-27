@@ -24,8 +24,8 @@ struct HandAttractionUniforms {
     var rightForearmA: SIMD4<Float> = .zero
     var rightForearmB: SIMD4<Float> = .zero
 
-    /// Shader-facing packed form (TECH_DEBT.md #8d): the block Uniforms /
-    /// TileUniforms carry once, pointed at by FractalParams. Active flags
+    /// Shader-facing packed form (TECH_DEBT.md #8d): the block Uniforms
+    /// carries once, pointed at by FractalParams. Active flags
     /// ride the position .w lanes (1 = tracked / 0).
     var asHandFieldParams: HandFieldParams {
         var p = HandFieldParams()
@@ -339,7 +339,7 @@ extension Renderer {
             let viewportHeight: Float = Float(view.textureMap.viewport.height)
 
             // Shared assembler (TECH_DEBT.md #2): the ~76-field list + the derived
-            // math (bubble scaling, epsilon/LOD, spring, animated color/glow) live
+            // math (bubble scaling, epsilon/LOD, animated color/glow) live
             // once in makeUniforms; only the visionOS-specific inputs are named here.
             let platform = UniformsPlatformInputs(
                 projectionMatrix: projection,
@@ -369,9 +369,7 @@ extension Renderer {
                 boundingShapeCenter: settingsSnapshot.boundingShapeCenterModel(modelMatrix: modelMatrix),
                 boundToSpaceMode: settingsSnapshot.resolvedBoundToSpaceMode,
                 boundSpaceSize: resolvedRoomBounds.sizeWorld,
-                boundAmbientStrength: settingsSnapshot.boundAmbientStrength,
-                // Fractal distance cache is a Mac fragment-path prototype; inert here.
-                distCache: DistanceCacheParams())
+                boundAmbientStrength: settingsSnapshot.boundAmbientStrength)
 
             return assembleUniforms(settings: settingsSnapshot,
                                     effectiveScale: effectiveScale,

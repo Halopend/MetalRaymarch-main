@@ -118,9 +118,6 @@ struct RenderSettingsSnapshot: Sendable {
     // ═══════════════════════════════════════════════════════════════════════════
     let stepMultiplier: Float
 
-    // Spring blob navigation
-    let springDisplacement: SIMD3<Float>
-    let springActive: Bool
     let leftHandedMode: Bool
 }
 
@@ -267,7 +264,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         boolean(hands, .FCIndexHasHandField)
         boolean(sphereProjection, .FCIndexSphereProjection)
         boolean(shadows, .FCIndexShadowsEnabled)
-        boolean(false, .FCIndexDebugHierarchical)
         return constants
     }
 }

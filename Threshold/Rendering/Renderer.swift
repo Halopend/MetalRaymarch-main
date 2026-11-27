@@ -104,15 +104,6 @@ actor Renderer {
     var pendingScreenshotContinuation: CheckedContinuation<Data?, Never>?
     var shouldCaptureScreenshot: Bool = false
     
-    // Pipeline profiling trigger. Mutex-protected (was `nonisolated(unsafe)`):
-    // written from the nonisolated `triggerProfiler()` entry and read/cleared
-    // on the render-thread loop.
-    private let shouldRunProfilerLock = Mutex(false)
-    nonisolated var shouldRunProfiler: Bool {
-        get { shouldRunProfilerLock.withLock { $0 } }
-        set { shouldRunProfilerLock.withLock { $0 = newValue } }
-    }
-
     let frameSlots = FrameSlotPool(count: maxBuffersInFlight)
 
     var uniformBufferOffset = 0
@@ -510,11 +501,6 @@ actor Renderer {
                         forIterations: iterations,
                         raySteps: raySteps
                     )
-                }
-                
-                // Setup pipeline profiler handler
-                appModel.triggerProfilerHandler = {
-                    renderer.triggerProfiler()
                 }
 
                 // Setup force-recompile handler (debug "Force Recompile" button).
@@ -1350,137 +1336,4 @@ actor Renderer {
         }
         return true
     }
-
-    // PIPELINE COMPONENT PROFILER
-    // Tests each part of the rendering pipeline to find bottlenecks
-    // ═══════════════════════════════════════════════════════════════════════════
-    
-    /// Uniform layout for diagnostic kernel
-    private struct DiagnosticUniformsLayout {
-        var projectionMatrix: matrix_float4x4
-        var viewMatrix: matrix_float4x4
-        var inverseViewMatrix: matrix_float4x4
-        var inverseProjectionMatrix: matrix_float4x4
-        var resolution: SIMD2<Float>
-        var time: Float
-        var minDistance: Float
-        var fractalScale: Float
-        var foldingLimit: Float
-        var sphereRadius: Float
-        var fractalIterations: Int32
-        var maxRaySteps: Int32
-        var diagnosticMode: Int32
-        var forceIterations: Int32
-        var forceRaySteps: Int32
-    }
-    
-    /// Trigger the pipeline profiler to run on next frame
-    nonisolated func triggerProfiler() {
-        shouldRunProfiler = true
-    }
-    
-    /// Profile each component of your rendering pipeline.
-    /// Runs GPU work on a background queue to avoid blocking the render thread.
-    func profilePipelineComponents() {
-        let settingsSnapshot = appModel.renderSettings.snapshot()
-        let device = self.device
-        let commandQueue = self.commandQueue
-        
-        let currentIters = settingsSnapshot.fractalIterations
-        let currentSteps = settingsSnapshot.maxRaySteps
-        let currentScale = settingsSnapshot.fractalScale
-        let currentFold = settingsSnapshot.foldingLimit
-        let currentSphere = settingsSnapshot.sphereRadius
-        let currentMinDist = settingsSnapshot.minDistance
-
-        // Run GPU profiler work on a background queue to avoid blocking the render thread.
-        // All captured values are Sendable (value types, MTL objects).
-        Task.detached(priority: .utility) {
-            guard let library = Renderer.bundledDefaultLibrary(device: device),
-                  let diagnosticFunc = library.makeFunction(name: "diagnosticKernel"),
-                  let diagnosticPipeline = try? await device.makeComputePipelineState(function: diagnosticFunc) else {
-                print("⚠️ Could not create diagnostic pipeline")
-                return
-            }
-
-            guard let uniformBuffer = device.makeBuffer(length: 512, options: .storageModeShared) else {
-                return
-            }
-
-            let testSize = 512
-            let desc = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: .rgba16Float,
-                width: testSize, height: testSize,
-                mipmapped: false
-            )
-            desc.usage = [.shaderWrite]
-            desc.storageMode = .private
-
-            guard let testTexture = device.makeTexture(descriptor: desc) else {
-                return
-            }
-
-            print("\n╔═══════════════════════════════════════════════════════════════╗")
-            print("║        PIPELINE COMPONENT PROFILER                            ║")
-            print("╠═══════════════════════════════════════════════════════════════╣")
-            print("║  Iterations: \(currentIters), Steps: \(currentSteps), Scale: \(String(format: "%.2f", currentScale)), Fold: \(String(format: "%.2f", currentFold))  ║")
-            print("╠═══════════════════════════════════════════════════════════════╣")
-            
-            let threadsPerGroup = MTLSize(width: 16, height: 16, depth: 1)
-            let threadgroups = MTLSize(
-                width: (testSize + 15) / 16,
-                height: (testSize + 15) / 16,
-                depth: 1
-            )
-            
-            let modes: [(String, Int32)] = [
-                ("Single Map() call (baseline)", 5),
-                ("SDF raymarch only (no shading)", 0),
-                ("SDF + 6-point normal", 1),
-                ("Full shade (SDF + normal + light)", 2),
-                ("100x Map() at fixed pos (iter cost)", 3),
-                ("50x normal calc (normal cost)", 4),
-            ]
-            
-            for (name, mode) in modes {
-                var uniforms = DiagnosticUniformsLayout(
-                    projectionMatrix: matrix_identity_float4x4,
-                    viewMatrix: matrix_identity_float4x4,
-                    inverseViewMatrix: matrix_identity_float4x4,
-                    inverseProjectionMatrix: matrix_identity_float4x4,
-                    resolution: SIMD2<Float>(Float(testSize), Float(testSize)),
-                    time: 0,
-                    minDistance: currentMinDist,
-                    fractalScale: currentScale,
-                    foldingLimit: currentFold,
-                    sphereRadius: currentSphere,
-                    fractalIterations: Int32(currentIters),
-                    maxRaySteps: Int32(currentSteps),
-                    diagnosticMode: mode,
-                    forceIterations: 0,
-                    forceRaySteps: 0
-                )
-                memcpy(uniformBuffer.contents(), &uniforms, MemoryLayout<DiagnosticUniformsLayout>.size)
-                
-                guard let cmdBuffer = commandQueue.makeCommandBuffer(),
-                      let encoder = cmdBuffer.makeComputeCommandEncoder() else { continue }
-                
-                encoder.setComputePipelineState(diagnosticPipeline)
-                encoder.setTexture(testTexture, index: 0)
-                encoder.setBuffer(uniformBuffer, offset: 0, index: 0)
-                encoder.dispatchThreadgroups(threadgroups, threadsPerThreadgroup: threadsPerGroup)
-                encoder.endEncoding()
-                
-                let startTime = CACurrentMediaTime()
-                cmdBuffer.commit()
-                await cmdBuffer.completed()
-                let elapsed = (CACurrentMediaTime() - startTime) * 1000.0
-                
-                print("║  \(name.padding(toLength: 40, withPad: " ", startingAt: 0)) \(String(format: "%6.2f", elapsed))ms ║")
-            }
-            
-            print("╚═══════════════════════════════════════════════════════════════╝\n")
-        }
-    }
-
 }

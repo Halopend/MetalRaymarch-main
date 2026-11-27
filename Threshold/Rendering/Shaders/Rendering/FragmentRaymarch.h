@@ -54,7 +54,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         } else {
             // Live fragment rendering keeps the authored iteration count at all
             // distances. A literal zero folds out the legacy LOD in this inline march.
-            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, uniforms.smartAdvanceEnabled != 0, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, 0.0f, marchStartT, uniforms.coneCoverageAAEnabled, uniforms.pixelFootprintPerDist, &uniforms.distCache, uniforms.benchAblate == 99 ? benchCounters : nullptr);
+            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, uniforms.smartAdvanceEnabled != 0, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, marchStartT, uniforms.coneCoverageAAEnabled, uniforms.pixelFootprintPerDist);
         }
     }
     ret = sceneResult.distGlow;
@@ -96,7 +96,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         output.depth = depth;
 
         // Benchmark-only shading ablation for perf dissection. The harness sets
-        // uniforms.debugHierarchical >= 10 via THRESHOLD_BENCHMARK_ABLATE; it is
+        // uniforms.benchAblate >= 10 via THRESHOLD_BENCHMARK_ABLATE; it is
         // 0 in normal use and the branch is frame-uniform (no divergence):
         //   10 = flat hits (skip normals + shadows + colour + shade)
         //   11 = skip ColourWithScheme    12 = skip Shadow marches

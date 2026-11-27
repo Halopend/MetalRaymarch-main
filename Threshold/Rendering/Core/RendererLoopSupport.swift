@@ -36,11 +36,6 @@ extension Renderer {
                     renderScreenshot()
                 }
 
-                if shouldRunProfiler {
-                    shouldRunProfiler = false
-                    profilePipelineComponents()
-                }
-
                 autoreleasepool {
                     self.renderFrame()
                 }

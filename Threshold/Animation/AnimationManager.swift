@@ -720,10 +720,6 @@ final class AnimationManager {
         return musicCueSceneHistoryIndex > 0
     }
 
-    var canAdvanceScenesOnMusicCue: Bool {
-        musicCueSceneSwitchEnabled && canStepMusicCueSceneGroup
-    }
-
     /// Receives the coherent audio snapshot published by `AudioHub`. The gate
     /// only opens for a threshold crossing, and `stepMusicCueSceneGroup(by:)`
     /// applies the selected source and traversal mechanisms for automatic and

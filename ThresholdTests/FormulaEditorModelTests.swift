@@ -163,7 +163,8 @@ struct FormulaEditorModelTests {
     func functionConstantIndices() {
         let indices = FunctionConstantIndex.shaderSpecializationCases.map(\.rawValue)
         #expect(Set(indices).count == indices.count)
-        #expect(indices == Array(0...12) + [17, 18])
+        // 5 and 10 were the removed adaptive-kernel constants; the slots stay unused.
+        #expect(indices == [0, 1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 17, 18])
         #expect(FunctionConstantIndex.sphereProjectionEnabled.rawValue == 17)
         #expect(FunctionConstantIndex.hasHandField.rawValue == 18)
     }

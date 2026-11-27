@@ -205,8 +205,7 @@ struct FragmentSpecializationTests {
             floorPlane: SIMD4(0, 1, 0, 0), floorCenterRadius: .zero,
             benchCollectSteps: 0, benchAblate: 0, passthroughBackground: 0,
             boundingFogEnabled: 0, boundingShadowDepth: 0, boundingShapeType: 0, boundingShapeCenter: .zero,
-            boundToSpaceMode: 0, boundSpaceSize: SIMD3(4, 4, 4), boundAmbientStrength: 0,
-            distCache: DistanceCacheParams())
+            boundToSpaceMode: 0, boundSpaceSize: SIMD3(4, 4, 4), boundAmbientStrength: 0)
         return assembleUniforms(settings: settings, effectiveScale: 1, time: 1, platform: platform)
     }
 }

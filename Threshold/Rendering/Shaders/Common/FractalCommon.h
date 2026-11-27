@@ -49,7 +49,7 @@ struct FractalParams {
 // this rule demands). Do NOT bump this bound without a before/after harness
 // measurement (PERF_PUSH.md protocol); prefer packing or pointer indirection.
 static_assert(sizeof(FractalParams) <= 160,
-              "FractalParams (by-value, hot path) grew — measure occupancy impact before raising this bound (TECH_DEBT.md #8d)");
+              "FractalParams (by-value, hot path) grew — run the perf gate before raising this bound (TECH_DEBT.md #8d)");
 
 // ── Per-type domain transforms ──────────────────────────────────────────────
 // One function per warp kind so a generated (codegen) stack can call them

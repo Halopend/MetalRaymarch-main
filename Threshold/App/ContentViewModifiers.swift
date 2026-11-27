@@ -36,13 +36,4 @@ extension View {
         self
 #endif
     }
-
-    @ViewBuilder
-    func thresholdHoverEffect() -> some View {
-#if os(visionOS)
-        hoverEffect()
-#else
-        self
-#endif
-    }
 }

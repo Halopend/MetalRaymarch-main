@@ -103,9 +103,6 @@ constant bool FC_SAFETY_BUBBLE_ENABLED [[function_constant(FCIndexSafetyBubbleEn
 // Quality mode - enables aggressive optimizations for lower quality settings
 constant int FC_QUALITY_MODE [[function_constant(FCIndexQualityMode)]]; // 0=high, 1=medium, 2=low
 
-// Debug mode - can be compiled out entirely in release builds
-constant bool FC_DEBUG_HIERARCHICAL [[function_constant(FCIndexDebugHierarchical)]];
-
 // Max ray marching steps - controls main raymarch loop unrolling
 // This is the second most critical loop after Map()
 constant int FC_MAX_RAY_STEPS [[function_constant(FCIndexMaxRaySteps)]];
@@ -119,9 +116,6 @@ constant bool FC_NEON_MODE_ENABLED [[function_constant(FCIndexNeonModeEnabled)]]
 
 // Color iterations - when defined, enables loop unrolling in ColourWithScheme
 constant int FC_COLOR_ITERATIONS [[function_constant(FCIndexColorIterations)]];
-
-// Shadow sharing toggle - allows per-pixel shadows when disabled
-constant bool FC_SHARE_SHADOWS [[function_constant(FCIndexShareShadows)]];
 
 // Shadow enable toggle - eliminates entire shadow computation when disabled
 constant bool FC_SHADOWS_ENABLED [[function_constant(FCIndexShadowsEnabled)]];

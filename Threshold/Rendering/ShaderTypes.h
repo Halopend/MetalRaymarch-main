@@ -40,7 +40,6 @@ typedef NS_ENUM(EnumBackingType, BufferIndex)
     BufferIndexMeshPositions = 0,
     BufferIndexMeshGenerics  = 1,
     BufferIndexUniforms      = 2,
-    BufferIndexDistanceCacheZOffset = 30, // Incremental bake slice offset
     BufferIndexBenchCounters = 3   // device atomic_uint[2] = {stepSum, hitCount} for the benchmark iteration counter
 };
 
@@ -60,12 +59,12 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     FCIndexSafetyBubbleEnabled = 2,  // bool: Safety bubble feature toggle
     FCIndexHasSpaceWarp        = 3,  // bool: Compile out the space-warp seam when unused
     FCIndexQualityMode         = 4,  // int: 0=high, 1=medium, 2=low - controls feature degradation
-    FCIndexDebugHierarchical   = 5,  // bool: Debug visualization toggle
+    // 5 was FCIndexDebugHierarchical (removed); the slot stays unused.
     FCIndexMaxRaySteps         = 6,  // int: Max raymarch steps (enables loop optimization)
     FCIndexFractalType         = 7,  // int: Devirtualize FractalDE_Dispatch
     FCIndexNeonModeEnabled     = 8,  // bool: Toggle neon orbit traps
     FCIndexColorIterations     = 9,  // int: Loop unrolling for ColourWithScheme
-    FCIndexShareShadows        = 10, // bool: Share shadows (set in shader)
+    // 10 was FCIndexShareShadows (removed); the slot stays unused.
     FCIndexShadowsEnabled      = 11, // bool: Toggle shadow computation
     FCIndexMandelbulbPower     = 12, // int: Bake Mandelbulb power for fastPowR optimization
     // 16 was FCIndexHasEnvScrunch (removed); the slot stays unused.
@@ -202,7 +201,7 @@ typedef struct
     // >= 1, so a zero-initialized struct behaves as SDR.
     float edrHeadroom;
     // RGB10 colors occupy ColorSchemeParams' former 8-byte trailing alignment
-    // pad, keeping Uniforms and TileUniforms within their existing 2 KB budget.
+    // pad, keeping Uniforms within its existing 2 KB budget.
     uint32_t glowColorRGB10;
     uint32_t bloomColorRGB10;
 
@@ -324,36 +323,8 @@ typedef struct
     int scenePrimitiveCount;
 } SceneFieldParams;
 
-// === FRACTAL DISTANCE CACHE (conservative distance-field grid) ===
-// The fractal DE itself baked into a low-res MODEL-space grid of PROVABLY
-// CONSERVATIVE lower bounds: each voxel stores
-//     max(DE(voxelCenter) − slack·halfDiagonal, 0)
-// so the stored value is a valid empty-sphere radius for ANY point inside the
-// voxel (valid while the local Lipschitz constant ≤ slack). The march samples
-// it (nearest voxel — trilinear would break conservativeness) and, while the
-// cached bound exceeds nearBandModel, steps by the bound WITHOUT evaluating
-// the analytic DE at all; near the surface (or outside the grid, where the
-// sample reads 0) it falls back to the exact DE, so hits are unchanged.
-// Baked on the GPU (distanceCacheBake kernel) in the same command buffer that
-// renders, only when a DE-shaping parameter actually changed — so the cache is
-// never stale and static frames pay nothing. Model space makes it ZOOM-
-// INVARIANT: camera motion and detail-scale zoom never dirty it.
-// CPU-side gating (see FractalDistanceCache.swift): enabled only for stable,
-// unprojected Mandelboxes without distance-reducing hands or
-// distance-LOD. Safety-bubble subtraction is compatible because it can only
-// increase the canonical distance.
-#define DIST_CACHE_DIM 128   // grid resolution per axis (uint8 fixed-point, DIM^3)
-typedef struct
-{
-    int enabled;             // 0 = off (grid is never dereferenced)
-    float nearBandModel;     // cached bound below this → fall back to the analytic DE (model units)
-    uint64_t gridAddress;    // MTLBuffer.gpuAddress of half[DIM^3] bounds (model units); 0 = none
-    vector_float4 originModel;   // xyz = grid min corner; w = runtime grid dimension
-    vector_float3 invCellModel;  // 1 / cell size, per axis (model units)
-} DistanceCacheParams;
-
 // Hand Attraction + forearm capsules, grouped so the block lives ONCE in the
-// constant Uniforms/TileUniforms buffer and FractalParams (by-value through
+// constant Uniforms buffer and FractalParams (by-value through
 // the DE hot path) carries only a `constant HandFieldParams*` — the same
 // pointer indirection as SpaceWarpOp/SceneFieldParams (TECH_DEBT.md #8d: the
 // flat copy of these fields was 168 B of the 320 B FractalParams).
@@ -434,7 +405,7 @@ typedef struct
     // Lateral pixel footprint for cone silhouette anti-aliasing.
     float pixelFootprintPerDist;
 
-    // === SPRING BLOB NAVIGATION WIDGET ===
+    // === SPRING BLOB NAVIGATION WIDGET (never activated; springVisible is always 0) ===
     float springDisplacementX;        // Spring displacement X (NDC-ish space)
     float springDisplacementY;        // Spring displacement Y
     float springDisplacementZ;        // Spring displacement Z
@@ -498,10 +469,6 @@ typedef struct
 
     SceneFieldParams sceneFields;       // scene-level SDF objects
 
-    // Conservative fractal distance cache (grid via bindless address).
-    // Mac fragment path only for now; zero/disabled elsewhere.
-    DistanceCacheParams distCache;
-
     // Model-space center of the Bounding Shape clip test (default 0). The Linear
     // Rail translates the whole model (camera+fractal+shape) via the model
     // matrix; this cancels the rail's translation for the shape ONLY, pinning the
@@ -514,122 +481,6 @@ typedef struct
     Uniforms uniforms[2];
 } UniformsArray;
 
-// Tile-based compute shader uniforms
-// Used for 4x4 pixel tile processing (1 DE per tile, 16 normal calcs)
-typedef struct
-{
-    matrix_float4x4 invViewMatrix;
-    matrix_float4x4 invProjMatrix;
-    vector_float3 cameraPos;
-    float time;
-    vector_float2 resolution;      // Per-eye viewport size in pixels
-    vector_float2 viewportOrigin;  // Per-eye viewport origin in texture pixels
-    float minDistance;
-    float fractalScale;
-    float sphereRadius;
-    float safetyBubbleRadius; // Safety bubble radius (meters)
-    int safetyBubbleEnabled;  // Enable safety bubble (0/1)
-    float safetyBubbleShape;  // 0 = sphere, 1 = cube, intermediate = morph (no rotation)
-    int safetyBubbleFadeEnabled;  // Enable smooth fade transition (0/1)
-    float safetyBubbleFadeWidth;  // Width of fade region beyond inner radius
-    float safetyBubbleStrength;   // Temporal fade strength (0=off, 1=fully active)
-    // Hand Attraction + forearms, nested so FractalParams can point at the
-    // block instead of copying it (TECH_DEBT.md #8d).
-    HandFieldParams handField;
-    float foldingLimit;
-    float glowIntensity;
-    float colorMix;
-    int fractalIterations;
-    int colorIterations;
-    int maxRaySteps;
-    float maxViewDistance;
-    // Infinite zoom: 1/max(effectiveScale,1). Scales the raymarch hit-threshold
-    // floor down as you zoom in so fine detail keeps resolving (1.0 at base zoom).
-    float marchEpsilonScale;
-    uint32_t eyeIndex;
-    uint32_t debugHierarchical;  // 1 = overlay a yellow tile-boundary grid
-    float limitFlash;            // Edge flash when gesture hits limit (0-1)
-    int fractalType;             // 0=Mandelbox, 1-14=formula types (see FractalType enum)
-    float lightingSoftness;      // 0 = current vibrance-driven sharp lighting, 1 = classic soft lighting
-    int sphericalInversionMode;  // 0=off, 1=outward-in ray inversion
-    float sphericalInversionRadius; // Radius for spherical inversion mode
-    float sphereProjectionBlend;    // 0 = off; >0 blends a post-fold radial sphere projection (Mandelbox fast path)
-    float sphereProjectionRadius;   // Target radius for the post-fold sphere projection
-    float spaceWarpStrength;        // 0 = off; drives the custom space warp (built-in Twist or a loaded .threshfx warp)
-    float spaceWarpParam1;          // generic warp params (meaning defined by the active warp)
-    float spaceWarpParam2;
-    float spaceWarpParam3;
-    vector_float3 spaceWarpAxis;    // Built-in Twist rotation axis (orientation); normalized on GPU. Origin = spaceWarpParam1/2/3
-    SpaceWarpStack spaceWarpStack;  // Composable domain-transform stack (Transformations UI). count==0 = off.
-    // === GMT-FRACTALS INSPIRED OPTIMIZATIONS ===
-    float stepMultiplier;        // Ray step over-relaxation factor (0.5-1.5, default 1.0)
-    float boundingSphereRadius;  // Bounding sphere for early ray rejection (0 = disabled)
-    int smartAdvanceEnabled;     // 1 = grazing-aware lead-ahead sphere tracing (reads the along-ray DE gradient to step further through grazing/receding regions)
-    float coneMarchScale;        // Cone marching: per-distance growth of the march hit threshold (= projected pixel footprint × stop margin). 0 = off
-    int coneCoverageAAEnabled;   // 1 = CTSS-lite silhouette AA (fragment path only; unused on the compute tile path). 0 = off
-    int shadowsEnabled;          // 0 = skip the per-pixel shadow marches (flat, cheaper lighting); 1 = full soft shadows
-    float distanceLODFalloff;    // Distance iteration LOD: fractal iterations dropped per unit ray distance. 0 = off
-    // === SPRING BLOB NAVIGATION WIDGET ===
-    // Packed as scalars to avoid float3 alignment issues between Swift and Metal
-    float springDisplacementX;        // Spring displacement X (NDC-ish space)
-    float springDisplacementY;        // Spring displacement Y
-    float springDisplacementZ;        // Spring displacement Z
-    float springStretch;              // 0 = rest, 1 = fully stretched
-    vector_float2 springAnchorNDC;    // Screen-space anchor position (NDC: -1 to 1)
-    int springVisible;                // 0 = hidden, 1 = visible
-    float springRestRadius;           // Blob rest radius in NDC units
-    // === GMT-FRACTALS: HALTON JITTER FOR TEMPORAL AA ===
-    vector_float2 jitterOffset;  // Sub-pixel jitter in pixels (±0.5 range)
-    // 0 = uniform full-quality march everywhere (default). >0 = peripheral 8x8
-    // tiles march proportionally fewer ray steps, smoothly ramping from the
-    // viewport center toward the edges. Occupies the former 16-byte alignment
-    // pad, so struct layout is unchanged.
-    float foveationStrength;
-    vector_float4 floorPlane; // xyz = model-space normal, w = plane constant
-    vector_float4 floorCenterRadius; // xyz = model-space center, w = radius in model units
-    
-    FormulaParams formulaParams;  // Generic formula parameters (non-Mandelbox)
-    
-    // === PRECOMPUTED VALUES (frame-uniform, computed on CPU) ===
-    PrecomputedFractalParams precomputedFractal;  // Eliminates per-pixel powr() and division
-    SurfaceEffectUniforms surfaceEffect;
-    PrecomputedLighting precomputedLighting;      // Eliminates per-pixel CameraPath() and trig
-    PrecomputedAudio precomputedAudio;            // Aggregated audio energy
-    PrecomputedFog precomputedFog;                // Fog helpers
-    ColorSchemeParams colorScheme;  // Color scheme parameters for palette control
-
-    // === FOVEATION RATE-MAP DECODE (visionOS adaptive compute path only) ===
-    // When foveation is enabled the compositor treats the drawable color texture
-    // as variable-density PHYSICAL space and un-foveates it through a
-    // rasterization rate map before display. The fragment path gets this for free
-    // via the rasterizer; the compute kernel writes physical pixels directly, so
-    // it must reconstruct rays in SCREEN (logical) space by decoding
-    // physical→screen through the rate map (see reconstructModelPoint). These
-    // fields drive that decode. rateMapValid == 0 keeps the legacy linear path,
-    // which is correct when foveation is off or no usable rate map exists.
-    vector_float2 screenResolution;  // rateMap.screenSize: logical viewport size for NDC normalization
-    int rateMapValid;                // 1 = rateMapData (buffer 1) is a valid rate map to decode
-    uint32_t rateMapLayer;           // rate-map layer for this eye (layered: eyeIndex; dedicated: 0)
-
-    // === BOUND TO SPACE (sensed/manual rectangular-room clip) — see Uniforms ===
-    int boundToSpaceMode;               // 0 = off, 1 = Match Space, 2 = Ceiling Open, 3 = Walls Open
-    vector_float3 boundSpaceSize;       // full room size, meters (w, h, d)
-    float boundAmbientStrength;         // room-derived ambient occlusion, 0 = off (see Uniforms)
-    matrix_float4x4 modelToBoundSpaceMatrix; // march/model space → centered room meters
-
-    SceneFieldParams sceneFields;       // scene-level SDF objects
-    // Bounding Shape family/preset — same encoding as Uniforms.boundingShapeType /
-    // safetyBubbleShape (0...1 sphere→cube morph, 2...6 platonic solids). The
-    // compute tile path has no per-hit edge fade, so it HARD-clips hits outside
-    // this shape (see the reclassify in adaptiveHierarchical8x8). Only meaningful
-    // while boundingSphereRadius > 0.
-    float boundingShapeType;
-    // Model-space center of the Bounding Shape clip test (default 0). Mirrors
-    // Uniforms.boundingShapeCenter — pins the shape while the Linear Rail slides
-    // content past it. Zero when the rail is off.
-    vector_float3 boundingShapeCenter;
-} TileUniforms;
-
 #ifdef __METAL_VERSION__
 // Size gates (TECH_DEBT.md #8d): these structs live in the constant address
 // space (not by-value), so the concern is growth awareness + keeping the
@@ -638,7 +489,7 @@ typedef struct
 // commit. EmbeddedMetalSources.swift is regenerated automatically. The by-value
 // FractalParams gate lives next to its definition in Shaders.metal.
 // 2026-07-05: Uniforms +48 B — DistanceCacheParams (fractal distance cache,
-// Mac fragment path), 1936 → 1984. TileUniforms unchanged.
+// Mac fragment path), 1936 → 1984.
 // 2026-07-06: both +16 B — boundingShapeCenter (vector_float3) so the Linear
 // Rail moves content INSIDE a pinned Bounding Shape instead of dragging the
 // shape along, 1984 → 2048 bound.
@@ -646,10 +497,9 @@ typedef struct
 // FractalParams struct is unchanged; records sit behind a SceneFieldParams
 // pointer.
 // 2026-11-12: +192 B — independent surface effect parameter bank and selectors.
+// 2026-11-26: -48 B — DistanceCacheParams removed with the distance cache.
 static_assert(sizeof(Uniforms) <= 2528,
               "Uniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
-static_assert(sizeof(TileUniforms) <= 2528,
-              "TileUniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
 static_assert(sizeof(FormulaParams) <= 176,
               "FormulaParams grew — bump this bound consciously (TECH_DEBT.md #8d)");
 #endif

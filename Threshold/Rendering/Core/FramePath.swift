@@ -1,5 +1,4 @@
 struct FramePhaseBreakdown {
-    var backgroundCpuMs: Double = 0
     var clockWaitMs: Double = 0
     var inFlightWaitMs: Double = 0
     var handTrackingMs: Double = 0

@@ -122,11 +122,6 @@ extension Renderer {
         let captureUniforms = screenshotUniformBuffer.contents().assumingMemoryBound(to: UniformsArray.self)
         captureUniforms.pointee.uniforms.0.benchCollectSteps = 0
         captureUniforms.pointee.uniforms.1.benchCollectSteps = 0
-        // Ablation 99 has a separate counter-writing path in the marcher.
-        if captureUniforms.pointee.uniforms.0.benchAblate == 99 {
-            captureUniforms.pointee.uniforms.0.benchAblate = 0
-            captureUniforms.pointee.uniforms.1.benchAblate = 0
-        }
         guard let captureCounters = device.makeBuffer(length: 2 * MemoryLayout<UInt32>.stride,
                                                       options: .storageModeShared) else {
             pendingScreenshotContinuation?.resume(returning: nil)

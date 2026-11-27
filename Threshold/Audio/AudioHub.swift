@@ -98,10 +98,6 @@ final class AudioHub {
         featureStore.snapshot()
     }
 
-    nonisolated var hasActiveFeatureSource: Bool {
-        latestSnapshot().isActive
-    }
-
     var sourceDescriptors: [AudioSourceDescriptor] {
         var descriptors: [AudioSourceDescriptor] = [microphone.descriptor]
         descriptors.append(appleMusic.descriptor)
@@ -191,11 +187,6 @@ final class AudioHub {
     /// updates, so envelopes see one stable cadence instead of two interleaved
     /// ones (60 Hz render + 20 Hz timer → jittery deltaTime).
     @ObservationIgnored private var lastUpdateFrameTime: TimeInterval = 0
-
-    func setMixPolicy(_ policy: AudioMixPolicy) {
-        mixPolicy = policy
-        refreshFeatureSnapshot()
-    }
 
     /// Stops capture sources that must not survive an inactive app lifecycle.
     func stopTransientSources() async {

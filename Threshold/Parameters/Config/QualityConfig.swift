@@ -292,7 +292,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
         )
         self.resolutionScale = self.resolutionScale.clamped(to: ControlCatalog.resolutionScale)
         self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)
-        self.foveationStrength = self.foveationStrength.clamped(to: ControlCatalog.foveationStrength)
         self.coneMarchStrength = self.coneMarchStrength.clamped(to: ControlCatalog.coneMarchStrength)
         self.overRelaxationMax = self.overRelaxationMax.clamped(to: ControlCatalog.overRelaxationMax)
         self.distanceLODStrength = self.distanceLODStrength.clamped(
@@ -448,11 +447,6 @@ struct DeviceQualityValues: Equatable, Sendable {
     // `AdaptiveRenderQualityController`.
     var adaptiveRenderQualityEnabled: Bool = true
 
-    // Debug
-    var debugHierarchical: Bool = false
-    // Peripheral ray step reduction for the Mac diagnostic kernel.
-    var foveationStrength: Float = 0.0
-
     // Smart advance: grazing-aware lead-ahead sphere tracing. It replaces fixed
     // over-relaxation, and measured wins vary with the scene's ray mix, so opt in.
     var smartAdvanceEnabled: Bool = false
@@ -493,8 +487,6 @@ struct DeviceQualityValues: Equatable, Sendable {
         ConfigField("renderQuality", \.renderQuality),
         ConfigField("tileSize", \.tileSize),
         ConfigField("adaptiveRenderQualityEnabled", \.adaptiveRenderQualityEnabled),
-        ConfigField("debugHierarchical", \.debugHierarchical),
-        ConfigField("foveationStrength", \.foveationStrength),
         ConfigField("smartAdvanceEnabled", \.smartAdvanceEnabled),
         ConfigField("coneMarchStrength", \.coneMarchStrength),
         ConfigField("coneCoverageAAEnabled", \.coneCoverageAAEnabled),

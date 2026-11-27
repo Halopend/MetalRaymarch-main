@@ -126,7 +126,6 @@ struct FractalTypeDescriptor: Sendable {
     }
 
     var gestureRanges: GestureParamRanges { .standard }
-    var gestureRangesExtended: GestureParamRanges { .extended }
     var defaultShapeParams: FractalShapeDefaults { FractalShapeDefaults() }
     var supportedSpaceTransforms: Set<SpaceTransform> { Self.universalSpaceTransforms }
     var supportedCoreGestureActions: [FingerGestureAction] {

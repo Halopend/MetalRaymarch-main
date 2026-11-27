@@ -269,10 +269,6 @@ class AudioAnalyzer {
     /// Whether the microphone capture path is active.
     @ObservationIgnored nonisolated(unsafe) private(set) var isMicrophoneCapturing: Bool = false
 
-    /// Whether an external PCM source (whole-system output minus this process,
-    /// captured via ScreenCaptureKit) is active. Read only within AudioAnalyzer.
-    @ObservationIgnored nonisolated(unsafe) private var isExternalCapturing: Bool = false
-
     /// Monotonic time (ProcessInfo systemUptime) of the most recently ingested
     /// PCM buffer, stamped on the capture thread. Capture adapters use this to
     /// keep a stalled route from presenting old features as live; the core also
@@ -361,44 +357,12 @@ class AudioAnalyzer {
         restartTask = nil
         recoveryPolicy.reset()
         teardownEngine()
-        if !isExternalCapturing {
-            core.deactivate()
-        }
+        core.deactivate()
         isMicrophoneCapturing = false
         refreshCaptureState(resetLevelsWhenIdle: true)
         #if !os(macOS)
         await IOSAudioSessionController.deactivate()
         #endif
-    }
-
-    // MARK: - External PCM Ingestion
-    //
-    // Allows alternate capture backends (ScreenCaptureKit on macOS) to feed
-    // PCM into the same analysis core used by the microphone path.
-
-    /// Mark the analyzer as actively receiving samples from an external source.
-    /// The core re-locks its band indices to the source's sample rate (and
-    /// adapts again per-buffer if the delivered rate ever differs).
-    func beginExternalCapture(sampleRate externalSampleRate: Double) {
-        core.activate(sampleRate: Float(externalSampleRate))
-        isExternalCapturing = true
-        refreshCaptureState()
-        errorMessage = nil
-    }
-
-    /// Stop external ingestion and decay levels back to zero.
-    func endExternalCapture() {
-        isExternalCapturing = false
-        if !isMicrophoneCapturing {
-            core.deactivate()
-        }
-        refreshCaptureState(resetLevelsWhenIdle: true)
-    }
-
-    /// Feed an externally-captured PCM buffer into the analysis core. Safe to
-    /// call from any thread; the buffer is consumed synchronously.
-    nonisolated func ingestExternalBuffer(_ buffer: AVAudioPCMBuffer) {
-        core.ingest(buffer)
     }
 
     // MARK: - Envelope tick
@@ -667,7 +631,7 @@ class AudioAnalyzer {
     }
 
     private func refreshCaptureState(resetLevelsWhenIdle: Bool = false) {
-        isCapturing = isMicrophoneCapturing || isExternalCapturing
+        isCapturing = isMicrophoneCapturing
         if resetLevelsWhenIdle, !isCapturing {
             resetLevels()
         }

@@ -165,7 +165,7 @@ Do **not** cite a performance number (an `N×` speedup, a `<1 ms`, an fps, a
 
 - The **only** citable source of perf numbers is [`PERF_LOG.md`](PERF_LOG.md) /
   `PERF_LOG.jsonl`, captured by the in-app Vision Pro benchmark sweep.
-- The magnitudes in `Threshold/Rendering/PERF_TECHNIQUES.md` are **unverified
+- The magnitudes in `Context/PERF_TECHNIQUES.md` are **unverified
   estimates inferred from reading the code** — useful for locating *where* cost
   lives, never as proof of *how much* a change saves. That document's `STATUS:`
   markers and `file:line` references are code-grounded and fine to rely on; its

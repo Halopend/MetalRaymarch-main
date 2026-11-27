@@ -87,17 +87,11 @@ FORCE_INLINE float computeAO(float3 hitPos, float3 nor, FractalParams params,
 }
 
 // === Shared lighting-assembly helper ===
-// Factors out the diffuse+specular+ambient math that was duplicated nearly
-// verbatim between the visionOS adaptiveHierarchical8x8 compute kernel and the
-// Mac fragmentMain fragment shader. Both call sites already share the heavier
-// helpers (computeSpotlight/Shadow/ColourWithScheme/applyFog/applyGlow/
-// PostEffectsWithScheme) — this collects only the per-pixel dot-product
-// assembly: diffuse spot+sun terms, real-AO-driven ambient, and the
-// Schlick-fresnel specular contribution. Shadow computation (including
-// visionOS's tile-shared-shadow optimization) stays at each call site; this
-// function only consumes the resulting shadow scalars.
+// The per-pixel dot-product assembly used by fragmentMain: diffuse spot+sun
+// terms, real-AO-driven ambient, and the Schlick-fresnel specular
+// contribution. Shadow computation stays at the call site; this function only
+// consumes the resulting shadow scalars.
 // A shadow factor only affects lighting when its diffuse contribution is nonzero.
-// Use per-lane normals; a tile anchor's normal cannot decide for its neighbors.
 FORCE_INLINE bool needsLightShadow(float3 lightDirection, float3 normal, float intensity)
 {
     return dot(lightDirection, normal) > 0.0f && intensity != 0.0f;

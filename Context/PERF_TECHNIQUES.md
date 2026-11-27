@@ -392,3 +392,11 @@ These exist in code but are **not buying performance** in the current/default st
 - **Compute-path "free supersampling" is advertised but absent.** Comments at `Shaders.metal:1722/2732` claim free temporal supersampling via `jitterOffset`, but `TileUniforms.jitterOffset` is pinned to `.zero` (`Renderer.swift:1329`). On the compute path only the IGN start-dither de-bands; the Halton/TAA jitter is fragment-path-only. Either feed jitter into `TileUniforms` or correct the comments.
 
 - **Mac misses a couple of small reuse wins the visionOS path has.** Mac calls `device.makeDefaultLibrary()` directly per specialized build (`RaymarchRenderView.swift:662`) instead of the cached `bundledDefaultLibrary`, and never bakes `FC_SHADOW_ITERATIONS`/`FC_QUALITY_MODE` (indices 1/4), so Mac shadow marches run at the unreduced 3-step/4.0-unit fallback. Minor, but a free convergence with the visionOS specialization.
+
+## 2026-11-26 removals (file moved here from `Threshold/Rendering/`)
+
+Entries above that cite these are historical; the code is gone:
+
+- `ProgressiveShaders.metal` / `diagnosticKernel` and the visionOS pipeline profiler (no caller).
+- The retired adaptive 8x8 compute kernel (`adaptiveHierarchical8x8`), `TileUniforms`, the Mac occupancy probe (`THRESHOLD_OCCUPANCY_PROBE`), `FC_SHARE_SHADOWS`, `FC_DEBUG_HIERARCHICAL` and the `foveationStrength` setting. Function-constant indices 5 and 10 stay unused.
+- The Mandelbox distance cache (`THRESHOLD_DIST_CACHE=1`). Measured before deletion on "Bulatov Limit Set", 1920x1080, raw march: cache off 22.61 / 23.39 ms, cache on 29.30 / 30.01 / 29.85 / 30.02 ms (about 30% slower), and the cache-on PNG differed on every launch.

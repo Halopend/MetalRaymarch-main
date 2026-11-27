@@ -126,7 +126,6 @@ struct PerfRaymarchConfig: Codable, Sendable {
     var distanceLODStrength: Double
     var smartAdvanceEnabled: Bool
     var shadowsEnabled: Bool
-    var foveationStrength: Double
     var boundingSphereSkipEnabled: Bool
 
     /// One-line human summary for the markdown log.
@@ -135,7 +134,7 @@ struct PerfRaymarchConfig: Codable, Sendable {
         return "tile=\(tileSize) iters=\(baseFractalIterations) steps=\(baseMaxRaySteps) "
             + "overRelax=\(String(format: "%.2f", overRelaxationMax)) cone=\(pct(coneMarchStrength)) "
             + "lod=\(pct(distanceLODStrength)) smartAdv=\(smartAdvanceEnabled ? "on" : "off") "
-            + "shadows=\(shadowsEnabled ? "on" : "off") fov=\(pct(foveationStrength)) "
+            + "shadows=\(shadowsEnabled ? "on" : "off") "
             + "boundSphere=\(boundingSphereSkipEnabled ? "on" : "off")"
     }
 }
@@ -188,7 +187,6 @@ extension PerfRaymarchConfig {
             distanceLODStrength: Double(q.distanceLODStrength),
             smartAdvanceEnabled: q.smartAdvanceEnabled,
             shadowsEnabled: q.shadowsEnabled,
-            foveationStrength: Double(q.foveationStrength),
             boundingSphereSkipEnabled: q.boundingSphereSkipEnabled)
     }
 }

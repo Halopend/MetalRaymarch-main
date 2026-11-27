@@ -133,7 +133,7 @@ extension Renderer {
         return try await Task.detached(priority: .userInitiated) {
             try Renderer.buildSpecializedPipeline(device: device, layerRenderer: layerRenderer,
                 rasterSampleCount: sampleCount, mtlVertexDescriptor: vertexDescriptor,
-                config: FunctionConstantConfig(), library: library, archive: await archive.value)
+                identity: nil, library: library, archive: await archive.value)
         }.value
     }
 

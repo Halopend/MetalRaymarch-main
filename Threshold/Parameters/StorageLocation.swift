@@ -151,7 +151,6 @@ final class StorageLocation {
     nonisolated static func scenesDir(_ root: URL) -> URL { root.appendingPathComponent(scenesSubdir, isDirectory: true) }
     nonisolated static func musicPresetsDir(_ root: URL) -> URL { root.appendingPathComponent(musicPresetsSubdir, isDirectory: true) }
     nonisolated static func animationsDir(_ root: URL) -> URL { root.appendingPathComponent(animationsSubdir, isDirectory: true) }
-    nonisolated static func settingsDir(_ root: URL) -> URL { root.appendingPathComponent(settingsSubdir, isDirectory: true) }
     nonisolated static func formulasDir(_ root: URL) -> URL { root.appendingPathComponent(formulasSubdir, isDirectory: true) }
 
     // MARK: - Mode selection

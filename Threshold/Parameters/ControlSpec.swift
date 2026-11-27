@@ -384,10 +384,6 @@ enum ControlCatalog {
         id: "quality.distanceLODStrength", name: "Distance Falloff", icon: "mountain.2",
         range: 0.0...1.0, defaultValue: 0.0)
 
-    static let foveationStrength = ControlSpec(
-        id: "quality.foveationStrength", name: "Foveation", icon: "eye",
-        range: 0.0...1.0, defaultValue: 0.0)
-
     static let boundSpaceWidth = ControlSpec(
         id: "space.boundWidth", name: "Fallback Width", icon: "arrow.left.and.right",
         range: 1.0...20.0, defaultValue: 4.0)
@@ -547,7 +543,7 @@ enum ControlCatalog {
         linearRailOrbitAmount, linearRailOrbitSpeed,
         maxRaySteps,
         overRelaxationMax, coneMarchStrength, distanceLODStrength,
-        foveationStrength, boundSpaceWidth, boundSpaceDepth,
+        boundSpaceWidth, boundSpaceDepth,
         boundSpaceHeight, boundAmbientStrength, boundingShapeRadius,
         boundingShapeShadowDepth,
         safetyBubbleMixedRadius, safetyBubbleBlend,

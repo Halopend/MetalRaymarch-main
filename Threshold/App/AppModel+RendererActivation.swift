@@ -89,7 +89,6 @@ extension AppModel {
         captureScreenshotHandler = nil
         preparePipelineHandler = nil
         preparePipelineForValuesHandler = nil
-        triggerProfilerHandler = nil
         forceShaderRecompileHandler = nil
         prepareSurfaceEffectHandler = nil
         activateEmbeddedFormulaHandler = nil

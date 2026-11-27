@@ -2,7 +2,7 @@
 
 Prioritized performance-debt backlog + phased plan. Companion to
 [`PERF_LOG.md`](PERF_LOG.md) (the only citable source of numbers) and
-[`Threshold/Rendering/PERF_TECHNIQUES.md`](Threshold/Rendering/PERF_TECHNIQUES.md)
+[`Context/PERF_TECHNIQUES.md`](Context/PERF_TECHNIQUES.md)
 (idea catalog — claims there are unverified estimates).
 
 ## Ground truth (measured 2026-07-01, Mac harness + GPU counters)
@@ -91,7 +91,7 @@ moved to "refuted" — both are wins.
 Item 9, informed by item 7's ablation numbers. Minimal G-buffer (hit t /
 position + iteration count; recompute normal in shade pass vs store — measure
 both). Success criteria: Stress test and Bulatov `gpuMsAvg` down with PNGs
-visually identical; register/occupancy delta captured from counters. This is
+visually identical (the occupancy probe was removed 2026-11-26). This is
 the only item that plausibly moves the ~70% ALU share itself.
 
 ### Phase 3 — Precision + device (multi-session)

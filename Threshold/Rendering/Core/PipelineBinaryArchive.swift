@@ -57,9 +57,9 @@
 //  THREADING
 //  ---------
 //  Lazy pipeline builds run on concurrent `Task.detached` executors. The archive
-//  is read *inside* `makeComputePipelineState` (the binary lookup) as well as
+//  is read *inside* `makeRenderPipelineState` (the binary lookup) as well as
 //  mutated by capture and `serialize`, so ALL THREE — build, capture, serialize —
-//  are serialized under `lock` (see `makeComputePipeline`). A lock that guarded
+//  are serialized under `lock` (see `makeRenderPipeline`). A lock that guarded
 //  only the writers would still leave the in-Metal read racing a concurrent
 //  capture. `@unchecked Sendable` is sound for that reason. `serialize` is
 //  blocking disk I/O and must be called off the render loop (a background task).
@@ -107,53 +107,7 @@ final class PipelineBinaryArchive: @unchecked Sendable {
 
     // MARK: - Pipeline integration
 
-    /// Build a compute pipeline with this archive attached for binary lookup, then
-    /// capture the freshly-built functions back into the archive — all under `lock`
-    /// so the archive read performed *inside* `makeComputePipelineState` cannot
-    /// race a concurrent capture/serialize on another build task. (Attaching and
-    /// capturing as two separate unlocked calls left that in-Metal read
-    /// unsynchronized, so the previous `attach`/`record` split was not actually
-    /// race-free despite the lock around the write half.)
-    ///
-    /// Trade-off: concurrent builds serialize through this lock. That is fine for
-    /// the sequential startup loop and the throttled, low-priority background build
-    /// path, and it is the price of a race-free archive. When the on-disk archive
-    /// failed to load (`archive == nil`) this degrades to a plain uncached build.
-    func makeComputePipeline(device: MTLDevice,
-                             descriptor: MTLComputePipelineDescriptor) throws -> MTLComputePipelineState {
-        guard let archive else {
-            return try device.makeComputePipelineState(descriptor: descriptor, options: [], reflection: nil)
-        }
-        let wait = RenderTrace.begin("Pipeline Archive Wait")
-        lock.lock()
-        RenderTrace.end("Pipeline Archive Wait", wait)
-        defer { lock.unlock() }
-        let build = RenderTrace.begin("Archived Pipeline Build")
-        defer { RenderTrace.end("Archived Pipeline Build", build) }
-        descriptor.binaryArchives = [archive]
-        // Hit: load the persisted binary — no recompile, and crucially no dirtying,
-        // so a warm launch where everything is already archived performs no
-        // needless re-serialize of identical content.
-        if let cached = try? device.makeComputePipelineState(descriptor: descriptor,
-                                                             options: .failOnBinaryArchiveMiss,
-                                                             reflection: nil) {
-            RenderTrace.event("Pipeline Archive Hit")
-            return cached
-        }
-        RenderTrace.event("Pipeline Archive Miss")
-        // Miss: compile, capture for the next launch, and mark dirty so the
-        // coalesced serialize persists the genuinely-new binary.
-        let pipeline = try device.makeComputePipelineState(descriptor: descriptor, options: [], reflection: nil)
-        do {
-            try archive.addComputePipelineFunctions(descriptor: descriptor)
-            dirty = true
-        } catch {
-            Self.log.debug("addComputePipelineFunctions failed: \(error.localizedDescription, privacy: .public)")
-        }
-        return pipeline
-    }
-
-    /// Render-pipeline analogue of `makeComputePipeline`: build with the archive
+    /// Build a render pipeline with the archive
     /// attached for binary lookup, then capture the freshly-built functions — all
     /// under `lock`, so the archive read inside `makeRenderPipelineState` cannot
     /// race a concurrent capture/serialize on another build task. When the on-disk
@@ -170,8 +124,8 @@ final class PipelineBinaryArchive: @unchecked Sendable {
         let build = RenderTrace.begin("Archived Pipeline Build")
         defer { RenderTrace.end("Archived Pipeline Build", build) }
         descriptor.binaryArchives = [archive]
-        // Hit: load the persisted binary — no recompile, no dirtying (see
-        // makeComputePipeline) so a warm launch doesn't re-serialize unchanged.
+        // Hit: load the persisted binary — no recompile, no dirtying,
+        // so a warm launch doesn't re-serialize unchanged.
         if let cached = try? device.makeRenderPipelineState(descriptor: descriptor,
                                                             options: .failOnBinaryArchiveMiss,
                                                             reflection: nil) {

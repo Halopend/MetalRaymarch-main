@@ -431,17 +431,6 @@ final class ViewportRenderer {
     }()
     nonisolated(unsafe) static var benchAblateMode: UInt32 = benchAblateModeEnvDefault
 
-    /// Fractal distance seed cache (conservative distance-field grids),
-    /// opt-in via THRESHOLD_DIST_CACHE=1 while its lookup representation is
-    /// performance-tested across the Mandelbox parameter range.
-    private static let distCacheRequested =
-        ProcessInfo.processInfo.environment["THRESHOLD_DIST_CACHE"] == "1"
-    private var distCache: FractalDistanceCache?
-    private var distCacheInitAttempted = false
-    /// Exact seed selected for the frame. Partial seeds request one bounded bake
-    /// slab and remain shader-disabled; complete seeds expose `renderBuffer`.
-    private var distCacheFrameState: FractalDistanceCache.FrameState?
-
     private static let alignedUniformsSize = (MemoryLayout<UniformsArray>.size + 0xFF) & -0x100
     private static let maxBuffersInFlight = 2
     private static let defaultTargetPosition = SIMD3<Float>(0.1, 0.1, 0.1)
@@ -526,8 +515,7 @@ final class ViewportRenderer {
     private let meshBindings: [CachedMeshBinding]
     private let uniformBuffers: [MTLBuffer]
     /// Per-frame GPU atomic counters
-    /// [stepSum, hitCount, atlasQueries, atlasInGrid, atlasSkips]
-    /// for live step profiling and opt-in atlas diagnostics,
+    /// [stepSum, hitCount] for live step profiling,
     /// ringed alongside `uniformBuffers` so the completion handler can read a slot
     /// the GPU has finished with. Bound every frame; only written by the shader
     /// when profiling is armed (see fragmentShaderMono / benchCollectSteps).
@@ -673,7 +661,7 @@ final class ViewportRenderer {
             guard let buffer = device.makeBuffer(length: Self.alignedUniformsSize, options: .storageModeShared) else { return nil }
             buffer.label = "ThresholdMac Uniforms \(index)"
             buffers.append(buffer)
-            guard let benchBuffer = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 11, options: .storageModeShared) else { return nil }
+            guard let benchBuffer = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 2, options: .storageModeShared) else { return nil }
             benchBuffer.label = "ThresholdMac BenchCounters \(index)"
             benchBuffers.append(benchBuffer)
         }
@@ -701,7 +689,6 @@ final class ViewportRenderer {
     /// used by `captureBenchmarkBytes` so PNG regression captures are
     /// phase-deterministic. Always nil outside the harness.
     private var benchFixedTime: Float?
-    private var didLogDistCacheProfile = false
 
     /// During a pinned-time capture, also pin the CPU-accumulated color-cycle
     /// phases (they integrate ∫speed·dt across the run, so they land at a
@@ -734,20 +721,12 @@ final class ViewportRenderer {
 
         let benchBuffer = benchCounterBuffers[frameSlot]
         let collectSteps = BenchmarkManager.shared.shouldCollectSteps
-        if collectSteps { memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * 11) }
+        if collectSteps { memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * 2) }
 
         // Benchmarks render synchronously right after construction; give the
         // background generic-pipeline build a chance to land first.
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil else { return nil }
         guard let commandBuffer = commandQueue.makeCommandBuffer() else { return nil }
-        // Fractal distance cache: bake in the measured command buffer so the
-        // harness sees the cache's true amortized cost (rebake only on change).
-        if let distCache, let frame = distCacheFrameState {
-            distCache.encodePreparationIfNeeded(
-                commandBuffer: commandBuffer,
-                uniformBuffer: uniformBuffer,
-                frame: frame)
-        }
         guard let pipeline = resolveActivePipeline(appModel: appModel) else { return nil }
         let descriptor = makeOffscreenRenderPassDescriptor(color: color, depth: depth)
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return nil }
@@ -761,25 +740,9 @@ final class ViewportRenderer {
         let gpuMs = max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0)
         var avgSteps = 0.0
         if collectSteps {
-            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: 11)
+            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: 2)
             let hit = counters[1]
             avgSteps = hit > 0 ? Double(counters[0]) / Double(hit) : 0
-            if Self.benchAblateMode == 99,
-               !didLogDistCacheProfile,
-               counters[2] > 0 {
-                let inGridRate = 100.0 * Double(counters[3]) / Double(counters[2])
-                let hitRate = 100.0 * Double(counters[4]) / Double(counters[2])
-                let minPoint = SIMD3<Float>(
-                    -Float(bitPattern: counters[6]),
-                    -Float(bitPattern: counters[8]),
-                    -Float(bitPattern: counters[10]))
-                let maxPoint = SIMD3<Float>(
-                    Float(bitPattern: counters[5]),
-                    Float(bitPattern: counters[7]),
-                    Float(bitPattern: counters[9]))
-                print("[MandelboxAtlas] profile queries=\(counters[2]) inGrid=\(counters[3]) inGridRate=\(String(format: "%.2f", inGridRate))% skips=\(counters[4]) hitRate=\(String(format: "%.2f", hitRate))% transformedMin=\(minPoint) transformedMax=\(maxPoint)")
-                didLogDistCacheProfile = true
-            }
         }
         return (gpuMs, cpuEncodeMs, avgSteps)
     }
@@ -1052,15 +1015,6 @@ final class ViewportRenderer {
             deferEdgeDetection: didUpscale
         )
 
-        // Fractal distance cache: (re)bake before the render pass when a
-        // DE-shaping parameter changed. Same command buffer ⇒ never stale.
-        if let distCache, let frame = distCacheFrameState {
-            distCache.encodePreparationIfNeeded(
-                commandBuffer: commandBuffer,
-                uniformBuffer: uniformBuffer,
-                frame: frame)
-        }
-
         // Step profiling: zero this slot's counters before the GPU accumulates
         // into them, then read back the converged-ray average once the frame
         // completes. When off we still bind the buffer (the shader argument is
@@ -1068,11 +1022,11 @@ final class ViewportRenderer {
         let benchBuffer = benchCounterBuffers[frameSlot]
         let collectSteps = BenchmarkManager.shared.shouldCollectSteps
         if collectSteps {
-            memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * 11)
+            memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * 2)
         }
         commandBuffer.addCompletedHandler { [avgStepsHolder, benchBuffer, collectSteps] _ in
             guard collectSteps else { avgStepsHolder.withLock { $0 = 0 }; return }
-            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: 11)
+            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: 2)
             let hitCount = counters[1]
             let avg = hitCount > 0 ? Double(counters[0]) / Double(hitCount) : 0
             avgStepsHolder.withLock { $0 = avg }
@@ -1285,11 +1239,6 @@ final class ViewportRenderer {
         }
         encoder.setVertexBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
         encoder.setFragmentBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
-        // Fractal distance cache grid is also bindless (GPU address in the
-        // uniforms) — declare residency whenever it's enabled this frame.
-        if let buffer = distCacheFrameState?.renderBuffer {
-            encoder.useResource(buffer, usage: .read, stages: .fragment)
-        }
         // fragmentShaderMono declares benchCounters at this index; bind every
         // frame so the argument is satisfied even when profiling is off.
         encoder.setFragmentBuffer(benchBuffer, offset: 0, index: BufferIndex.benchCounters.rawValue)
@@ -1603,7 +1552,6 @@ final class ViewportRenderer {
         // land at a run-dependent phase). nil in normal use and for perf frames.
         let effectiveElapsed = benchFixedTime ?? Float(max(0, frame.timestamp - startTime))
         var uniforms = makeUniforms(settings: snapshot,
-                                    animationPlaying: frame.animationPlaying,
                                     elapsedTime: effectiveElapsed,
                                     deltaTime: Float(min(frame.deltaTime, 1.0 / 15.0)))
         let edgeEnabled = deferEdgeDetection && uniforms.colorScheme.edgeDetectionEnabled != 0
@@ -1827,36 +1775,8 @@ final class ViewportRenderer {
     }
 
     private func makeUniforms(settings: RenderSettingsSnapshot,
-                              animationPlaying: Bool,
                               elapsedTime: Float,
                               deltaTime: Float) -> Uniforms {
-        // Fractal distance cache: decide eligibility + bake key for this frame.
-        // The bake itself is encoded in draw() (same command buffer, before the
-        // render pass) so the grid the fragment march reads is never stale.
-        var distCacheParams = DistanceCacheParams()
-        distCacheFrameState = nil
-        // Below this cost, a Mandelbox DE is cheaper than the transform,
-        // address, safety-margin, and branch work of even a one-byte cache
-        // lookup. Keep low-iteration authored animations on the analytic path.
-        let distCacheWorthwhile = !animationPlaying ||
-            settings.fractalIterations >= 16
-        if Self.distCacheRequested,
-           distCacheWorthwhile,
-           FractalDistanceCache.isEligible(settings: settings) {
-            if distCache == nil, !distCacheInitAttempted {
-                distCacheInitAttempted = true
-                distCache = FractalDistanceCache(device: device)
-            }
-            if let cache = distCache {
-                let key = FractalDistanceCache.bakeKey(
-                    settings: settings,
-                    compact: animationPlaying)
-                let frame = cache.prepareFrame(key: key)
-                distCacheFrameState = frame
-                distCacheParams = frame.params
-            }
-        }
-
         let smoothFactor = 1.0 - exp(-15.0 * deltaTime)
         smoothedScale += (settings.scale - smoothedScale) * smoothFactor
 
@@ -1970,7 +1890,7 @@ final class ViewportRenderer {
             colorPixelFormat == .rgba16Float ? max(displayEDRHeadroom, 1.0) : 1.0
 
         // Shared assembler (TECH_DEBT.md #2): the ~76-field list + the derived math
-        // (bubble scaling, epsilon/LOD, spring, animated color/glow) live once in
+        // (bubble scaling, epsilon/LOD, animated color/glow) live once in
         // makeUniforms; only the Mac-specific inputs are named here.
         let platform = UniformsPlatformInputs(
             projectionMatrix: jitteredProjection,
@@ -2008,8 +1928,7 @@ final class ViewportRenderer {
             boundingShapeCenter: settings.boundingShapeCenterModel(modelMatrix: modelMatrix),
             boundToSpaceMode: settings.resolvedBoundToSpaceMode,
             boundSpaceSize: settings.boundSpaceSize,
-            boundAmbientStrength: settings.boundAmbientStrength,
-            distCache: distCacheParams)
+            boundAmbientStrength: settings.boundAmbientStrength)
 
         return assembleUniforms(settings: settings,
                                 effectiveScale: effectiveScale,

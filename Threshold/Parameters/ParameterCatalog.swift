@@ -802,8 +802,6 @@ enum ParameterCatalog {
     private static let internalDescriptors: [ParameterDescriptor] = [
         internalDescriptor(ControlCatalog.overRelaxationMax,
                            read: { $0.overRelaxationMax }, write: { $0.overRelaxationMax = $1 }),
-        internalDescriptor(ControlCatalog.foveationStrength,
-                           read: { $0.foveationStrength }, write: { $0.foveationStrength = $1 }),
         internalDescriptor(ControlCatalog.distanceLODStrength,
                            read: { $0.distanceLODStrength }, write: { $0.distanceLODStrength = $1 })
     ]
