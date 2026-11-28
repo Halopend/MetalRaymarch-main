@@ -264,7 +264,19 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     col = applyGlow(col, glow);
     col = clampColor(col);
 
-    col = PostEffectsWithScheme(col, half2(in.texCoord), uniforms.colorScheme, uniforms.precomputedAudio, half(uniforms.limitFlash), glow);
+    // Screen position of this ray for the vignette and edge flash, 0..1 across
+    // the view and centred on its forward axis. The proxy mesh's own texCoord
+    // is a model-space longitude/latitude: its wrap meridian and poles drew a
+    // dark vignette seam across the scene. The projection's off-centre terms
+    // (per-eye asymmetry, sub-pixel jitter) are left out so both eyes darken
+    // the same directions.
+    float3 viewDir = (uniforms.modelViewMatrix * float4(rd, 0.0f)).xyz;
+    float viewW = (uniforms.projectionMatrix * float4(viewDir, 0.0f)).w;
+    float2 screenTangent = float2(uniforms.projectionMatrix[0][0] * viewDir.x,
+                                  uniforms.projectionMatrix[1][1] * viewDir.y) / max(viewW, 1e-6f);
+    float2 screenUV = saturate(fma(screenTangent, float2(0.5f), float2(0.5f)));
+
+    col = PostEffectsWithScheme(col, half2(screenUV), uniforms.colorScheme, uniforms.precomputedAudio, half(uniforms.limitFlash), glow);
 
     // Bounding Fog: applied before the floor circle composite so
     // that overlay stays at full strength. Fades to black in Full immersion;
