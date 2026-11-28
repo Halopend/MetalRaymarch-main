@@ -591,7 +591,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         LegacySceneField(optional: .platformEnabled, \.platformEnabled, canonical: \SceneState.display.platformEnabled, target: \RenderSettings.platformEnabled, absent: true),
         LegacySceneField(optional: .mixedModeScene, \.mixedModeScene),
         LegacySceneField(optional: .boundingShapeEnabled, \.boundingShapeEnabled, canonical: \SceneState.quality.boundingShapeEnabled),
-        LegacySceneField(optional: .boundingShapeRadius, \.boundingShapeRadius, canonical: \SceneState.quality.boundingShapeRadius, target: \RenderSettings.boundingShapeRadius, absent: 6.0),
+        LegacySceneField(optional: .boundingShapeRadius, \.boundingShapeRadius, canonical: \SceneState.quality.boundingShapeRadius, target: \RenderSettings.boundingShapeRadius, absent: ControlCatalog.boundingShapeRadius.defaultValue),
         LegacySceneField(optional: .boundingShapeFogMode, \.boundingShapeFogMode, canonical: \SceneState.quality.boundingShapeFogMode),
         LegacySceneField(optional: .boundingShapeShadowDepth, \.boundingShapeShadowDepth, canonical: \SceneState.quality.boundingShapeShadowDepth, target: \RenderSettings.boundingShapeShadowDepth, absent: 0.35),
         LegacySceneField(optional: .boundingShapeType, \.boundingShapeType, canonical: \SceneState.quality.boundingShapeType, target: \RenderSettings.boundingShapeType, absent: 0.0),

@@ -234,7 +234,10 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             #endif
         }
         .anchorPreference(key: ParameterSliderBoundsKey.self, value: .bounds) { bounds in
-            preview == nil ? [:] : [controlID: bounds]
+            // Only the slider being dragged reports its bounds. Reporting every
+            // slider re-resolved the whole panel's frames on each scroll or
+            // layout change, more than once per frame when rows resize.
+            preview != nil && isEditing ? [controlID: bounds] : [:]
         }
         .onDisappear { editingChanged(false) }
         .onChange(of: scenePhase) { _, phase in

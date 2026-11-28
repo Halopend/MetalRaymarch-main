@@ -402,7 +402,7 @@ enum ControlCatalog {
 
     static let boundingShapeRadius = ControlSpec(
         id: "space.boundingShapeRadius", name: "Shape Size", icon: "circle.dashed",
-        range: 0.05...30.0, defaultValue: 6.0)
+        range: 0.05...10.0, defaultValue: 6.0)
 
     static let boundingShapeShadowDepth = ControlSpec(
         id: "space.boundingShapeShadowDepth", name: "Shadow Depth", icon: "moon",

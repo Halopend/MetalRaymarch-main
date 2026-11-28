@@ -207,8 +207,7 @@ struct GradientStopRow: View {
     let canDelete: Bool
     
     @State private var localPosition: Float
-    @State private var localColor: Color
-    @Environment(\.menuAdjustmentActions) private var menuAdjustmentActions
+    @State private var localColor: SIMD3<Float>
     
     init(stop: GradientStop, index: Int, onUpdate: @escaping (GradientStop) -> Void,
          onDelete: @escaping () -> Void, canDelete: Bool) {
@@ -218,29 +217,18 @@ struct GradientStopRow: View {
         self.onDelete = onDelete
         self.canDelete = canDelete
         self._localPosition = State(initialValue: stop.position)
-        self._localColor = State(initialValue: Color(
-            red: Double(stop.color.x),
-            green: Double(stop.color.y),
-            blue: Double(stop.color.z)
-        ))
+        self._localColor = State(initialValue: stop.color)
     }
     
     var body: some View {
         HStack(spacing: 8) {
             // Color swatch
-            ColorPicker("", selection: $localColor, supportsOpacity: false)
-                .labelsHidden()
-                .frame(width: 30)
-                .retainsMenuDuringSystemColorPanel(
-                    begin: menuAdjustmentActions.begin,
-                    end: menuAdjustmentActions.end
-                )
+            PopoverColorPicker(title: "Color stop \(index + 1)", color: $localColor,
+                               swatchSize: CGSize(width: 30, height: 20))
                 .onChange(of: localColor) { _, newColor in
-                    if let components = newColor.cgColor?.components, components.count >= 3 {
-                        var updated = stop
-                        updated.color = SIMD3<Float>(Float(components[0]), Float(components[1]), Float(components[2]))
-                        onUpdate(updated)
-                    }
+                    var updated = stop
+                    updated.color = newColor
+                    onUpdate(updated)
                 }
             
             // Position slider. A stop's position is a fraction of the gradient,

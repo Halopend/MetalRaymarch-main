@@ -515,7 +515,7 @@ final class RenderSettings: @unchecked Sendable {
         value.distanceLODStrength = 0
         value.shadowsEnabled = loadBool("shadowsEnabled", default: true)
         value.boundingSphereSkipEnabled = loadBool("boundingSphereSkipEnabled", default: false)
-        value.boundingShapeRadius = loadFloat("boundingShapeRadius", default: 6.0)
+        value.boundingShapeRadius = loadFloat("boundingShapeRadius", default: ControlCatalog.boundingShapeRadius.defaultValue)
         value.boundingShapeFogMode = loadInt("boundingShapeFogMode", default: 0)
         value.boundingShapeShadowDepth = loadFloat("boundingShapeShadowDepth", default: 0.35)
         value.boundingShapeType = loadFloat("boundingShapeType", default: 0.0)
@@ -4103,7 +4103,7 @@ final class RenderSettings: @unchecked Sendable {
             value.distanceLODStrength = 0
             value.coneMarchStrength = ControlCatalog.coneMarchStrength.clamp(value.coneMarchStrength)
             value.overRelaxationMax = max(1.0, min(1.6, value.overRelaxationMax))
-            value.boundingShapeRadius = max(0.05, min(30.0, value.boundingShapeRadius))
+            value.boundingShapeRadius = ControlCatalog.boundingShapeRadius.clamp(value.boundingShapeRadius)
             value.boundingShapeType = max(0.0, min(SafetyBubbleShapePreset.maxStoredValue, value.boundingShapeType))
             withLock {
                 qualityValues = value

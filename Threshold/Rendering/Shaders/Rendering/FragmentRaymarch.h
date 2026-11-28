@@ -55,7 +55,12 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         float marchEndT = uniforms.maxViewDistance;
         if (!clampMarchToSpaceBounds(marchOrigin, marchDir, uniforms.modelToBoundSpaceMatrix,
                                      uniforms.boundSpaceSize, uniforms.boundToSpaceMode,
-                                     marchStartT, marchEndT)) {
+                                     marchStartT, marchEndT)
+            // Bounding Shape: same clip against the flat-faced shapes, so the
+            // march starts on the shape's face instead of the cull sphere.
+            || !clampMarchToBoundingShape(marchOrigin, marchDir, uniforms.boundingShapeCenter,
+                                          uniforms.boundingSphereRadius, uniforms.boundingShapeType,
+                                          marchStartT, marchEndT)) {
             sceneResult.distGlow = float2(kRayMissThreshold + 100.0, 0.0);
             sceneResult.cache = makeEmptyOrbitCache();
             sceneResult.steps = 0;
@@ -207,7 +212,11 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             } else if (uniforms.boundingFogEnabled == 1) {
                 boundFade = half(1.0f - smoothstep(-uniforms.boundingSphereRadius * 0.35f, 0.0f, shapeDist));
             } else {
-                boundFade = shapeDist > 0.0f ? 0.0h : 1.0h;
+                // A march clipped to a flat-faced shape lands hits exactly on
+                // its faces; the slack keeps rounding from speckling the cut.
+                // The sphere keeps its exact test.
+                float clipSlack = uniforms.boundingShapeType > 0.001f ? 2e-4f * uniforms.boundingSphereRadius : 0.0f;
+                boundFade = shapeDist > clipSlack ? 0.0h : 1.0h;
             }
         }
 

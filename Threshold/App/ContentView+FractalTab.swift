@@ -1074,7 +1074,7 @@ extension ContentView {
             accelSliderCompact("Shape Size",
                         value: cache.quality.boundingShapeRadius,
                         range: ControlCatalog.boundingShapeRadius.range,
-                        display: String(format: "%.1f", cache.quality.boundingShapeRadius),
+                        display: String(format: "%.2f", cache.quality.boundingShapeRadius),
                         help: "Radius/half-size of the selected boundary in model units. Only active while Shape is on.") { v in
                 cache.quality.boundingShapeRadius = v; cache.push(\.boundingShapeRadius, value: v)
             }

@@ -921,6 +921,87 @@ FORCE_INLINE float boundingCullSphereRadius(float radius, float shapeType) {
     return (shapeType <= 0.001f) ? radius : radius * 1.8f;
 }
 
+// === BOUNDING SHAPE MARCH INTERVAL ===
+// The cull sphere above only skips background. On its own it leaves the march
+// starting OUTSIDE a non-sphere shape, so the first surface a ray meets is
+// usually outside the shape too and the hit is discarded: the fractal behind
+// it, inside the shape, never shows and the shape reads as holes instead of a
+// clean cut. Every flat-faced shape is an intersection of half-spaces, so the
+// ray's interval inside it is exact: start the march at entry, stop at exit.
+// Planes mirror safetyBubbleDistance() — keep the two in sync.
+
+// Clips [t0, t1] to the half-space dot(n, p) <= h. False: ray stays outside.
+FORCE_INLINE bool boundingPlaneClip(float3 o, float3 d, float3 n, float h,
+                                    thread float& t0, thread float& t1) {
+    float denom = dot(n, d);
+    float dist = dot(n, o) - h;
+    if (abs(denom) < 1e-9f) return dist <= 0.0f;
+    float tHit = -dist / denom;
+    if (denom < 0.0f) t0 = max(t0, tHit); else t1 = min(t1, tHit);
+    return true;
+}
+
+// dot(n, abs(p)) <= h for n >= 0 is the half-space under every sign flip of n.
+FORCE_INLINE bool boundingMirroredPlaneClip(float3 o, float3 d, float3 n, float h,
+                                            thread float& t0, thread float& t1) {
+    for (int i = 0; i < 8; ++i) {
+        float3 s = float3((i & 1) ? -1.0f : 1.0f, (i & 2) ? -1.0f : 1.0f, (i & 4) ? -1.0f : 1.0f);
+        if (!boundingPlaneClip(o, d, n * s, h, t0, t1)) return false;
+    }
+    return true;
+}
+
+// Clamps a model-space march interval to the Bounding Shape. Returns false when
+// the ray never crosses it. The sphere (exact cull sphere already), the legacy
+// fractional sphere/cube morph and the non-convex negative cube are left to the
+// cull sphere and return true untouched.
+FORCE_INLINE bool clampMarchToBoundingShape(float3 rO, float3 rD, float3 center,
+                                            float radius, float shapeType,
+                                            thread float& startT, thread float& endT) {
+    if (radius <= 0.0f || shapeType < 0.999f) return true;
+    int shape = shapeType <= 1.0f ? 1 : int(clamp(shapeType + 0.5f, 2.0f, 6.0f));
+    if (shape == 3) return true;
+
+    constexpr float invSqrt3 = 0.5773502691896258f;
+    constexpr float phi = 1.618033988749895f;
+    constexpr float invPhiLen = 0.5257311121191336f;
+    constexpr float axisScale = 0.85065080835204f;
+    float3 o = rO - center;
+    float t0 = 0.0f, t1 = 1e8f;
+    bool inside = true;
+    switch (shape) {
+        case 1:
+            inside = boundingMirroredPlaneClip(o, rD, float3(1.0f, 0.0f, 0.0f), radius, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(0.0f, 1.0f, 0.0f), radius, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(0.0f, 0.0f, 1.0f), radius, t0, t1);
+            break;
+        case 2:
+            inside = boundingPlaneClip(o, rD, float3( invSqrt3,  invSqrt3,  invSqrt3), radius * invSqrt3, t0, t1)
+                  && boundingPlaneClip(o, rD, float3( invSqrt3, -invSqrt3, -invSqrt3), radius * invSqrt3, t0, t1)
+                  && boundingPlaneClip(o, rD, float3(-invSqrt3,  invSqrt3, -invSqrt3), radius * invSqrt3, t0, t1)
+                  && boundingPlaneClip(o, rD, float3(-invSqrt3, -invSqrt3,  invSqrt3), radius * invSqrt3, t0, t1);
+            break;
+        case 4:
+            inside = boundingMirroredPlaneClip(o, rD, float3(invSqrt3), radius * invSqrt3, t0, t1);
+            break;
+        case 5:
+            inside = boundingMirroredPlaneClip(o, rD, float3(invSqrt3), radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(0.0f, 1.0f, phi) * invPhiLen, radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(1.0f, phi, 0.0f) * invPhiLen, radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(phi, 0.0f, 1.0f) * invPhiLen, radius * axisScale, t0, t1);
+            break;
+        default:
+            inside = boundingMirroredPlaneClip(o, rD, float3(phi, 1.0f, 0.0f) * invPhiLen, radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(1.0f, 0.0f, phi) * invPhiLen, radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(0.0f, phi, 1.0f) * invPhiLen, radius * axisScale, t0, t1);
+            break;
+    }
+    if (!inside || t1 <= t0) return false;
+    startT = max(startT, t0);
+    endT = min(endT, t1);
+    return endT > startT;
+}
+
 // === SCENE-LEVEL SDF UNION ===
 FORCE_INLINE float scenePrimitiveLocalDistance(
     float3 p,

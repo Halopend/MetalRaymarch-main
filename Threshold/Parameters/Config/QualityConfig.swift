@@ -338,7 +338,7 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
     // geometry. Experimental.
     var boundingShapeEnabled: Bool = false
     // Bounding shape (sphere) radius in model units; used while the skip is on.
-    var boundingShapeRadius: Float = 6.0
+    var boundingShapeRadius: Float = ControlCatalog.boundingShapeRadius.defaultValue
     // Bounding-edge treatment: 0 = off (hard clip), 1 = Ghost Fade (fades RGB
     // and, under passthrough, alpha too — translucent), 2 = Inner Shadow (fades
     // RGB only, stays opaque — the original pre-passthrough fog behavior).
