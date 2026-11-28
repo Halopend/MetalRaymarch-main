@@ -86,7 +86,18 @@ final class BenchmarkManager: @unchecked Sendable {
         var inFlightWait = 0.0
         var cpu: [Double] = []
         var configurationStable = true
+        var physicalPixels: Int?
+        var emptyFrameQueries = 0
+        var passGPU: [String: [Double]] = [:]
+        var probes: [RenderQualityProbeRecord] = []
     }
+
+    /// Probe records kept per scene; a hold of a few seconds at ~1 Hz on
+    /// change stays far below it, a runaway emitter cannot grow the log.
+    static let maxProbesPerScene = 32
+    /// The latest probe record, so every scene starts with the geometry it was
+    /// measured at even when nothing changes during its hold.
+    private var latestProbe: RenderQualityProbeRecord?
 
     /// Start accumulating frames for a scene. Called after the scene has settled.
     func beginScene(name: String, fractalType: Int, sceneGeneration: UInt64? = nil,
@@ -94,7 +105,17 @@ final class BenchmarkManager: @unchecked Sendable {
         os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
         accum = SceneAccum(name: name, fractalType: fractalType, sceneGeneration: sceneGeneration,
                            expectedRenderQuality: expectedRenderQuality, expectedIterationCollection: expectedIterationCollection)
+        if let latestProbe { accum!.probes.append(latestProbe) }
         isCapturing = true
+    }
+
+    /// Fed by the visionOS render loop whenever it emits a probe record (on
+    /// change, at most ~1 Hz), capturing or not.
+    func recordProbe(_ record: RenderQualityProbeRecord) {
+        os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
+        latestProbe = record
+        guard accum != nil, accum!.probes.count < Self.maxProbesPerScene else { return }
+        accum!.probes.append(record)
     }
 
     /// Fed once per rendered frame from the render thread while a scene is active.
@@ -106,7 +127,9 @@ final class BenchmarkManager: @unchecked Sendable {
                       physicalWidth: Int? = nil, physicalHeight: Int? = nil,
                       snapshotAgeMs: Double = 0, inFlightWaitMs: Double = 0,
                       iterationCollection: Bool? = nil, gpuAllocatedBytes: UInt64? = nil,
-                      fragmentSpecializationKey: String? = nil, pipelineVariant: String? = nil) {
+                      fragmentSpecializationKey: String? = nil, pipelineVariant: String? = nil,
+                      physicalPixels: Int? = nil, emptyFrameQueries: Int = 0,
+                      passTimings: [GPUPassTiming] = []) {
         os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
         guard accum != nil else { return }
         if let expected = accum!.sceneGeneration, let sceneGeneration, expected != sceneGeneration { return }
@@ -133,6 +156,11 @@ final class BenchmarkManager: @unchecked Sendable {
         }
         accum!.fragmentSpecializationKey = fragmentSpecializationKey
         accum!.pipelineVariant = pipelineVariant
+        accum!.physicalPixels = physicalPixels ?? accum!.physicalPixels
+        accum!.emptyFrameQueries += max(0, emptyFrameQueries)
+        for pass in passTimings where pass.ms.isFinite && pass.ms >= 0 {
+            accum!.passGPU[pass.label, default: []].append(pass.ms)
+        }
         accum!.iterationCollection = iterationCollection
         accum!.quality = renderQuality
         accum!.physicalWidth = physicalWidth
@@ -191,6 +219,16 @@ final class BenchmarkManager: @unchecked Sendable {
         record.gpuAllocatedBytesPeak = a.gpuAllocatedBytesPeak
         record.fragmentSpecializationKey = a.fragmentSpecializationKey
         record.pipelineVariant = a.pipelineVariant
+        record.physicalPixels = a.physicalPixels
+        record.emptyFrameQueries = a.emptyFrameQueries
+        if !a.passGPU.isEmpty {
+            record.passGPUMsAvg = a.passGPU.mapValues { $0.reduce(0, +) / Double($0.count) }
+            record.passGPUMsP95 = a.passGPU.mapValues { samples in
+                let sorted = samples.sorted()
+                return sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
+            }
+        }
+        record.renderProbes = a.probes.isEmpty ? nil : a.probes
         return record
     }
 

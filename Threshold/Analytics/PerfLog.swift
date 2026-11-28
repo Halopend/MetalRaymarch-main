@@ -12,6 +12,7 @@
 //
 
 import Foundation
+import Synchronization
 
 // MARK: - Build identity
 
@@ -112,6 +113,162 @@ struct PerfSceneRecord: Codable, Sendable {
     var gpuAllocatedBytesPeak: UInt64? = nil
     var fragmentSpecializationKey: String? = nil
     var pipelineVariant: String? = nil
+    /// Physical (shaded) pixels summed over both eyes' rate-map layers.
+    var physicalPixels: Int? = nil
+    /// Per-pass GPU ms (stage-boundary counters; see GPUPassTimer), keyed by
+    /// pass label ("scene", "marchGuideReduce", "portal"). Absent when the
+    /// device cannot sample at stage boundaries.
+    var passGPUMsAvg: [String: Double]? = nil
+    var passGPUMsP95: [String: Double]? = nil
+    /// Times `queryNextFrame()` found the compositor frame pool empty during
+    /// the hold (each one a ~0.75 ms render-loop back-off).
+    var emptyFrameQueries: Int? = nil
+    /// Render-quality probe records seen during the hold (the latest record
+    /// before the hold first, then one per change, at most ~1 Hz).
+    var renderProbes: [RenderQualityProbeRecord]? = nil
+}
+
+// MARK: - Render-quality probe (Vision Pro)
+
+/// One compact snapshot of what the compositor actually gave the renderer for
+/// a render-quality step. Emitted on change (requested quality, drawable
+/// geometry, rate-map variation), at most ~1 Hz, to the unified log
+/// (subsystem com.puppypower.Threshold, category RenderProbe) and, during a
+/// Performance Sweep, into each scene's `renderProbes`.
+struct RenderQualityProbeRecord: Codable, Equatable, Sendable {
+    /// Seconds since the renderer started.
+    var t: Double
+    /// Last value pushed to `layerRenderer.renderQuality`.
+    var requestedQuality: Float
+    /// `layerRenderer.renderQuality` read back: tells whether the getter
+    /// reports the target or the compositor's ramped value (UNVERIFIED).
+    var layerQuality: Float?
+    /// Governor output this frame, and the user's slider (its ceiling).
+    var governorQuality: Float
+    var ceiling: Float
+    var adaptive: Bool
+    /// Drawable color texture [width, height, arrayLength].
+    var colorTexture: [Int]
+    /// Physical (shaded) size per rate-map layer (one per eye), [w, h].
+    var physical: [[Int]]
+    /// `rasterizationRateMap.screenSize` per map, [w, h].
+    var screen: [[Int]]
+    /// `textureMap.viewport` per view, [x, y, w, h].
+    var viewports: [[Int]]
+    /// Sum of `physical` (the governor's pixel count).
+    var physicalPixels: Int
+    /// Rate-map signature checks (physical size + screen->physical mapping of
+    /// a few probe points, every 30 frames) that changed while the quality and
+    /// physical size held: nonzero means the foveation map follows gaze.
+    var rateMapChanges: Int
+    var rateMapChecks: Int
+    /// `MTLDevice.currentAllocatedSize`, MiB.
+    var gpuAllocatedMB: Double
+    /// `queryNextFrame()` nil returns since the previous record.
+    var emptyFrameQueries: Int
+    var governor: AdaptiveRenderQualityDiagnostics?
+}
+
+/// Platform facts the perf log needs once per run. Written by the layer
+/// configuration and the renderer as they learn them; read by the sweep.
+struct RenderPlatformCapabilities: Codable, Equatable, Sendable {
+    /// `LayerRenderer.Capabilities.defaultRenderQuality` (visionOS 26+).
+    var defaultRenderQuality: Float?
+    /// `configuration.maxRenderQuality` set at layer creation.
+    var maxRenderQuality: Float?
+    var foveationEnabled: Bool?
+    /// `MTLFXSpatialScalerDescriptor.supportsDevice` (the only MetalFX
+    /// scaler on visionOS 27.2).
+    var spatialScalerSupported: Bool?
+    /// `supportsCounterSampling(.atStageBoundary)`: per-pass GPU timing.
+    var stageBoundaryCounterSampling: Bool?
+
+    private static let store = Mutex(RenderPlatformCapabilities())
+
+    static var current: RenderPlatformCapabilities { store.withLock { $0 } }
+
+    static func update(_ body: (inout RenderPlatformCapabilities) -> Void) {
+        store.withLock { body(&$0) }
+    }
+}
+
+/// Decides when the render loop emits a `RenderQualityProbeRecord`: when the
+/// cheap per-frame key changes, at most once per `minimumInterval` (a change
+/// inside the window is emitted when it opens), and when the rate-map
+/// signature check is due (every `signatureInterval` frames). Pure logic so
+/// the throttle is testable off-device.
+struct RenderQualityProbeState: Sendable {
+    /// Fields whose change warrants a record. Fixed-size (no heap) because it
+    /// is built every frame; Vision Pro renders two views, so the first two
+    /// layers/views are compared (the record itself lists all of them).
+    struct Key: Equatable, Sendable {
+        var requestedQuality: Float
+        /// Color texture width, height, array length.
+        var colorTexture: SIMD3<Int>
+        /// Physical size of layers 0 and 1 (w0, h0, w1, h1).
+        var physical: SIMD4<Int>
+        /// First rate map's screen size.
+        var screen: SIMD2<Int>
+        /// Viewports of views 0 and 1 (x, y, w, h each).
+        var viewports: SIMD8<Int>
+        var rateMapVaries: Bool
+    }
+
+    static let minimumInterval: Double = 1.0
+    static let signatureInterval = 30
+
+    private var lastKey: Key?
+    private var lastEmit = -Double.infinity
+    private var framesUntilSignature = 0
+    private var lastSignature: [Double]?
+    private var signatureKey: Key?
+    private(set) var rateMapChanges = 0
+    private(set) var rateMapChecks = 0
+    /// Accumulated between records.
+    private(set) var emptyFrameQueries = 0
+
+    /// True on the frames the caller should compute the rate-map signature.
+    mutating func signatureDue() -> Bool {
+        guard framesUntilSignature <= 0 else {
+            framesUntilSignature -= 1
+            return false
+        }
+        framesUntilSignature = Self.signatureInterval - 1
+        return true
+    }
+
+    /// Compare a fresh signature with the previous one taken under the same
+    /// quality and physical size (`key`). A change there is gaze-dependent
+    /// foveation; a change of key just restarts the comparison.
+    mutating func recordSignature(_ signature: [Double], key: Key) {
+        defer {
+            lastSignature = signature
+            signatureKey = key
+        }
+        guard let lastSignature, let signatureKey,
+              signatureKey.requestedQuality == key.requestedQuality, signatureKey.physical == key.physical else { return }
+        rateMapChecks += 1
+        if lastSignature != signature { rateMapChanges += 1 }
+    }
+
+    mutating func noteEmptyFrameQueries(_ count: Int) {
+        emptyFrameQueries += max(0, count)
+    }
+
+    /// Whether to emit a record for `key` now. On true the change state and
+    /// the empty-query count restart.
+    mutating func shouldEmit(_ key: Key, now: Double) -> Bool {
+        guard key != lastKey, now - lastEmit >= Self.minimumInterval else { return false }
+        lastKey = key
+        lastEmit = now
+        return true
+    }
+
+    /// Empty-frame queries since the previous record; resets the count.
+    mutating func takeEmptyFrameQueries() -> Int {
+        defer { emptyFrameQueries = 0 }
+        return emptyFrameQueries
+    }
 }
 
 /// The raymarch acceleration techniques active during a run, recorded as its own
@@ -153,6 +310,7 @@ struct PerfRunRecord: Codable, Sendable {
     var scenes: [PerfSceneRecord]
     var measurementMode: PerfMeasurementMode? = nil
     var buildConfiguration: String? = nil
+    var platform: RenderPlatformCapabilities? = nil
 
     /// A compact human-readable block for PERF_LOG.md.
     var markdownSummary: String {
@@ -170,6 +328,14 @@ struct PerfRunRecord: Codable, Sendable {
             lines.append(String(
                 format: "| %@ | %@ | %.1f | %.1f | %.0f | %.0f | %@ |",
                 s.name, s.iterationCountersEnabled == false ? "—" : String(format: "%.1f", s.iterationsAvg), s.gpuMsAvg, s.gpuMsP95, s.fpsAvg, s.fpsMin, s.renderPath))
+        }
+        // Per-pass GPU split, when the device sampled it.
+        for s in scenes {
+            guard let passes = s.passGPUMsAvg, !passes.isEmpty else { continue }
+            let split = passes.sorted { $0.key < $1.key }
+                .map { String(format: "%@ %.2f", $0.key, $0.value) }
+                .joined(separator: " · ")
+            lines.append("_\(s.name) passes (ms avg): \(split)_")
         }
         lines.append("")
         return lines.joined(separator: "\n")

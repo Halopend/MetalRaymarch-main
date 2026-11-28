@@ -153,6 +153,17 @@ actor Renderer {
     // Change-detection for the in-headset render diagnostics readout so we only
     // hop to MainActor when something the user can see has actually changed.
     var lastPublishedDiagnostics: DrawableDiagnostics?
+    // Render-quality probe (perf log / unified log): drawable geometry per
+    // quality step, rate-map variation, memory. See RendererRenderSupport.
+    var renderQualityProbe = RenderQualityProbeState()
+    // Per-pass GPU timing while a benchmark sweep captures (nil when the
+    // device cannot sample at stage boundaries). See GPUPassTimer.
+    lazy var gpuPassTimer: GPUPassTimer? = GPUPassTimer(device: device)
+    // `queryNextFrame()` returned nil this many times since the last frame
+    // (compositor frame pool exhausted); the render loop backs off instead of
+    // spinning. See RendererLoopSupport.
+    var emptyFrameQueries = 0
+    var emptyFrameQueryBackoffPending = false
 
     // One-shot log guard for visionOS 26+ queryDrawables() candidate sizes.
     var hasLoggedDrawableQualityOptions: Bool = false
@@ -742,11 +753,13 @@ actor Renderer {
         guard !hasStopped, !Task.isCancelled else { return }
 
         guard let frame = layerRenderer.queryNextFrame() else {
-            // The async render loop yields before each iteration; return here
-            // instead of blocking the Renderer actor when the compositor has no
-            // frame ready yet.
+            // Return instead of blocking the Renderer actor when the compositor
+            // has no frame ready yet; the render loop backs off briefly before
+            // asking again (see noteEmptyFrameQuery).
+            noteEmptyFrameQuery()
             return
         }
+        frameBreakdown.emptyFrameQueries = takeEmptyFrameQueries()
 
         // Brackets the whole frame (every return path below) as one Instruments
         // signpost interval; see RenderSignposts.swift.
@@ -872,11 +885,9 @@ actor Renderer {
         defer { frame.endSubmission() }
 
         // Publish the actual drawable resolution + quality to the control window
-        // so the user can confirm native render resolution in-headset.
-        publishRenderDiagnostics(drawable: drawable)
-        let physicalSize = drawable.rasterizationRateMaps.first?.physicalSize(layer: 0)
-        frameBreakdown.physicalWidth = physicalSize?.width ?? Int(drawable.views[0].textureMap.viewport.width)
-        frameBreakdown.physicalHeight = physicalSize?.height ?? Int(drawable.views[0].textureMap.viewport.height)
+        // so the user can confirm native render resolution in-headset, record
+        // the physical size in the breakdown, and feed the governor / probe.
+        publishRenderDiagnostics(drawable: drawable, breakdown: &frameBreakdown)
 
         // CPU work timing excludes the explicit clock wait + in-flight wait.
         let cpuEncodeStart = CACurrentMediaTime()
@@ -999,6 +1010,8 @@ actor Renderer {
                                           viewportHeight: Int(guideViewport.height))
             : nil
         if guideParams != nil { marchGuide.encodeClear(commandBuffer: commandBuffer) }
+        let passTiming = beginGPUPassTiming(for: commandBuffer)  // benchmark sweeps only
+        passTiming?.attach(to: renderPass, label: "scene")
         guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass) else {
             presentLoadingFrame()
             return
@@ -1070,7 +1083,7 @@ actor Renderer {
         renderEncoder.popDebugGroup()
 
         renderEncoder.endEncoding()
-        if guideParams != nil { marchGuide.encodeReduce(commandBuffer: commandBuffer) }
+        if guideParams != nil { marchGuide.encodeReduce(commandBuffer: commandBuffer, timing: passTiming) }
 
         if let convolution = prepared.convolution,
            !encodeConvolutionToDrawable(commandBuffer: commandBuffer, drawable: drawable,
@@ -1094,8 +1107,11 @@ actor Renderer {
         let drawableWidth = drawable.colorTextures[0].width
         let drawableHeight = drawable.colorTextures[0].height
         let frameBreakdownSnapshot = frameBreakdown
-        commandBuffer.addFrameCompletionHandler(releasing: frameResources, slot: frameSlot) { [weak self, completedBenchBuffer] cb in
+        commandBuffer.addFrameCompletionHandler(releasing: frameResources, slot: frameSlot) { [weak self, completedBenchBuffer, passTiming] cb in
             guard cb.status == .completed else { return }
+            var completedBreakdown = frameBreakdownSnapshot
+            completedBreakdown.passTimings = passTiming?.resolve() ?? []
+            let frameBreakdown = completedBreakdown
             let gpuMs: Double?
             if cb.gpuEndTime > cb.gpuStartTime {
                 gpuMs = (cb.gpuEndTime - cb.gpuStartTime) * 1000.0
@@ -1117,7 +1133,7 @@ actor Renderer {
                     cpuEncodeMs: cpuEncodeMs,
                     gpuMs: gpuMs,
                     iterationsAvg: iterationsAvg,
-                    frameBreakdown: frameBreakdownSnapshot,
+                    frameBreakdown: frameBreakdown,
                     settingsSnapshot: settingsSnapshot,
                     viewCount: viewCount,
                     drawableWidth: drawableWidth,
@@ -1126,7 +1142,8 @@ actor Renderer {
             }
         }
 
-        guard encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable) else {
+        guard encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable,
+                                              timing: passTiming) else {
             // The command buffer is dropped, so the guide pass never runs.
             marchGuide.invalidate()
             return

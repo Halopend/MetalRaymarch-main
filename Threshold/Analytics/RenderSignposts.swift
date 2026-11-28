@@ -23,6 +23,7 @@
 //  template → Instruments → "Points of Interest" or "os_signpost" instrument,
 //  filtered to subsystem "com.puppypower.Threshold" / category "Rendering".
 
+import Foundation
 import os
 import Metal
 
@@ -32,6 +33,18 @@ enum RenderTrace {
     /// keeps every phase on the same Instruments track so frame phases line
     /// up visually against each other and against GPU work.
     static let signposter = OSSignposter(subsystem: "com.puppypower.Threshold", category: "Rendering")
+
+    private static let probeLog = Logger(subsystem: "com.puppypower.Threshold", category: "RenderProbe")
+
+    /// One render-quality probe record as a JSON line in unified logging
+    /// (`log stream --predicate 'category == "RenderProbe"'`, or Console with
+    /// the headset attached). The caller rate-limits to ~1 Hz on change.
+    static func logProbe(_ record: RenderQualityProbeRecord) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(record), let json = String(data: data, encoding: .utf8) else { return }
+        probeLog.info("\(json, privacy: .public)")
+    }
 
     /// Begins a named signpost interval. Each call gets a fresh signpost ID so
     /// overlapping/nested intervals with the same name (e.g. two frames

@@ -145,6 +145,7 @@ final class PerfSweepRunner {
             scenes: records)
 
         run.measurementMode = mode
+        run.platform = RenderPlatformCapabilities.current
         #if DEBUG
         run.buildConfiguration = "Debug"
         #else

@@ -280,11 +280,16 @@ final class MarchGuide {
 
     /// Reduces the level 0 the draw just filled into the full pyramid and makes
     /// it the next frame's read pyramid. If the command buffer is then dropped
-    /// instead of committed, call `invalidate`.
-    func encodeReduce(commandBuffer: MTLCommandBuffer) {
+    /// instead of committed, call `invalidate`. `timing` (benchmark sweeps
+    /// only) times the pass; without it the encoder is made exactly as before.
+    func encodeReduce(commandBuffer: MTLCommandBuffer, timing: GPUPassTimer.Frame? = nil) {
         guard let reducePipeline = reducePipelineSlot.withLockUnchecked({ $0 }),
               !buffers.isEmpty, let pending,
-              let compute = commandBuffer.makeComputeCommandEncoder() else {
+              let compute = timing.map({ timing -> MTLComputeCommandEncoder? in
+                  let descriptor = MTLComputePassDescriptor()
+                  timing.attach(to: descriptor, label: "marchGuideReduce")
+                  return commandBuffer.makeComputeCommandEncoder(descriptor: descriptor)
+              }) ?? commandBuffer.makeComputeCommandEncoder() else {
             written = nil
             return
         }

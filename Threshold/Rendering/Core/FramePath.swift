@@ -11,6 +11,14 @@ struct FramePhaseBreakdown {
     var renderQuality: Float?
     var physicalWidth: Int?
     var physicalHeight: Int?
+    /// Physical (shaded) pixels summed over every eye/layer of the frame's
+    /// rasterization rate maps — the governor's cost-model input.
+    var physicalPixels: Int?
+    /// `queryNextFrame()` returned nil this many times before this frame.
+    var emptyFrameQueries = 0
+    /// Per-pass GPU time (benchmark sweeps only; see GPUPassTimer). Filled in
+    /// the completion handler.
+    var passTimings: [GPUPassTiming] = []
     var iterationCollection: Bool?
     var gpuAllocatedBytes: UInt64?
     var fragmentSpecializationKey: String?
