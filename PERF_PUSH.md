@@ -2,11 +2,15 @@
 
 Prioritized performance-debt backlog + phased plan. Companion to
 [`PERF_LOG.md`](PERF_LOG.md) (the only citable source of numbers) and
-[`Threshold/Rendering/PERF_TECHNIQUES.md`](Threshold/Rendering/PERF_TECHNIQUES.md)
+[`Context/PERF_TECHNIQUES.md`](Context/PERF_TECHNIQUES.md)
 (idea catalog — claims there are unverified estimates).
 
 ## Ground truth (measured 2026-07-01, Mac harness + GPU counters)
 
+- **2026-11-27: `Scripts/perf-gate.sh` now gates on "Bulatov Limit Set"**
+  (`Baselines/mac-bulatov-1080p-accel-{on,off}.json` + `Baselines/png-accel-*/Bulatov Limit Set.png`);
+  the Stress test baselines were removed and the gate no longer stages or runs that scene.
+  The Stress test notes below are historical.
 - Canonical scene = the named benchmark scene **"Stress test"** (driven by
   `Scripts/perf-gate.sh` via `THRESHOLD_BENCHMARK_SCENES="Stress test"`; baselined
   in `Baselines/mac-stress-1080p-accel-{on,off}.json` + `Baselines/png-accel-*/Stress test.png`).
@@ -38,6 +42,22 @@ Prioritized performance-debt backlog + phased plan. Companion to
    sweeps — it holds fps by silently dropping quality and masks regressions.
 3. A change ships only with a before/after `gpuMsAvg`/`gpuMsP95` pair from the
    same machine + resolution. No estimates. Refuted ideas get logged too.
+
+## Harness caveats (measured 2026-11-27)
+
+- **Compare fastest frames (`gpuMsMin`) for the march guide, not averages.** With
+  the guide reading, Bulatov frames take about 5.5 ms and the harness leaves the
+  GPU idle between them; the same build then reports gpuMsAvg anywhere from 5.4
+  to 9.3 ms across launches while steps per hit ray stay at 16.3 in every frame
+  and the fastest frame stays within 2%. Cold configs (10 ms and up) do not show
+  this. `Scripts/perf-gate.sh` gates `accel-on-guide` on `gpuMsMin` for that reason.
+- **For guide and march changes, compare evaluation counts, then time.**
+  `THRESHOLD_BENCHMARK_ALL_STEPS=1` logs primary-march distance evaluations per
+  ray over every pixel, and how many rays that miss still marched. The counts
+  are identical across launches; warm frame times are not. It adds an atomic
+  per pixel, so take times from a run without it.
+- **Do not measure in the first minute after a build.** Runs started right after
+  `Scripts/build.sh` came out 20 to 40% slow for their first frames or throughout.
 
 ## Harness caveats (measured 2026-07-25/26)
 
@@ -91,7 +111,7 @@ moved to "refuted" — both are wins.
 Item 9, informed by item 7's ablation numbers. Minimal G-buffer (hit t /
 position + iteration count; recompute normal in shade pass vs store — measure
 both). Success criteria: Stress test and Bulatov `gpuMsAvg` down with PNGs
-visually identical; register/occupancy delta captured from counters. This is
+visually identical (the occupancy probe was removed 2026-11-26). This is
 the only item that plausibly moves the ~70% ALU share itself.
 
 ### Phase 3 — Precision + device (multi-session)

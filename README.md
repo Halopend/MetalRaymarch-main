@@ -1,5 +1,4 @@
 # Threshold:
-![pink-blue-fractal](metal-raymarch-demo.gif)
 
 ## Origins
 
@@ -17,7 +16,7 @@ With a focus on control, expanding toolsets, realtime visualizations and standar
 for people to be able to supply their own contributions while being able to cross pollinate their efforts with others in a community output,
 both self organizing through shared files and internally through code contributions. 
 
-Under the hood threshold is a real-time Metal ray marcher for **macOS, iPadOS, and visionOS. 
+Under the hood threshold is a real-time Metal ray marcher for **macOS, iPhone, iPadOS, and visionOS**.
 Other platform support not planned at this time, though a library is in development. DE written in metal may 
 have webgpu compatibility but that has not yet been explored and would likely be subject to limitations.
 
@@ -28,15 +27,23 @@ Try Threshold on Apple platforms through TestFlight:
 
 ## Scene file storage
 
-New `.thresh` and `.threshanim` files use LZFSE compression when it reduces size.
-Readers detect the format by contents, so existing plain JSON files and legacy
-extensions remain supported. Existing files are converted when saved; the scene
-editor continues to display readable JSON. Older app releases cannot open the
-compressed representation.
+New `.thresh` and `.threshanim` files are gzip-compressed JSON when that reduces
+size. Readers detect the format by contents, so existing plain JSON files and
+legacy extensions remain supported. Existing files are converted when saved; the
+scene editor continues to display readable JSON.
 
-The binary envelope is `THRSCN01` (8 bytes), the uncompressed JSON length
-(8 bytes, unsigned big endian), a SHA-256 digest of the JSON (32 bytes), then
-the LZFSE payload. Decoding is capped at 64 MiB and checks the length and digest.
+A compressed file is a standard gzip member (RFC 1952) with nothing else around
+it, so any gzip tool reads it without this app:
+
+```sh
+gzip -dc < "My Scene.thresh" | python3 -m json.tool
+```
+
+Decoding is capped at 64 MiB and checks each gzip member's length and CRC-32.
+Multi-member gzip and trailing zero padding are accepted, as `gzip` itself does.
+Files saved by development builds in the earlier private `THRSCN01` envelope
+(LZFSE with a SHA-256 digest) still open and become gzip when saved again; app
+builds from before the switch to gzip cannot open gzip scenes.
 Formula files, internal JSON backups and checkpoints remain plain JSON.
 
 To convert existing files in a folder from the command line (macOS with Xcode):
@@ -48,7 +55,8 @@ Scripts/scenes.sh compress "/path/to/Scenes" --recursive
 
 Omit `--recursive` to process only the folder itself. Conversion keeps filenames
 and exact JSON contents, verifies lossless decoding, and replaces each file
-atomically. Already compressed files are verified and skipped. Invalid files
+atomically. Gzip files are verified and skipped; files in the earlier `THRSCN01`
+envelope are rewritten as gzip. Invalid files
 remain untouched; other files continue processing. Exit codes: `0` success,
 `1` file/traversal failures, `2` invalid arguments or folder. CLI regression checks:
 `python3 Scripts/test_scene_cli.py`.
@@ -90,7 +98,7 @@ or [Polychora 24-Cell](<Threshold/Examples/Custom%20Scene%20Example/Polychora%20
 - **Performance:** Threshold is built for responsive, real-time fractal rendering. Rendering quality and performance work are measured on the target device rather than inferred from a simulator.
 - **Scene data that travels:** Manage scenes, animations, music presets, and formulas on-device or in **iCloud Drive**. Exported files use the native share sheet, including **AirDrop** wherever it is available.
 - **Assignable spatial interaction:** On visionOS, assign scalar controls or linked **X/Y/Z** parameter triplets to individual fingers for direct, multi-axis scene interaction.
-- **Platform reach:** Threshold currently supports macOS, iPadOS, and visionOS. If project resources allow, we would like to bring this workflow to more platforms without compromising its real-time focus.
+- **Platform reach:** Threshold currently supports macOS, iPhone, iPadOS, and visionOS. If project resources allow, we would like to bring this workflow to more platforms without compromising its real-time focus.
 - **MIDI (planned):** MIDI control and integration are planned for a future release; they are not supported in the current build.
 - **Interaction shaping (planned):** A future control-mapping layer will let you insert a function between an input and its target, tuning the response and feel of an interaction.
 
@@ -332,8 +340,6 @@ bundled scenes:
 
 - [`Accidental Sphere Projection`](Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.threshscene)
   — a custom Mandelbox reconstruction with five exposed controls.
-- [`Newton Heightfield`](Threshold/Examples/Scenes/Newton%20Heightfield.threshscene)
-  — a very different, terrain-like distance field.
 - [`Polychora 24-Cell`](<Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.threshscene>)
   — a 4D polychoron DE rendered through stereographic projection.
 - [`Sphere Fold (Sample)`](Threshold/Examples/Formulas/SampleSphereFold.threshfx)

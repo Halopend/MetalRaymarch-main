@@ -31,7 +31,7 @@ struct FormulaEditorWindowView: View {
         ZStack(alignment: .bottomTrailing) {
             NavigationStack {
                 editorBody
-                    .navigationTitle("Metal DE Studio")
+                    .navigationTitle(model?.studioTitle ?? "Metal DE Studio")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -86,17 +86,12 @@ struct FormulaEditorWindowView: View {
                     guard let appModel else { return .rendererUnavailable }
                     let outcome = await appModel.installEmbeddedFormulaForLiveEdit(draft)
                     if case .ready = outcome {
-                        // First success flips the viewport onto the draft;
-                        // until then the previous fractal keeps rendering.
-                        if appModel.renderSettings.fractalType != .custom {
-                            appModel.renderSettings.fractalType = .custom
-                            appModel.controlStateStore.loadFromSettings()
-                        }
+                        appModel.controlStateStore.loadFromSettings()
                     }
                     return outcome
                 },
                 definitionChangedHandler: { [weak appModel] draft in
-                    appModel?.controlStateStore.noteCustomFormulaDefinitionChanged(draft)
+                    if draft.effectKind == .fractal { appModel?.controlStateStore.noteCustomFormulaDefinitionChanged(draft) }
                 }
             )
             model = editor
@@ -241,7 +236,7 @@ private struct FormulaEditorContent: View {
                 }
                 .help("New formula")
             }
-            List(appModel.formulaLibrary.entries) { entry in
+            List(appModel.formulaLibrary.entries.filter { $0.formula.effectKind == model.effectKind }) { entry in
                 Button {
                     model.setAutomaticallyCompilesEdits(true)
                     model.load(entry.formula, savedEntry: entry)
@@ -300,10 +295,10 @@ private struct FormulaEditorContent: View {
         VStack(spacing: 8) {
             #if os(macOS)
             HStack(spacing: 10) {
-                Label("Metal DE Studio", systemImage: "hammer.fill")
+                Label(model.studioTitle, systemImage: "hammer.fill")
                     .font(.headline)
                     .foregroundStyle(.cyan)
-                    .help("Write a Metal distance estimator")
+                    .help(model.effectKind == .surface ? "Write a Metal surface effect" : "Write a Metal distance estimator")
 
                 Text("macOS")
                     .font(.caption2.weight(.semibold))
@@ -471,7 +466,10 @@ private struct FormulaEditorContent: View {
             case .parameters:
                 parameterSidebar
             case .learn:
-                metalGuide
+                if model.effectKind == .surface {
+                    Text("Define float3 Surface_Name(SurfaceInput input, FormulaParams fp). Input supplies model-space position, normal, view direction, mapped baseColor, light state, time, and useSceneColors. Declare controls with // @param comments. Return the surface color; atmosphere and grading run afterward.")
+                        .font(.caption).padding()
+                } else { metalGuide }
             case .performance:
                 performanceSidebar
             }
@@ -484,10 +482,14 @@ private struct FormulaEditorContent: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Parameters", systemImage: "slider.horizontal.3")
                     .font(.headline)
-                Text("Declared by // @param pragmas; sliders regenerate as you type. Values drive the running shader immediately.")
+                Text(model.effectKind == .surface ? "Declared by // @param pragmas. Controls update after a successful compile; values then drive the surface immediately." : "Declared by // @param pragmas; sliders regenerate as you type. Values drive the running shader immediately.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
-                FormulaParamsEditor(cache: appModel.controlStateStore)
+                if model.effectKind == .surface {
+                    SurfaceEffectParameters(appModel: appModel)
+                } else {
+                    FormulaParamsEditor(cache: appModel.controlStateStore)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

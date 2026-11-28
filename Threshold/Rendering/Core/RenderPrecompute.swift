@@ -11,8 +11,7 @@ import simd
 /// is just `max(uniforms.fractalIterations, 2)` — the same base count the bake
 /// is built from — and the cache key needs no new segment because the shadow
 /// count is a pure function of the (fractal type, iteration count) already in
-/// the key. NOTE: `FunctionConstantConfig.forQualityPreset` still bakes
-/// `iterations - 2` — its configs carry no fractal type to resolve.
+/// the key.
 /// Lives here (not on `Renderer`) because preset prewarm derives the same
 /// constant and this file is shared by every rendering backend + Quick Look.
 func reducedSecondaryIterationsForShader(iterations: Int, fractalType: FractalModelType, forShadow: Bool) -> Int32 {
@@ -121,12 +120,21 @@ enum RenderPrecompute {
                               Float(1 - settings.fractalIterations))
         let sphereRadiusSq = settings.sphereRadius * settings.sphereRadius
 
+        // Formula-declared march profile (march-side tuning data — the shaders
+        // contain no fractal-type logic). See FractalModelType.deMarchProfile.
+        let profile = settings.fractalType == .custom
+            ? (settings.formulaDefinition?.shaderContract?.marchProfile ?? DEMarchProfile(omegaCap: 1.2, hitThresholdScale: 1.0, startDistance: 0.05))
+            : settings.fractalType.deMarchProfile
         return PrecomputedFractalParams(
             scale: scale,
             absScalem1: absScalem1,
             absScalePow: absScalePow,
             invSphereRadiusSq: 1.0 / sphereRadiusSq,
-            sphereRadiusSq: sphereRadiusSq
+            sphereRadiusSq: sphereRadiusSq,
+            foldingLimit: settings.foldingLimit,
+            deOmegaCap: profile.omegaCap,
+            deHitThresholdScale: profile.hitThresholdScale,
+            deStartDistance: profile.startDistance
         )
     }
 
@@ -149,14 +157,17 @@ enum RenderPrecompute {
                                         trebleLevel: Float = 0,
                                         beatIntensity: Float = 0,
                                         vibrance: Float = 0,
-                                        lightingSoftness: Float = 0) -> PrecomputedLighting {
-        let gTime = time * 0.01 + 15.00
+                                        lightingSoftness: Float = 0,
+                                        spotlightBrightness: Float = 1,
+                                        lightMotionSpeed: Float = 1,
+                                        simpleAmbientFill: Float = 0.16) -> PrecomputedLighting {
+        let gTime = time * lightMotionSpeed * 0.01 + 15.00
 
         let spotLightPosition: SIMD3<Float>
         let lightIntensity: Float
 
         switch lightingMode {
-        case .staticLight:
+        case .staticLight, .simple:
             spotLightPosition = SIMD3<Float>(2.0, 1.5, 2.0)
             lightIntensity = 1.0
         case .audioReactive:
@@ -212,11 +223,11 @@ enum RenderPrecompute {
 
         return PrecomputedLighting(
             spotLightPosition: spotLightPosition,
-            lightIntensity: lightIntensity * intensityScale,
+            lightIntensity: lightIntensity * intensityScale * spotlightBrightness,
             sunDir: sunDir,
             sunDiffuseScale: sunDiffuseScale,
             specPower: specPower,
-            _padLighting: .zero
+            surfaceLighting: SIMD2<Float>(lightingMode == .simple ? 1 : 0, simpleAmbientFill)
         )
     }
 

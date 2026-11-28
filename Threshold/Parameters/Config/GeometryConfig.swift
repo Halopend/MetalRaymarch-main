@@ -27,7 +27,6 @@ enum ScenePrimitiveKind: String, Codable, CaseIterable, Sendable {
     case tetrahedron
     case icosahedron
     case dodecahedron
-    case benchy
 
     /// Stable shader selector. Persisted kinds use strings, but the GPU ABI is
     /// numeric and must never be renumbered.
@@ -45,7 +44,6 @@ enum ScenePrimitiveKind: String, Codable, CaseIterable, Sendable {
         case .tetrahedron: return 9
         case .icosahedron: return 10
         case .dodecahedron: return 11
-        case .benchy: return 12
         }
     }
 
@@ -70,9 +68,6 @@ enum ScenePrimitiveKind: String, Codable, CaseIterable, Sendable {
             return SIMD3<Float>(1, 0.85, 0)
         case .pyramid:
             return SIMD3<Float>(1.6, 0.9, 0)
-        case .benchy:
-            // The baked asset is canonicalized to roughly 2 × 1.6 × 1 model units.
-            return SIMD3<Float>(1, 0, 0)
         }
     }
 }
@@ -101,6 +96,14 @@ struct ScenePrimitive: Codable, Equatable, Identifiable, Sendable {
         self.scale = scale
         self.dimensions = dimensions ?? kind.defaultDimensions
     }
+}
+
+/// Array element that decodes to nil when its kind is not one this build
+/// knows (for example the removed Benchy volume), so the rest of the scene
+/// still loads.
+private struct LossyScenePrimitive: Decodable {
+    let value: ScenePrimitive?
+    init(from decoder: Decoder) throws { value = try? ScenePrimitive(from: decoder) }
 }
 
 struct GeometryConfig: Codable, Sendable {
@@ -181,7 +184,8 @@ struct GeometryConfig: Codable, Sendable {
         position = try c.decodeIfPresent(SIMD3<Float>.self, forKey: .position) ?? .zero
         scale = try c.decodeIfPresent(Float.self, forKey: .scale) ?? 1.0
         scenePrimitives = Array(
-            (try c.decodeIfPresent([ScenePrimitive].self, forKey: .scenePrimitives) ?? [])
+            (try c.decodeIfPresent([LossyScenePrimitive].self, forKey: .scenePrimitives) ?? [])
+                .compactMap(\.value)
                 .prefix(ScenePrimitive.maximumCount)
         )
 

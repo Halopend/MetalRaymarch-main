@@ -25,10 +25,6 @@ enum FractalBrowseTab: String, CaseIterable, Sendable {
         case .customScenes: return "chevron.left.forwardslash.chevron.right"
         }
     }
-
-    /// Whether this view browses the scene store (rather than animations), and
-    /// therefore offers the scene folder categories in the sidebar.
-    var browsesScenes: Bool { self != .animated }
 }
 
 /// Category-ordered list of selectable formulas, used by both the Browse and
@@ -68,9 +64,11 @@ struct FractalGridView: View {
     #if os(macOS)
     @Environment(AppModel.self) private var appModel
     @State private var isHoldingSceneEditorAdjustment = false
+    @State private var isHoldingSceneDeletionAdjustment = false
     #endif
     let animationManager: AnimationManager?
     let presetManager: PresetManager?
+    let activeStaticSceneID: UUID?
     /// Filesystem-derived folder/category snapshot, so a folder with no scenes
     /// yet still appears as a category. Optional: hosts without one fall back
     /// to folder paths derived from loaded scenes.
@@ -89,20 +87,23 @@ struct FractalGridView: View {
     /// live: `sceneCatalogPresets` re-filters with the current opt-in.
     @AppStorage(MixedRealitySceneCatalogSettings.defaultsKey)
     private var includesMixedRealityScenes = false
-    @SceneStorage("FractalGridView.selectedStaticSceneID") private var selectedStaticSceneIDRaw: String?
     @SceneStorage("FractalGridView.selectedTag") private var selectedTag: String?
     /// Folder-derived category filter (e.g. "Caverns" or "Caverns/Ice Caves"),
     /// "/"-joined for `@SceneStorage`. nil means every category. Any folder
     /// created under Scenes/ (or the legacy Music Presets/) becomes a category
     /// here — see CONTENT_MODEL_PROPOSAL.md §2.4.
     @SceneStorage("FractalGridView.selectedCategory") private var selectedCategoryPathRaw: String?
-    @SceneStorage("FractalGridView.embeddedFormulaOnly") private var embeddedFormulaOnly = false
+    @SceneStorage("FractalGridView.sceneSourceFilter") private var sceneSourceFilter = "all"
     @State private var selectedStaticSceneForEdit: FractalPreset?
+    @State private var pendingSceneDeletion: FractalPreset?
+    @State private var isSceneDeleteConfirmationPresented = false
+    @State private var sceneDeletionPresentationTask: Task<Void, Never>?
     private let sceneColumns = [GridItem(.adaptive(minimum: 170, maximum: 280), spacing: 12)]
 
     init(
         animationManager: AnimationManager?,
         presetManager: PresetManager?,
+        activeStaticSceneID: UUID? = nil,
         libraryStore: LibraryStore? = nil,
         librarySelection: Binding<LibrarySidebarSelection>? = nil,
         usesListLayout: Bool = false,
@@ -114,6 +115,7 @@ struct FractalGridView: View {
     ) {
         self.animationManager = animationManager
         self.presetManager = presetManager
+        self.activeStaticSceneID = activeStaticSceneID
         self.libraryStore = libraryStore
         self.captureCurrentScene = captureCurrentScene
         self.usesListLayout = usesListLayout
@@ -153,17 +155,6 @@ struct FractalGridView: View {
             }
         )
     }
-
-    private var selectedStaticSceneID: UUID? {
-        get {
-            guard let selectedStaticSceneIDRaw else { return nil }
-            return UUID(uuidString: selectedStaticSceneIDRaw)
-        }
-        nonmutating set {
-            selectedStaticSceneIDRaw = newValue?.uuidString
-        }
-    }
-
 
     var body: some View {
         VStack(spacing: 10) {
@@ -207,11 +198,37 @@ struct FractalGridView: View {
             }
             if !stillExists { selectedCategoryPath = nil }
         }
-        .onDisappear { releaseSceneEditorAdjustment() }
+        .onDisappear {
+            releaseSceneEditorAdjustment()
+            finishSceneDeletion()
+        }
         .sheet(item: $selectedStaticSceneForEdit, onDismiss: releaseSceneEditorAdjustment) { preset in
             if let presetManager {
                 StaticSceneSettingsView(preset: preset, presetManager: presetManager, captureCurrentScene: captureCurrentScene)
             }
+        }
+        .confirmationDialog("Remove Scene?", isPresented: $isSceneDeleteConfirmationPresented, presenting: pendingSceneDeletion) { preset in
+            let isBundled = presetManager?.isBundledPreset(preset) == true
+            Button(isBundled ? "Hide Scene" : "Delete Scene", role: .destructive) {
+                if isBundled {
+                    presetManager?.hideBundledPreset(preset)
+                } else {
+                    presetManager?.deletePreset(preset)
+                }
+                finishSceneDeletion()
+            }
+            Button("Cancel", role: .cancel) { finishSceneDeletion() }
+        } message: { preset in
+            if presetManager?.isBundledPreset(preset) == true {
+                Text("\(preset.name) will be hidden from the scene library. You can restore it in Settings.")
+            } else {
+                Text("\(preset.name) will be permanently removed from your scene library.")
+            }
+        }
+        .onChange(of: isSceneDeleteConfirmationPresented) { _, isPresented in
+            // Also release the panel when the dialog is dismissed with Escape
+            // or by clicking outside it, without choosing either button.
+            if !isPresented { finishSceneDeletion() }
         }
     }
 
@@ -228,9 +245,7 @@ struct FractalGridView: View {
             browserHeader(
                 title: libraryScopeLabel,
                 systemImage: selectedCategoryPath == nil ? "square.grid.2x2" : "folder",
-                description: embeddedFormulaOnly
-                    ? "Scenes in this folder with an embedded formula."
-                    : "Scenes stored in this folder and its subfolders.",
+                description: "Scenes stored in this folder and its subfolders.",
                 current: currentSceneSelectionLabel(
                     selection: activeSelection,
                     visibleAnimationScenes: [],
@@ -239,7 +254,11 @@ struct FractalGridView: View {
                 accentColor: .teal
             )
 
-            if presets.isEmpty {
+            if presets.isEmpty, let status = presetManager?.loadingStatus {
+                LibraryLoadingBanner(status: status)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+            } else if presets.isEmpty {
                 ContentUnavailableView {
                     Label("No Scenes Here", systemImage: "folder")
                 } description: {
@@ -255,11 +274,19 @@ struct FractalGridView: View {
                             subtitle: preset.embeddedFormula?.name ?? preset.fractalType.displayName,
                             detail: staticSceneDetail(for: preset),
                             systemImage: "photo",
-                            thumbnailData: preset.thumbnailData,
                             tags: preset.tags,
-                            hasEmbeddedEffect: preset.embeddedFormula != nil,
+                            hasCustomDistanceEstimator: preset.embeddedFormula != nil,
+                            rating: preset.rating,
+                            onRate: { value in
+                                var rated = preset
+                                rated.rating = value
+                                _ = presetManager?.updatePreset(rated)
+                            },
                             isSelected: activeSelection == .staticPreset(preset.id),
-                            onEdit: staticSceneEditAction(for: preset)
+                            onEdit: staticSceneEditAction(for: preset),
+                            deleteTitle: sceneDeleteTitle(for: preset),
+                            onDelete: { requestSceneDeletion(preset) },
+                            revealURL: presetManager?.storedFileURL(for: preset.id)
                         ) {
                             selectStaticScenePreset(preset, using: animationManager)
                         }
@@ -297,7 +324,11 @@ struct FractalGridView: View {
                 accentColor: .purple
             )
 
-            if animatedScenes.isEmpty {
+            if animatedScenes.isEmpty, let status = animationManager?.loadingStatus {
+                LibraryLoadingBanner(status: status)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+            } else if animatedScenes.isEmpty {
                 ContentUnavailableView {
                     Label("No Animated Scenes", systemImage: AppIcons.sparklesRectangleStack)
                 } description: {
@@ -322,7 +353,7 @@ struct FractalGridView: View {
                             systemImage: scene.attachedSong == nil ? AppIcons.sparklesRectangleStack : AppIcons.musicNote,
                             tags: scene.tags,
                             showsFlashingWarning: scene.name.localizedCaseInsensitiveContains("ambient blur"),
-                            hasEmbeddedEffect: scene.embeddedFormula != nil,
+                            hasCustomDistanceEstimator: scene.embeddedFormula != nil,
                             isSelected: activeSelection == .animation(scene.id),
                             onEdit: onEditScene.map { editScene in
                                 { editScene(scene) }
@@ -340,156 +371,6 @@ struct FractalGridView: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.purple.opacity(0.08)))
     }
 
-    @ViewBuilder
-    private func jumpingOffScenesGrid(_ animationManager: AnimationManager) -> some View {
-        let staticScenePresets = jumpingOffPresets()
-        let activeSelection = currentSceneSelection(
-            currentScene: animationManager.currentScene,
-            visibleAnimationScenes: [],
-            staticScenePresets: staticScenePresets
-        )
-
-        VStack(alignment: .leading, spacing: 10) {
-            browserHeader(
-                title: "Jumping Off",
-                systemImage: AppIcons.photoOnRectangleAngled,
-                description: "Static starting points for exploring a region of the fractal.",
-                current: currentSceneSelectionLabel(
-                    selection: activeSelection,
-                    visibleAnimationScenes: [],
-                    staticScenePresets: staticScenePresets
-                ),
-                accentColor: .teal
-            )
-
-            if staticScenePresets.isEmpty {
-                emptySectionLabel("No jumping-off scenes saved")
-            } else {
-                sceneCollectionLayout {
-                    ForEach(Array(staticScenePresets.enumerated()), id: \.offset) { _, preset in
-                        sceneCard(
-                            title: preset.name,
-                            subtitle: preset.fractalType.displayName,
-                            detail: staticSceneDetail(for: preset),
-                            systemImage: AppIcons.photo,
-                            thumbnailData: preset.thumbnailData,
-                            tags: preset.tags,
-                            hasEmbeddedEffect: preset.embeddedFormula != nil,
-                            isSelected: activeSelection == .staticPreset(preset.id),
-                            onEdit: staticSceneEditAction(for: preset)
-                        ) {
-                            selectStaticScenePreset(preset, using: animationManager)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.teal.opacity(0.08)))
-    }
-
-    @ViewBuilder
-    private func mixedScenesGrid(_ animationManager: AnimationManager) -> some View {
-        let staticScenePresets = mixedScenePresets()
-        let activeSelection = currentSceneSelection(
-            currentScene: animationManager.currentScene,
-            visibleAnimationScenes: [],
-            staticScenePresets: staticScenePresets
-        )
-
-        VStack(alignment: .leading, spacing: 10) {
-            browserHeader(
-                title: "Mixed",
-                systemImage: "circle.dashed.inset.filled",
-                description: "Scenes authored for Mixed immersion — the fractal floats in your room over passthrough.",
-                current: currentSceneSelectionLabel(
-                    selection: activeSelection,
-                    visibleAnimationScenes: [],
-                    staticScenePresets: staticScenePresets
-                ),
-                accentColor: .mint
-            )
-
-            if staticScenePresets.isEmpty {
-                if includesMixedRealityScenes || PlatformProfile.current.platform == .visionOS {
-                    emptySectionLabel("No mixed-mode scenes yet — long-press any saved scene and enable Open in Mixed Immersion")
-                } else {
-                    // Reachable only through a stored tab selection on a host
-                    // where Mixed scenes are still hidden by the Settings gate.
-                    emptySectionLabel("Mixed scenes are authored for Vision Pro. Enable \"Vision Pro Mixed Scenes\" in Settings ▸ Display to browse them here.")
-                }
-            } else {
-                sceneCollectionLayout {
-                    ForEach(Array(staticScenePresets.enumerated()), id: \.offset) { _, preset in
-                        sceneCard(
-                            title: preset.name,
-                            subtitle: preset.fractalType.displayName,
-                            detail: staticSceneDetail(for: preset),
-                            systemImage: AppIcons.photo,
-                            thumbnailData: preset.thumbnailData,
-                            tags: preset.tags,
-                            hasEmbeddedEffect: preset.embeddedFormula != nil,
-                            isSelected: activeSelection == .staticPreset(preset.id),
-                            onEdit: staticSceneEditAction(for: preset)
-                        ) {
-                            selectStaticScenePreset(preset, using: animationManager)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.mint.opacity(0.08)))
-    }
-
-    @ViewBuilder
-    private func musicReactiveScenesGrid(_ animationManager: AnimationManager) -> some View {
-        let staticScenePresets = musicReactivePresets()
-        let activeSelection = currentSceneSelection(
-            currentScene: animationManager.currentScene,
-            visibleAnimationScenes: [],
-            staticScenePresets: staticScenePresets
-        )
-
-        VStack(alignment: .leading, spacing: 10) {
-            browserHeader(
-                title: "Music Reactive",
-                systemImage: AppIcons.musicNote,
-                description: "Honed-in presets with reactive mappings ready to drive the scene from audio.",
-                current: currentSceneSelectionLabel(
-                    selection: activeSelection,
-                    visibleAnimationScenes: [],
-                    staticScenePresets: staticScenePresets
-                ),
-                accentColor: .indigo
-            )
-
-            if staticScenePresets.isEmpty {
-                emptySectionLabel("No music-reactive presets saved")
-            } else {
-                sceneCollectionLayout {
-                    ForEach(Array(staticScenePresets.enumerated()), id: \.offset) { _, preset in
-                        sceneCard(
-                            title: preset.name,
-                            subtitle: preset.fractalType.displayName,
-                            detail: staticSceneDetail(for: preset),
-                            systemImage: AppIcons.musicNote,
-                            thumbnailData: preset.thumbnailData,
-                            tags: preset.tags,
-                            hasEmbeddedEffect: preset.embeddedFormula != nil,
-                            isSelected: activeSelection == .staticPreset(preset.id),
-                            onEdit: staticSceneEditAction(for: preset)
-                        ) {
-                            selectStaticScenePreset(preset, using: animationManager)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.indigo.opacity(0.08)))
-    }
-
     private func allStaticPresets() -> [FractalPreset] {
         (presetManager?.sceneCatalogPresets ?? []).filter { preset in
             // Skip transient utility entries if they ever leak into the shared preset list.
@@ -501,25 +382,11 @@ struct FractalGridView: View {
         allStaticPresets().filter {
             matchesSelectedTag($0.tags)
                 && matchesSelectedCategory($0)
-                && (!embeddedFormulaOnly || $0.embeddedFormula != nil)
+                && (sceneSourceFilter == "all"
+                    || (sceneSourceFilter == "builtIn") == (presetManager?.isBundledPreset($0) == true))
         }
     }
 
-    private func jumpingOffPresets() -> [FractalPreset] {
-        filteredStaticPresets().filter { $0.isJumpingOffPreset && $0.mixedModeScene != true }
-    }
-
-    private func musicReactivePresets() -> [FractalPreset] {
-        // Music-reactivity is a content trait, so an embedded-DE scene with
-        // mappings belongs here too — smart views do not partition.
-        filteredStaticPresets().filter { preset in
-            !preset.isJumpingOffPreset && preset.mixedModeScene != true
-        }
-    }
-
-    private func mixedScenePresets() -> [FractalPreset] {
-        filteredStaticPresets().filter { $0.mixedModeScene == true }
-    }
 
     @ViewBuilder
     private func sceneCollectionLayout<Content: View>(
@@ -547,6 +414,45 @@ struct FractalGridView: View {
             #endif
             selectedStaticSceneForEdit = preset
         }
+    }
+
+    private func sceneDeleteTitle(for preset: FractalPreset) -> String {
+        presetManager?.isBundledPreset(preset) == true ? "Hide Built-in Scene…" : "Delete Scene…"
+    }
+
+    private func requestSceneDeletion(_ preset: FractalPreset) {
+        sceneDeletionPresentationTask?.cancel()
+        #if os(macOS)
+        // The context menu stops holding the auto-hiding panel open when it
+        // closes. Keep the dialog's host mounted until confirmation finishes.
+        if !isHoldingSceneDeletionAdjustment {
+            isHoldingSceneDeletionAdjustment = true
+            appModel.beginMenuAdjustment()
+        }
+        #endif
+        pendingSceneDeletion = preset
+        // Let the context menu finish dismissing before presenting its follow-up.
+        sceneDeletionPresentationTask = Task { @MainActor in
+            do {
+                try await Task.sleep(for: .milliseconds(200))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            isSceneDeleteConfirmationPresented = true
+        }
+    }
+
+    private func finishSceneDeletion() {
+        sceneDeletionPresentationTask?.cancel()
+        sceneDeletionPresentationTask = nil
+        isSceneDeleteConfirmationPresented = false
+        pendingSceneDeletion = nil
+        #if os(macOS)
+        guard isHoldingSceneDeletionAdjustment else { return }
+        isHoldingSceneDeletionAdjustment = false
+        appModel.endMenuAdjustment()
+        #endif
     }
 
     private func releaseSceneEditorAdjustment() {
@@ -616,14 +522,6 @@ struct FractalGridView: View {
         )
     }
 
-    /// The selected *library* scope — not the smart view, which is always one.
-    private var sidebarSelection: LibrarySidebarSelection {
-        effectiveLibrarySelection.wrappedValue
-    }
-
-    /// Whether there is anything to choose besides "All".
-    private var hasCategories: Bool { sidebarSection.rows.count > 1 }
-
     private func selectLibraryScope(_ row: LibrarySidebarRow) {
         effectiveLibrarySelection.wrappedValue = row.selection
     }
@@ -655,17 +553,13 @@ struct FractalGridView: View {
         if currentKind == .scene || currentKind == .animation || !availableTags.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 if currentKind == .scene {
-                    Button {
-                        embeddedFormulaOnly.toggle()
-                    } label: {
-                        Label("Embedded Formula", systemImage: "chevron.left.forwardslash.chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(embeddedFormulaOnly ? Color.white : Color.secondary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(embeddedFormulaOnly ? Color.accentColor : Color.secondary.opacity(0.12)))
+                    Picker("Scene Source", selection: $sceneSourceFilter) {
+                        Text("All").tag("all")
+                        Text("Built-in").tag("builtIn")
+                        Text("Custom").tag("custom")
                     }
-                    .buttonStyle(.plain)
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("Switch between built-in and custom scenes")
                 }
 
                 if currentKind == .scene || currentKind == .animation {
@@ -757,24 +651,18 @@ struct FractalGridView: View {
         case .category(_, let path): return path.joined(separator: " / ")
         }
     }
-    private func emptySectionLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
-    }
+
     private func currentSceneSelection(
         currentScene: AnimationScene?,
         visibleAnimationScenes: [AnimationScene],
         staticScenePresets: [FractalPreset]
     ) -> FractalSceneSelection {
-        if let sceneID = currentScene?.id,
-           visibleAnimationScenes.contains(where: { $0.id == sceneID }) {
-            return .animation(sceneID)
+        if let sceneID = currentScene?.id {
+            return visibleAnimationScenes.contains(where: { $0.id == sceneID })
+                ? .animation(sceneID) : .none
         }
 
-        guard let staticID = selectedStaticSceneID,
+        guard let staticID = activeStaticSceneID,
               staticScenePresets.contains(where: { $0.id == staticID }) else {
             return .none
         }
@@ -799,7 +687,6 @@ struct FractalGridView: View {
     }
 
     private func selectScene(_ scene: AnimationScene, using animationManager: AnimationManager) {
-        selectedStaticSceneID = nil
         animationManager.currentScene = scene
         onLoadAnimationScene?(scene)
 #if os(visionOS)
@@ -818,22 +705,18 @@ struct FractalGridView: View {
     }
 
     private func selectStaticScenePreset(_ preset: FractalPreset, using animationManager: AnimationManager?) {
-        selectedStaticSceneID = preset.id
         animationManager?.clearCurrentSceneSelection()
         onLoadStaticScene?(preset)
     }
 
     private func staticSceneDetail(for preset: FractalPreset) -> String {
-        if preset.mixedModeScene == true {
-            return "Mixed immersion scene"
-        }
-        if preset.isCustomScenePreset {
-            return "Embedded formula"
-        }
-        if preset.hasMusicReactiveMappings {
-            return "Music-reactive preset"
-        }
-        return "Static starting scene"
+        let origin = presetManager?.isBundledPreset(preset) == true ? "Built-in" : "Custom"
+        let detail: String
+        if preset.mixedModeScene == true { detail = "Mixed immersion scene" }
+        else if preset.isCustomScenePreset { detail = "Embedded formula" }
+        else if preset.hasMusicReactiveMappings { detail = "Music-reactive preset" }
+        else { detail = "Static starting scene" }
+        return origin + " · " + detail
     }
 
     private func browserHeader(title: String, systemImage: String, description: String, current: String, accentColor: Color) -> some View {
@@ -882,20 +765,20 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, thumbnailData: Data? = nil, tags: [String] = [], showsFlashingWarning: Bool = false, hasEmbeddedEffect: Bool = false, isSelected: Bool, onEdit: (() -> Void)? = nil, action: @escaping () -> Void) -> some View {
+    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, revealURL: URL? = nil, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
                 if usesListLayout {
                     HStack(alignment: .top, spacing: 10) {
-                        sceneCardIcon(systemImage: systemImage, thumbnailData: thumbnailData)
+                        sceneCardIcon(systemImage: systemImage)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                if hasEmbeddedEffect { EmbeddedEffectBadge() }
                                 if showsFlashingWarning { FlashingLightIndicator() }
                             }
                             Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            Text(cardDetail(detail, hasCustomDistanceEstimator: hasCustomDistanceEstimator))
+                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                             SceneTagRow(tags: tags)
                             if isSelected {
                                 Label("Selected", systemImage: AppIcons.checkmarkCircleFill)
@@ -907,14 +790,13 @@ struct FractalGridView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 8) {
-                    sceneCardIcon(systemImage: systemImage, thumbnailData: thumbnailData)
+                    sceneCardIcon(systemImage: systemImage)
 
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(title)
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(2)
-                            if hasEmbeddedEffect { EmbeddedEffectBadge() }
                             if showsFlashingWarning {
                                 FlashingLightIndicator()
                                     .help("Contains flashing or rapidly changing light.")
@@ -928,7 +810,7 @@ struct FractalGridView: View {
                     }
                 }
 
-                Text(detail)
+                Text(cardDetail(detail, hasCustomDistanceEstimator: hasCustomDistanceEstimator))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -960,47 +842,61 @@ struct FractalGridView: View {
         .contentShape(Rectangle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
 
-        if let onEdit {
-            card
+        VStack(alignment: .leading, spacing: 5) {
+            if onEdit != nil || onDelete != nil {
+                card
                 .contextMenu {
-                    Button("Edit Scene…", systemImage: "slider.horizontal.3", action: onEdit)
+                    if let onEdit {
+                        Button("Edit Scene…", systemImage: "slider.horizontal.3", action: onEdit)
+                    }
+                    if let onDelete {
+                        if onEdit != nil { Divider() }
+                        Button(deleteTitle, systemImage: "trash", role: .destructive, action: onDelete)
+                    }
+#if os(macOS)
+                    if let revealURL {
+                        Button("Reveal in Finder", systemImage: "folder") {
+                            _ = PlatformFilePresentationAdapter.revealIfSupported(revealURL)
+                        }
+                    }
+#endif
                 }
                 .accessibilityAction(named: Text("Edit Scene")) {
-                    onEdit()
+                    onEdit?()
                 }
-        } else {
-            card
+            } else {
+                card
+            }
+            if let rating, let onRate {
+                HStack(spacing: 2) {
+                    ForEach(1...5, id: \.self) { value in
+                        Button {
+                            onRate(value)
+                        } label: {
+                            Image(systemName: value <= min(5, max(0, rating)) ? "star.fill" : "star")
+                                .font(.caption)
+                                .foregroundStyle(value <= rating ? Color.yellow : Color.secondary.opacity(0.65))
+                                .frame(minWidth: 22, minHeight: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Rate \(value) out of 5 stars")
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Scene rating")
+            }
         }
     }
 
-    @ViewBuilder
-    private func sceneCardIcon(systemImage: String, thumbnailData: Data?) -> some View {
-        if let thumbnailData,
-           let image = FractalPreset(id: UUID(), name: "Preview", thumbnailData: thumbnailData).thumbnailImage {
-            #if os(visionOS) || os(iOS)
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 40, height: 30)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1))
-            #elseif os(macOS)
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 40, height: 30)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1))
-            #else
-            Image(systemName: systemImage)
-                .font(.subheadline)
-                .frame(width: 18)
-            #endif
-        } else {
-            Image(systemName: systemImage)
-                .font(.subheadline)
-                .frame(width: 18)
-        }
+    private func cardDetail(_ detail: String, hasCustomDistanceEstimator: Bool) -> String {
+        hasCustomDistanceEstimator ? "Custom DE · \(detail)" : detail
+    }
+
+    private func sceneCardIcon(systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .font(.subheadline)
+            .frame(width: 18)
     }
 }
 
@@ -1015,30 +911,52 @@ private struct StaticSceneSettingsView: View {
     var captureCurrentScene: ((FractalPreset) -> FractalPreset)?
     @State private var parameterJSON = ""
     @State private var saveError: String?
+    @State private var currentTweaksApplied = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Scene") {
                     TextField("Name", text: $preset.name)
+                    LabeledContent("Source", value: presetManager.isBundledPreset(preset) ? "Built-in" : "External / Personal")
+                    Picker("Rating", selection: $preset.rating) {
+                        Text("Unrated").tag(0)
+                        ForEach(1...5, id: \.self) { value in
+                            Text(String(repeating: "★", count: value)).tag(value)
+                        }
+                    }
+                    Text("Changes to built-in scenes are saved in your library.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     if let captureCurrentScene {
-                        Button("Use Current Tweaks", systemImage: "arrow.down.doc") {
+                        Button(currentTweaksApplied ? "Current Tweaks Applied" : "Use Current Tweaks",
+                               systemImage: currentTweaksApplied ? "checkmark.circle.fill" : "arrow.down.doc") {
+                            currentTweaksApplied = false
                             do {
                                 try applyParameterDraft()
                                 preset = captureCurrentScene(preset)
                                 try refreshParameterDraft()
+                                currentTweaksApplied = true
                             } catch {
                                 saveError = error.localizedDescription
                             }
                         }
-                        Text("Copies the current live parameters into this draft. Save overwrites this scene; Cancel discards the draft.")
+                        Text(currentTweaksApplied
+                             ? "Current tweaks copied to this draft. Choose Save to keep them, or Cancel to discard them."
+                             : "Copies the current live parameters into this draft. Save overwrites this scene; Cancel discards the draft.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 Section("Parameters (JSON)") {
-                    TextEditor(text: $parameterJSON)
+                    TextEditor(text: Binding(
+                        get: { parameterJSON },
+                        set: {
+                            parameterJSON = $0
+                            currentTweaksApplied = false
+                        }
+                    ))
                         .font(.system(.caption, design: .monospaced))
                         .frame(height: 260)
                         .padding(6)
@@ -1128,9 +1046,8 @@ private struct StaticSceneSettingsView: View {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         var document = try JSONSerialization.jsonObject(with: encoder.encode(preset)) as! [String: Any]
-        // Keep image data out of the editor and make typed state authoritative,
-        // so legacy compatibility fields cannot undo edits to sceneState.
-        document.removeValue(forKey: "thumbnailData")
+        // Make typed state authoritative, so legacy compatibility fields
+        // cannot undo edits to sceneState.
         if preset.sceneState != nil {
             document["canonicalStateOnly"] = true
         }
@@ -1143,6 +1060,7 @@ private struct StaticSceneSettingsView: View {
             throw NSError(domain: "SceneEditor", code: 1, userInfo: [NSLocalizedDescriptionKey: "The scene ID cannot be changed."])
         }
         edited.name = preset.name
+        edited.rating = min(5, max(0, preset.rating))
         edited.tags = preset.tags
         edited.platformVisibility = preset.platformVisibility
         edited.jumpingOff = preset.jumpingOff
@@ -1152,7 +1070,6 @@ private struct StaticSceneSettingsView: View {
         }
         edited.categoryPath = preset.categoryPath
         edited.createdAt = preset.createdAt
-        edited.thumbnailData = preset.thumbnailData
         preset = edited
     }
 
@@ -1258,7 +1175,7 @@ struct FractalFormulaGrid: View {
 
     /// Reusable effects: library files only.
     private var libraryEntries: [EffectPickerEntry] {
-        EffectPickerCatalog.libraryEntries(formulaLibrary?.entries ?? [])
+        EffectPickerCatalog.libraryEntries((formulaLibrary?.entries ?? []).filter { $0.formula.effectKind != .surface })
     }
 
     private var sections: [EffectPickerSection] {

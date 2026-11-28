@@ -11,6 +11,7 @@ this script after dropping older scene files into Examples/Mixed:
     python3 Scripts/mark_mixed_scenes.py --check
 """
 import argparse
+import gzip
 import json
 import pathlib
 import sys
@@ -31,10 +32,13 @@ changed = 0
 unmarked = []
 for path in sorted(root.rglob("*.threshscene")):
     contents = path.read_bytes()
-    # Compressed scene files preserve the JSON marker from before compression.
-    # They use a binary envelope and cannot be parsed as UTF-8 here.
-    if contents.startswith(b"THRSCN01"):
-        continue
+    if contents.startswith(b"THRSCN"):
+        sys.exit(f"{path.name} uses the old private envelope; convert it first with "
+                 "Scripts/scenes.sh compress Threshold/Examples --recursive")
+    # Compressed scenes are ordinary gzip around the JSON.
+    compressed = contents.startswith(b"\x1f\x8b")
+    if compressed:
+        contents = gzip.decompress(contents)
     data = json.loads(contents.decode("utf-8"))
     if data.get("mixedModeScene") is True:
         continue
@@ -42,7 +46,13 @@ for path in sorted(root.rglob("*.threshscene")):
         unmarked.append(path.relative_to(root.parent.parent.parent))
         continue
     data["mixedModeScene"] = True
-    path.write_text(json.dumps(data, indent=2, sort_keys=False) + "\n")
+    if compressed:
+        # Keep the file compressed, in the compact form the app writes; no
+        # timestamp, so the output is reproducible.
+        text = json.dumps(data, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+        path.write_bytes(gzip.compress(text.encode("utf-8"), compresslevel=9, mtime=0))
+    else:
+        path.write_text(json.dumps(data, indent=2, sort_keys=False) + "\n")
     changed += 1
     print(f"marked {path.name}")
 

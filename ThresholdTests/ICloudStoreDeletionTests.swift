@@ -27,6 +27,47 @@ import Foundation
 @Suite(.serialized)
 struct ICloudStoreDeletionTests {
 
+    @Test("Preset scans and deletion accept mixed-case canonical and legacy extensions")
+    func mixedCasePresetFiles() async throws {
+        let root = makeStoreRoot()
+        defer { teardown(root) }
+        try markPresetStoreAsSeeded(root)
+        let manager = PresetManager()
+
+        for ext in ["THRESH", "ThreshScene", "THRESHMP"] {
+            let preset = FractalPreset(name: "Mixed-case \(ext)")
+            let url = StorageLocation.scenesDir(root).appendingPathComponent("\(preset.id).\(ext)")
+            try SceneFileCodec.encode(preset, encoder: isoEncoder).write(to: url)
+            await manager.loadPresetsNow()
+            #expect(manager.presets.contains { $0.id == preset.id })
+
+            manager.deletePreset(preset)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            while FileManager.default.fileExists(atPath: url.path), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
+    @Test("Animation scans and deletion accept mixed-case canonical and legacy extensions")
+    func mixedCaseAnimationFiles() async throws {
+        let root = makeStoreRoot()
+        defer { teardown(root) }
+        let manager = AnimationManager()
+
+        for ext in ["THRESHANIM", "ThreshAnimV"] {
+            let scene = AnimationScene(name: "Mixed-case \(ext)")
+            let url = StorageLocation.animationsDir(root).appendingPathComponent("\(scene.id).\(ext)")
+            try SceneFileCodec.encode(scene, encoder: isoEncoder).write(to: url)
+            await manager.reloadUserScenesFromStoreNow()
+            #expect(manager.userScenes.contains { $0.id == scene.id })
+
+            manager.deleteScene(scene)
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
     @Test("Unknown File Provider status is hydrated without blocking on large placeholders")
     func unknownFileProviderStatusPolicy() {
         #expect(StorePlaceholderReadPolicy.requiresHydration(
@@ -77,10 +118,6 @@ struct ICloudStoreDeletionTests {
             .appendingPathComponent("ThresholdStoreTest-\(UUID().uuidString)", isDirectory: true)
         StorageLocation.shared.ensureLayout(at: root)
         StorageLocation.shared.testRootOverride = root
-        // Skip legacy-blob migration so the temp store starts clean and
-        // deterministic regardless of the host machine's real Documents.
-        UserDefaults.standard.set(true, forKey: "Scene.legacyMigrated")
-        UserDefaults.standard.set(true, forKey: "Preset.legacyMigrated")
         return root
     }
 
@@ -92,15 +129,6 @@ struct ICloudStoreDeletionTests {
     /// Mark a harness store as having received every built-in catalog update so
     /// tests that are unrelated to catalog seeding stay small and deterministic.
     private func markPresetStoreAsSeeded(_ root: URL) throws {
-        try markPresetStoreAsSeededBeforeWSceneEdgeDetectionFix(root)
-        try Data("[]".utf8).write(
-            to: root.appendingPathComponent(PresetManager.wSceneEdgeDetectionFixMarkerFileName)
-        )
-    }
-
-    /// Simulate a store seeded by the release immediately before the targeted
-    /// `w` edge-contour correction.
-    private func markPresetStoreAsSeededBeforeWSceneEdgeDetectionFix(_ root: URL) throws {
         let seenIDs = PresetManager.bundledPresetsForBenchmark().map(\.id)
         try isoEncoder.encode(seenIDs).write(
             to: root.appendingPathComponent(PresetManager.bundledCatalogMarkerFileName)
@@ -164,22 +192,6 @@ struct ICloudStoreDeletionTests {
         return nil
     }
 
-    private func legacyWScene() -> FractalPreset {
-        let edge = EdgeDetectionEffect(
-            enabled: true,
-            strength: 0.98378974,
-            threshold: 0.10392282,
-            softness: 0.043115318,
-            windowRadius: 3
-        )
-        var preset = FractalPreset(id: PresetManager.wSceneID, name: "w")
-        preset.edgeDetectionEffect = edge
-        var sceneState = SceneState()
-        sceneState.lighting.edgeDetectionEffect = edge
-        preset.sceneState = sceneState
-        return preset
-    }
-
     // MARK: - Scenes
 
     @Test("A routine scene edit does NOT delete an unknown store file (the bug)")
@@ -241,6 +253,24 @@ struct ICloudStoreDeletionTests {
         #expect(!sceneFileExists(id: a.id, in: root))
     }
 
+    @Test("Animation startup yields while the bundle is loading and clears its status")
+    func animationStartupIsAsynchronous() async throws {
+        let root = makeStoreRoot()
+        defer { teardown(root) }
+        let gate = LibraryTestGate<BundledAnimationCollection>()
+        let manager = AnimationManager(loadBundledScenes: { await gate.wait() })
+        #expect(manager.loadingStatus != nil)
+        await gate.waitUntilRequested()
+        // This main-actor work runs while loading is suspended, just like UI input.
+        let authored = manager.createScene(name: "Created during loading")
+        #expect(manager.userScenes.contains { $0.id == authored.id })
+        await gate.release(BundledAnimationCollection(scenes: []))
+        await manager.waitForLibraryLoad()
+        await manager.reloadUserScenesFromStoreNow()
+        #expect(manager.loadingStatus == nil)
+        #expect(manager.userScenes.contains { $0.id == authored.id })
+    }
+
     // MARK: - Presets
 
     @Test("A successful preset save reports durable storage")
@@ -288,8 +318,10 @@ struct ICloudStoreDeletionTests {
         defer { teardown(root) }
 
         let mgr = PresetManager()
-        let keep = mgr.importPreset(FractalPreset(name: "Keep"))
-        let drop = mgr.importPreset(FractalPreset(name: "Drop"))
+        let keep = FractalPreset(name: "Keep")
+        let drop = FractalPreset(name: "Drop")
+        #expect(mgr.importPreset(keep) == .saved)
+        #expect(mgr.importPreset(drop) == .saved)
         let foreign = FractalPreset(name: "FromOtherDevice")
         try plantPreset(foreign, in: root)
 
@@ -306,6 +338,81 @@ struct ICloudStoreDeletionTests {
         #expect(presetFileExists(id: keep.id, in: root))
         #expect(!presetFileExists(id: drop.id, in: root), "an explicitly dropped preset's file is removed")
         #expect(presetFileExists(id: foreign.id, in: root), "an unknown store file is never removed by replaceAll")
+    }
+
+    @Test("Overlapping rename cleanups keep the newest file, including a reused name")
+    func latestPresetWriteSurvivesCleanup() async throws {
+        let root = makeStoreRoot()
+        try markPresetStoreAsSeeded(root)
+        defer { teardown(root) }
+        let manager = PresetManager()
+        await manager.loadPresetsNow()
+        var preset = FractalPreset(name: "Original")
+        #expect(manager.importPreset(preset) == .saved)
+        let foreign = FractalPreset(name: "Other device")
+        try plantPreset(foreign, in: root)
+        for index in 0..<30 {
+            preset.name = index.isMultiple(of: 2) ? "Renamed" : "Original"
+            #expect(manager.updatePreset(preset) == .saved)
+        }
+        await manager.waitForPendingFileOperations()
+        await manager.loadPresetsNow()
+        #expect(manager.presets.first { $0.id == preset.id }?.name == "Original")
+        #expect(presetFileExists(id: preset.id, in: root))
+        #expect(presetFileExists(id: foreign.id, in: root))
+
+        manager.deletePreset(preset)
+        preset.name = "Restored"
+        #expect(manager.importPreset(preset) == .saved)
+        await manager.waitForPendingFileOperations()
+        await manager.loadPresetsNow()
+        #expect(manager.presets.first { $0.id == preset.id }?.name == "Restored")
+        #expect(presetFileExists(id: preset.id, in: root))
+        #expect(manager.loadingStatus == nil)
+    }
+
+    @Test("Import failure is reported without a saved-looking preset")
+    func presetImportFailureIsVisible() throws {
+        let blocker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("not a directory".utf8).write(to: blocker)
+        StorageLocation.shared.testRootOverride = blocker
+        defer {
+            StorageLocation.shared.testRootOverride = nil
+            try? FileManager.default.removeItem(at: blocker)
+        }
+        let manager = PresetManager()
+        let preset = FractalPreset(name: "Cannot import")
+        guard case .failed(let detail) = manager.importPreset(preset) else {
+            Issue.record("Expected import to report the failed write")
+            return
+        }
+        #expect(!detail.isEmpty)
+        #expect(!manager.presets.contains { $0.id == preset.id })
+    }
+
+    @Test("Failed external imports keep their sheet open on direct and deferred paths")
+    func failedExternalImportKeepsSheetOpen() async throws {
+        let blocker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("not a directory".utf8).write(to: blocker)
+        StorageLocation.shared.testRootOverride = blocker
+        defer {
+            StorageLocation.shared.testRootOverride = nil
+            try? FileManager.default.removeItem(at: blocker)
+        }
+        let app = AppModel()
+        let preset = FractalPreset(name: "Cannot import")
+        let request = ExternalFileImportRequest(fileName: "test.thresh", fileExtension: "thresh", payload: .preset(preset))
+        let options: AppModel.StaticSceneLoadOptions = [.saveToLibrary, .closeExternalSheet]
+        app.pendingExternalImport = request
+        let previousScale = app.renderSettings.scale
+        await app.applyLoadedScene(preset, options: options)
+        #expect(app.pendingExternalImport?.id == request.id)
+        #expect(app.errorReporter.currentError != nil)
+        #expect(app.renderSettings.scale == previousScale)
+        app.queuePresetApplyAfterFormulaActivation(preset, options: options)
+        #expect(app.pendingExternalImport?.id == request.id)
+        #expect(app.pendingPresetForActivation == nil)
+        #expect(!app.presetManager.presets.contains { $0.id == preset.id })
     }
 
     @Test("New bundled presets are discovered automatically and seed only once")
@@ -347,71 +454,5 @@ struct ICloudStoreDeletionTests {
         await manager.loadPresetsNow()
         #expect(!presetFileExists(id: mountain.id, in: root),
                 "an automatically discovered preset must not resurrect after deletion")
-    }
-
-    @Test("Legacy w scene disables only its shipped synthetic edge contour")
-    func legacyWSceneEdgeDetectionMigrates() async throws {
-        let root = makeStoreRoot()
-        try markPresetStoreAsSeededBeforeWSceneEdgeDetectionFix(root)
-        defer { teardown(root) }
-
-        try plantPreset(legacyWScene(), in: root)
-        let manager = PresetManager()
-        await manager.loadPresetsNow()
-
-        let migrated = try #require(storedPreset(id: PresetManager.wSceneID, in: root))
-        let flat = try #require(migrated.edgeDetectionEffect)
-        #expect(!flat.enabled)
-        #expect(flat.strength == 0)
-        #expect(flat.threshold == 0.10392282)
-        #expect(flat.softness == 0.043115318)
-        #expect(flat.windowRadius == 3)
-
-        let canonical = migrated.sceneState?.lighting.edgeDetectionEffect
-        #expect(canonical?.isActive == false)
-        #expect(canonical?.threshold == 0.10392282)
-        #expect(canonical?.softness == 0.043115318)
-        #expect(canonical?.windowRadius == 3)
-        #expect(FileManager.default.fileExists(atPath: root
-            .appendingPathComponent(PresetManager.wSceneEdgeDetectionFixMarkerFileName).path))
-    }
-
-    @Test("Custom w edge settings are never overwritten by the contour migration")
-    func customWSceneEdgeDetectionRemainsUntouched() async throws {
-        let root = makeStoreRoot()
-        try markPresetStoreAsSeededBeforeWSceneEdgeDetectionFix(root)
-        defer { teardown(root) }
-
-        var custom = legacyWScene()
-        var edge = try #require(custom.edgeDetectionEffect)
-        edge.strength = 0.6
-        custom.edgeDetectionEffect = edge
-        var sceneState = try #require(custom.sceneState)
-        sceneState.lighting.edgeDetectionEffect = edge
-        custom.sceneState = sceneState
-        try plantPreset(custom, in: root)
-
-        let manager = PresetManager()
-        await manager.loadPresetsNow()
-
-        let stored = try #require(storedPreset(id: PresetManager.wSceneID, in: root))
-        #expect(stored.edgeDetectionEffect == edge)
-        #expect(stored.sceneState?.lighting.edgeDetectionEffect == edge)
-        #expect(FileManager.default.fileExists(atPath: root
-            .appendingPathComponent(PresetManager.wSceneEdgeDetectionFixMarkerFileName).path))
-    }
-
-    @Test("Deleted w scene stays deleted during the contour migration")
-    func missingWSceneIsNotReseededByContourMigration() async throws {
-        let root = makeStoreRoot()
-        try markPresetStoreAsSeededBeforeWSceneEdgeDetectionFix(root)
-        defer { teardown(root) }
-
-        let manager = PresetManager()
-        await manager.loadPresetsNow()
-
-        #expect(!presetFileExists(id: PresetManager.wSceneID, in: root))
-        #expect(FileManager.default.fileExists(atPath: root
-            .appendingPathComponent(PresetManager.wSceneEdgeDetectionFixMarkerFileName).path))
     }
 }

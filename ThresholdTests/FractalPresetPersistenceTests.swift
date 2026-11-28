@@ -11,11 +11,7 @@
 //  exception: the Bound-to-Space room clip — its enable+mode are scene-authored
 //  art (round-trip tested below). The manual room dims ride along for now, but
 //  intent (2026-07-04) is auto-sizing from the sensed room, manual dims a
-//  Mac/dev fallback — see REBUILD_ARCHITECTURE.md §4.5. Environment Scrunch's
-//  PARAMETERS (mode/strength/reach/contain) are now scene-authored too (reverses
-//  the earlier envScrunchStaysDeviceLocal decision, TECH_DEBT.md #14) — round-trip
-//  tested below. Only the scanned-room SDF grid stays live/device-local: it
-//  describes the user's physical space and is never serialized.
+//  Mac/dev fallback — see REBUILD_ARCHITECTURE.md §4.5.
 //
 
 import Testing
@@ -325,97 +321,40 @@ struct FractalPresetPersistenceTests {
         #expect(fresh.boundingShapeType == SafetyBubbleShapePreset.icosahedron.storedValue)
     }
 
-    @Test("Environment Scrunch PARAMETERS survive fromSettings → encode → decode → scene-load apply")
-    func envScrunchRoundTrip() throws {
-        // The scrunch look (mode/strength/reach/contain) travels with the scene,
-        // like the bounding fields. The scanned-room grid itself is not part of
-        // the preset — only these parameters.
-        let settings = RenderSettings()
-        settings.fractalType = .mandelbox
-        settings.envScrunchEnabled = true                 // default false
-        settings.envScrunchMode = 1                       // Shell (default 0)
-        settings.envScrunchStrength = 0.6                 // default 0.8
-        settings.envScrunchReach = 1.0                    // default 0.75
-        settings.envScrunchContain = 2                    // soft blend (default 0)
-        settings.envScrunchContainFeather = 0.2           // default 0.1
-
-        let preset = FractalPreset.fromSettings(settings, name: "Scrunched")
-        let data = try JSONEncoder().encode(preset)
-        let decoded = try JSONDecoder().decode(FractalPreset.self, from: data)
-
-        #expect(decoded.envScrunchEnabled == true)
-        #expect(decoded.envScrunchMode == 1)
-        #expect(abs((decoded.envScrunchStrength ?? -1) - 0.6) < 1e-5)
-        #expect(abs((decoded.envScrunchReach ?? -1) - 1.0) < 1e-5)
-        #expect(decoded.envScrunchContain == 2)
-        #expect(abs((decoded.envScrunchContainFeather ?? -1) - 0.2) < 1e-5)
-
-        let fresh = RenderSettings()
-        fresh.fractalType = .mandelbox
-        decoded.apply(to: fresh, includePerformance: false)   // the scene-switch path
-
-        #expect(fresh.envScrunchEnabled == true)
-        #expect(fresh.envScrunchMode == 1)
-        #expect(abs(fresh.envScrunchStrength - 0.6) < 1e-5)
-        #expect(abs(fresh.envScrunchReach - 1.0) < 1e-5)
-        #expect(fresh.envScrunchContain == 2)
-        #expect(abs(fresh.envScrunchContainFeather - 0.2) < 1e-5)
-
-        // AUTHORITATIVE: a scene WITHOUT scrunch clears it back to the default,
-        // rather than leaking the previous scene's scrunch forward.
-        let bare = FractalPreset(name: "Bare")
-        let user = RenderSettings()
-        user.envScrunchEnabled = true
-        user.envScrunchStrength = 0.9
-        bare.apply(to: user, includePerformance: false)
-        #expect(user.envScrunchEnabled == false)
-        #expect(abs(user.envScrunchStrength - 0.8) < 1e-5)
-    }
-
-    @Test("Containment mode round-trips: a Surroundings scene stays UNBOUNDED on load")
+    @Test("Containment mode round-trips: an Open scene stays UNBOUNDED on load")
     func containmentModeRoundTrip() throws {
-        // The Containment concept (MixedContainment) is derived from two saved
-        // flags — boundingShapeEnabled (Bounded) and envScrunchEnabled
-        // (Surroundings). This pins the intent the picker exists for: a scene
-        // deliberately authored UNBOUNDED (Surroundings — bounding off, scrunch
-        // on) must NOT be forced back to Bounded on load. The bounding-shape
-        // apply defaults an ABSENT flag to `mixedModeScene == true`, so the
-        // saved explicit `false` is what keeps a Mixed scene unbounded.
-        let surroundings = RenderSettings()
-        surroundings.fractalType = .mandelbox
-        surroundings.boundingSphereSkipEnabled = false   // no bounding shape
-        surroundings.envScrunchEnabled = true            // grounded to the room
-        surroundings.envScrunchContain = 2               // Blend
+        // A scene deliberately authored UNBOUNDED must NOT be forced back to
+        // Bounded on load. The bounding-shape apply defaults an ABSENT flag to
+        // `mixedModeScene == true`, so the saved explicit `false` is what keeps
+        // a Mixed scene unbounded.
+        let open = RenderSettings()
+        open.fractalType = .mandelbox
+        open.boundingSphereSkipEnabled = false   // no bounding shape
 
-        let preset = FractalPreset.fromSettings(surroundings, name: "Grounded")
+        let preset = FractalPreset.fromSettings(open, name: "Open")
         let decoded = try JSONDecoder().decode(
             FractalPreset.self, from: try JSONEncoder().encode(preset))
 
         // Explicit false is saved (not nil) so load can't fall back to the
         // Mixed→Bounded default.
         #expect(decoded.boundingShapeEnabled == false)
-        #expect(decoded.envScrunchEnabled == true)
 
         let fresh = RenderSettings()
         fresh.fractalType = .mandelbox
         fresh.boundingSphereSkipEnabled = true           // a Bounded scene was live before
         decoded.apply(to: fresh, includePerformance: false)
 
-        #expect(fresh.boundingSphereSkipEnabled == false, "Surroundings scene must load unbounded, not forced back to Bounded")
-        #expect(fresh.envScrunchEnabled == true)
-        #expect(fresh.envScrunchContain == 2)
+        #expect(fresh.boundingSphereSkipEnabled == false, "Open scene must load unbounded, not forced back to Bounded")
 
         // And a Bounded scene loading afterward flips it back — no leak.
         let bounded = RenderSettings()
         bounded.fractalType = .mandelbox
         bounded.boundingSphereSkipEnabled = true
-        bounded.envScrunchEnabled = false
         let boundedDecoded = try JSONDecoder().decode(
             FractalPreset.self, from: try JSONEncoder().encode(
                 FractalPreset.fromSettings(bounded, name: "Held")))
         boundedDecoded.apply(to: fresh, includePerformance: false)
         #expect(fresh.boundingSphereSkipEnabled == true)
-        #expect(fresh.envScrunchEnabled == false)
     }
 
     @Test("Scene apply is ORDER-INDEPENDENT: loading A then B equals loading B fresh")
@@ -548,11 +487,6 @@ struct FractalPresetPersistenceTests {
         expectNoLeak(try recapture(legacyFresh), try recapture(legacyChained), label: "legacy B")
     }
 
-    // NOTE: the former `envScrunchStaysDeviceLocal` test was removed 2026-07-05
-    // when scrunch PARAMETERS became scene-authored (see envScrunchRoundTrip
-    // above and the file header). Only the scanned-room SDF grid stays live/
-    // device-local — it is never part of a FractalPreset in the first place.
-
     @Test("Composable Transformations STACK survives fromSettings → encode → decode → apply (order + per-op params)")
     func transformationsStackRoundTrip() throws {
         let settings = RenderSettings()
@@ -680,7 +614,11 @@ struct FractalPresetPersistenceTests {
 
         // A deconstructed Mandelbox recurrence occupies three packed ops regardless
         // of iteration count; the first op carries group length + repeat count.
-        let recurrence = MandelboxConstructionStage.sixIterations.stack
+        let recurrence = warpGroup([
+            warpOp(.boxFold, p1: 1.0),
+            warpOp(.sphereFold, strength: 1.0, p1: 0.5, p2: 1.0),
+            warpOp(.scale, strength: -1.5),
+        ], iterations: 6, mode: .mandelboxRecurrence)
         let packedRecurrence = cSpaceWarpStack(from: recurrence)
         #expect(packedRecurrence.count == 3)
         withUnsafePointer(to: packedRecurrence.ops) { tuplePtr in
@@ -697,28 +635,54 @@ struct FractalPresetPersistenceTests {
         }
     }
 
-    @Test("Mandelbox construction progresses from primitive techniques to recurrence")
-    func mandelboxConstructionStages() {
-        #expect(MandelboxConstructionStage.primitive.stack.isEmpty)
-        #expect(MandelboxConstructionStage.boxFold.stack.map(\.kind) == [.boxFold])
-        #expect(MandelboxConstructionStage.sphereFold.stack.map(\.kind) == [.boxFold, .sphereFold])
-        #expect(MandelboxConstructionStage.scaled.stack.map(\.kind) == [.boxFold, .sphereFold, .scale])
-        let three = MandelboxConstructionStage.threeIterations.stack
-        #expect(three.map(\.kind) == [.boxFold, .sphereFold, .scale])
-        #expect(three.first?.groupID != nil)
-        #expect(three.allSatisfy { $0.groupID == three.first?.groupID })
-        #expect(three.allSatisfy { $0.effectiveGroupIterations == 3 })
-        #expect(three.allSatisfy { $0.effectiveGroupMode == .mandelboxRecurrence })
-        let six = MandelboxConstructionStage.sixIterations.stack
-        #expect(six.count == 3)
-        #expect(six.allSatisfy { $0.effectiveGroupIterations == 6 })
+    @Test("Current primitive scenes preserve authored dimensions through file round trips")
+    func primitiveDimensionsRoundTrip() throws {
+        for kind in FractalPrimitiveKind.allCases {
+            let settings = RenderSettings()
+            settings.fractalType = .constructionPrimitive
+            var params = kind.bundledFormulaParams
+            FormulaCatalog.setParam(&params, index: 1, value: 3.25)
+            FormulaCatalog.setParam(&params, index: 2, value: 0.65)
+            settings.formulaParams = params
+            let preset = FractalPreset.fromSettings(settings, name: kind.name, embeddedFormula: kind.formula)
+            let restored = try SceneFileCodec.decode(FractalPreset.self,
+                from: SceneFileCodec.encode(preset, encoder: JSONEncoder()), decoder: JSONDecoder())
+            #expect(restored.formulaParamValues?[0] == Float(kind.selector))
+            #expect(restored.formulaParamValues?[1] == 3.25)
+            #expect(restored.formulaParamValues?[2] == 0.65)
+            #expect(restored.sceneState?.geometry.formulaParams.params.1 == 3.25)
+            #expect(restored.sceneState?.geometry.formulaParams.params.2 == 0.65)
+        }
+    }
+
+    @Test("Legacy primitive dimensions migrate once, including both box dimensions")
+    func legacyPrimitiveDimensionsRoundTrip() throws {
+        let settings = RenderSettings()
+        settings.fractalType = .custom
+        var params = FractalTypeDescriptor.baseFormulaParams()
+        FormulaCatalog.setParam(&params, index: 0, value: 4.5)
+        FormulaCatalog.setParam(&params, index: 1, value: 0.7)
+        settings.formulaParams = params
+        var preset = FractalPreset.fromSettings(settings, name: "Legacy box",
+                                               embeddedFormula: FractalPrimitiveKind.box.formula)
+        // A second decode must preserve the migrated layout rather than shifting it again.
+        for _ in 0..<2 {
+            preset = try JSONDecoder().decode(FractalPreset.self, from: JSONEncoder().encode(preset))
+            #expect(preset.formulaParamValues?[0] == 1)
+            #expect(preset.formulaParamValues?[1] == 4.5)
+            #expect(preset.formulaParamValues?[2] == 0.7)
+            #expect(preset.sceneState?.geometry.formulaParams.params.1 == 4.5)
+            #expect(preset.sceneState?.geometry.formulaParams.params.2 == 0.7)
+        }
     }
 
     @Test("Legacy runtime-compiled primitive scenes migrate to the precompiled type")
     func constructionPrimitiveSceneMigration() throws {
         let settings = RenderSettings()
-        settings.fractalType = .constructionPrimitive
-        settings.formulaParams = FractalPrimitiveKind.mandelboxSeed.bundledFormulaParams
+        settings.fractalType = .custom
+        var legacyParams = FractalTypeDescriptor.baseFormulaParams()
+        FormulaCatalog.setParam(&legacyParams, index: 0, value: 3.75)
+        settings.formulaParams = legacyParams
         let preset = FractalPreset.fromSettings(
             settings,
             name: "Legacy construction",
@@ -736,7 +700,8 @@ struct FractalPresetPersistenceTests {
         #expect(migrated.fractalType == .constructionPrimitive)
         #expect(migrated.sceneState?.geometry.fractalType == .constructionPrimitive)
         #expect(migrated.formulaParamValues?[0] == 4)
-        #expect(migrated.formulaParamValues?[1] == 2.5)
+        #expect(migrated.formulaParamValues?[1] == 3.75)
+        #expect(migrated.sceneState?.geometry.formulaParams.params.1 == 3.75)
     }
 
     @Test("Primitive scenes embedding an older payload revision restore as the primitive, not .custom")
@@ -855,11 +820,13 @@ struct FractalPresetPersistenceTests {
         var dead = SpaceWarpOpValue(kind: .mirror); dead.strength = 0
         #expect(SpaceWarpStackSimplifier.simplify([dead, full(.twist)]).count == 1)
 
-        // R2 — idempotent folds collapse at full strength with identical params…
+        // R2 — the full-strength mirror is exactly idempotent, including its DE.
         #expect(SpaceWarpStackSimplifier.simplify([full(.mirror), full(.mirror)]).count == 1)
         #expect(SpaceWarpStackSimplifier.simplify([full(.mirror), full(.mirror), full(.mirror)]).count == 1)
-        #expect(SpaceWarpStackSimplifier.simplify([full(.shells), full(.shells)]).count == 1)
-        #expect(SpaceWarpStackSimplifier.simplify([full(.scaleRepeat, p1: 2), full(.scaleRepeat, p1: 2)]).count == 1)
+        // Radial folds have floating-point boundaries and small-radius behavior
+        // that make real-number idempotence insufficient to remove an evaluation.
+        #expect(SpaceWarpStackSimplifier.simplify([full(.shells), full(.shells)]).count == 2)
+        #expect(SpaceWarpStackSimplifier.simplify([full(.scaleRepeat, p1: 2), full(.scaleRepeat, p1: 2)]).count == 2)
         // …but NOT when blended (mix at t<1 is not idempotent)…
         var half1 = SpaceWarpOpValue(kind: .mirror); half1.strength = 0.5
         var half2 = SpaceWarpOpValue(kind: .mirror); half2.strength = 0.5
@@ -873,12 +840,10 @@ struct FractalPresetPersistenceTests {
         // GUARD: Coxeter's iterative fold isn't exactly idempotent — stays separate.
         #expect(SpaceWarpStackSimplifier.simplify([full(.coxeter), full(.coxeter)]).count == 2)
 
-        // R3 — parallel twists add; non-parallel and cross-kind do not fuse.
+        // Twists must retain both DE updates even when their axes match exactly.
         var tA = SpaceWarpOpValue(kind: .twist); tA.strength = 0.6; tA.axis = SIMD3(0, 1, 0)
         var tB = SpaceWarpOpValue(kind: .twist); tB.strength = 0.6; tB.axis = SIMD3(0, 2, 0)  // same dir, longer
-        let fused = SpaceWarpStackSimplifier.simplify([tA, tB])
-        #expect(fused.count == 1)
-        #expect(abs(fused[0].strength - 1.2) < 1e-4)   // θ₁+θ₂
+        #expect(SpaceWarpStackSimplifier.simplify([tA, tB]) == [tA, tB])
         var tC = SpaceWarpOpValue(kind: .twist); tC.axis = SIMD3(1, 0, 0)
         #expect(SpaceWarpStackSimplifier.simplify([tA, tC]).count == 2)   // different axis
         #expect(types([full(.mirror), full(.twist)]).count == 2)          // different kind
@@ -889,15 +854,17 @@ struct FractalPresetPersistenceTests {
 
         // Idempotent: simplify∘simplify == simplify.
         let once = SpaceWarpStackSimplifier.simplify([full(.mirror), full(.mirror), tA, tB, dead])
-        #expect(SpaceWarpStackSimplifier.simplify(once).map { $0.type } == once.map { $0.type })
+        #expect(SpaceWarpStackSimplifier.simplify(once) == once)
 
-        // End-to-end: the packed GPU buffer reflects the collapse (count + summed twist).
+        // End-to-end: the packed GPU buffer retains both twist evaluations.
         let packedTwist = cSpaceWarpStack(from: [tA, tB])
-        #expect(packedTwist.count == 1)
+        #expect(packedTwist.count == 2)
         withUnsafePointer(to: packedTwist.ops) { tuplePtr in
             tuplePtr.withMemoryRebound(to: SpaceWarpOp.self, capacity: Int(kMaxSpaceWarpOps)) { base in
                 #expect(base[0].type == SpaceWarpKind.twist.rawValue)
-                #expect(abs(base[0].strength - 1.2) < 1e-4)
+                #expect(base[0].strength == tA.strength)
+                #expect(base[1].type == SpaceWarpKind.twist.rawValue)
+                #expect(base[1].strength == tB.strength)
             }
         }
         #expect(cSpaceWarpStack(from: [full(.mirror), full(.mirror)]).count == 1)
@@ -969,28 +936,6 @@ struct FractalPresetPersistenceTests {
         #expect(coxeterSymmetryName(p: 5, q: 4) == "Hyperbolic")
     }
 
-    @Test("Affine Coxeter parser: named groups → rank, renderability, aliases")
-    func affineCoxeterParser() throws {
-        // Renderable (tiles ≤ 3-D), catalogued symbols.
-        guard case let .ok(c3) = AffineCoxeter.parse("C3~") else { Issue.record("C3~ should parse"); return }
-        #expect(c3.rank == 3 && c3.actingDim == 3 && c3.coxeterSymbol == "[4,3,4]")
-        guard case let .ok(g2) = AffineCoxeter.parse("G2~") else { Issue.record("G2~ should parse"); return }
-        #expect(g2.rank == 2 && g2.coxeterSymbol == "[6,3]")
-        // Tilde optional + lowercase both parse to the same group.
-        #expect(AffineCoxeter.parse("c3") == AffineCoxeter.parse("C3~"))
-        // Low-rank aliases: B̃₂ ≡ C̃₂, D̃₃ ≡ Ã₃.
-        if case let .ok(b2) = AffineCoxeter.parse("B2~") { #expect(b2.family == "C" && b2.rank == 2) } else { Issue.record("B2~") }
-        if case let .ok(d3) = AffineCoxeter.parse("D3~") { #expect(d3.family == "A" && d3.rank == 3) } else { Issue.record("D3~") }
-        // Valid but NOT renderable (acts on > 3-D).
-        guard case let .notRenderable(f4) = AffineCoxeter.parse("F4~") else { Issue.record("F4~ should be non-renderable"); return }
-        #expect(f4.actingDim == 4 && !f4.renderable)
-        if case .notRenderable = AffineCoxeter.parse("E8~") {} else { Issue.record("E8~ should be non-renderable") }
-        // Invalid names / impossible ranks.
-        if case .invalid = AffineCoxeter.parse("Z9~") {} else { Issue.record("Z9~ should be invalid") }
-        if case .invalid = AffineCoxeter.parse("G3~") {} else { Issue.record("G3~ should be invalid (only G̃₂ exists)") }
-        if case .invalid = AffineCoxeter.parse("F5~") {} else { Issue.record("F5~ should be invalid") }
-    }
-
     @Test("Older scenes without the new keys decode to nil and apply as DEFAULTS (authoritative reset)")
     func legacySceneResetsMissingFieldsToDefaults() throws {
         // A minimal flat scene with none of the newly-added keys (an older file).
@@ -1050,72 +995,13 @@ struct FractalPresetPersistenceTests {
         legacyEdgePreset.apply(to: edgeSettings)
         #expect(edgeSettings.edgeDetectionEffect == .outline)
 
-        // The new per-scene performance profile also decodes to nil for older files.
-        #expect(preset.coneMarchCompatible == nil)
-        #expect(preset.recommendedQuality == nil)
     }
 
-    @Test("Per-scene performance profile (cone-march gate + quality target) round-trips through the scene-load path")
-    func performanceProfileRoundTrip() throws {
-        let settings = RenderSettings()
-        settings.fractalType = .mandelbox
-        settings.sceneConeMarchCompatible = false          // default true → this scene opts OUT
-        settings.applyRecommendedQuality(.high)            // records target + lifts the governor floor
-
-        let preset = FractalPreset.fromSettings(settings, name: "Profile")
-        #expect(preset.coneMarchCompatible == false)
-        #expect(preset.recommendedQuality == .high)
-
-        let decoded = try JSONDecoder().decode(
-            FractalPreset.self, from: try JSONEncoder().encode(preset))
-        #expect(decoded.coneMarchCompatible == false)
-        #expect(decoded.recommendedQuality == .high)
-
-        // Restore through the SCENE-SWITCH path (includePerformance: false) — the
-        // profile applies there too, so a scene switch honors the gate + floor.
-        let fresh = RenderSettings()
-        fresh.fractalType = .mandelbox
-        decoded.apply(to: fresh, includePerformance: false)
-        #expect(fresh.sceneConeMarchCompatible == false)
-        #expect(fresh.recommendedQuality == .high)
-        #expect(abs(fresh.sceneRenderQualityFloor - SceneQualityTarget.high.visionRenderQualityFloor) < 1e-6)
-    }
-
-    @Test("Cone-march gate zeroes the EFFECTIVE march strength for an incompatible scene (device setting untouched)")
-    func coneMarchGateSuppressesStrength() {
-        let settings = RenderSettings()
-        settings.fractalType = .mandelbox
-        settings.coneMarchStrength = 0.8                    // user's device setting
-
-        settings.sceneConeMarchCompatible = true
-        #expect(abs(settings.snapshot().coneMarchStrength - 0.8) < 1e-6)   // compatible → passes through
-
-        settings.sceneConeMarchCompatible = false
-        #expect(settings.snapshot().coneMarchStrength == 0.0)             // incompatible → suppressed
-
-        // Only the effective (snapshot) value is gated; the user's setting is intact.
-        #expect(abs(settings.coneMarchStrength - 0.8) < 1e-6)
-    }
-
-    @Test("Per-scene profile is AUTHORITATIVE: a plain scene resets the gate + governor floor (no leak)")
-    func performanceProfileAuthoritativeReset() {
-        // A live "ultra, cone-march-incompatible" scene…
-        let live = RenderSettings()
-        live.fractalType = .mandelbox
-        live.sceneConeMarchCompatible = false
-        live.applyRecommendedQuality(.ultra)
-        #expect(abs(live.sceneRenderQualityFloor - SceneQualityTarget.ultra.visionRenderQualityFloor) < 1e-6)
-
-        // …then a plain scene carrying neither field must reset both, not inherit them.
-        let plain = FractalPreset(name: "Plain")
-        #expect(plain.coneMarchCompatible == nil)
-        #expect(plain.recommendedQuality == nil)
-        plain.apply(to: live, includePerformance: false)
-
-        #expect(live.sceneConeMarchCompatible == true)     // reset to compatible
-        #expect(live.recommendedQuality == nil)
-        #expect(abs(live.sceneRenderQualityFloor - QualityConfig.visionMinRenderQuality) < 1e-6)  // floor back to global min
-    }
+    // The per-scene performance profile tests (cone-march gate,
+    // recommended-quality floor, round-trip + authoritative reset) were removed
+    // with the feature itself: scenes no longer carry or apply any
+    // performance/quality overrides — every scene renders through the device's
+    // own settings, identically.
 }
 
 @Suite("Transform music field-binding — back-compat + per-field fold")
@@ -1295,14 +1181,14 @@ struct SpaceWarpPipelineKeyTests {
 
     @Test("The _SW segment sits in the scene slot, matching RenderPipelineKeyContext")
     func keySegmentPosition() {
-        // RenderPipelineKeyContext builds `..._RS{n}{sceneKey}_N{neon}...` with
+        // RenderPipelineKeyContext builds `..._FI{n}{sceneKey}_N{neon}...` with
         // sceneKey = "_B{bubble}_SW{sw}{deTail}"; the preset key must mirror it
         // exactly. macOS presets prewarm the DE-tail-OFF variant, appending
-        // "_ES0_HF0" after _SW; other platforms leave the de-tail segment empty.
+        // "_HF0" after _SW; other platforms leave the de-tail segment empty.
         let warped = preset { $0.spaceWarpStack = [SpaceWarpOpValue(kind: .boxFold)] }
         #if os(macOS)
-        #expect(warped.pipelineCacheKey.contains("_SW1_ES0_HF0_N"),
-                "expected `_SW1_ES0_HF0` immediately before `_N` (the scene-segment slot): \(warped.pipelineCacheKey)")
+        #expect(warped.pipelineCacheKey.contains("_SW1_HF0_N"),
+                "expected `_SW1_HF0` immediately before `_N` (the scene-segment slot): \(warped.pipelineCacheKey)")
         #else
         #expect(warped.pipelineCacheKey.contains("_SW1_N"),
                 "expected `_SW1` immediately before `_N` (the scene-segment slot): \(warped.pipelineCacheKey)")

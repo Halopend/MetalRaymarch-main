@@ -11,9 +11,10 @@ import SwiftUI
 
 extension View {
     @ViewBuilder
-    func thresholdGlassBackground(cornerRadius: CGFloat) -> some View {
+    func thresholdGlassBackground(cornerRadius: CGFloat, isEnabled: Bool = true) -> some View {
 #if os(visionOS)
-        glassBackgroundEffect(in: .rect(cornerRadius: cornerRadius))
+        glassBackgroundEffect(in: .rect(cornerRadius: cornerRadius),
+                              displayMode: isEnabled ? .always : .never)
 #else
         self
 #endif
@@ -31,15 +32,6 @@ extension View {
             contentAlignment: .bottom,
             ornament: content
         )
-#else
-        self
-#endif
-    }
-
-    @ViewBuilder
-    func thresholdHoverEffect() -> some View {
-#if os(visionOS)
-        hoverEffect()
 #else
         self
 #endif

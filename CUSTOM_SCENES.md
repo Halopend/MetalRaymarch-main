@@ -12,6 +12,10 @@ it changes the space feeding a built-in DE rather than defining the DE itself.
 Older payloads may omit `kind`; Threshold treats those as fractal DEs for
 backward compatibility.
 
+For a visual introduction to domain transformations, open the
+[Space Transformations Explorer](SpaceTransformationsExplorer.html) in a browser.
+It is a standalone reference alongside the shader contracts below.
+
 ## The portable workflow
 
 ```mermaid
@@ -57,8 +61,6 @@ it in Threshold to render and edit it.
      — an embedded Mandelbox reconstruction with five controls.
    - [`Polychora 24-Cell.threshscene`](<Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.threshscene>)
      — a richer 4D, stereographic-projection DE.
-   - [`Newton Heightfield.threshscene`](Threshold/Examples/Scenes/Newton%20Heightfield.threshscene)
-     — a different, terrain-like distance field.
 
 On macOS or iPadOS, open **Shape → Fractal Formula → Metal DE Studio** to create
 a formula or edit the active one. The editor parses parameter
@@ -235,3 +237,154 @@ live stack ordering remain unchanged. Run the GPU numerical regression from the
 repository root with `swift Scripts/check_transform_evaluation.swift`.
 Add `--benchmark` to compare the legacy and combined evaluators with GPU timings.
 This isolates transform evaluation; it does not predict full-scene frame rate.
+
+
+### Portable shader contract (formula schema 2)
+
+New Studio drafts use `schemaVersion: 2` and carry a `shaderContract` with
+`version: 1`, an explicit `dependencies` array, and optional `polarRotation`
+parameter motion and `marchProfile` (`omegaCap`, `hitThresholdScale`, `startDistance`).
+These marching values follow the native equation when exported. Studio drafts of the standard formula headers preserve their original
+entry-point names and shader bodies. For example, BoxFold Mandelbulb declares
+`dependencies: ["mandelbulb"]`; standalone equations declare `dependencies: []`.
+The compiler includes the transitive module dependencies and selects the
+embedded equation's dispatch without compiling unrelated built-in equations.
+Supported module names are the cases of `FormulaSourceModule` in
+`Threshold/Formulas/EmbeddedFormula.swift`.
+
+Polar motion is shared with native descriptors: an angle parameter uses
+`{"angle":{"index":4}}`, and rotation of two parameters uses
+`{"plane":{"x":0,"y":1}}`. The editor preserves the contract, capabilities,
+author attribution and default iteration counts through edits and saves.
+Formula source identity includes the contract version and resolved dependency
+set; metadata-only motion changes do not require recompiling GPU code.
+
+Schema-1 files retain their original implicit access to bundled helpers. They
+continue to load without source rewriting. Older readers reject schema-2
+formulas rather than silently dropping dependencies. The container version is
+independent of the formula schema version.
+
+macOS/iOS and Quick Look compile the same shared fragment renderer without
+adaptive compute, temporal compute, and distance-cache bake entry points.
+visionOS retains the complete shader profile. Custom activation prepares a
+correct generic pipeline before publishing the library; exact specialization
+runs afterward, with the generic pipeline retaining runtime parameter values.
+
+### Context-aware equation ABI (contract version 2)
+
+Mandelbox now uses one source file, `Threshold/Formulas/Mandelbox/Mandelbox.h`,
+for native rendering and Studio exports. Native symbols live in the
+`BundledFormulas` namespace; exported source retains its original function names
+and is editable without renaming helpers. There is no separate Studio equation.
+
+Contract version 2 adds a final `FormulaEvaluationContext` argument to both
+entry points. It carries precomputed geometry, sphere projection, and fractional
+iteration requests. Equations using this ABI own projection inside their
+recurrence; the renderer does not also project their input domain. `OrbitData`
+can supply derivative scale and a Jacobian, so external equations can use the
+same normal path as native equations. Version-1 equations keep their existing
+signatures and domain-projection behavior.
+
+Optional `geometryBindings` maps declared numeric parameter indices to
+`minDistance`, `foldingLimit`, `sphereRadius`, and `fractalScale`. Each mapping is
+optional; indices must be distinct. Built-in descriptors and external contracts
+use the same bindings for gesture capabilities, spring smoothing, core-control
+aliases, animation bases, and manual/audio offsets. Formula slots hold authored
+targets; frame snapshots expose the smoothed values in both the slots and shared
+geometry uniforms. Explicit formula keyframe values take precedence for bound
+channels; otherwise the shared geometry keyframe fields drive them. Mandelbox's
+exported scale range comes from the same control specification as the internal
+scale control. Animation documents mark this canonical slot convention with
+`geometryParameterVersion: 1`. Older built-in animations normalize their
+historically authoritative geometry fields into bound slots once during decoding;
+new captures write matching aliases. This preserves existing authored motion
+without a separate playback path.
+
+### Frame-level shader ownership
+
+Compilation prepares immutable library/hash/generic-pipeline bindings. Preparing
+an unrelated formula does not alter visible rendering. Preset application and
+animation scene setup select the formula binding in the same transaction as
+scene parameters. Each `RenderSettingsSnapshot` retains that binding and formula
+metadata; rendering, pipeline keys, and background builds use that snapshot's
+resources. An older captured frame remains valid through later switches,
+detaches, and cache eviction. Rebinding after renderer startup changes the scene
+generation so evaluation cannot reuse a snapshot from the previous renderer.
+
+### Reproducible compilation benchmark
+
+Export production-generated sources with:
+
+```sh
+TEST_RUNNER_THRESHOLD_SHADER_BENCHMARK_SOURCE_DIR=/tmp/threshold-compilation-sources Scripts/build.sh test
+swift Scripts/benchmark_formula_compilation.swift /tmp/threshold-compilation-sources 3
+```
+
+The export includes sphere, Quaternion Julia, Theli Pseudo Kleinian, and Box Fold
+Mandelbulb fixtures in separate directories. The standalone benchmark rotates variant order and uses a fresh numerical salt
+per round, shared by all variants. It compares full legacy dependencies, full
+explicit dependencies, and fragment-only explicit dependencies. It reports
+library compilation, function specialization, and warm recompilation separately.
+It does not purge driver caches or measure frame rate or end-to-end activation.
+
+
+### Reproducible end-to-end activation benchmark
+
+After exporting source fixtures as above, measure library compilation and both
+generic fallback and scene-specialized render-pipeline creation:
+
+```sh
+swift Scripts/benchmark_scene_activation.swift /tmp/threshold-compilation-sources box-fold-mandelbulb 3
+```
+
+Pass `quaternion-julia`, `theli-pseudo-kleinian`, or `sphere` as the fixture
+name to measure another formula. The output reports source synthesis, library,
+function, and PSO stages separately. The measured host results and limits are
+in [`Context/SCENE_ACTIVATION_BENCHMARK.md`](Context/SCENE_ACTIVATION_BENCHMARK.md).
+
+## Surface effects (`kind: "surface"`)
+
+Open **Look → Surface Effects** to choose Standard or the bundled Simple effect,
+import a `.threshfx`, or open **Surface Effect Studio** with New/Edit on macOS
+and iOS. Save in the Studio to add the effect to the reusable library. Prepare
+an export and use Share to write a standalone `.threshfx`.
+
+Surface effects have their own sixteen parameter slots. They coexist with a
+custom fractal or space warp without changing its equation or parameters.
+**Mapping** still selects the scene's gradient coordinates; **Light Animation**
+controls the scene's spotlight movement and audio response. A surface shader
+receives those light values and chooses how to shade the surface.
+
+The required entry point is:
+
+```metal
+// @param 0 "Ambient Fill" default=0.16 min=0 max=1 step=0.01
+FORCE_INLINE float3 Surface_Matte(SurfaceInput input, FormulaParams fp) {
+    float diffuse = max(dot(input.normal, input.lighting.sunDir), 0.0f);
+    return input.baseColor * (fp.params[0] + diffuse);
+}
+```
+
+Package it using the existing `.threshfx` container, with `kind: "surface"`,
+`functionStem: "Matte"`, the source above in `metalSource`, and matching `params`
+metadata. No distance-estimator functions are required.
+
+`SurfaceInput` supplies model-space `position`, `normal`, `viewDirection`, the
+mapped `baseColor`, `lighting` (`PrecomputedLighting`), `time`, and
+`useSceneColors`. With **Use Scene Colors** enabled, `baseColor` comes from the
+scene's palette and Mapping Mode. When disabled, `baseColor` is zero and the
+shader should supply its own palette. The return value replaces surface shading;
+fog, glow, grading, and other downstream processing still apply. The custom path
+does not run the standard renderer's shadow or ambient-occlusion marches.
+
+[`Simple Surface.threshfx`](<Threshold/Examples/Formulas/Simple Surface.threshfx>)
+preserves the original Simple equation: its height palette, fixed directional
+light, ambient fill, and square-root brightness curve. It defaults to its own
+colors; enable Use Scene Colors to combine its shading with any Mapping Mode.
+Its light is deliberately fixed, so Light Animation does not move it. Old scenes
+with `lightingMode: "simple"` resolve to this effect with their saved ambient fill.
+
+Scenes store the complete definition and instance parameters in `surfaceEffect`
+(and the canonical display domain), so reopening does not require installing the
+library file. Parameter edits use uniforms; source edits compile a new combined
+shader. A failed compile keeps the previous working effect and scene visible.

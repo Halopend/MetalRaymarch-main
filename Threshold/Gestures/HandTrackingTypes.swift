@@ -59,41 +59,6 @@ struct HandData: Sendable {
         }
     }
     
-    /// Calculate fist strength (0-1, 1 = fully closed fist)
-    /// Based on how close all fingertips are to the palm center
-    func fistStrength() -> Float {
-        guard simd_length_squared(palmCenter) > 1e-6 else { return 0 }
-        
-        // Measure distance from each fingertip to palm center
-        let indexDist = simd_length(indexTip - palmCenter)
-        let middleDist = simd_length(middleTip - palmCenter)
-        let ringDist = simd_length(ringTip - palmCenter)
-        let pinkyDist = simd_length(pinkyTip - palmCenter)
-        
-        // Fist threshold distances (in meters)
-        let closedDist: Float = 0.03  // 3cm = fully closed
-        let openDist: Float = 0.12    // 12cm = fully open
-        
-        // Calculate strength for each finger
-        func fingerStrength(_ dist: Float) -> Float {
-            let normalized = 1.0 - ((dist - closedDist) / (openDist - closedDist))
-            return simd_clamp(normalized, 0, 1)
-        }
-        
-        // Exclude thumb — it wraps outside the other fingers in a fist,
-        // placing thumbTip farther from palmCenter. VisionOS hand tracking also
-        // loses precision on the thumb when other fingers are occluded.
-        let strengths = [
-            fingerStrength(indexDist),
-            fingerStrength(middleDist),
-            fingerStrength(ringDist),
-            fingerStrength(pinkyDist)
-        ]
-        
-        // Return minimum strength (all four fingers must be curled for a fist)
-        return strengths.min() ?? 0
-    }
-    
     // MARK: - Per-Finger Palm Touch (0…1, 1 = touching)
 
     private func fingerTouchingPalm(tip: SIMD3<Float>, touchDist: Float, awayDist: Float) -> Float {
@@ -160,31 +125,6 @@ struct HandData: Sendable {
         return simd_clamp(normalized, 0, 1)
     }
 
-    /// Check if thumb and index finger are pinched with palm facing upward.
-    /// Returns 0-1 strength combining thumb-index proximity and palm-up orientation.
-    func thumbToIndexPalmUpStrength() -> Float {
-        guard isTracked,
-              simd_length_squared(thumbTip) > 1e-6,
-              simd_length_squared(indexTip) > 1e-6,
-              simd_length_squared(palmNormal) > 1e-6 else { return 0 }
-
-        // Thumb-to-index pinch distance
-        let pinchDist = simd_length(thumbTip - indexTip)
-        let touchDist: Float = 0.025  // 2.5cm = pinched
-        let awayDist: Float = 0.07    // 7cm = apart
-        let pinchStrength = simd_clamp(1.0 - ((pinchDist - touchDist) / (awayDist - touchDist)), 0, 1)
-
-        // Palm-up check: palm normal should point upward (positive Y in world space)
-        // palmNormal.y > 0 means palm faces up; we want a smooth falloff
-        let upwardness = simd_clamp(palmNormal.y, 0, 1)  // 0 = sideways/down, 1 = fully up
-        let palmUpThreshold: Float = 0.3  // Require at least ~17° above horizontal
-        let palmUpStrength = simd_clamp((upwardness - palmUpThreshold) / (1.0 - palmUpThreshold), 0, 1)
-
-        // Both conditions must be met — use min instead of multiply so a
-        // good pinch with reasonable palm orientation still produces usable strength
-        return min(pinchStrength, palmUpStrength)
-    }
-    
     static var zero: HandData { HandData() }
 }
 

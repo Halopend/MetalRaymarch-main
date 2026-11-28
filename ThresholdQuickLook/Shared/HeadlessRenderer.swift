@@ -59,11 +59,10 @@ private func hr_matrix4x4(from q: simd_quatf) -> matrix_float4x4 {
 // RaymarchRenderView.swift. For a single still frame we take the smoothing
 // shortcut: with a huge implicit deltaTime every exponential smoother snaps to
 // its target (smoothed == target). baseRotation = identity, jitter = 0,
-// warm-start = 0.
+// timing is fixed.
 func packUniforms(_ settings: RenderSettingsSnapshot,
                   drawableSize: CGSize,
-                  elapsedTime: Float,
-                  benchySDFAddress: UInt64 = 0) -> Uniforms {
+                  elapsedTime: Float) -> Uniforms {
     let smoothedScale = settings.scale
 
     let userRotationMatrix = hr_matrix4x4(from: settings.worldRotation)
@@ -120,7 +119,7 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
         effectiveScale: effectiveScale)
 
     // Platform inputs the shared assembler can't derive; the identical field list
-    // + derived math (bubble scaling, epsilon/LOD, spring, animated color/glow)
+    // + derived math (bubble scaling, epsilon/LOD, animated color/glow)
     // now live once in assembleUniforms (TECH_DEBT.md #2).
     let platform = UniformsPlatformInputs(
         projectionMatrix: jitteredProjection,
@@ -128,8 +127,6 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
         inverseModelViewMatrix: inverseModelView,
         modelToWorldMatrix: modelMatrix,
         boundSpaceWorldToLocalMatrix: manualBoundSpaceWorldToLocalMatrix(size: settings.boundSpaceSize),
-        previousViewProjMatrix: matrix_identity_float4x4,
-        previousInvViewProjMatrix: matrix_identity_float4x4,
         maxViewDistance: maxViewDistance,
         coneMarchScale: RenderPrecompute.coneMarchScale(
             strength: settings.coneMarchStrength,
@@ -148,7 +145,6 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
         colorScheme: settings.colorSchemeParams,
         floorPlane: SIMD4<Float>(0, 1, 0, 0),
         floorCenterRadius: SIMD4<Float>(0, 0, 0, 0),
-        renderResolution: SIMD2<Float>(Float(drawableSize.width), Float(drawableSize.height)),
         benchCollectSteps: 0,
         benchAblate: 0,
         passthroughBackground: 0,
@@ -165,10 +161,7 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
         // unclipped (mode pinned off), but the SIZE still rides the scene.
         boundToSpaceMode: 0,
         boundSpaceSize: settings.boundSpaceSize,
-        boundAmbientStrength: settings.boundAmbientStrength,
-        envScrunch: EnvScrunchParams(),
-        distCache: DistanceCacheParams(),
-        benchySDFAddress: benchySDFAddress)
+        boundAmbientStrength: settings.boundAmbientStrength)
 
     return assembleUniforms(settings: settings,
                             effectiveScale: effectiveScale,
@@ -187,7 +180,6 @@ final class HeadlessRenderer: @unchecked Sendable {
     static let shared: HeadlessRenderer? = try? HeadlessRenderer()
 
     private let device: MTLDevice
-    private let benchySDFAsset: BenchySDFGPUAsset
     private let commandQueue: MTLCommandQueue
     private let pipelineState: MTLRenderPipelineState        // built-in fractals
     private let depthState: MTLDepthStencilState
@@ -212,10 +204,6 @@ final class HeadlessRenderer: @unchecked Sendable {
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw Failure.noDevice }
         self.device = device
-        self.benchySDFAsset = BenchySDFGPUAsset(
-            device: device,
-            bundle: Bundle(for: HeadlessRenderer.self)
-        )
         guard let queue = device.makeCommandQueue() else { throw Failure.noQueue }
         self.commandQueue = queue
 
@@ -298,17 +286,17 @@ final class HeadlessRenderer: @unchecked Sendable {
         return render(snapshot: settings.snapshot(), pixelSize: pixelSize, formula: preset.embeddedFormula)
     }
 
-    func render(snapshot: RenderSettingsSnapshot, pixelSize: CGSize, formula: EmbeddedFormula? = nil) -> CGImage? {
-        guard let pipeline = resolvePipeline(for: formula) else { return nil }
+    func render(snapshot: RenderSettingsSnapshot, pixelSize: CGSize, formula: EmbeddedFormula? = nil,
+                onGPUDuration: ((Double) -> Void)? = nil) -> CGImage? {
+        guard let pipeline = resolvePipeline(for: formula, surface: snapshot.surfaceEffect.customEffect) else { return nil }
         let requested = Int(max(pixelSize.width, pixelSize.height).rounded())
         let side = max(minSide, min(maxSide, requested == 0 ? 512 : requested))
         let uniforms = packUniforms(
             snapshot,
             drawableSize: CGSize(width: side, height: side),
-            elapsedTime: 0,
-            benchySDFAddress: benchySDFAsset.gpuAddress
+            elapsedTime: 0
         )
-        return renderImage(uniforms: uniforms, side: side, pipeline: pipeline)
+        return renderImage(uniforms: uniforms, side: side, pipeline: pipeline, onGPUDuration: onGPUDuration)
     }
 
     /// Live-render a snapshot into an interactive MTKView's current drawable.
@@ -316,7 +304,7 @@ final class HeadlessRenderer: @unchecked Sendable {
     /// match the shared pipeline. Presents and commits; safe to call from the
     /// main thread on demand. Pass the scene's `formula` for embedded-DE scenes.
     func render(snapshot: RenderSettingsSnapshot, in view: MTKView, formula: EmbeddedFormula? = nil) {
-        guard let pipeline = resolvePipeline(for: formula),
+        guard let pipeline = resolvePipeline(for: formula, surface: snapshot.surfaceEffect.customEffect),
               let rpd = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
               let cmd = commandQueue.makeCommandBuffer() else { return }
@@ -324,8 +312,7 @@ final class HeadlessRenderer: @unchecked Sendable {
         let uniforms = packUniforms(
             snapshot,
             drawableSize: size,
-            elapsedTime: 0,
-            benchySDFAddress: benchySDFAsset.gpuAddress
+            elapsedTime: 0
         )
         rpd.colorAttachments[0].loadAction = .clear
         rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -344,14 +331,14 @@ final class HeadlessRenderer: @unchecked Sendable {
 
     // MARK: Pipeline resolution (built-in vs embedded-DE)
 
-    private func resolvePipeline(for formula: EmbeddedFormula?) -> MTLRenderPipelineState? {
-        guard let formula else { return pipelineState }
-        let key = formula.sourceHash
+    private func resolvePipeline(for formula: EmbeddedFormula?, surface: EmbeddedFormula? = nil) -> MTLRenderPipelineState? {
+        guard formula != nil || surface != nil else { return pipelineState }
+        let key = (formula?.sourceHash ?? "0") + ":" + (surface?.sourceHash ?? "0")
         cacheLock.lock()
         let cached = customPipelines[key]
         cacheLock.unlock()
         if let cached { return cached }
-        guard let built = compileCustomPipeline(formula) else { return nil }
+        guard let built = compileCustomPipeline(formula, surface: surface) else { return nil }
         cacheLock.lock()
         customPipelines[key] = built
         cacheLock.unlock()
@@ -362,14 +349,15 @@ final class HeadlessRenderer: @unchecked Sendable {
     /// spliced in, via the app's `CustomShaderCompiler`), compile it, and build a
     /// pipeline on the same entry points. Compilation can take a second or two;
     /// callers cache the result.
-    private func compileCustomPipeline(_ formula: EmbeddedFormula) -> MTLRenderPipelineState? {
-        let isWarp = formula.effectKind == .spaceWarp
+    private func compileCustomPipeline(_ formula: EmbeddedFormula?, surface: EmbeddedFormula?) -> MTLRenderPipelineState? {
+        guard let diagnosticFormula = formula ?? surface else { return nil }
+        let isWarp = formula?.effectKind == .spaceWarp
         let source: String
         do {
             source = try CustomShaderCompiler.synthesizeSource(
-                fractal: isWarp ? nil : formula, spaceWarp: isWarp ? formula : nil)
+                fractal: isWarp ? nil : formula, spaceWarp: isWarp ? formula : nil, profile: .fragment, surface: surface)
         } catch {
-            Self.reportCustomCompileFailure(formula, stage: "synthesize", error)
+            Self.reportCustomCompileFailure(diagnosticFormula, stage: "synthesize", error)
             return nil
         }
         let options = MTLCompileOptions()
@@ -380,18 +368,18 @@ final class HeadlessRenderer: @unchecked Sendable {
         do {
             lib = try device.makeLibrary(source: source, options: options)
         } catch {
-            Self.reportCustomCompileFailure(formula, stage: "makeLibrary", error)
+            Self.reportCustomCompileFailure(diagnosticFormula, stage: "makeLibrary", error)
             return nil
         }
         guard let vfn = lib.makeFunction(name: "screenshotVertexShader") else {
-            Self.reportCustomCompileFailure(formula, stage: "vertex function", nil)
+            Self.reportCustomCompileFailure(diagnosticFormula, stage: "vertex function", nil)
             return nil
         }
         let ffn: MTLFunction
         do {
             ffn = try lib.makeFunction(name: "fragmentShaderMono", constantValues: MTLFunctionConstantValues())
         } catch {
-            Self.reportCustomCompileFailure(formula, stage: "fragment function", error)
+            Self.reportCustomCompileFailure(diagnosticFormula, stage: "fragment function", error)
             return nil
         }
         let pd = MTLRenderPipelineDescriptor()
@@ -405,7 +393,7 @@ final class HeadlessRenderer: @unchecked Sendable {
         do {
             return try device.makeRenderPipelineState(descriptor: pd)
         } catch {
-            Self.reportCustomCompileFailure(formula, stage: "pipeline", error)
+            Self.reportCustomCompileFailure(diagnosticFormula, stage: "pipeline", error)
             return nil
         }
     }
@@ -437,9 +425,6 @@ final class HeadlessRenderer: @unchecked Sendable {
         enc.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(width), height: Double(height), znear: 0, zfar: 1))
         enc.setVertexBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
         enc.setFragmentBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
-        if let buffer = benchySDFAsset.buffer {
-            enc.useResource(buffer, usage: .read, stages: .fragment)
-        }
         enc.setFragmentBuffer(benchBuffer, offset: 0, index: BufferIndex.benchCounters.rawValue)
         for (i, vb) in mesh.vertexBuffers.enumerated() {
             enc.setVertexBuffer(vb.buffer, offset: vb.offset, index: i)
@@ -455,7 +440,8 @@ final class HeadlessRenderer: @unchecked Sendable {
         return true
     }
 
-    private func renderImage(uniforms: Uniforms, side: Int, pipeline: MTLRenderPipelineState) -> CGImage? {
+    private func renderImage(uniforms: Uniforms, side: Int, pipeline: MTLRenderPipelineState,
+                             onGPUDuration: ((Double) -> Void)? = nil) -> CGImage? {
         let colorDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
                                                                  width: side, height: side, mipmapped: false)
         colorDesc.usage = [.renderTarget, .shaderRead]
@@ -488,6 +474,11 @@ final class HeadlessRenderer: @unchecked Sendable {
         cmd.commit()
         cmd.waitUntilCompleted()
         if cmd.error != nil { return nil }
+        // The render-check harness can time actual shader work without including
+        // texture allocation, image readback or CPU scheduling in its GPU metric.
+        if cmd.gpuEndTime > cmd.gpuStartTime {
+            onGPUDuration?(cmd.gpuEndTime - cmd.gpuStartTime)
+        }
         return Self.makeCGImage(from: colorTex, side: side)
     }
 

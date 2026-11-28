@@ -200,6 +200,11 @@ extension AppModel {
             ensureWindowContentVisible()
 
         case .formula(let container):
+            if container.formula.effectKind == .surface {
+                importSurfaceEffect(container.formula)
+                ensureWindowContentVisible()
+                return
+            }
             if container.formula.effectKind == .spaceWarp {
                 // A space-warp effect applies to the current fractal — install
                 // it directly rather than routing through the custom-fractal
@@ -234,6 +239,11 @@ extension AppModel {
             openManagedAnimationScene(scene)
 
         case .formula(let container):
+            if container.formula.effectKind == .surface {
+                importSurfaceEffect(container.formula)
+                ensureWindowContentVisible()
+                return
+            }
             if container.formula.effectKind == .spaceWarp {
                 installSpaceWarp(container.formula)
                 saveLastState()
@@ -247,15 +257,11 @@ extension AppModel {
 
     private func openManagedAnimationScene(_ scene: AnimationScene) {
         guard let formula = scene.embeddedFormula else {
-            uninstallEmbeddedFormula()
+            uninstallEmbeddedFormula(selectForRendering: false)
             animationManager?.currentScene = scene
             return
         }
-        if formula.effectKind == .spaceWarp {
-            installSpaceWarp(formula)
-            animationManager?.currentScene = scene
-            return
-        }
+
 
         Task { @MainActor [self] in
             let installResult = await activateEmbeddedFormulaForSceneLoad(formula)
@@ -300,6 +306,7 @@ extension AppModel {
             }
             if !externalPreviewCapturedEmbeddedFormula {
                 externalPreviewRestoreEmbeddedFormula = activeEmbeddedFormula
+                externalPreviewRestoreShader = renderSettings.snapshot().shaderBinding
                 externalPreviewCapturedEmbeddedFormula = true
             }
             // Defer to the shared scene-load helper so external previews get
@@ -318,6 +325,7 @@ extension AppModel {
             }
             if !externalPreviewCapturedEmbeddedFormula {
                 externalPreviewRestoreEmbeddedFormula = activeEmbeddedFormula
+                externalPreviewRestoreShader = renderSettings.snapshot().shaderBinding
                 externalPreviewCapturedEmbeddedFormula = true
             }
             guard let formula = scene.embeddedFormula else {
@@ -327,22 +335,11 @@ extension AppModel {
                 // `installEmbeddedFormulaIfNeeded(nil)` — a no-op — so the
                 // previous custom formula kept rendering through the preview
                 // and the scene visibly jumped at commit.
-                uninstallEmbeddedFormula()
+                uninstallEmbeddedFormula(selectForRendering: false)
                 animationManager?.currentScene = scene
                 return
             }
-            if formula.effectKind == .spaceWarp {
-                // A space warp rides the active fractal — install it directly,
-                // exactly as the preset path (loadStaticScene) and the standalone
-                // .threshfx path do, instead of registering it as a .custom
-                // fractal via activateEmbeddedFormulaForSceneLoad (which would
-                // force fractalType = .custom and bind the wrong Metal entry
-                // points). installSpaceWarp handles the renderer-not-up case
-                // itself (re-activates on handler bind), so no deferred queue.
-                installSpaceWarp(formula)
-                animationManager?.currentScene = scene
-                return
-            }
+
             Task { @MainActor in
                 // Guard BEFORE installing: a superseded preview must not
                 // compile/activate its formula at all (the old check only
@@ -389,7 +386,7 @@ extension AppModel {
 
         case .animation(let scene):
             guard let formula = scene.embeddedFormula else {
-                uninstallEmbeddedFormula()
+                uninstallEmbeddedFormula(selectForRendering: false)
                 let importedScene = animationManager?.importScene(scene)
                 animationManager?.currentScene = importedScene
                 clearExternalPreview(restorePreviewedState: false)
@@ -397,17 +394,7 @@ extension AppModel {
                 ensureWindowContentVisible()
                 return
             }
-            if formula.effectKind == .spaceWarp {
-                // Space warp: install directly (see the preview branch + the
-                // .threshfx path) rather than registering a .custom fractal.
-                installSpaceWarp(formula)
-                let importedScene = animationManager?.importScene(scene)
-                animationManager?.currentScene = importedScene
-                clearExternalPreview(restorePreviewedState: false)
-                pendingExternalImport = nil
-                ensureWindowContentVisible()
-                return
-            }
+
             Task { @MainActor [self] in
                 let installResult = await activateEmbeddedFormulaForSceneLoad(formula)
                 let ready: Bool
@@ -456,11 +443,14 @@ extension AppModel {
 
     func clearExternalPreview(restorePreviewedState: Bool) {
         if restorePreviewedState {
+            if let binding = externalPreviewRestoreShader {
+                renderSettings.registerPreparedShader(binding, for: externalPreviewRestoreEmbeddedFormula)
+            }
             if externalPreviewCapturedEmbeddedFormula {
                 if let formula = externalPreviewRestoreEmbeddedFormula {
                     installEmbeddedFormulaIfNeeded(formula)
                 } else {
-                    uninstallEmbeddedFormula()
+                    uninstallEmbeddedFormula(selectForRendering: false)
                 }
             }
             if let preset = externalPreviewRestorePreset {
@@ -478,6 +468,7 @@ extension AppModel {
         }
 
         externalPreviewRestorePreset = nil
+        externalPreviewRestoreShader = nil
         externalPreviewRestoreScene = nil
         externalPreviewRestoreEmbeddedFormula = nil
         externalPreviewCapturedScene = false

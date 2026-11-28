@@ -38,16 +38,18 @@
 //  An archive miss is transparent: the make* helpers probe with
 //  `.failOnBinaryArchiveMiss` ONLY to detect a hit (so a warm launch skips the
 //  recompile and the re-serialize), and on a miss fall back to a normal compile
-//  and capture the result. A missing, corrupt, stale, or wrong-GPU file therefore
-//  simply recompiles as today — a regression is impossible; the cache can only
-//  ever save work.
+//  and capture the result. A missing, corrupt, stale, or wrong-GPU file that Metal
+//  rejects with an error therefore falls back to a normal compile.
+//  Simulator builds skip archives entirely: serialization can abort inside
+//  MTLLoader when the simulated device has no target GPU architecture. That
+//  assertion is not a Swift error and cannot be handled by do/catch.
 //
 //  INVALIDATION
 //  ------------
 //  A serialized archive is specific to the GPU and the exact shader binaries it
 //  was built from. The on-disk filename is keyed by `device.registryID` (per-GPU),
-//  the OS version+build string, and the app's `CFBundleVersion` (which changes
-//  whenever the bundled `default.metallib` is rebuilt). On a key change we prune
+//  the OS version+build string, app version, Debug/Release configuration, and a
+//  generated fingerprint of shader sources. On a key change we prune
 //  the stale same-purpose file, so a version bump costs exactly one cold compile
 //  and then steady-state cache. Metal additionally validates archive
 //  compatibility internally on load — the key only reduces rejection churn.
@@ -55,9 +57,9 @@
 //  THREADING
 //  ---------
 //  Lazy pipeline builds run on concurrent `Task.detached` executors. The archive
-//  is read *inside* `makeComputePipelineState` (the binary lookup) as well as
+//  is read *inside* `makeRenderPipelineState` (the binary lookup) as well as
 //  mutated by capture and `serialize`, so ALL THREE — build, capture, serialize —
-//  are serialized under `lock` (see `makeComputePipeline`). A lock that guarded
+//  are serialized under `lock` (see `makeRenderPipeline`). A lock that guarded
 //  only the writers would still leave the in-Metal read racing a concurrent
 //  capture. `@unchecked Sendable` is sound for that reason. `serialize` is
 //  blocking disk I/O and must be called off the render loop (a background task).
@@ -81,6 +83,12 @@ final class PipelineBinaryArchive: @unchecked Sendable {
     ///   - purpose: short tag distinguishing archives (e.g. `"compute"`), so the
     ///     compute and render paths keep separate files under one directory.
     init?(device: MTLDevice, purpose: String) {
+        #if targetEnvironment(simulator)
+        // iOS 26.5 Simulator can build pipelines but aborts during archive
+        // serialization with "Target device architecture is nil". Return before
+        // any archive or disk access; callers already compile normally when nil.
+        return nil
+        #else
         guard let dir = Self.cacheDirectory() else { return nil }
         let key = Self.invalidationKey(device: device)
         let url = dir.appendingPathComponent("\(purpose)-\(key).metallib")
@@ -94,50 +102,12 @@ final class PipelineBinaryArchive: @unchecked Sendable {
         if archive == nil {
             Self.log.debug("Pipeline archive unavailable; falling back to per-launch compile.")
         }
+        #endif
     }
 
     // MARK: - Pipeline integration
 
-    /// Build a compute pipeline with this archive attached for binary lookup, then
-    /// capture the freshly-built functions back into the archive — all under `lock`
-    /// so the archive read performed *inside* `makeComputePipelineState` cannot
-    /// race a concurrent capture/serialize on another build task. (Attaching and
-    /// capturing as two separate unlocked calls left that in-Metal read
-    /// unsynchronized, so the previous `attach`/`record` split was not actually
-    /// race-free despite the lock around the write half.)
-    ///
-    /// Trade-off: concurrent builds serialize through this lock. That is fine for
-    /// the sequential startup loop and the throttled, low-priority background build
-    /// path, and it is the price of a race-free archive. When the on-disk archive
-    /// failed to load (`archive == nil`) this degrades to a plain uncached build.
-    func makeComputePipeline(device: MTLDevice,
-                             descriptor: MTLComputePipelineDescriptor) throws -> MTLComputePipelineState {
-        guard let archive else {
-            return try device.makeComputePipelineState(descriptor: descriptor, options: [], reflection: nil)
-        }
-        lock.lock(); defer { lock.unlock() }
-        descriptor.binaryArchives = [archive]
-        // Hit: load the persisted binary — no recompile, and crucially no dirtying,
-        // so a warm launch where everything is already archived performs no
-        // needless re-serialize of identical content.
-        if let cached = try? device.makeComputePipelineState(descriptor: descriptor,
-                                                             options: .failOnBinaryArchiveMiss,
-                                                             reflection: nil) {
-            return cached
-        }
-        // Miss: compile, capture for the next launch, and mark dirty so the
-        // coalesced serialize persists the genuinely-new binary.
-        let pipeline = try device.makeComputePipelineState(descriptor: descriptor, options: [], reflection: nil)
-        do {
-            try archive.addComputePipelineFunctions(descriptor: descriptor)
-            dirty = true
-        } catch {
-            Self.log.debug("addComputePipelineFunctions failed: \(error.localizedDescription, privacy: .public)")
-        }
-        return pipeline
-    }
-
-    /// Render-pipeline analogue of `makeComputePipeline`: build with the archive
+    /// Build a render pipeline with the archive
     /// attached for binary lookup, then capture the freshly-built functions — all
     /// under `lock`, so the archive read inside `makeRenderPipelineState` cannot
     /// race a concurrent capture/serialize on another build task. When the on-disk
@@ -147,15 +117,22 @@ final class PipelineBinaryArchive: @unchecked Sendable {
         guard let archive else {
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
-        lock.lock(); defer { lock.unlock() }
+        let wait = RenderTrace.begin("Pipeline Archive Wait")
+        lock.lock()
+        RenderTrace.end("Pipeline Archive Wait", wait)
+        defer { lock.unlock() }
+        let build = RenderTrace.begin("Archived Pipeline Build")
+        defer { RenderTrace.end("Archived Pipeline Build", build) }
         descriptor.binaryArchives = [archive]
-        // Hit: load the persisted binary — no recompile, no dirtying (see
-        // makeComputePipeline) so a warm launch doesn't re-serialize unchanged.
+        // Hit: load the persisted binary — no recompile, no dirtying,
+        // so a warm launch doesn't re-serialize unchanged.
         if let cached = try? device.makeRenderPipelineState(descriptor: descriptor,
                                                             options: .failOnBinaryArchiveMiss,
                                                             reflection: nil) {
+            RenderTrace.event("Pipeline Archive Hit")
             return cached
         }
+        RenderTrace.event("Pipeline Archive Miss")
         // Miss: compile, capture for the next launch, and mark dirty.
         let pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         do {
@@ -173,8 +150,13 @@ final class PipelineBinaryArchive: @unchecked Sendable {
     /// Blocking disk I/O — call from a low-priority/background context, never the
     /// render loop.
     func serializeIfDirty() {
-        lock.lock(); defer { lock.unlock() }
+        let wait = RenderTrace.begin("Pipeline Archive Wait")
+        lock.lock()
+        RenderTrace.end("Pipeline Archive Wait", wait)
+        defer { lock.unlock() }
         guard dirty, let archive else { return }
+        let write = RenderTrace.begin("Pipeline Archive Write")
+        defer { RenderTrace.end("Pipeline Archive Write", write) }
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
@@ -210,13 +192,19 @@ final class PipelineBinaryArchive: @unchecked Sendable {
     }
 
     /// Composite of per-GPU id + OS version/build + app build. `CFBundleVersion`
-    /// captures `default.metallib` rebuilds; the OS string captures driver/OS
+    /// identifies releases; the generated source fingerprint identifies local
+    /// shader rebuilds too. The OS string captures driver/OS
     /// revisions that change ISA. Uses a stable manual hash — `Hasher` is salted
     /// per process and would never match across launches.
     private static func invalidationKey(device: MTLDevice) -> String {
         let os = ProcessInfo.processInfo.operatingSystemVersionString
         let bundle = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0"
-        return "r\(device.registryID)-\(sanitize(os))-v\(sanitize(bundle))"
+        #if DEBUG
+        let configuration = "debug"
+        #else
+        let configuration = "release"
+        #endif
+        return "r\(device.registryID)-\(sanitize(os))-v\(sanitize(bundle))-\(configuration)-\(EmbeddedMetalSources.shaderBuildFingerprint)"
     }
 
     private static func sanitize(_ s: String) -> String {

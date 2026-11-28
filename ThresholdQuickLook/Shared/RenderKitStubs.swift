@@ -32,21 +32,20 @@ enum PresetManager {
 // UI-only gesture registry stand-ins. Runtime parameter bindings and music
 // metadata are the real RenderParameterCatalog shared with the application.
 
-// Minimal stand-in for the node type keyed in coreNodes/effectNodes.
-final class FloatParameterNode: @unchecked Sendable {
+// Minimal immutable node projection for the UI-only startup tripwire.
+struct ParameterNode: Sendable {
     let range: ClosedRange<Float> = 0...1
 }
 
 // Minimal stand-in for the per-fractal formula node batch consumed by the
 // formula-range tripwire in validateStartupRouting (never called in QL).
-struct ParameterNodeBatch {
-    let floatNodeByFormulaIndex: [Int: FloatParameterNode] = [:]
+struct ParameterNodeBatch: Sendable {
+    let floatNodeByFormulaIndex: [Int: ParameterNode] = [:]
 }
 
-final class ParameterNodeRegistry: @unchecked Sendable {
+final class ParameterNodeRegistry: Sendable {
     static let shared = ParameterNodeRegistry()
-    let coreNodes: [String: FloatParameterNode] = [:]
-    let effectNodes: [String: FloatParameterNode] = [:]
+    let routedNodes: [String: ParameterNode] = [:]
     func formulaBatch(for type: FractalModelType) -> ParameterNodeBatch { ParameterNodeBatch() }
     func gestureBindableParameters(for type: FractalModelType) -> [GestureBindableParameter] { [] }
     func gestureBindableTriplets(for type: FractalModelType) -> [GestureBindableTriplet] { [] }

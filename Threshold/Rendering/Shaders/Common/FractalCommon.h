@@ -3,6 +3,9 @@ struct FractalParams {
     float absScalem1;
     float absScalePow;
     float sphereRadiusSq;   // Squared sphere radius for sphere fold
+    float foldingLimit;     // Box-fold clamp (per-scene shape parameter). A formula
+                             // input like the fields above — marches and DE wrappers
+                             // never carry it as a loose argument.
     float3 bubbleCenter;
     float bubbleRadius;
     int bubbleEnabled;
@@ -25,12 +28,9 @@ struct FractalParams {
     // pointer with count 0 is safe). count == 0 = stack off → identity.
     constant SpaceWarpOp* spaceWarpOps;
     int spaceWarpCount;
-    // Environment Scrunch (scanned-room proximity field): params live ONCE in
-    // the constant Uniforms buffer (pointer, like spaceWarpOps); the distance
-    // grid is a separate buffer reached bindlessly via its GPU address. Both
-    // null/disabled ⇒ identity. Dereferenced only behind the enabled guard.
-    constant EnvScrunchParams* envScrunch;
-    device const half* envGrid;
+    // Scene-level SDF objects: the block lives ONCE in the constant Uniforms
+    // buffer (pointer, like spaceWarpOps). nullptr or count 0 ⇒ identity.
+    constant SceneFieldParams* sceneFields;
     // Hand Attraction (visionOS): per-hand interaction sphere + forearm
     // capsules. The block lives ONCE in the constant Uniforms buffer
     // (uniforms.handField); FractalParams carries only this pointer — the
@@ -44,12 +44,12 @@ struct FractalParams {
 // an embedded array once pushed it to 272 B and collapsed occupancy, and the
 // 2026-07 hand/forearm flat fields pushed it to 320 B before moving behind
 // `handField` (harness-verified byte-identical). Currently 160 B: DE scalars
-// plus POINTERS for the space-warp stack, Environment Scrunch, and the hand
+// plus POINTERS for the space-warp stack, scene objects, and the hand
 // field (their data lives once in constant/device memory — the indirection
 // this rule demands). Do NOT bump this bound without a before/after harness
 // measurement (PERF_PUSH.md protocol); prefer packing or pointer indirection.
 static_assert(sizeof(FractalParams) <= 160,
-              "FractalParams (by-value, hot path) grew — measure occupancy impact before raising this bound (TECH_DEBT.md #8d)");
+              "FractalParams (by-value, hot path) grew — run the perf gate before raising this bound (TECH_DEBT.md #8d)");
 
 // ── Per-type domain transforms ──────────────────────────────────────────────
 // One function per warp kind so a generated (codegen) stack can call them
@@ -411,53 +411,63 @@ FORCE_INLINE float warpMandelboxDEUpdate(float3 p, float currentDE, float origin
     return fma(currentDE, localScale, originDE);
 }
 
+// Dispatch discriminator. When the baked mask names exactly one warp kind, every
+// packed op is of that kind (the mask is a superset of the packed stack's
+// types), so the kind is a compile-time constant and the switches below fold to
+// their single live case with no per-op load or compare chain.
+FORCE_INLINE int warpOpType(SpaceWarpOp op) {
+    const int kinds = FC_WARP_TYPE_MASK_V & ((1 << kWarpTypeMaskGroupBit) - 1);
+    const bool sole = is_function_constant_defined(FC_WARP_TYPE_MASK) && popcount(kinds) == 1;
+    return sole ? int(ctz(kinds)) : op.type;
+}
+
 // Runtime dispatch (default path): a coherent switch over op.type. Unknown
 // discriminators FAIL CLOSED to identity: they previously fell into the twist
 // arm, so a newer build's stack rendered an unplanned Twist on an older install.
 FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
-    switch (op.type) {
+    switch (warpOpType(op)) {
         default: return p;
-        case 0: return warpTwist(p, op);
-        case 1: return warpBend(p, op);
-        case 2: return warpMirror(p, op);
-        case 3: return warpBoxFold(p, op);
-        case 4: return warpSphereFold(p, op);
-        case 5: return warpInversion(p, op);
-        case 6: return warpKaleido(p, op);
-        case 7: return warpRipple(p, op);
-        case 8: return warpCircle(p, op);
-        case 9: return warpShells(p, op);
-        case 10: return warpScaleRepeat(p, op);
-        case 11: return warpCoxeter(p, op);
-        case 12: return warpPlaneFold(p, op);
-        case 13: return warpMengerFold(p, op);
-        case 14: return warpTiling(p, op);
-        case 15: return warpScale(p, op);
-        case 16: return warpOffsetFold(p, op);
-        case 17: return warpMandelboxStep(p, stackOrigin, op);
-        case 18: return warpCoxeter(p, op);
-        case 19: return warpCompressionShells(p, op);
+        case 0: return WARP_HAS(0) ? warpTwist(p, op) : p;
+        case 1: return WARP_HAS(1) ? warpBend(p, op) : p;
+        case 2: return WARP_HAS(2) ? warpMirror(p, op) : p;
+        case 3: return WARP_HAS(3) ? warpBoxFold(p, op) : p;
+        case 4: return WARP_HAS(4) ? warpSphereFold(p, op) : p;
+        case 5: return WARP_HAS(5) ? warpInversion(p, op) : p;
+        case 6: return WARP_HAS(6) ? warpKaleido(p, op) : p;
+        case 7: return WARP_HAS(7) ? warpRipple(p, op) : p;
+        case 8: return WARP_HAS(8) ? warpCircle(p, op) : p;
+        case 9: return WARP_HAS(9) ? warpShells(p, op) : p;
+        case 10: return WARP_HAS(10) ? warpScaleRepeat(p, op) : p;
+        case 11: return WARP_HAS(11) ? warpCoxeter(p, op) : p;
+        case 12: return WARP_HAS(12) ? warpPlaneFold(p, op) : p;
+        case 13: return WARP_HAS(13) ? warpMengerFold(p, op) : p;
+        case 14: return WARP_HAS(14) ? warpTiling(p, op) : p;
+        case 15: return WARP_HAS(15) ? warpScale(p, op) : p;
+        case 16: return WARP_HAS(16) ? warpOffsetFold(p, op) : p;
+        case 17: return WARP_HAS(17) ? warpMandelboxStep(p, stackOrigin, op) : p;
+        case 18: return WARP_HAS(18) ? warpCoxeter(p, op) : p;
+        case 19: return WARP_HAS(19) ? warpCompressionShells(p, op) : p;
     }
 }
 // Conservative DE divisor for one op (radial / scaling warps stretch distance;
 // twist/bend shears stretch it too — see warpTwistDEScale/warpBendDEScale).
 FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
-    switch (op.type) {
-        case 0:  return warpTwistDEScale(p, op);
-        case 1:  return warpBendDEScale(p, op);
-        case 4:  return warpSphereFoldDEScale(p, op);
-        case 5:  return warpInversionDEScale(p, op);
-        case 8:  return warpCircleDEScale(p, op);
-        case 10: return warpScaleRepeatDEScale(p, op);
-        case 15: return warpScaleDEScale(p, op);
-        case 19: return warpCompressionShellsDEScale(p, op);
+    switch (warpOpType(op)) {
+        case 0:  return WARP_HAS(0) ? warpTwistDEScale(p, op) : 1.0f;
+        case 1:  return WARP_HAS(1) ? warpBendDEScale(p, op) : 1.0f;
+        case 4:  return WARP_HAS(4) ? warpSphereFoldDEScale(p, op) : 1.0f;
+        case 5:  return WARP_HAS(5) ? warpInversionDEScale(p, op) : 1.0f;
+        case 8:  return WARP_HAS(8) ? warpCircleDEScale(p, op) : 1.0f;
+        case 10: return WARP_HAS(10) ? warpScaleRepeatDEScale(p, op) : 1.0f;
+        case 15: return WARP_HAS(15) ? warpScaleDEScale(p, op) : 1.0f;
+        case 19: return WARP_HAS(19) ? warpCompressionShellsDEScale(p, op) : 1.0f;
         default: return 1.0f;
     }
 }
 // Update the accumulated DE divisor. Most transforms are multiplicative; the
 // Mandelbox recurrence has the standard derivative +1 term and is special-cased.
 FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, SpaceWarpOp op) {
-    if (op.type == 17) return warpMandelboxDEUpdate(p, currentDE, originDE, op);
+    if (WARP_HAS(17) && warpOpType(op) == 17) return warpMandelboxDEUpdate(p, currentDE, originDE, op);
     return currentDE * warpOpDEScale(p, op);
 }
 
@@ -498,40 +508,69 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
                                             SpaceWarpOp op) {
     float3 p = input.point;
     SpaceTransform r = input;
-    switch (op.type) {
-        case 0:
-            r.deScale *= warpTwistDEScale(p, op);
-            r.point = warpTwist(p, op);
+    const int opType = warpOpType(op);
+    switch (opType) {
+        case 0: {
+            if (!WARP_HAS(0)) return r;
+            if (op.strength <= 0.0f) return r;
+            float3 axis = warpAxisNorm(op);
+            float along = dot(p, axis);
+            float lever = length(p - axis * along);
+            float angle = op.strength * along * 1.5f;
+            float c; float s = sincos(angle, c);
+            r.point = p * c + cross(axis, p) * s + axis * along * (1.0f - c);
+            float x = 1.5f * op.strength * lever;
+            float x2 = x * x;
+            r.deScale *= max(sqrt(0.5f * (2.0f + x2 + x * sqrt(x2 + 4.0f))), 1.0f);
             return r;
+        }
         case 1:
+            if (!WARP_HAS(1)) return r;
+            // Keep these separate: sharing intermediates changes Metal's floating-
+            // point contraction and amplified DE rounding in repeated bend groups.
             r.deScale *= warpBendDEScale(p, op);
             r.point = warpBend(p, op);
             return r;
-        case 2: r.point = warpMirror(p, op); return r;
-        case 3: r.point = warpBoxFold(p, op); return r;
-        case 6: r.point = warpKaleido(p, op); return r;
-        case 7: r.point = warpRipple(p, op); return r;
-        case 9: r.point = warpShells(p, op); return r;
-        case 10:
-            r.deScale *= warpScaleRepeatDEScale(p, op);
-            r.point = warpScaleRepeat(p, op);
+        case 2: if (WARP_HAS(2)) r.point = warpMirror(p, op); return r;
+        case 3: if (WARP_HAS(3)) r.point = warpBoxFold(p, op); return r;
+        case 6: if (WARP_HAS(6)) r.point = warpKaleido(p, op); return r;
+        case 7: if (WARP_HAS(7)) r.point = warpRipple(p, op); return r;
+        case 9: if (WARP_HAS(9)) r.point = warpShells(p, op); return r;
+        case 10: {
+            if (!WARP_HAS(10)) return r;
+            // The point and derivative share the log-radial octave. Preserve
+            // the legacy near-origin contract: the point stays unchanged below
+            // 1e-5, while the derivative evaluates the clamped radius.
+            float radius = length(p);
+            float t = clamp(op.strength, 0.0f, 1.0f);
+            float octave = floor(log(max(radius, 1e-5f)) / op.p1);
+            float scale = exp(-octave * op.p1);
+            if (op.strength > 0.0f)
+                r.deScale *= max(mix(1.0f, scale, t), 1e-3f);
+            if (radius < 1e-5f) return r;
+            r.point = mix(p, p * scale, t);
             return r;
-        case 11: case 18: r.point = warpCoxeter(p, op); return r;
-        case 12: r.point = warpPlaneFold(p, op); return r;
-        case 13: r.point = warpMengerFold(p, op); return r;
-        case 14: r.point = warpTiling(p, op); return r;
+        }
+        case 11: case 18: if (WARP_HAS(11) || WARP_HAS(18)) r.point = warpCoxeter(p, op); return r;
+        case 12: if (WARP_HAS(12)) r.point = warpPlaneFold(p, op); return r;
+        case 13: if (WARP_HAS(13)) r.point = warpMengerFold(p, op); return r;
+        case 14: if (WARP_HAS(14)) r.point = warpTiling(p, op); return r;
         case 15:
+            if (!WARP_HAS(15)) return r;
             r.deScale *= warpScaleDEScale(p, op);
             r.point = warpScale(p, op);
             return r;
-        case 16: r.point = warpOffsetFold(p, op); return r;
+        case 16: if (WARP_HAS(16)) r.point = warpOffsetFold(p, op); return r;
         case 19:
+            if (!WARP_HAS(19)) return r;
             r.deScale *= warpCompressionShellsDEScale(p, op);
             r.point = warpCompressionShells(p, op);
             return r;
         case 4: case 5: case 8:
-            return transformRadialWarpOp(input, op, op.type);
+            if (!(WARP_HAS(4) || WARP_HAS(5) || WARP_HAS(8))) return r;
+            return transformRadialWarpOp(input, op, opType);
         case 17: { // Affine derivative recurrence must preserve origin feedback.
+            if (!WARP_HAS(17)) return r;
             float3 folded = fma(clamp(p, -op.p1, op.p1), float3(2.0f), -p);
             float factor = mandelboxStepSphereScale(folded, op);
             r.point = fma(folded, factor * op.strength, origin);
@@ -606,18 +645,6 @@ FORCE_INLINE SpaceTransform transformBoxSphereScaleGroupFast(
 // path uses only this. `spaceWarpStackApply` / `spaceWarpStackDEScale` are the
 // point-only / divisor-only forms the normal probes still need.
 //
-// PERFORMANCE: these have two forms:
-//   • Default (here): a runtime loop + coherent switch. Always correct; renders
-//     any stack from the uniforms. Used by the bundled library and as the
-//     while-compiling fallback.
-//   • Codegen (injected at `// __SPACEWARP_STACK_CODEGEN__` by CustomShaderCompiler
-//     when the stack is non-empty): the loop is UNROLLED and each op is dispatched
-//     to its warp function at COMPILE time (no loop, no switch). Param VALUES still
-//     come from the uniforms, so slider tweaks never recompile — only structural
-//     changes (count/order/types) do. `#define THRESHOLD_CODEGEN_SPACEWARP_STACK`
-//     in the injected block suppresses these defaults.
-// __SPACEWARP_STACK_CODEGEN__
-#ifndef THRESHOLD_CODEGEN_SPACEWARP_STACK
 FORCE_INLINE float3 spaceWarpStackApply(float3 p, FractalParams params) {
     float3 stackOrigin = p;
     int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
@@ -629,7 +656,7 @@ FORCE_INLINE float3 spaceWarpStackApply(float3 p, FractalParams params) {
             kMaxSpaceWarpGroupIterations);
         bool addOriginFeedback =
             (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
-        if (groupLength > 0 && iterations > 0) {
+        if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
             groupLength = min(groupLength, n - i);
             float3 groupOrigin = p;
             if (isBoxSphereScaleGroup(params.spaceWarpOps, i, groupLength)) {
@@ -665,7 +692,7 @@ FORCE_INLINE float spaceWarpStackDEScale(float3 p, FractalParams params) {
             kMaxSpaceWarpGroupIterations);
         bool addOriginFeedback =
             (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
-        if (groupLength > 0 && iterations > 0) {
+        if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
             groupLength = min(groupLength, n - i);
             float3 groupOrigin = pt;
             float groupOriginScale = scale;
@@ -718,7 +745,7 @@ FORCE_INLINE SpaceTransform spaceWarpStackTransform(float3 p, FractalParams para
             kMaxSpaceWarpGroupIterations);
         bool addOriginFeedback =
             (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
-        if (groupLength > 0 && iterations > 0) {
+        if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
             groupLength = min(groupLength, n - i);
             float3 groupOrigin = r.point;
             float groupOriginScale = r.deScale;
@@ -746,7 +773,6 @@ FORCE_INLINE SpaceTransform spaceWarpStackTransform(float3 p, FractalParams para
     }
     return r;
 }
-#endif
 
 // A loaded .threshfx warp overrides the whole built-in path via
 // THRESHOLD_CUSTOM_SPACE_WARP, exactly as before.
@@ -895,47 +921,92 @@ FORCE_INLINE float boundingCullSphereRadius(float radius, float shapeType) {
     return (shapeType <= 0.001f) ? radius : radius * 1.8f;
 }
 
-// === SCENE-LEVEL SDF UNION ===
-// Canonical 3DBenchy volume bounds after converting the supplied STL from
-// millimetres/Z-up into Threshold's model units/Y-up. A thin positive padding
-// shell keeps trilinear samples well-defined around the mesh.
-constant float3 kBenchySDFMin = float3(-1.08f, -0.08f, -0.60f);
-constant float3 kBenchySDFMax = float3( 1.08f,  1.68f,  0.60f);
+// === BOUNDING SHAPE MARCH INTERVAL ===
+// The cull sphere above only skips background. On its own it leaves the march
+// starting OUTSIDE a non-sphere shape, so the first surface a ray meets is
+// usually outside the shape too and the hit is discarded: the fractal behind
+// it, inside the shape, never shows and the shape reads as holes instead of a
+// clean cut. Every flat-faced shape is an intersection of half-spaces, so the
+// ray's interval inside it is exact: start the march at entry, stop at exit.
+// Planes mirror safetyBubbleDistance() — keep the two in sync.
 
-FORCE_INLINE float sampleBenchySDF(float3 p, device const half* grid) {
-    if (grid == nullptr) return kRayMissThreshold;
-    const float dim = float(BENCHY_SDF_DIM);
-    float3 cell = (kBenchySDFMax - kBenchySDFMin) / dim;
-    float3 g = (p - kBenchySDFMin) / cell - 0.5f;
-    float3 clampedG = clamp(g, float3(0.0f), float3(dim - 1.0f));
-    int3 i0 = min(int3(floor(clampedG)), int3(BENCHY_SDF_DIM - 2));
-    float3 f = clampedG - float3(i0);
-    int base = (i0.z * BENCHY_SDF_DIM + i0.y) * BENCHY_SDF_DIM + i0.x;
-    const int sy = BENCHY_SDF_DIM;
-    const int sz = BENCHY_SDF_DIM * BENCHY_SDF_DIM;
-    float c000 = float(grid[base]);
-    float c100 = float(grid[base + 1]);
-    float c010 = float(grid[base + sy]);
-    float c110 = float(grid[base + sy + 1]);
-    float c001 = float(grid[base + sz]);
-    float c101 = float(grid[base + sz + 1]);
-    float c011 = float(grid[base + sz + sy]);
-    float c111 = float(grid[base + sz + sy + 1]);
-    float sampled = mix(
-        mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y),
-        mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y),
-        f.z
-    );
-    // Continue the field monotonically outside the baked box instead of
-    // clamping to its border value (which would create a false outer shell).
-    return sampled + length((g - clampedG) * cell);
+// Clips [t0, t1] to the half-space dot(n, p) <= h. False: ray stays outside.
+FORCE_INLINE bool boundingPlaneClip(float3 o, float3 d, float3 n, float h,
+                                    thread float& t0, thread float& t1) {
+    float denom = dot(n, d);
+    float dist = dot(n, o) - h;
+    if (abs(denom) < 1e-9f) return dist <= 0.0f;
+    float tHit = -dist / denom;
+    if (denom < 0.0f) t0 = max(t0, tHit); else t1 = min(t1, tHit);
+    return true;
 }
 
+// dot(n, abs(p)) <= h for n >= 0 is the half-space under every sign flip of n.
+FORCE_INLINE bool boundingMirroredPlaneClip(float3 o, float3 d, float3 n, float h,
+                                            thread float& t0, thread float& t1) {
+    for (int i = 0; i < 8; ++i) {
+        float3 s = float3((i & 1) ? -1.0f : 1.0f, (i & 2) ? -1.0f : 1.0f, (i & 4) ? -1.0f : 1.0f);
+        if (!boundingPlaneClip(o, d, n * s, h, t0, t1)) return false;
+    }
+    return true;
+}
+
+// Clamps a model-space march interval to the Bounding Shape. Returns false when
+// the ray never crosses it. The sphere (exact cull sphere already), the legacy
+// fractional sphere/cube morph and the non-convex negative cube are left to the
+// cull sphere and return true untouched.
+FORCE_INLINE bool clampMarchToBoundingShape(float3 rO, float3 rD, float3 center,
+                                            float radius, float shapeType,
+                                            thread float& startT, thread float& endT) {
+    if (radius <= 0.0f || shapeType < 0.999f) return true;
+    int shape = shapeType <= 1.0f ? 1 : int(clamp(shapeType + 0.5f, 2.0f, 6.0f));
+    if (shape == 3) return true;
+
+    constexpr float invSqrt3 = 0.5773502691896258f;
+    constexpr float phi = 1.618033988749895f;
+    constexpr float invPhiLen = 0.5257311121191336f;
+    constexpr float axisScale = 0.85065080835204f;
+    float3 o = rO - center;
+    float t0 = 0.0f, t1 = 1e8f;
+    bool inside = true;
+    switch (shape) {
+        case 1:
+            inside = boundingMirroredPlaneClip(o, rD, float3(1.0f, 0.0f, 0.0f), radius, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(0.0f, 1.0f, 0.0f), radius, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(0.0f, 0.0f, 1.0f), radius, t0, t1);
+            break;
+        case 2:
+            inside = boundingPlaneClip(o, rD, float3( invSqrt3,  invSqrt3,  invSqrt3), radius * invSqrt3, t0, t1)
+                  && boundingPlaneClip(o, rD, float3( invSqrt3, -invSqrt3, -invSqrt3), radius * invSqrt3, t0, t1)
+                  && boundingPlaneClip(o, rD, float3(-invSqrt3,  invSqrt3, -invSqrt3), radius * invSqrt3, t0, t1)
+                  && boundingPlaneClip(o, rD, float3(-invSqrt3, -invSqrt3,  invSqrt3), radius * invSqrt3, t0, t1);
+            break;
+        case 4:
+            inside = boundingMirroredPlaneClip(o, rD, float3(invSqrt3), radius * invSqrt3, t0, t1);
+            break;
+        case 5:
+            inside = boundingMirroredPlaneClip(o, rD, float3(invSqrt3), radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(0.0f, 1.0f, phi) * invPhiLen, radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(1.0f, phi, 0.0f) * invPhiLen, radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(phi, 0.0f, 1.0f) * invPhiLen, radius * axisScale, t0, t1);
+            break;
+        default:
+            inside = boundingMirroredPlaneClip(o, rD, float3(phi, 1.0f, 0.0f) * invPhiLen, radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(1.0f, 0.0f, phi) * invPhiLen, radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(0.0f, phi, 1.0f) * invPhiLen, radius * axisScale, t0, t1);
+            break;
+    }
+    if (!inside || t1 <= t0) return false;
+    startT = max(startT, t0);
+    endT = min(endT, t1);
+    return endT > startT;
+}
+
+// === SCENE-LEVEL SDF UNION ===
 FORCE_INLINE float scenePrimitiveLocalDistance(
     float3 p,
     int kind,
-    float3 dimensions,
-    device const half* benchyGrid
+    float3 dimensions
 ) {
     float primary = max(dimensions.x, 0.001f);
     float secondary = max(dimensions.y, 0.001f);
@@ -978,18 +1049,14 @@ FORCE_INLINE float scenePrimitiveLocalDistance(
     if (kind == 9) return DE_ConstructionTetrahedron_Dist(p, primary);
     if (kind == 10) return DE_ConstructionIcosahedron_Dist(p, primary);
     if (kind == 11) return DE_ConstructionDodecahedron_Dist(p, primary);
-    if (kind == 12) return sampleBenchySDF(p, benchyGrid);
     return kRayMissThreshold;
 }
 
 FORCE_INLINE float scenePrimitivesDistance(float3 pos, FractalParams params) {
-    constant EnvScrunchParams* fields = params.envScrunch;
+    constant SceneFieldParams* fields = params.sceneFields;
     if (fields == nullptr || fields->scenePrimitiveCount <= 0) {
         return kRayMissThreshold;
     }
-    device const half* benchyGrid = fields->benchySDFAddress != 0
-        ? reinterpret_cast<device const half*>(fields->benchySDFAddress)
-        : nullptr;
     float distance = kRayMissThreshold;
     int count = min(fields->scenePrimitiveCount, kMaxScenePrimitives);
     for (int index = 0; index < count; ++index) {
@@ -1000,8 +1067,7 @@ FORCE_INLINE float scenePrimitivesDistance(float3 pos, FractalParams params) {
         float objectDistance = scenePrimitiveLocalDistance(
             local,
             kind,
-            object.dimensionsKind.xyz,
-            benchyGrid
+            object.dimensionsKind.xyz
         ) * scale;
         distance = min(distance, objectDistance);
     }
@@ -1019,15 +1085,28 @@ FORCE_INLINE float applyScenePrimitives(float d, float3 pos, FractalParams param
 //   Inner radius: geometry fully carved out (safe zone)
 //   Outer radius (inner + fadeWidth): geometry fully visible
 //   Between: smooth blend using polynomial smooth-max
+// The safety bubble's own distance. With FC_BUBBLE_SPHERE baked the shape is
+// known to be 0, where safetyBubbleDistance returns mix(sphere, cube, 0), i.e.
+// exactly the sphere term. applySafetyBubble and worldFieldsMayAlterDistance
+// must both use this wrapper (the normal-band predicate relies on the same
+// distance). The shared safetyBubbleDistance stays unspecialized: the Bounding
+// Shape calls it with its own, independent shape.
+FORCE_INLINE float safetyBubbleFieldDistance(float3 pos, FractalParams params) {
+    if (FC_BUBBLE_SPHERE_ON) {
+        return length(pos - params.bubbleCenter) - params.bubbleRadius;
+    }
+    return safetyBubbleDistance(pos, params.bubbleCenter, params.bubbleRadius, params.bubbleShape);
+}
+
 FORCE_INLINE float applySafetyBubble(float d, float3 pos, FractalParams params) {
-    d = applyScenePrimitives(d, pos, params);
+    if (FC_HAS_SCENE_PRIMITIVES_ON) d = applyScenePrimitives(d, pos, params);
     const bool bubbleEnabled = is_function_constant_defined(FC_SAFETY_BUBBLE_ENABLED)
         ? FC_SAFETY_BUBBLE_ENABLED : (params.bubbleEnabled != 0);
     if (!bubbleEnabled) return d;
     // Temporal fade: skip work when strength is near zero
     if (params.bubbleStrength < 0.001f) return d;
 
-    float bubbleDist = safetyBubbleDistance(pos, params.bubbleCenter, params.bubbleRadius, params.bubbleShape);
+    float bubbleDist = safetyBubbleFieldDistance(pos, params);
 
     float dBubbled;
     if (params.bubbleFadeEnabled != 0 && params.bubbleFadeWidth > 0.001f) {
@@ -1073,6 +1152,7 @@ FORCE_INLINE float applyHandAttractionOne(float d, float3 pos, float3 handPos, f
     // saturate/mix math for the common case of a march step nowhere near a hand.
     // shape.x<=1, shape.y<=2, shape.z<=1.5, shape.w<=1.5 (HandAttractionConfig
     // clamps) cap the worst-case reach at ~3.75x radius; 4x leaves margin.
+    // handFieldMayAlterDistance mirrors this cull (the 4.0 reach); change both together.
     float distSq = dot(pos - handPos, pos - handPos);
     float cullReach = radius * 4.0f;
     if (distSq > cullReach * cullReach) return d;
@@ -1136,6 +1216,7 @@ FORCE_INLINE float applyForearmOne(float d, float3 pos, float4 A, float4 B, floa
     // capsule's blend reach (radius + softness width) the smooth subtraction
     // always resolves to `d` — skip the sqrt + saturate/mix math. t/closest
     // are sqrt-free, so this check is nearly free even when it doesn't fire.
+    // handFieldMayAlterDistance mirrors this cull (the 1.5 reach); change both together.
     float cullReach = (radius + k) * 1.5f;
     float distSq = dot(closest, closest);
     if (distSq > cullReach * cullReach) return d;
@@ -1148,136 +1229,9 @@ FORCE_INLINE float applyForearmOne(float d, float3 pos, float4 A, float4 B, floa
     return mix(a, b, h) + k * h * (1.0f - h);
 }
 
-// === ENVIRONMENT SCRUNCH (scanned-room proximity field) ===
-// Trilinear sample of the CPU-baked band-limited unsigned distance grid
-// (world meters, ENV_SCRUNCH_DIM^3 halfs). `pos` is MODEL space; the params
-// carry a fused model→grid matrix and the meters→model distance scale.
-// Outside the grid (or beyond its clamp) returns bandModel, i.e. "no effect".
-FORCE_INLINE float envScrunchSample(float3 pos, constant EnvScrunchParams& es, device const half* grid) {
-    float3 g = (es.modelToGrid * float4(pos, 1.0f)).xyz;
-    const float DIMf = float(ENV_SCRUNCH_DIM);
-    // Outside the grid = far from every scanned surface: return the bake's
-    // far clamp (carried in the params from EnvironmentSDFGrid.clampFar, so
-    // the two can't drift — TECH_DEBT.md #19), NOT the band, so Shell mode
-    // cuts space beyond the grid instead of skinning its boundary. Scrunch
-    // mode treats anything >= band the same, unaffected.
-    // `i0 + 1` remains valid until g reaches the outermost center + 1 cell
-    // (DIM - 0.5). The old DIM - 1.5 check discarded an entire valid
-    // interpolation slab on each positive grid edge.
-    if (any(g < float3(0.5f)) || any(g >= float3(DIMf - 0.5f))) return es.farClampModel;
-    float3 gf = g - 0.5f;
-    int3 i0 = int3(floor(gf));
-    float3 f = gf - float3(i0);
-    int base = (i0.z * ENV_SCRUNCH_DIM + i0.y) * ENV_SCRUNCH_DIM + i0.x;
-    const int sy = ENV_SCRUNCH_DIM;
-    const int sz = ENV_SCRUNCH_DIM * ENV_SCRUNCH_DIM;
-    float c000 = float(grid[base]);
-    float c100 = float(grid[base + 1]);
-    float c010 = float(grid[base + sy]);
-    float c110 = float(grid[base + sy + 1]);
-    float c001 = float(grid[base + sz]);
-    float c101 = float(grid[base + sz + 1]);
-    float c011 = float(grid[base + sz + sy]);
-    float c111 = float(grid[base + sz + sy + 1]);
-    float e = mix(mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y),
-                  mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y), f.z);
-    return e * es.metersToModel;
-}
-
-// Signed box SDF (model units) of the scanned-room containment AABB. Evaluated
-// in grid space so `modelToGrid` folds in the model→world rotation for free;
-// per-axis `cellModel` converts grid-cell steps to model units, so the distance
-// stays metric despite anisotropic cells. Positive outside the room, negative in.
-FORCE_INLINE float envContainBox(float3 pos, constant EnvScrunchParams& es) {
-    float3 g = (es.modelToGrid * float4(pos, 1.0f)).xyz;
-    float3 c = 0.5f * (es.containMinGrid + es.containMaxGrid);
-    float3 hExt = max(0.5f * (es.containMaxGrid - es.containMinGrid), float3(0.0f));
-    float3 q = (abs(g - c) - hExt) * es.cellModel;
-    return length(max(q, float3(0.0f))) + min(max(q.x, max(q.y, q.z)), 0.0f);
-}
-
-FORCE_INLINE float3 envScrunchGradient(float3 pos, constant EnvScrunchParams& es, device const half* grid) {
-    float h = max(min(es.cellModel.x, min(es.cellModel.y, es.cellModel.z)), 1e-3f);
-    float dx = envScrunchSample(pos + float3(h, 0, 0), es, grid)
-             - envScrunchSample(pos - float3(h, 0, 0), es, grid);
-    float dy = envScrunchSample(pos + float3(0, h, 0), es, grid)
-             - envScrunchSample(pos - float3(0, h, 0), es, grid);
-    float dz = envScrunchSample(pos + float3(0, 0, h), es, grid)
-             - envScrunchSample(pos - float3(0, 0, h), es, grid);
-    float3 g = float3(dx, dy, dz);
-    float len2 = dot(g, g);
-    return (len2 > 1e-8f) ? g * rsqrt(len2) : float3(0.0f, 1.0f, 0.0f);
-}
-
-// Environment Scrunch: pulls the fractal into a shell that hugs the scanned
-// real-world surfaces (smooth union at a small standoff above them) while
-// keeping the surfaces themselves clear (smooth subtraction inside the
-// clearance) — a mixed positive/negative field, so the fractal scrunches and
-// bulges around the room and its objects instead of punching windows through
-// them. Same strength-blended, not-strictly-Lipschitz approach as the hand
-// ball; the march epsilon margins absorb it. Optional containment then clips the
-// result to the scanned room's AABB — the grid is UNSIGNED so the hug/shell
-// mirrors beyond real walls (an "outside shell"/doubling); the box restores a
-// sign and cuts it. Single return so containment covers the scrunch early-outs
-// too (a point OUTSIDE the room, far from any wall, must still be clipped).
-FORCE_INLINE float applyEnvScrunch(float d, float3 pos, FractalParams params) {
-    if (!FC_HAS_ENVSCRUNCH_ON) { return d; }   // no-scrunch variant: tail compiled out
-    constant EnvScrunchParams* es = params.envScrunch;
-    if (es == nullptr || es->enabled == 0 || params.envGrid == nullptr) return d;
-    float e = envScrunchSample(pos, *es, params.envGrid);
-    float k = max(es->softModel, 1e-4f);
-    float out = d;
-
-    if (es->mode == 1) {
-        // SHELL: the fractal exists ONLY within the reach band of real
-        // surfaces, and only on the viewer-visible side of those surfaces.
-        // The room scan is unsigned, so the raw band appears on both sides of
-        // a wall. Use the local distance-gradient to estimate the nearest
-        // surface and keep the side shared with the headset/camera.
-        float3 grad = envScrunchGradient(pos, *es, params.envGrid);
-        float viewerSide = dot(grad, es->viewerModel - pos) + e;
-        float sideCut = -viewerSide;                // > 0 on the hidden/back side
-        float bandCut = e - es->bandModel;          // > 0 outside the shell band
-        float ch = saturate(0.5f + 0.5f * (sideCut - bandCut) / k);
-        float cut = mix(bandCut, sideCut, ch) + k * ch * (1.0f - ch); // smax
-        float h = saturate(0.5f + 0.5f * (cut - d) / k);
-        float sc = mix(d, cut, h) + k * h * (1.0f - h);   // smax(d, cut)
-        float b = es->carveModel - e;
-        float ph = saturate(0.5f + 0.5f * (b - sc) / k);
-        sc = mix(sc, b, ph) + k * ph * (1.0f - ph);       // smax(sc, carve)
-        out = mix(d, sc, saturate(es->strength));
-    } else if (e < es->bandModel) {
-        // SCRUNCH: bulge toward surfaces within the band (else `out` stays d).
-        // Hug shell at hugModel above the real surface (smooth union).
-        float hug = e - es->hugModel;
-        float h = saturate(0.5f + 0.5f * (hug - d) / k);
-        float sc = mix(hug, d, h) - k * h * (1.0f - h);
-        // Clearance carve so the real surface (passthrough) stays visible.
-        float b = es->carveModel - e;
-        float ph = saturate(0.5f + 0.5f * (b - sc) / k);
-        sc = mix(sc, b, ph) + k * ph * (1.0f - ph);
-        float w = saturate(es->strength) * (1.0f - smoothstep(0.0f, es->bandModel, e));
-        out = mix(d, sc, w);
-    }
-
-    // Containment: smax(out, box) — hard intersection (mode 1, k→0) or a soft
-    // feathered boundary (mode 2, k = containFeatherModel). Removing geometry
-    // only ever increases the true nearest-surface distance, so this stays a
-    // valid conservative bound for the coarse warm-start pass.
-    if (es->containMode != 0) {
-        float box = envContainBox(pos, *es);
-        float k2 = (es->containMode == 2) ? max(es->containFeatherModel, 1e-4f) : 1e-4f;
-        float hc = saturate(0.5f + 0.5f * (box - out) / k2);
-        out = mix(out, box, hc) + k2 * hc * (1.0f - hc);
-    }
-    return out;
-}
-
-// Composes BOTH proximity fields: the scanned-environment scrunch first, then
-// the hand field sculpting on top (hands are the nearest-to-user priority).
-// Every DE tail calls this, so all fractal types and Map variants get both.
+// Hand field sculpting. Every DE tail calls this, so all fractal types and Map
+// variants get it.
 FORCE_INLINE float applyHandAttraction(float d, float3 pos, FractalParams params) {
-    d = applyEnvScrunch(d, pos, params);
     if (!FC_HAS_HANDFIELD_ON) { return d; }   // no-hands variant: tail compiled out
     // Hand block lives behind a constant pointer (TECH_DEBT.md #8d) — nullptr
     // or disabled is the common case and returns before any field loads.
@@ -1299,6 +1253,49 @@ FORCE_INLINE float applyHandAttraction(float d, float3 pos, FractalParams params
         d = applyForearmOne(d, pos, hf->rightForearmA, hf->rightForearmB, hf->shape.y);
     }
     return d;
+}
+
+// Position-aware hand-field term for worldFieldsMayAlterDistance. Every hand
+// and forearm compose in applyHandAttraction starts with a squared-distance
+// cull that returns `d` untouched, so beyond those reaches the composed field
+// IS the raw field bit-exactly and the analytic / 2-probe / lean normal paths
+// stay valid. This mirrors the SAME cull predicates (4x radius for a palm,
+// 1.5x (radius + blend) for a forearm) widened by a margin, because the
+// identity must also hold at the finite-difference probe points: probes reach
+// e <= 0.001 * hitT, a few millimetres at arm's length, against a margin of
+// half the influence radius (>= 0.025 m at the 0.05 m minimum) with a 2e-3
+// floor for the probe-epsilon floor at extreme zoom. Without this, a tracked
+// hand forced the finite-difference path onto every hit pixel of the frame.
+FORCE_INLINE bool handFieldMayAlterDistance(float3 pos, FractalParams params) {
+    if (!FC_HAS_HANDFIELD_ON) { return false; }
+    constant HandFieldParams* hf = params.handField;
+    if (hf == nullptr || hf->enabled == 0) return false;
+    bool active = false;
+    if (fabs(hf->strength) >= 0.001f) {
+        float reach = hf->radius * 4.0f + max(hf->radius * 0.5f, 2e-3f);
+        float reachSq = reach * reach;
+        float3 toLeft = pos - hf->leftHand.xyz;
+        float3 toRight = pos - hf->rightHand.xyz;
+        active = (hf->leftHand.w > 0.5f && dot(toLeft, toLeft) <= reachSq)
+              || (hf->rightHand.w > 0.5f && dot(toRight, toRight) <= reachSq);
+    }
+    if (hf->leftForearmA.w > 0.5f && hf->leftForearmB.w > 0.0f) {
+        float radius = hf->leftForearmB.w;
+        float3 pa = pos - hf->leftForearmA.xyz;
+        float3 ba = hf->leftForearmB.xyz - hf->leftForearmA.xyz;
+        float3 closest = pa - ba * saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6f));
+        float reach = (radius + max(radius * hf->shape.y, 1e-4f)) * 1.5f + max(radius * 0.5f, 2e-3f);
+        active = active || dot(closest, closest) <= reach * reach;
+    }
+    if (hf->rightForearmA.w > 0.5f && hf->rightForearmB.w > 0.0f) {
+        float radius = hf->rightForearmB.w;
+        float3 pa = pos - hf->rightForearmA.xyz;
+        float3 ba = hf->rightForearmB.xyz - hf->rightForearmA.xyz;
+        float3 closest = pa - ba * saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6f));
+        float reach = (radius + max(radius * hf->shape.y, 1e-4f)) * 1.5f + max(radius * 0.5f, 2e-3f);
+        active = active || dot(closest, closest) <= reach * reach;
+    }
+    return active;
 }
 
 // The Mandelbox analytic Jacobian describes only its raw fractal DE. Any active
@@ -1337,20 +1334,14 @@ FORCE_INLINE bool worldFieldsMayAlterDistance(float3 pos, FractalParams params) 
         // band(+margin) the CSG compose is a bit-exact identity.
         float band = ((params.bubbleFadeEnabled != 0) ? params.bubbleFadeWidth : 0.0f)
                    + kSafetyBubbleNormalBandMargin;
-        bubbleActive = safetyBubbleDistance(pos, params.bubbleCenter,
-                                            params.bubbleRadius, params.bubbleShape) < band;
+        // safetyBubbleDistance(pos, ...) through the same wrapper applySafetyBubble uses.
+        bubbleActive = safetyBubbleFieldDistance(pos, params) < band;
     }
-    bool environmentEnabled = FC_HAS_ENVSCRUNCH_ON
-        && params.envScrunch != nullptr
-        && params.envScrunch->enabled != 0
-        && params.envGrid != nullptr;
-    bool scenePrimitiveActive = params.envScrunch != nullptr
-        && params.envScrunch->scenePrimitiveCount > 0
+    bool scenePrimitiveActive = FC_HAS_SCENE_PRIMITIVES_ON && params.sceneFields != nullptr
+        && params.sceneFields->scenePrimitiveCount > 0
         && scenePrimitivesDistance(pos, params) < kSafetyBubbleNormalBandMargin;
-    bool handEnabled = FC_HAS_HANDFIELD_ON
-        && params.handField != nullptr
-        && params.handField->enabled != 0;
-    return bubbleActive || environmentEnabled || scenePrimitiveActive || handEnabled;
+    bool handActive = handFieldMayAlterDistance(pos, params);
+    return bubbleActive || scenePrimitiveActive || handActive;
 }
 
 // OPTIMIZED: Use precomputed values from CPU to avoid per-pixel powr() and division
@@ -1365,7 +1356,7 @@ FORCE_INLINE FractalParams makeFractalParamsFromPrecomputed(
     float spaceWarpParam2 = 0.0f, float spaceWarpParam3 = 0.0f,
     float3 spaceWarpAxis = float3(0.0f, 1.0f, 0.0f),
     constant SpaceWarpOp* spaceWarpOps = nullptr, int spaceWarpCount = 0,
-    constant EnvScrunchParams* envScrunch = nullptr,
+    constant SceneFieldParams* sceneFields = nullptr,
     constant HandFieldParams* handField = nullptr)
 {
     FractalParams params;
@@ -1374,6 +1365,7 @@ FORCE_INLINE FractalParams makeFractalParamsFromPrecomputed(
     params.absScalem1 = precomputed.absScalem1;
     params.absScalePow = precomputed.absScalePow;
     params.sphereRadiusSq = precomputed.sphereRadiusSq;
+    params.foldingLimit = precomputed.foldingLimit;
     params.bubbleCenter = bubbleCenter;
     params.bubbleRadius = bubbleRadius;
     params.bubbleEnabled = bubbleEnabled;
@@ -1381,9 +1373,7 @@ FORCE_INLINE FractalParams makeFractalParamsFromPrecomputed(
     params.bubbleFadeEnabled = bubbleFadeEnabled;
     params.bubbleFadeWidth = bubbleFadeWidth;
     params.bubbleStrength = bubbleStrength;
-    params.envScrunch = envScrunch;
-    params.envGrid = (envScrunch != nullptr && envScrunch->gridAddress != 0)
-        ? reinterpret_cast<device const half*>(envScrunch->gridAddress) : nullptr;
+    params.sceneFields = sceneFields;
     // No copy: retain the constant-buffer pointer (same rule as spaceWarpOps).
     params.handField = handField;
     params.sphereProjBlend = sphereProjBlend;
@@ -1407,34 +1397,20 @@ FORCE_INLINE FractalParams makeFractalParamsFromPrecomputed(
 // When FC_FRACTAL_ITERATIONS is defined (via function constants), loopCount becomes
 // a compile-time constant and the Metal compiler automatically fully unrolls the loop.
 // No pragma hints needed - the compiler is smart enough to optimize constant-bound loops.
-FORCE_INLINE float Map(float3 pos, FractalParams params, float foldingLimit, int iterations,
-                       bool applyWorldFields = true)
-{
-    float4 p = float4(pos, 1.0);
-    float4 p0 = p;
+FORCE_INLINE FormulaEvaluationContext formulaContext(FractalParams p) {
+    return {p.scale, p.absScalem1, p.absScalePow, p.sphereRadiusSq,
+            p.foldingLimit, p.sphereProjBlend, p.sphereProjRadius, 0.0f, false};
+}
+FORCE_INLINE bool formulaUsesContext(int type) {
+#ifdef THRESHOLD_CONTEXT_FORMULA
+    if (type == FractalTypeCustom) return true;
+#endif
+    return type == FractalTypeMandelbox;
+}
 
-    float invSphereRadiusSq = 1.0f / params.sphereRadiusSq;
-
-    // When FC_FRACTAL_ITERATIONS is defined, this becomes a compile-time constant
-    // and the compiler will automatically unroll the loop.
-    const int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
-
-    if (FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f) {
-        for (int i = 0; i < loopCount; i++) {
-            MAP_ITERATION_PROJ(p, p0, foldingLimit, params, invSphereRadiusSq, params.sphereProjBlend, params.sphereProjRadius);
-        }
-    } else {
-        for (int i = 0; i < loopCount; i++) {
-            MAP_ITERATION_BASIC(p, p0, foldingLimit, params, invSphereRadiusSq);
-        }
-    }
-
-    // Final distance estimate
-    float d = (length(p.xyz) - params.absScalem1) / p.w - params.absScalePow;
-
+FORCE_INLINE float Map(float3 pos, FractalParams params, int iterations, bool applyWorldFields = true) {
+    float d = BundledFormulas::MandelboxDistance(pos, formulaContext(params), (is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations));
     if (applyWorldFields) {
-        // Camera/environment fields live in model space, outside any fractal
-        // domain warp. Unified callers pass false and compose them afterward.
         d = applySafetyBubble(d, pos, params);
         d = applyHandAttraction(d, pos, params);
     }
@@ -1447,28 +1423,8 @@ FORCE_INLINE float Map(float3 pos, FractalParams params, float foldingLimit, int
 // Removes ALL tracking: no trap, no trapIter, no trapPos, no Jacobian.
 // Just pure box fold → sphere fold → scale, returning distance.
 // This saves ~6 extra ops per iteration vs the full tracking variant.
-FORCE_INLINE float MapDistOnly(float3 pos, FractalParams params, float foldingLimit, int iterations,
-                               bool applyWorldFields = true)
-{
-    float4 p = float4(pos, 1.0);
-    float4 p0 = p;
-
-    float invSphereRadiusSq = 1.0f / params.sphereRadiusSq;
-
-    const int loopCount = is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations;
-
-    if (FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f) {
-        for (int i = 0; i < loopCount; i++) {
-            MAP_ITERATION_PROJ(p, p0, foldingLimit, params, invSphereRadiusSq, params.sphereProjBlend, params.sphereProjRadius);
-        }
-    } else {
-        for (int i = 0; i < loopCount; i++) {
-            MAP_ITERATION_BASIC(p, p0, foldingLimit, params, invSphereRadiusSq);
-        }
-    }
-
-    float d = (length(p.xyz) - params.absScalem1) / p.w - params.absScalePow;
-
+FORCE_INLINE float MapDistOnly(float3 pos, FractalParams params, int iterations, bool applyWorldFields = true) {
+    float d = BundledFormulas::MandelboxDistance(pos, formulaContext(params), (is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations));
     if (applyWorldFields) {
         d = applySafetyBubble(d, pos, params);
         d = applyHandAttraction(d, pos, params);
@@ -1497,61 +1453,8 @@ FORCE_INLINE float MapDistOnly(float3 pos, FractalParams params, float foldingLi
 // Runs the fold iteration in half precision since this is only used in
 // coarse passes where distance thresholds are large.
 
-FORCE_INLINE float MapContinuous(float3 pos, FractalParams params, float foldingLimit,
-                                 float fractionalIterations, bool applyWorldFields = true)
-{
-    int itersFloor = int(fractionalIterations);
-    float frac = fractionalIterations - float(itersFloor);
-    itersFloor = max(itersFloor, 1);
-
-    half4 p = half4(half3(pos), 1.0h);
-    half4 p0 = p;
-
-    half hFold = half(foldingLimit);
-    half4 hScale = half4(params.scale);
-    half hSphRSq = half(params.sphereRadiusSq);
-    half hInvSphRSq = 1.0h / hSphRSq;
-    // Coarse pass must mirror the fine Map's sphere projection, else the
-    // over-relaxed marcher seeds startT from the un-projected (box) silhouette
-    // and tunnels through the projected surface.
-    bool useProj = FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f;
-    half hProjBlend = half(params.sphereProjBlend);
-    half hProjRadius = half(params.sphereProjRadius);
-
-    // Run floor(N) iterations
-    if (useProj) {
-        for (int i = 0; i < itersFloor; i++) {
-            MAP_ITERATION_HALF_PROJ(p, p0, hFold, hScale, hSphRSq, hInvSphRSq, hProjBlend, hProjRadius);
-        }
-    } else {
-        for (int i = 0; i < itersFloor; i++) {
-            MAP_ITERATION_HALF(p, p0, hFold, hScale, hSphRSq, hInvSphRSq);
-        }
-    }
-
-    // Distance after floor(N) iterations
-    float dFloor = (length(float3(p.xyz)) - params.absScalem1) / float(p.w) - params.absScalePow;
-
-    // If fractional part is negligible, skip the extra iteration
-    if (frac < 0.01f) {
-        if (applyWorldFields) {
-            dFloor = applySafetyBubble(dFloor, pos, params);
-            dFloor = applyHandAttraction(dFloor, pos, params);
-        }
-        return dFloor;
-    }
-
-    // Run one more iteration for ceil(N)
-    if (useProj) {
-        MAP_ITERATION_HALF_PROJ(p, p0, hFold, hScale, hSphRSq, hInvSphRSq, hProjBlend, hProjRadius);
-    } else {
-        MAP_ITERATION_HALF(p, p0, hFold, hScale, hSphRSq, hInvSphRSq);
-    }
-    float dCeil = (length(float3(p.xyz)) - params.absScalem1) / float(p.w) - params.absScalePow;
-
-    // Smooth interpolation between floor and ceil distance estimates
-    float d = mix(dFloor, dCeil, frac);
-
+FORCE_INLINE float MapContinuous(float3 pos, FractalParams params, float fractionalIterations, bool applyWorldFields = true) {
+    float d = BundledFormulas::MandelboxContinuous(pos, formulaContext(params), fractionalIterations);
     if (applyWorldFields) {
         d = applySafetyBubble(d, pos, params);
         d = applyHandAttraction(d, pos, params);
@@ -1598,7 +1501,7 @@ FORCE_INLINE SpaceTransform applySpaceTransforms(float3 pos, int type, FractalPa
     SpaceTransform r;
     r.point = pos;
     r.deScale = 1.0f;
-    if (type != FractalTypeMandelbox) {
+    if (!formulaUsesContext(type)) {
         // One fused sphere-projection eval (point + DE divisor) instead of two calls.
         if (FC_SPHERE_PROJECTION_ON) {
             SpaceTransform sp = sphereProjectionTransform(pos, params.sphereProjBlend, params.sphereProjRadius);
@@ -1614,45 +1517,54 @@ FORCE_INLINE SpaceTransform applySpaceTransforms(float3 pos, int type, FractalPa
     return r;
 }
 
-FORCE_INLINE float MapUnified(float3 pos, FractalParams params, float foldingLimit,
+FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
                                int iterations, int fractalType, FormulaParams fp) {
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
-        float d = Map(w.point, params, foldingLimit, iterations, false) / w.deScale;
+        float d = Map(w.point, params, iterations, false) / w.deScale;
         d = applySafetyBubble(d, pos, params);
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
-    float d = FractalDE_Dispatch(w.point, type, fp, loopCount) / w.deScale;
+    float d = FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)) / w.deScale;
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }
 
-FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params, float foldingLimit,
-                                       int iterations, int fractalType, FormulaParams fp) {
+FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params,
+                                      int iterations, int fractalType, FormulaParams fp) {\
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
-        float d = MapDistOnly(w.point, params, foldingLimit, iterations, false) / w.deScale;
+        float d = MapDistOnly(w.point, params, iterations, false) / w.deScale;
         d = applySafetyBubble(d, pos, params);
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations;
-    float d = FractalDE_Dispatch(w.point, type, fp, loopCount) / w.deScale;
+    float d = FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)) / w.deScale;
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }
 
-FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params, float foldingLimit,
+FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
                                          float fractionalIterations, int fractalType, FormulaParams fp) {
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
-        float d = MapContinuous(w.point, params, foldingLimit, fractionalIterations, false) / w.deScale;
+        float d = MapContinuous(w.point, params, fractionalIterations, false) / w.deScale;
         d = applySafetyBubble(d, pos, params);
         return applyHandAttraction(d, pos, params);
     }
+#ifdef THRESHOLD_CONTEXT_FORMULA
+    if (type == FractalTypeCustom) {
+        FormulaEvaluationContext context = formulaContext(params);
+        context.fractional = true;
+        context.fractionalIterations = fractionalIterations;
+        float d = FractalDE_Dispatch(w.point, type, fp, max(int(fractionalIterations), 1), context) / w.deScale;
+        return applyHandAttraction(applySafetyBubble(d, pos, params), pos, params);
+    }
+#endif
     // Formula DEs do not support Mandelbox-style fractional interpolation yet.
     // For Mandelbulb/MandelbulbJulia, rounding up keeps the coarse pass
     // conservative and avoids underestimating surface complexity near the front shell.
@@ -1661,7 +1573,7 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params, float 
     int loopCount = max(isMB
                         ? int(ceil(fractionalIterations))
                         : int(fractionalIterations), 1);
-    float d = FractalDE_Dispatch(w.point, type, fp, loopCount) / w.deScale;
+    float d = FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)) / w.deScale;
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }

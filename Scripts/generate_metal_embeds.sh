@@ -62,9 +62,25 @@ enum EmbeddedMetalSources {
 
 HEADER
 
+    # Build-time identity: no source/file hashing on the render/startup path.
+    # Include standalone effects as well as the assembled raymarch source.
+    python3 - <<'PYHASH'
+import hashlib
+from pathlib import Path
+paths = sorted(line.replace("$(SRCROOT)/", "") for line in
+               Path("Scripts/metal_embed_inputs.xcfilelist").read_text().splitlines() if line.strip())
+digest = hashlib.sha256()
+for path in paths:
+    digest.update(path.encode() + b"\0")
+    digest.update(Path(path).read_bytes() + b"\0")
+print('    static let shaderBuildFingerprint = "' + digest.hexdigest() + '"\n')
+PYHASH
+
     emit_block "shaderTypesH"               "Threshold/Rendering/ShaderTypes.h"
     emit_block "fractalFormulaCommonH"      "Threshold/Formulas/FractalFormulaCommon.h"
     emit_block "fractalFormulasH"           "Threshold/Formulas/FractalFormulas.h"
+
+    emit_block "mandelboxH"                 "Threshold/Formulas/Mandelbox/Mandelbox.h"
 
     # Per-formula headers — must be embedded so FractalFormulas.h can reference them.
     emit_block "mandelbulbH"                "Threshold/Formulas/Mandelbulb/Mandelbulb.h"

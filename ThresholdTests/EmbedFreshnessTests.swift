@@ -19,6 +19,7 @@
 
 import Testing
 import Foundation
+import CryptoKit
 @testable import Threshold
 
 @Suite("EmbeddedMetalSources freshness — embeds must match the on-disk shader sources")
@@ -36,6 +37,7 @@ struct EmbedFreshnessTests {
         ("shaderTypesH",          EmbeddedMetalSources.shaderTypesH,          "Threshold/Rendering/ShaderTypes.h"),
         ("fractalFormulaCommonH", EmbeddedMetalSources.fractalFormulaCommonH, "Threshold/Formulas/FractalFormulaCommon.h"),
         ("fractalFormulasH",      EmbeddedMetalSources.fractalFormulasH,      "Threshold/Formulas/FractalFormulas.h"),
+        ("mandelboxH",            EmbeddedMetalSources.mandelboxH,            "Threshold/Formulas/Mandelbox/Mandelbox.h"),
         ("mandelbulbH",           EmbeddedMetalSources.mandelbulbH,           "Threshold/Formulas/Mandelbulb/Mandelbulb.h"),
         ("mengerH",               EmbeddedMetalSources.mengerH,               "Threshold/Formulas/Menger/Menger.h"),
         ("quaternionJuliaH",      EmbeddedMetalSources.quaternionJuliaH,      "Threshold/Formulas/QuaternionJulia/QuaternionJulia.h"),
@@ -61,6 +63,28 @@ struct EmbedFreshnessTests {
             }
         }
         return expanded
+    }
+
+    @Test("Archive fingerprint covers all compiled shader sources and matches the build")
+    func archiveFingerprint() throws {
+        let inputs = try String(contentsOf: Self.repoRoot.appendingPathComponent(
+            "Scripts/metal_embed_inputs.xcfilelist"), encoding: .utf8)
+            .split(separator: "\n").map { $0.replacingOccurrences(of: "$(SRCROOT)/", with: "") }.sorted()
+        var hash = SHA256()
+        for path in inputs {
+            hash.update(data: Data((path + "\0").utf8))
+            hash.update(data: try Data(contentsOf: Self.repoRoot.appendingPathComponent(path)))
+            hash.update(data: Data([0]))
+        }
+        #expect(hash.finalize().map { String(format: "%02x", $0) }.joined() == EmbeddedMetalSources.shaderBuildFingerprint)
+        for directory in ["Threshold/Rendering", "Threshold/Formulas"] {
+            let files = try #require(FileManager.default.enumerator(at: Self.repoRoot.appendingPathComponent(directory),
+                includingPropertiesForKeys: nil))
+            for case let url as URL in files where ["metal", "h"].contains(url.pathExtension) {
+                let relative = String(url.path.dropFirst(Self.repoRoot.path.count + 1))
+                #expect(inputs.contains(relative), "Missing shader input: \(relative)")
+            }
+        }
     }
 
     @Test("Every shader module is tracked by the embed build phase")

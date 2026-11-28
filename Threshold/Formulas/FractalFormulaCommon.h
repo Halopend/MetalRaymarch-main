@@ -111,12 +111,33 @@ inline void UpdateTrapMinR2(thread float& trap, thread int& trapIter, thread flo
 // ---------------------------------------------------------------------------
 // OrbitData — returned by full-orbit DE functions
 // ---------------------------------------------------------------------------
+FORCE_INLINE float3 mapProjectToSphere(float3 p, float radius) {
+    float len = length(p);
+    if (len <= 1e-6f) { return float3(radius, 0.0f, 0.0f); }
+    return p * (radius / len);
+}
+
+struct FormulaEvaluationContext {
+    float4 scale;
+    float absScalem1;
+    float absScalePow;
+    float sphereRadiusSq;
+    float foldingLimit;
+    float sphereProjBlend;
+    float sphereProjRadius;
+    float fractionalIterations;
+    bool fractional;
+};
+
 struct OrbitData {
     float trap;           // minimum r² trap
     int   trapIteration;  // iteration index of minimum trap
     float3 trapPosition;  // position at minimum trap
     float3 finalP;        // final iterated position
     int   iterationsUsed; // number of iterations performed
+    float derivativeW = 1.0f;
+    float3x3 jacobian = float3x3(1.0f);
+    bool hasJacobian = false;
 };
 
 #endif /* FractalFormulaCommon_h */

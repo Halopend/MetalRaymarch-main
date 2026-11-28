@@ -16,7 +16,13 @@ extension EnvironmentValues {
 struct ParameterNodeGroup: Identifiable {
     let id: String
     let triplet: GestureBindableTriplet?
-    let nodes: [AnyParameterNodeBase]
+    let nodes: [ParameterNode]
+}
+
+private struct FormulaParameterSection: Identifiable {
+    let id: String
+    let title: String?
+    let groups: [ParameterNodeGroup]
 }
 
 struct FormulaParamsEditor: View {
@@ -36,15 +42,15 @@ struct FormulaParamsEditor: View {
         let triplets = ParameterNodeRegistry.shared.gestureBindableTriplets(for: fractalType)
         var groups: [ParameterNodeGroup] = []
         var processedIDs: Set<String> = []
-        
+
         for node in batch.allNodes {
             if processedIDs.contains(node.id) { continue }
-            
-            if let triplet = triplets.first(where: { 
-                $0.xNodeID == node.id || $0.yNodeID == node.id || $0.zNodeID == node.id 
+
+            if let triplet = triplets.first(where: {
+                $0.xNodeID == node.id || $0.yNodeID == node.id || $0.zNodeID == node.id
             }) {
-                let tripletNodes = batch.allNodes.filter { 
-                    $0.id == triplet.xNodeID || $0.id == triplet.yNodeID || $0.id == triplet.zNodeID 
+                let tripletNodes = batch.allNodes.filter {
+                    $0.id == triplet.xNodeID || $0.id == triplet.yNodeID || $0.id == triplet.zNodeID
                 }
                 groups.append(ParameterNodeGroup(id: triplet.groupName, triplet: triplet, nodes: tripletNodes))
                 for tNode in tripletNodes {
@@ -56,6 +62,49 @@ struct FormulaParamsEditor: View {
             }
         }
         return groups
+    }
+
+    private var editorSections: [FormulaParameterSection] {
+        guard cache.fractalType == .theliPseudoKleinian else {
+            return [FormulaParameterSection(id: "parameters", title: nil, groups: cachedGroups)]
+        }
+
+        let layout: [(String, [Int])] = [
+            ("Shape", [0]),
+            ("Box Fold", [1, 2, 3]),
+            ("Julia Offset", [4, 5, 6]),
+            ("Distance Estimate", [7]),
+            ("Base Shape Position", [8, 9, 10]),
+            ("Menger Base", [11, 12, 13, 14, 15])
+        ]
+        var remaining = cachedGroups
+        var sections: [FormulaParameterSection] = []
+        for (title, indices) in layout {
+            let nodeIDs = Set(indices.compactMap { parameterBatch.floatNodeByFormulaIndex[$0]?.id })
+            let groups = remaining.filter { group in group.nodes.contains { nodeIDs.contains($0.id) } }
+            remaining.removeAll { group in groups.contains { $0.id == group.id } }
+            if !groups.isEmpty {
+                sections.append(FormulaParameterSection(id: title, title: title, groups: groups))
+            }
+        }
+        if !remaining.isEmpty {
+            sections.append(FormulaParameterSection(id: "additional", title: "Additional Parameters", groups: remaining))
+        }
+        return sections
+    }
+
+    private func displayName(for node: ParameterNode) -> String? {
+        guard cache.fractalType == .theliPseudoKleinian else { return nil }
+        let names = [
+            "Size", "Box Size X", "Box Size Y", "Box Size Z",
+            "Julia X", "Julia Y", "Julia Z", "Distance Offset",
+            "Offset X", "Offset Y", "Offset Z", "Menger Iterations",
+            "Menger Scale", "Menger Offset X", "Menger Offset Y", "Menger Offset Z"
+        ]
+        guard let index = names.indices.first(where: {
+            parameterBatch.floatNodeByFormulaIndex[$0]?.id == node.id
+        }) else { return nil }
+        return names[index]
     }
 
     var body: some View {
@@ -82,37 +131,47 @@ struct FormulaParamsEditor: View {
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                ForEach(cachedGroups) { group in
-                    if let triplet = group.triplet {
-                        VStack(spacing: 6) {
-                            TripletRow(cache: cache, triplet: triplet)
+                ForEach(editorSections) { section in
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let title = section.title, section.groups.count != 1 || section.groups.first?.triplet == nil {
+                            Text(title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.top, 6)
+                        }
+                        ForEach(section.groups) { group in
+                            if let triplet = group.triplet {
+                                VStack(spacing: 6) {
+                                    TripletRow(cache: cache, triplet: triplet, displayTitle: section.title == "Menger Base" ? "Menger Offset" : section.title)
 
-                            VStack(spacing: 6) {
-                                ForEach(group.nodes) { node in
-                                    ParameterNodeRow(cache: cache, node: node)
-                                        .id(node.id)
-                                    if node.id == "formula.1.0.Power" {
-                                        PowerQuickPicker(cache: cache, node: node)
+                                    VStack(spacing: 6) {
+                                        ForEach(group.nodes) { node in
+                                            ParameterNodeRow(cache: cache, node: node, displayName: displayName(for: node))
+                                                .id(node.id)
+                                            if node.id == "formula.1.0.Power" {
+                                                PowerQuickPicker(cache: cache, node: node)
+                                            }
+                                        }
+                                    }
+                                    .padding(.top, 2)
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
+                            } else {
+                                VStack(spacing: 6) {
+                                    ForEach(group.nodes) { node in
+                                        ParameterNodeRow(cache: cache, node: node, displayName: displayName(for: node))
+                                            .id(node.id)
+
+                                        if node.id == "formula.1.0.Power" {
+                                            PowerQuickPicker(cache: cache, node: node)
+                                        }
                                     }
                                 }
-                            }
-                            .padding(.top, 2)
-                        }
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
-                    } else {
-                        VStack(spacing: 6) {
-                            ForEach(group.nodes) { node in
-                                ParameterNodeRow(cache: cache, node: node)
-                                    .id(node.id)
-
-                                if node.id == "formula.1.0.Power" {
-                                    PowerQuickPicker(cache: cache, node: node)
-                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
                             }
                         }
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
                     }
                 }
             }
@@ -132,7 +191,8 @@ struct FormulaParamsEditor: View {
 private struct ParameterNodeRow: View {
     private var operationFrameIndex: UInt64 { UInt64(Date().timeIntervalSince1970 * 1000) }
     @Bindable var cache: ControlStateStore
-    let node: AnyParameterNodeBase
+    let node: ParameterNode
+    var displayName: String? = nil
 
     /// When true, shows the sensitivity slider instead of the parameter slider.
     @Environment(\.scrollProxy) private var scrollProxy
@@ -180,7 +240,8 @@ private struct ParameterNodeRow: View {
     }
 
     var body: some View {
-        if let boolNode = node as? BoolParameterNode {
+        if node.kind == .toggle {
+            let boolNode = node
             HStack(spacing: 8) {
                 Image(systemName: boolNode.icon).font(.caption).frame(width: 16)
                 Text(boolNode.name)
@@ -189,7 +250,7 @@ private struct ParameterNodeRow: View {
                     .lineLimit(1)
                 Spacer()
                 Toggle("", isOn: Binding<Bool>(
-                    get: { boolNode.readValue(cache) },
+                    get: { boolNode.readValue(cache) > 0.5 },
                     set: { value in
                         cache.dispatchParameterOperation(
                             ParameterOperation(
@@ -208,7 +269,8 @@ private struct ParameterNodeRow: View {
             .frame(height: 32)
         }
 
-        if let floatNode = node as? FloatParameterNode {
+        if node.kind == .scalar {
+            let floatNode = node
             ZStack {
                 // ── FRONT: Normal parameter slider ──
                 if !isFlipped {
@@ -242,7 +304,7 @@ private struct ParameterNodeRow: View {
     // MARK: - Front Face (Parameter Slider)
 
     @ViewBuilder
-    private func frontFace(floatNode: FloatParameterNode) -> some View {
+    private func frontFace(floatNode: ParameterNode) -> some View {
         // The live music-modulated value is shown by the DerivedValueGhost marker
         // overlaid on the slider track (EffectSliderRow `musicTargetID`), so no
         // separate diagnostic bar is needed here.
@@ -250,11 +312,11 @@ private struct ParameterNodeRow: View {
     }
 
     @ViewBuilder
-    private func frontFaceControls(floatNode: FloatParameterNode) -> some View {
+    private func frontFaceControls(floatNode: ParameterNode) -> some View {
         HStack(spacing: 4) {
             EffectSliderRow(
                 icon: floatNode.icon,
-                label: floatNode.name,
+                label: displayName ?? floatNode.name,
                 value: Binding<Float>(
                     get: { floatNode.readValue(cache) },
                     set: { value in
@@ -334,7 +396,7 @@ private struct ParameterNodeRow: View {
     // MARK: - Back Face (Gesture Sensitivity + Music Shortcuts)
 
     @ViewBuilder
-    private func backFace(floatNode: FloatParameterNode) -> some View {
+    private func backFace(floatNode: ParameterNode) -> some View {
         VStack(spacing: 4) {
             // ── Row 1: Gesture sensitivity ──
             HStack(spacing: 8) {
@@ -353,18 +415,16 @@ private struct ParameterNodeRow: View {
 
                   ParameterSlider(value: sensitivitySliderPosition,
                       in: 0...1, title: "Sensitivity",
-                      display: String(format: "%.1fx", sensitivityValue))
+                      display: String(format: "%.1fx", sensitivityValue),
+                      // The track is log-spaced: 0 -> 0.1x, 0.5 -> 1x, 1 -> 10x.
+                      entry: .custom(toEntry: { pow(10, $0 * 2 - 1) },
+                                     fromEntry: { $0 > 0 ? (log10($0) + 1) / 2 : 0 }),
+                      valueWidth: 32)
                     .tint(.orange)
                     .onChange(of: sensitivityValue) { _, newVal in
                         GestureSensitivityStore.shared.setSensitivity(newVal, for: floatNode.id)
                     }
 
-                #if !os(iOS)
-                Text(String(format: "%.1fx", sensitivityValue))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 32)
-                #endif
 
                 Button {
                     sensitivityValue = GestureSensitivityStore.defaultSensitivity
@@ -404,7 +464,8 @@ private struct ParameterNodeRow: View {
     }
 
     private var floatGestureBinding: GestureActionBinding? {
-        guard let floatNode = node as? FloatParameterNode else { return nil }
+        guard node.kind == .scalar else { return nil }
+        let floatNode = node
         let pieces = floatNode.id.split(separator: ".")
         guard pieces.count >= 3, let index = Int(pieces[2]) else { return nil }
         return .parameter(GestureBindableParameter(
@@ -432,7 +493,7 @@ private struct ParameterNodeRow: View {
 /// Segmented control for quickly selecting common Mandelbulb integer power values.
 private struct PowerQuickPicker: View {
     @Bindable var cache: ControlStateStore
-    let node: AnyParameterNodeBase
+    let node: ParameterNode
 
     private static let presets: [(label: String, value: Float)] = [
         ("2", 2), ("3", 3), ("4", 4), ("5", 5),
@@ -440,7 +501,7 @@ private struct PowerQuickPicker: View {
     ]
 
     private var currentPower: Float {
-        (node as? FloatParameterNode)?.readValue(cache) ?? 8
+        node.kind == .scalar ? node.readValue(cache) : 8
     }
 
     /// Selected index matching one of the presets, or nil if the slider is at a custom value.
@@ -474,7 +535,8 @@ private struct PowerQuickPicker: View {
     }
 
     private func applyPower(_ value: Float) {
-        guard let floatNode = node as? FloatParameterNode else { return }
+        guard node.kind == .scalar else { return }
+        let floatNode = node
         // Write directly to cache so the slider binding refreshes immediately
         floatNode.writeValue(cache, value)
         // Also dispatch through the parameter operation system for render settings
@@ -495,6 +557,7 @@ private struct PowerQuickPicker: View {
 private struct TripletRow: View {
     @Bindable var cache: ControlStateStore
     let triplet: GestureBindableTriplet
+    var displayTitle: String? = nil
 
     private var binding: GestureActionBinding { .parameterTriplet(triplet) }
 
@@ -547,7 +610,7 @@ private struct TripletRow: View {
                     .foregroundStyle(.purple)
                     .frame(width: 16)
 
-                Text(triplet.display.title)
+                Text(displayTitle ?? triplet.display.title)
                     .font(.subheadline)
                     .lineLimit(1)
 
@@ -620,15 +683,9 @@ private struct TripletRow: View {
                             set: { setTripletGain($0) }
                         ),
                         in: 0...2, title: "Gain", display: String(format: "%.2f", tripletGain),
-                        icon: AppIcons.waveformCircleFill
+                        icon: AppIcons.waveformCircleFill, valueWidth: 32
                     )
                     .tint(.pink)
-                    #if !os(iOS)
-                    Text(String(format: "%.2f", tripletGain))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32)
-                    #endif
                 }
                 .padding(.leading, 16)
             }

@@ -1,34 +1,40 @@
 import Foundation
 
-/// Application adapter for the shared engine. All scene-affecting frame work
-/// finishes together before a renderer is allowed to observe the result.
+/// Application adapter for the shared engine. Every frame is evaluated on the
+/// calling (render) thread from that frame's own inputs; the main actor only
+/// services audio sources and transport follow-up through a coalesced task.
 final class SceneFrameCoordinator: Sendable {
     private let settings: RenderSettings
     private let evaluator: SceneFrameEvaluator
-    private let evaluate: @MainActor @Sendable (SceneFrameInput) -> EvaluatedSceneFrame
+    private let pipeline: ParameterPipeline
+    private let audioHub: AudioHub
+    private let transport: AnimationTransport
+    private let isActive: @Sendable () -> Bool
+    private let service: @MainActor @Sendable () -> Void
 
     nonisolated init(appModel: AppModel) {
         settings = appModel.renderSettings
         evaluator = appModel.sceneFrameEvaluator
-        evaluate = { [weak appModel, settings = appModel.renderSettings] input in
-            guard let appModel else { return EvaluatedSceneFrame.capture(settings, at: input.timestamp) }
-            guard appModel.isAppActive else {
-                return EvaluatedSceneFrame.capture(settings, at: input.timestamp)
-            }
-            // Capture callbacks may select another scene. Finish those before
-            // entering the settings transaction, then evaluate that scene.
+        pipeline = appModel.parameterPipeline
+        audioHub = appModel.audioHub
+        transport = appModel.animationTransport
+        isActive = { [weak appModel] in appModel?.isAppActive ?? false }
+        service = { [weak appModel] in
+            guard let appModel, appModel.isAppActive else { return }
+            // Capture callbacks may select another scene; the next frame evaluates it.
             appModel.audioHub.updateFrame()
-            let audio = appModel.audioHub.latestSnapshot()
-            return appModel.sceneFrameEvaluator.evaluate(
-                input, settings: appModel.renderSettings,
-                pipeline: appModel.parameterPipeline, audio: audio
-            ) { delta in
-                appModel.animationManager?.update(deltaTime: delta)
-            }
+            appModel.animationManager?.serviceTransport()
         }
     }
 
     func frame(_ input: SceneFrameInput) -> EvaluatedSceneFrame {
-        evaluator.request(input, settings: settings, evaluate: evaluate)
+        guard isActive() else {
+            return EvaluatedSceneFrame.capture(settings, at: input.timestamp)
+        }
+        evaluator.scheduleService(service)
+        return evaluator.evaluate(input, settings: settings, pipeline: pipeline,
+                                  audio: audioHub.latestSnapshot()) { [transport, settings] elapsed in
+            transport.advance(by: elapsed, settings: settings)
+        }
     }
 }

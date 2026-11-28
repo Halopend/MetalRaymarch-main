@@ -103,7 +103,7 @@ final class ControlAccessService {
 
     func write(_ value: Float, to id: ControlID) {
         guard let descriptor = ParameterCatalog.allByID[id.rawValue] else { return }
-        descriptor.ui.write(store, descriptor.clamp(value))
+        descriptor.ui.write(store, descriptor.spec.clamp(value))
     }
 
     func readToggle(_ id: ControlID) -> Bool? {

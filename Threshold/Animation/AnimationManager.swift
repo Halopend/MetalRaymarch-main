@@ -13,63 +13,30 @@ import QuartzCore
 import UIKit
 #endif
 
+/// Immutable value graph transferred from the bundle worker to MainActor.
+struct BundledAnimationCollection: Sendable {
+    let scenes: [AnimationScene]
+}
+
 @MainActor
 @Observable
 final class AnimationManager {
-    private static let defaultSegmentDuration: TimeInterval = 2.0
-    @ObservationIgnored private let sceneDecoder: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return decoder
-    }()
-    @ObservationIgnored private let sceneEncoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        return encoder
-    }()
-    @ObservationIgnored private let prettySceneEncoder: JSONEncoder = AnimationManager.makePrettySceneEncoder()
+    @ObservationIgnored private let documents = SceneDocumentStore<AnimationScene>()
+    @ObservationIgnored private let sceneEncoder = SceneDocumentStore<AnimationScene>.makeEncoder(pretty: false)
 
-    /// Observers that reload user scenes when the active store root resolves or the
-    /// mode changes. `nonisolated(unsafe)` so the nonisolated deinit can unregister
-    /// them (removal only; NotificationCenter is thread-safe).
-    @ObservationIgnored nonisolated(unsafe) private var storageObservers: [NSObjectProtocol] = []
+    private typealias SceneScanRequest = LibraryScanRequest<AnimationScene>
+    private typealias SceneScanResult = LibraryScanResult<AnimationScene>
 
-    private struct SceneFileSignature: Equatable, Sendable {
-        let fileSize: Int?
-        let modificationDate: Date?
-    }
-
-    /// AnimationScene is a value graph. It is immutable while the detached scan
-    /// owns it and is transferred to MainActor exactly once when the scan ends.
-    private struct CachedSceneFile: @unchecked Sendable {
-        let signature: SceneFileSignature
-        let scene: AnimationScene
-    }
-
-    private struct SceneScanRequest: @unchecked Sendable {
-        let root: URL
-        let cachedFiles: [URL: CachedSceneFile]
-        let allowsPlaceholderProbe: Bool
-        let failedPlaceholderProbeURLs: Set<URL>
-    }
-
-    private struct SceneScanResult: @unchecked Sendable {
-        let scenes: [AnimationScene]
-        let cachedFiles: [URL: CachedSceneFile]
-        let fileCount: Int
-        let decodedCount: Int
-        let reusedCount: Int
-        let pendingDownloadCount: Int
-        let retryablePlaceholderCount: Int
-        let failedPlaceholderProbeURLs: Set<URL>
-        let cancelled: Bool
-    }
-
-    @ObservationIgnored private var sceneFileCache: [URL: CachedSceneFile] = [:]
     @ObservationIgnored private var userSceneReloadTask: Task<Void, Never>?
     @ObservationIgnored private var userSceneReloadGeneration: UInt64 = 0
     @ObservationIgnored private var failedPlaceholderProbeURLs: Set<URL> = []
     @ObservationIgnored private var pendingRootWrites: [UUID: AnimationScene] = [:]
+    private(set) var loadingStatus: LibraryLoadingStatus? = .init(title: "Loading animations…")
+    @ObservationIgnored private var bundledScenes: [AnimationScene] = []
+    @ObservationIgnored private var bundledSceneIDs: Set<UUID> = []
+    @ObservationIgnored private var libraryLoadTask: Task<Void, Never>?
+    @ObservationIgnored private var libraryLoadGeneration: UInt64 = 0
+    private let loadBundledScenes: @Sendable () async -> BundledAnimationCollection
     private static let sceneReloadDebounce: Duration = .milliseconds(350)
 
     // MARK: - Folder store (user scenes are files under <root>/Animations)
@@ -80,277 +47,18 @@ final class AnimationManager {
     /// Folder category for every animation file in the store, keyed by scene id.
     /// Mirrors `PresetManager.categoryPathsByPresetID`; derived from the scan
     /// cache so it can never drift from where the file actually is.
-    var categoryPathsBySceneID: [UUID: [String]] {
-        guard let root = storeRoot else { return [:] }
-        var result: [UUID: [String]] = [:]
-        result.reserveCapacity(sceneFileCache.count)
-        for (url, cached) in sceneFileCache {
-            result[cached.scene.id] = LibraryIndex.categoryPath(for: url, root: root) ?? []
-        }
-        return result
-    }
-
-    private nonisolated static func sanitizedSceneFileName(_ name: String, id: UUID, ext: String) -> String {
-        let invalid = CharacterSet(charactersIn: "/\\?%*|\"<>:\n\r")
-        let cleaned = name.components(separatedBy: invalid).joined()
-            .replacingOccurrences(of: " ", with: "_")
-            .trimmingCharacters(in: CharacterSet(charactersIn: "._- "))
-        let stem = cleaned.isEmpty ? "Untitled" : String(cleaned.prefix(64))
-        return "\(stem)_\(id.uuidString.prefix(8)).\(ext)"
-    }
+    var categoryPathsBySceneID: [UUID: [String]] { documents.categoryPaths(root: storeRoot) }
 
     /// Decode user scenes (non-default ids) from the store's Animations/ folder.
     /// Default scenes are handled by the built-in overlay, so any default files
     /// present in the folder (e.g. written by a prior sync) are ignored here.
-    private nonisolated static func scanUserScenes(_ request: SceneScanRequest) -> SceneScanResult {
-        let dir = StorageLocation.animationsDir(request.root)
-        let exts = ThresholdExportFormat.extensions(in: .animation)
-        let resourceKeys: Set<URLResourceKey> = [
-            .contentModificationDateKey,
-            .fileSizeKey,
-            .fileAllocatedSizeKey,
-            .isUbiquitousItemKey,
-            .ubiquitousItemDownloadingStatusKey
-        ]
-        // Recursive: every folder below Animations/ is a user category.
-        guard let enumerator = FileManager.default.enumerator(
-            at: dir,
-            includingPropertiesForKeys: Array(resourceKeys),
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        ) else {
-            return SceneScanResult(
-                scenes: [], cachedFiles: [:], fileCount: 0, decodedCount: 0,
-                reusedCount: 0, pendingDownloadCount: 0,
-                retryablePlaceholderCount: 0,
-                failedPlaceholderProbeURLs: request.failedPlaceholderProbeURLs,
-                cancelled: false
-            )
-        }
-        let files = enumerator.compactMap { $0 as? URL }
 
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        var byID: [UUID: AnimationScene] = [:]
-        var newCache: [URL: CachedSceneFile] = [:]
-        var decodedCount = 0
-        var reusedCount = 0
-        var pendingDownloadCount = 0
-        var retryablePlaceholderCount = 0
-        var didProbePlaceholder = false
-        var failedPlaceholderProbeURLs = request.failedPlaceholderProbeURLs
-        let sceneURLs = files
-            .filter { exts.contains($0.pathExtension) }
-            .sorted { $0.path < $1.path }
-
-        for rawURL in sceneURLs {
-            if Task.isCancelled {
-                return SceneScanResult(
-                    scenes: [], cachedFiles: request.cachedFiles, fileCount: sceneURLs.count,
-                    decodedCount: decodedCount, reusedCount: reusedCount,
-                    pendingDownloadCount: pendingDownloadCount,
-                    retryablePlaceholderCount: retryablePlaceholderCount,
-                    failedPlaceholderProbeURLs: failedPlaceholderProbeURLs,
-                    cancelled: true
-                )
-            }
-
-            let url = rawURL.standardizedFileURL
-            let values = try? url.resourceValues(forKeys: resourceKeys)
-            let signature = SceneFileSignature(
-                fileSize: values?.fileSize,
-                modificationDate: values?.contentModificationDate
-            )
-            let cached = request.cachedFiles[url]
-
-            if let cached, cached.signature == signature {
-                newCache[url] = cached
-                byID[cached.scene.id] = cached.scene
-                reusedCount += 1
-                continue
-            }
-
-            let downloadStatus = values?.ubiquitousItemDownloadingStatus
-            let requiresHydration = StorePlaceholderReadPolicy.requiresHydration(
-                isUbiquitous: values?.isUbiquitousItem == true,
-                downloadStatus: downloadStatus
-            )
-            var isPlaceholderProbe = false
-
-            // Unknown File Provider status is common on macOS. Probe at most one
-            // small scene per detached pass; large recordings are only read after
-            // File Provider reports them downloaded or gives them local allocation.
-            if requiresHydration {
-                try? FileManager.default.startDownloadingUbiquitousItem(at: url)
-                pendingDownloadCount += 1
-
-                let canProbe = request.allowsPlaceholderProbe &&
-                    !didProbePlaceholder &&
-                    !failedPlaceholderProbeURLs.contains(url) &&
-                    StorePlaceholderReadPolicy.canProbeUnknownStatus(
-                        downloadStatus: downloadStatus,
-                        fileSize: values?.fileSize,
-                        allocatedSize: values?.fileAllocatedSize,
-                        maximumSize: 1 * 1_024 * 1_024
-                    )
-                if canProbe {
-                    didProbePlaceholder = true
-                    isPlaceholderProbe = true
-                } else {
-                    if let cached {
-                        newCache[url] = cached
-                        byID[cached.scene.id] = cached.scene
-                        reusedCount += 1
-                    }
-                    if downloadStatus == nil,
-                       !failedPlaceholderProbeURLs.contains(url),
-                       StorePlaceholderReadPolicy.canProbeUnknownStatus(
-                           downloadStatus: downloadStatus,
-                           fileSize: values?.fileSize,
-                           allocatedSize: values?.fileAllocatedSize,
-                           maximumSize: 1 * 1_024 * 1_024
-                       ) {
-                        retryablePlaceholderCount += 1
-                    }
-                    continue
-                }
-            }
-
-            guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
-                  var scene = try? SceneFileCodec.decode(AnimationScene.self, from: data, decoder: decoder),
-                  !DefaultScenes.isDefault(scene.id) else {
-                if isPlaceholderProbe {
-                    failedPlaceholderProbeURLs.insert(url)
-                }
-                // Keep the last known-good value if a coordinated external write
-                // was observed between directory enumeration and the read.
-                if let cached {
-                    newCache[url] = cached
-                    byID[cached.scene.id] = cached.scene
-                    reusedCount += 1
-                }
-                continue
-            }
-
-            // Stamp the folder this file actually lives in, so exports carry an
-            // accurate category hint.
-            scene.categoryPath = LibraryIndex.categoryPath(for: url, root: request.root)
-
-            decodedCount += 1
-            let entry = CachedSceneFile(signature: signature, scene: scene)
-            newCache[url] = entry
-            guard !DefaultScenes.isDefault(scene.id) else { continue }
-            byID[scene.id] = scene
-        }
-
-        let scenes = byID.values.sorted {
-            if $0.name != $1.name {
-                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-            }
-            return $0.id.uuidString < $1.id.uuidString
-        }
-        return SceneScanResult(
-            scenes: scenes,
-            cachedFiles: newCache,
-            fileCount: sceneURLs.count,
-            decodedCount: decodedCount,
-            reusedCount: reusedCount,
-            pendingDownloadCount: pendingDownloadCount,
-            retryablePlaceholderCount: retryablePlaceholderCount,
-            failedPlaceholderProbeURLs: failedPlaceholderProbeURLs,
-            cancelled: false
-        )
-    }
-
-    /// Write one user scene as its own file. The replacement is written first;
-    /// old names/extensions are removed only after that succeeds, so a failed
-    /// encode/write cannot destroy the user's only copy.
-    @discardableResult
-    private func writeUserSceneFile(_ scene: AnimationScene) -> Bool {
-        writeUserSceneFiles([scene]).contains(scene.id)
-    }
-
-    /// Batch form used by whole-library saves. Every replacement is written
-    /// first, followed by one cleanup scan for all successful IDs; this keeps a
-    /// routine save O(scene + files) instead of decoding the folder once per
-    /// scene on the main actor.
-    @discardableResult
-    private func writeUserSceneFiles(_ scenes: [AnimationScene]) -> Set<UUID> {
-        guard let root = storeRoot else { return [] }
-        let defaultDir = StorageLocation.animationsDir(root)
-        invalidateUserSceneReloadForLocalMutation()
-        var successfulIDs: Set<UUID> = []
-        var writtenURLs: Set<URL> = []
-        do {
-            try FileManager.default.createDirectory(at: defaultDir, withIntermediateDirectories: true)
-        } catch {
-            print("❌ Failed to create animation directory: \(error)")
-            return []
-        }
-
-        for scene in scenes {
-            do {
-                let ext = ThresholdExportFormat.animationScene.ext
-                // Save back into the folder the scene already lives in, so an
-                // edit never relocates it out of its category.
-                let dir = storedDirectory(forSceneID: scene.id) ?? defaultDir
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let url = dir.appendingPathComponent(Self.sanitizedSceneFileName(scene.name, id: scene.id, ext: ext))
-                // Record where the file lives, and re-emit the legacy reserved
-                // visibility tag for one release (see PlatformVisibility).
-                var stored = scene
-                stored.categoryPath = LibraryIndex.categoryPath(for: url, root: root)
-                if let legacyTag = stored.platformVisibility?.legacyTag,
-                   !stored.tags.contains(where: { $0.caseInsensitiveCompare(legacyTag) == .orderedSame }) {
-                    stored.tags.insert(legacyTag, at: 0)
-                }
-                let data = try SceneFileCodec.encode(stored, encoder: prettySceneEncoder)
-                try data.write(to: url, options: .atomic)
-                successfulIDs.insert(scene.id)
-                writtenURLs.insert(url)
-            } catch {
-                print("❌ Failed to write scene file '\(scene.name)': \(error)")
-            }
-        }
-
-        removeUserSceneFiles(ids: successfulIDs, excluding: writtenURLs)
-        return successfulIDs
-    }
-
-    /// Directory currently holding `scene`'s store file, so an edit saves back
-    /// into the same folder category. nil when the scene has no store file yet.
-    private func storedDirectory(forSceneID id: UUID) -> URL? {
-        sceneFileCache.first { $0.value.scene.id == id }?.key.deletingLastPathComponent()
-    }
 
     private func invalidateUserSceneReloadForLocalMutation() {
         userSceneReloadGeneration &+= 1
         userSceneReloadTask?.cancel()
         userSceneReloadTask = nil
-    }
-
-    /// Delete every store file whose decoded id matches `id`.
-    private func removeUserSceneFile(id: UUID) {
-        invalidateUserSceneReloadForLocalMutation()
-        removeUserSceneFiles(ids: [id])
-    }
-
-    /// Delete every store file whose decoded id is in `ids`, in a single directory
-    /// scan (vs one scan per id). Used by the delete site and `replaceUserScenes`.
-    private func removeUserSceneFiles(ids: Set<UUID>, excluding: Set<URL> = []) {
-        guard !ids.isEmpty, let root = storeRoot else { return }
-        let dir = StorageLocation.animationsDir(root)
-        let excluded = Set(excluding.map(\.standardizedFileURL))
-        let exts = ThresholdExportFormat.extensions(in: .animation)
-        guard let enumerator = FileManager.default.enumerator(
-            at: dir, includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return }
-        for case let url as URL in enumerator where exts.contains(url.pathExtension) {
-            guard !excluded.contains(url.standardizedFileURL) else { continue }
-            if let data = try? Data(contentsOf: url),
-               let scene = try? SceneFileCodec.decode(AnimationScene.self, from: data, decoder: sceneDecoder), ids.contains(scene.id) {
-                try? FileManager.default.removeItem(at: url)
-            }
-        }
+        if libraryLoadTask == nil { loadingStatus = nil }
     }
 
     /// Reload user scenes from the store folder (the source of truth) — reflects
@@ -363,20 +71,17 @@ final class AnimationManager {
     /// before continuing (notably storage-mode merge). Regular watcher and
     /// foreground notifications should use the debounced method above.
     func reloadUserScenesFromStoreNow() async {
+        await libraryLoadTask?.value
         userSceneReloadGeneration &+= 1
+        let generation = userSceneReloadGeneration
         userSceneReloadTask?.cancel()
         guard let request = makeSceneScanRequest() else {
-            applySceneScanResult(.init(
-                scenes: [], cachedFiles: [:], fileCount: 0, decodedCount: 0,
-                reusedCount: 0, pendingDownloadCount: 0,
-                retryablePlaceholderCount: 0,
-                failedPlaceholderProbeURLs: [],
-                cancelled: false
-            ), reason: "immediate")
+            applySceneScanResult(.init(), reason: "immediate")
             return
         }
         let result = await performSceneScan(request)
-        guard !result.cancelled else { return }
+        guard !result.cancelled, generation == userSceneReloadGeneration,
+              request.root == storeRoot else { return }
         applySceneScanResult(result, reason: "immediate")
     }
 
@@ -391,6 +96,7 @@ final class AnimationManager {
         userSceneReloadGeneration &+= 1
         let generation = userSceneReloadGeneration
         userSceneReloadTask?.cancel()
+        loadingStatus = .init(title: "Loading animations…")
 
         userSceneReloadTask = Task { [weak self] in
             if !immediate {
@@ -400,13 +106,16 @@ final class AnimationManager {
                     return
                 }
             }
-            guard !Task.isCancelled, let self,
-                  let request = self.makeSceneScanRequest(
+            guard !Task.isCancelled, let self else { return }
+            await self.libraryLoadTask?.value
+            guard !Task.isCancelled, generation == self.userSceneReloadGeneration else { return }
+            guard let request = self.makeSceneScanRequest(
                     allowsPlaceholderProbe: allowsPlaceholderProbe
-                  ) else { return }
+                  ) else { self.loadingStatus = nil; return }
             let result = await self.performSceneScan(request)
             guard !Task.isCancelled, !result.cancelled,
-                  generation == self.userSceneReloadGeneration else { return }
+                  generation == self.userSceneReloadGeneration,
+                  request.root == self.storeRoot else { return }
             self.applySceneScanResult(result, reason: reason)
         }
     }
@@ -417,7 +126,7 @@ final class AnimationManager {
         guard let root = storeRoot else { return nil }
         return SceneScanRequest(
             root: root,
-            cachedFiles: sceneFileCache,
+            cachedFiles: documents.cache,
             allowsPlaceholderProbe: allowsPlaceholderProbe,
             failedPlaceholderProbeURLs: failedPlaceholderProbeURLs
         )
@@ -425,7 +134,7 @@ final class AnimationManager {
 
     private func performSceneScan(_ request: SceneScanRequest) async -> SceneScanResult {
         let worker = Task.detached(priority: .utility) {
-            Self.scanUserScenes(request)
+            SceneDocumentStore<AnimationScene>.scan(request)
         }
         return await withTaskCancellationHandler {
             await worker.value
@@ -435,10 +144,10 @@ final class AnimationManager {
     }
 
     private func applySceneScanResult(_ result: SceneScanResult, reason: String) {
-        sceneFileCache = result.cachedFiles
+        documents.cache = result.cachedFiles
         failedPlaceholderProbeURLs = result.failedPlaceholderProbeURLs
-        if userScenes != result.scenes {
-            withSceneRebuildBatch { userScenes = result.scenes }
+        if userScenes != result.records {
+            withSceneRebuildBatch { userScenes = result.records }
         }
         print(
             "📂 Scene scan [\(reason)]: files=\(result.fileCount), " +
@@ -451,40 +160,14 @@ final class AnimationManager {
                 reason: "placeholder-probe",
                 allowsPlaceholderProbe: true
             )
-        }
-    }
-
-    /// One-time migration of the legacy single-blob animation_scenes.json into the
-    /// per-file store layout. Deferred until a store root exists so nothing is lost.
-    private func migrateLegacyUserScenesIfNeeded() {
-        guard storeRoot != nil else { return }
-        let key = "Scene.legacyMigrated"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        var migrationSucceeded = true
-        if FileManager.default.fileExists(atPath: scenesFileURL.path) {
-            guard let data = try? Data(contentsOf: scenesFileURL),
-                  let legacy = try? sceneDecoder.decode([AnimationScene].self, from: data) else {
-                print("❌ Legacy animation migration deferred: animation_scenes.json could not be decoded")
-                return
-            }
-            let migratable = legacy.filter { !DefaultScenes.isDefault($0.id) }
-            let written = writeUserSceneFiles(migratable)
-            if written.count != migratable.count {
-                migrationSucceeded = false
-            }
-            print("📦 Migrated \(legacy.count) user scene(s) from legacy animation_scenes.json")
-        }
-        if migrationSucceeded {
-            UserDefaults.standard.set(true, forKey: key)
+        } else {
+            loadingStatus = nil
         }
     }
 
     /// Shared encoder config for scene persistence and (off-main) export.
     nonisolated static func makePrettySceneEncoder() -> JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return encoder
+        SceneDocumentStore<AnimationScene>.makeEncoder()
     }
     
     // ═══════════════════════════════════════════════════════════════════════════
@@ -492,6 +175,8 @@ final class AnimationManager {
     // ═══════════════════════════════════════════════════════════════════════════
     
     // Coalesced persistence — avoids redundant UserDefaults writes during rapid edits
+    @ObservationIgnored private var hiddenDefaultsRevision: UInt64 = 0
+    @ObservationIgnored private var defaultOverridesRevision: UInt64 = 0
     @ObservationIgnored private var pendingSaveHidden = false
     @ObservationIgnored private var pendingSaveOverrides = false
     @ObservationIgnored private var saveCoalesceTask: Task<Void, Never>?
@@ -505,14 +190,14 @@ final class AnimationManager {
     
     /// Default scene IDs the user has hidden (persisted via UserDefaults)
     private(set) var hiddenDefaultSceneIDs: Set<UUID> = [] {
-        didSet { pendingSaveHidden = true; scheduleSaveFlush(); sceneInputsDidChange() }
+        didSet { hiddenDefaultsRevision &+= 1; pendingSaveHidden = true; scheduleSaveFlush(); sceneInputsDidChange() }
     }
     
     /// User-edited copies of default scenes (persisted alongside user scenes).
     /// Key = default scene ID → Value = the user's edited version.
     /// When present, this overlay replaces the built-in original in the list.
     private(set) var editedDefaultOverrides: [UUID: AnimationScene] = [:] {
-        didSet { pendingSaveOverrides = true; scheduleSaveFlush(); sceneInputsDidChange() }
+        didSet { defaultOverridesRevision &+= 1; pendingSaveOverrides = true; scheduleSaveFlush(); sceneInputsDidChange() }
     }
     
     /// The merged list exposed to the UI: visible defaults (possibly overridden) + user scenes.
@@ -549,7 +234,7 @@ final class AnimationManager {
 
     private func rebuildScenes() {
         var result: [AnimationScene] = []
-        for defaultScene in DefaultScenes.all() {
+        for defaultScene in bundledScenes {
             guard !hiddenDefaultSceneIDs.contains(defaultScene.id) else { continue }
             if let override = editedDefaultOverrides[defaultScene.id] {
                 result.append(override)
@@ -595,7 +280,7 @@ final class AnimationManager {
     
     /// Check whether a scene is a built-in default (original or edited overlay)
     func isDefaultScene(_ scene: AnimationScene) -> Bool {
-        DefaultScenes.isDefault(scene.id)
+        bundledSceneIDs.contains(scene.id)
     }
     
     /// Check whether a default scene has been edited by the user
@@ -605,14 +290,19 @@ final class AnimationManager {
     
     /// Any default scenes that are currently hidden
     var hiddenDefaultScenes: [AnimationScene] {
-        DefaultScenes.all().filter { hiddenDefaultSceneIDs.contains($0.id) }
+        bundledScenes.filter { hiddenDefaultSceneIDs.contains($0.id) }
     }
     
+    private var surfacePreparationTask: Task<Void, Never>?
+
     /// Currently selected scene for editing/playback
     var currentScene: AnimationScene? {
         didSet {
+            publishTimeline()
             // Reset playhead when scene changes
             if currentScene?.id != oldValue?.id {
+                surfacePreparationTask?.cancel()
+                surfacePreparationTask = nil
                 let wasPlaying = playhead.state == .playing
                 playhead.reset()
                 playhead.sceneID = currentScene?.id
@@ -641,7 +331,9 @@ final class AnimationManager {
     /// adjustment wins for the rest of this scene's playback. Reset to `false`
     /// each time the user switches to a different scene, so the scene's saved
     /// budget is restored on the first run.
-    @ObservationIgnored var userIterationBudgetOverride: Bool = false
+    @ObservationIgnored var userIterationBudgetOverride: Bool = false {
+        didSet { transport.iterationBudgetOverridden = userIterationBudgetOverride }
+    }
 
     /// Mark the iteration budget as user-overridden so animation playback
     /// stops clobbering it. Call from any UI control that mutates
@@ -669,6 +361,13 @@ final class AnimationManager {
     /// behavior). The actual easing is performed by `RenderSettings` when a new
     /// scene/preset is loaded; this property is the persisted slider value and
     /// is forwarded to the render settings so the smoothing knows the duration.
+    var sceneTransitionStyle: SceneTransitionStyle = SceneTransitionStyle(rawValue: UserDefaults.standard.string(forKey: "AnimationManager.sceneTransitionStyle") ?? "") ?? .smooth {
+        didSet {
+            UserDefaults.standard.set(sceneTransitionStyle.rawValue, forKey: "AnimationManager.sceneTransitionStyle")
+            renderSettings?.sceneTransitionStyle = sceneTransitionStyle
+        }
+    }
+
     var sceneTransitionDuration: TimeInterval = {
         if UserDefaults.standard.object(forKey: AnimationManager.sceneTransitionDurationKey) == nil {
             return 0.5
@@ -677,6 +376,7 @@ final class AnimationManager {
     }() {
         didSet {
             UserDefaults.standard.set(sceneTransitionDuration, forKey: Self.sceneTransitionDurationKey)
+            renderSettings?.sceneTransitionStyle = sceneTransitionStyle
             renderSettings?.sceneTransitionDuration = Float(sceneTransitionDuration)
         }
     }
@@ -1020,10 +720,6 @@ final class AnimationManager {
         return musicCueSceneHistoryIndex > 0
     }
 
-    var canAdvanceScenesOnMusicCue: Bool {
-        musicCueSceneSwitchEnabled && canStepMusicCueSceneGroup
-    }
-
     /// Receives the coherent audio snapshot published by `AudioHub`. The gate
     /// only opens for a threshold crossing, and `stepMusicCueSceneGroup(by:)`
     /// applies the selected source and traversal mechanisms for automatic and
@@ -1204,7 +900,15 @@ final class AnimationManager {
     
     /// Internal playhead — drives precise per-frame animation timing.
     /// Marked @ObservationIgnored so 90Hz writes don't trigger SwiftUI invalidation.
-    @ObservationIgnored var playhead = AnimationPlayhead()
+    @ObservationIgnored var playhead: AnimationPlayhead {
+        get { transport.playhead }
+        set { transport.playhead = newValue }
+    }
+    /// Shared with the render thread, which samples keyframes for each frame.
+    @ObservationIgnored nonisolated let transport: AnimationTransport
+    private func publishTimeline() {
+        transport.timeline = currentScene.map { AnimationTimeline(scene: $0, globalEasing: easingFunction) }
+    }
     
     /// Throttled snapshot of playhead for SwiftUI views (updated ~15Hz).
     /// Views should read this instead of `playhead` to avoid per-frame re-renders.
@@ -1214,14 +918,18 @@ final class AnimationManager {
     
     /// Global easing function for all transitions
     /// Default to .smooth for continuous motion through keyframes (no stopping)
-    var easingFunction: EasingFunction = .smooth
+    var easingFunction: EasingFunction = .smooth { didSet { publishTimeline() } }
     
     /// Playback speed multiplier (1.0 = normal, 2.0 = double speed, 0.5 = half speed)
-    var playbackSpeed: Double = 1.0
+    var playbackSpeed: Double = 1.0 {
+        didSet { transport.velocity = playbackSpeed * attachedSongFadeVelocityScale }
+    }
 
     /// True when current playback should auto-stop once an attached song finishes.
     @ObservationIgnored private var stopWhenAttachedSongEnds = false
-    @ObservationIgnored private var attachedSongFadeVelocityScale: Double = 1.0
+    @ObservationIgnored private var attachedSongFadeVelocityScale: Double = 1.0 {
+        didSet { transport.velocity = playbackSpeed * attachedSongFadeVelocityScale }
+    }
     private let minimumAttachedSongFadeVelocityScale: Double = 0.05
     
     /// Whether animation is currently playing.
@@ -1263,12 +971,6 @@ final class AnimationManager {
     
     private weak var renderSettings: RenderSettings?
 
-    @inline(__always)
-    private func segmentDuration(for keyframes: [AnimationKeyframe], toIndex: Int) -> TimeInterval {
-        let duration = toIndex == 0 ? keyframes[0].duration : keyframes[toIndex].duration
-        return duration > 0 ? duration : Self.defaultSegmentDuration
-    }
-    
     /// Callback to prepare shader pipeline for specific iteration/step values
     /// Set this from AppModel to enable precompilation for animation keyframes
     var preparePipelineHandler: ((Int, Int) -> Void)?
@@ -1285,89 +987,18 @@ final class AnimationManager {
     // iCLOUD DROP-IN WATCHER
     // ═══════════════════════════════════════════════════════════════════════════
 
-    /// Metadata query watching the iCloud Animations/ folder for new scene files.
-    @ObservationIgnored private var iCloudQuery: NSMetadataQuery?
-    /// The Animations/ folder URL currently being watched.
-    @ObservationIgnored private var iCloudAnimDir: URL?
-    @ObservationIgnored private var iCloudQueryObservers: [NSObjectProtocol] = []
 
     /// Start watching `animDir` (the iCloud Drive Animations/ subfolder) for new
     /// `.threshanim` / `.threshanimv` files. Idempotent — calling again with the
     /// same URL is a no-op; calling with a new URL restarts the query.
     func startWatchingiCloudAnimations(animDir: URL) {
-        guard iCloudAnimDir != animDir else { return }
-        stopWatchingiCloudAnimations()
-        iCloudAnimDir = animDir
-
-        // Do an immediate import pass for files already sitting in the folder.
-        importScenesFromiCloud(animDir: animDir)
-
-        // Then set up an NSMetadataQuery to catch files added later (including
-        // those that are still downloading from the cloud).
-        let query = NSMetadataQuery()
-        // Scope Spotlight to the resolved Animations folder itself; using the
-        // broad ubiquitous-documents scope can trigger sandboxed file-provider
-        // permission noise for unrelated iCloud content on macOS.
-        query.searchScopes = [animDir]
-        // Restrict to files inside our Animations subfolder.
-        query.predicate = NSPredicate(
-            format: "%K BEGINSWITH %@ AND (%K ENDSWITH '.threshanim' OR %K ENDSWITH '.threshanimv')",
-            NSMetadataItemPathKey, animDir.path,
-            NSMetadataItemFSNameKey,
-            NSMetadataItemFSNameKey
-        )
-        // File Provider can emit a burst of metadata events while iCloud is
-        // hydrating the folder. Keep query gathering/notification delivery off
-        // the main actor; only the debounced reload hop below touches observable
-        // scene state.
-        let queryQueue = OperationQueue()
-        queryQueue.maxConcurrentOperationCount = 1
-        queryQueue.qualityOfService = .utility
-        query.operationQueue = queryQueue
-
-        let finishObserver = NotificationCenter.default.addObserver(
-            forName: .NSMetadataQueryDidFinishGathering,
-            object: query,
-            queue: .main
-        ) { [weak self] _ in
-                Task { @MainActor in
-                    self?.handleiCloudQueryUpdate()
-                }
+        if documents.watch(directories: [animDir], initial: { importScenesFromiCloud(animDir: animDir) },
+                           reload: { [weak self] in self?.scheduleUserSceneReload(reason: "iCloud metadata") }) {
+            print("☁️ Watching iCloud Animations folder: \(animDir.lastPathComponent)")
         }
-        let updateObserver = NotificationCenter.default.addObserver(
-            forName: .NSMetadataQueryDidUpdate,
-            object: query,
-            queue: .main
-        ) { [weak self] _ in
-                Task { @MainActor in
-                    self?.handleiCloudQueryUpdate()
-                }
-        }
-        iCloudQueryObservers = [finishObserver, updateObserver]
-
-        query.start()
-        iCloudQuery = query
-        print("☁️ Watching iCloud Animations folder: \(animDir.lastPathComponent)")
     }
 
-    func stopWatchingiCloudAnimations() {
-        if let query = iCloudQuery {
-            query.stop()
-            iCloudQuery = nil
-        }
-        for observer in iCloudQueryObservers {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        iCloudQueryObservers.removeAll()
-        iCloudAnimDir = nil
-    }
-
-    private func handleiCloudQueryUpdate() {
-        // The Animations/ folder is the source of truth — re-mirror it so files
-        // added OR removed in iCloud Drive both reflect (the old additive import
-        // could never reflect a delete).
-        scheduleUserSceneReload(reason: "iCloud metadata")
-    }
+    func stopWatchingiCloudAnimations() { documents.stopWatching() }
 
     /// Re-mirror the store's Animations/ folder into `userScenes`. Kept for the
     /// watcher's immediate first pass; delegates to `reloadUserScenesFromStore`.
@@ -1385,10 +1016,7 @@ final class AnimationManager {
         }
     }
 
-    func decodeScene(from url: URL) throws -> AnimationScene {
-        let data = try Data(contentsOf: url)
-        return try SceneFileCodec.decode(AnimationScene.self, from: data, decoder: sceneDecoder)
-    }
+    func decodeScene(from url: URL) throws -> AnimationScene { try documents.decode(from: url) }
 
     @discardableResult
     func importScene(_ scene: AnimationScene) -> AnimationScene {
@@ -1411,104 +1039,52 @@ final class AnimationManager {
     // FILE STORAGE
     // ═══════════════════════════════════════════════════════════════════════════
     
-    private let scenesFileName = "animation_scenes.json"
     
-    private var scenesFileURL: URL {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return documentsPath.appendingPathComponent(scenesFileName)
-    }
-
-    /// Timestamped backups of user scenes — always local, mode-independent safety
-    /// net (mirrors PresetManager, under the shared Backups root).
-    private var scenesBackupsDirectory: URL {
-        let dir = StorageLocation.shared.backupsRoot.appendingPathComponent("Scenes", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    private var lastSceneBackupAt: Date?
-    private let sceneBackupInterval: TimeInterval = 60
-    private let maxSceneBackupCount = 20
-
-    private static let sceneBackupTimestampFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f
-    }()
-
-    /// Write a timestamped backup of the given scene data (throttled).
-    private func writeSceneBackup(data: Data) {
-        let now = Date()
-        if let lastSceneBackupAt, now.timeIntervalSince(lastSceneBackupAt) < sceneBackupInterval {
-            return
-        }
-        lastSceneBackupAt = now
-        let stamp = Self.sceneBackupTimestampFormatter.string(from: now)
-        let url = scenesBackupsDirectory.appendingPathComponent("scenes-\(stamp).json")
-        do {
-            try data.write(to: url, options: .atomic)
-            pruneSceneBackups(keeping: maxSceneBackupCount)
-        } catch {
-            print("❌ Failed to write scenes backup: \(error)")
-        }
-    }
-
-    /// Force an immediate backup of the CURRENT user scenes, bypassing the
-    /// throttle. Call before any destructive replace (e.g. iCloud restore).
+    /// Force a local recovery snapshot before a destructive replace.
     func backupCurrentScenesNow() {
         guard !userScenes.isEmpty else { return }
         do {
-            let data = try prettySceneEncoder.encode(userScenes)
-            lastSceneBackupAt = nil // defeat the throttle for this safety snapshot
-            writeSceneBackup(data: data)
+            let data = try documents.encoder.encode(userScenes)
+            documents.lastBackupAt = nil // defeat the throttle for this safety snapshot
+            documents.backup(data: data)
         } catch {
             print("❌ Failed to write pre-restore scenes backup: \(error)")
         }
     }
 
-    private func pruneSceneBackups(keeping count: Int) {
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: scenesBackupsDirectory,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: .skipsHiddenFiles
-        ) else { return }
-        let sorted = files.sorted { a, b in
-            let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return da > db
-        }
-        for url in sorted.dropFirst(count) {
-            try? FileManager.default.removeItem(at: url)
-        }
-    }
-
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // INITIALIZATION
+    // MARK: - Initialization
     // ═══════════════════════════════════════════════════════════════════════════
     
-    init(renderSettings: RenderSettings? = nil) {
+    init(renderSettings: RenderSettings? = nil,
+         transport: AnimationTransport = AnimationTransport(),
+         loadBundledScenes: @escaping @Sendable () async -> BundledAnimationCollection = AnimationManager.loadBundledScenesOffMain) {
         self.renderSettings = renderSettings
+        self.transport = transport
+        self.loadBundledScenes = loadBundledScenes
+        renderSettings?.sceneTransitionStyle = sceneTransitionStyle
         renderSettings?.sceneTransitionDuration = Float(sceneTransitionDuration)
         loadScenes()
         rebuildScenes()
         // The store folder is the source of truth: reload user scenes when the
         // active root resolves (iCloud discovery) or the user switches storage mode.
-        for name in [StorageLocation.rootResolvedNotification, StorageLocation.modeChangedNotification] {
-            let observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in
-                    self?.flushPendingRootWrites()
-                    self?.loadScenes()
-                }
-            }
-            storageObservers.append(observer)
+        documents.observeRootChanges { [weak self] in
+            self?.flushPendingRootWrites()
+            self?.loadScenes()
         }
     }
 
     deinit {
-        storageObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        libraryLoadTask?.cancel()
+        userSceneReloadTask?.cancel()
     }
+
+    nonisolated private static func loadBundledScenesOffMain() async -> BundledAnimationCollection {
+        await Task.detached(priority: .utility) {
+            BundledAnimationCollection(scenes: DefaultScenes.all())
+        }.value
+    }
+
+    func waitForLibraryLoad() async { await libraryLoadTask?.value }
 
     // ═══════════════════════════════════════════════════════════════════════════
     // SCENE MANAGEMENT
@@ -1574,7 +1150,7 @@ final class AnimationManager {
     /// Default scenes are hidden (not destroyed) — they can be restored.
     /// User scenes are permanently removed.
     func deleteScene(_ scene: AnimationScene) {
-        if DefaultScenes.isDefault(scene.id) {
+        if bundledSceneIDs.contains(scene.id) {
             // Hide the default; also discard any edited overlay
             withSceneRebuildBatch {
                 hiddenDefaultSceneIDs.insert(scene.id)
@@ -1586,7 +1162,8 @@ final class AnimationManager {
             pendingRootWrites.removeValue(forKey: scene.id)
             // Removing the file IS the deletion — under folder-as-truth that
             // removal is what propagates (iCloud syncs the delete to other devices).
-            removeUserSceneFile(id: scene.id)
+            invalidateUserSceneReloadForLocalMutation()
+            if let root = storeRoot { documents.remove(ids: [scene.id], root: root) }
             saveScenes()
             print("🗑️ Deleted scene '\(scene.name)'")
         }
@@ -1608,7 +1185,7 @@ final class AnimationManager {
         editedDefaultOverrides.removeValue(forKey: id)
         // If this scene is currently selected, update it to the original
         if currentScene?.id == id {
-            currentScene = DefaultScenes.all().first { $0.id == id }
+            currentScene = bundledScenes.first { $0.id == id }
         }
         print("🔄 Reset default scene to original")
     }
@@ -1620,7 +1197,7 @@ final class AnimationManager {
         updated.tags = SceneTagging.normalized(updated.tags)
         updated.modifiedAt = Date()
         
-        if DefaultScenes.isDefault(scene.id) {
+        if bundledSceneIDs.contains(scene.id) {
             // Store as an edited overlay — the original stays intact
             editedDefaultOverrides[scene.id] = updated
             print("💾 Saved edited overlay for default scene '\(scene.name)'")
@@ -1639,9 +1216,9 @@ final class AnimationManager {
     
     /// Remove a keyframe from scene
     func removeKeyframe(at keyframeIndex: Int, from sceneID: UUID) {
-        if DefaultScenes.isDefault(sceneID) {
+        if bundledSceneIDs.contains(sceneID) {
             var overlay = editedDefaultOverrides[sceneID]
-                ?? DefaultScenes.all().first { $0.id == sceneID }
+                ?? bundledScenes.first { $0.id == sceneID }
                 ?? AnimationScene(name: "Unknown")
             overlay.removeKeyframe(at: keyframeIndex)
             editedDefaultOverrides[sceneID] = overlay
@@ -1694,12 +1271,48 @@ final class AnimationManager {
             return
         }
 
+        if let scene = currentScene, let settings = renderSettings,
+           let surface = scene.baseline?.display.surfaceEffect,
+           surface.customEffect != nil,
+           !settings.hasPreparedShader(for: scene.embeddedFormula, surface: surface) {
+            guard surfacePreparationTask == nil,
+                  let appModel = AppModel.shared,
+                  let prepare = appModel.prepareSurfaceEffectHandler else { return }
+            surfacePreparationTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                defer { self.surfacePreparationTask = nil }
+                do {
+                    try await prepare(scene.embeddedFormula, surface)
+                    guard !Task.isCancelled, self.currentScene?.id == scene.id,
+                          self.currentScene?.baseline?.display.surfaceEffect == surface else { return }
+                    self.play()
+                } catch is CancellationError {} catch {
+                    appModel.errorReporter.report(.preset(.importFailed("Failed to compile surface effect: \(error.localizedDescription)")))
+                }
+            }
+            return
+        }
+
         // Force the first keyframe to re-assert every effect (the caches gate the
         // persisting effect setters, so a stale cache would skip the initial write).
         resetKeyframeEffectCaches()
 
+        let isResuming = playhead.state == .paused
         let isStartingFromBeginning = playhead.state == .stopped ||
             (playhead.currentKeyframeIndex == 0 && playhead.elapsedInSegment <= 0.0001)
+
+        // Establish the initial direction before evaluating the first frame.
+        // A pause preserves the entire segment, including a ping-pong return leg.
+        if !isResuming {
+            switch currentScene?.playbackMode ?? .forward {
+            case .forward, .pingPong:
+                playhead.isGoingForward = true
+            case .reverse:
+                playhead.currentKeyframeIndex = (currentScene?.keyframes.count ?? 2) - 1
+                playhead.elapsedInSegment = 0
+                playhead.isGoingForward = false
+            }
+        }
         
         if let settings = renderSettings {
             settings.withSceneReplacement {
@@ -1708,6 +1321,7 @@ final class AnimationManager {
                 // constants. The legacy flat fields remain compatibility overrides.
                 if let settings = renderSettings, let scene = currentScene {
                     settings.withPersistenceSuppressed {
+                        settings.selectFormulaShader(scene.embeddedFormula)
                         settings.clearAnimationManualOffsets()
                         settings.clearAudioPlaybackOffsets()
                         settings.setSpaceWarpAudioOffsets([:])
@@ -1837,19 +1451,6 @@ final class AnimationManager {
         }
         precompilePipelinesForCurrentScene()
 
-        // Initialise playhead direction for the current scene's playback mode.
-        let mode = currentScene?.playbackMode ?? .forward
-        switch mode {
-        case .forward, .pingPong:
-            playhead.isGoingForward = true
-        case .reverse:
-            // Start at the last segment so the first tick runs N-1 → N-2.
-            let kfCount = currentScene?.keyframes.count ?? 2
-            playhead.currentKeyframeIndex = kfCount - 1
-            playhead.elapsedInSegment = 0
-            playhead.isGoingForward = false
-        }
-
         playhead.state = .playing
         uiPlayhead = playhead
         uiThrottleCounter = 0
@@ -1889,6 +1490,8 @@ final class AnimationManager {
     
     /// Stop playback and reset to beginning
     func stop() {
+        surfacePreparationTask?.cancel()
+        surfacePreparationTask = nil
         playhead.state = .stopped
         playhead.reset()
         uiPlayhead = playhead
@@ -2010,161 +1613,20 @@ final class AnimationManager {
     // ANIMATION UPDATE (called every frame)
     // ═══════════════════════════════════════════════════════════════════════════
 
-    /// Outcome of advancing the playhead from one keyframe segment to the next.
-    private enum SegmentAdvance {
-        case next(toIndex: Int, goingForward: Bool)
-        case stop
-    }
-
-    /// Pure direction/boundary logic shared by the initial segment resolve and the
-    /// carry-over loop in `update(deltaTime:)`: given the current segment origin and
-    /// direction it returns the next target keyframe (handling loop / ping-pong
-    /// bounce) or `.stop` when a non-looping animation runs off the end. Extracted so
-    /// the two call sites can never drift apart.
-    private enum SegmentAdvancer {
-        static func advance(fromIndex: Int,
-                            goingForward: Bool,
-                            mode: AnimationPlaybackMode,
-                            isLooping: Bool,
-                            keyframeCount: Int) -> SegmentAdvance {
-            if goingForward {
-                var toIndex = fromIndex + 1
-                if toIndex >= keyframeCount {
-                    switch mode {
-                    case .forward:
-                        if isLooping { toIndex = 0 } else { return .stop }
-                    case .pingPong:
-                        // Bounce: reverse direction, go back one step.
-                        toIndex = fromIndex - 1
-                        if toIndex < 0 { return .stop }   // only the 2-keyframe edge case
-                        return .next(toIndex: toIndex, goingForward: false)
-                    case .reverse:
-                        break  // unreachable: reverse mode never goes forward
-                    }
-                }
-                return .next(toIndex: toIndex, goingForward: true)
-            } else {
-                var toIndex = fromIndex - 1
-                if toIndex < 0 {
-                    switch mode {
-                    case .reverse:
-                        if isLooping { toIndex = keyframeCount - 1 } else { return .stop }
-                    case .pingPong:
-                        // Bounce: forward again.
-                        toIndex = fromIndex + 1
-                        if toIndex >= keyframeCount { return .stop }
-                        return .next(toIndex: toIndex, goingForward: true)
-                    case .forward:
-                        break  // unreachable: forward mode never goes backward
-                    }
-                }
-                return .next(toIndex: toIndex, goingForward: false)
-            }
-        }
-    }
-
-    /// Update animation state. Call this every frame with delta time.
-    /// - Parameter deltaTime: Time since last frame in seconds
+    /// Advance playback on the calling (main) thread. Rendering advances the
+    /// same transport from the render thread; this entry point serves tests,
+    /// benchmarks and offline timelines.
     func update(deltaTime: TimeInterval) {
-        guard playhead.state == .playing,
-              let scene = currentScene,
-              scene.keyframes.count >= 2 else { return }
-        let keyframes = scene.keyframes
-        let keyframeCount = keyframes.count
-        let mode = scene.playbackMode
+        guard let settings = renderSettings else { return }
+        settings.withSceneTransaction { transport.advance(by: deltaTime, settings: settings) }
+        serviceTransport()
+    }
 
-        // Advance time. Attached-song fade can temporarily damp velocity near track end.
-        let activityFactor = Double(renderSettings?.animationActivityFactor ?? 1.0)
-        let effectivePlaybackVelocity = playbackSpeed * attachedSongFadeVelocityScale * activityFactor
-        playhead.elapsedInSegment += deltaTime * effectivePlaybackVelocity
-
-        // Resolve the current segment (from → to) based on playback mode.
-        // `fromIndex` is the keyframe we started the segment at.
-        // `toIndex`   = the keyframe we are interpolating toward.
-        // The stored playhead index can point past the end of the list after a
-        // keyframe delete/reorder while playing (e.g. the keyframe list is
-        // edited during looping playback) — clamp it instead of crashing on
-        // the subscript below.
-        var fromIndex = min(max(playhead.currentKeyframeIndex, 0), keyframeCount - 1)
-        if fromIndex != playhead.currentKeyframeIndex {
-            // The segment we were in no longer exists: restart it at the
-            // clamped keyframe rather than carrying a stale elapsed time.
-            playhead.currentKeyframeIndex = fromIndex
-            playhead.elapsedInSegment = 0
-        }
-        var toIndex: Int
-        var goingForward = mode == .forward ? true : (mode == .reverse ? false : playhead.isGoingForward)
-
-        switch SegmentAdvancer.advance(fromIndex: fromIndex, goingForward: goingForward,
-                                       mode: mode, isLooping: scene.isLooping, keyframeCount: keyframeCount) {
-        case .stop:
-            stop(); return
-        case .next(let nextTo, let nextForward):
-            toIndex = nextTo
-            goingForward = nextForward
-            playhead.isGoingForward = nextForward
-        }
-
-        // The segment duration is keyed to the destination keyframe (same as forward mode).
-        // For reverse segments we use the from-index's duration so timing is symmetric.
-        var fromKeyframe = keyframes[fromIndex]
-        var toKeyframe   = keyframes[toIndex]
-        // Use the later keyframe's duration for the segment regardless of direction.
-        let durationIndex = max(fromIndex, toIndex)
-        var actualDuration = segmentDuration(for: keyframes, toIndex: durationIndex)
-
-        // Check if current segment is complete — advance and carry over excess time
-        while playhead.elapsedInSegment >= actualDuration {
-            playhead.elapsedInSegment -= actualDuration
-            playhead.currentKeyframeIndex = toIndex
-            fromIndex = toIndex
-
-            switch SegmentAdvancer.advance(fromIndex: fromIndex, goingForward: goingForward,
-                                           mode: mode, isLooping: scene.isLooping, keyframeCount: keyframeCount) {
-            case .stop:
-                stop(); return
-            case .next(let nextTo, let nextForward):
-                toIndex = nextTo
-                goingForward = nextForward
-                playhead.isGoingForward = nextForward
-            }
-
-            fromKeyframe  = keyframes[fromIndex]
-            toKeyframe    = keyframes[toIndex]
-            let durIdx    = max(fromIndex, toIndex)
-            actualDuration = segmentDuration(for: keyframes, toIndex: durIdx)
-        }
-
-        // Calculate progress through current segment (0 to 1)
-        let rawProgress = Float(playhead.elapsedInSegment / actualDuration)
-
-        // Interpolate using the appropriate method
-        let interpolated: AnimationKeyframe
-
-        // Easing is always the per-keyframe easingType; the global easingFunction
-        // only feeds the spline-gate OR condition below (it can promote a .bezier
-        // keyframe to spline interpolation), never replacing effectiveEasing.
-        let effectiveEasing = toKeyframe.easingType
-
-        if effectiveEasing.usesSplineInterpolation || (easingFunction.usesSplineInterpolation && effectiveEasing == .bezier) {
-            interpolated = CatmullRomSpline.interpolateKeyframes(
-                keyframes,
-                fromIndex: fromIndex,
-                toIndex: toIndex,
-                t: rawProgress,
-                isLooping: scene.isLooping
-            )
-        } else if effectiveEasing.usesBezierHandles {
-            let easedProgress = CubicBezier.evaluate(rawProgress, handle: toKeyframe.bezierHandle)
-            interpolated = fromKeyframe.interpolated(to: toKeyframe, t: easedProgress)
-        } else {
-            let easedProgress = effectiveEasing.apply(rawProgress)
-            interpolated = fromKeyframe.interpolated(to: toKeyframe, t: easedProgress)
-        }
-
-        applyKeyframe(interpolated)
-
-        // Throttle UI playhead updates to ~15Hz to avoid per-frame SwiftUI invalidation
+    /// Main-actor follow-up to render-thread playback: perform the stop when
+    /// the timeline ran off its end, and refresh the UI playhead at ~15 Hz.
+    func serviceTransport() {
+        if transport.consumeReachedEnd() { stop(); return }
+        guard playhead.state == .playing else { return }
         uiThrottleCounter += 1
         if uiThrottleCounter >= Self.uiThrottleInterval {
             uiThrottleCounter = 0
@@ -2172,282 +1634,72 @@ final class AnimationManager {
         }
     }
 
-    // Last scene-keyframe effect structs actually written through the persisting setters.
-    // The effect setters flip the lighting preset to .custom and persist to disk, so we
-    // only call them when the scene's keyframe value changes — NOT every frame. Music
-    // modulation is layered on afterwards via the non-persisting audioModulate* setters,
-    // so these caches must compare the raw keyframe value, not the live (modulated) value.
-    private var lastKeyframeGlow: GlowEffect?
-    private var lastKeyframeBloom: BloomEffect?
-    private var lastKeyframeFog: FogEffect?
-    private var lastKeyframeHue: HueRotationEffect?
-    private var lastKeyframeSaturation: Float?
+    private func resetKeyframeEffectCaches() { transport.resetEffectCache() }
 
-    /// Reset the per-effect keyframe caches so the next `applyKeyframe` re-asserts the
-    /// scene's effect values (call when playback starts/stops or the scene changes).
-    private func resetKeyframeEffectCaches() {
-        lastKeyframeGlow = nil
-        lastKeyframeBloom = nil
-        lastKeyframeFog = nil
-        lastKeyframeHue = nil
-        lastKeyframeSaturation = nil
-    }
-
-    /// Apply a keyframe's values to render settings
-    /// During playback, we set IMMEDIATE values (bypassing smoothing) for responsive animation.
-    /// Targets are also updated so hand gestures can blend in when animation stops.
+    /// Immediate values bypass smoothing; targets follow so gestures blend in
+    /// when playback stops.
     private func applyKeyframe(_ keyframe: AnimationKeyframe) {
         guard let settings = renderSettings else { return }
-        settings.withPersistenceSuppressed {
-            applyKeyframeWithoutPersistence(keyframe, to: settings)
-        }
+        settings.withSceneTransaction { transport.apply(keyframe, to: settings) }
     }
 
-    /// Inner hot path. The caller establishes the scene-mutation boundary once
-    /// so effect setters cannot rewrite device/user preference blobs.
-    ///
-    /// Split into two halves:
-    /// 1. Change-gated writes stay ordinary setters — they fire once per
-    ///    keyframe change (guarded by the lastKeyframe* caches / != checks)
-    ///    and carry persistence and preset side effects.
-    /// 2. The ~45 unconditional per-frame writes go through one batched
-    ///    settings lock (`applyAnimationKeyframeBatch`) instead of ~45
-    ///    individual acquisitions at 90 Hz. The gated struct writes run
-    ///    FIRST so the batch's per-frame modulated values land on top,
-    ///    matching the original statement order.
-    private func applyKeyframeWithoutPersistence(_ keyframe: AnimationKeyframe,
-                                                 to settings: RenderSettings) {
-          if let lightingMode = keyframe.lightingMode,
-              settings.lightingMode != lightingMode {
-            settings.lightingMode = lightingMode
-        }
-          if let lightingPreset = keyframe.lightingPreset,
-              settings.lightingPreset != lightingPreset {
-            settings.lightingPreset = lightingPreset
-        }
-        // Hue / Glow / Bloom / Fog / Saturation: write the full effect struct
-        // (which persists + flips the lighting preset to .custom) only when
-        // the scene's keyframe changes; the batch below layers gesture +
-        // music offsets onto the live value every frame without persisting.
-        // Comparing against the cached raw keyframe (not the live, modulated
-        // value) keeps the expensive persisting write from firing once music
-        // is active.
-        if let hueRotationEffect = keyframe.hueRotationEffect {
-            if lastKeyframeHue != hueRotationEffect {
-                lastKeyframeHue = hueRotationEffect
-                settings.hueRotationEffect = hueRotationEffect
-            }
-        } else {
-            lastKeyframeHue = nil
-        }
-          if let pulseEffect = keyframe.pulseEffect,
-              settings.pulseEffect != pulseEffect {
-            settings.pulseEffect = pulseEffect
-        }
-        if let glowEffect = keyframe.glowEffect {
-            if lastKeyframeGlow != glowEffect {
-                lastKeyframeGlow = glowEffect
-                settings.glowEffect = glowEffect
-            }
-        } else {
-            lastKeyframeGlow = nil
-        }
-        if let bloomEffect = keyframe.bloomEffect {
-            if lastKeyframeBloom != bloomEffect {
-                lastKeyframeBloom = bloomEffect
-                settings.bloomEffect = bloomEffect
-            }
-        } else {
-            lastKeyframeBloom = nil
-        }
-        if let fogEffect = keyframe.fogEffect {
-            if lastKeyframeFog != fogEffect {
-                lastKeyframeFog = fogEffect
-                settings.fogEffect = fogEffect
-            }
-        } else {
-            lastKeyframeFog = nil
-        }
-          if let gradientCycleEffect = keyframe.gradientCycleEffect,
-              settings.gradientCycleEffect != gradientCycleEffect {
-            settings.gradientCycleEffect = gradientCycleEffect
-        }
-
-        // ── Per-keyframe color overrides ─────────────────────────────────
-        if let preset = keyframe.gradientPreset,
-           settings.gradientPreset != preset {
-            settings.applyGradientPreset(preset)
-        }
-        if let mode = keyframe.colorMappingMode {
-            settings.colorMappingMode = mode
-        }
-        if let rep = keyframe.gradientRepeat {
-            settings.gradientRepeat = rep
-        }
-        if let off = keyframe.gradientOffset {
-            settings.gradientOffset = off
-        }
-        if let sm = keyframe.gradientSmoothing {
-            settings.gradientSmoothing = sm
-        }
-        if let sat = keyframe.colorSchemeSaturation {
-            if lastKeyframeSaturation != sat {
-                lastKeyframeSaturation = sat
-                settings.colorSchemeSaturation = max(0.0, min(3.0, sat))
-            }
-        } else {
-            lastKeyframeSaturation = nil
-        }
-        if let con = keyframe.colorSchemeContrast {
-            settings.colorSchemeContrast = con
-        }
-        if let gam = keyframe.colorSchemeGamma {
-            settings.colorSchemeGamma = gam
-        }
-        if let vib = keyframe.colorSchemeVibrance {
-            settings.colorSchemeVibrance = vib
-        }
-        if let cur = keyframe.colorSchemeCurve {
-            settings.colorSchemeCurve = cur
-        }
-        if let shd = keyframe.colorSchemeShadows {
-            settings.colorSchemeShadows = shd
-        }
-        if let hlt = keyframe.colorSchemeHighlights {
-            settings.colorSchemeHighlights = hlt
-        }
-        if let soft = keyframe.lightingSoftness {
-            settings.lightingSoftness = soft
-        }
-
-        let resolvedMusicConfig = keyframe.musicReactiveConfig ?? AudioReactiveConfig()
-        if settings.audioReactiveConfig != resolvedMusicConfig {
-            settings.audioReactiveConfig = resolvedMusicConfig
-        }
-
-        // Legacy "mandelboxSphereProjection" scenes fold into base `.mandelbox` +
-        // the Space-tab Sphere Projection. The old MSP type read projection
-        // blend/radius from formula params[4]/[5] and always projected; reproduce
-        // that every frame so animated projection radius/blend tracks the
-        // interpolated keyframe (e.g. Kaleidoscope animates params[5]).
-        let legacyMSP = currentScene?.legacyMandelboxSphereProjection == true
-        let mspParams: (blend: Float, radius: Float)? = {
-            guard legacyMSP, let vals = keyframe.formulaParamValues, vals.count > 5 else { return nil }
-            return (vals[4], vals[5])
-        }()
-
-        settings.applyAnimationKeyframeBatch(.init(
-            minDistance: keyframe.minDistance,
-            foldingLimit: keyframe.foldingLimit,
-            sphereRadius: keyframe.sphereRadius,
-            fractalScale: keyframe.fractalScale,
-            scale: keyframe.scale,
-            position: keyframe.position,
-            detailScale: keyframe.detailScale,
-            worldRotation: keyframe.worldRotation,
-            // Iteration budget: skip when the user has manually overridden it
-            // for this scene. The override is cleared on every scene switch so
-            // the scene's saved budget restores on first run.
-            baseFractalIterations: userIterationBudgetOverride ? nil : keyframe.baseFractalIterations,
-            baseMaxRaySteps: userIterationBudgetOverride ? nil : keyframe.baseMaxRaySteps,
-            formulaParamValues: keyframe.formulaParamValues,
-            legacyProjectionBlend: mspParams?.blend,
-            legacyProjectionRadius: mspParams?.radius,
-            hueSpeedBase: keyframe.hueRotationEffect?.speed,
-            glowIntensityBase: keyframe.glowEffect?.intensity,
-            bloomStrengthBase: keyframe.bloomEffect?.strength,
-            fogIntensityBase: keyframe.fogEffect?.intensity,
-            saturationBase: keyframe.colorSchemeSaturation
-        ))
-    }
-
-    /// Returns the keyframe state corresponding to the current playhead time.
-    /// Does not mutate playhead time/index.
     private func interpolatedKeyframeAtCurrentPlayhead(in scene: AnimationScene) -> AnimationKeyframe? {
-        let keyframes = scene.keyframes
-        guard keyframes.count >= 1 else { return nil }
-        guard keyframes.count >= 2 else { return keyframes[0] }
-
-        let keyframeCount = keyframes.count
-        let fromIndex = min(max(playhead.currentKeyframeIndex, 0), keyframeCount - 1)
-        var toIndex = fromIndex + 1
-        if toIndex >= keyframeCount {
-            toIndex = scene.isLooping ? 0 : keyframeCount - 1
-        }
-
-        let segmentDuration = segmentDuration(for: keyframes, toIndex: toIndex)
-        let rawProgress: Float
-        if segmentDuration > 0 {
-            rawProgress = Float(min(max(playhead.elapsedInSegment / segmentDuration, 0.0), 1.0))
-        } else {
-            rawProgress = 1.0
-        }
-
-        let fromKeyframe = keyframes[fromIndex]
-        let toKeyframe = keyframes[toIndex]
-
-        // Easing is always the per-keyframe easingType; the global easingFunction
-        // only feeds the spline-gate OR condition below (it can promote a .bezier
-        // keyframe to spline interpolation), never replacing effectiveEasing.
-        let effectiveEasing = toKeyframe.easingType
-        if effectiveEasing.usesSplineInterpolation || (easingFunction.usesSplineInterpolation && effectiveEasing == .bezier) {
-            return CatmullRomSpline.interpolateKeyframes(
-                keyframes,
-                fromIndex: fromIndex,
-                toIndex: toIndex,
-                t: rawProgress,
-                isLooping: scene.isLooping
-            )
-        }
-
-        if effectiveEasing.usesBezierHandles {
-            let easedProgress = CubicBezier.evaluate(rawProgress, handle: toKeyframe.bezierHandle)
-            return fromKeyframe.interpolated(to: toKeyframe, t: easedProgress)
-        }
-
-        let easedProgress = effectiveEasing.apply(rawProgress)
-        return fromKeyframe.interpolated(to: toKeyframe, t: easedProgress)
+        AnimationTimeline(scene: scene, globalEasing: easingFunction).sample(at: playhead)
     }
-    
+
     // ═══════════════════════════════════════════════════════════════════════════
     // PERSISTENCE
     // ═══════════════════════════════════════════════════════════════════════════
     
+    private struct StoredAnimationOverrides: Sendable {
+        let hiddenIDs: Set<UUID>
+        let overrides: [UUID: AnimationScene]
+    }
+
     private func loadScenes() {
-        withSceneRebuildBatch {
-            // User scenes now live as individual files under <root>/Animations.
-            // Migrate the legacy blob once, then mirror the folder (source of truth).
-            migrateLegacyUserScenesIfNeeded()
-
-            // Load hidden default IDs
-            if let ids = UserDefaults.standard.array(forKey: "hiddenDefaultSceneIDs") as? [String] {
-                hiddenDefaultSceneIDs = Set(ids.compactMap { UUID(uuidString: $0) })
-            }
-
-            // Load edited default overrides
-            if let data = UserDefaults.standard.data(forKey: "editedDefaultOverrides") {
-                do {
-                    let overrides = try sceneDecoder.decode([AnimationScene].self, from: data)
-                    let deduplicatedOverrides = Dictionary(
-                        overrides.map { ($0.id, $0) },
-                        uniquingKeysWith: { _, replacement in replacement }
-                    )
-                    if deduplicatedOverrides.count != overrides.count {
-                        print("⚠️ Deduplicated \(overrides.count - deduplicatedOverrides.count) edited default scene overrides with repeated IDs")
-                    }
-                    editedDefaultOverrides = deduplicatedOverrides
-                } catch {
-                    print("❌ Failed to load default overrides: \(error)")
+        userSceneReloadGeneration &+= 1
+        userSceneReloadTask?.cancel()
+        libraryLoadGeneration &+= 1
+        let generation = libraryLoadGeneration
+        libraryLoadTask?.cancel()
+        loadingStatus = .init(title: "Loading animations…")
+        let loader = loadBundledScenes
+        let root = storeRoot
+        let hiddenRevision = hiddenDefaultsRevision
+        let overridesRevision = defaultOverridesRevision
+        let hadPendingHiddenSave = pendingSaveHidden
+        let hadPendingOverridesSave = pendingSaveOverrides
+        libraryLoadTask = Task { [weak self] in
+            let bundled = await loader()
+            let stored = await Task.detached(priority: .utility) {
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                let ids = UserDefaults.standard.stringArray(forKey: "hiddenDefaultSceneIDs") ?? []
+                let overrides = UserDefaults.standard.data(forKey: "editedDefaultOverrides")
+                    .flatMap { try? decoder.decode([AnimationScene].self, from: $0) } ?? []
+                return StoredAnimationOverrides(
+                    hiddenIDs: Set(ids.compactMap(UUID.init(uuidString:))),
+                    overrides: Dictionary(overrides.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+                )
+            }.value
+            guard !Task.isCancelled, let self, generation == libraryLoadGeneration,
+                  root == storeRoot else { return }
+            bundledScenes = bundled.scenes
+            bundledSceneIDs = Set(bundled.scenes.map(\.id))
+            withSceneRebuildBatch {
+                // A user may edit defaults while a root-switch load is running.
+                // Never replace those newer changes with the disk snapshot.
+                if hiddenDefaultsRevision == hiddenRevision, !hadPendingHiddenSave {
+                    hiddenDefaultSceneIDs = stored.hiddenIDs
                 }
+                if defaultOverridesRevision == overridesRevision, !hadPendingOverridesSave {
+                    editedDefaultOverrides = stored.overrides
+                }
+                sceneInputsDidChange()
             }
+            libraryLoadTask = nil
+            scheduleUserSceneReload(reason: "manager load", immediate: true)
         }
-
-        // File enumeration and JSON decoding can involve hundreds of megabytes
-        // of iCloud-backed data. Schedule it after the synchronous defaults and
-        // overrides are ready so app launch never waits for the store.
-        scheduleUserSceneReload(reason: "manager load", immediate: true)
-
-        print("📂 Defaults: \(DefaultScenes.allIDs.count) built-in, \(hiddenDefaultSceneIDs.count) hidden, \(editedDefaultOverrides.count) edited")
     }
 
     /// Mirror `userScenes` into the store's Animations/ folder in a single pass:
@@ -2461,24 +1713,26 @@ final class AnimationManager {
     /// dataless placeholder at reload, then materialized moments later) would be
     /// absent from the in-memory list and get deleted from the shared folder on
     /// the next routine edit — propagating the delete to every device. A real
-    /// deletion removes its file at the delete site (`removeUserSceneFile`) or via
+    /// deletion removes its file at the delete site (`deleteScene`) or via
     /// `replaceUserScenes`, both of which only ever drop ids the app already knew.
     private func saveScenes() {
-        if storeRoot == nil {
-            for scene in userScenes { pendingRootWrites[scene.id] = scene }
-        } else {
-            let written = writeUserSceneFiles(userScenes)
+        if let root = storeRoot {
+            invalidateUserSceneReloadForLocalMutation()
+            let written = documents.saveAll(userScenes, root: root)
             for id in written {
                 pendingRootWrites.removeValue(forKey: id)
             }
+        } else {
+            for scene in userScenes { pendingRootWrites[scene.id] = scene }
         }
-        if let data = try? prettySceneEncoder.encode(userScenes) { writeSceneBackup(data: data) }
+        if let data = try? documents.encoder.encode(userScenes) { documents.backup(data: data) }
         print("💾 Saved \(userScenes.count) user scenes")
     }
 
     private func flushPendingRootWrites() {
-        guard storeRoot != nil, !pendingRootWrites.isEmpty else { return }
-        let written = writeUserSceneFiles(Array(pendingRootWrites.values))
+        guard let root = storeRoot, !pendingRootWrites.isEmpty else { return }
+        invalidateUserSceneReloadForLocalMutation()
+        let written = documents.saveAll(Array(pendingRootWrites.values), root: root)
         for id in written {
             pendingRootWrites.removeValue(forKey: id)
         }
@@ -2493,7 +1747,7 @@ final class AnimationManager {
     func replaceUserScenes(with scenes: [AnimationScene]) {
         let droppedIDs = Set(userScenes.map(\.id)).subtracting(scenes.map(\.id))
         invalidateUserSceneReloadForLocalMutation()
-        removeUserSceneFiles(ids: droppedIDs)
+        if let root = storeRoot { documents.remove(ids: droppedIDs, root: root) }
         for id in droppedIDs { pendingRootWrites.removeValue(forKey: id) }
         userScenes = scenes
         saveScenes()
@@ -2546,27 +1800,7 @@ final class AnimationManager {
     /// Nonisolated: encode + write can take tens of ms — call it off the main
     /// actor (see `exportOffMain`).
     nonisolated static func exportSceneFile(_ scene: AnimationScene) -> URL? {
-        let sanitizedName = PresetManager.sanitizedExportFileNameStem(scene.name)
-        // One animation format regardless of an attached song (a trait, not a type).
-        let format: ThresholdExportFormat = .animationScene
-        let fileName = "\(sanitizedName).\(format.ext)"
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-
-        do {
-            // `AnimationScene`'s encoder is synthesized, so the legacy reserved
-            // visibility tag is re-emitted here for one-release back-compat.
-            var exported = scene
-            if let legacyTag = exported.platformVisibility?.legacyTag,
-               !exported.tags.contains(where: { $0.caseInsensitiveCompare(legacyTag) == .orderedSame }) {
-                exported.tags.insert(legacyTag, at: 0)
-            }
-            let data = try SceneFileCodec.encode(exported, encoder: makePrettySceneEncoder())
-            try data.write(to: tempURL)
-            return tempURL
-        } catch {
-            print("❌ Failed to export scene file: \(error)")
-            return nil
-        }
+        SceneDocumentStore<AnimationScene>.export(scene)
     }
     
     // ═══════════════════════════════════════════════════════════════════════════

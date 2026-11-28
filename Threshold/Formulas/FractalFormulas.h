@@ -42,6 +42,10 @@
 #include "Kleinian/Kleinian.h"
 #include "BoxFoldMandelbulb/BoxFoldMandelbulb.h"
 
+namespace BundledFormulas {
+#include "Mandelbox/Mandelbox.h"
+}
+
 // ============================================================================
 // DISPATCH — distance only
 // ============================================================================
@@ -183,8 +187,9 @@ FORCE_INLINE float DE_ConstructionPrimitive(float3 pos, FormulaParams fp,
     return d;
 }
 
-FORCE_INLINE float FractalDE_Dispatch(float3 pos, int fractalType, FormulaParams fp, int iterations) {
+FORCE_INLINE float FractalDE_Dispatch(float3 pos, int fractalType, FormulaParams fp, int iterations, FormulaEvaluationContext context = {}) {
     switch (fractalType) {
+#ifndef THRESHOLD_SELECTED_FORMULA
         case FractalTypeMandelbulb:
         case FractalTypeMandelbulbJulia:
             return DE_Mandelbulb_Dist(pos, fp, fp.rotMatrix1, iterations);
@@ -204,6 +209,7 @@ FORCE_INLINE float FractalDE_Dispatch(float3 pos, int fractalType, FormulaParams
             return DE_BoxFoldMandelbulb_Dist(pos, fp, fp.rotMatrix1, iterations);
         case FractalTypeConstructionPrimitive:
             return DE_ConstructionPrimitive_Dist(pos, fp, fp.rotMatrix1, iterations);
+#endif
         // __CUSTOM_DISPATCH_DIST__
         default:
             return 1e10f; // Unknown type — far away
@@ -215,8 +221,9 @@ FORCE_INLINE float FractalDE_Dispatch(float3 pos, int fractalType, FormulaParams
 // ============================================================================
 FORCE_INLINE float FractalDE_WithOrbit(float3 pos, int fractalType, FormulaParams fp,
                                        int iterations, int colorIterations,
-                                      thread OrbitData& orbit) {
+                                      thread OrbitData& orbit, FormulaEvaluationContext context = {}) {
     switch (fractalType) {
+#ifndef THRESHOLD_SELECTED_FORMULA
         case FractalTypeMandelbulb:
         case FractalTypeMandelbulbJulia:
             return DE_Mandelbulb(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
@@ -236,6 +243,7 @@ FORCE_INLINE float FractalDE_WithOrbit(float3 pos, int fractalType, FormulaParam
             return DE_BoxFoldMandelbulb(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
         case FractalTypeConstructionPrimitive:
             return DE_ConstructionPrimitive(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
+#endif
         // __CUSTOM_DISPATCH_ORBIT__
         default:
             orbit.trap = 1e20f;

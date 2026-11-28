@@ -242,13 +242,13 @@ enum ControlCatalog {
         defaultValue: 2.0)
 
     /// Was UNCLAMPED in the setter + raw on restore; feeds a per-pixel GPU loop
-    /// (`steps = max(int(colorIters*quality), 2)`), so an out-of-band persisted
-    /// value was a watchdog-hang vector. Clamp = the slider span 4…16.
+    /// (`steps = max(int(colorIters*quality), 1)`), so an out-of-band persisted
+    /// value was a watchdog-hang vector. Early trap samples are selectable from 1.
     static let colorIterations = ControlSpec(
         id: "color.colorIterations",
-        name: "Iterations",
+        name: "Color Iterations",
         icon: "number",
-        range: 4.0...16.0,
+        range: 1.0...16.0,
         defaultValue: 8.0)
 
     /// Render input scale; iOS also supports basic upscaling below MetalFX's limits.
@@ -270,7 +270,7 @@ enum ControlCatalog {
 
     static let gradientSmoothing = ControlSpec(
         id: "color.gradientSmoothing",
-        name: "Gradient Smoothing",
+        name: "Gradient Easing",
         icon: "waveform.path",
         range: 0.0...1.0,
         defaultValue: 1.0)
@@ -384,10 +384,6 @@ enum ControlCatalog {
         id: "quality.distanceLODStrength", name: "Distance Falloff", icon: "mountain.2",
         range: 0.0...1.0, defaultValue: 0.0)
 
-    static let foveationStrength = ControlSpec(
-        id: "quality.foveationStrength", name: "Foveation", icon: "eye",
-        range: 0.0...1.0, defaultValue: 0.0)
-
     static let boundSpaceWidth = ControlSpec(
         id: "space.boundWidth", name: "Fallback Width", icon: "arrow.left.and.right",
         range: 1.0...20.0, defaultValue: 4.0)
@@ -406,23 +402,11 @@ enum ControlCatalog {
 
     static let boundingShapeRadius = ControlSpec(
         id: "space.boundingShapeRadius", name: "Shape Size", icon: "circle.dashed",
-        range: 0.05...30.0, defaultValue: 6.0)
+        range: 0.05...10.0, defaultValue: 6.0)
 
     static let boundingShapeShadowDepth = ControlSpec(
         id: "space.boundingShapeShadowDepth", name: "Shadow Depth", icon: "moon",
         range: 0.02...0.95, defaultValue: 0.35)
-
-    static let surroundingsStrength = ControlSpec(
-        id: "space.surroundingsStrength", name: "Surroundings Strength", icon: "square.3.layers.3d",
-        range: 0.0...1.0, defaultValue: 0.8)
-
-    static let surroundingsReach = ControlSpec(
-        id: "space.surroundingsReach", name: "Surroundings Reach", icon: "dot.scope",
-        range: 0.2...2.0, defaultValue: 0.75)
-
-    static let surroundingsBlendWidth = ControlSpec(
-        id: "space.surroundingsBlendWidth", name: "Surroundings Blend Width", icon: "aqi.medium",
-        range: 0.0...0.5, defaultValue: 0.1)
 
     static let safetyBubbleMixedRadius = ControlSpec(
         id: "space.safetyBubbleMixedRadius", name: "Mixed Safety Radius", icon: "circle.dashed",
@@ -521,53 +505,6 @@ enum ControlCatalog {
         id: "post.edge.windowRadius", name: "Edge Window Size", icon: "square.grid.3x3",
         range: 1.0...3.0, defaultValue: 1.0)
 
-    // Navier Strokes is output-space and scene-authored like edge detection, so
-    // it stays long-tail too: every bound lives here and the effect struct's
-    // normalize(), the UI sliders, and the sim's dispatch gate all read them.
-    static let strokesStrength = ControlSpec(
-        id: "post.strokes.strength", name: "Strokes Strength", icon: "drop.fill",
-        range: 0.0...1.0, defaultValue: 0.0)
-
-    static let strokesSimSpeed = ControlSpec(
-        id: "post.strokes.simSpeed", name: "Flow Speed", icon: "wind",
-        range: 0.1...3.0, defaultValue: 1.0)
-
-    static let strokesViscosity = ControlSpec(
-        id: "post.strokes.viscosity", name: "Viscosity", icon: "liquid.wave",
-        range: 0.0...1.0, defaultValue: 0.12)
-
-    static let strokesDyeDissipation = ControlSpec(
-        id: "post.strokes.dyeDissipation", name: "Ink Fade", icon: "aqi.low",
-        range: 0.0...1.5, defaultValue: 0.35)
-
-    static let strokesCurl = ControlSpec(
-        id: "post.strokes.curl", name: "Swirl", icon: "hurricane",
-        range: 0.0...40.0, defaultValue: 12.0)
-
-    static let strokesPressureIterations = ControlSpec(
-        id: "post.strokes.pressureIterations", name: "Pressure Quality", icon: "gauge",
-        range: 4.0...40.0, defaultValue: 20.0)
-
-    static let strokesSplatRadius = ControlSpec(
-        id: "post.strokes.splatRadius", name: "Brush Size", icon: "paintbrush.pointed",
-        range: 0.01...0.45, defaultValue: 0.14)
-
-    static let strokesSplatIntensity = ControlSpec(
-        id: "post.strokes.splatIntensity", name: "Brush Force", icon: "wand.and.stars",
-        range: 0.0...2.0, defaultValue: 0.6)
-
-    static let strokesGustAmount = ControlSpec(
-        id: "post.strokes.gustAmount", name: "Gustiness", icon: "cloud.bolt.rain.fill",
-        range: 0.0...1.0, defaultValue: 0.5)
-
-    static let strokesGustSpeed = ControlSpec(
-        id: "post.strokes.gustSpeed", name: "Gust Speed", icon: "speedometer",
-        range: 0.02...2.0, defaultValue: 0.35)
-
-    static let strokesDisplacement = ControlSpec(
-        id: "post.strokes.displacement", name: "Smear", icon: "arrow.triangle.swap",
-        range: 0.0...1.5, defaultValue: 0.35)
-
     static let colorSchemeAutoInterval = ControlSpec(
         id: "color.autoInterval", name: "Auto Transition Interval", icon: "timer",
         range: 5.0...120.0, defaultValue: 30.0)
@@ -606,10 +543,9 @@ enum ControlCatalog {
         linearRailOrbitAmount, linearRailOrbitSpeed,
         maxRaySteps,
         overRelaxationMax, coneMarchStrength, distanceLODStrength,
-        foveationStrength, boundSpaceWidth, boundSpaceDepth,
+        boundSpaceWidth, boundSpaceDepth,
         boundSpaceHeight, boundAmbientStrength, boundingShapeRadius,
-        boundingShapeShadowDepth, surroundingsStrength,
-        surroundingsReach, surroundingsBlendWidth,
+        boundingShapeShadowDepth,
         safetyBubbleMixedRadius, safetyBubbleBlend,
         platformRadius, deIterationMismatch,
         colorSchemeContrast, colorSchemeVibrance, colorSchemeCurve,
@@ -618,10 +554,6 @@ enum ControlCatalog {
         colorSchemeAutoInterval, colorSchemeTransitionDuration,
         aoStrength, tonemapStrength, vignetteStrength,
         edgeStrength, edgeThreshold, edgeSoftness, edgeWindowRadius,
-        strokesStrength, strokesSimSpeed, strokesViscosity, strokesDyeDissipation,
-        strokesCurl, strokesPressureIterations, strokesSplatRadius,
-        strokesSplatIntensity, strokesGustAmount, strokesGustSpeed,
-        strokesDisplacement
     ]
 
     /// Routed + long-tail. Every spec the catalog declares.

@@ -27,8 +27,6 @@ struct PresetFolderCategoryTests {
             .appendingPathComponent("PresetFolderCategory-\(UUID().uuidString)", isDirectory: true)
         StorageLocation.shared.ensureLayout(at: root)
         StorageLocation.shared.testRootOverride = root
-        UserDefaults.standard.set(true, forKey: "Scene.legacyMigrated")
-        UserDefaults.standard.set(true, forKey: "Preset.legacyMigrated")
         return root
     }
 
@@ -44,10 +42,6 @@ struct PresetFolderCategoryTests {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(ids).write(
             to: root.appendingPathComponent(PresetManager.bundledCatalogMarkerFileName)
-        )
-        // Also suppress the targeted `w` scene migration marker.
-        try Data("[]".utf8).write(
-            to: root.appendingPathComponent(PresetManager.wSceneEdgeDetectionFixMarkerFileName)
         )
     }
 
@@ -85,6 +79,25 @@ struct PresetFolderCategoryTests {
     }
 
     // MARK: Tests
+
+    @Test("Repeated indexing does not rewrite an unchanged cloud seed manifest")
+    func unchangedManifestIsNotRewritten() async throws {
+        let root = makeStoreRoot()
+        defer { teardown(root) }
+        try markSeeded(root)
+        let marker = root.appendingPathComponent(PresetManager.bundledCatalogMarkerFileName)
+        let oldDate = Date(timeIntervalSince1970: 1_000_000)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: marker.path)
+        let original = try Data(contentsOf: marker)
+
+        let manager = PresetManager()
+        await manager.loadPresetsNow()
+        await manager.loadPresetsNow()
+
+        #expect(try Data(contentsOf: marker) == original)
+        let attributes = try FileManager.default.attributesOfItem(atPath: marker.path)
+        #expect(attributes[.modificationDate] as? Date == oldDate)
+    }
 
     @Test("Scenes in nested folders are scanned and carry their folder as a category")
     func nestedScenesAreScannedWithCategory() async throws {

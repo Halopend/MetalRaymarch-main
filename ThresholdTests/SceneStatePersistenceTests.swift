@@ -5,12 +5,151 @@ import Testing
 @Suite("SceneState — canonical capture and restore")
 struct SceneStatePersistenceTests {
 
+    @Test("Composed runtime domains retain the historical flat persistence format")
+    func composedDomainWireCompatibility() throws {
+        var quality = QualityConfig()
+        quality.boundingSphereSkipEnabled = true
+        quality.boundSpaceWidth = 7
+        quality.coneMarchStrength = 0.31
+        quality.renderQuality = 0.27
+        let qualityData = try JSONEncoder().encode(quality)
+        let flatQuality = try #require(JSONSerialization.jsonObject(with: qualityData) as? [String: Any])
+        #expect(flatQuality["scene"] == nil)
+        #expect(flatQuality["device"] == nil)
+        #expect(flatQuality["boundingSphereSkipEnabled"] as? Bool == true)
+        #expect(flatQuality["boundingShapeEnabled"] == nil)
+        #expect(try JSONDecoder().decode(QualityConfig.self, from: qualityData) == quality)
+
+        let sceneQuality = SceneQualityState(quality)
+        let sceneData = try JSONEncoder().encode(sceneQuality)
+        let flatScene = try #require(JSONSerialization.jsonObject(with: sceneData) as? [String: Any])
+        #expect(flatScene["values"] == nil)
+        #expect(flatScene["boundingShapeEnabled"] as? Bool == true)
+        #expect(flatScene["boundingSphereSkipEnabled"] == nil)
+        #expect(flatScene["renderQuality"] == nil)
+        #expect(try JSONDecoder().decode(SceneQualityState.self, from: sceneData) == sceneQuality)
+
+        var display = DisplayConfig()
+        display.showMusicShortcuts = true
+        display.platformEnabled = false
+        display.spotlightBrightness = 2.3
+        display.surfaceEffect = .standard
+        let displayData = try JSONEncoder().encode(display)
+        let flatDisplay = try #require(JSONSerialization.jsonObject(with: displayData) as? [String: Any])
+        #expect(flatDisplay["scene"] == nil)
+        #expect(flatDisplay["showMusicShortcuts"] as? Bool == true)
+        #expect(flatDisplay["platformEnabled"] as? Bool == false)
+        #expect(try JSONDecoder().decode(DisplayConfig.self, from: displayData) == display)
+    }
+
+    @Test("Scene and render snapshots stay independent of later live edits")
+    func domainSnapshotIsolation() {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.position = SIMD3(1, 2, 3)
+            settings.platformEnabled = false
+            settings.boundSpaceWidth = 7
+            settings.spaceWarpStack = [SpaceWarpOpValue(kind: .mirror)]
+            settings.manualOffsetMinDistance = 0.41
+            settings.audioOffsetMinDistance = 0.17
+        }
+        let scene = SceneState(capturing: settings)
+        let frame = settings.snapshot()
+        settings.withPersistenceSuppressed {
+            settings.position = .zero
+            settings.platformEnabled = true
+            settings.boundSpaceWidth = 4
+            settings.spaceWarpStack = []
+        }
+        #expect(scene.geometry.position == SIMD3(1, 2, 3))
+        #expect(frame.position == SIMD3(1, 2, 3))
+        #expect(!scene.display.platformEnabled)
+        #expect(!frame.platformEnabled)
+        #expect(scene.quality.boundSpaceWidth == 7)
+        #expect(frame.boundSpaceSize.x == 7)
+        #expect(scene.space.warpStack.count == 1)
+        #expect(frame.spaceWarpStack.count == 1)
+        #expect(settings.manualOffsetMinDistance == 0.41)
+        #expect(settings.audioOffsetMinDistance == 0.17)
+    }
+
+    @Test("Normalized scene edits honor post-decode edits and final-formula module gates")
+    func normalizedLegacyAndModulePrecedence() throws {
+        let source = RenderSettings()
+        let preset = FractalPreset.fromSettings(source, name: "Editable compatibility projection")
+        var decoded = try JSONDecoder().decode(FractalPreset.self, from: JSONEncoder().encode(preset))
+        decoded.fractalType = .mandelbulb
+        decoded.position = SIMD3(3, 2, 1)
+        decoded.colorMix = 0.73
+        decoded.glowEffect = .off
+        decoded.modules = ["lighting": ModuleParamBlock(params: [
+            "polarRotationDirection": .string("clockwise"),
+            "polarRotationSpeed": .double(0.3),
+            "glowEnabled": .bool(true),
+            "glowIntensity": .double(0.62),
+            "unrecognizedFutureField": .double(5)
+        ])]
+        let destination = RenderSettings()
+        destination.withPersistenceSuppressed {
+            destination.fractalType = .kleinian
+            destination.manualOffsetMinDistance = 0.41
+            destination.audioOffsetMinDistance = 0.17
+        }
+        let generation = destination.sceneLoadGeneration
+        decoded.apply(to: destination, scope: .session)
+        #expect(destination.fractalType == .mandelbulb)
+        #expect(destination.position == SIMD3(3, 2, 1))
+        #expect(destination.colorMix == 0.73)
+        #expect(destination.glowEffect.enabled)
+        #expect(destination.glowEffect.intensity == 0.62)
+        #expect(destination.polarRotationEffect.direction == .clockwise)
+        #expect(destination.polarRotationEffect.speed == 0.3)
+        #expect(destination.manualOffsetMinDistance == 0)
+        #expect(destination.audioOffsetMinDistance == 0)
+        #expect(destination.sceneLoadGeneration == generation + 1)
+    }
+
+    @Test("Sparse legacy projection retains field-specific canonical fallback rules")
+    func sparseLegacyProjectionFallbacks() throws {
+        let source = RenderSettings()
+        source.withPersistenceSuppressed {
+            source.aoStrength = 0.6
+            source.tonemapStrength = 0.7
+            source.colorSchemeVibrance = 0.63
+        }
+        let preset = FractalPreset.fromSettings(source, name: "Sparse projection")
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(preset)) as? [String: Any])
+        for key in ["aoStrength", "tonemapStrength", "colorSchemeVibrance"] { json.removeValue(forKey: key) }
+        let decoded = try JSONDecoder().decode(FractalPreset.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(decoded.sceneState?.color.aoStrength == 0.6)
+        #expect(decoded.aoStrength == 0)
+        #expect(decoded.tonemapStrength == 0)
+        #expect(decoded.colorSchemeVibrance == 0.63)
+        let restored = RenderSettings()
+        decoded.apply(to: restored, scope: .session)
+        #expect(restored.aoStrength == 0)
+        #expect(restored.tonemapStrength == 0)
+        #expect(restored.colorSchemeVibrance == 0.63)
+    }
+
     private struct CanonicalOnlyPreset: Encodable {
         let id: UUID
         let name: String
         let createdAt: Date
         let schemaVersion: Int
         let sceneState: SceneState
+    }
+
+    @Test("Legacy scenes leave cone marching unchanged")
+    func legacyConeMarching() throws {
+        let quality = try JSONDecoder().decode(SceneQualityState.self, from: Data("{}".utf8))
+        #expect(quality.coneMarchStrength == nil)
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed { settings.coneMarchStrength = 0.42 }
+        var state = SceneState()
+        state.quality = quality
+        state.apply(to: settings, includePerformance: false, scope: .session)
+        #expect(abs(settings.coneMarchStrength - 0.42) < 1e-5)
     }
 
     @Test("Scene transitions never restore geometry from another formula")
@@ -57,6 +196,7 @@ struct SceneStatePersistenceTests {
     func capturesCompleteSceneOwnedState() throws {
         let source = RenderSettings()
         source.withPersistenceSuppressed {
+            source.coneMarchStrength = 0.27
             source.fractalType = .mandelbulb
             source.spaceWarpStrength = 1.25
             source.spaceWarpOrigin = SIMD3<Float>(0.4, -0.3, 0.8)
@@ -87,7 +227,6 @@ struct SceneStatePersistenceTests {
         destination.withPersistenceSuppressed {
             // These are device/user preferences and must survive a shared scene.
             destination.showMusicShortcuts = true
-            destination.foveationStrength = 0.73
             destination.coneMarchStrength = 0.61
             destination.adaptiveRenderQualityEnabled = false
 
@@ -115,8 +254,7 @@ struct SceneStatePersistenceTests {
         #expect(abs(destination.safetyBubbleMixedRadius - 0.72) < 1e-5)
 
         #expect(destination.showMusicShortcuts)
-        #expect(abs(destination.foveationStrength - 0.73) < 1e-5)
-        #expect(abs(destination.coneMarchStrength - 0.61) < 1e-5)
+        #expect(abs(destination.coneMarchStrength - 0.27) < 1e-5)
         #expect(destination.adaptiveRenderQualityEnabled == false)
     }
 
@@ -306,7 +444,7 @@ struct SceneStatePersistenceTests {
     @Test("scene primitive instances preserve kind, identity, dimensions, and exact placement")
     func scenePrimitiveRoundTrip() throws {
         let sphereID = UUID()
-        let benchyID = UUID()
+        let torusID = UUID()
         let source = RenderSettings()
         source.scenePrimitives = [
             ScenePrimitive(
@@ -317,8 +455,8 @@ struct SceneStatePersistenceTests {
                 dimensions: SIMD3<Float>(1.4, 0, 0)
             ),
             ScenePrimitive(
-                id: benchyID,
-                kind: .benchy,
+                id: torusID,
+                kind: .torus,
                 position: SIMD3<Float>(-4, -0.8, 2),
                 scale: 1.25
             )
@@ -338,9 +476,26 @@ struct SceneStatePersistenceTests {
         #expect(destination.scenePrimitives[0].position == SIMD3<Float>(1.125, -2.25, 3.5))
         #expect(destination.scenePrimitives[0].scale == 0.75)
         #expect(destination.scenePrimitives[0].dimensions == SIMD3<Float>(1.4, 0, 0))
-        #expect(destination.scenePrimitives[1].id == benchyID)
-        #expect(destination.scenePrimitives[1].kind == .benchy)
+        #expect(destination.scenePrimitives[1].id == torusID)
+        #expect(destination.scenePrimitives[1].kind == .torus)
         #expect(destination.scenePrimitives[1].position == SIMD3<Float>(-4, -0.8, 2))
+    }
+
+    @Test("a scene referencing a removed primitive kind still decodes without it")
+    func removedPrimitiveKindIsDropped() throws {
+        var geometry = GeometryConfig()
+        geometry.scenePrimitives = [
+            ScenePrimitive(kind: .sphere, position: SIMD3<Float>(1, 2, 3)),
+            ScenePrimitive(kind: .torus)
+        ]
+        let json = try #require(String(data: JSONEncoder().encode(geometry), encoding: .utf8))
+        let legacy = json.replacingOccurrences(of: "\"torus\"", with: "\"benchy\"")
+        #expect(legacy != json)
+
+        let decoded = try JSONDecoder().decode(GeometryConfig.self, from: Data(legacy.utf8))
+        #expect(decoded.scenePrimitives.count == 1)
+        #expect(decoded.scenePrimitives[0].kind == .sphere)
+        #expect(decoded.scenePrimitives[0].position == SIMD3<Float>(1, 2, 3))
     }
 
     @Test("scene primitive array is capped at the GPU ABI limit")
@@ -351,95 +506,6 @@ struct SceneStatePersistenceTests {
         }
         #expect(settings.scenePrimitives.count == ScenePrimitive.maximumCount)
         #expect(settings.snapshot().scenePrimitives.count == ScenePrimitive.maximumCount)
-    }
-
-    @Test("scene unions disable the base-only Mandelbox distance cache")
-    func scenePrimitiveDisablesDistanceCache() {
-        let settings = RenderSettings()
-        settings.scenePrimitives = [
-            ScenePrimitive(kind: .benchy, position: SIMD3<Float>(2, -0.8, 0))
-        ]
-
-        #expect(!FractalDistanceCache.isEligible(settings: settings.snapshot()))
-    }
-
-    @Test("Buddhabrot user controls have a complete session checkpoint")
-    func buddhabrotSessionCheckpoint() throws {
-        let settings = BuddhabrotSettings()
-        settings.power = 11.5
-        settings.renderMode = .volumeRayMarch
-        settings.colorMid = SIMD3<Float>(0.1, 0.7, 0.2)
-        settings.volumeScale = 1.4
-        settings.autoRotate = false
-        settings.maxSplatCount = 131_072
-
-        let data = try JSONEncoder().encode(settings.config)
-        let decoded = try JSONDecoder().decode(BuddhabrotConfig.self, from: data)
-        let restored = BuddhabrotSettings()
-        restored.config = decoded
-
-        #expect(abs(restored.power - 11.5) < 1e-5)
-        #expect(restored.renderMode == .volumeRayMarch)
-        #expect(restored.colorMid == SIMD3<Float>(0.1, 0.7, 0.2))
-        #expect(abs(restored.volumeScale - 1.4) < 1e-5)
-        #expect(restored.autoRotate == false)
-        #expect(restored.maxSplatCount == 131_072)
-        #expect(restored.needsClear)
-    }
-
-    @Test("Buddhabrot restore validates allocation-sensitive and non-finite values")
-    func buddhabrotRestoreValidation() throws {
-        let malformedJSON = """
-        {
-          "resolution": 999999,
-          "power": -40,
-          "maxIterations": 999999,
-          "batchSize": -1,
-          "batchesPerFrame": 99,
-          "normalizationInterval": 0,
-          "maxSplatCount": -5,
-          "splatOpacity": 8,
-          "brightnessScale": -4
-        }
-        """
-        let decoded = try JSONDecoder().decode(BuddhabrotConfig.self, from: Data(malformedJSON.utf8))
-        #expect(decoded.resolution == 756)
-        #expect(decoded.power == 2)
-        #expect(decoded.maxIterations == 500)
-        #expect(decoded.batchSize == 4_096)
-        #expect(decoded.batchesPerFrame == 8)
-        #expect(decoded.normalizationInterval == 1)
-        #expect(decoded.maxSplatCount == 65_536)
-        #expect(decoded.splatOpacity == 1)
-        #expect(decoded.brightnessScale == 0.1)
-
-        var constructed = BuddhabrotConfig()
-        constructed.power = .infinity
-        constructed.colorMid = SIMD3<Float>(.nan, -2, 3)
-        let restored = BuddhabrotSettings()
-        restored.config = constructed
-        #expect(restored.power == 8)
-        #expect(restored.colorMid == SIMD3<Float>(0.6, 0, 1))
-    }
-
-    @Test("SharePlay updates cannot disable local comfort")
-    func sharePlayComfortPolicy() {
-        let source = RenderSettings()
-        source.withPersistenceSuppressed {
-            source.safetyBubbleEnabled = false
-            source.position = SIMD3<Float>(4, 5, 6)
-        }
-        let message = FractalSyncMessage(from: source, senderID: UUID())
-
-        let destination = RenderSettings()
-        destination.withPersistenceSuppressed {
-            destination.safetyBubbleEnabled = true
-            destination.position = .zero
-        }
-        message.apply(to: destination)
-
-        #expect(destination.safetyBubbleEnabled)
-        #expect(destination.targetPosition == SIMD3<Float>(4, 5, 6))
     }
 
     @Test("lifecycle flush commits the pending user-origin snapshot, not later scene mutations")
@@ -458,11 +524,11 @@ struct SceneStatePersistenceTests {
         let settings = RenderSettings()
         settings.withPersistenceSuppressed {
             settings.shadowsEnabled = true
-            settings.foveationStrength = 0.1
+            settings.overRelaxationMax = 1.1
         }
 
         // Explicit user edit captures this complete quality-domain instant.
-        settings.foveationStrength = 0.73
+        settings.overRelaxationMax = 1.53
         // A subsequent scene apply changes the live renderer but is not a new
         // preference write and therefore must not alter the pending payload.
         settings.withPersistenceSuppressed {
@@ -471,7 +537,7 @@ struct SceneStatePersistenceTests {
         SettingsPersistence.flushPendingSaves()
 
         let persisted = SettingsPersistence.load(QualityConfig.self, domain: .quality)
-        #expect(abs((persisted?.foveationStrength ?? -1) - 0.73) < 1e-5)
+        #expect(abs((persisted?.overRelaxationMax ?? -1) - 1.53) < 1e-5)
         #expect(persisted?.shadowsEnabled == true)
         #expect(settings.shadowsEnabled == false)
     }

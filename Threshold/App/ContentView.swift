@@ -11,7 +11,6 @@ import SwiftUI
 import UIKit
 #endif
 
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // MARK: - ContentView
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -42,6 +41,8 @@ struct ContentView: View {
     #if os(visionOS)
     @Environment(SpatialRadialMenuModel.self) private var spatialRadialMenu
     @State private var spatialActivationOwner = UUID()
+    @AppStorage(VisionSliderFocusSettings.defaultsKey)
+    var fadeWindowWhileAdjustingSliders = VisionSliderFocusSettings.defaultValue
     #endif
     
     var cache: ControlStateStore { appModel.controlStateStore }
@@ -119,31 +120,7 @@ struct ContentView: View {
     }
 
     private var activeWorkspaceRoot: WorkspaceRoot {
-        get { activeWorkspaceRoute.workspaceRoot ?? .explore }
-        nonmutating set { appModel.navigationStore.selectRoot(newValue) }
-    }
-
-    var performanceRailSection: PerformanceRailSection {
-        get {
-            guard case .quality(let section) = appModel.navigationStore.lastRoute(for: .quality) else {
-                return .tuning
-            }
-            return section
-        }
-        nonmutating set { appModel.navigationStore.select(.quality(newValue)) }
-    }
-
-    var fractalBrowseTab: FractalBrowseTab {
-        get {
-            guard case .explore(let section) = appModel.navigationStore.lastRoute(for: .explore) else {
-                return .jumpingOff
-            }
-            return section.browseTab
-        }
-        nonmutating set {
-            let section = ExploreRailSection.allCases.first { $0.browseTab == newValue } ?? .jumpingOff
-            appModel.navigationStore.select(.explore(section))
-        }
+        activeWorkspaceRoute.workspaceRoot ?? .explore
     }
 
     var settingsSubTab: SettingsSubTab {
@@ -152,10 +129,6 @@ struct ContentView: View {
             return section
         }
         nonmutating set { appModel.navigationStore.select(.settings(newValue)) }
-    }
-
-    var fractalBrowseTabBinding: Binding<FractalBrowseTab> {
-        Binding(get: { fractalBrowseTab }, set: { fractalBrowseTab = $0 })
     }
 
     var exploreLibrarySelectionBinding: Binding<LibrarySidebarSelection> {
@@ -285,6 +258,7 @@ struct ContentView: View {
         if cache.lighting.fogEffect.hueRotateEnabled { count += 1 }
         if cache.lighting.pulseEffect.enabled { count += 1 }
         if cache.lighting.linearRailEffect.enabled { count += 1 }
+        if cache.orbitEnabled { count += 1 }
         if cache.lighting.beatFlashEffect.enabled { count += 1 }
         if cache.fractalType.supports(.polarRotation), cache.lighting.polarRotationEffect.enabled { count += 1 }
         if cache.fractalType.supports(.juliaDrift), cache.lighting.juliaDriftEffect.enabled { count += 1 }
@@ -331,19 +305,10 @@ struct ContentView: View {
 
     var effectiveDirectBudgetLabel: String { "Detail Budget" }
 
-    var effectiveDirectBudgetUnavailableText: String {
-        "Detail Budget is unavailable in Adaptive Compute mode. Switch Renderer Mode to Fragment to enable MetalFX spatial upscaling."
-    }
-
-    // Developer state
-    @State var isProfilerRunning = false
-    @State var isTestAnimationPlaying = false
 #if DEBUG
     @State var isBenchmarking = false
 #endif
-    
 
-    
     var body: some View {
         @Bindable var appModel = appModel
 
@@ -363,21 +328,9 @@ struct ContentView: View {
                 // and only renders while currentError is set.
                 ErrorBannerView(errorReporter: appModel.errorReporter)
 
-                if appModel.presetManager.isIndexingPresetFiles {
-                    Label {
-                        Text("Indexing files…")
-                    } icon: {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.cyan.opacity(0.35), lineWidth: 1))
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .accessibilityLabel("Indexing preset files")
+                if let status = appModel.libraryLoadingStatus {
+                    LibraryLoadingBanner(status: status)
+                        .transition(.opacity)
                 }
 
                 if let saveConfirmationMessage {
@@ -446,7 +399,7 @@ struct ContentView: View {
         .animation(motionSensitiveAnimation(.easeInOut(duration: 0.3)), value: appModel.immersiveSpaceState)
         .background { menuSurfaceBackground }
         .overlay { menuSurfaceBorder }
-        .thresholdGlassBackground(cornerRadius: 20)
+        .thresholdGlassBackground(cornerRadius: 20, isEnabled: !isSliderWindowFading)
         // Holding an Audio Reactivity isolate control temporarily turns the
         // controls into a transparent preview surface. It remains in the view
         // hierarchy so the same press reliably receives its touch-up edge.
@@ -456,6 +409,9 @@ struct ContentView: View {
         .thresholdTopDockOrnament(isVisible: isShortcutOrnamentVisible) {
             topDockOrnament
                 .padding(.bottom, 10)
+                .opacity(isSliderWindowFading ? 0 : 1)
+                .allowsHitTesting(!isSliderWindowFading)
+                .animation(motionSensitiveAnimation(.easeInOut(duration: 0.18)), value: isSliderWindowFading)
         }
         .onHover { hovering in
             // Treat gaze-hover as active UI interaction for robust gesture suppression.
@@ -575,8 +531,6 @@ struct ContentView: View {
                         saveCurrentAsResetDefaults()
                     case .presetCustomName:
                         saveCurrentAsPreset(named: customName)
-                    case .presetWithPreview:
-                        saveCurrentAsPreset(named: customName, includeGeneratedPreview: true)
                     }
                     showSaveDestinationSheet = false
                 },
@@ -650,11 +604,27 @@ struct ContentView: View {
         colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
     }
 
+    private var usesSliderFocusPresentation: Bool {
+        #if os(visionOS)
+        fadeWindowWhileAdjustingSliders && parameterSliderPreview != nil
+        #else
+        parameterSliderPreview != nil
+        #endif
+    }
+
+    private var isSliderWindowFading: Bool {
+        #if os(visionOS)
+        usesSliderFocusPresentation && parameterSliderPreview?.isAdjusting == true
+        #else
+        false
+        #endif
+    }
+
     @ViewBuilder
     private var menuSurfaceBackground: some View {
-        if parameterSliderPreview != nil {
-            // The iPad side panel owns one continuous material surface from
-            // the status bar to the home indicator, including its toolbar.
+        if usesSliderFocusPresentation {
+            // The host panel (or visionOS glass) owns the continuous background,
+            // so slider focus can fade the entire surface together.
             Color.clear
         } else if usesCompactWorkspaceLayout {
             // The iPad inspector is already a bounded system surface. Extending
@@ -671,11 +641,18 @@ struct ContentView: View {
 
     @ViewBuilder
     private var menuSurfaceBorder: some View {
-        if !usesCompactWorkspaceLayout {
+        if !usesCompactWorkspaceLayout && !usesSliderFocusPresentation {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(menuSurfaceStroke, lineWidth: 1)
         }
     }
+
+    @State var postProcessingShowsFilters = true
+    @State var cyclingShowsMotion = true
+    @State var orbitAngularSpeed: Float = 0.15
+    @State var orbitRandomWander: Float = 0.5
+    @State var orbitBeatReactive = false
+    @State var orbitMomentumDamping: Float = 2
 
     private func motionSensitiveAnimation(_ animation: Animation) -> Animation? {
         reduceMotion ? nil : animation
@@ -723,14 +700,13 @@ struct ContentView: View {
         showSaveConfirmation("Reset point updated")
     }
 
-    private func saveCurrentAsPreset(named providedName: String? = nil, includeGeneratedPreview: Bool = false) {
+    private func saveCurrentAsPreset(named providedName: String? = nil) {
         let autoName = "Preset \(Self.presetDateFormatter.string(from: Date()))"
         let presetName = providedName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalName = (presetName?.isEmpty == false) ? (presetName ?? autoName) : autoName
         let result = appModel.presetManager.savePreset(
             name: finalName,
             settings: appModel.renderSettings,
-            thumbnailData: includeGeneratedPreview ? generatedPresetPreviewData(named: finalName) : nil,
             embeddedFormula: appModel.activeEmbeddedFormula
         )
         switch result {
@@ -754,15 +730,6 @@ struct ContentView: View {
                 saveConfirmationMessage = nil
             }
         }
-    }
-
-    func generatedPresetPreviewData(named name: String) -> Data? {
-        PresetPreviewGenerator.makePNGData(
-            name: name,
-            fractalType: appModel.renderSettings.fractalType,
-            gradientState: appModel.renderSettings.gradientState,
-            lightingPreset: appModel.renderSettings.lightingPreset
-        )
     }
 
     private func previewExternalFile(_ request: ExternalFileImportRequest) {
@@ -985,7 +952,12 @@ struct ContentView: View {
                             activateNavigationNode(node)
                         }
                     } label: {
-                        Label(node.title, systemImage: node.systemImage)
+                        HStack(spacing: 6) {
+                            Label(node.title, systemImage: node.systemImage)
+                            if case .route(let route) = node.target, isFilterActive(route) {
+                                filterIndicator(isActive: true)
+                            }
+                        }
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
                             .padding(.horizontal, 10)
@@ -1001,6 +973,7 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(isNavigationNodeSelected(node) ? .primary : .secondary)
                     .accessibilityAddTraits(isNavigationNodeSelected(node) ? .isSelected : [])
+                    .accessibilityValue(isFilterActiveNode(node) ? "Active" : "")
                 }
             }
             .padding(.horizontal, 8)
@@ -1109,6 +1082,7 @@ struct ContentView: View {
                                 title: node.title,
                                 systemImage: node.systemImage,
                                 isSelected: isNavigationNodeSelected(node),
+                                isActive: isFilterActiveNode(node),
                                 fillsGridCell: true
                             ) { activateNavigationNode(node) }
                         }
@@ -1122,7 +1096,8 @@ struct ContentView: View {
                             compactSectionButton(
                                 title: node.title,
                                 systemImage: node.systemImage,
-                                isSelected: isNavigationNodeSelected(node)
+                                isSelected: isNavigationNodeSelected(node),
+                                isActive: isFilterActiveNode(node)
                             ) { activateNavigationNode(node) }
                         }
 
@@ -1133,7 +1108,8 @@ struct ContentView: View {
                             compactSectionButton(
                                 title: node.title,
                                 systemImage: node.systemImage,
-                                isSelected: isNavigationNodeSelected(node)
+                                isSelected: isNavigationNodeSelected(node),
+                                isActive: isFilterActiveNode(node)
                             ) { activateNavigationNode(node) }
                         }
                     }
@@ -1153,11 +1129,15 @@ struct ContentView: View {
         title: String,
         systemImage: String,
         isSelected: Bool,
+        isActive: Bool = false,
         fillsGridCell: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
+            HStack(spacing: 6) {
+                Label(title, systemImage: systemImage)
+                if isActive { filterIndicator(isActive: true) }
+            }
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 11)
@@ -1173,6 +1153,7 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .foregroundStyle(isSelected ? .primary : .secondary)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityValue(isActive ? "Active" : "")
     }
 
     private var compactBottomBar: some View {
@@ -1193,7 +1174,7 @@ struct ContentView: View {
                 compactUtilityButton("Animate", systemImage: AppIcons.pencilAndListClipboard) {
                     openAnimationEditor()
                 }
-                compactUtilityButton("Quick Toggles", systemImage: "switch.2") {
+                compactUtilityButton("Quick Toggles", systemImage: "switch.2", isEmphasized: true) {
                     withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
                         appModel.navigationStore.select(.quickToggles)
                     }
@@ -1216,17 +1197,18 @@ struct ContentView: View {
     private func compactUtilityButton(
         _ title: String,
         systemImage: String,
+        isEmphasized: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 15, weight: .semibold))
                 .frame(width: 38, height: 38)
-                .background(Circle().fill(Color.secondary.opacity(0.10)))
-                .overlay(Circle().strokeBorder(Color.secondary.opacity(0.16), lineWidth: 1))
+                .background(Circle().fill(isEmphasized ? Color.orange.opacity(0.38) : Color.secondary.opacity(0.10)))
+                .overlay(Circle().strokeBorder(isEmphasized ? Color.orange.opacity(0.70) : Color.secondary.opacity(0.16), lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(isEmphasized ? .primary : .secondary)
         .accessibilityLabel(title)
         .help(title)
     }
@@ -1330,7 +1312,7 @@ struct ContentView: View {
         topDockBar
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .thresholdGlassBackground(cornerRadius: 18)
+            .thresholdGlassBackground(cornerRadius: 18, isEnabled: !isSliderWindowFading)
 #elseif os(iOS)
         Group {
             if usesPortraitIPadLayout && !usesPhoneWorkspaceLayout {
@@ -1355,16 +1337,13 @@ struct ContentView: View {
         )
 #else
         topDockBar
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(colorScheme == .dark ? Color.black.opacity(0.82) : Color.white.opacity(0.72))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.14), lineWidth: 1)
-            )
+            .padding(.horizontal, 4)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
 #endif
     }
 
@@ -1401,7 +1380,8 @@ struct ContentView: View {
                     railButton(
                         title: node.title,
                         systemImage: node.systemImage,
-                        isSelected: isNavigationNodeSelected(node)
+                        isSelected: isNavigationNodeSelected(node),
+                        isEmphasized: node.target == .route(.quickToggles)
                     ) {
                         activateNavigationNode(node)
                     }
@@ -1448,7 +1428,8 @@ struct ContentView: View {
                     railButton(
                         title: node.title,
                         systemImage: node.systemImage,
-                        isSelected: isNavigationNodeSelected(node)
+                        isSelected: isNavigationNodeSelected(node),
+                        isEmphasized: node.target == .route(.quickToggles)
                     ) {
                         activateNavigationNode(node)
                     }
@@ -1539,6 +1520,45 @@ struct ContentView: View {
         .foregroundStyle(isSelected ? .primary : .secondary)
     }
 
+    private func isFilterActiveNode(_ node: NavigationHierarchy.Node) -> Bool {
+        guard case .route(let route) = node.target else { return false }
+        return isFilterActive(route)
+    }
+
+    /// Enabled scene effects, independent of the currently selected page.
+    private func isFilterActive(_ route: AppRoute?) -> Bool {
+        switch route {
+        case .shape(.transformations):
+            _ = cache.spaceWarpStructureRevision
+            return cache.spaceWarpStack.contains { $0.isEnabled } || isSphericalInversionActive
+        case .shape(.bounding):
+            return cache.quality.boundingSphereSkipEnabled || cache.quality.boundToSpaceEnabled
+        case .look(.grading):
+            return cache.lighting.edgeDetectionEffect.enabled || cache.lighting.convolutionEffect.enabled
+                || cache.color.cellShadingEnabled || cache.color.vignetteStrength > 0
+                || cache.color.tonemapStrength > 0 || cache.color.aoStrength > 0
+        case .look(.surface):
+            return cache.display.surfaceEffect?.effect != nil || cache.display.lightingMode == .simple
+        case .look(.atmosphere):
+            return cache.lighting.glowEffect.enabled || cache.lighting.bloomEffect.enabled
+                || cache.lighting.fogEffect.enabled
+        case .look(.motion):
+            return activeDynamicEffectCount > 0
+        case .input(.reactive):
+            return cache.audioReactive.fractalAudioReactiveEnabled
+        default:
+            return false
+        }
+    }
+
+    private func filterIndicator(isActive: Bool) -> some View {
+        Circle()
+            .fill(Color.green)
+            .frame(width: 7, height: 7)
+            .opacity(isActive ? 1 : 0)
+            .accessibilityHidden(true)
+    }
+
     @ViewBuilder
     private func topDockBadge(for root: WorkspaceRoot) -> some View {
         switch root {
@@ -1554,7 +1574,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func railButton(title: String, systemImage: String, isSelected: Bool, pinControl: AppRoute? = nil, action: @escaping () -> Void) -> some View {
+    private func railButton(title: String, systemImage: String, isSelected: Bool, isEmphasized: Bool = false, pinControl: AppRoute? = nil, action: @escaping () -> Void) -> some View {
         let isPinned = pinControl.map { pinnedRailControls.contains($0) } ?? false
 
         HStack(spacing: 2) {
@@ -1569,6 +1589,7 @@ struct ContentView: View {
                         .lineLimit(1)
 
                     Spacer(minLength: 0)
+                    if isFilterActive(pinControl) { filterIndicator(isActive: true) }
                 }
                 .padding(.leading, 10)
                 .padding(.vertical, 10)
@@ -1577,6 +1598,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityValue(isFilterActive(pinControl) ? "Active" : "")
 
             if let pinControl {
                 Button {
@@ -1597,13 +1619,13 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, minHeight: 44)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(isSelected ? Color.blue.opacity(0.18) : Color.clear)
+                .fill(isSelected ? Color.blue.opacity(0.18) : (isEmphasized ? Color.orange.opacity(0.30) : Color.clear))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(isSelected ? Color.blue.opacity(0.22) : Color.secondary.opacity(0.10), lineWidth: 1)
+                .strokeBorder(isSelected ? Color.blue.opacity(0.22) : (isEmphasized ? Color.orange.opacity(0.65) : Color.secondary.opacity(0.10)), lineWidth: 1)
         )
-        .foregroundStyle(isSelected ? .primary : .secondary)
+        .foregroundStyle(isSelected || isEmphasized ? .primary : .secondary)
     }
 
     private func pinnedRailButton(title: String, systemImage: String, isSelected: Bool, pinControl: AppRoute, action: @escaping () -> Void) -> some View {
@@ -1623,8 +1645,14 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(isSelected ? .primary : .secondary)
+        .overlay(alignment: .topTrailing) {
+            if isFilterActive(pinControl) {
+                filterIndicator(isActive: true).padding(5)
+            }
+        }
         .help(title)
         .accessibilityLabel(title)
+        .accessibilityValue(isFilterActive(pinControl) ? "Active" : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction(named: Text("Remove from Quick Access")) {
             togglePinnedRoute(pinControl)
@@ -1735,14 +1763,6 @@ struct ContentView: View {
         appModel.navigationStore.select(.shape(section))
     }
 
-    private func activateVisualizationsSection(_ section: VisualizationsRailSection) {
-        appModel.navigationStore.select(.look(section))
-    }
-
-    private func activatePerformanceSection(_ section: PerformanceRailSection) {
-        appModel.navigationStore.select(.quality(section))
-    }
-
     private func activateMusicSection(_ section: MusicRailSection) {
         appModel.navigationStore.select(.input(section))
     }
@@ -1792,43 +1812,39 @@ struct ContentView: View {
 
     private var contentPanel: some View {
         Group {
-            if appModel.runtimeViewMode == .buddhabrot {
-                BuddhabrotControlsView()
-            } else {
-                switch appModel.navigationStore.currentRoute {
-                case .explore, .shape, .quality:
-                    fractalTabContent
-                case .input(.parameters):
-                    parameterTabContent
-                case .animationLibrary:
-                    animateTabContent
-                case .look(.color), .look(.mapping), .look(.grading):
-                    coloringTabContent
-                case .look(.motion), .look(.atmosphere):
-                    effectsTabContent
-                case .input, .look(.reactive):
-                    MusicTabContent(cache: cache,
-                                    musicService: appModel.musicService,
-                                    audioHub: appModel.audioHub,
-                                    renderSettings: appModel.renderSettings,
-                                    tabSelection: musicSectionBinding)
-                case .look(.transition):
-                    if let animationManager = appModel.animationManager {
-                        TransitionTabContent(animationManager: animationManager)
-                    } else {
-                        EmptyView()
-                    }
-                case .gestures:
-                    if supportsGestureEditing {
-                        gesturesTabContent
-                    } else {
-                        settingsTabContent
-                    }
-                case .quickToggles:
-                    quickTogglesTabContent
-                case .settings:
+            switch appModel.navigationStore.currentRoute {
+            case .explore, .shape, .quality:
+                fractalTabContent
+            case .input(.parameters):
+                parameterTabContent
+            case .animationLibrary:
+                animateTabContent
+            case .look(.color), .look(.mapping), .look(.grading):
+                coloringTabContent
+            case .look(.motion), .look(.surface), .look(.atmosphere):
+                effectsTabContent
+            case .input, .look(.reactive):
+                MusicTabContent(cache: cache,
+                                musicService: appModel.musicService,
+                                audioHub: appModel.audioHub,
+                                renderSettings: appModel.renderSettings,
+                                tabSelection: musicSectionBinding)
+            case .look(.transition):
+                if let animationManager = appModel.animationManager {
+                    TransitionTabContent(animationManager: animationManager)
+                } else {
+                    EmptyView()
+                }
+            case .gestures:
+                if supportsGestureEditing {
+                    gesturesTabContent
+                } else {
                     settingsTabContent
                 }
+            case .quickToggles:
+                quickTogglesTabContent
+            case .settings:
+                settingsTabContent
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1923,8 +1939,7 @@ struct ContentView: View {
 
 // MARK: - Extracted Components
 //
-// ResetControl, SaveControl, PresetPreviewGenerator,
-// PresetPreviewCard, SaveDestinationSheet, ExternalFileImportSheet, and
+// ResetControl, SaveControl, SaveDestinationSheet, ExternalFileImportSheet, and
 // FPSIndicatorView moved to ContentViewComponents.swift (Phase 3 refactor).
 // The platform-gated View helpers (thresholdGlassBackground, etc.) moved to
 // ContentViewModifiers.swift.

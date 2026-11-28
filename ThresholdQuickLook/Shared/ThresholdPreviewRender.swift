@@ -1,6 +1,5 @@
 import Foundation
 import CoreGraphics
-import ImageIO
 #if canImport(AppKit)
 import AppKit
 #endif
@@ -12,8 +11,8 @@ import AppKit
 ///   * `.threshscene` / `.threshmp`  → decode `FractalPreset`, render live.
 ///   * `.threshanim` / `.threshanimv`→ info card (live keyframe render = M3).
 ///   * `.threshfx`                   → info card (embedded-formula render = M3).
-/// Fallback order for scenes: live render → embedded `thumbnailData` PNG →
-/// branded info card drawn with Core Graphics.
+/// Fallback order for scenes: live render → branded info card drawn with
+/// Core Graphics.
 enum ThresholdPreviewRender {
 
     /// Best-effort CGImage for `url`, sized to fit within `pixelSize` (device
@@ -44,8 +43,7 @@ enum ThresholdPreviewRender {
             return cg
         }
         // Custom-formula scenes (embedded Metal, M3) & any render miss fall back
-        // to the baked thumbnail, then a card.
-        if let baked = bakedThumbnail(from: preset) { return baked }
+        // to a card.
         let name = preset.name.isEmpty ? url.deletingPathExtension().lastPathComponent : preset.name
         return infoCard(title: name, subtitle: "Threshold Scene", pixelSize: pixelSize)
     }
@@ -77,12 +75,6 @@ enum ThresholdPreviewRender {
     }
 
     // MARK: - Fallbacks
-
-    private static func bakedThumbnail(from preset: FractalPreset) -> CGImage? {
-        guard let data = preset.thumbnailData,
-              let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        return CGImageSourceCreateImageAtIndex(src, 0, nil)
-    }
 
     /// Branded indigo→violet card with the document name, so previews degrade
     /// gracefully instead of going blank.

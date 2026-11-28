@@ -40,6 +40,22 @@ private final class CompileRecorder {
 @Suite("Formula editor model", .serialized)
 struct FormulaEditorModelTests {
 
+    @Test("Editing preserves the portable contract, capabilities and attribution")
+    func preservesFormulaDefinition() throws {
+        var original = try #require(EmbeddedFormula.studioDraft(for: .boxFoldMandelbulb,
+            parameterValues: FractalModelType.boxFoldMandelbulb.defaultFormulaParams(), mandelboxScale: 2.8))
+        original.defaultIterations = 12
+        let model = FormulaEditorModel()
+        model.load(original)
+        let draft = model.currentDraft()
+        #expect(draft.shaderContract == original.shaderContract)
+        #expect(draft.schemaVersion == original.schemaVersion)
+        #expect(draft.supportedEffectTagsRaw == original.supportedEffectTagsRaw)
+        #expect(draft.author == original.author)
+        #expect(draft.defaultIterations == 12)
+        try draft.validate()
+    }
+
     private let validSource = """
     // @param 0 "Radius" default=1.0 min=0.1 max=4.0
     FORCE_INLINE float DE_EditorFixture_Dist(float3 p, FormulaParams fp, float3x3 rot, int iterations) {
@@ -147,7 +163,9 @@ struct FormulaEditorModelTests {
     func functionConstantIndices() {
         let indices = FunctionConstantIndex.shaderSpecializationCases.map(\.rawValue)
         #expect(Set(indices).count == indices.count)
-        #expect(indices == Array(0...18))
+        // 5 and 10 were the removed adaptive-kernel constants and 6 the ray-step
+        // budget (now uniform-only); the slots stay unused.
+        #expect(indices == [0, 1, 2, 3, 4, 7, 8, 9, 11, 12, 17, 18, 19, 20, 21, 22, 23, 24])
         #expect(FunctionConstantIndex.sphereProjectionEnabled.rawValue == 17)
         #expect(FunctionConstantIndex.hasHandField.rawValue == 18)
     }

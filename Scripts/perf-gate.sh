@@ -3,18 +3,32 @@
 #
 # Runs the headless benchmark harness (THRESHOLD_BENCHMARK=1, hermetic — it
 # ignores and never touches the user's persisted settings) on the canonical
-# "Stress test" scene at 1080p in two configs:
+# "Bulatov Limit Set" scene at 1080p in three configs:
 #
-#   accel-on   the acceleration levers a real install runs with (cone march,
-#              distance LOD, over-relaxation, bounding-sphere skip) — ~19.6 ms
-#   accel-off  raw march at code defaults — ~52 ms, exercises the unaccelerated
-#              path the levers hide
+#   accel-on        the acceleration levers a real install runs with (cone
+#                   march, distance LOD, over-relaxation, bounding-sphere skip),
+#                   every ray started at the camera
+#   accel-off       raw march at code defaults, every ray started at the camera;
+#                   exercises the unaccelerated path the levers hide
+#   accel-on-guide  accel-on with the frame-to-frame march guide reading (the
+#                   shipped behaviour for a still scene)
 #
-# and fails if either config's gpuMsAvg regresses more than TOLERANCE_PCT vs
-# the checked-in baseline, if the measured steps-to-converge drift (behavior
+# The first two pin THRESHOLD_BENCHMARK_MARCH_GUIDE=0 so they keep measuring the
+# march itself; otherwise the guide would hide a regression in it.
+#
+# The gate deliberately does NOT run the "Stress test" scene (owner's rule);
+# only the Bulatov scene file is staged into the benchmark store.
+#
+# It fails if a config's GPU time regresses more than TOLERANCE_PCT vs the
+# checked-in baseline, if the measured steps-to-converge drift (behavior
 # change), or if the captured PNG is not byte-identical to the baseline PNG
-# (visual change — captures are phase-deterministic, so identical is the
-# expectation, not a stretch goal).
+# (visual change — captures are phase-deterministic and always start cold, so
+# identical is the expectation, not a stretch goal; accel-on-guide must
+# reproduce the accel-on image).
+#
+# GPU time is gpuMsAvg for the cold configs and gpuMsMin (fastest frame) for
+# accel-on-guide: its frames are short enough that GPU clock scaling moves the
+# average by 20-40% between launches while the fastest frame holds within 2%.
 #
 # Usage:
 #   Scripts/perf-gate.sh               # build + gate
@@ -29,7 +43,9 @@ cd "$REPO"
 
 TOLERANCE_PCT="${PERF_GATE_TOLERANCE_PCT:-5}"
 STEPS_TOLERANCE_PCT="${PERF_GATE_STEPS_TOLERANCE_PCT:-2}"
-SCENE="Stress test"
+SCENE="Bulatov Limit Set"
+SCENE_FILE="Bulatov_Limit_Set.threshscene"
+BASELINE_PREFIX="mac-bulatov-1080p"
 SIZE="1920x1080"
 ACCEL_QC="coneMarchStrength=1,distanceLODStrength=0.98,overRelaxationMax=1.6,boundingSphereSkipEnabled=1"
 BASE="$REPO/Baselines"
@@ -68,10 +84,10 @@ trap 'rm -rf "$WORK"' EXIT
 # unsigned debug build cannot resolve). Stage it into a temp store root and
 # point the app there via THRESHOLD_BENCHMARK_STORE_ROOT.
 mkdir -p "$WORK/store/Scenes"
-cp "$REPO/Baselines/scenes/"*.threshscene "$WORK/store/Scenes/"
+cp "$REPO/Baselines/scenes/$SCENE_FILE" "$WORK/store/Scenes/"
 
-run_config() { # $1=name  $2=qc-override ("" for none)
-    local name="$1" qc="$2"
+run_config() { # $1=name  $2=qc-override ("" for none)  $3=march guide ("0" = never read, "" = normal)
+    local name="$1" qc="$2" guide="$3"
     mkdir -p "$WORK/png-$name"
     echo "==> running $name"
     env THRESHOLD_BENCHMARK=1 \
@@ -80,6 +96,7 @@ run_config() { # $1=name  $2=qc-override ("" for none)
         THRESHOLD_BENCHMARK_SHADOWS=1 \
         THRESHOLD_BENCHMARK_SIZE="$SIZE" \
         ${qc:+THRESHOLD_BENCHMARK_QC="$qc"} \
+        ${guide:+THRESHOLD_BENCHMARK_MARCH_GUIDE="$guide"} \
         THRESHOLD_BENCHMARK_OUT="$WORK/$name.json" \
         THRESHOLD_BENCHMARK_PNG_DIR="$WORK/png-$name" \
         "$APP/Contents/MacOS/Threshold" 2>&1 | grep "🏁" | sed 's/^/    /' || true
@@ -87,8 +104,9 @@ run_config() { # $1=name  $2=qc-override ("" for none)
     [[ -f "$WORK/png-$name/$SCENE.png" ]] || { echo "FATAL: $name produced no PNG" >&2; exit 2; }
 }
 
-run_config accel-on  "$ACCEL_QC"
-run_config accel-off ""
+run_config accel-on       "$ACCEL_QC" 0
+run_config accel-off      ""          0
+run_config accel-on-guide "$ACCEL_QC" ""
 
 if [[ "$REBASELINE" == "1" ]]; then
     # Refuse to reset the timing baselines from a degenerate run (zero
@@ -97,7 +115,7 @@ if [[ "$REBASELINE" == "1" ]]; then
 import json, sys, pathlib
 work = pathlib.Path(sys.argv[1])
 bad = []
-for name in ("accel-on", "accel-off"):
+for name in ("accel-on", "accel-off", "accel-on-guide"):
     rec = json.load(open(work / f"{name}.json"))["scenes"][0]
     zero = [k for k in ("gpuMsAvg", "iterationsAvg") if float(rec.get(k) or 0) <= 0.0]
     if not int(rec.get("frames") or 0) > 0:
@@ -109,8 +127,9 @@ if bad:
     sys.exit(1)
 EOF
     mkdir -p "$BASE/png-accel-on" "$BASE/png-accel-off"
-    cp "$WORK/accel-on.json"  "$BASE/mac-stress-1080p-accel-on.json"
-    cp "$WORK/accel-off.json" "$BASE/mac-stress-1080p-accel-off.json"
+    cp "$WORK/accel-on.json"  "$BASE/$BASELINE_PREFIX-accel-on.json"
+    cp "$WORK/accel-off.json" "$BASE/$BASELINE_PREFIX-accel-off.json"
+    cp "$WORK/accel-on-guide.json" "$BASE/$BASELINE_PREFIX-accel-on-guide.json"
     cp "$WORK/png-accel-on/$SCENE.png"  "$BASE/png-accel-on/"
     cp "$WORK/png-accel-off/$SCENE.png" "$BASE/png-accel-off/"
     echo "==> REBASELINED. Review + commit the Baselines/ changes."
@@ -118,9 +137,9 @@ EOF
 fi
 
 rc=0
-python3 - "$WORK" "$BASE" "$TOLERANCE_PCT" "$STEPS_TOLERANCE_PCT" "$SCENE" <<'EOF' || rc=$?
+python3 - "$WORK" "$BASE" "$TOLERANCE_PCT" "$STEPS_TOLERANCE_PCT" "$SCENE" "$BASELINE_PREFIX" <<'EOF' || rc=$?
 import json, sys, pathlib
-work, base, tol, steps_tol, scene = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5]
+work, base, tol, steps_tol, scene, prefix = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5], sys.argv[6]
 fail = False
 
 def instrumentation_loss(record):
@@ -131,9 +150,20 @@ def instrumentation_loss(record):
         zero.append("frames")
     return zero
 
-for name in ("accel-on", "accel-off"):
+# name -> (GPU metric, directory of the PNG it must reproduce)
+configs = {
+    "accel-on": ("gpuMsAvg", "png-accel-on"),
+    "accel-off": ("gpuMsAvg", "png-accel-off"),
+    "accel-on-guide": ("gpuMsMin", "png-accel-on"),
+}
+for name, (metric, png_dir) in configs.items():
     cur = json.load(open(work / f"{name}.json"))["scenes"][0]
-    ref = json.load(open(base / f"mac-stress-1080p-{name}.json"))["scenes"][0]
+    ref_path = base / f"{prefix}-{name}.json"
+    if not ref_path.exists():
+        print(f"{name}: NO BASELINE ({ref_path.name}); run with --rebaseline.")
+        fail = True
+        continue
+    ref = json.load(open(ref_path))["scenes"][0]
     loss = instrumentation_loss(cur)
     if loss:
         print(f"{name}: INSTRUMENTATION LOSS — zero {', '.join(loss)}; failing the gate instead of reading it as an improvement.")
@@ -144,10 +174,10 @@ for name in ("accel-on", "accel-off"):
         print(f"{name}: BASELINE INSTRUMENTATION LOSS — zero {', '.join(ref_loss)}; rebaseline required before gating.")
         fail = True
         continue
-    d_gpu = 100.0 * (cur["gpuMsAvg"] - ref["gpuMsAvg"]) / ref["gpuMsAvg"]
+    d_gpu = 100.0 * (cur[metric] - ref[metric]) / ref[metric]
     d_steps = 100.0 * (cur["iterationsAvg"] - ref["iterationsAvg"]) / max(ref["iterationsAvg"], 1e-9)
     png_cur = (work / f"png-{name}" / f"{scene}.png").read_bytes()
-    png_ref_path = base / f"png-{name}" / f"{scene}.png"
+    png_ref_path = base / png_dir / f"{scene}.png"
     png_ok = png_ref_path.exists() and png_cur == png_ref_path.read_bytes()
     status = []
     if d_gpu > tol:              status.append(f"GPU REGRESSION +{d_gpu:.1f}%"); fail = True
@@ -155,7 +185,7 @@ for name in ("accel-on", "accel-off"):
     if abs(d_steps) > steps_tol: status.append(f"STEPS DRIFT {d_steps:+.1f}%"); fail = True
     if not png_ok:               status.append("PNG MISMATCH (visual change)"); fail = True
     verdict = "; ".join(status) if status else "ok"
-    print(f"{name}: gpu {ref['gpuMsAvg']:.2f} -> {cur['gpuMsAvg']:.2f} ms ({d_gpu:+.1f}%), "
+    print(f"{name}: {metric} {ref[metric]:.2f} -> {cur[metric]:.2f} ms ({d_gpu:+.1f}%), "
           f"steps {ref['iterationsAvg']:.1f} -> {cur['iterationsAvg']:.1f} — {verdict}")
 sys.exit(1 if fail else 0)
 EOF

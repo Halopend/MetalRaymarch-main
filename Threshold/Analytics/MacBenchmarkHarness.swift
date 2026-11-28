@@ -45,6 +45,33 @@
 //    THRESHOLD_BENCHMARK_FREEZE_INTRINSICS=1
 //                                          hold the first keyframe's fractal
 //                                          geometry while other lanes animate.
+//    THRESHOLD_BENCHMARK_DEVICE_PARITY=1   bake the visionOS shadow/AO tier
+//                                          (FC_QUALITY_MODE, FC_SHADOW_ITERATIONS)
+//                                          into the Mac pipeline: device-equivalent
+//                                          anchor, benchmark launches only.
+//    THRESHOLD_BENCHMARK_HAND=1            with device parity: one synthetic tracked
+//                                          palm near the camera (hand-field tail).
+//    THRESHOLD_BENCHMARK_FC_SKIP=a,b       leave function constants undefined for an
+//                                          A/B: warpMask, scenePrimitives, bubbleSphere,
+//                                          smartAdvance.
+//    THRESHOLD_BENCHMARK_ORBIT_DEG=0.1     rotate the model by this many degrees
+//                                          before every warmup, measured and
+//                                          capture frame (camera motion for the
+//                                          frame-to-frame march guide). Unset = a
+//                                          still camera.
+//    THRESHOLD_BENCHMARK_MARCH_GUIDE=0     keep the march guide recording but
+//                                          never read it: every ray starts cold.
+//                                          =capture: also warm-start the PNG capture
+//                                          (cold by default, so the image does not
+//                                          depend on the frames before it).
+//    THRESHOLD_BENCHMARK_ALL_STEPS=1       also count the primary-march steps of rays
+//                                          that miss, and log steps per ray over all
+//                                          pixels. Adds an atomic per pixel: for
+//                                          comparing step counts, not frame times.
+//    THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA
+//                                          also bake FC_CONE_COVERAGE_AA (not baked
+//                                          in shipped pipelines: rounding-level
+//                                          image change, see RaymarchRenderView).
 //    THRESHOLD_BENCHMARK_FRACTAL_ITERATIONS=24
 //                                          force every animation keyframe to the
 //                                          same DE iteration cost for cache A/Bs.
@@ -166,7 +193,6 @@ enum MacBenchmarkHarness {
     struct AnimationLoopRun: Codable {
         var capturedAt: String
         var animation: String
-        var cacheEnabled: Bool
         var timelineFPS: Double
         var loopDurationSeconds: Double
         var width: Int
@@ -201,8 +227,6 @@ enum MacBenchmarkHarness {
             case "smartAdvanceEnabled":          qc.smartAdvanceEnabled = v != 0
             case "boundingSphereSkipEnabled":    qc.boundingSphereSkipEnabled = v != 0
             case "zoomFogCompensationEnabled":   qc.zoomFogCompensationEnabled = v != 0
-            case "coherentPacketEnabled":        qc.coherentPacketEnabled = v != 0
-            case "foveationStrength":            qc.foveationStrength = v
             case "baseFractalIterations":        qc.baseFractalIterations = Int(v)
             case "baseMaxRaySteps":              qc.baseMaxRaySteps = Int(v)
             case "boundToSpaceEnabled":          qc.boundToSpaceEnabled = v != 0
@@ -211,12 +235,10 @@ enum MacBenchmarkHarness {
             case "boundSpaceDepth":              qc.boundSpaceDepth = v
             case "boundSpaceHeight":             qc.boundSpaceHeight = v
             case "boundAmbientStrength":         qc.boundAmbientStrength = v
-            case "envScrunchEnabled":            qc.envScrunchEnabled = v != 0
-            case "envScrunchMode":               qc.envScrunchMode = Int(v)
-            case "envScrunchStrength":           qc.envScrunchStrength = v
-            case "envScrunchReach":              qc.envScrunchReach = v
-            case "envScrunchContain":            qc.envScrunchContain = Int(v)
-            case "envScrunchContainFeather":     qc.envScrunchContainFeather = v
+            // Scene-state levers riding the same hook (not QualityConfig fields).
+            case "safetyBubbleEnabled":          settings.safetyBubbleEnabled = v != 0
+            case "safetyBubbleShape":            settings.safetyBubbleShape = v
+            case "spaceWarpEnabled":             if v == 0 { settings.spaceWarpStack = [] }
             // Not a QualityConfig field, but riding the same override hook:
             // legacy DE mismatch δ for headless A/B captures.
             case "deIterationMismatch":          settings.deIterationMismatch = v
@@ -229,156 +251,6 @@ enum MacBenchmarkHarness {
 
     private static func log(_ s: String) {
         FileHandle.standardError.write(Data("🏁 [bench] \(s)\n".utf8))
-    }
-
-    // MARK: - Occupancy probe (per-DE register pressure)
-
-    /// Builds the real compute raymarch kernel specialized per fractal type and
-    /// reports `maxTotalThreadsPerThreadgroup` (higher = fewer registers/thread =
-    /// more occupancy headroom), `threadExecutionWidth`, and static threadgroup
-    /// memory. Since `FC_FRACTAL_TYPE` devirtualizes the DE dispatch at compile
-    /// time, each pipeline's register footprint reflects exactly one DE — so this
-    /// ranks the DE functions by occupancy cost. Headless, no rendering.
-    private static func runOccupancyProbe(device: MTLDevice) {
-        guard let library = device.makeDefaultLibrary() else {
-            log("OCCUPANCY FATAL: no default library"); return
-        }
-        let env = ProcessInfo.processInfo.environment
-        // Optional CSV history: THRESHOLD_OCCUPANCY_CSV=/path/occupancy_history.csv
-        // appends one row per (kernel, fractal, iters). THRESHOLD_OCCUPANCY_TAG
-        // labels the run (e.g. "baseline-preA", "leverA-constref") so the history
-        // reads as an experiment log. Header is written once if the file is new.
-        let csvPath = env["THRESHOLD_OCCUPANCY_CSV"]
-        let tag = env["THRESHOLD_OCCUPANCY_TAG"] ?? "adhoc"
-        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime]
-        let stamp = iso.string(from: Date())
-        let sha = BuildStamp.gitSHA
-        let dirty = BuildStamp.gitDirty ? "dirty" : "clean"
-        var csvRows: [String] = []
-        func csvRecord(kernel: String, fractal: String, iters: Int32,
-                       maxThreads: Int, width: Int, tgm: Int) {
-            csvRows.append("\(stamp),\(sha),\(dirty),\(tag),\(kernel),\(fractal),\(iters),\(maxThreads),\(width),\(tgm)")
-        }
-        // (rawValue, name) — mirrors the FractalType enum in ShaderTypes.h.
-        let types: [(Int32, String)] = [
-            (0,  "Mandelbox"), (1, "Mandelbulb"), (2, "Menger"),
-            (5,  "MandelbulbJulia"), (6, "QuaternionJulia"), (11, "Octahedron"),
-            (14, "MengerSphere"), (15, "TheliPseudoKleinian"), (17, "Kleinian"),
-        ]
-        // Kernels that inline the DE via Map/FractalDE_Dispatch.
-        let kernels = ["adaptiveHierarchical8x8"]
-
-        // Fixed non-type constants so only the DE differs run-to-run. Iteration
-        // count drives loop-unroll register cost, so probe a low and a high count.
-        //
-        // deTailBaked controls FC 3/16/18 (hasSpaceWarp/hasEnvScrunch/hasHandField):
-        //   nil   → left UNDEFINED (not set at all) — this is what
-        //           `buildComputePipeline` produced for every compute pipeline
-        //           BEFORE the selectComputePipeline DE-tail plumbing: the shader's
-        //           is_function_constant_defined(...) fallback makes them default
-        //           ON, so every DE eval pays the full space-warp/env-scrunch/
-        //           hand-field tail regardless of runtime state.
-        //   false → explicitly baked OFF — what selectComputePipeline now bakes
-        //           for a clean scene (no active space warp, env scrunch off,
-        //           hand attraction off), letting the whole tail DCE.
-        // Comparing these two isolates exactly the register/occupancy delta the
-        // fix unlocks, independent of every other function constant (which stay
-        // fixed across both variants).
-        func constants(type: Int32, iterations: Int32, deTailBaked: Bool?) -> MTLFunctionConstantValues {
-            let c = MTLFunctionConstantValues()
-            func setI(_ x: Int32, _ idx: Int) { var t = x; c.setConstantValue(&t, type: .int, index: idx) }
-            func setB(_ x: Bool, _ idx: Int) { var t = x; c.setConstantValue(&t, type: .bool, index: idx) }
-            setI(iterations, FunctionConstantIndex.fractalIterations.rawValue)
-            setI(max(iterations - 2, 2), FunctionConstantIndex.shadowIterations.rawValue)
-            setI(1, FunctionConstantIndex.qualityMode.rawValue)
-            setI(128, FunctionConstantIndex.maxRaySteps.rawValue)
-            setI(type, FunctionConstantIndex.fractalType.rawValue)
-            setB(false, FunctionConstantIndex.neonModeEnabled.rawValue)
-            setI(iterations, FunctionConstantIndex.colorIterations.rawValue)
-            setB(true, FunctionConstantIndex.shadowsEnabled.rawValue)
-            setB(false, FunctionConstantIndex.safetyBubbleEnabled.rawValue)
-            setI(8, FunctionConstantIndex.mandelbulbPower.rawValue)
-            if let deTailBaked {
-                setB(deTailBaked, FunctionConstantIndex.hasSpaceWarp.rawValue)
-                setB(deTailBaked, FunctionConstantIndex.hasEnvScrunch.rawValue)
-                setB(deTailBaked, FunctionConstantIndex.hasHandField.rawValue)
-            }
-            setB(false, FunctionConstantIndex.warmStart.rawValue)
-            setB(false, FunctionConstantIndex.coarseWarmStart.rawValue)
-            setB(false, FunctionConstantIndex.coherentPacketEnabled.rawValue)
-            return c
-        }
-
-        for kernel in kernels {
-            // Compare feature bakes on the active adaptive-compute kernel.
-            let compareDETail = kernel == "adaptiveHierarchical8x8"
-            log("── occupancy: \(kernel) (maxThreads/threadgroup — higher = more occupancy) ──")
-            for iters: Int32 in [6, 12] {
-                var line = "  iters=\(iters)  "
-                var undefinedLine = "  iters=\(iters) [FC undefined, pre-fix]  "
-                var bakedOffLine = "  iters=\(iters) [FC baked off, post-fix]  "
-                for (raw, name) in types {
-                    if compareDETail {
-                        do {
-                            let fnU = try library.makeFunction(name: kernel, constantValues: constants(type: raw, iterations: iters, deTailBaked: nil))
-                            let psoU = try device.makeComputePipelineState(function: fnU)
-                            undefinedLine += "\(name)=\(psoU.maxTotalThreadsPerThreadgroup)(tgm\(psoU.staticThreadgroupMemoryLength)) "
-                            csvRecord(kernel: "\(kernel)-fcUndefined", fractal: name, iters: iters,
-                                      maxThreads: psoU.maxTotalThreadsPerThreadgroup,
-                                      width: psoU.threadExecutionWidth,
-                                      tgm: psoU.staticThreadgroupMemoryLength)
-
-                            let fnB = try library.makeFunction(name: kernel, constantValues: constants(type: raw, iterations: iters, deTailBaked: false))
-                            let psoB = try device.makeComputePipelineState(function: fnB)
-                            bakedOffLine += "\(name)=\(psoB.maxTotalThreadsPerThreadgroup)(tgm\(psoB.staticThreadgroupMemoryLength)) "
-                            csvRecord(kernel: "\(kernel)-fcBakedOff", fractal: name, iters: iters,
-                                      maxThreads: psoB.maxTotalThreadsPerThreadgroup,
-                                      width: psoB.threadExecutionWidth,
-                                      tgm: psoB.staticThreadgroupMemoryLength)
-                        } catch {
-                            undefinedLine += "\(name)=ERR "
-                            bakedOffLine += "\(name)=ERR "
-                        }
-                    } else {
-                        do {
-                            let fn = try library.makeFunction(name: kernel, constantValues: constants(type: raw, iterations: iters, deTailBaked: false))
-                            let pso = try device.makeComputePipelineState(function: fn)
-                            line += "\(name)=\(pso.maxTotalThreadsPerThreadgroup)(w\(pso.threadExecutionWidth),tgm\(pso.staticThreadgroupMemoryLength)) "
-                            csvRecord(kernel: kernel, fractal: name, iters: iters,
-                                      maxThreads: pso.maxTotalThreadsPerThreadgroup,
-                                      width: pso.threadExecutionWidth,
-                                      tgm: pso.staticThreadgroupMemoryLength)
-                        } catch {
-                            line += "\(name)=ERR "
-                        }
-                    }
-                }
-                if compareDETail {
-                    log(undefinedLine)
-                    log(bakedOffLine)
-                } else {
-                    log(line)
-                }
-            }
-        }
-
-        if let csvPath {
-            let header = "timestamp,gitSHA,gitState,tag,kernel,fractal,iterations,maxThreadsPerThreadgroup,threadExecutionWidth,threadgroupMemBytes\n"
-            let body = csvRows.joined(separator: "\n") + "\n"
-            let fm = FileManager.default
-            if !fm.fileExists(atPath: csvPath) {
-                try? (header + body).write(toFile: csvPath, atomically: true, encoding: .utf8)
-                log("occupancy CSV created → \(csvPath) (\(csvRows.count) rows, tag=\(tag))")
-            } else if let handle = FileHandle(forWritingAtPath: csvPath) {
-                handle.seekToEndOfFile()
-                handle.write(Data(body.utf8))
-                try? handle.close()
-                log("occupancy CSV appended → \(csvPath) (\(csvRows.count) rows, tag=\(tag))")
-            } else {
-                log("occupancy CSV: could not open \(csvPath)")
-            }
-        }
-        log("occupancy probe done")
     }
 
     private static func parseSize(_ s: String?, defaultW: Int, defaultH: Int) -> (Int, Int) {
@@ -473,15 +345,6 @@ enum MacBenchmarkHarness {
         await appModel.presetManager.loadPresetsNow()
 
         guard let device = MTLCreateSystemDefaultDevice() else { log("FATAL no Metal device"); exit(2) }
-
-        // THRESHOLD_OCCUPANCY_PROBE=1: build the real compute raymarch kernel
-        // (adaptiveHierarchical8x8) specialized per fractal type and report
-        // maxTotalThreadsPerThreadgroup — a headless per-DE register-pressure /
-        // occupancy proxy — then exit. Does not touch the render pipeline.
-        if ProcessInfo.processInfo.environment["THRESHOLD_OCCUPANCY_PROBE"] == "1" {
-            runOccupancyProbe(device: device)
-            exit(0)
-        }
 
         let layer = CAMetalLayer()
         layer.device = device
@@ -642,8 +505,7 @@ enum MacBenchmarkHarness {
 
         log("animation '\(scene.name)' loops=\(loopCount) timeline=\(timelineFPS)Hz "
             + "duration=\(String(format: "%.3f", loopDuration))s "
-            + "framesPerLoop=\(framesPerLoop) size=\(cfg.width)x\(cfg.height) "
-            + "cache=\(env["THRESHOLD_DIST_CACHE"] == "1" ? "on" : "off")")
+            + "framesPerLoop=\(framesPerLoop) size=\(cfg.width)x\(cfg.height)")
 
         var records: [AnimationLoopRecord] = []
         for loopIndex in 1...loopCount {
@@ -707,7 +569,6 @@ enum MacBenchmarkHarness {
         let run = AnimationLoopRun(
             capturedAt: iso.string(from: Date()),
             animation: scene.name,
-            cacheEnabled: env["THRESHOLD_DIST_CACHE"] == "1",
             timelineFPS: timelineFPS,
             loopDurationSeconds: loopDuration,
             width: cfg.width,
@@ -844,6 +705,24 @@ enum MacBenchmarkHarness {
         // Re-pin every config axis after the scene's own values applied.
         if let s = job.shadows { settings.shadowsEnabled = s; log("  forced shadows=\(s)") }
         applyQCOverride(job.qc, to: settings)
+        if ViewportRenderer.benchDeviceParity {
+            // visionOS starts every scene that does not author the bubble with
+            // it ON (SafetyBubbleConfig.defaultEnabled); desktop defaults to off.
+            settings.safetyBubbleEnabled = true
+        }
+        log("  bubble enabled=\(settings.safetyBubbleEnabled) radius=\(settings.safetyBubbleRadius) "
+            + "shape=\(settings.safetyBubbleShape) fade=\(settings.safetyBubbleFadeEnabled ? settings.safetyBubbleFadeWidth : 0) "
+            + "strength=\(settings.safetyBubbleStrength) hands=\(settings.handAttractionEnabled) "
+            + "warpMask=0x\(String(settings.snapshot().spaceWarpTypeMask, radix: 16)) "
+            + "smartAdvance=\(settings.snapshot().smartAdvanceEnabled) coneAA=\(settings.snapshot().coneCoverageAAEnabled)")
+
+        // Target smoothing normally advances in the render-thread scene-frame
+        // evaluation, which only a presented window drives. A background launch
+        // usually has no window, so the scene stayed at its pre-smoothing state
+        // while a launch whose window did draw measured the settled one: two
+        // "modes" with different step counts and PNGs. Settle here on a fixed
+        // clock so every launch measures the same, fully-applied scene.
+        for _ in 0..<1200 { settings.interpolateToTargets(deltaTime: 1.0 / 60.0) }
 
         // Dev hook: force a zoom level (detail scale) for zoom-out captures.
         // Set the target too — interpolateToTargets stomps the raw value.
@@ -852,6 +731,7 @@ enum MacBenchmarkHarness {
             settings.targetDetailScale = ds
             log("  forced detailScale=\(ds)")
             try? await Task.sleep(for: .seconds(1))
+            for _ in 0..<1200 { settings.interpolateToTargets(deltaTime: 1.0 / 60.0) }
         }
 
         // Ablation mode is read by the renderer per frame; racy-by-design gate
@@ -881,7 +761,34 @@ enum MacBenchmarkHarness {
             try? await Task.sleep(for: .milliseconds(300))
         }
 
+        // The specialized pipeline compiles asynchronously and the generic one
+        // renders until it lands. Without this wait a launch measured (and
+        // captured) whichever pipeline happened to be live, so identical builds
+        // reported two different step counts, GPU times and PNGs.
+        let specializedDeadline = CACurrentMediaTime() + 120
+        var specializationFrames = 0
+        repeat {
+            _ = renderer.renderBenchmarkFrame(appModel: appModel, width: job.width, height: job.height)
+            specializationFrames += 1
+            if appModel.isUsingSpecializedPipeline { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        } while CACurrentMediaTime() < specializedDeadline
+        log("  specialized pipeline \(appModel.isUsingSpecializedPipeline ? "ready" : "NOT READY (measuring the generic pipeline)") "
+            + "after \(specializationFrames) frame(s)"
+            + (ViewportRenderer.benchDeviceParity ? " [device parity]" : ""))
+
+        // Optional camera motion: a fixed model rotation per frame, so the pose
+        // of every frame (and of the capture) is the same in every launch.
+        let orbitStep = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_ORBIT_DEG"]
+            .flatMap(Float.init).map { simd_quatf(angle: $0 * .pi / 180, axis: SIMD3<Float>(0, 1, 0)) }
+        func advanceOrbit() {
+            guard let orbitStep else { return }
+            settings.worldRotation = simd_normalize(orbitStep * settings.worldRotation)
+        }
+        if orbitStep != nil { log("  orbit \(ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_ORBIT_DEG"] ?? "")° per frame") }
+
         for _ in 0..<job.warmup {
+            advanceOrbit()
             _ = renderer.renderBenchmarkFrame(appModel: appModel, width: job.width, height: job.height)
         }
 
@@ -889,14 +796,28 @@ enum MacBenchmarkHarness {
         var cpuSum = 0.0
         var stepSum = 0.0
         var stepN = 0
+        var allRayStepSum = 0.0
+        var allRayStepN = 0
+        var missStepSum = 0.0
+        var marchedMissSum = 0.0
         var measured = 0
+        var genericFrames = 0
         for _ in 0..<job.frames {
+            advanceOrbit()
             guard let m = renderer.renderBenchmarkFrame(appModel: appModel,
                                                         width: job.width, height: job.height) else { continue }
             measured += 1
+            if !appModel.isUsingSpecializedPipeline { genericFrames += 1 }
             if m.gpuMs > 0 { gpu.append(m.gpuMs) }
             cpuSum += m.cpuEncodeMs
             if m.avgSteps > 0 { stepSum += m.avgSteps; stepN += 1 }
+            if m.allRaySteps > 0 {
+                allRayStepSum += m.allRaySteps; allRayStepN += 1
+                missStepSum += m.missSteps; marchedMissSum += m.marchedMisses
+            }
+        }
+        if genericFrames > 0 {
+            log("  WARN \(genericFrames)/\(measured) measured frame(s) used the generic pipeline")
         }
 
         let rec = makeRecord(preset: preset, gpu: gpu,
@@ -906,12 +827,20 @@ enum MacBenchmarkHarness {
                              qc: settings.qualityConfig)
         log(String(format: "  '%@' → gpu avg %.2fms  p95 %.2fms  max %.2fms  steps %.1f  cpuEnc %.2fms",
                    job.name, rec.gpuMsAvg, rec.gpuMsP95, rec.gpuMsMax, rec.iterationsAvg, rec.cpuEncodeMsAvg))
+        if allRayStepN > 0 {
+            // THRESHOLD_BENCHMARK_ALL_STEPS=1: primary-march distance evaluations
+            // per ray over every pixel, hit or not. Deterministic, unlike the frame time.
+            log(String(format: "  '%@' → march evals per ray %.3f; misses that marched: %.0f rays, %.1f evals each (min frame %.3fms)",
+                       job.name, allRayStepSum / Double(allRayStepN), marchedMissSum / Double(allRayStepN),
+                       missStepSum / Double(allRayStepN), rec.gpuMsMin))
+        }
 
         var pngPath: String?
         if let dir = pngDir {
             // Pin the phase accumulators again right before capture (they resume
             // integrating during the measurement frames).
             settings.benchFreezeAnimationPhases()
+            advanceOrbit()
             if let cap = renderer.captureBenchmarkBytes(appModel: appModel,
                                                         width: job.width, height: job.height) {
                 let safe = job.name.replacingOccurrences(of: "/", with: "_")

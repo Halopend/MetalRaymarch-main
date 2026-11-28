@@ -34,6 +34,9 @@ FORCE_INLINE float DE_MengerSphere(float3 pos, FormulaParams fp, float3x3 rot,
     float3 trapPos = z;
     int i = 0;
 
+    // rot is the identity unless the CPU-computed flag says otherwise (same
+    // gate as Kleinian / Mandelbulb): skip the per-iteration matrix multiply.
+    const bool hasRotation = hasRot1Precomputed(fp);
     for (; i < iterations; ++i) {
         z = abs(z);
         // Branchless descending sort (x=max, y=mid, z=min).
@@ -56,7 +59,7 @@ FORCE_INLINE float DE_MengerSphere(float3 pos, FormulaParams fp, float3x3 rot,
             }
         }
 
-        z = rot * z;
+        if (hasRotation) { z = rot * z; }
         dr = fma(dr, absScale, 1.0f);
 
         float r2 = dot(z, z);
@@ -86,6 +89,9 @@ FORCE_INLINE float DE_MengerSphere_Dist(float3 pos, FormulaParams fp, float3x3 r
     float3 z = pos;
     float dr = 1.0f;
 
+    // rot is the identity unless the CPU-computed flag says otherwise (same
+    // gate as Kleinian / Mandelbulb): skip the per-iteration matrix multiply.
+    const bool hasRotation = hasRot1Precomputed(fp);
     for (int i = 0; i < iterations; ++i) {
         z = abs(z);
         float sum = z.x + z.y + z.z;
@@ -106,7 +112,7 @@ FORCE_INLINE float DE_MengerSphere_Dist(float3 pos, FormulaParams fp, float3x3 r
             }
         }
 
-        z = rot * z;
+        if (hasRotation) { z = rot * z; }
         dr = fma(dr, absScale, 1.0f);
     }
 

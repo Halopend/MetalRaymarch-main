@@ -24,6 +24,57 @@ import Foundation
 @Suite("Parameter catalog — single-source-of-truth invariants")
 struct ParameterCatalogTests {
 
+    @Test("Domain scalar setters preserve each control's range", arguments: [
+        ControlCatalog.colorIterations, ControlCatalog.colorSchemeContrast,
+        ControlCatalog.colorSchemeGamma, ControlCatalog.colorSchemeVibrance,
+        ControlCatalog.lightingSoftness, ControlCatalog.cellShadingLevels,
+        ControlCatalog.aoStrength, ControlCatalog.tonemapStrength,
+        ControlCatalog.vignetteStrength, ControlCatalog.colorSchemeCurve,
+        ControlCatalog.colorSchemeShadows, ControlCatalog.colorSchemeHighlights,
+        ControlCatalog.coneMarchStrength,
+        ControlCatalog.overRelaxationMax, ControlCatalog.boundingShapeRadius,
+        ControlCatalog.boundingShapeShadowDepth, ControlCatalog.boundSpaceWidth,
+        ControlCatalog.boundSpaceDepth, ControlCatalog.boundSpaceHeight,
+        ControlCatalog.boundAmbientStrength,
+        ControlCatalog.sphericalInversionRadius, ControlCatalog.sphereProjectionBlend,
+        ControlCatalog.sphereProjectionRadius, ControlCatalog.deIterationMismatch,
+        ControlCatalog.platformRadius
+    ])
+    func domainSetterRanges(_ spec: ControlSpec) throws {
+        let descriptor = try #require(ParameterCatalog.allByID[spec.id])
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            descriptor.settings.write(settings, spec.range.lowerBound - 1000)
+            #expect(descriptor.settings.read(settings) == spec.range.lowerBound)
+            descriptor.settings.write(settings, spec.range.upperBound + 1000)
+            #expect(descriptor.settings.read(settings) == spec.range.upperBound)
+        }
+    }
+
+    @MainActor
+    @Test("Native effect edits stage values and commit current toggles, tint, and animation offsets")
+    func nativeEffectCommitTiming() throws {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed { settings.glowEffect = .off }
+        let cache = ControlStateStore(renderSettings: settings)
+        let binding = try #require(ParameterCatalog.allByID[ControlCatalog.glow.id]).ui
+        binding.stage(cache, 0.6)
+        cache.lighting.glowEffect.enabled = true
+        cache.lighting.glowEffect.color = SIMD3(0.2, 0.4, 0.8)
+        #expect(settings.glowEffect == .off)
+        settings.withPersistenceSuppressed { binding.commit(cache) }
+        #expect(settings.glowEffect.intensity == 0.6)
+        #expect(settings.glowEffect.enabled)
+        #expect(settings.glowEffect.color == SIMD3(0.2, 0.4, 0.8))
+
+        settings.isAnimationPlaying = true
+        settings.animationBaseGlowIntensity = 0.3
+        binding.stage(cache, 0.9)
+        #expect(settings.manualOffsetGlowIntensity == 0)
+        settings.withPersistenceSuppressed { binding.commit(cache) }
+        #expect(abs(settings.manualOffsetGlowIntensity - 0.6) < 0.0001)
+    }
+
     // MARK: Catalog ⇄ ControlCatalog (the migration's golden net)
 
     @Test("Routed descriptors exactly cover ControlCatalog.allSpecs (no spec without descriptor, none extra)")
@@ -32,15 +83,6 @@ struct ParameterCatalogTests {
         let specIDs = Set(ControlCatalog.allSpecs.map(\.id))
         #expect(descriptorIDs == specIDs,
                 "Catalog/spec id set mismatch — extra: \(descriptorIDs.subtracting(specIDs)), missing: \(specIDs.subtracting(descriptorIDs))")
-    }
-
-    @Test("byID is complete and collision-free")
-    func byIDComplete() {
-        #expect(ParameterCatalog.byID.count == ParameterCatalog.routedDescriptors.count,
-                "byID has fewer entries than descriptors — duplicate id collision")
-        for descriptor in ParameterCatalog.routedDescriptors {
-            #expect(ParameterCatalog.byID[descriptor.id]?.id == descriptor.id)
-        }
     }
 
     @Test("Every static scalar has complete metadata and explicit placement")
@@ -63,6 +105,32 @@ struct ParameterCatalogTests {
         }
     }
 
+    @Test("Presentation controls preserve command and staged engine write semantics",
+          arguments: ParameterCatalog.presentationDescriptors.map(\.id))
+    @MainActor
+    func presentationWritesMatchEngine(_ id: String) throws {
+        let descriptor = try #require(ParameterCatalog.allByID[id])
+        let actual = RenderSettings()
+        let expected = RenderSettings()
+        let cache = ControlStateStore(renderSettings: actual)
+        for fraction: Float in [0.25, 0.75] {
+            let range = descriptor.spec.range
+            let value = range.lowerBound + (range.upperBound - range.lowerBound) * fraction
+            actual.withPersistenceSuppressed { descriptor.ui.write(cache, value) }
+            expected.withPersistenceSuppressed { descriptor.settings.write(expected, value) }
+            #expect(abs(descriptor.settings.read(actual) - descriptor.settings.read(expected)) < 0.0001,
+                    "UI and engine writes diverged for \(id)")
+            let stagedValue = range.upperBound - (range.upperBound - range.lowerBound) * fraction
+            actual.withPersistenceSuppressed {
+                descriptor.ui.stage(cache, stagedValue)
+                descriptor.ui.commit(cache)
+            }
+            expected.withPersistenceSuppressed { descriptor.settings.write(expected, stagedValue) }
+            #expect(abs(descriptor.settings.read(actual) - descriptor.settings.read(expected)) < 0.0001,
+                    "Native staged and engine writes diverged for \(id)")
+        }
+    }
+
     @Test("Semantic control IDs are globally unique")
     func semanticIDsAreUnique() {
         let ids = ParameterCatalog.semanticDescriptors.map(\.id)
@@ -77,16 +145,6 @@ struct ParameterCatalogTests {
                     "Missing settings binding for routed id \(descriptor.id)")
         }
         #expect(ParameterCatalog.settingsBinding(for: "definitely.not.a.real.id") == nil)
-    }
-
-    @Test("clamp honors the spec range at both extremes")
-    func clampHonorsRange() {
-        for descriptor in ParameterCatalog.routedDescriptors {
-            let lo = descriptor.spec.range.lowerBound
-            let hi = descriptor.spec.range.upperBound
-            #expect(descriptor.clamp(lo - 10) == lo, "clamp low failed for \(descriptor.id)")
-            #expect(descriptor.clamp(hi + 10) == hi, "clamp high failed for \(descriptor.id)")
-        }
     }
 
     // MARK: Slice 9 — the audioModulate clamp is no longer validator-invisible

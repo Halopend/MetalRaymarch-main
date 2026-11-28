@@ -47,6 +47,26 @@ struct LibraryIndexTests {
         )
     }
 
+    @Test("Category counts include descendants without sibling or root leakage")
+    func categoryCountsAcrossBranches() throws {
+        let root = try makeRoot()
+        defer { teardown(root) }
+        try plant("Scenes/root.thresh", in: root)
+        try plant("Scenes/A/direct.thresh", in: root)
+        try plant("Scenes/A/Nested/deep.thresh", in: root)
+        try plant("Scenes/AB/other.thresh", in: root)
+        try makeDirectory("Scenes/A/Empty", in: root)
+        let index = LibraryIndex.scan(root: root)
+        for category in index.categories(.scene) {
+            #expect(category.itemCount == index.items(in: .scene, categoryPath: category.path).count)
+            for child in category.children {
+                #expect(child.itemCount == index.items(in: .scene, categoryPath: child.path).count)
+            }
+        }
+        #expect(index.categories(.scene).first { $0.name == "A" }?.itemCount == 2)
+        #expect(index.categories(.scene).first { $0.name == "AB" }?.itemCount == 1)
+    }
+
     // MARK: Extension recognition
 
     @Test("Canonical and legacy extensions are all indexed under their kind")

@@ -131,66 +131,12 @@ enum DetailBudgetPreset: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Author-declared "aim for this render quality" hint carried per-scene
-/// (`FractalPreset.recommendedQuality`). Deliberately distinct from iteration
-/// count: it targets the render RESOLUTION (MetalFX input scale on Mac; the
-/// compositor drawable scale on visionOS), never the fractal DE. A high/ultra
-/// scene lifts the adaptive FPS governor's preferred floor so it resists being downscaled,
-/// and raises the resolution toward the target ("aim for AT LEAST this" — it only
-/// ever raises, never lowers). `standard`/absent = no opinion.
-///
-/// This is a HINT the device consults, not a forced setting: it can only ask for
-/// MORE sharpness, never impose a device-local perf technique — the same rule the
-/// rest of the Quality domain follows (a scene must not force cone-march/foveation
-/// onto another device).
-enum SceneQualityTarget: String, Codable, CaseIterable, Sendable {
-    case standard
-    case high
-    case ultra
+// SceneQualityTarget (the per-scene "aim for this render quality" hint) was
+// removed with the rest of the per-scene performance profile: a scene-level
+// quality override created a silent disparity between curated scenes and
+// user-authored ones. Every scene renders through the device's own settings.
 
-    var title: String {
-        switch self {
-        case .standard: return "Standard"
-        case .high:     return "High"
-        case .ultra:    return "Ultra"
-        }
-    }
-
-    /// Render input-scale target, capped by the device's platform budget.
-    var resolutionScale: Float {
-        switch self {
-        case .standard: return QualityConfig.defaultResolutionScale
-        case .high:     return QualityConfig.maximumResolutionScale * 0.75
-        case .ultra:    return QualityConfig.maximumResolutionScale
-        }
-    }
-
-    /// visionOS compositor drawable-scale target (`renderQuality`), within
-    /// `QualityConfig.visionMin…visionMaxRenderQuality`.
-    var visionRenderQuality: Float {
-        switch self {
-        case .standard: return QualityConfig.visionDefaultRenderQuality
-        case .high:     return 0.7
-        case .ultra:    return QualityConfig.visionMaxRenderQuality
-        }
-    }
-
-    /// Preferred compositor Render Quality for the adaptive governor. A high/ultra
-    /// scene declares that it should stay sharp, so downscaling slows at this
-    /// point. Sustained low FPS can still override it down to the global minimum;
-    /// `standard` keeps that minimum (no preference lift).
-    var visionRenderQualityFloor: Float {
-        switch self {
-        case .standard: return QualityConfig.visionMinRenderQuality  // 0.05 (no lift)
-        case .high:     return 0.45
-        case .ultra:    return 0.6
-        }
-    }
-
-    /// Whether this target actually asks for anything beyond the platform default.
-    var raisesQuality: Bool { self != .standard }
-}
-
+@dynamicMemberLookup
 struct QualityConfig: Codable, Equatable, Sendable {
     /// Fresh-install input scale used by the Mac/iOS low-detail preset. The
     /// iOS renderer allows a smaller budget and starts at 25%.
@@ -284,8 +230,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// Vision Pro is the most
     /// thermally constrained target, so a fresh install opens as low as the
     /// desktop's Low preset and lets the adaptive governor recover sharpness
-    /// headroom-first from there. Existing installs are nudged off the former
-    /// 0.5 default once (see `SettingsPersistence.migrateVisionRenderQualityDefault`).
+    /// headroom-first from there.
     static let visionDefaultRenderQuality: Float = 0.33
 
     /// Sanitizes values before they cross into CompositorServices. Passing NaN
@@ -303,13 +248,197 @@ struct QualityConfig: Codable, Equatable, Sendable {
         return min(visionMaxRenderQuality, max(visionMinRenderQuality, value))
     }
 
-    // User-set base values (first launch opens at the Low preset)
-    var baseFractalIterations: Int = Self.defaultFractalIterations
-    var baseMaxRaySteps: Int = Self.defaultMaxRaySteps
+    var scene = SceneQualityValues()
 
+    subscript<Value>(dynamicMember path: WritableKeyPath<SceneQualityValues, Value> & Sendable) -> Value {
+        get { scene[keyPath: path] }
+        set { scene[keyPath: path] = newValue }
+    }
+
+    /// Runtime spelling retained for shader/UI callers; scene files use boundingShapeEnabled.
+    var boundingSphereSkipEnabled: Bool {
+        get { scene.boundingShapeEnabled }
+        set { scene.boundingShapeEnabled = newValue }
+    }
+
+    var device = DeviceQualityValues()
+
+    subscript<Value>(dynamicMember path: WritableKeyPath<DeviceQualityValues, Value> & Sendable) -> Value {
+        get { device[keyPath: path] }
+        set { device[keyPath: path] = newValue }
+    }
+
+    // MARK: - Validation
+
+    mutating func clamp() {
+        self.boundingShapeRadius = self.boundingShapeRadius.clamped(to: ControlCatalog.boundingShapeRadius)
+        self.boundingShapeFogMode = self.boundingShapeFogMode.clamped(to: 0...2)
+        self.boundingShapeShadowDepth = self.boundingShapeShadowDepth.clamped(
+            to: ControlCatalog.boundingShapeShadowDepth
+        )
+        self.boundingShapeType = self.boundingShapeType.clamped(to: 0.0...SafetyBubbleShapePreset.maxStoredValue)
+        self.boundToSpaceMode = self.boundToSpaceMode.clamped(to: 0...2)
+        self.boundSpaceWidth = self.boundSpaceWidth.clamped(to: ControlCatalog.boundSpaceWidth)
+        self.boundSpaceDepth = self.boundSpaceDepth.clamped(to: ControlCatalog.boundSpaceDepth)
+        self.boundSpaceHeight = self.boundSpaceHeight.clamped(to: ControlCatalog.boundSpaceHeight)
+        self.boundAmbientStrength = self.boundAmbientStrength.clamped(
+            to: ControlCatalog.boundAmbientStrength
+        )
+        self.baseFractalIterations = self.baseFractalIterations.clamped(
+            to: ControlCatalog.iterations.integerRange
+        )
+        self.baseMaxRaySteps = self.baseMaxRaySteps.clamped(
+            to: ControlCatalog.maxRaySteps.integerRange
+        )
+        self.resolutionScale = self.resolutionScale.clamped(to: ControlCatalog.resolutionScale)
+        self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)
+        self.coneMarchStrength = self.coneMarchStrength.clamped(to: ControlCatalog.coneMarchStrength)
+        self.overRelaxationMax = self.overRelaxationMax.clamped(to: ControlCatalog.overRelaxationMax)
+        self.distanceLODStrength = self.distanceLODStrength.clamped(
+            to: ControlCatalog.distanceLODStrength
+        )
+    }
+
+    // MARK: - Flat compatibility codec
+
+    private static let sceneWireNames = ["boundingShapeEnabled": "boundingSphereSkipEnabled"]
+    init() {}
+    init(scene: SceneQualityValues, device: DeviceQualityValues) {
+        self.scene = scene
+        self.device = device
+    }
+
+    init(from decoder: Decoder) throws {
+        self.init()
+        try ConfigField.decode(SceneQualityValues.fields, into: &scene, from: decoder, renaming: Self.sceneWireNames)
+        // Old persisted domains without this key used native resolution. Fresh
+        // installs still use the platform default declared above.
+        self.resolutionScale = 1
+        try ConfigField.decode(DeviceQualityValues.fields, into: &device, from: decoder)
+        self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)
+        if self.tileSize == 2 { self.tileSize = 0 } // Removed Quad Shared mode.
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try ConfigField.encode(SceneQualityValues.fields, value: scene, to: encoder, renaming: Self.sceneWireNames)
+        try ConfigField.encode(DeviceQualityValues.fields, value: device, to: encoder)
+    }
+}
+
+/// Scene-owned DE budgets and containment, shared by runtime storage and files.
+struct SceneQualityValues: Codable, Equatable, Sendable {
+    var baseFractalIterations: Int = QualityConfig.defaultFractalIterations
+    var baseMaxRaySteps: Int = QualityConfig.defaultMaxRaySteps
+    // Self-shadowing. Off skips the two per-pixel shadow marches (a large saving
+    // on every lit pixel) for flatter, faster lighting. On = full soft shadows.
+    var shadowsEnabled: Bool = true
+    // Bounding-sphere empty-space skip: reject rays that miss a sphere enclosing
+    // the fractal before marching. Off by default — the bound is a generous
+    // estimate, so it mainly culls background rays; too-tight a bound could clip
+    // geometry. Experimental.
+    var boundingShapeEnabled: Bool = false
+    // Bounding shape (sphere) radius in model units; used while the skip is on.
+    var boundingShapeRadius: Float = ControlCatalog.boundingShapeRadius.defaultValue
+    // Bounding-edge treatment: 0 = off (hard clip), 1 = Ghost Fade (fades RGB
+    // and, under passthrough, alpha too — translucent), 2 = Inner Shadow (fades
+    // RGB only, stays opaque — the original pre-passthrough fog behavior).
+    var boundingShapeFogMode: Int = 0
+    // Inner Shadow band width, as a fraction of boundingShapeRadius (0...1).
+    // Only used while boundingShapeFogMode == 2 (Ghost Fade keeps a fixed band).
+    var boundingShapeShadowDepth: Float = 0.35
+    // Bounding Shape family/preset — same encoding as SafetyBubbleConfig.shape:
+    // 0...1 = sphere/cube morph, 2...6 = discrete platonic solids.
+    var boundingShapeType: Float = 0.0
+    // Bound to Space: clip the fractal to an assumed rectangular room in WORLD
+    // meters — floor at y = 0 (the visionOS floor), footprint centered on the
+    // user's starting position. Mode: 0 = Match Space (closed box), 1 = Ceiling
+    // Open, 2 = Walls Open (see BoundToSpaceMode).
+    var boundToSpaceEnabled: Bool = false
+    var boundToSpaceMode: Int = 0
+    var boundSpaceWidth: Float = 4.0
+    var boundSpaceDepth: Float = 4.0
+    var boundSpaceHeight: Float = 2.5
+    var boundAmbientStrength: Float = 0.5 // room-derived ambient occlusion, 0 = off
+    // Zoom fog compensation: scale fog intensity down on zoom-out so the fog
+    // sphere's world radius stays constant instead of swallowing the fractal.
+    // Off = raw fog at every zoom (was hardcoded on for the Kleinian family).
+    var zoomFogCompensationEnabled: Bool = false
+
+    init() {}
+    static let fields: [ConfigField<Self>] = [
+        ConfigField("baseFractalIterations", \.baseFractalIterations),
+        ConfigField("baseMaxRaySteps", \.baseMaxRaySteps),
+        ConfigField("shadowsEnabled", \.shadowsEnabled),
+        ConfigField("boundingShapeEnabled", \.boundingShapeEnabled),
+        ConfigField("boundingShapeRadius", \.boundingShapeRadius),
+        ConfigField("boundingShapeFogMode", \.boundingShapeFogMode),
+        ConfigField("boundingShapeShadowDepth", \.boundingShapeShadowDepth),
+        ConfigField("boundingShapeType", \.boundingShapeType),
+        ConfigField("boundToSpaceEnabled", \.boundToSpaceEnabled),
+        ConfigField("boundToSpaceMode", \.boundToSpaceMode),
+        ConfigField("boundSpaceWidth", \.boundSpaceWidth),
+        ConfigField("boundSpaceDepth", \.boundSpaceDepth),
+        ConfigField("boundSpaceHeight", \.boundSpaceHeight),
+        ConfigField("boundAmbientStrength", \.boundAmbientStrength),
+        ConfigField("zoomFogCompensationEnabled", \.zoomFogCompensationEnabled),
+    ]
+
+    init(from decoder: Decoder) throws {
+        self.init()
+        try ConfigField.decode(Self.fields, into: &self, from: decoder)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try ConfigField.encode(Self.fields, value: self, to: encoder)
+    }
+}
+
+@dynamicMemberLookup
+struct SceneQualityState: Codable, Equatable, Sendable {
+    var values = SceneQualityValues()
+    // Compatibility hints are not device preferences. A missing hint leaves the
+    // destination's setting alone; resolution is never restored from a scene.
+    var resolutionScale: Float?
+    var tileSize: Int?
+    var coneMarchStrength: Float?
+
+    subscript<Value>(dynamicMember path: WritableKeyPath<SceneQualityValues, Value> & Sendable) -> Value {
+        get { values[keyPath: path] }
+        set { values[keyPath: path] = newValue }
+    }
+
+    init() {}
+    init(_ config: QualityConfig) {
+        values = config.scene
+        resolutionScale = config.resolutionScale
+        tileSize = config.tileSize
+        coneMarchStrength = config.coneMarchStrength
+    }
+
+    private enum CodingKeys: String, CodingKey { case resolutionScale, tileSize, coneMarchStrength }
+    init(from decoder: Decoder) throws {
+        values = try SceneQualityValues(from: decoder)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        resolutionScale = try c.decodeIfPresent(Float.self, forKey: .resolutionScale)
+        tileSize = try c.decodeIfPresent(Int.self, forKey: .tileSize)
+        coneMarchStrength = try c.decodeIfPresent(Float.self, forKey: .coneMarchStrength)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try values.encode(to: encoder)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(resolutionScale, forKey: .resolutionScale)
+        try c.encodeIfPresent(tileSize, forKey: .tileSize)
+        try c.encodeIfPresent(coneMarchStrength, forKey: .coneMarchStrength)
+    }
+}
+
+/// Destination-device acceleration and resolution preferences. Scene files
+/// carry only the explicitly supported compatibility hints, never this value.
+struct DeviceQualityValues: Equatable, Sendable {
     // Resolution / tiling
-    var resolutionScale: Float = Self.defaultResolutionScale // minimumResolutionScale...maximumResolutionScale
-    var renderQuality: Float = Self.visionDefaultRenderQuality // visionMinRenderQuality...visionMaxRenderQuality (visionOS compositor drawable scale). Default matches the desktop Low detail budget; the floor is for probing max framerate / the adaptive governor.
+    var resolutionScale: Float = QualityConfig.defaultResolutionScale // minimumResolutionScale...maximumResolutionScale
+    var renderQuality: Float = QualityConfig.visionDefaultRenderQuality // visionMinRenderQuality...visionMaxRenderQuality (visionOS compositor drawable scale). Default matches the desktop Low detail budget; the floor is for probing max framerate / the adaptive governor.
     var tileSize: Int = 0              // 0=disabled (fragment), 8=adaptive hierarchical compute
 
     // Vision Pro: auto-lower Render Quality to hold the frame rate, recovering
@@ -317,20 +446,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
     // value is the maximum; the governor only renders at or below it. See
     // `AdaptiveRenderQualityController`.
     var adaptiveRenderQualityEnabled: Bool = true
-
-    // Debug
-    var debugHierarchical: Bool = false
-
-    // Experimental: coherent packet predict-validate raymarch path (Stages 0-3)
-    var coherentPacketEnabled: Bool = false
-
-    // Compute path (tileSize == 8): per-pixel, predict-validate temporal depth
-    // warm starts plus tile/supertile coarse-pass seeding. History is accepted
-    // only across compatible distance fields; stale predictions are rejected.
-    var computeTemporalReprojectionEnabled: Bool = true
-
-    // Foveated raymarching strength (0...1); peripheral 8x8 tiles march fewer steps.
-    var foveationStrength: Float = 0.0
 
     // Smart advance: grazing-aware lead-ahead sphere tracing. It replaces fixed
     // over-relaxation, and measured wins vary with the scene's ray mix, so opt in.
@@ -343,7 +458,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
     // softening distant detail; near geometry always keeps full sharpness. The
     // baseline march is already a ~1-pixel cone, so meaningful strength scales the
     // footprint up to 12 px. Works on every render path.
-    var coneMarchStrength: Float = Self.defaultConeMarchStrength
+    var coneMarchStrength: Float = QualityConfig.defaultConeMarchStrength
 
     // Cone-coverage anti-aliasing (CTSS-lite). Derives a silhouette edge-coverage
     // alpha from the cone footprint at the closest lateral approach and composites
@@ -367,210 +482,16 @@ struct QualityConfig: Codable, Equatable, Sendable {
     // without inflating the silhouette the way cone marching does.
     var distanceLODStrength: Float = 0.0
 
-    // Self-shadowing. Off skips the two per-pixel shadow marches (a large saving
-    // on every lit pixel) for flatter, faster lighting. On = full soft shadows.
-    var shadowsEnabled: Bool = true
+    static let fields: [ConfigField<Self>] = [
+        ConfigField("resolutionScale", \.resolutionScale),
+        ConfigField("renderQuality", \.renderQuality),
+        ConfigField("tileSize", \.tileSize),
+        ConfigField("adaptiveRenderQualityEnabled", \.adaptiveRenderQualityEnabled),
+        ConfigField("smartAdvanceEnabled", \.smartAdvanceEnabled),
+        ConfigField("coneMarchStrength", \.coneMarchStrength),
+        ConfigField("coneCoverageAAEnabled", \.coneCoverageAAEnabled),
+        ConfigField("overRelaxationMax", \.overRelaxationMax),
+        ConfigField("distanceLODStrength", \.distanceLODStrength),
+    ]
 
-    // Bounding-sphere empty-space skip: reject rays that miss a sphere enclosing
-    // the fractal before marching. Off by default — the bound is a generous
-    // estimate, so it mainly culls background rays; too-tight a bound could clip
-    // geometry. Experimental.
-    var boundingSphereSkipEnabled: Bool = false
-
-    // Bounding shape (sphere) radius in model units; used while the skip is on.
-    var boundingShapeRadius: Float = 6.0
-
-    // Bounding-edge treatment: 0 = off (hard clip), 1 = Ghost Fade (fades RGB
-    // and, under passthrough, alpha too — translucent), 2 = Inner Shadow (fades
-    // RGB only, stays opaque — the original pre-passthrough fog behavior).
-    var boundingShapeFogMode: Int = 0
-
-    // Inner Shadow band width, as a fraction of boundingShapeRadius (0...1).
-    // Only used while boundingShapeFogMode == 2 (Ghost Fade keeps a fixed band).
-    var boundingShapeShadowDepth: Float = 0.35
-
-    // Bounding Shape family/preset — same encoding as SafetyBubbleConfig.shape:
-    // 0...1 = sphere/cube morph, 2...6 = discrete platonic solids.
-    var boundingShapeType: Float = 0.0
-
-    // Bound to Space: clip the fractal to an assumed rectangular room in WORLD
-    // meters — floor at y = 0 (the visionOS floor), footprint centered on the
-    // user's starting position. Mode: 0 = Match Space (closed box), 1 = Ceiling
-    // Open, 2 = Walls Open (see BoundToSpaceMode).
-    var boundToSpaceEnabled: Bool = false
-    var boundToSpaceMode: Int = 0
-    var boundSpaceWidth: Float = 4.0
-    var boundSpaceDepth: Float = 4.0
-    var boundSpaceHeight: Float = 2.5
-    var boundAmbientStrength: Float = 0.5   // room-derived ambient occlusion, 0 = off
-
-    // Environment Scrunch: the scanned surroundings (visionOS scene
-    // reconstruction; synthetic primitives on Mac) baked to a distance grid
-    // that the fractal scrunches/bulges around — a mixed positive/negative
-    // proximity field (the hand-attraction model applied to the room).
-    var envScrunchEnabled: Bool = false
-    var envScrunchMode: Int = 0             // 0 = Scrunch (bulge around surfaces), 1 = Shell (render only within Reach of surfaces)
-    var envScrunchStrength: Float = 0.8     // 0-1 blend toward the scrunched field
-    var envScrunchReach: Float = 0.75       // engage band / shell thickness around surfaces, meters
-    var envScrunchContain: Int = 0          // 0 = off, 1 = hard clip to scanned room box, 2 = soft blend
-    var envScrunchContainFeather: Float = 0.1 // soft-blend feather half-width, meters (mode 2)
-
-    // Zoom fog compensation: scale fog intensity down on zoom-out so the fog
-    // sphere's world radius stays constant instead of swallowing the fractal.
-    // Off = raw fog at every zoom (was hardcoded on for the Kleinian family).
-    var zoomFogCompensationEnabled: Bool = false
-
-    // MARK: - Validation
-
-    mutating func clamp() {
-        boundingShapeRadius = boundingShapeRadius.clamped(to: ControlCatalog.boundingShapeRadius)
-        boundingShapeFogMode = boundingShapeFogMode.clamped(to: 0...2)
-        boundingShapeShadowDepth = boundingShapeShadowDepth.clamped(
-            to: ControlCatalog.boundingShapeShadowDepth
-        )
-        boundingShapeType = boundingShapeType.clamped(to: 0.0...SafetyBubbleShapePreset.maxStoredValue)
-        boundToSpaceMode = boundToSpaceMode.clamped(to: 0...2)
-        boundSpaceWidth = boundSpaceWidth.clamped(to: ControlCatalog.boundSpaceWidth)
-        boundSpaceDepth = boundSpaceDepth.clamped(to: ControlCatalog.boundSpaceDepth)
-        boundSpaceHeight = boundSpaceHeight.clamped(to: ControlCatalog.boundSpaceHeight)
-        boundAmbientStrength = boundAmbientStrength.clamped(
-            to: ControlCatalog.boundAmbientStrength
-        )
-        envScrunchMode = envScrunchMode.clamped(to: 0...1)
-        envScrunchStrength = envScrunchStrength.clamped(to: ControlCatalog.surroundingsStrength)
-        envScrunchReach = envScrunchReach.clamped(to: ControlCatalog.surroundingsReach)
-        envScrunchContain = envScrunchContain.clamped(to: 0...2)
-        envScrunchContainFeather = envScrunchContainFeather.clamped(
-            to: ControlCatalog.surroundingsBlendWidth
-        )
-        baseFractalIterations = baseFractalIterations.clamped(
-            to: ControlCatalog.iterations.integerRange
-        )
-        baseMaxRaySteps = baseMaxRaySteps.clamped(
-            to: ControlCatalog.maxRaySteps.integerRange
-        )
-        resolutionScale = resolutionScale.clamped(to: ControlCatalog.resolutionScale)
-        renderQuality = Self.clampedVisionRenderQuality(renderQuality)
-        foveationStrength = foveationStrength.clamped(to: ControlCatalog.foveationStrength)
-        coneMarchStrength = coneMarchStrength.clamped(to: ControlCatalog.coneMarchStrength)
-        overRelaxationMax = overRelaxationMax.clamped(to: ControlCatalog.overRelaxationMax)
-        distanceLODStrength = distanceLODStrength.clamped(
-            to: ControlCatalog.distanceLODStrength
-        )
-    }
-
-    // MARK: - Codable
-    //
-    // Decoding is tolerant of missing keys: every field falls back to its
-    // default. This keeps older persisted configs (which predate newer fields
-    // like `renderQuality`) loading intact instead of failing to decode and
-    // silently resetting the user's whole quality setup to defaults.
-
-    private enum CodingKeys: String, CodingKey {
-        case baseFractalIterations, baseMaxRaySteps
-        case resolutionScale, renderQuality, tileSize
-        case debugHierarchical, coherentPacketEnabled, computeTemporalReprojectionEnabled, foveationStrength
-        case smartAdvanceEnabled, coneMarchStrength, coneCoverageAAEnabled
-        case overRelaxationMax, distanceLODStrength, shadowsEnabled, boundingSphereSkipEnabled, boundingShapeRadius
-        case boundingShapeFogEnabled  // legacy Bool key, migrated into boundingShapeFogMode on decode
-        case boundingShapeFogMode, boundingShapeShadowDepth, boundingShapeType
-        case boundToSpaceEnabled, boundToSpaceMode, boundSpaceWidth, boundSpaceDepth, boundSpaceHeight
-        case boundAmbientStrength
-        case envScrunchEnabled, envScrunchMode, envScrunchStrength, envScrunchReach
-        case envScrunchContain, envScrunchContainFeather
-        case zoomFogCompensationEnabled
-        case adaptiveRenderQualityEnabled
-    }
-
-    init() {}
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        baseFractalIterations = try c.decodeIfPresent(Int.self,   forKey: .baseFractalIterations) ?? Self.defaultFractalIterations
-        baseMaxRaySteps       = try c.decodeIfPresent(Int.self,   forKey: .baseMaxRaySteps)       ?? Self.defaultMaxRaySteps
-        // Keep the historical native fallback for existing blobs that predate
-        // this key. Fresh installs use `defaultResolutionScale` above.
-        resolutionScale       = try c.decodeIfPresent(Float.self, forKey: .resolutionScale)       ?? 1.0
-        renderQuality         = Self.clampedVisionRenderQuality(
-            try c.decodeIfPresent(Float.self, forKey: .renderQuality) ?? Self.visionDefaultRenderQuality
-        )
-        let decodedTileSize   = try c.decodeIfPresent(Int.self,   forKey: .tileSize)              ?? 0
-        tileSize              = decodedTileSize == 2 ? 0 : decodedTileSize  // Old "Quad Shared" mode removed → degrade to fragment
-        debugHierarchical     = try c.decodeIfPresent(Bool.self,  forKey: .debugHierarchical)     ?? false
-        coherentPacketEnabled = try c.decodeIfPresent(Bool.self,  forKey: .coherentPacketEnabled) ?? false
-        computeTemporalReprojectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .computeTemporalReprojectionEnabled) ?? true
-        foveationStrength     = try c.decodeIfPresent(Float.self, forKey: .foveationStrength)     ?? 0.0
-        smartAdvanceEnabled   = try c.decodeIfPresent(Bool.self,  forKey: .smartAdvanceEnabled)   ?? false
-        coneMarchStrength     = try c.decodeIfPresent(Float.self, forKey: .coneMarchStrength)     ?? Self.defaultConeMarchStrength
-        coneCoverageAAEnabled = try c.decodeIfPresent(Bool.self,  forKey: .coneCoverageAAEnabled) ?? false
-        overRelaxationMax     = try c.decodeIfPresent(Float.self, forKey: .overRelaxationMax)     ?? 1.4
-        distanceLODStrength   = try c.decodeIfPresent(Float.self, forKey: .distanceLODStrength)   ?? 0.0
-        shadowsEnabled        = try c.decodeIfPresent(Bool.self,  forKey: .shadowsEnabled)        ?? true
-        boundingSphereSkipEnabled = try c.decodeIfPresent(Bool.self, forKey: .boundingSphereSkipEnabled) ?? false
-        boundingShapeRadius   = try c.decodeIfPresent(Float.self, forKey: .boundingShapeRadius)   ?? 6.0
-        if let mode = try c.decodeIfPresent(Int.self, forKey: .boundingShapeFogMode) {
-            boundingShapeFogMode = mode
-        } else {
-            // Migrate the old on/off toggle: true meant the (now-named) Ghost Fade behavior.
-            let legacyFogEnabled = try c.decodeIfPresent(Bool.self, forKey: .boundingShapeFogEnabled) ?? false
-            boundingShapeFogMode = legacyFogEnabled ? 1 : 0
-        }
-        boundingShapeShadowDepth = try c.decodeIfPresent(Float.self, forKey: .boundingShapeShadowDepth) ?? 0.35
-        boundingShapeType = try c.decodeIfPresent(Float.self, forKey: .boundingShapeType) ?? 0.0
-        boundToSpaceEnabled = try c.decodeIfPresent(Bool.self, forKey: .boundToSpaceEnabled) ?? false
-        boundToSpaceMode = try c.decodeIfPresent(Int.self, forKey: .boundToSpaceMode) ?? 0
-        boundSpaceWidth = try c.decodeIfPresent(Float.self, forKey: .boundSpaceWidth) ?? 4.0
-        boundSpaceDepth = try c.decodeIfPresent(Float.self, forKey: .boundSpaceDepth) ?? 4.0
-        boundSpaceHeight = try c.decodeIfPresent(Float.self, forKey: .boundSpaceHeight) ?? 2.5
-        boundAmbientStrength = try c.decodeIfPresent(Float.self, forKey: .boundAmbientStrength) ?? 0.5
-        envScrunchEnabled = try c.decodeIfPresent(Bool.self, forKey: .envScrunchEnabled) ?? false
-        envScrunchMode = try c.decodeIfPresent(Int.self, forKey: .envScrunchMode) ?? 0
-        envScrunchStrength = try c.decodeIfPresent(Float.self, forKey: .envScrunchStrength) ?? 0.8
-        envScrunchReach = try c.decodeIfPresent(Float.self, forKey: .envScrunchReach) ?? 0.75
-        envScrunchContain = try c.decodeIfPresent(Int.self, forKey: .envScrunchContain) ?? 0
-        envScrunchContainFeather = try c.decodeIfPresent(Float.self, forKey: .envScrunchContainFeather) ?? 0.1
-        zoomFogCompensationEnabled = try c.decodeIfPresent(Bool.self, forKey: .zoomFogCompensationEnabled) ?? false
-        adaptiveRenderQualityEnabled = try c.decodeIfPresent(Bool.self, forKey: .adaptiveRenderQualityEnabled) ?? true
-    }
-
-    // Manual (not synthesized): CodingKeys carries a legacy `boundingShapeFogEnabled`
-    // key with no matching stored property (read-only migration in init(from:)),
-    // which blocks Encodable auto-synthesis.
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(baseFractalIterations, forKey: .baseFractalIterations)
-        try c.encode(baseMaxRaySteps, forKey: .baseMaxRaySteps)
-        try c.encode(resolutionScale, forKey: .resolutionScale)
-        try c.encode(renderQuality, forKey: .renderQuality)
-        try c.encode(tileSize, forKey: .tileSize)
-        try c.encode(debugHierarchical, forKey: .debugHierarchical)
-        try c.encode(coherentPacketEnabled, forKey: .coherentPacketEnabled)
-        try c.encode(computeTemporalReprojectionEnabled, forKey: .computeTemporalReprojectionEnabled)
-        try c.encode(foveationStrength, forKey: .foveationStrength)
-        try c.encode(smartAdvanceEnabled, forKey: .smartAdvanceEnabled)
-        try c.encode(coneMarchStrength, forKey: .coneMarchStrength)
-        try c.encode(coneCoverageAAEnabled, forKey: .coneCoverageAAEnabled)
-        try c.encode(overRelaxationMax, forKey: .overRelaxationMax)
-        try c.encode(distanceLODStrength, forKey: .distanceLODStrength)
-        try c.encode(shadowsEnabled, forKey: .shadowsEnabled)
-        try c.encode(boundingSphereSkipEnabled, forKey: .boundingSphereSkipEnabled)
-        try c.encode(boundingShapeRadius, forKey: .boundingShapeRadius)
-        try c.encode(boundingShapeFogMode, forKey: .boundingShapeFogMode)
-        try c.encode(boundingShapeShadowDepth, forKey: .boundingShapeShadowDepth)
-        try c.encode(boundingShapeType, forKey: .boundingShapeType)
-        try c.encode(boundToSpaceEnabled, forKey: .boundToSpaceEnabled)
-        try c.encode(boundToSpaceMode, forKey: .boundToSpaceMode)
-        try c.encode(boundSpaceWidth, forKey: .boundSpaceWidth)
-        try c.encode(boundSpaceDepth, forKey: .boundSpaceDepth)
-        try c.encode(boundSpaceHeight, forKey: .boundSpaceHeight)
-        try c.encode(boundAmbientStrength, forKey: .boundAmbientStrength)
-        try c.encode(envScrunchEnabled, forKey: .envScrunchEnabled)
-        try c.encode(envScrunchMode, forKey: .envScrunchMode)
-        try c.encode(envScrunchStrength, forKey: .envScrunchStrength)
-        try c.encode(envScrunchReach, forKey: .envScrunchReach)
-        try c.encode(envScrunchContain, forKey: .envScrunchContain)
-        try c.encode(envScrunchContainFeather, forKey: .envScrunchContainFeather)
-        try c.encode(zoomFogCompensationEnabled, forKey: .zoomFogCompensationEnabled)
-        try c.encode(adaptiveRenderQualityEnabled, forKey: .adaptiveRenderQualityEnabled)
-    }
 }

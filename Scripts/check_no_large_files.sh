@@ -4,9 +4,8 @@
 #
 # Guards against committing oversized binaries. Git history is append-only in
 # practice: once a large blob is pushed, every future clone pays for it forever
-# and removing it means rewriting history. This repo already carries ~766 MB of
-# packfiles, and a 218 MB screen recording was caught staged (but not yet
-# committed) during the 2026-08-02 audit — hence this gate.
+# and removing it means rewriting history. A 218 MB screen recording was caught
+# staged (but not yet committed) during the 2026-08-02 audit — hence this gate.
 #
 # Large media belongs outside the repo (or in Git LFS), not in a normal commit.
 #

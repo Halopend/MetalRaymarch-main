@@ -10,145 +10,103 @@ import os
 import AppKit
 #endif
 
-// MARK: - Custom Shader Box (runtime-compiled .threshfx → Mac/iPad)
-
-/// NSLock-guarded holder for the active runtime-compiled custom `MTLLibrary` and
-/// its `EmbeddedFormula.shortHash`, plus the per-renderer `CustomShaderCompiler`.
-///
-/// `ViewportRenderer` is a plain class touched from two threads — the render
-/// thread reads `library`/`hash` every frame (in `resolveActivePipeline`), while
-/// the activation handler writes them after an off-thread compile — so this box
-/// serializes those accesses. It mirrors the visionOS `CustomShaderState`, and
-/// because it owns the compile logic the activation handler can capture only
-/// Sendable values (box + cache + device), never the non-Sendable renderer.
-final class ViewportCustomShaderBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _library: MTLLibrary?
-    private var _hash: String?
-    private var _compiler: CustomShaderCompiler?
-    /// Bumped on every `activate` entry. A compile that finishes after a newer
-    /// activation started must not publish: without this, two overlapping
-    /// compiles (a dismissed editor's draft vs. a freshly selected scene) race
-    /// and the one that finishes LAST wins regardless of which was requested
-    /// last.
-    private var _activationGeneration: UInt64 = 0
-
-    /// The active custom library, or nil when no custom formula is installed.
-    var library: MTLLibrary? { lock.lock(); defer { lock.unlock() }; return _library }
-    /// `shortHash` of the active custom formula (used in the `CX{hash}_` cache key).
-    var hash: String? { lock.lock(); defer { lock.unlock() }; return _hash }
-
-    /// Atomic read of (library, hash) under a single lock. The render thread uses
-    /// this so the cache-key hash and the build library always come from the SAME
-    /// activation — two separate getter calls could otherwise tear if an
-    /// activation lands between them (caching a library-B pipeline under hash-A).
-    func snapshot() -> (library: MTLLibrary?, hash: String?) {
-        lock.lock(); defer { lock.unlock() }; return (_library, _hash)
+/// Native shells share construction and handler installation; drawable/input
+/// acquisition and platform event handling remain in their coordinators.
+@MainActor
+private func configureViewport(_ view: MTKView, appModel: AppModel,
+                               inputController: ViewportInputAccumulator,
+                               ownerID: ObjectIdentifier, renderer: inout ViewportRenderer?) {
+    // Take ownership before touching any renderer-facing app state, so
+    // the outgoing coordinator's deferred teardown can tell that this
+    // state is no longer its to clear.
+    appModel.viewportCoordinatorID = ownerID
+    appModel.rendererStartupWarmupComplete = false
+    guard let device = view.device,
+          let metalLayer = view.layer as? CAMetalLayer else { return }
+    metalLayer.device = device
+    metalLayer.pixelFormat = view.colorPixelFormat
+    metalLayer.framebufferOnly = true
+    if view.drawableSize.width > 1, view.drawableSize.height > 1 {
+        metalLayer.drawableSize = view.drawableSize
     }
-
-    private func sharedCompiler(device: MTLDevice) -> CustomShaderCompiler {
-        lock.lock(); defer { lock.unlock() }
-        if let existing = _compiler { return existing }
-        let made = CustomShaderCompiler(device: device)
-        _compiler = made
-        return made
+    // Ask the compositor for EDR; actual headroom is read per frame in
+    // draw(in:) and fed to the shader's display mapping.
+    #if os(iOS)
+    metalLayer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+    #endif
+    metalLayer.wantsExtendedDynamicRangeContent = true
+    renderer = ViewportRenderer(device: device,
+                                appModel: appModel,
+                                inputController: inputController,
+                                metalLayer: metalLayer,
+                                colorPixelFormat: view.colorPixelFormat,
+                                depthPixelFormat: view.depthStencilPixelFormat,
+                                clearColor: view.clearColor)
+    renderer?.drawableSizeDidChange(view.drawableSize)
+    // Warmup completes when the generic pipeline has compiled (off the
+    // main thread). Until then the root shows a "compiling shaders"
+    // state instead of a frozen app.
+    renderer?.genericPipelineSlot.setOnReady { [appModel] in
+        appModel.markViewportStartupComplete(ownerID: ownerID)
     }
-
-    private func set(library: MTLLibrary?, hash: String?) {
-        lock.lock(); _library = library; _hash = hash; lock.unlock()
+    // Compile + activate runtime `.threshfx` formulas on Mac/iPad (was
+    // visionOS-only). Binding here triggers the handler's didSet, which
+    // re-activates any formula loaded before the view existed.
+    if let renderer {
+        appModel.prepareSurfaceEffectHandler = renderer.surfaceEffectPreparer(renderSettings: appModel.renderSettings)
+        appModel.activateEmbeddedFormulaHandler = renderer.embeddedFormulaActivator(renderSettings: appModel.renderSettings)
+        appModel.forceShaderRecompileHandler = renderer.shaderRecompiler(appModel: appModel)
+        // Browse-tab prewarm: compile custom formulas into the SAME
+        // compiler cache the activator installs from, so tapping a
+        // prewarmed scene skips the ~10–40 s compile.
+        appModel.warmCustomFormulaLibraryHandler = renderer.customFormulaPrecompiler(renderSettings: appModel.renderSettings)
     }
-
-    private func nextActivationGeneration() -> UInt64 {
-        lock.lock(); defer { lock.unlock() }
-        _activationGeneration &+= 1
-        return _activationGeneration
-    }
-
-    private func isCurrentActivation(_ generation: UInt64) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return _activationGeneration == generation
-    }
-
-    /// Compile + install a custom embedded formula (or pass nil to deactivate).
-    /// The compile runs on the `CustomShaderCompiler` actor — off the render
-    /// and main threads. Library + hash are published together under one lock
-    /// so a frame never sees library-A with hash-B. NOTE: the synthesized
-    /// source is ~400 KB (full renderer scaffolding + the embedded DE), so a
-    /// COLD compile takes tens of seconds on current Apple Silicon
-    /// (~26–33 s on an M1 Pro, measured 2026-09); the Custom Scenes browse
-    /// tab prewarms formulas so taps can hit the compiler's cache.
-    func activate(_ formula: EmbeddedFormula?,
-                  warpStackSource: String? = nil,
-                  warpStackSignature: String = "s0",
-                  device: MTLDevice,
-                  cache: ViewportSpecializedPipelineCache) async throws {
-        // Effect set = optional .threshfx (fractal DE OR space warp) + the composable
-        // transform-stack codegen. Key the library + pipelines by the combined hash so
-        // distinct effect sets never alias. A built-in fractal + non-empty stack rides
-        // a custom library exactly as a .threshfx warp on a built-in does.
-        let activation = nextActivationGeneration()
-        let isWarp = (formula?.effectKind == .spaceWarp)
-        let fractalEffect = isWarp ? nil : formula
-        let warpEffect = isWarp ? formula : nil
-        let hasEffect = (formula != nil) || (warpStackSource != nil)
-        guard hasEffect else {
-            set(library: nil, hash: nil)
-            cache.evict(prefix: "CX")   // drop every custom pipeline → back to default library
-            return
+    appModel.viewportCommandHandler = { [weak inputController] command in
+        switch command {
+        case .resetViewport: inputController?.requestReset()
+        case .toggleRadialMenu, .dismissRadialMenu, .openAnimationEditor,
+             .toggleAnimationPlayback, .selectRoute: break
         }
-        let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, warpStackSignature: warpStackSignature)
-        if hash == newHash, library != nil { return }   // unchanged → no-op
-        let compiled = try await sharedCompiler(device: device).library(forFractal: fractalEffect, spaceWarp: warpEffect,
-                                                                        warpStackSource: warpStackSource, warpStackSignature: warpStackSignature)
-        // The caller was cancelled (e.g. the formula editor was dismissed) or a
-        // newer activation has since started: leave whatever is current alone.
-        try Task.checkCancellation()
-        guard isCurrentActivation(activation) else { throw CancellationError() }
-        if let old = hash, old != newHash {
-            cache.evict(prefix: "CX\(old)_")   // retire the previous effect's pipelines
+    }
+}
+
+// MARK: - Native pipeline adapter for shared custom-shader activation
+
+extension CustomShaderSession {
+    @discardableResult
+    func activate(_ formula: EmbeddedFormula?, surfaceEffect: SurfaceEffectConfig = .standard,
+                  device: MTLDevice, builder: ViewportSpecializedPipelineBuilder,
+                  force: Bool = false) async throws -> SceneShaderBinding? {
+        try await prepare(formula, surfaceEffect: surfaceEffect, device: device, force: force) {
+            try await builder.prepareGeneric(library: $0, hash: $1)
+        }.binding
+    }
+
+    func prewarm(_ formula: EmbeddedFormula, surfaceEffect: SurfaceEffectConfig = .standard,
+                 device: MTLDevice, builder: ViewportSpecializedPipelineBuilder) async throws {
+        try await prewarm(formula, surfaceEffect: surfaceEffect, device: device) {
+            try await builder.prepareGeneric(library: $0, hash: $1)
         }
-        set(library: compiled, hash: newHash)
     }
 
-    /// Compile `formula`'s MTLLibrary into the shared compiler cache WITHOUT
-    /// installing it. Backs `AppModel.warmCustomFormulaLibraryHandler`: the
-    /// Custom Scenes browse tab prewarms the formulas on screen so a tap hits
-    /// the cache instead of a ~10–40 s compile. Arguments must match
-    /// `activate`'s exactly (same effect-set split + stack signature) so the
-    /// produced combined hash — and therefore the cached entry — is the one
-    /// the eventual activation reuses.
-    func prewarm(_ formula: EmbeddedFormula,
-                 warpStackSource: String?,
-                 warpStackSignature: String,
-                 device: MTLDevice) async throws {
-        let isWarp = (formula.effectKind == .spaceWarp)
-        _ = try await sharedCompiler(device: device).library(
-            forFractal: isWarp ? nil : formula,
-            spaceWarp: isWarp ? formula : nil,
-            warpStackSource: warpStackSource,
-            warpStackSignature: warpStackSignature)
-    }
-
-    /// Debug "Force Recompile": drop every cached specialized pipeline and the
-    /// compiled custom library, then recompile + reinstall `formula` from source
-    /// (`nil` = a built-in fractal, nothing to recompile). The cleared pipelines
-    /// rebuild lazily in `resolveActivePipeline`, so this is safe to call while
-    /// the render thread is live. Returns a short status summary for the UI.
     func forceRecompile(formula: EmbeddedFormula?,
                         device: MTLDevice,
-                        cache: ViewportSpecializedPipelineCache) async -> String {
+                        cache: ViewportSpecializedPipelineCache,
+                        builder: ViewportSpecializedPipelineBuilder,
+                        renderSettings: RenderSettings) async -> String {
         cache.evict(prefix: "")                       // drop ALL specialized pipelines
-        await sharedCompiler(device: device).evictAll()  // force a true source recompile
-        set(library: nil, hash: nil)                  // bypass activate()'s no-op guard
+        await compiler(for: device).evictAll()  // force a true source recompile
 
-        guard let formula else {
+        guard formula != nil || renderSettings.surfaceEffect.customEffect != nil else {
             return "Cleared the pipeline cache — rebuilding on next frames."
         }
         do {
-            try await activate(formula, device: device, cache: cache)
-            return "Recompiled '\(formula.name)' and cleared the pipeline cache."
+            if let prepared = try await activate(formula, surfaceEffect: renderSettings.surfaceEffect, device: device, builder: builder, force: true) {
+                renderSettings.registerPreparedShader(prepared, for: formula)
+            }
+            return "Recompiled '\(formula?.name ?? renderSettings.surfaceEffect.effect?.name ?? "Surface")' and cleared the pipeline cache."
         } catch {
-            return "⚠️ Recompile of '\(formula.name)' failed: \(error.localizedDescription)"
+            return "⚠️ Recompile of '\(formula?.name ?? "Surface")' failed: \(error.localizedDescription)"
         }
     }
 }
@@ -220,71 +178,15 @@ struct ThresholdMacRenderView: NSViewRepresentable {
 
         @MainActor
         func configure(_ view: MTKView) {
-            // Take ownership before touching any renderer-facing app state, so
-            // the outgoing coordinator's deferred teardown can tell that this
-            // state is no longer its to clear.
-            appModel.viewportCoordinatorID = ObjectIdentifier(self)
-            appModel.rendererStartupWarmupComplete = false
-            guard let device = view.device,
-                  let metalLayer = view.layer as? CAMetalLayer else { return }
-            metalLayer.device = device
-            metalLayer.pixelFormat = view.colorPixelFormat
-            metalLayer.framebufferOnly = true
-            if view.drawableSize.width > 1, view.drawableSize.height > 1 {
-                metalLayer.drawableSize = view.drawableSize
-            }
-            // Ask the compositor for EDR; actual headroom is read per frame in
-            // draw(in:) and fed to the shader's display mapping.
-            metalLayer.wantsExtendedDynamicRangeContent = true
-            renderer = ViewportRenderer(device: device,
-                                            appModel: appModel,
-                                            inputController: inputAccumulator,
-                                            metalLayer: metalLayer,
-                                            colorPixelFormat: view.colorPixelFormat,
-                                            depthPixelFormat: view.depthStencilPixelFormat,
-                                            clearColor: view.clearColor)
-            renderer?.drawableSizeDidChange(view.drawableSize)
-            // Warmup completes when the generic pipeline has compiled (off the
-            // main thread). Until then the root shows a "compiling shaders"
-            // state instead of a frozen app.
-            renderer?.genericPipelineSlot.setOnReady { [appModel] in
-                appModel.rendererStartupWarmupComplete = true
-            }
-            // Compile + activate runtime `.threshfx` formulas on Mac/iPad (was
-            // visionOS-only). Binding here triggers the handler's didSet, which
-            // re-activates any formula loaded before the view existed.
-            if let renderer {
-                appModel.activateEmbeddedFormulaHandler = renderer.embeddedFormulaActivator(renderSettings: appModel.renderSettings)
-                appModel.forceShaderRecompileHandler = renderer.shaderRecompiler(appModel: appModel)
-                // Browse-tab prewarm: compile custom formulas into the SAME
-                // compiler cache the activator installs from, so tapping a
-                // prewarmed scene skips the ~10–40 s compile.
-                appModel.warmCustomFormulaLibraryHandler = renderer.customFormulaPrecompiler(renderSettings: appModel.renderSettings)
-            }
-            appModel.viewportCommandHandler = { [weak inputAccumulator] command in
-                switch command {
-                case .resetViewport: inputAccumulator?.requestReset()
-                case .toggleRadialMenu, .dismissRadialMenu, .openAnimationEditor,
-                     .toggleAnimationPlayback, .selectRoute: break
-                }
-            }
+            configureViewport(view, appModel: appModel, inputController: inputAccumulator,
+                              ownerID: ObjectIdentifier(self), renderer: &renderer)
         }
 
         func tearDown() {
             inputAccumulator.setFocus(false)
             renderer = nil
             Task { @MainActor [appModel, ownerID = ObjectIdentifier(self)] in
-                // A replacement viewport may have configured itself while this
-                // hop was pending. Clearing its handlers and warm-up flag would
-                // leave a live renderer behind a startup cover that never
-                // lifts, with no input reaching it.
-                guard appModel.viewportCoordinatorID == ownerID else { return }
-                appModel.viewportCoordinatorID = nil
-                appModel.activateEmbeddedFormulaHandler = nil
-                appModel.forceShaderRecompileHandler = nil
-                appModel.warmCustomFormulaLibraryHandler = nil
-                appModel.viewportCommandHandler = nil
-                appModel.rendererStartupWarmupComplete = false
+                appModel.clearViewportRendererHandlers(ownerID: ownerID)
             }
         }
 
@@ -355,38 +257,6 @@ private final class NonBlockingDrawableProvider: @unchecked Sendable {
     }
 }
 #endif
-
-/// Transfers a fully compiled fluid renderer from a private build queue.
-private final class ViewportNavierPipelineSlot: @unchecked Sendable {
-    private let lock = NSLock()
-    private var requested = false
-    private var ready: NavierStrokesRenderer?
-    private let queue = DispatchQueue(
-        label: "com.polinate.threshold.viewport-navier-pipelines", qos: .utility)
-
-    // The builder exclusively owns the renderer until publication under the
-    // lock. Taking it transfers ownership to the render loop; the builder never
-    // accesses it again. Failed builds stay disabled rather than retry per frame.
-    func takeOrRequest(device: MTLDevice, colorFormat: MTLPixelFormat) -> NavierStrokesRenderer? {
-        lock.lock()
-        let result = ready
-        ready = nil
-        let shouldRequest = !requested
-        requested = true
-        lock.unlock()
-        if shouldRequest {
-            queue.async { [self] in
-                let renderer = NavierStrokesRenderer(device: device)
-                guard renderer.ensurePipelines(),
-                      renderer.ensureCompositeFragmentPipeline(colorFormat: colorFormat) else { return }
-                lock.lock()
-                ready = renderer
-                lock.unlock()
-            }
-        }
-        return result
-    }
-}
 
 /// Owns the asynchronously compiled generic (unspecialized) `fragmentShaderMono`
 /// pipeline. On a cold GPU shader cache that single compile takes several
@@ -471,35 +341,6 @@ final class ViewportRenderer {
         var currentInvViewProj: matrix_float4x4
         var currentViewProjNoJitter: matrix_float4x4
         var previousViewProjNoJitter: matrix_float4x4
-    }
-
-    /// Mirrors the blit parameters in Shaders.metal. Edge detection is deferred to
-    /// the full-resolution MetalFX resolve so its outline is measured in output
-    /// pixels instead of being enlarged with the low-resolution source image.
-    private struct ViewportBlitParams {
-        /// x = enabled window radius (0 means off), y = strength,
-        /// z = threshold, w = softness.
-        var edge: SIMD4<Float> = .zero
-        /// x = enabled, y = blend amount, z = kernel dimension, w = reserved.
-        var convolution: SIMD4<Float> = .zero
-        var kernel0: SIMD4<Float> = .zero
-        var kernel1: SIMD4<Float> = .zero
-        var kernel2: SIMD4<Float> = .zero
-        var kernel3: SIMD4<Float> = .zero
-        var kernel4: SIMD4<Float> = .zero
-        var kernel5: SIMD4<Float> = .zero
-        var kernel6: SIMD4<Float> = .zero
-
-        mutating func setKernel(_ values: [Float]) {
-            let padded = Array(values.prefix(25)) + Array(repeating: 0, count: max(0, 25 - values.count))
-            kernel0 = SIMD4(padded[0], padded[1], padded[2], padded[3])
-            kernel1 = SIMD4(padded[4], padded[5], padded[6], padded[7])
-            kernel2 = SIMD4(padded[8], padded[9], padded[10], padded[11])
-            kernel3 = SIMD4(padded[12], padded[13], padded[14], padded[15])
-            kernel4 = SIMD4(padded[16], padded[17], padded[18], padded[19])
-            kernel5 = SIMD4(padded[20], padded[21], padded[22], padded[23])
-            kernel6 = SIMD4(padded[24], 0, 0, 0)
-        }
     }
 
     private struct TemporalInvalidationKey: Equatable {
@@ -590,16 +431,47 @@ final class ViewportRenderer {
     }()
     nonisolated(unsafe) static var benchAblateMode: UInt32 = benchAblateModeEnvDefault
 
-    /// Fractal distance seed cache (conservative distance-field grids),
-    /// opt-in via THRESHOLD_DIST_CACHE=1 while its lookup representation is
-    /// performance-tested across the Mandelbox parameter range.
-    private static let distCacheRequested =
-        ProcessInfo.processInfo.environment["THRESHOLD_DIST_CACHE"] == "1"
-    private var distCache: FractalDistanceCache?
-    private var distCacheInitAttempted = false
-    /// Exact seed selected for the frame. Partial seeds request one bounded bake
-    /// slab and remain shader-disabled; complete seeds expose `renderBuffer`.
-    private var distCacheFrameState: FractalDistanceCache.FrameState?
+    /// Benchmark-only device-parity anchor (THRESHOLD_BENCHMARK_DEVICE_PARITY=1):
+    /// bake FC_QUALITY_MODE, FC_SHADOW_ITERATIONS and FC_HAS_HANDFIELD into the
+    /// Mac specialized pipeline with the visionOS rule (`FragmentPipelineIdentity`),
+    /// so a Mac launch measures the shadow/AO tier and DE tail Vision Pro actually
+    /// compiles. The harness also applies the visionOS safety-bubble default.
+    /// Always false outside a THRESHOLD_BENCHMARK run, so no shipped image changes.
+    /// Benchmark-only A/B lever: THRESHOLD_BENCHMARK_FC_SKIP=warpMask,scenePrimitives,bubbleSphere,smartAdvance
+    /// leaves the named function constants undefined (their runtime path) so each
+    /// specialization can be measured alone on one binary. Empty outside a benchmark.
+    private static let benchSkippedConstants: Set<String> = BenchmarkMode.isActive
+        ? Set((ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_FC_SKIP"] ?? "")
+            .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+        : []
+    static func benchSkipsConstant(_ name: String) -> Bool { benchSkippedConstants.contains(name) }
+    static let benchBakesConeCoverageAA: Bool = BenchmarkMode.isActive
+        && ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_FC_BAKE"] == "coneCoverageAA"
+
+    /// Benchmark-only (THRESHOLD_BENCHMARK_HAND=1, with device parity): one
+    /// synthetic tracked palm 0.45 m in front of the camera, so the hand-field
+    /// DE tail and its normal-path gate can be measured without ARKit.
+    static let benchSyntheticHand: Bool = BenchmarkMode.isActive
+        && ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_HAND"] == "1"
+
+    private static func benchHandField(settings: RenderSettingsSnapshot,
+                                       inverseModelView: matrix_float4x4,
+                                       effectiveScale: Float) -> HandFieldParams {
+        var hand = HandFieldParams.off
+        guard settings.handAttractionEnabled else { return hand }
+        hand.enabled = 1
+        hand.radius = settings.handAttractionRadius / max(effectiveScale, 0.001)
+        hand.strength = settings.handAttractionStrength
+        hand.pocketEnabled = settings.handAttractionPocketEnabled ? 1 : 0
+        hand.shape = SIMD4<Float>(settings.handAttractionBallScale, settings.handAttractionSoftness,
+                                  settings.handAttractionPocketSize, settings.handAttractionPocketSoftness)
+        let palm = inverseModelView * SIMD4<Float>(0.15, -0.2, -0.45, 1)
+        hand.leftHand = SIMD4<Float>(palm.x, palm.y, palm.z, 1)
+        return hand
+    }
+
+    static let benchDeviceParity: Bool = BenchmarkMode.isActive
+        && ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_DEVICE_PARITY"] == "1"
 
     private static let alignedUniformsSize = (MemoryLayout<UniformsArray>.size + 0xFF) & -0x100
     private static let maxBuffersInFlight = 2
@@ -624,9 +496,9 @@ final class ViewportRenderer {
     /// `setDepthClipMode(.clamp)` there trips
     /// `MTLValidateFeatureSupport: 'Depth Clip Mode is not supported on this
     /// device'` and aborts the process the moment API validation is on, which is
-    /// Xcode's Debug default. Skipping it costs only the zoomed-in background
-    /// hole described at the call site, and only in the Simulator; every real
-    /// device keeps the clamp.
+    /// Xcode's Debug default. screenshotVertexShader clamps the proxy's far
+    /// depth before rasterization so zoomed-in scenes still cover the screen
+    /// without this API. Real devices also keep the hardware clamp.
     private static let supportsDepthClamp: Bool = {
         #if targetEnvironment(simulator)
         false
@@ -644,7 +516,6 @@ final class ViewportRenderer {
     private static let keyboardMoveSpeed: Float = 1.6
 
     private let device: MTLDevice
-    private let benchySDFAsset: BenchySDFGPUAsset
     private let metalLayer: CAMetalLayer
     #if os(iOS)
     private let drawableProvider: NonBlockingDrawableProvider
@@ -673,9 +544,11 @@ final class ViewportRenderer {
     private let specializedPipelineBuilder: ViewportSpecializedPipelineBuilder
     /// Holds the active runtime-compiled custom (`.threshfx`) library + hash.
     /// Read on the render thread, written by the activation handler; guarded.
-    private let customShaderBox = ViewportCustomShaderBox()
+    private let customShaderBox = CustomShaderSession()
     private let spatialUpscaler: ViewportSpatialUpscaler
     private let temporalUpscaler: ViewportTemporalUpscaler
+    /// Frame-to-frame march warm start; see MarchGuide.swift.
+    private let marchGuide: MarchGuide
     private var blitPipelineState: MTLRenderPipelineState? { genericPipelineSlot.blit }
     private var motionPipelineState: MTLRenderPipelineState? { genericPipelineSlot.motion }
     private let clearColor: MTLClearColor
@@ -686,12 +559,17 @@ final class ViewportRenderer {
     private let meshBindings: [CachedMeshBinding]
     private let uniformBuffers: [MTLBuffer]
     /// Per-frame GPU atomic counters
-    /// [stepSum, hitCount, atlasQueries, atlasInGrid, atlasSkips]
-    /// for live step profiling and opt-in atlas diagnostics,
+    /// [stepSum, hitCount] for live step profiling,
     /// ringed alongside `uniformBuffers` so the completion handler can read a slot
     /// the GPU has finished with. Bound every frame; only written by the shader
     /// when profiling is armed (see fragmentShaderMono / benchCollectSteps).
     private let benchCounterBuffers: [MTLBuffer]
+    /// {stepSum, hitCount, allRayStepSum, rayCount, missStepSum,
+    /// marchedMissCount}; the last four only fill when `benchCountsAllRays`.
+    private static let benchCounterWords = 6
+    /// Harness switch, `THRESHOLD_BENCHMARK_ALL_STEPS=1`: also count the march
+    /// steps of rays that miss (one more atomic per pixel, so not on by default).
+    private static let benchCountsAllRays = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_ALL_STEPS"] == "1"
     private let inFlightSemaphore = DispatchSemaphore(value: maxBuffersInFlight)
     private let baseRotationMatrix = matrix4x4_rotation(radians: -.pi / 2, axis: [0, 1, 0])
     private let startTime = CACurrentMediaTime()
@@ -716,23 +594,6 @@ final class ViewportRenderer {
     private var depthTexture: MTLTexture?
     private var nativePostProcessTexture: MTLTexture?
     private let basicUpscaleTarget = ViewportScaledRenderTarget()
-
-    // ═════════════════════════════════════════════════════════════════════════
-    // NAVIER STROKES (2D fluid post-process layer)
-    // Stateful sim fields + pipelines live in `NavierStrokesRenderer`. While
-    // the layer is active, the path's final blit (with its edge/convolution
-    // filters) draws into `navierStrokesSourceTexture` instead of the drawable,
-    // the sim advances, and the `navierCompositeFragment` pass composites the
-    // filtered source along the fluid into the drawable. Order of operations on
-    // this path is therefore: raymarch → MetalFX → filters → FLUID → drawable.
-    // The composite blend is 0 while a gust gate is closed — the plain blit
-    // then presents the filtered source untouched (identity bypass).
-    // ═════════════════════════════════════════════════════════════════════════
-    private var navierStrokesRenderer: NavierStrokesRenderer?
-    private let navierPipelineSlot = ViewportNavierPipelineSlot()
-    private var navierStrokesSourceTexture: MTLTexture?
-    private var navierStrokesCompositePipeline: MTLRenderPipelineState?
-    private var navierStrokesCompositePipelineColorFormat: MTLPixelFormat?
 
     /// Counts down after a GPU command buffer error. While non-zero, draws are
     /// skipped to let the GPU recover before new submissions are attempted.
@@ -776,7 +637,6 @@ final class ViewportRenderer {
           depthPixelFormat: MTLPixelFormat,
           clearColor: MTLClearColor) {
         self.device = device
-        self.benchySDFAsset = BenchySDFGPUAsset(device: device)
         self.metalLayer = metalLayer
         #if os(iOS)
         self.drawableProvider = NonBlockingDrawableProvider(layer: metalLayer)
@@ -839,6 +699,8 @@ final class ViewportRenderer {
                                                colorFormat: colorPixelFormat,
                                                depthFormat: depthPixelFormat)
 
+        marchGuide = MarchGuide(device: device)
+
         let depthDescriptor = MTLDepthStencilDescriptor()
         depthDescriptor.depthCompareFunction = .less
         depthDescriptor.isDepthWriteEnabled = true
@@ -851,7 +713,7 @@ final class ViewportRenderer {
             guard let buffer = device.makeBuffer(length: Self.alignedUniformsSize, options: .storageModeShared) else { return nil }
             buffer.label = "ThresholdMac Uniforms \(index)"
             buffers.append(buffer)
-            guard let benchBuffer = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 11, options: .storageModeShared) else { return nil }
+            guard let benchBuffer = device.makeBuffer(length: MemoryLayout<UInt32>.stride * Self.benchCounterWords, options: .storageModeShared) else { return nil }
             benchBuffer.label = "ThresholdMac BenchCounters \(index)"
             benchBuffers.append(benchBuffer)
         }
@@ -879,7 +741,6 @@ final class ViewportRenderer {
     /// used by `captureBenchmarkBytes` so PNG regression captures are
     /// phase-deterministic. Always nil outside the harness.
     private var benchFixedTime: Float?
-    private var didLogDistCacheProfile = false
 
     /// During a pinned-time capture, also pin the CPU-accumulated color-cycle
     /// phases (they integrate ∫speed·dt across the run, so they land at a
@@ -903,7 +764,7 @@ final class ViewportRenderer {
     /// the CAMetalLayer drawable / MTKView display link / MetalFX so a benchmark
     /// can run continuously with no on-screen window.
     private func encodeBenchmarkPass(color: MTLTexture, depth: MTLTexture, appModel: AppModel)
-        -> (gpuMs: Double, cpuEncodeMs: Double, avgSteps: Double)? {
+        -> (gpuMs: Double, cpuEncodeMs: Double, avgSteps: Double, allRaySteps: Double, missSteps: Double, marchedMisses: Double)? {
         let cpuStart = CACurrentMediaTime()
         let frameSlot = uniformBufferIndex
         let uniformBuffer = uniformBuffers[frameSlot]
@@ -912,25 +773,16 @@ final class ViewportRenderer {
 
         let benchBuffer = benchCounterBuffers[frameSlot]
         let collectSteps = BenchmarkManager.shared.shouldCollectSteps
-        if collectSteps { memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * 11) }
+        if collectSteps { memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * Self.benchCounterWords) }
 
         // Benchmarks render synchronously right after construction; give the
         // background generic-pipeline build a chance to land first.
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil else { return nil }
         guard let commandBuffer = commandQueue.makeCommandBuffer() else { return nil }
-        // Fractal distance cache: bake in the measured command buffer so the
-        // harness sees the cache's true amortized cost (rebake only on change).
-        if let distCache, let frame = distCacheFrameState {
-            distCache.encodePreparationIfNeeded(
-                commandBuffer: commandBuffer,
-                uniformBuffer: uniformBuffer,
-                frame: frame)
-        }
         guard let pipeline = resolveActivePipeline(appModel: appModel) else { return nil }
         let descriptor = makeOffscreenRenderPassDescriptor(color: color, depth: depth)
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return nil }
-        encodeRaymarch(into: encoder, pipeline: pipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
-        encoder.endEncoding()
+        guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: descriptor, pipeline: pipeline,
+                                 uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else { return nil }
         let cpuEncodeMs = (CACurrentMediaTime() - cpuStart) * 1000.0
 
         commandBuffer.commit()
@@ -938,34 +790,24 @@ final class ViewportRenderer {
 
         let gpuMs = max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0)
         var avgSteps = 0.0
+        var allRaySteps = 0.0
+        var missSteps = 0.0
+        var marchedMisses = 0.0
         if collectSteps {
-            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: 11)
+            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: Self.benchCounterWords)
             let hit = counters[1]
             avgSteps = hit > 0 ? Double(counters[0]) / Double(hit) : 0
-            if Self.benchAblateMode == 99,
-               !didLogDistCacheProfile,
-               counters[2] > 0 {
-                let inGridRate = 100.0 * Double(counters[3]) / Double(counters[2])
-                let hitRate = 100.0 * Double(counters[4]) / Double(counters[2])
-                let minPoint = SIMD3<Float>(
-                    -Float(bitPattern: counters[6]),
-                    -Float(bitPattern: counters[8]),
-                    -Float(bitPattern: counters[10]))
-                let maxPoint = SIMD3<Float>(
-                    Float(bitPattern: counters[5]),
-                    Float(bitPattern: counters[7]),
-                    Float(bitPattern: counters[9]))
-                print("[MandelboxAtlas] profile queries=\(counters[2]) inGrid=\(counters[3]) inGridRate=\(String(format: "%.2f", inGridRate))% skips=\(counters[4]) hitRate=\(String(format: "%.2f", hitRate))% transformedMin=\(minPoint) transformedMax=\(maxPoint)")
-                didLogDistCacheProfile = true
-            }
+            allRaySteps = counters[3] > 0 ? Double(counters[2]) / Double(counters[3]) : 0
+            marchedMisses = Double(counters[5])
+            missSteps = counters[5] > 0 ? Double(counters[4]) / Double(counters[5]) : 0
         }
-        return (gpuMs, cpuEncodeMs, avgSteps)
+        return (gpuMs, cpuEncodeMs, avgSteps, allRaySteps, missSteps, marchedMisses)
     }
 
     /// Perf-measurement path: renders into cached `.private` targets (no CPU
     /// readback overhead) and returns cost.
     func renderBenchmarkFrame(appModel: AppModel, width: Int, height: Int)
-        -> (gpuMs: Double, cpuEncodeMs: Double, avgSteps: Double)? {
+        -> (gpuMs: Double, cpuEncodeMs: Double, avgSteps: Double, allRaySteps: Double, missSteps: Double, marchedMisses: Double)? {
         guard width > 0, height > 0 else { return nil }
         drawableSize = CGSize(width: width, height: height)
 
@@ -996,6 +838,9 @@ final class ViewportRenderer {
         guard width > 0, height > 0 else { return nil }
         benchFixedTime = 5.0
         defer { benchFixedTime = nil }
+        // A warm-started frame depends on the frames before it; the capture is
+        // the perf gate's reference image, so it starts every ray cold.
+        if !MarchGuide.warmCaptures { marchGuide.invalidate() }
         drawableSize = CGSize(width: width, height: height)
         let cd = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: colorPixelFormat, width: width, height: height, mipmapped: false)
@@ -1035,7 +880,11 @@ final class ViewportRenderer {
             count -= 1
             return true
         }
-        if recovering { return }
+        if recovering {
+            // The failed command buffer may not have finished the guide pyramid.
+            marchGuide.invalidate()
+            return
+        }
 
         // Brackets the whole frame (every return path below) as one Instruments
         // signpost interval; see RenderSignposts.swift.
@@ -1173,24 +1022,9 @@ final class ViewportRenderer {
         // up firing.
         RenderTrace.traceGPU("GPU Frame", commandBuffer: commandBuffer)
 
-        // Convolution needs a readable source texture. Preserve the zero-cost
-        // native path unless a valid convolution or the Navier Strokes fluid
-        // layer is actually enabled (both blit through an offscreen source).
-        let needsOutputFilter = (sceneFrame.settings.convolutionEffect.isActive ||
-            sceneFrame.settings.navierStrokesEffect.isActive) &&
-            blitPipelineState != nil
-
-        // ── Navier Strokes (2D fluid post-process layer) ──
-        // While active, every path's final blit (with its filters) draws into
-        // `navierStrokesSourceTexture` instead of the drawable; the sim +
-        // composite chain then presents the fluid result (or an identity copy
-        // while a gust gate is closed). Order: raymarch → MetalFX → filters →
-        // FLUID → drawable.
-        let navierStrokesEffect = sceneFrame.settings.navierStrokesEffect
-        let navierStrokesActive = navierStrokesActive(navierStrokesEffect, drawable: drawable)
-        let blitDestination = navierStrokesActive
-            ? (ensureNavierStrokesSource(for: drawable) ?? drawable.texture)
-            : drawable.texture
+        // Convolution needs a readable source; other native frames draw directly.
+        let needsOutputFilter = sceneFrame.settings.convolutionEffect.isActive && blitPipelineState != nil
+        let blitDestination = drawable.texture
 
         // The direct (native-resolution) path renders straight into the drawable
         // and needs the drawable-sized depth target.
@@ -1245,15 +1079,6 @@ final class ViewportRenderer {
             deferEdgeDetection: didUpscale
         )
 
-        // Fractal distance cache: (re)bake before the render pass when a
-        // DE-shaping parameter changed. Same command buffer ⇒ never stale.
-        if let distCache, let frame = distCacheFrameState {
-            distCache.encodePreparationIfNeeded(
-                commandBuffer: commandBuffer,
-                uniformBuffer: uniformBuffer,
-                frame: frame)
-        }
-
         // Step profiling: zero this slot's counters before the GPU accumulates
         // into them, then read back the converged-ray average once the frame
         // completes. When off we still bind the buffer (the shader argument is
@@ -1261,11 +1086,11 @@ final class ViewportRenderer {
         let benchBuffer = benchCounterBuffers[frameSlot]
         let collectSteps = BenchmarkManager.shared.shouldCollectSteps
         if collectSteps {
-            memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * 11)
+            memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * Self.benchCounterWords)
         }
         commandBuffer.addCompletedHandler { [avgStepsHolder, benchBuffer, collectSteps] _ in
             guard collectSteps else { avgStepsHolder.withLock { $0 = 0 }; return }
-            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: 11)
+            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: 2)
             let hitCount = counters[1]
             let avg = hitCount > 0 ? Double(counters[0]) / Double(hitCount) : 0
             avgStepsHolder.withLock { $0 = avg }
@@ -1308,12 +1133,11 @@ final class ViewportRenderer {
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: temporalPass.color,
                                                                         depth: temporalPass.depth,
                                                                         storeDepth: true)
-            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: offscreenDescriptor) else {
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
                 commandBuffer.commit()
                 return
             }
-            encodeRaymarch(into: encoder, pipeline: activePipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
-            encoder.endEncoding()
 
             // 2. Motion-vector pass: reconstruct world position from depth and
             //    reproject through the previous frame's view-projection.
@@ -1342,8 +1166,7 @@ final class ViewportRenderer {
                                     jitterPixels: currentJitterPixels,
                                     forceReset: !wasTemporalActive)
 
-            // 4. Blit the upscaled output to the drawable (or the Navier
-            //    Strokes source while the fluid layer is active).
+            // 4. Blit the upscaled output to the drawable.
             let blitDescriptor = MTLRenderPassDescriptor()
             blitDescriptor.colorAttachments[0].texture = blitDestination
             blitDescriptor.colorAttachments[0].loadAction = .dontCare
@@ -1367,20 +1190,18 @@ final class ViewportRenderer {
             // 1. Raymarch into the low-resolution offscreen target.
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: spatialPass.color,
                                                                         depth: spatialPass.depth)
-            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: offscreenDescriptor) else {
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
                 commandBuffer.commit()
                 return
             }
-            encodeRaymarch(into: encoder, pipeline: activePipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
-            encoder.endEncoding()
 
             // 2. MetalFX spatial upscale → full-resolution output.
             if !usesBasicUpscale {
                 spatialUpscaler.encode(commandBuffer: commandBuffer)
             }
 
-            // 3. Blit the upscaled output to the drawable (or the Navier
-            //    Strokes source while the fluid layer is active).
+            // 3. Blit the upscaled output to the drawable.
             let blitDescriptor = MTLRenderPassDescriptor()
             blitDescriptor.colorAttachments[0].texture = blitDestination
             blitDescriptor.colorAttachments[0].loadAction = .dontCare
@@ -1404,15 +1225,13 @@ final class ViewportRenderer {
                   let sourceTexture = ensureNativePostProcessTexture(for: drawable),
                   let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height) {
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: sourceTexture, depth: depth)
-            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: offscreenDescriptor) else {
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
                 commandBuffer.commit()
                 return
             }
-            encodeRaymarch(into: encoder, pipeline: activePipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
-            encoder.endEncoding()
 
-            // Blit the raymarch output through the output filters (or into the
-            // Navier Strokes source while the fluid layer is active).
+            // Blit the raymarch output through the output filters to the drawable.
             let blitDescriptor = MTLRenderPassDescriptor()
             blitDescriptor.colorAttachments[0].texture = blitDestination
             blitDescriptor.colorAttachments[0].loadAction = .dontCare
@@ -1433,52 +1252,13 @@ final class ViewportRenderer {
 
             wasTemporalActive = false
         } else if let directPassDescriptor {
-            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: directPassDescriptor) else {
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: directPassDescriptor, pipeline: activePipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
                 commandBuffer.commit()
                 return
             }
-            encodeRaymarch(into: encoder, pipeline: activePipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
-            encoder.endEncoding()
 
             wasTemporalActive = false
-        }
-
-        // ── Navier Strokes (2D fluid post-process layer) ──
-        // The path blits drew the filtered image into the fluid source; the
-        // sim + composite chain presents the fluid result. When the composite
-        // is bypassed this frame (gust gate closed / sim skipped), an identity
-        // blit still copies the filtered source into the drawable — the layer
-        // never leaves the drawable holding stale content.
-        if navierStrokesActive, let strokesSource = navierStrokesSourceTexture {
-            let composited = encodeNavierStrokesComposite(
-                commandBuffer: commandBuffer,
-                drawable: drawable,
-                source: strokesSource,
-                effect: navierStrokesEffect,
-                deltaTime: Float(min(sceneFrame.deltaTime, 1.0 / 15.0)),
-                beatIntensity: sceneFrame.settings.beatIntensity
-            )
-            if !composited {
-                if let blitEncoder = commandBuffer.makeBlitCommandEncoder() {
-                    blitEncoder.label = "Navier Strokes Bypass Copy"
-                    blitEncoder.copy(
-                        from: strokesSource,
-                        sourceSlice: 0,
-                        sourceLevel: 0,
-                        sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
-                        sourceSize: MTLSize(
-                            width: min(strokesSource.width, drawable.texture.width),
-                            height: min(strokesSource.height, drawable.texture.height),
-                            depth: 1
-                        ),
-                        to: drawable.texture,
-                        destinationSlice: 0,
-                        destinationLevel: 0,
-                        destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
-                    )
-                    blitEncoder.endEncoding()
-                }
-            }
         }
 
         commandBuffer.present(drawable)
@@ -1493,8 +1273,34 @@ final class ViewportRenderer {
         }
     }
 
-    /// Encodes the raymarch draw into an active render encoder. Shared by the
-    /// direct (native) and offscreen (upscaled) render passes.
+    /// Encodes one complete raymarch render pass plus the march-guide work
+    /// around it: clear this frame's guide cells, draw, then reduce them into
+    /// the pyramid the next frame reads. Shared by every viewport path (direct,
+    /// upscaled, filtered, benchmark). Returns false when the render encoder
+    /// could not be created; nothing was drawn.
+    private func encodeRaymarchPass(commandBuffer: MTLCommandBuffer,
+                                    descriptor: MTLRenderPassDescriptor,
+                                    pipeline: MTLRenderPipelineState,
+                                    uniformBuffer: MTLBuffer,
+                                    benchBuffer: MTLBuffer) -> Bool {
+        let target = descriptor.colorAttachments[0].texture
+        let uniforms = uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0
+        let guideParams = marchGuide.beginFrame(uniforms: uniforms,
+                                                width: target?.width ?? 1,
+                                                height: target?.height ?? 1)
+        marchGuide.encodeClear(commandBuffer: commandBuffer)
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
+            marchGuide.invalidate()
+            return false
+        }
+        marchGuide.bind(to: encoder, params: guideParams)
+        encodeRaymarch(into: encoder, pipeline: pipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
+        encoder.endEncoding()
+        marchGuide.encodeReduce(commandBuffer: commandBuffer)
+        return true
+    }
+
+    /// Encodes the raymarch draw into an active render encoder.
     private func encodeRaymarch(into encoder: MTLRenderCommandEncoder,
                                 pipeline: MTLRenderPipelineState,
                                 uniformBuffer: MTLBuffer,
@@ -1509,7 +1315,8 @@ final class ViewportRenderer {
         // punching a background hole that widens as you zoom. Clamp depth instead of
         // clipping so the proxy always covers the screen; the fragment shader writes
         // its own per-pixel hit depth anyway, so clamped proxy z is inert.
-        // Guarded: the Simulator has no depth clamp and aborts under API validation.
+        // The mono vertex shader also clamps far depth, preserving proxy coverage
+        // on Simulator, where this API aborts under validation.
         if Self.supportsDepthClamp {
             encoder.setDepthClipMode(.clamp)
         }
@@ -1518,14 +1325,6 @@ final class ViewportRenderer {
         }
         encoder.setVertexBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
         encoder.setFragmentBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
-        // Fractal distance cache grid is also bindless (GPU address in the
-        // uniforms) — declare residency whenever it's enabled this frame.
-        if let buffer = distCacheFrameState?.renderBuffer {
-            encoder.useResource(buffer, usage: .read, stages: .fragment)
-        }
-        if let buffer = benchySDFAsset.buffer {
-            encoder.useResource(buffer, usage: .read, stages: .fragment)
-        }
         // fragmentShaderMono declares benchCounters at this index; bind every
         // frame so the argument is satisfied even when profiling is off.
         encoder.setFragmentBuffer(benchBuffer, offset: 0, index: BufferIndex.benchCounters.rawValue)
@@ -1569,7 +1368,6 @@ final class ViewportRenderer {
         // See Context/ACCIDENTAL_SPHERE_PROJECTION.md.
         let geomIterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
         let iterations = Int32(geomIterations)
-        let raySteps = Int32(settings.maxRaySteps)
         let fractalType = settings.fractalType.rawValue
         let colorIterations = Int32(settings.colorIterations)
         let power = FormulaCatalog.specializedMandelbulbPower(
@@ -1578,8 +1376,8 @@ final class ViewportRenderer {
         )
         // Match the values written to the per-frame uniforms so feature-off
         // variants can dead-code-eliminate their hot-path branches. Mandelbulb
-        // always disables the safety bubble in UniformsBuilder.
-        let safetyBubbleEnabled = settings.fractalType != .mandelbulb && settings.safetyBubbleEnabled
+        // uses the same scene-authored bubble state as external formulas.
+        let safetyBubbleEnabled = settings.safetyBubbleEnabled
         let shadowsEnabled = settings.shadowsEnabled
         let sphereProjectionEnabled = settings.sphereProjectionEnabled && settings.sphereProjectionBlend > 0
 
@@ -1589,7 +1387,7 @@ final class ViewportRenderer {
         // by source hash so library-A's FT1000 pipeline is never reused for
         // library-B (matches visionOS `CX{hash}_`), and so deactivation can evict
         // exactly one formula's set.
-        let custom = customShaderBox.snapshot()
+        let custom = (library: settings.shaderBinding?.library, hash: settings.shaderBinding?.hash, pipeline: settings.shaderBinding?.pipeline)
         let customPrefix: String = {
             // Namespace whenever ANY custom library is active (custom fractal OR a
             // space warp riding a built-in), not only fractalType == .custom.
@@ -1606,12 +1404,35 @@ final class ViewportRenderer {
         // first transform flips the key → cache miss → the generic pipeline (FC unset
         // → defaults ON) renders correctly while the new variant compiles.
         let hasSpaceWarp = settings.spaceWarpStack.count > 0 || custom.hash != nil
-        // Environment Scrunch and the hand field each add a tail to EVERY DE.
-        // Scanned surroundings and hand tracking are visionOS-only renderer
-        // inputs, so the desktop variants always compile both tails out.
-        let hasEnvScrunch = false
-        let hasHandField = false
-        let key = customPrefix + "FT\(fractalType)_FI\(iterations)_RS\(raySteps)_CI\(colorIterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_ES\(hasEnvScrunch ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
+        // The hand field adds a tail to EVERY DE. Hand tracking is a
+        // visionOS-only renderer input, so the desktop variants always compile
+        // the tail out.
+        // The benchmark device-parity anchor compiles the tail in with the
+        // visionOS rule (it stays runtime-idle: no hand is ever tracked here).
+        let hasHandField = Self.benchDeviceParity && settings.handAttractionEnabled
+        // Authored op types only (never slider values), so the key is stable under
+        // live edits. Custom libraries keep every kernel (their warp bypasses the stack).
+        let warpTypeMask: Int32? = custom.hash == nil && !Self.benchSkipsConstant("warpMask")
+            ? settings.spaceWarpTypeMask : nil
+        let hasScenePrimitives: Bool? = Self.benchSkipsConstant("scenePrimitives")
+            ? nil : settings.hasScenePrimitives
+        let bubbleSphere = settings.bakesSphereBubble && !Self.benchSkipsConstant("bubbleSphere")
+        let smartAdvance: Bool? = Self.benchSkipsConstant("smartAdvance") ? nil : settings.smartAdvanceEnabled
+        // Not baked in shipped pipelines: compiling the silhouette-AA bookkeeping
+        // out of the march loop is semantically exact but shifts float rounding
+        // (124 of 2M pixels on the Bulatov capture), so it stays a benchmark
+        // opt-in (THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA) until signed off.
+        let coneCoverageAA: Bool? = Self.benchBakesConeCoverageAA ? settings.coneCoverageAAEnabled : nil
+        let deviceTier: (shadowIterations: Int32, qualityMode: Int32)? = Self.benchDeviceParity
+            ? (reducedSecondaryIterationsForShader(iterations: geomIterations,
+                                                   fractalType: settings.fractalType, forShadow: true),
+               FragmentPipelineIdentity.qualityMode(forIterations: geomIterations))
+            : nil
+        let key = customPrefix + "FT\(fractalType)_FI\(iterations)_CI\(colorIterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
+            + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
+            + (hasScenePrimitives.map { "_PR\($0 ? 1 : 0)" } ?? "") + (bubbleSphere ? "_BS1" : "")
+            + (smartAdvance.map { "_SA\($0 ? 1 : 0)" } ?? "") + (coneCoverageAA.map { "_CA\($0 ? 1 : 0)" } ?? "")
+            + (deviceTier.map { "_Q\($0.qualityMode)_SI\($0.shadowIterations)" } ?? "")
 
         if let specialized = specializedPipelineCache.pipeline(for: key) {
             appModel.isUsingSpecializedPipeline = true
@@ -1624,7 +1445,6 @@ final class ViewportRenderer {
             buildSpecializedPipeline(
                 ticket: ticket,
                 iterations: iterations,
-                raySteps: raySteps,
                 fractalType: fractalType,
                 colorIterations: colorIterations,
                 power: power,
@@ -1632,13 +1452,24 @@ final class ViewportRenderer {
                 shadowsEnabled: shadowsEnabled,
                 sphereProjectionEnabled: sphereProjectionEnabled,
                 hasSpaceWarp: hasSpaceWarp,
-                hasEnvScrunch: hasEnvScrunch,
                 hasHandField: hasHandField,
+                warpTypeMask: warpTypeMask,
+                hasScenePrimitives: hasScenePrimitives,
+                bubbleSphere: bubbleSphere,
+                smartAdvance: smartAdvance,
+                coneCoverageAA: coneCoverageAA,
+                deviceTier: deviceTier,
                 customLibrary: custom.library
             )
         }
+        // Same shader with extra warp kernels compiled in: draws identically
+        // and far faster than generic while the exact mask variant compiles.
+        if custom.hash == nil, let standIn = specializedPipelineCache.warpMaskSuperset(for: key) {
+            appModel.isUsingSpecializedPipeline = true
+            return standIn
+        }
         appModel.isUsingSpecializedPipeline = false
-        return genericPipeline
+        return custom.pipeline ?? genericPipeline
     }
 
     /// Asynchronously compiles a specialized `fragmentShaderMono` pipeline and
@@ -1646,7 +1477,6 @@ final class ViewportRenderer {
     /// iteration/ray-step loops and devirtualizes the fractal DE dispatch.
     private func buildSpecializedPipeline(ticket: PipelineBuildTicket,
                                           iterations: Int32,
-                                          raySteps: Int32,
                                           fractalType: Int32,
                                           colorIterations: Int32,
                                           power: Int32?,
@@ -1654,13 +1484,17 @@ final class ViewportRenderer {
                                           shadowsEnabled: Bool,
                                           sphereProjectionEnabled: Bool,
                                           hasSpaceWarp: Bool,
-                                          hasEnvScrunch: Bool,
                                           hasHandField: Bool,
+                                          warpTypeMask: Int32?,
+                                          hasScenePrimitives: Bool?,
+                                          bubbleSphere: Bool,
+                                          smartAdvance: Bool?,
+                                          coneCoverageAA: Bool?,
+                                          deviceTier: (shadowIterations: Int32, qualityMode: Int32)?,
                                           customLibrary: MTLLibrary?) {
         specializedPipelineBuilder.request(.init(
             ticket: ticket,
             iterations: iterations,
-            raySteps: raySteps,
             fractalType: fractalType,
             colorIterations: colorIterations,
             power: power,
@@ -1668,8 +1502,14 @@ final class ViewportRenderer {
             shadowsEnabled: shadowsEnabled,
             sphereProjectionEnabled: sphereProjectionEnabled,
             hasSpaceWarp: hasSpaceWarp,
-            hasEnvScrunch: hasEnvScrunch,
             hasHandField: hasHandField,
+            warpTypeMask: warpTypeMask,
+            hasScenePrimitives: hasScenePrimitives,
+            bubbleSphere: bubbleSphere,
+            smartAdvance: smartAdvance,
+            coneCoverageAA: coneCoverageAA,
+            deviceShadowIterations: deviceTier?.shadowIterations,
+            deviceQualityMode: deviceTier?.qualityMode,
             customLibrary: customLibrary
         ))
     }
@@ -1682,16 +1522,27 @@ final class ViewportRenderer {
     /// Sendable values (box, cache, device), never the renderer itself.
     func embeddedFormulaActivator(renderSettings: RenderSettings) -> @Sendable (EmbeddedFormula?) async throws -> Void {
         let box = customShaderBox
-        let cache = specializedPipelineCache
+        let builder = specializedPipelineBuilder
         let device = self.device
         // RenderSettings is @unchecked Sendable; it carries the composable
-        // transform-stack codegen (regenerated on structural change) that we bake
-        // into the compiled library so a built-in fractal + stack runs unrolled.
         return { formula in
-            try await box.activate(formula,
-                                   warpStackSource: renderSettings.warpStackCodegenSource,
-                                   warpStackSignature: renderSettings.warpStackCodegenSignature,
-                                   device: device, cache: cache)
+            let prepared = try await box.activate(formula,
+                                   surfaceEffect: renderSettings.surfaceEffect,
+                                   device: device, builder: builder)
+            if let prepared {
+                renderSettings.registerPreparedShader(prepared, for: formula)
+            }
+        }
+    }
+
+    func surfaceEffectPreparer(renderSettings: RenderSettings) -> @Sendable (EmbeddedFormula?, SurfaceEffectConfig) async throws -> Void {
+        let box = customShaderBox
+        let builder = specializedPipelineBuilder
+        let device = self.device
+        return { formula, surface in
+            let prepared = try await box.activate(formula?.isBundledConstructionPrimitive == true ? nil : formula,
+                surfaceEffect: surface, device: device, builder: builder)
+            if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
         }
     }
 
@@ -1703,10 +1554,11 @@ final class ViewportRenderer {
     func shaderRecompiler(appModel: AppModel) -> @Sendable () async -> String {
         let box = customShaderBox
         let cache = specializedPipelineCache
+        let builder = specializedPipelineBuilder
         let device = self.device
         return {
             let formula = await MainActor.run { appModel.activeEmbeddedFormula }
-            return await box.forceRecompile(formula: formula, device: device, cache: cache)
+            return await box.forceRecompile(formula: formula, device: device, cache: cache, builder: builder, renderSettings: appModel.renderSettings)
         }
     }
 
@@ -1717,11 +1569,12 @@ final class ViewportRenderer {
     func customFormulaPrecompiler(renderSettings: RenderSettings) -> @Sendable (EmbeddedFormula) async throws -> Void {
         let box = customShaderBox
         let device = self.device
+        let builder = specializedPipelineBuilder
         return { formula in
             try await box.prewarm(formula,
-                                  warpStackSource: renderSettings.warpStackCodegenSource,
-                                  warpStackSignature: renderSettings.warpStackCodegenSignature,
-                                  device: device)
+                                  surfaceEffect: renderSettings.surfaceEffect,
+                                  device: device,
+                                  builder: builder)
         }
     }
 
@@ -1785,145 +1638,6 @@ final class ViewportRenderer {
         return nativePostProcessTexture
     }
 
-    // MARK: - Navier Strokes (2D fluid post-process layer)
-
-    /// Filtered-source target: while the fluid layer is active, the path's
-    /// final blit (with its edge/convolution filters) draws here instead of the
-    /// drawable, and the composite pass presents the fluid result.
-    private func ensureNavierStrokesSource(for drawable: CAMetalDrawable) -> MTLTexture? {
-        let texture = drawable.texture
-        if let navierStrokesSourceTexture,
-           navierStrokesSourceTexture.width == texture.width,
-           navierStrokesSourceTexture.height == texture.height,
-           navierStrokesSourceTexture.pixelFormat == texture.pixelFormat {
-            return navierStrokesSourceTexture
-        }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: texture.pixelFormat,
-            width: max(1, texture.width),
-            height: max(1, texture.height),
-            mipmapped: false
-        )
-        descriptor.usage = [.renderTarget, .shaderRead]
-        descriptor.storageMode = .private
-        let created = device.makeTexture(descriptor: descriptor)
-        created?.label = "NavierStrokes Source (Mac)"
-        navierStrokesSourceTexture = created
-        return created
-    }
-
-    /// Skip the effect while its pipelines compile away from the UI/render
-    /// thread. The published manager already owns every required pipeline.
-    private func ensureNavierStrokesRenderer() -> NavierStrokesRenderer? {
-        if let navierStrokesRenderer { return navierStrokesRenderer }
-        let renderer = navierPipelineSlot.takeOrRequest(
-            device: device, colorFormat: metalLayer.pixelFormat)
-        navierStrokesRenderer = renderer
-        return renderer
-    }
-
-    /// The `navierCompositeFragment` pipeline (full-screen triangle via the
-    /// shared `macBlitVertex`), rebuilt only when the drawable format changes.
-    private func ensureNavierStrokesCompositePipeline(
-        colorFormat: MTLPixelFormat
-    ) -> MTLRenderPipelineState? {
-        if let navierStrokesCompositePipeline,
-           navierStrokesCompositePipelineColorFormat == colorFormat {
-            return navierStrokesCompositePipeline
-        }
-        guard let strokes = ensureNavierStrokesRenderer(),
-              strokes.ensurePipelines(),
-              strokes.ensureCompositeFragmentPipeline(colorFormat: colorFormat),
-              let pipeline = strokes.compositeFragmentPipeline else {
-            return nil
-        }
-        navierStrokesCompositePipeline = pipeline
-        navierStrokesCompositePipelineColorFormat = colorFormat
-        return pipeline
-    }
-
-    /// True when the Navier-Strokes layer can run this frame (effect active +
-    /// pipelines + sim textures available). Callers that return false must
-    /// blit straight to the drawable as before — the identity bypass.
-    private func navierStrokesActive(
-        _ effect: NavierStrokesEffect,
-        drawable: CAMetalDrawable
-    ) -> Bool {
-        guard effect.isActive,
-              let strokes = ensureNavierStrokesRenderer(),
-              strokes.isReady(effect: effect),
-              strokes.ensureCompositeFragmentPipeline(colorFormat: drawable.texture.pixelFormat)
-        else {
-            if !effect.isActive {
-                // Follow the effect's working set (same policy as the visionOS
-                // renderer's auxiliary textures).
-                navierStrokesRenderer?.releaseSimTextures()
-                navierStrokesSourceTexture = nil
-            }
-            return false
-        }
-        return true
-    }
-
-    /// Advances the fluid sim and composites the filtered source along the
-    /// field into the drawable. Returns false when the layer must be bypassed
-    /// this frame (gate closed) — the caller's plain blit output already sits
-    /// in `navierStrokesSourceTexture`, so a skip means it must still reach the
-    /// drawable via a copy pass.
-    @discardableResult
-    private func encodeNavierStrokesComposite(
-        commandBuffer: MTLCommandBuffer,
-        drawable: CAMetalDrawable,
-        source: MTLTexture,
-        effect: NavierStrokesEffect,
-        deltaTime: Float,
-        beatIntensity: Float
-    ) -> Bool {
-        guard let strokes = navierStrokesRenderer,
-              let compositePipeline = ensureNavierStrokesCompositePipeline(
-                  colorFormat: drawable.texture.pixelFormat) else {
-            return false
-        }
-        let result = strokes.encodeSimulation(
-            commandBuffer: commandBuffer,
-            effect: effect,
-            deltaTime: deltaTime,
-            viewCount: 1,
-            regionWidth: max(1, drawable.texture.width),
-            regionHeight: max(1, drawable.texture.height),
-            audioBeat: beatIntensity
-        )
-        guard let result, result.appliedAmount > NavierStrokesEffect.activationEpsilon,
-              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: {
-                  let descriptor = MTLRenderPassDescriptor()
-                  descriptor.colorAttachments[0].texture = drawable.texture
-                  // Every pixel is written by the full-screen triangle.
-                  descriptor.colorAttachments[0].loadAction = .dontCare
-                  descriptor.colorAttachments[0].storeAction = .store
-                  return descriptor
-              }()) else {
-            return false
-        }
-        encoder.label = "Navier Strokes Composite"
-        encoder.setRenderPipelineState(compositePipeline)
-        var params = NavierStrokesCompositeParams(
-            inkTint: vector_float3(result.inkTint.x, result.inkTint.y, result.inkTint.z),
-            displacement: result.displacement,
-            appliedAmount: result.appliedAmount,
-            inkGain: result.inkGain,
-            _pad0: 0, _pad1: 0, _pad2: 0
-        )
-        encoder.setFragmentTexture(source, index: 0)
-        encoder.setFragmentTexture(result.velocity, index: 1)
-        encoder.setFragmentTexture(result.dye, index: 2)
-        encoder.setFragmentBytes(&params,
-                                 length: MemoryLayout<NavierStrokesCompositeParams>.stride,
-                                 index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        return true
-    }
-
     private func prepareSceneFrame(appModel: AppModel, benchmark: Bool = false) -> EvaluatedSceneFrame {
         let now = CACurrentMediaTime()
         let deltaTime = max(1.0 / 240.0, min(now - lastFrameTime, 1.0 / 15.0))
@@ -1969,7 +1683,6 @@ final class ViewportRenderer {
         // land at a run-dependent phase). nil in normal use and for perf frames.
         let effectiveElapsed = benchFixedTime ?? Float(max(0, frame.timestamp - startTime))
         var uniforms = makeUniforms(settings: snapshot,
-                                    animationPlaying: frame.animationPlaying,
                                     elapsedTime: effectiveElapsed,
                                     deltaTime: Float(min(frame.deltaTime, 1.0 / 15.0)))
         let edgeEnabled = deferEdgeDetection && uniforms.colorScheme.edgeDetectionEnabled != 0
@@ -2193,36 +1906,8 @@ final class ViewportRenderer {
     }
 
     private func makeUniforms(settings: RenderSettingsSnapshot,
-                              animationPlaying: Bool,
                               elapsedTime: Float,
                               deltaTime: Float) -> Uniforms {
-        // Fractal distance cache: decide eligibility + bake key for this frame.
-        // The bake itself is encoded in draw() (same command buffer, before the
-        // render pass) so the grid the fragment march reads is never stale.
-        var distCacheParams = DistanceCacheParams()
-        distCacheFrameState = nil
-        // Below this cost, a Mandelbox DE is cheaper than the transform,
-        // address, safety-margin, and branch work of even a one-byte cache
-        // lookup. Keep low-iteration authored animations on the analytic path.
-        let distCacheWorthwhile = !animationPlaying ||
-            settings.fractalIterations >= 16
-        if Self.distCacheRequested,
-           distCacheWorthwhile,
-           FractalDistanceCache.isEligible(settings: settings) {
-            if distCache == nil, !distCacheInitAttempted {
-                distCacheInitAttempted = true
-                distCache = FractalDistanceCache(device: device)
-            }
-            if let cache = distCache {
-                let key = FractalDistanceCache.bakeKey(
-                    settings: settings,
-                    compact: animationPlaying)
-                let frame = cache.prepareFrame(key: key)
-                distCacheFrameState = frame
-                distCacheParams = frame.params
-            }
-        }
-
         let smoothFactor = 1.0 - exp(-15.0 * deltaTime)
         smoothedScale += (settings.scale - smoothedScale) * smoothFactor
 
@@ -2308,7 +1993,10 @@ final class ViewportRenderer {
                                                                trebleLevel: safeTrebleLevel,
                                                                beatIntensity: safeBeatIntensity,
                                                                vibrance: settings.colorSchemeParams.vibrance,
-                                                               lightingSoftness: settings.lightingSoftness)
+                                                               lightingSoftness: settings.lightingSoftness,
+            spotlightBrightness: settings.spotlightBrightness,
+            lightMotionSpeed: settings.lightMotionSpeed,
+            simpleAmbientFill: settings.simpleAmbientFill)
         let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settings)
         var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settings)
         // Zoom fog compensation (Settings toggle, default off): fog operates on
@@ -2325,9 +2013,6 @@ final class ViewportRenderer {
             precomputedFog,
             enabled: settings.zoomFogCompensationEnabled,
             effectiveScale: effectiveScale)
-        // Scanned-environment containment is a visionOS renderer feature.
-        let envScrunch = EnvScrunchParams()
-
         // Stamp the per-frame display headroom into the color scheme (display
         // state, not artistic — see ColorSchemeParams.edrHeadroom). Non-float
         // targets (benchmark harness renderers) stay pinned at SDR.
@@ -2336,7 +2021,7 @@ final class ViewportRenderer {
             colorPixelFormat == .rgba16Float ? max(displayEDRHeadroom, 1.0) : 1.0
 
         // Shared assembler (TECH_DEBT.md #2): the ~76-field list + the derived math
-        // (bubble scaling, epsilon/LOD, spring, animated color/glow) live once in
+        // (bubble scaling, epsilon/LOD, animated color/glow) live once in
         // makeUniforms; only the Mac-specific inputs are named here.
         let platform = UniformsPlatformInputs(
             projectionMatrix: jitteredProjection,
@@ -2344,10 +2029,6 @@ final class ViewportRenderer {
             inverseModelViewMatrix: inverseModelView,
             modelToWorldMatrix: modelMatrix,
             boundSpaceWorldToLocalMatrix: manualBoundSpaceWorldToLocalMatrix(size: settings.boundSpaceSize),
-            // Warm start is visionOS-only (FC_WARM_START compiled out of the Mac
-            // pipelines); these stay inert here.
-            previousViewProjMatrix: matrix_identity_float4x4,
-            previousInvViewProjMatrix: matrix_identity_float4x4,
             maxViewDistance: maxViewDistance,
             // Native drawable height by design (see the long note previously here):
             // strictly conservative under MetalFX dynamic resolution.
@@ -2360,7 +2041,10 @@ final class ViewportRenderer {
                 viewportHeight: Float(drawableSize.height)),
             safetyBubbleRadiusMeters: settings.safetyBubbleRadius,
             // Hand Attraction needs ARKit hand tracking — visionOS only.
-            handField: .off,
+            handField: Self.benchSyntheticHand
+                ? Self.benchHandField(settings: settings, inverseModelView: inverseModelView,
+                                      effectiveScale: effectiveScale)
+                : .off,
             precomputedFractal: precomputedFractal,
             precomputedLighting: precomputedLighting,
             precomputedAudio: precomputedAudio,
@@ -2368,8 +2052,7 @@ final class ViewportRenderer {
             colorScheme: colorScheme,
             floorPlane: SIMD4<Float>(0, 1, 0, 0),
             floorCenterRadius: SIMD4<Float>(0, 0, 0, 0),
-            renderResolution: [1, 1],
-            benchCollectSteps: BenchmarkManager.shared.shouldCollectSteps ? 1 : 0,
+            benchCollectSteps: BenchmarkManager.shared.shouldCollectSteps ? (Self.benchCountsAllRays ? 2 : 1) : 0,
             benchAblate: Self.benchAblateMode,
             passthroughBackground: 0,
             boundingFogEnabled: Int32(settings.boundingShapeFogMode),
@@ -2379,10 +2062,7 @@ final class ViewportRenderer {
             boundingShapeCenter: settings.boundingShapeCenterModel(modelMatrix: modelMatrix),
             boundToSpaceMode: settings.resolvedBoundToSpaceMode,
             boundSpaceSize: settings.boundSpaceSize,
-            boundAmbientStrength: settings.boundAmbientStrength,
-            envScrunch: envScrunch,
-            distCache: distCacheParams,
-            benchySDFAddress: benchySDFAsset.gpuAddress)
+            boundAmbientStrength: settings.boundAmbientStrength)
 
         return assembleUniforms(settings: settings,
                                 effectiveScale: effectiveScale,
@@ -2400,14 +2080,13 @@ final class ViewportRenderer {
         }
 
         let constants = MTLFunctionConstantValues()
-        // Scene reconstruction and tracked-hand fields belong to the visionOS
-        // compositor renderer. Compile both tails out of the desktop/iPad
-        // fallback from its very first (generic) pipeline, not only after an
-        // asynchronous scene specialization arrives.
-        var hasEnvScrunch = false
-        constants.setConstantValue(&hasEnvScrunch, type: .bool, index: FunctionConstantIndex.hasEnvScrunch.rawValue)
+        // Tracked-hand fields belong to the visionOS compositor renderer.
+        // Compile the tail out of the desktop/iPad fallback from its very
+        // first (generic) pipeline, not only after an asynchronous scene
+        // specialization arrives.
         var hasHandField = false
         constants.setConstantValue(&hasHandField, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
+        MarchGuide.bake(into: constants)
         let fragmentFunction = try library.makeFunction(name: "fragmentShaderMono", constantValues: constants)
 
         let descriptor = MTLRenderPipelineDescriptor()
@@ -2660,56 +2339,8 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
 
         @MainActor
         func configure(_ view: MTKView) {
-            // Take ownership before touching any renderer-facing app state, so
-            // the outgoing coordinator's deferred teardown can tell that this
-            // state is no longer its to clear.
-            appModel.viewportCoordinatorID = ObjectIdentifier(self)
-            appModel.rendererStartupWarmupComplete = false
-            guard let device = view.device,
-                  let metalLayer = view.layer as? CAMetalLayer else { return }
-            metalLayer.device = device
-            metalLayer.pixelFormat = view.colorPixelFormat
-            metalLayer.framebufferOnly = true
-            if view.drawableSize.width > 1, view.drawableSize.height > 1 {
-                metalLayer.drawableSize = view.drawableSize
-            }
-            // Extended linear sRGB (MTKView.colorspace is macOS-only) + ask the
-            // compositor for EDR; actual headroom is read per frame in
-            // draw(in:) and fed to the shader's display mapping.
-            metalLayer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
-            metalLayer.wantsExtendedDynamicRangeContent = true
-            renderer = ViewportRenderer(device: device,
-                                            appModel: appModel,
-                                            inputController: inputController,
-                                            metalLayer: metalLayer,
-                                            colorPixelFormat: view.colorPixelFormat,
-                                            depthPixelFormat: view.depthStencilPixelFormat,
-                                            clearColor: view.clearColor)
-            renderer?.drawableSizeDidChange(view.drawableSize)
-            // Warmup completes when the generic pipeline has compiled (off the
-            // main thread). Until then the root shows a "compiling shaders"
-            // state instead of a frozen app.
-            renderer?.genericPipelineSlot.setOnReady { [appModel] in
-                appModel.rendererStartupWarmupComplete = true
-            }
-            // Compile + activate runtime `.threshfx` formulas on Mac/iPad (was
-            // visionOS-only). Binding here triggers the handler's didSet, which
-            // re-activates any formula loaded before the view existed.
-            if let renderer {
-                appModel.activateEmbeddedFormulaHandler = renderer.embeddedFormulaActivator(renderSettings: appModel.renderSettings)
-                appModel.forceShaderRecompileHandler = renderer.shaderRecompiler(appModel: appModel)
-                // Browse-tab prewarm: compile custom formulas into the SAME
-                // compiler cache the activator installs from, so tapping a
-                // prewarmed scene skips the ~10–40 s compile.
-                appModel.warmCustomFormulaLibraryHandler = renderer.customFormulaPrecompiler(renderSettings: appModel.renderSettings)
-            }
-            appModel.viewportCommandHandler = { [weak inputController] command in
-                switch command {
-                case .resetViewport: inputController?.requestReset()
-                case .toggleRadialMenu, .dismissRadialMenu, .openAnimationEditor,
-                     .toggleAnimationPlayback, .selectRoute: break
-                }
-            }
+            configureViewport(view, appModel: appModel, inputController: inputController,
+                              ownerID: ObjectIdentifier(self), renderer: &renderer)
         }
 
         func attachGestures(to view: UIView) {
@@ -2817,17 +2448,7 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
             inputController.setFocus(false)
             renderer = nil
             Task { @MainActor [appModel, ownerID = ObjectIdentifier(self)] in
-                // A replacement viewport may have configured itself while this
-                // hop was pending. Clearing its handlers and warm-up flag would
-                // leave a live renderer behind a startup cover that never
-                // lifts, with no input reaching it.
-                guard appModel.viewportCoordinatorID == ownerID else { return }
-                appModel.viewportCoordinatorID = nil
-                appModel.activateEmbeddedFormulaHandler = nil
-                appModel.forceShaderRecompileHandler = nil
-                appModel.warmCustomFormulaLibraryHandler = nil
-                appModel.viewportCommandHandler = nil
-                appModel.rendererStartupWarmupComplete = false
+                appModel.clearViewportRendererHandlers(ownerID: ownerID)
             }
         }
 

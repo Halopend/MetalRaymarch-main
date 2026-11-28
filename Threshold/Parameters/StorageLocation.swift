@@ -57,7 +57,7 @@ final class StorageLocation {
     nonisolated static let settingsSubdir     = "Settings"
     nonisolated static let formulasSubdir     = "Formulas"
 
-    static let allStoreSubdirs = [scenesSubdir, musicPresetsSubdir, animationsSubdir, settingsSubdir, formulasSubdir]
+    nonisolated static let allStoreSubdirs = [scenesSubdir, musicPresetsSubdir, animationsSubdir, settingsSubdir, formulasSubdir]
 
     // MARK: - Notifications
 
@@ -151,7 +151,6 @@ final class StorageLocation {
     nonisolated static func scenesDir(_ root: URL) -> URL { root.appendingPathComponent(scenesSubdir, isDirectory: true) }
     nonisolated static func musicPresetsDir(_ root: URL) -> URL { root.appendingPathComponent(musicPresetsSubdir, isDirectory: true) }
     nonisolated static func animationsDir(_ root: URL) -> URL { root.appendingPathComponent(animationsSubdir, isDirectory: true) }
-    nonisolated static func settingsDir(_ root: URL) -> URL { root.appendingPathComponent(settingsSubdir, isDirectory: true) }
     nonisolated static func formulasDir(_ root: URL) -> URL { root.appendingPathComponent(formulasSubdir, isDirectory: true) }
 
     // MARK: - Mode selection
@@ -188,6 +187,10 @@ final class StorageLocation {
 
     /// Create the store subfolders under `root` if missing (idempotent).
     func ensureLayout(at root: URL) {
+        Self.ensureStoreLayout(at: root)
+    }
+
+    nonisolated static func ensureStoreLayout(at root: URL) {
         let fm = FileManager.default
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         for sub in Self.allStoreSubdirs {

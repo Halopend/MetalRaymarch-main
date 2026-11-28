@@ -34,5 +34,12 @@ vertex ColorInOut vertexShader(Vertex in [[stage_in]],
 // Screenshot vertex shader (no vertex amplification, uses view 0).
 vertex ColorInOut screenshotVertexShader(Vertex in [[stage_in]],
                                          constant UniformsArray& uniformsArray [[buffer(BufferIndexUniforms)]]) {
-    return makeVertexOutput(in, uniformsArray.uniforms[0]);
+    ColorInOut out = makeVertexOutput(in, uniformsArray.uniforms[0]);
+    // The mono viewport draws the proxy from inside. At high detail scales its
+    // far wall exceeds the projection's far plane, clipping away entire scenes
+    // on Simulator, where setDepthClipMode(.clamp) is unsupported. Keep the
+    // proxy inside the far plane without changing w or the interpolated eye ray;
+    // fragmentShaderMono writes the actual raymarch hit depth.
+    out.position.z = min(out.position.z, out.position.w);
+    return out;
 }

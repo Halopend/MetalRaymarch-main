@@ -1,42 +1,11 @@
 @preconcurrency import CompositorServices
 import Foundation
+import Metal
 import QuartzCore
 import simd
 
-struct RendererPreparedEyeState {
-    var modelView: matrix_float4x4 = matrix_identity_float4x4
-    var inverseModelView: matrix_float4x4 = matrix_identity_float4x4
-    var projection: matrix_float4x4 = matrix_identity_float4x4
-    var floorPlane: SIMD4<Float> = SIMD4<Float>(0, 1, 0, 0)
-    var floorCenterRadius: SIMD4<Float> = SIMD4<Float>(0, 0, 0, 0)
-}
-
-struct RendererFramePreparation {
-    var frameTime: Float
-    var precomputedFractal: PrecomputedFractalParams
-    var precomputedLighting: PrecomputedLighting
-    var precomputedAudio: PrecomputedAudio
-    var precomputedFog: PrecomputedFog
-    var modelMatrix: matrix_float4x4
-    var maxViewDistance: Float
-    var effectiveScale: Float
-    var animatedColorMix: Float
-    var animatedGlow: Float
-    var boundSpaceSize: SIMD3<Float>
-    var boundSpaceWorldToLocalMatrix: matrix_float4x4
-    var perEye: [RendererPreparedEyeState]
-    var handAttraction: HandAttractionUniforms
-    var envScrunch: EnvScrunchParams
-    /// The exact grid whose GPU address is stored in `envScrunch`. A scene-
-    /// reconstruction rebake can publish a replacement at any time, so every
-    /// encoder in this frame must declare and retain this same buffer rather
-    /// than looking the grid up again.
-    var environmentGrid: EnvironmentSDFGrid?
-}
-
 /// Hand Attraction (visionOS only): per-hand interaction sphere state, already
-/// converted to MODEL space and scale-corrected — ready to drop straight into
-/// either the fragment (Uniforms) or compute (TileUniforms) uniform builders.
+/// converted to model space and scale-corrected for the fragment uniforms.
 struct HandAttractionUniforms {
     var enabled: Int32 = 0
     var radius: Float = 0
@@ -55,8 +24,8 @@ struct HandAttractionUniforms {
     var rightForearmA: SIMD4<Float> = .zero
     var rightForearmB: SIMD4<Float> = .zero
 
-    /// Shader-facing packed form (TECH_DEBT.md #8d): the block Uniforms /
-    /// TileUniforms carry once, pointed at by FractalParams. Active flags
+    /// Shader-facing packed form (TECH_DEBT.md #8d): the block Uniforms
+    /// carries once, pointed at by FractalParams. Active flags
     /// ride the position .w lanes (1 = tracked / 0).
     var asHandFieldParams: HandFieldParams {
         var p = HandFieldParams()
@@ -86,6 +55,10 @@ extension Renderer {
         deviceTransform: matrix_float4x4,
         platformRadius: Float
     ) -> (plane: SIMD4<Float>, centerRadius: SIMD4<Float>) {
+        guard platformRadius > 0 else {
+            // Disabled: zero radius makes evaluateFloorCircle bail immediately.
+            return (SIMD4<Float>(0, 1, 0, 0), SIMD4<Float>(0, 0, 0, 0))
+        }
         let headWorldPosition = SIMD3<Float>(
             deviceTransform.columns.3.x,
             deviceTransform.columns.3.y,
@@ -112,10 +85,6 @@ extension Renderer {
             -simd_dot(floorNormalModel, floorCenterModel)
         )
 
-        guard platformRadius > 0 else {
-            // Disabled: zero radius makes evaluateFloorCircle bail immediately.
-            return (SIMD4<Float>(0, 1, 0, 0), SIMD4<Float>(0, 0, 0, 0))
-        }
         let floorRadiusMeters = max(0.5, platformRadius)
         let floorRadiusModel = floorRadiusMeters / max(effectiveScale, 0.001)
         let floorCenterRadius = SIMD4<Float>(floorCenterModel.x, floorCenterModel.y, floorCenterModel.z, floorRadiusModel)
@@ -202,7 +171,10 @@ extension Renderer {
         return state
     }
 
-    func updateGameState(drawable: LayerRenderer.Drawable, settingsSnapshot: RenderSettingsSnapshot, evaluationTime: TimeInterval) -> RendererFramePreparation {
+    func updateGameState(drawable: LayerRenderer.Drawable, settingsSnapshot: RenderSettingsSnapshot, evaluationTime: TimeInterval) {
+        // A sweep can toggle on another thread. Both eyes must agree on whether
+        // this frame writes counters, and encoder setup reads this captured flag.
+        let collectIterations = BenchmarkManager.shared.collectIterations
         /// Update any game state before rendering
 
         // Use already-smoothed position from settings (interpolated above)
@@ -246,6 +218,7 @@ extension Renderer {
         // drops below baseViewDistance. No-op while effectiveScale >= the floor.
         // Use raw device anchor transform (no smoothing) to ensure compositor-predicted pose is used
         let deviceTransform = drawable.deviceAnchor?.originFromAnchorTransform ?? matrix_identity_float4x4
+        appModel.renderSettings.orbitCameraPosition = SIMD3<Float>(deviceTransform.columns.3.x, deviceTransform.columns.3.y, deviceTransform.columns.3.z)
         let safeScale = max(effectiveScale, 1e-4)
         if effectiveScale < traceScaleFloor {
             // Cover camera→model distance too (position offsets eat into the
@@ -283,18 +256,6 @@ extension Renderer {
             modelMatrix: modelMatrix,
             effectiveScale: effectiveScale,
             deviceTransform: deviceTransform
-        )
-        // Snapshot the published grid exactly once for this frame. Keeping the
-        // object beside the derived bindless address prevents a rebake from
-        // pairing grid A's address with grid B's residency declaration.
-        let environmentGrid = settingsSnapshot.envScrunchEnabled
-            ? environmentSDF.withLock { $0 }
-            : nil
-        let envScrunchParams = makeEnvScrunchParams(
-            settingsSnapshot: settingsSnapshot,
-            modelMatrix: modelMatrix,
-            deviceTransform: deviceTransform,
-            grid: environmentGrid
         )
         // Prefer ARKit's current-room anchor, then the broader scene mesh, and
         // retain authored dimensions as the deterministic fallback until a
@@ -337,7 +298,10 @@ extension Renderer {
             trebleLevel: settingsSnapshot.trebleLevel,
             beatIntensity: settingsSnapshot.beatIntensity,
             vibrance: settingsSnapshot.colorSchemeParams.vibrance,
-            lightingSoftness: settingsSnapshot.lightingSoftness
+            lightingSoftness: settingsSnapshot.lightingSoftness,
+            spotlightBrightness: settingsSnapshot.spotlightBrightness,
+            lightMotionSpeed: settingsSnapshot.lightMotionSpeed,
+            simpleAmbientFill: settingsSnapshot.simpleAmbientFill
         )
         let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settingsSnapshot)
         var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settingsSnapshot)
@@ -350,15 +314,6 @@ extension Renderer {
             enabled: true,
             effectiveScale: effectiveScale)
 
-        // Hoist lightingWave out of per-eye loop — sin() is identical for both eyes
-        let baseColorMix = settingsSnapshot.colorMix
-        let baseGlow = settingsSnapshot.colorSchemeParams.glowIntensity
-        let lightingWave = sin(frameTime * 1.2)
-        let animatedColorMix = settingsSnapshot.lightingPlay ? min(max(baseColorMix + lightingWave * 0.08, 0.0), 1.0) : baseColorMix
-        let animatedGlow = settingsSnapshot.lightingPlay ? min(max(baseGlow + max(0, lightingWave) * 0.25, 0.0), 2.0) : baseGlow
-
-        var preparedEyeStates = Array(repeating: RendererPreparedEyeState(), count: drawable.views.count)
-
         func uniforms(forViewIndex viewIndex: Int) -> Uniforms {
             let view = drawable.views[viewIndex]
             let viewMatrix = (deviceTransform * view.transform).inverse
@@ -366,14 +321,6 @@ extension Renderer {
 
             let modelView = viewMatrix * modelMatrix
             let inverseModelView = modelView.inverse
-
-            preparedEyeStates[viewIndex] = RendererPreparedEyeState(
-                modelView: modelView,
-                inverseModelView: inverseModelView,
-                projection: projection,
-                floorPlane: floorCircle.plane,
-                floorCenterRadius: floorCircle.centerRadius
-            )
 
             // Display state, not artistic (same stamping contract as the
             // Mac/iOS draw delegates): float compositor layers get the
@@ -389,17 +336,10 @@ extension Renderer {
                 ? min(settingsSnapshot.safetyBubbleRadius, settingsSnapshot.safetyBubbleMixedRadius)
                 : settingsSnapshot.safetyBubbleRadius
 
-            // Previous frame's view-proj (model → prev clip) for the temporal
-            // depth warm-start. updateGameState runs before finishFragmentPass
-            // rotates these, so they still hold last frame's matrices here.
-            let prevViewProj = viewIndex < previousViewProjMatrices.count
-                ? previousViewProjMatrices[viewIndex]
-                : matrix_identity_float4x4
-
             let viewportHeight: Float = Float(view.textureMap.viewport.height)
 
             // Shared assembler (TECH_DEBT.md #2): the ~76-field list + the derived
-            // math (bubble scaling, epsilon/LOD, spring, animated color/glow) live
+            // math (bubble scaling, epsilon/LOD, animated color/glow) live
             // once in makeUniforms; only the visionOS-specific inputs are named here.
             let platform = UniformsPlatformInputs(
                 projectionMatrix: projection,
@@ -407,8 +347,6 @@ extension Renderer {
                 inverseModelViewMatrix: inverseModelView,
                 modelToWorldMatrix: modelMatrix,
                 boundSpaceWorldToLocalMatrix: resolvedRoomBounds.worldToRoomMatrix,
-                previousViewProjMatrix: prevViewProj,
-                previousInvViewProjMatrix: prevViewProj.inverse,
                 maxViewDistance: maxViewDistance,
                 coneMarchScale: RenderPrecompute.coneMarchScale(strength: settingsSnapshot.coneMarchStrength, projection: projection, viewportHeight: viewportHeight),
                 pixelFootprintPerDist: RenderPrecompute.pixelFootprintPerDist(projection: projection, viewportHeight: viewportHeight),
@@ -421,8 +359,7 @@ extension Renderer {
                 colorScheme: colorSchemeParams,
                 floorPlane: floorCircle.plane,
                 floorCenterRadius: floorCircle.centerRadius,
-                renderResolution: [1, 1],
-                benchCollectSteps: BenchmarkManager.shared.collectIterations ? 1 : 0,
+                benchCollectSteps: collectIterations ? 1 : 0,
                 benchAblate: 0,
                 passthroughBackground: passthroughBackgroundActive ? 1 : 0,
                 boundingFogEnabled: Int32(settingsSnapshot.boundingShapeFogMode),
@@ -432,11 +369,7 @@ extension Renderer {
                 boundingShapeCenter: settingsSnapshot.boundingShapeCenterModel(modelMatrix: modelMatrix),
                 boundToSpaceMode: settingsSnapshot.resolvedBoundToSpaceMode,
                 boundSpaceSize: resolvedRoomBounds.sizeWorld,
-                boundAmbientStrength: settingsSnapshot.boundAmbientStrength,
-                envScrunch: envScrunchParams,
-                // Fractal distance cache is a Mac fragment-path prototype; inert here.
-                distCache: DistanceCacheParams(),
-                benchySDFAddress: benchySDFAsset.gpuAddress)
+                boundAmbientStrength: settingsSnapshot.boundAmbientStrength)
 
             return assembleUniforms(settings: settingsSnapshot,
                                     effectiveScale: effectiveScale,
@@ -448,52 +381,5 @@ extension Renderer {
         if drawable.views.count > 1 {
             self.uniforms[0].uniforms.1 = uniforms(forViewIndex: 1)
         }
-
-        return RendererFramePreparation(
-            frameTime: frameTime,
-            precomputedFractal: precomputedFractal,
-            precomputedLighting: precomputedLighting,
-            precomputedAudio: precomputedAudio,
-            precomputedFog: precomputedFog,
-            modelMatrix: modelMatrix,
-            maxViewDistance: maxViewDistance,
-            effectiveScale: effectiveScale,
-            animatedColorMix: animatedColorMix,
-            animatedGlow: animatedGlow,
-            boundSpaceSize: resolvedRoomBounds.sizeWorld,
-            boundSpaceWorldToLocalMatrix: resolvedRoomBounds.worldToRoomMatrix,
-            perEye: preparedEyeStates,
-            handAttraction: handAttraction,
-            envScrunch: envScrunchParams,
-            environmentGrid: environmentGrid
-        )
-    }
-
-    /// Environment Scrunch: fuse the latest published environment-SDF grid
-    /// (scene-reconstruction bake) with this frame's model matrix and the
-    /// user's knobs. Default (enabled 0) whenever the feature is off or no
-    /// bake has been published yet.
-    private func makeEnvScrunchParams(
-        settingsSnapshot: RenderSettingsSnapshot,
-        modelMatrix: matrix_float4x4,
-        deviceTransform: matrix_float4x4,
-        grid: EnvironmentSDFGrid?
-    ) -> EnvScrunchParams {
-        guard settingsSnapshot.envScrunchEnabled,
-              let grid else { return EnvScrunchParams() }
-        let viewerWorld = SIMD3<Float>(
-            deviceTransform.columns.3.x,
-            deviceTransform.columns.3.y,
-            deviceTransform.columns.3.z
-        )
-        return settingsSnapshot.makeEnvScrunchParams(
-            modelToWorld: modelMatrix,
-            viewerWorld: viewerWorld,
-            gridOrigin: grid.originWorld,
-            gridCell: grid.cellSize,
-            gridAddress: grid.gpuAddress,
-            surfaceMinWorld: grid.surfaceMinWorld,
-            surfaceMaxWorld: grid.surfaceMaxWorld,
-            farClampMeters: EnvironmentSDFGrid.clampFar)
     }
 }

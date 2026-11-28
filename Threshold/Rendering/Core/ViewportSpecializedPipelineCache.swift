@@ -58,6 +58,14 @@ final class SpecializationCache<Value: Sendable>: Sendable {
         }
     }
 
+    /// A built variant that differs from `key` only by a superset warp-type
+    /// mask (see `WarpMaskPipelineFallback`); used while `key` compiles.
+    func warpMaskSuperset(for key: String) -> Value? {
+        state.withLock { current in
+            WarpMaskPipelineFallback.supersetKey(of: key, in: current.cache.keys).flatMap { current.cache[$0] }
+        }
+    }
+
     func beginBuildIfNeeded(_ key: String,
                             now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> PipelineBuildTicket? {
         state.withLock { current in
@@ -145,7 +153,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         let ticket: PipelineBuildTicket
         var key: String { ticket.key }
         let iterations: Int32
-        let raySteps: Int32
         let fractalType: Int32
         let colorIterations: Int32
         let power: Int32?
@@ -153,8 +160,15 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         let shadowsEnabled: Bool
         let sphereProjectionEnabled: Bool
         let hasSpaceWarp: Bool
-        let hasEnvScrunch: Bool
         let hasHandField: Bool
+        let warpTypeMask: Int32?
+        let hasScenePrimitives: Bool?
+        let bubbleSphere: Bool
+        let smartAdvance: Bool?
+        let coneCoverageAA: Bool?
+        /// Benchmark device-parity anchor only (nil in every shipped launch).
+        var deviceShadowIterations: Int32? = nil
+        var deviceQualityMode: Int32? = nil
         let customLibrary: MTLLibrary?
     }
 
@@ -168,6 +182,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
     private let depthPixelFormat: MTLPixelFormat
     private let vertexDescriptor: MTLVertexDescriptor
     private let cache: ViewportSpecializedPipelineCache
+    private let archive: PipelineBinaryArchive?
     private let state = Mutex(State())
     private let buildQueue = DispatchQueue(
         label: "com.polinate.threshold.viewport-specialized-pipeline",
@@ -186,6 +201,48 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         self.depthPixelFormat = depthPixelFormat
         self.vertexDescriptor = vertexDescriptor.copy() as! MTLVertexDescriptor
         self.cache = cache
+        self.archive = PipelineBinaryArchive(device: device, purpose: "viewport-render")
+    }
+
+    /// Prepare the correctness fallback before publishing a custom library.
+    /// It leaves scene-dependent constants unset so slider changes never need
+    /// an approximate pipeline or the unrelated bundled formula dispatch.
+    func prepareGeneric(library: MTLLibrary, hash: String) async throws -> MTLRenderPipelineState {
+        try await withCheckedThrowingContinuation { continuation in
+            buildQueue.async { [self] in
+                let key = "CX\(hash)_GENERIC"
+                if let cached = cache.pipeline(for: key) {
+                    continuation.resume(returning: cached)
+                    return
+                }
+                let ticket = cache.beginBuildIfNeeded(key)
+                do {
+                    let constants = MTLFunctionConstantValues()
+                    var disabled = false
+                    constants.setConstantValue(&disabled, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
+                    MarchGuide.bake(into: constants)
+                    let descriptor = MTLRenderPipelineDescriptor()
+                    descriptor.vertexFunction = library.makeFunction(name: "screenshotVertexShader")
+                    descriptor.fragmentFunction = try library.makeFunction(name: "fragmentShaderMono", constantValues: constants)
+                    descriptor.vertexDescriptor = vertexDescriptor
+                    descriptor.colorAttachments[0].pixelFormat = colorPixelFormat
+                    descriptor.depthAttachmentPixelFormat = depthPixelFormat
+                    descriptor.rasterSampleCount = 1
+                    let pipeline: MTLRenderPipelineState
+                    if let archive {
+                        pipeline = try archive.makeRenderPipeline(device: device, descriptor: descriptor)
+                    } else {
+                        pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+                    }
+                    if let ticket { cache.store(pipeline, ticket: ticket) }
+                    archive?.serializeIfDirty()
+                    continuation.resume(returning: pipeline)
+                } catch {
+                    if let ticket { cache.failBuild(ticket) }
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
     }
 
     func request(_ request: Request) {
@@ -223,7 +280,12 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
                 current.wanted = nil
                 return request
             }
-            guard let request else { return }
+            guard let request else {
+                // Persist after draining a burst, off the render thread. Warm
+                // archive hits do not dirty the archive or rewrite the file.
+                archive?.serializeIfDirty()
+                return
+            }
 
             if let pipeline = autoreleasepool(invoking: { build(request) }) {
                 cache.store(pipeline, ticket: request.ticket)
@@ -242,8 +304,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         let constants = MTLFunctionConstantValues()
         var iterations = request.iterations
         constants.setConstantValue(&iterations, type: .int, index: FunctionConstantIndex.fractalIterations.rawValue)
-        var raySteps = request.raySteps
-        constants.setConstantValue(&raySteps, type: .int, index: FunctionConstantIndex.maxRaySteps.rawValue)
         var fractalType = request.fractalType
         constants.setConstantValue(&fractalType, type: .int, index: FunctionConstantIndex.fractalType.rawValue)
         var colorIterations = request.colorIterations
@@ -259,10 +319,31 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         constants.setConstantValue(&sphereProjection, type: .bool, index: FunctionConstantIndex.sphereProjectionEnabled.rawValue)
         var spaceWarp = request.hasSpaceWarp
         constants.setConstantValue(&spaceWarp, type: .bool, index: FunctionConstantIndex.hasSpaceWarp.rawValue)
-        var environment = request.hasEnvScrunch
-        constants.setConstantValue(&environment, type: .bool, index: FunctionConstantIndex.hasEnvScrunch.rawValue)
         var handField = request.hasHandField
         constants.setConstantValue(&handField, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
+        MarchGuide.bake(into: constants)
+        if var warpTypeMask = request.warpTypeMask {
+            constants.setConstantValue(&warpTypeMask, type: .int, index: FunctionConstantIndex.warpTypeMask.rawValue)
+        }
+        if var scenePrimitives = request.hasScenePrimitives {
+            constants.setConstantValue(&scenePrimitives, type: .bool, index: FunctionConstantIndex.hasScenePrimitives.rawValue)
+        }
+        if request.bubbleSphere {
+            var bubbleSphere = true
+            constants.setConstantValue(&bubbleSphere, type: .bool, index: FunctionConstantIndex.bubbleSphere.rawValue)
+        }
+        if var smartAdvance = request.smartAdvance {
+            constants.setConstantValue(&smartAdvance, type: .bool, index: FunctionConstantIndex.smartAdvance.rawValue)
+        }
+        if var coneCoverageAA = request.coneCoverageAA {
+            constants.setConstantValue(&coneCoverageAA, type: .bool, index: FunctionConstantIndex.coneCoverageAA.rawValue)
+        }
+        if var shadowIterations = request.deviceShadowIterations {
+            constants.setConstantValue(&shadowIterations, type: .int, index: FunctionConstantIndex.shadowIterations.rawValue)
+        }
+        if var qualityMode = request.deviceQualityMode {
+            constants.setConstantValue(&qualityMode, type: .int, index: FunctionConstantIndex.qualityMode.rawValue)
+        }
 
         guard let fragmentFunction = try? library.makeFunction(
             name: "fragmentShaderMono",
@@ -281,6 +362,9 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         // Intentionally synchronous on this private serial queue: this keeps
         // Metal from compiling several stale variants concurrently while the
         // generic pipeline continues rendering frames.
+        if let archive {
+            return try? archive.makeRenderPipeline(device: device, descriptor: descriptor)
+        }
         return try? device.makeRenderPipelineState(descriptor: descriptor)
     }
 }

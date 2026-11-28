@@ -164,6 +164,17 @@ struct FormulaPragmaParserTests {
         #expect(FormulaPragmaParser.deriveFunctionStem(from: source) == .ambiguous(["One", "Two"]))
     }
 
+    @Test("Dependency calls and comments do not become editor entry points")
+    func dependencyCallsAreNotDefinitions() {
+        let source = """
+        // float DE_Comment(float3 p) { } float DE_Comment_Dist(float3 p) { }
+        /* float DE_Block(float3 p) { } float DE_Block_Dist(float3 p) { } */
+        float DE_Portable_Dist(float3 p) { return DE_Dependency_Dist(p); }
+        float DE_Portable(float3 p) { return DE_Dependency(p); }
+        """
+        #expect(FormulaPragmaParser.deriveFunctionStem(from: source) == .derived("Portable"))
+    }
+
     // MARK: - Round trip
 
     @Test("Serialized pragma lines re-parse to the same params")

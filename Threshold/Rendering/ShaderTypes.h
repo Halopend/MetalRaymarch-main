@@ -40,21 +40,17 @@ typedef NS_ENUM(EnumBackingType, BufferIndex)
     BufferIndexMeshPositions = 0,
     BufferIndexMeshGenerics  = 1,
     BufferIndexUniforms      = 2,
-    BufferIndexDistanceCacheZOffset = 30, // Incremental bake slice offset
-    BufferIndexBenchCounters = 3   // device atomic_uint[2] = {stepSum, hitCount} for the benchmark iteration counter
+    BufferIndexBenchCounters = 3,  // device atomic_uint[2] = {stepSum, hitCount} for the benchmark iteration counter; [6] with {allRayStepSum, rayCount, missStepSum, marchedMissCount} when benchCollectSteps == 2
+    // March guide (the arguments exist when FCIndexMarchGuide is baked true).
+    BufferIndexMarchGuideParams = 4, // constant MarchGuideParams (viewport) / MarchGuideStereoParams (compositor)
+    BufferIndexMarchGuideRead   = 5, // previous frame's pyramid (uint bit patterns of float distances)
+    BufferIndexMarchGuideWrite  = 6  // this frame's level 0, filled with atomic min
 };
 
 typedef NS_ENUM(EnumBackingType, VertexAttribute)
 {
     VertexAttributePosition  = 0,
     VertexAttributeTexcoord  = 1,
-};
-
-typedef NS_ENUM(EnumBackingType, TextureIndex)
-{
-    TextureIndexColor    = 0,
-    TextureIndexPrevDepth = 1,  // Reserved: retired fragment depth history
-    TextureIndexCoarseWarmStart = 2  // Reserved: retired cone prepass
 };
 
 // Function constant indices for shader specialization
@@ -67,20 +63,23 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     FCIndexSafetyBubbleEnabled = 2,  // bool: Safety bubble feature toggle
     FCIndexHasSpaceWarp        = 3,  // bool: Compile out the space-warp seam when unused
     FCIndexQualityMode         = 4,  // int: 0=high, 1=medium, 2=low - controls feature degradation
-    FCIndexDebugHierarchical   = 5,  // bool: Debug visualization toggle
-    FCIndexMaxRaySteps         = 6,  // int: Max raymarch steps (enables loop optimization)
+    // 5 was FCIndexDebugHierarchical (removed); the slot stays unused.
+    // 6 was FCIndexMaxRaySteps (removed: the step budget is a uniform); the slot stays unused.
     FCIndexFractalType         = 7,  // int: Devirtualize FractalDE_Dispatch
     FCIndexNeonModeEnabled     = 8,  // bool: Toggle neon orbit traps
     FCIndexColorIterations     = 9,  // int: Loop unrolling for ColourWithScheme
-    FCIndexShareShadows        = 10, // bool: Share shadows (set in shader)
+    // 10 was FCIndexShareShadows (removed); the slot stays unused.
     FCIndexShadowsEnabled      = 11, // bool: Toggle shadow computation
     FCIndexMandelbulbPower     = 12, // int: Bake Mandelbulb power for fastPowR optimization
-    FCIndexWarmStart           = 13, // bool: Compile in temporal-depth march warm-start (visionOS fragment path)
-    FCIndexCoherentPacket      = 14, // bool: Compile in the coherent-packet compute experiment
-    FCIndexCoarseWarmStart     = 15, // bool: Compile in the conservative cone coarse-prepass warm-start (fragment path + cone kernel). Index 14 is taken by FC_COHERENT_PACKET, so this uses the next free slot.
-    FCIndexHasEnvScrunch       = 16, // bool: Compile out the environment-scrunch DE tail when unused
+    // 16 was FCIndexHasEnvScrunch (removed); the slot stays unused.
     FCIndexSphereProjection    = 17, // bool: Compile out per-fold sphere projection when unused
     FCIndexHasHandField        = 18, // bool: Compile out the tracked-hand DE tail when unused
+    FCIndexWarpTypeMask        = 19, // int: bitmask of space-warp op types in the authored stack (bit 20 = repeat groups)
+    FCIndexHasScenePrimitives  = 20, // bool: Compile out the scene-primitive union tail when the scene has none
+    FCIndexBubbleSphere        = 21, // bool: Safety bubble is the pure sphere (shape 0); only ever baked true
+    FCIndexSmartAdvance        = 22, // bool: Bake the smart-advance march toggle
+    FCIndexConeCoverageAA      = 23, // bool: Bake the cone-coverage silhouette AA toggle
+    FCIndexMarchGuide          = 24, // bool: Entry point takes the frame-to-frame march guide buffers
 };
 
 // Fractal type selection
@@ -168,7 +167,7 @@ typedef struct
     int colorMappingMode;             // 0=orbitTrap, 1=iterations, 2=zDepth, 3=angle, 4=normal, 5=blended
     float gradientRepeat;             // How many times gradient repeats (default 1.0)
     float gradientOffset;             // Shifts gradient start (0-1)
-    float gradientSmoothing;          // 0 = sharp, 1 = smooth transitions (default 1.0)
+    float gradientSmoothing;          // 0 = linear, 1 = smoothstep easing (default 1.0)
     int gradientLoopSmooth;           // 0 = hard cut at edges, 1 = smooth wrap (last stop blends to first)
     float _gradPad[1];                // Alignment padding for gradient section
     
@@ -212,7 +211,7 @@ typedef struct
     // >= 1, so a zero-initialized struct behaves as SDR.
     float edrHeadroom;
     // RGB10 colors occupy ColorSchemeParams' former 8-byte trailing alignment
-    // pad, keeping Uniforms and TileUniforms within their existing 2 KB budget.
+    // pad, keeping Uniforms within its existing 2 KB budget.
     uint32_t glowColorRGB10;
     uint32_t bloomColorRGB10;
 
@@ -223,6 +222,8 @@ typedef struct
 // === PRECOMPUTED FRACTAL PARAMETERS ===
 // These are frame-uniform values computed once on CPU and shared by all pixels.
 // This eliminates redundant per-pixel calculations like expensive powr() calls.
+// All formula-declared geometry data the DE needs travels here — march and DE
+// signatures never carry formula-specific loose arguments.
 typedef struct
 {
     vector_float4 scale;              // fractalScale / minDistance (xyz), abs(w)
@@ -230,6 +231,15 @@ typedef struct
     float absScalePow;                // powr(abs(fractalScale), 1 - iterations) - EXPENSIVE, precompute!
     float invSphereRadiusSq;          // 1.0 / (sphereRadius * sphereRadius)
     float sphereRadiusSq;             // sphereRadius * sphereRadius
+    float foldingLimit;               // Box-fold clamp (per-scene shape parameter, default 1.0)
+    // ── DE MARCH PROFILE ─────────────────────────────────────────────────────
+    // Numerical facts DECLARED by the active formula (FractalModelType.deMarchProfile;
+    // user .threshfx DEs get the conservative default). The march contains NO
+    // fractal-type logic — these three floats are the only per-formula march
+    // tuning, exactly like the fields above are per-formula geometry data.
+    float deOmegaCap;                 // Heuristic over-relaxation ceiling (1.0 = plain tracing)
+    float deHitThresholdScale;        // Acceptance-floor scale; a DE reporting ~N× smaller near-surface distances declares 1/N
+    float deStartDistance;            // Near-camera march start; tiny-DE formulas declare a smaller start
 } PrecomputedFractalParams;
 
 // === PRECOMPUTED LIGHTING ===
@@ -243,11 +253,17 @@ typedef struct
     vector_float3 sunDir;             // Blended sun direction (soft ↔ sharp by vibrance/softness)
     float sunDiffuseScale;            // Blended sun diffuse scale
     float specPower;                  // mix(20, 110, saturate(1 - lightingSoftness))
-    vector_float2 _padLighting;       // Pad struct to a 16-byte multiple
+    vector_float2 surfaceLighting;    // x: simple lighting enabled; y: ambient fill (reuses padding)
 } PrecomputedLighting;
 
 // === PRECOMPUTED AUDIO ===
 // Packs per-band audio energy plus aggregate meters for reuse across shaders.
+typedef struct {
+    FormulaParams parameters;
+    int mode; // 0: standard, 1: bundled Simple, 2: external surface shader
+    int useSceneColors;
+} SurfaceEffectUniforms;
+
 typedef struct
 {
     vector_float4 bands;   // x=bass, y=mid, z=treble, w=beat intensity
@@ -277,10 +293,10 @@ typedef struct
 #define kSpaceWarpGroupMandelboxFeedback (1 << 16)
 typedef struct
 {
-    // p1/p2/axis are GPU-READY (precomputed by cSpaceWarpStack each frame so the
+    // p1/p2/axis are GPU-READY (precomputed when the stack or audio offsets change so the
     // per-step Metal warp fns never redo normalize / log / π÷N / squares / clamps).
     int   type;       // SpaceWarpKind raw; 0...19 (19 = multi-scale compression shells)
-    float strength;   // per-op amount (folds treat as 0..1 blend; Twist/Bend/Ripple as magnitude). 0 = this op is a no-op.
+    float strength;   // Fold blend or warp magnitude; signed factor for Scale/Mandelbox Step (zero is meaningful for those two).
     float p1;         // PRECOMPUTED: boxFold L · sphere/circle minR² · inversion R² · kaleido seg(π/N) · ripple freq · shell/base spacing · scaleRepeat log(scale)
     float p2;         // PRECOMPUTED: sphere/circle maxR²
     float axisX;      // PRE-NORMALIZED axis (Twist/Bend/Ripple)
@@ -304,95 +320,23 @@ typedef struct
 // directly in the frame-uniform block: eight objects cost 256 bytes but avoid a
 // second mutable bindless allocation and keep all render paths in lockstep.
 #define kMaxScenePrimitives 8
-#define BENCHY_SDF_DIM 96
 typedef struct
 {
     vector_float4 positionScale;  // xyz = model-space position, w = uniform scale
     vector_float4 dimensionsKind; // xyz = kind-specific dimensions, w = stable selector
 } ScenePrimitiveGPU;
 
-// === ENVIRONMENT SCRUNCH (scanned-room proximity field) ===
-// The scanned surroundings (visionOS scene-reconstruction mesh) are baked on
-// the CPU into a band-limited unsigned distance grid in WORLD meters. Desktop
-// pipelines compile this field out entirely. The DE samples it and applies a mixed
-// positive/negative field — a smooth-union "hug" shell at a small standoff
-// above real surfaces plus a smooth-subtraction clearance at the surface
-// itself — so the fractal scrunches/bulges around the room and its objects
-// (the hand-attraction model applied to the environment).
-#define ENV_SCRUNCH_DIM 64   // grid resolution per axis (half floats, DIM^3)
+// The scene-object block: analytic objects use dimensionsKind directly.
 typedef struct
 {
-    int enabled;              // 0 = off (grid is never dereferenced)
-    float strength;           // 0..1 blend toward the scrunched field
-    float bandModel;          // engage band around surfaces, model units
-    float softModel;          // smooth-blend k, model units
-    float hugModel;           // bulge-shell standoff above surfaces, model units
-    float carveModel;         // clearance kept empty around surfaces, model units
-    float metersToModel;      // world meters → model units distance scale
-    int mode;                 // 0 = Scrunch (bulge around surfaces), 1 = Shell (render only within band of surfaces)
-    matrix_float4x4 modelToGrid; // model space → grid texel coords (0..DIM)
-    uint64_t gridAddress;     // MTLBuffer.gpuAddress of half[DIM^3] distances (meters); 0 = none
-    // === CONTAINMENT (clip to the scanned room box) ===
-    // The grid is UNSIGNED distance, so any surface-keyed effect mirrors on both
-    // sides of a wall → an "outside shell"/doubling. Clipping the fractal to the
-    // scanned surfaces' AABB (in grid coords, so `modelToGrid` handles rotation)
-    // restores a sign and cuts the mirror. 0 = off, 1 = hard clip, 2 = soft blend.
-    int containMode;
-    float containFeatherModel;  // soft-blend feather half-width, model units (mode 2)
-    // The bake's far-distance clamp converted to MODEL units. envScrunchSample
-    // returns this for out-of-grid points ("far from every scanned surface"),
-    // so Shell mode cuts space beyond the grid instead of skinning its
-    // boundary. Carried here (from EnvironmentSDFGrid.clampFar at build time)
-    // so the shader and the bake can never drift (TECH_DEBT.md #19).
-    float farClampModel;
-    vector_float3 containMinGrid; // room AABB min, grid texel coords
-    vector_float3 containMaxGrid; // room AABB max, grid texel coords
-    vector_float3 cellModel;      // model units per grid cell, per axis (metric box SDF)
-    // Headset/camera position in model space. Shell mode uses this to keep the
-    // shell on the viewer-visible side of scanned surfaces instead of the
-    // mirrored "outside" side of the unsigned distance field.
-    vector_float3 viewerModel;
-
-    // Scene object union. Benchy instances share one immutable signed-distance
-    // volume; analytic objects use dimensionsKind directly.
     ScenePrimitiveGPU scenePrimitives[kMaxScenePrimitives];
     int scenePrimitiveCount;
-    int _scenePrimitivePad0;
-    uint64_t benchySDFAddress; // half[BENCHY_SDF_DIM^3], canonical local units
-} EnvScrunchParams;
-
-// === FRACTAL DISTANCE CACHE (conservative distance-field grid) ===
-// The fractal DE itself baked into a low-res MODEL-space grid of PROVABLY
-// CONSERVATIVE lower bounds: each voxel stores
-//     max(DE(voxelCenter) − slack·halfDiagonal, 0)
-// so the stored value is a valid empty-sphere radius for ANY point inside the
-// voxel (valid while the local Lipschitz constant ≤ slack). The march samples
-// it (nearest voxel — trilinear would break conservativeness) and, while the
-// cached bound exceeds nearBandModel, steps by the bound WITHOUT evaluating
-// the analytic DE at all; near the surface (or outside the grid, where the
-// sample reads 0) it falls back to the exact DE, so hits are unchanged.
-// Baked on the GPU (distanceCacheBake kernel) in the same command buffer that
-// renders, only when a DE-shaping parameter actually changed — so the cache is
-// never stale and static frames pay nothing. Model space makes it ZOOM-
-// INVARIANT: camera motion and detail-scale zoom never dirty it.
-// CPU-side gating (see FractalDistanceCache.swift): enabled only for stable,
-// unprojected Mandelboxes without distance-reducing hands, env scrunch, or
-// distance-LOD. Safety-bubble subtraction is compatible because it can only
-// increase the canonical distance.
-#define DIST_CACHE_DIM 128   // grid resolution per axis (uint8 fixed-point, DIM^3)
-typedef struct
-{
-    int enabled;             // 0 = off (grid is never dereferenced)
-    float nearBandModel;     // cached bound below this → fall back to the analytic DE (model units)
-    uint64_t gridAddress;    // MTLBuffer.gpuAddress of half[DIM^3] bounds (model units); 0 = none
-    vector_float4 originModel;   // xyz = grid min corner; w = runtime grid dimension
-    vector_float3 invCellModel;  // 1 / cell size, per axis (model units)
-} DistanceCacheParams;
+} SceneFieldParams;
 
 // Hand Attraction + forearm capsules, grouped so the block lives ONCE in the
-// constant Uniforms/TileUniforms buffer and FractalParams (by-value through
+// constant Uniforms buffer and FractalParams (by-value through
 // the DE hot path) carries only a `constant HandFieldParams*` — the same
-// pointer indirection as SpaceWarpOp/EnvScrunchParams (TECH_DEBT.md #8d: the
+// pointer indirection as SpaceWarpOp/SceneFieldParams (TECH_DEBT.md #8d: the
 // flat copy of these fields was 168 B of the 320 B FractalParams).
 // Hand active flags ride in the position .w lanes (1 = tracked / 0) to avoid
 // float3+int padding waste.
@@ -416,9 +360,6 @@ typedef struct
     matrix_float4x4 projectionMatrix;
     matrix_float4x4 modelViewMatrix;
     matrix_float4x4 inverseModelViewMatrix;
-    // === TEMPORAL DEPTH WARM-START (fragment path) ===
-    matrix_float4x4 previousViewProjMatrix;     // Prev frame projection*modelView (model space → prev clip)
-    matrix_float4x4 previousInvViewProjMatrix;  // Inverse of the above (prev clip → model space)
     float time;
     float minDistance;
     float fractalScale;
@@ -450,8 +391,6 @@ typedef struct
 
     float colorIterations;   // How many iterations contribute to color
     float limitFlash;        // Edge flash when gesture hits limit (0-1)
-    int activeGesture;       // Currently active gesture (0=none, 1=index, 2=middle, 3=ring, 4=pinky)
-    int warmStartEnabled;    // Reserved fragment-history slot; always 0
     int fractalType;         // 0=Mandelbox, 1-14=formula types (see FractalType enum)
     float lightingSoftness;  // 0 = current vibrance-driven sharp lighting, 1 = classic soft lighting
     int sphericalInversionMode; // 0=off, 1=outward-in ray inversion
@@ -471,30 +410,11 @@ typedef struct
     float coneMarchScale;    // Cone marching: per-distance growth of the march hit threshold (= projected pixel footprint × stop margin). 0 = off
     int coneCoverageAAEnabled; // 1 = CTSS-lite silhouette AA: composite near-miss edges over background by cone-footprint coverage (fragment path). 0 = off
     int shadowsEnabled;      // 0 = skip the per-pixel shadow marches (flat, cheaper lighting); 1 = full soft shadows
-    float distanceLODFalloff;// Distance iteration LOD: fractal iterations dropped per unit ray distance. 0 = off
-    int benchCollectSteps;   // 1 = accumulate per-ray march step counts into BufferIndexBenchCounters (benchmark only)
+    int benchCollectSteps;   // 1 = accumulate per-ray march step counts into BufferIndexBenchCounters (benchmark only); 2 = also over rays that miss (Mac harness)
 
-    // === CONSERVATIVE CONE COARSE-PREPASS WARM-START ===
-    // Raw per-pixel lateral footprint at depth 1: 2·tan(fovY/2)/viewportHeight
-    // (= coneMarchScale WITHOUT the LOD-widening s·coneMarchMaxPixels factor).
-    // Used by the cone kernel to bound the 8x8 block footprint; the fragment path
-    // also carries it so it can be read alongside the coarse texture if needed.
+    // Lateral pixel footprint for cone silhouette anti-aliasing.
     float pixelFootprintPerDist;
-    // Conservative UPPER BOUND on physical→screen magnification under foveation.
-    // Over-bounding only shortens the warm-start skip (always safe). 1.0 = none.
-    float coarseRateMagMax;
 
-    // === SPRING BLOB NAVIGATION WIDGET ===
-    float springDisplacementX;        // Spring displacement X (NDC-ish space)
-    float springDisplacementY;        // Spring displacement Y
-    float springDisplacementZ;        // Spring displacement Z
-    float springStretch;              // 0 = rest, 1 = fully stretched
-    vector_float2 springAnchorNDC;    // Screen-space anchor position (NDC: -1 to 1)
-    int springVisible;                // 0 = hidden, 1 = visible
-    float springRestRadius;           // Blob rest radius in NDC units
-    
-    vector_float2 jitterOffset; // Sub-pixel jitter in pixels (±0.5 range)
-    vector_float2 renderResolution; // Render-target size in pixels (warm-start UV); also pads to 16 bytes
     vector_float4 floorPlane; // xyz = model-space normal, w = plane constant
     vector_float4 floorCenterRadius; // xyz = model-space center, w = radius in model units
     
@@ -502,6 +422,7 @@ typedef struct
     
     // === PRECOMPUTED VALUES (frame-uniform, computed on CPU) ===
     PrecomputedFractalParams precomputedFractal;  // Eliminates per-pixel powr() and division
+    SurfaceEffectUniforms surfaceEffect;
     PrecomputedLighting precomputedLighting;      // Eliminates per-pixel CameraPath() and trig
     PrecomputedAudio precomputedAudio;            // Aggregated audio energy
     PrecomputedFog precomputedFog;                // Fog helpers
@@ -547,11 +468,7 @@ typedef struct
     float boundAmbientStrength;
     matrix_float4x4 modelToBoundSpaceMatrix; // march/model space → centered room meters
 
-    EnvScrunchParams envScrunch;        // scanned-environment scrunch field (grid via bindless address)
-
-    // Conservative fractal distance cache (grid via bindless address).
-    // Mac fragment path only for now; zero/disabled elsewhere.
-    DistanceCacheParams distCache;
+    SceneFieldParams sceneFields;       // scene-level SDF objects
 
     // Model-space center of the Bounding Shape clip test (default 0). The Linear
     // Rail translates the whole model (camera+fractal+shape) via the model
@@ -565,194 +482,56 @@ typedef struct
     Uniforms uniforms[2];
 } UniformsArray;
 
-// Tile-based compute shader uniforms
-// Used for 4x4 pixel tile processing (1 DE per tile, 16 normal calcs)
+// === MARCH GUIDE (frame-to-frame warm start) ===
+// Each frame the fragment shader records, per 4×4-pixel cell, the shortest
+// distance any of the cell's rays travelled through open space. The next frame
+// starts its rays there instead of at the camera. See Shaders/Temporal/MarchGuide.h.
+// Per buffer: one pyramid per eye, each followed by two words (the camera
+// clearance, then the compositor's overflow flag).
+#define kMarchGuideCellShift 2          // level-0 cell = 4×4 pixels
+#define kMarchGuideNoData 0xffffffffu   // cell no ray wrote (cleared value)
 typedef struct
 {
-    matrix_float4x4 invViewMatrix;
-    matrix_float4x4 invProjMatrix;
-    vector_float3 cameraPos;
-    float time;
-    vector_float2 resolution;      // Per-eye viewport size in pixels
-    vector_float2 viewportOrigin;  // Per-eye viewport origin in texture pixels
-    float minDistance;
-    float fractalScale;
-    float sphereRadius;
-    float safetyBubbleRadius; // Safety bubble radius (meters)
-    int safetyBubbleEnabled;  // Enable safety bubble (0/1)
-    float safetyBubbleShape;  // 0 = sphere, 1 = cube, intermediate = morph (no rotation)
-    int safetyBubbleFadeEnabled;  // Enable smooth fade transition (0/1)
-    float safetyBubbleFadeWidth;  // Width of fade region beyond inner radius
-    float safetyBubbleStrength;   // Temporal fade strength (0=off, 1=fully active)
-    // Hand Attraction + forearms, nested so FractalParams can point at the
-    // block instead of copying it (TECH_DEBT.md #8d).
-    HandFieldParams handField;
-    float foldingLimit;
-    float glowIntensity;
-    float colorMix;
-    int fractalIterations;
-    int colorIterations;
-    int maxRaySteps;
-    float maxViewDistance;
-    // Infinite zoom: 1/max(effectiveScale,1). Scales the raymarch hit-threshold
-    // floor down as you zoom in so fine detail keeps resolving (1.0 at base zoom).
-    float marchEpsilonScale;
-    uint32_t eyeIndex;
-    uint32_t debugHierarchical;  // 1 = overlay a yellow tile-boundary grid
-    float limitFlash;            // Edge flash when gesture hits limit (0-1)
-    int fractalType;             // 0=Mandelbox, 1-14=formula types (see FractalType enum)
-    float lightingSoftness;      // 0 = current vibrance-driven sharp lighting, 1 = classic soft lighting
-    int sphericalInversionMode;  // 0=off, 1=outward-in ray inversion
-    float sphericalInversionRadius; // Radius for spherical inversion mode
-    float sphereProjectionBlend;    // 0 = off; >0 blends a post-fold radial sphere projection (Mandelbox fast path)
-    float sphereProjectionRadius;   // Target radius for the post-fold sphere projection
-    float spaceWarpStrength;        // 0 = off; drives the custom space warp (built-in Twist or a loaded .threshfx warp)
-    float spaceWarpParam1;          // generic warp params (meaning defined by the active warp)
-    float spaceWarpParam2;
-    float spaceWarpParam3;
-    vector_float3 spaceWarpAxis;    // Built-in Twist rotation axis (orientation); normalized on GPU. Origin = spaceWarpParam1/2/3
-    SpaceWarpStack spaceWarpStack;  // Composable domain-transform stack (Transformations UI). count==0 = off.
-    // === GMT-FRACTALS INSPIRED OPTIMIZATIONS ===
-    float stepMultiplier;        // Ray step over-relaxation factor (0.5-1.5, default 1.0)
-    float boundingSphereRadius;  // Bounding sphere for early ray rejection (0 = disabled)
-    int smartAdvanceEnabled;     // 1 = grazing-aware lead-ahead sphere tracing (reads the along-ray DE gradient to step further through grazing/receding regions)
-    float coneMarchScale;        // Cone marching: per-distance growth of the march hit threshold (= projected pixel footprint × stop margin). 0 = off
-    int coneCoverageAAEnabled;   // 1 = CTSS-lite silhouette AA (fragment path only; unused on the compute tile path). 0 = off
-    int shadowsEnabled;          // 0 = skip the per-pixel shadow marches (flat, cheaper lighting); 1 = full soft shadows
-    float distanceLODFalloff;    // Distance iteration LOD: fractal iterations dropped per unit ray distance. 0 = off
-    // === CONSERVATIVE CONE COARSE-PREPASS WARM-START ===
-    // Raw per-pixel lateral footprint at depth 1 (no LOD widening); see Uniforms.
-    float pixelFootprintPerDist;
-    // Conservative UPPER BOUND on physical→screen magnification under foveation (>=1).
-    float coarseRateMagMax;
-    float blendFactor;           // Temporal reuse factor: 1.0 = moving, lower = stable enough to trust depth history
-    // === SPRING BLOB NAVIGATION WIDGET ===
-    // Packed as scalars to avoid float3 alignment issues between Swift and Metal
-    float springDisplacementX;        // Spring displacement X (NDC-ish space)
-    float springDisplacementY;        // Spring displacement Y
-    float springDisplacementZ;        // Spring displacement Z
-    float springStretch;              // 0 = rest, 1 = fully stretched
-    vector_float2 springAnchorNDC;    // Screen-space anchor position (NDC: -1 to 1)
-    int springVisible;                // 0 = hidden, 1 = visible
-    float springRestRadius;           // Blob rest radius in NDC units
-    // === GMT-FRACTALS: HALTON JITTER FOR TEMPORAL AA ===
-    vector_float2 jitterOffset;  // Sub-pixel jitter in pixels (±0.5 range)
-    int temporalReprojectionEnabled;         // 0 = off (first frame / parameter change), 1 = on
-    // === COHERENT-PACKET EXPERIMENTAL PATH (Stages 0-3 prototype) ===
-    // 0 = legacy adaptiveHierarchical8x8 path (prevDepth*0.9 warm-start, unconditional
-    // shared shadows). 1 = predict-validate-fallback: single-DE-eval safety probe per
-    // pixel, normal-coherence-gated shadow share, layer-of-acceptance debug overlay.
-    int coherentPacketEnabled;
-    // === FOVEATED RAYMARCH ===
-    // 0 = uniform full-quality march everywhere (default). >0 = peripheral 8x8
-    // tiles march proportionally fewer ray steps, smoothly ramping from the
-    // viewport center toward the edges. Occupies the former 16-byte alignment
-    // pad, so struct layout is unchanged.
-    float foveationStrength;
-    vector_float4 floorPlane; // xyz = model-space normal, w = plane constant
-    vector_float4 floorCenterRadius; // xyz = model-space center, w = radius in model units
-    
-    FormulaParams formulaParams;  // Generic formula parameters (non-Mandelbox)
-    
-    // === TEMPORAL REPROJECTION ===
-    matrix_float4x4 currentViewProjMatrix;   // Current frame: modelView * projection (for depth write)
-    matrix_float4x4 previousViewProjMatrix;  // Previous frame: modelView * projection (for reprojection)
-    matrix_float4x4 currentInvViewProjMatrix; // Inverse of currentViewProjMatrix (pixel → model space)
-    
-    // === PRECOMPUTED VALUES (frame-uniform, computed on CPU) ===
-    PrecomputedFractalParams precomputedFractal;  // Eliminates per-pixel powr() and division
-    PrecomputedLighting precomputedLighting;      // Eliminates per-pixel CameraPath() and trig
-    PrecomputedAudio precomputedAudio;            // Aggregated audio energy
-    PrecomputedFog precomputedFog;                // Fog helpers
-    ColorSchemeParams colorScheme;  // Color scheme parameters for palette control
-
-    // === FOVEATION RATE-MAP DECODE (visionOS adaptive compute path only) ===
-    // When foveation is enabled the compositor treats the drawable color texture
-    // as variable-density PHYSICAL space and un-foveates it through a
-    // rasterization rate map before display. The fragment path gets this for free
-    // via the rasterizer; the compute kernel writes physical pixels directly, so
-    // it must reconstruct rays in SCREEN (logical) space by decoding
-    // physical→screen through the rate map (see reconstructModelPoint). These
-    // fields drive that decode. rateMapValid == 0 keeps the legacy linear path,
-    // which is correct when foveation is off or no usable rate map exists.
-    vector_float2 screenResolution;  // rateMap.screenSize: logical viewport size for NDC normalization
-    int rateMapValid;                // 1 = rateMapData (buffer 1) is a valid rate map to decode
-    uint32_t rateMapLayer;           // rate-map layer for this eye (layered: eyeIndex; dedicated: 0)
-
-    // === BOUND TO SPACE (sensed/manual rectangular-room clip) — see Uniforms ===
-    int boundToSpaceMode;               // 0 = off, 1 = Match Space, 2 = Ceiling Open, 3 = Walls Open
-    vector_float3 boundSpaceSize;       // full room size, meters (w, h, d)
-    float boundAmbientStrength;         // room-derived ambient occlusion, 0 = off (see Uniforms)
-    matrix_float4x4 modelToBoundSpaceMatrix; // march/model space → centered room meters
-
-    EnvScrunchParams envScrunch;        // scanned-environment scrunch field (grid via bindless address)
-    // Bounding Shape family/preset — same encoding as Uniforms.boundingShapeType /
-    // safetyBubbleShape (0...1 sphere→cube morph, 2...6 platonic solids). The
-    // compute tile path has no per-hit edge fade, so it HARD-clips hits outside
-    // this shape (see the reclassify in adaptiveHierarchical8x8). Only meaningful
-    // while boundingSphereRadius > 0.
-    float boundingShapeType;
-    // Model-space center of the Bounding Shape clip test (default 0). Mirrors
-    // Uniforms.boundingShapeCenter — pins the shape while the Linear Rail slides
-    // content past it. Zero when the rail is off.
-    vector_float3 boundingShapeCenter;
-} TileUniforms;
-
-// === NAVIER STROKES (2D fluid-simulation post-process layer) ===
-// Per-pass parameter blocks for the stable-fluids simulation kernels in
-// NavierStrokesShaders.metal. They ride setBytes — deliberately OUTSIDE the
-// shared Uniforms/TileUniforms block so the 2 KB uniform budget stays
-// untouched. Swift constructs these through the bridging header, so field
-// order and exact types must not drift; the size gate below pins the total.
-typedef struct
-{
-    vector_float2 texelSize;      // 1 / sim texels (uv step of the sim grid)
-    float dt;                     // clamped frame delta × simSpeed (seconds)
-    float velocityDissipation;    // per-step velocity decay (0 = keep momentum)
-    float dyeDissipation;         // per-step ink decay (0 = ink never fades)
-    float curl;                   // vorticity confinement strength
-    int pressureIterations;       // Jacobi sweeps for the projection pass
-} NavierStrokesSimParams;
-
-// Up to kMaxStrokesSplats impulses per dispatch, all sharing one direction and
-// one ink color — the CPU scheduler composes a gust's splats into one batch.
-#define kMaxStrokesSplats 4
-typedef struct
-{
-    vector_float4 splats[kMaxStrokesSplats]; // xy = center (uv), z = radius, w = strength (0 = unused)
-    vector_float2 velocity;       // shared velocity impulse (uv per second)
-    vector_float4 color;          // rgb = injected ink tint, a = ink amount
-    float aspect;                 // width/height — keeps splats round
-    float _pad0;
-    float _pad1;
-    float _pad2;
-} NavierStrokesSplatParams;
+    matrix_float4x4 previousViewProjection; // model space → clip of the frame that wrote the read pyramid
+    vector_float3 previousCameraPosition;   // model space
+    float cellsPerRadian;       // level-0 cells crossed per radian of ray direction, worst case over the frustum
+    vector_float4 tangentMap;   // previous frame: view-plane tangent = ndc.xy * .xy + .zw
+    float cellsPerTangent;      // level-0 cells per unit of view-plane tangent (the larger axis)
+    vector_float2 extentCells;  // previous render target size in level-0 cells (fractional)
+    uint32_t readEnabled;       // 0 = no usable previous frame; rays start cold
+    uint32_t sideX;             // level-0 pyramid size in cells (powers of two), same for read and write
+    uint32_t sideY;
+    uint32_t levelCount;        // pyramid levels (level L is sideX >> L by sideY >> L)
+    uint32_t cameraClearanceOffset; // word after the last level: distance field at the camera (min of the sparse samples)
+} MarchGuideParams;
 
 typedef struct
 {
-    vector_float3 inkTint;        // multiplier applied to advected ink
-    float displacement;           // smear scale (uv per velocity unit)
-    float appliedAmount;          // composite blend; 0 = exact source copy
-    float inkGain;                // ink overlay gain
-    float _pad0;
-    float _pad1;
-    float _pad2;
-} NavierStrokesCompositeParams;
+    uint32_t sourceOffset;      // word offset of the level being reduced
+    uint32_t destinationOffset; // word offset of the next level
+    uint32_t destinationSideX;  // size of the next level in cells
+    uint32_t destinationSideY;
+    uint32_t holesPoison;       // 1 = a destination cell with any unwritten source cell stays unwritten (compositor)
+} MarchGuideReduceParams;
 
-#ifdef __METAL_VERSION__
-// Verified sizes (clang, arm64): Sim 32 (float2 tail pad), Splat 112
-// (4×float4 + tail), Composite 48 (float3's 16-byte alignment rounds the tail
-// up).
-static_assert(sizeof(NavierStrokesSimParams) == 32,
-              "NavierStrokesSimParams ABI drift");
-static_assert(sizeof(NavierStrokesSplatParams) == 112,
-              "NavierStrokesSplatParams ABI drift");
-static_assert(sizeof(NavierStrokesCompositeParams) == 48,
-              "NavierStrokesCompositeParams ABI drift");
-#endif
+// Compositor (visionOS) renderer: one guide per eye, both in the same pair of
+// buffers. Cells are indexed by ray direction through the eye's own
+// view-projection instead of by fragment position, because fragment positions
+// there are foveated physical pixels whose layout follows gaze.
+#define kMarchGuideMaxSplat 8           // most cells per axis one fragment may write
+typedef struct
+{
+    MarchGuideParams guide;         // read side, as in the viewport; offsets are relative to cellsOffset
+    matrix_float4x4 viewProjection; // this frame, model space → clip: the grid this frame's cells are written through
+    vector_float2 tangentPerCell;   // view-plane tangent units spanned by one level-0 cell, per axis
+    uint32_t cellsOffset;           // word offset of this eye's pyramid in the read and write buffers
+    uint32_t overflowOffset;        // relative: set by any fragment too large to write all the cells it covers
+} MarchGuideEyeParams;
 
-// Include Buddhabrot types so they're visible through the bridging header
-#include "../Formulas/Buddhabrot/BuddhabrotTypes.h"
+typedef struct
+{
+    MarchGuideEyeParams eyes[2];    // indexed by amplification id
+} MarchGuideStereoParams;
 
 #ifdef __METAL_VERSION__
 // Size gates (TECH_DEBT.md #8d): these structs live in the constant address
@@ -761,27 +540,21 @@ static_assert(sizeof(NavierStrokesCompositeParams) == 48,
 // conscious act. If you added a field on purpose, bump the bound in the same
 // commit. EmbeddedMetalSources.swift is regenerated automatically. The by-value
 // FractalParams gate lives next to its definition in Shaders.metal.
-// 2026-07-04: +48 B in both — EnvScrunchParams gained the containment box
-// (containMode/Feather + 3× grid-space float3), 112 → 160 B.
 // 2026-07-05: Uniforms +48 B — DistanceCacheParams (fractal distance cache,
-// Mac fragment path), 1936 → 1984. TileUniforms unchanged.
+// Mac fragment path), 1936 → 1984.
 // 2026-07-06: both +16 B — boundingShapeCenter (vector_float3) so the Linear
 // Rail moves content INSIDE a pinned Bounding Shape instead of dragging the
 // shape along, 1984 → 2048 bound.
-// 2026-07-26: both +272 B — eight fixed scene-SDF records + shared Benchy
-// volume address. The hot FractalParams struct is unchanged; records remain
-// behind its existing EnvScrunchParams pointer.
-static_assert(sizeof(Uniforms) <= 2336,
+// 2026-07-26: both +272 B — eight fixed scene-SDF records. The hot
+// FractalParams struct is unchanged; records sit behind a SceneFieldParams
+// pointer.
+// 2026-11-12: +192 B — independent surface effect parameter bank and selectors.
+// 2026-11-26: -48 B — DistanceCacheParams removed with the distance cache.
+// 2026-11-27: -32 B — the never-shown spring blob overlay's fields removed.
+static_assert(sizeof(Uniforms) <= 2528,
               "Uniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
-static_assert(sizeof(TileUniforms) <= 2336,
-              "TileUniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
 static_assert(sizeof(FormulaParams) <= 176,
               "FormulaParams grew — bump this bound consciously (TECH_DEBT.md #8d)");
-// Navier Strokes keeps the shared block unchanged (its params ride setBytes);
-// the gate below documents that invariant consciously.
-static_assert(sizeof(NavierStrokesSimParams) + sizeof(NavierStrokesSplatParams)
-                  + sizeof(NavierStrokesCompositeParams) <= 256,
-              "Navier Strokes setBytes blocks grew");
 #endif
 
 #endif /* ShaderTypes_h */

@@ -2,6 +2,7 @@ import Foundation
 import Metal
 import CoreGraphics
 import ImageIO
+import simd
 
 // Render regression check for the Quick Look extension.
 //
@@ -30,11 +31,17 @@ import ImageIO
 struct RenderCheck {
 
     // Scenes that render clearly non-black from the extension's fixed camera.
+    // Entries must match a scene-file stem EXACTLY — the drift guard below fails
+    // the gate when a rename (e.g. the hash-suffixing dedupe) strands an entry,
+    // because a stranded entry silently shrank blackness coverage instead.
+    // Measured 2026-10-15 (Apple M1 Pro, gate run): every entry below is ≥19.6
+    // mean luminance. Removed there: "Spiky" (2.1) and "Fractal_Cartoon_F7A845E9"
+    // (11.9) — both render near-black today and belong off the list (checked
+    // non-nil like the rest) unless re-framed.
     static let wellFramed: Set<String> = [
         "The lovely bones", "Pulsing", "Inverted Kleinian", "Orbit Density", "ave",
-        "Kettle", "Pseudo Knightyan", "Box", "Metallic Pink", "Pseudo Kleinian",
-        "Vampire", "Pool", "Spiky", "Bright Preset", "Wave Rail",
-        "Fractal Cartoon", "Blooming blue", "Twilight Mandelbox",
+        "Kettle", "Pseudo_Knightyan_F2F53E77", "Box", "Metallic Pink", "Pseudo_Kleinian_880ABBF6",
+        "Vampire", "Bright Preset", "Wave_Rail_B4234FA7", "Blooming blue", "Twilight Mandelbox",
     ]
     static let blackThreshold = 12.0   // mean luminance (0-255)
 
@@ -48,6 +55,11 @@ struct RenderCheck {
             exit(2)
         }
 
+        if ProcessInfo.processInfo.environment["THRESHOLD_QL_SEED_TRANSFORMS_ONLY"] == "1" {
+            runSeedTransformChecks(renderer)
+            return
+        }
+
         let fm = FileManager.default
         // Canonical `.thresh` plus the legacy `.threshscene` / `.threshmp`
         // aliases all decode as FractalPreset and take the identical live
@@ -59,6 +71,18 @@ struct RenderCheck {
             .sorted()
         guard !files.isEmpty else {
             FileHandle.standardError.write("FAIL: no scene files in \(scenesDir)\n".data(using: .utf8)!)
+            exit(2)
+        }
+
+        // Allowlist-drift guard: a wellFramed entry that matches no scene stem is
+        // a silent no-op — it shrank blackness coverage without any signal (the
+        // hash-suffixing scene rename produced exactly that). Fail loudly instead.
+        let stems = Set(files.map { ($0 as NSString).deletingPathExtension })
+        let stranded = wellFramed.subtracting(stems).sorted()
+        guard stranded.isEmpty else {
+            for name in stranded {
+                FileHandle.standardError.write("FAIL: allowlist entry \"\(name)\" matches no scene stem in \(scenesDir) — repair or remove it in RenderCheckMain.swift (renamed scenes carry a hash suffix)\n".data(using: .utf8)!)
+            }
             exit(2)
         }
 
@@ -121,6 +145,158 @@ struct RenderCheck {
             for x in skipped { print("     \(x)") }
         }
         for x in failures { print("  FAIL \(x)") }
+        exit(failures.isEmpty ? 0 : 1)
+    }
+
+    /// Opt-in image fixtures for comparing seed/transform optimizations with a
+    /// saved baseline. Uses only established model APIs so this same test file
+    /// can be copied into an older source snapshot. The ordinary scene suite is
+    /// unchanged unless THRESHOLD_QL_SEED_TRANSFORMS_ONLY=1 is supplied.
+    static func runSeedTransformChecks(_ renderer: HeadlessRenderer) {
+        struct Fixture {
+            let name: String
+            let seed: FractalPrimitiveKind
+            let ops: [SpaceWarpOpValue]
+            var size: Float? = nil
+            var expectVisible = false
+        }
+        let twist = warpOp(.twist, strength: 0.65, axis: SIMD3<Float>(0.3, 1, -0.2))
+        let bend = warpOp(.bend, strength: 0.3, axis: SIMD3<Float>(0, 1, 0))
+        let scaleRepeat = warpOp(.scaleRepeat, strength: 0.35, p1: 2.0)
+        let mixed = [twist, warpOp(.sphereFold, strength: 0.3, p1: 0.5, p2: 1.1),
+                     bend, warpOp(.scale, strength: 1.15)]
+        let foldScale = [warpOp(.boxFold, strength: 1, p1: 1),
+                         warpOp(.sphereFold, strength: 1, p1: 0.5, p2: 1),
+                         warpOp(.scale, strength: -1.5)]
+        let fixtures = [
+            Fixture(name: "seed-sphere-empty", seed: .sphere, ops: [], expectVisible: true),
+            Fixture(name: "seed-sphere-twist", seed: .sphere, ops: [twist]),
+            Fixture(name: "seed-sphere-bend", seed: .sphere, ops: [bend]),
+            Fixture(name: "seed-sphere-scale-repeat", seed: .sphere, ops: [scaleRepeat]),
+            Fixture(name: "seed-sphere-mixed", seed: .sphere, ops: mixed),
+            Fixture(name: "seed-box-empty", seed: .box, ops: [], expectVisible: true),
+            Fixture(name: "seed-box-twist", seed: .box, ops: [twist]),
+            Fixture(name: "seed-box-bend", seed: .box, ops: [bend]),
+            Fixture(name: "seed-torus-empty", seed: .torus, ops: [], expectVisible: true),
+            Fixture(name: "seed-torus-twist", seed: .torus, ops: [twist]),
+            Fixture(name: "seed-torus-bend", seed: .torus, ops: [bend]),
+            Fixture(name: "seed-torus-scale-repeat", seed: .torus, ops: [scaleRepeat]),
+            Fixture(name: "seed-mandelbox-empty", seed: .mandelboxSeed, ops: [], expectVisible: true),
+            Fixture(name: "seed-mandelbox-repeat-3", seed: .mandelboxSeed,
+                    ops: warpGroup(foldScale, iterations: 3, mode: .mandelboxRecurrence)),
+            Fixture(name: "seed-mandelbox-repeat-6", seed: .mandelboxSeed,
+                    ops: warpGroup(foldScale, iterations: 6, mode: .mandelboxRecurrence)),
+            Fixture(name: "seed-box-circle-repeat-3", seed: .box,
+                    ops: warpGroup([warpOp(.boxFold, strength: 1, p1: 1),
+                                    warpOp(.circle, strength: 0.65, p1: 0.5, p2: 1),
+                                    warpOp(.scale, strength: -1.2)],
+                                   iterations: 3, mode: .mandelboxRecurrence)),
+            // Manually specify motifs: baseline builds need no new recipe API.
+            Fixture(name: "seed-box-menger-motif", seed: .box,
+                    ops: [warpOp(.mengerFold), warpOp(.scale, strength: 2.6),
+                          warpOp(.offsetFold, strength: 1, axis: SIMD3<Float>(-1, -1, 0)),
+                          warpOp(.mengerFold)], expectVisible: true),
+            Fixture(name: "seed-sphere-nested-motif", seed: .sphere,
+                    ops: [warpOp(.inversion, strength: 1, p1: 1),
+                          warpOp(.shells, strength: 1, p1: 3),
+                          warpOp(.mirror, strength: 1)], expectVisible: true),
+            Fixture(name: "seed-torus-kaleido-motif", seed: .torus,
+                    ops: [warpOp(.tiling, strength: 1, p1: 3),
+                          warpOp(.kaleidoscope, strength: 1, p1: 6),
+                          warpOp(.twist, strength: 0.4, axis: SIMD3<Float>(0, 1, 0))], expectVisible: true),
+        ]
+        // Reuse settings and the renderer across all cases: changing seed, stack
+        // count/types, parameters and repeat metadata must update uniforms live.
+        let settings = RenderSettings()
+        FractalPreset(name: "Synthetic seed transforms").apply(to: settings, scope: .session)
+        settings.withPersistenceSuppressed {
+            settings.fractalType = .constructionPrimitive
+            settings.position = .zero
+            settings.detailScale = 1
+            settings.worldRotation = simd_quatf(angle: 0.38, axis: SIMD3<Float>(1, 0, 0))
+                * simd_quatf(angle: 0.32, axis: SIMD3<Float>(0, 1, 0))
+            settings.baseFractalIterations = 8
+            settings.baseMaxRaySteps = 256
+            settings.lightingPlay = false
+            settings.lightingMode = .staticLight
+            settings.platformEnabled = false
+            settings.safetyBubbleEnabled = false
+            settings.sphereProjectionEnabled = false
+            settings.boundingSphereSkipEnabled = false
+            settings.boundToSpaceEnabled = false
+            settings.scenePrimitives = []
+        }
+        let fm = FileManager.default
+        var failures: [String] = []
+        let benchmarkFrames = min(max(Int(ProcessInfo.processInfo.environment["THRESHOLD_QL_BENCHMARK_FRAMES"] ?? "0") ?? 0, 0), 240)
+        var timingResults: [[String: Any]] = []
+        print("MTLDevice: \(MTLCreateSystemDefaultDevice()?.name ?? "(no device)")")
+        print("Synthetic seed/transform fixtures: \(fixtures.count)")
+        for fixture in fixtures {
+            settings.withPersistenceSuppressed {
+                var parameters = fixture.seed.bundledFormulaParams
+                if let size = fixture.size { parameters.params.1 = size }
+                settings.formulaParams = parameters
+                settings.spaceWarpStack = fixture.ops
+                settings.scale = fixture.seed == .mandelboxSeed ? 0.4 : 0.75
+            }
+            guard let cg = renderer.render(snapshot: settings.snapshot(),
+                                           pixelSize: CGSize(width: 512, height: 512)) else {
+                failures.append("\(fixture.name): render returned nil")
+                continue
+            }
+            if let pngDir = ProcessInfo.processInfo.environment["THRESHOLD_QL_PNG_DIR"] {
+                let destination = URL(fileURLWithPath: pngDir).appendingPathComponent("\(fixture.name).png")
+                try? fm.createDirectory(atPath: pngDir, withIntermediateDirectories: true)
+                if let output = CGImageDestinationCreateWithURL(destination as CFURL, "public.png" as CFString, 1, nil) {
+                    CGImageDestinationAddImage(output, cg, nil)
+                    if !CGImageDestinationFinalize(output) { failures.append("\(fixture.name): PNG export failed") }
+                } else {
+                    failures.append("\(fixture.name): PNG destination unavailable")
+                }
+            }
+            let luminance = meanLuminance(cg)
+            if benchmarkFrames > 0 {
+                var durations: [Double] = []
+                for frame in 0..<(benchmarkFrames + 4) {
+                    let image = renderer.render(snapshot: settings.snapshot(),
+                                                pixelSize: CGSize(width: 512, height: 512),
+                                                onGPUDuration: { seconds in
+                        if frame >= 4 { durations.append(seconds * 1000) }
+                    })
+                    if image == nil { failures.append("\(fixture.name): benchmark render failed"); break }
+                }
+                if durations.count == benchmarkFrames, durations.allSatisfy({ $0.isFinite && $0 > 0 }) {
+                    let sorted = durations.sorted()
+                    let median = (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+                    let p95 = sorted[min(sorted.count - 1, Int(ceil(Double(sorted.count) * 0.95)) - 1)]
+                    timingResults.append(["name": fixture.name, "frames": durations.count,
+                                          "gpuMsMedian": median, "gpuMsP95": p95])
+                    print(String(format: "  GPU median %.3f ms, p95 %.3f ms  %@", median, p95, fixture.name))
+                } else {
+                    failures.append("\(fixture.name): missing GPU timing samples")
+                }
+            }
+            // Small isolated solids occupy less of the image than the bundled
+            // scenes. This threshold rejects black frames without imposing their
+            // much higher full-scene brightness on these focused fixtures.
+            if fixture.expectVisible && luminance < 1.0 {
+                failures.append("\(fixture.name): expected visible seed/motif, mean luminance \(luminance) < 1")
+            } else {
+                print(String(format: "  ok  lum=%6.1f  %@", luminance, fixture.name))
+            }
+        }
+        print("\nrendered \(fixtures.count) seed/transform fixtures; \(failures.count) failure(s)")
+        if benchmarkFrames > 0,
+           let path = ProcessInfo.processInfo.environment["THRESHOLD_QL_BENCHMARK_OUT"] {
+            do {
+                let report: [String: Any] = ["device": MTLCreateSystemDefaultDevice()?.name ?? "unknown",
+                                            "size": "512x512", "warmupFrames": 4, "fixtures": timingResults]
+                try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+                    .write(to: URL(fileURLWithPath: path))
+            } catch { failures.append("Could not save GPU timing report: \(error)") }
+        }
+        for failure in failures { print("  FAIL \(failure)") }
         exit(failures.isEmpty ? 0 : 1)
     }
 

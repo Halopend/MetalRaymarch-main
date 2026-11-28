@@ -217,8 +217,7 @@ enum RadialMenuProjectionFactory {
             )
             let mappedIDs = TransformationUnlockProgress.runtimeKindIDs(
                 from: TransformationUnlockProgress.decode(
-                    defaults.string(forKey: TransformationUnlockProgress.defaultsKey) ?? "",
-                    legacyEncoded: defaults.string(forKey: TransformationUnlockProgress.legacyDefaultsKey) ?? ""
+                    defaults.string(forKey: TransformationUnlockProgress.defaultsKey) ?? ""
                 )
             )
             let nodes = store.spaceWarpStack.enumerated().compactMap { position, operation -> RadialNavigationNode? in

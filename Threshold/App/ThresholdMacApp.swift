@@ -30,14 +30,28 @@ struct ThresholdMacApp: App {
         }
     }
 
+    /// True for the unit-test host and for the offscreen benchmark harness.
+    /// The harness renders into its own offscreen targets; a window that does
+    /// materialize runs a second renderer on the same settings (target
+    /// smoothing, orbit, pointer input), which made launches measure and
+    /// capture different scene states.
+    private var isHeadlessTestHost: Bool {
+        ProcessInfo.processInfo.environment["THRESHOLD_HEADLESS_TEST_HOST"] == "1"
+            || BenchmarkMode.isActive
+    }
+
     var body: some Scene {
         Window("Threshold", id: appModel.menuWindowID) {
-            ThresholdMacRootView()
-                .environment(appModel)
-                .onOpenURL { url in
-                    appModel.openExternalFile(url)
-                }
+            if !isHeadlessTestHost {
+                ThresholdMacRootView()
+                    .environment(appModel)
+                    .onOpenURL { url in
+                        appModel.openExternalFile(url)
+                    }
+            }
         }
+        .defaultLaunchBehavior(isHeadlessTestHost ? .suppressed : .automatic)
+        .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 1780, height: 920)
         .windowResizability(.contentMinSize)
         .onChange(of: scenePhase) { _, newPhase in
@@ -54,6 +68,8 @@ struct ThresholdMacApp: App {
             ThresholdControlsWindowView()
                 .environment(appModel)
         }
+        .defaultLaunchBehavior(isHeadlessTestHost ? .suppressed : .automatic)
+        .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 1040, height: 820)
         .windowResizability(.contentMinSize)
 
@@ -65,6 +81,8 @@ struct ThresholdMacApp: App {
             AnimationEditorWindowView()
                 .environment(appModel)
         }
+        .defaultLaunchBehavior(isHeadlessTestHost ? .suppressed : .automatic)
+        .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 1120, height: 760)
         .windowResizability(.contentMinSize)
 
@@ -72,6 +90,8 @@ struct ThresholdMacApp: App {
             FirstLaunchWindowView()
                 .environment(appModel)
         }
+        .defaultLaunchBehavior(isHeadlessTestHost ? .suppressed : .automatic)
+        .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 780, height: 600)
         .windowResizability(.contentSize)
         // On first launch the safety flow is already presented as a mandatory
@@ -86,6 +106,8 @@ struct ThresholdMacApp: App {
             FormulaEditorWindowView()
                 .environment(appModel)
         }
+        .defaultLaunchBehavior(isHeadlessTestHost ? .suppressed : .automatic)
+        .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 1180, height: 720)
         .windowResizability(.contentMinSize)
 
@@ -160,7 +182,11 @@ private struct ThresholdControlsWindowView: View {
             .allowsHitTesting(false)
         }
         .frame(minWidth: 980, minHeight: 576)
-        .background(Color(white: 0.09))
+        .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.onParameterSliderInteraction, {
+            appModel.requestControlsWindowDismissal()
+            dismissWindow(id: AppModel.controlsWindowID)
+        })
         .onAppear {
             // A Window-menu request (or an in-flight open request) must not
             // punch through recording mode after its hide transition has won.
@@ -370,10 +396,7 @@ private struct ThresholdMacRootView: View {
     @State private var isControlFinderPresented = false
     @State private var radialRestoreAnchor: CGPoint?
     @State private var radialRestorePath: [String] = []
-    /// Retained only to migrate the previous on/off launcher preference into the
-    /// three explicit navigation modes.
-    @AppStorage("MacTabLauncher.enabled") private var legacyLauncherEnabled = true
-    @AppStorage("MacTabLauncher.navigationModeMigrated.v1") private var didMigrateNavigationMode = false
+    @State private var sliderPreview = ParameterSliderPreview()
     @AppStorage("MacTabLauncher.style") private var launcherStyle: NavigationPresentationStyle = .controlPanel
     @AppStorage("RadialMenu.enabled") private var radialMenuEnabled = false
     @AppStorage("MacTabLauncher.curvature") private var launcherCurvature: Double = 0.82
@@ -518,8 +541,9 @@ private struct ThresholdMacRootView: View {
                     floatingToggle(windowSize: proxy.size)
                         .padding(.top, panelPadding)
                         .padding(.trailing, panelPadding)
-                        .opacity(isViewportHUDVisible ? 1 : 0)
-                        .allowsHitTesting(isViewportHUDVisible)
+                        .opacity(isViewportHUDVisible && !shouldShowControls ? 1 : 0)
+                        .allowsHitTesting(isViewportHUDVisible && !shouldShowControls)
+                        .accessibilityHidden(shouldShowControls)
                         .animation(viewportHUDAnimation, value: isViewportHUDVisible)
                 }
 
@@ -607,6 +631,12 @@ private struct ThresholdMacRootView: View {
                 instruction: "Arrow keys · Swipe card",
                 bottomPadding: panelPadding
             )
+            .overlay(alignment: .top) {
+                if let status = appModel.libraryLoadingStatus {
+                    LibraryLoadingBanner(status: status)
+                        .padding(.top, panelPadding)
+                }
+            }
             .frame(minWidth: minimumWindowSize.width, minHeight: minimumWindowSize.height)
             .onReceive(
                 NotificationCenter.default.publisher(
@@ -652,7 +682,6 @@ private struct ThresholdMacRootView: View {
             if hasCompletedIntroOnboarding && !StorageLocation.shared.hasChosenMode {
                 showStorageChoice = true
             }
-            migrateLegacyNavigationPreferenceIfNeeded()
             if !radialMenuEnabled && launcherStyle == .radial {
                 launcherStyle = .controlPanel
             }
@@ -822,46 +851,20 @@ private struct ThresholdMacRootView: View {
             handlesStorageChoice: false
         )
             .environment(appModel)
+            .environment(\.parameterSliderPreview, sliderPreview)
             .frame(maxHeight: .infinity)
+            // An opaque system surface follows the Mac appearance without
+            // sampling the animated viewport behind the controls.
             .background(
-                ZStack {
-                    // Opaque surface instead of an NSVisualEffectView `.withinWindow`
-                    // blur. The blur re-sampled the live Metal fractal view every
-                    // frame on the main thread — that compositing cost was what
-                    // halved the frame rate while the menu was open. These static,
-                    // opaque gradients keep the purple depth without sampling the
-                    // live renderer underneath.
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.045, green: 0.010, blue: 0.075),
-                                    Color(red: 0.095, green: 0.018, blue: 0.145),
-                                    Color(red: 0.17, green: 0.035, blue: 0.25)
-                                ],
-                                startPoint: .bottomLeading,
-                                endPoint: .topTrailing
-                            )
-                        )
-
-                    RadialGradient(
-                        colors: [
-                            Color(red: 0.68, green: 0.16, blue: 0.94).opacity(0.22),
-                            Color.clear
-                        ],
-                        center: .topTrailing,
-                        startRadius: 0,
-                        endRadius: 680
-                    )
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                Color(nsColor: .windowBackgroundColor),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(0.32), radius: 22, x: -6, y: 8)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .modifier(ThresholdSliderFocusPresentation(preview: sliderPreview))
             // The panel stays mounted during the press so the isolate gesture
             // receives its release edge, while its visual chrome disappears.
             .opacity(appModel.isAudioReactivityIsolationPreviewActive ? 0 : 1)
@@ -907,7 +910,6 @@ private struct ThresholdMacRootView: View {
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
         .foregroundStyle(.primary)
-        .shadow(color: Color.black.opacity(0.35), radius: 10, x: 0, y: 4)
         .accessibilityLabel(title)
         .accessibilityHint("Opens the Threshold control surface")
         .contextMenu {
@@ -1267,15 +1269,6 @@ private struct ThresholdMacRootView: View {
             }
             showRadialLauncher(anchor: anchor, windowSize: windowSize)
         }
-    }
-
-    private func migrateLegacyNavigationPreferenceIfNeeded() {
-        guard !didMigrateNavigationMode else { return }
-        if !legacyLauncherEnabled {
-            launcherStyle = .controlPanel
-        }
-        legacyLauncherEnabled = true
-        didMigrateNavigationMode = true
     }
 
     /// Applies the recording-mode state toggled by H. The persisted FPS

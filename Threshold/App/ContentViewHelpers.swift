@@ -15,11 +15,12 @@ enum DisplayFormat {
     }
 }
 
-// NOTE: SharePlay UI (formerly `SharePlayControlsView`) is intentionally not
-// shipped. The backend (`FractalShareSession` / `FractalShareActivity`) is kept
-// for future use but no view exposes it, so the feature is dormant.
-
 // MARK: - Menu Adjustment Environment
+
+enum VisionSliderFocusSettings {
+    static let defaultsKey = "VisionSliderFocus.fadeWindowWhileAdjusting"
+    static let defaultValue = false
+}
 
 /// Lightweight environment value carrying only the begin/end slider-editing
 /// callbacks so EffectSliderRow doesn't subscribe to the full AppModel.
@@ -40,6 +41,17 @@ extension EnvironmentValues {
     var menuAdjustmentActions: MenuAdjustmentActions {
         get { self[MenuAdjustmentActionsKey.self] }
         set { self[MenuAdjustmentActionsKey.self] = newValue }
+    }
+}
+
+private struct ParameterSliderInteractionKey: EnvironmentKey {
+    static let defaultValue: @Sendable @MainActor () -> Void = {}
+}
+
+extension EnvironmentValues {
+    var onParameterSliderInteraction: @Sendable @MainActor () -> Void {
+        get { self[ParameterSliderInteractionKey.self] }
+        set { self[ParameterSliderInteractionKey.self] = newValue }
     }
 }
 
@@ -91,15 +103,23 @@ extension EnvironmentValues {
 }
 
 /// Shares editing ownership between the mobile scrub field and native sliders.
+///
+/// Every slider also carries the shared tools from `ParameterSliderTools`: a
+/// value readout that can be double-clicked to type a number, and, while range
+/// editing is on, fields for overriding its minimum and maximum.
 struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: BinaryFloatingPoint {
     @Environment(\.parameterSliderPreview) private var preview
     @Environment(\.menuAdjustmentActions) private var menuActions
+    @Environment(\.onParameterSliderInteraction) private var onSliderInteraction
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var controlID = UUID()
     @State private var isEditing = false
+    @State private var isEnteringValue = false
+    @State private var entryText = ""
     @Binding var value: Value
+    /// The built-in range. The range actually travelled is `effectiveRange`.
     let range: ClosedRange<Value>
     let step: Value.Stride?
     let onEditingChanged: (Bool) -> Void
@@ -108,10 +128,27 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     var icon: String?
     var musicTargetID: String?
     var showsFlashingWarning = false
+    /// Stable identity for this slider's range override. Use the parameter's
+    /// target id where it has one, so the override also reaches the parameter
+    /// pipeline; otherwise the title and built-in range identify it.
+    var rangeKey: String?
+    /// How typed numbers map to the stored value. Inferred from `display`
+    /// when nil.
+    var entry: ParameterValueEntry?
+    /// Desktop only: draw the value beside the track. Rows that place their
+    /// own `ParameterValueField` turn this off.
+    var showsValue = true
+    var valueWidth: CGFloat? = 44
+    /// Off for sliders whose travel is a fixed position scale rather than a
+    /// parameter range.
+    var allowsRangeOverride = true
 
     init(value: Binding<Value>, in range: ClosedRange<Value>, step: Value.Stride? = nil,
          title: String? = nil, display: String? = nil, icon: String? = nil,
          musicTargetID: String? = nil, showsFlashingWarning: Bool = false,
+         rangeKey: String? = nil, entry: ParameterValueEntry? = nil,
+         showsValue: Bool = true, valueWidth: CGFloat? = 44,
+         allowsRangeOverride: Bool = true,
          onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
         self._value = value
         self.range = range
@@ -122,22 +159,85 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         self.icon = icon
         self.musicTargetID = musicTargetID
         self.showsFlashingWarning = showsFlashingWarning
+        self.rangeKey = rangeKey
+        self.entry = entry
+        self.showsValue = showsValue
+        self.valueWidth = valueWidth
+        self.allowsRangeOverride = allowsRangeOverride
+    }
+
+    private var tools: ParameterSliderTools { .shared }
+
+    private var defaultRange: ClosedRange<Double> {
+        Double(range.lowerBound)...Double(range.upperBound)
+    }
+
+    /// Nil when this slider cannot be identified, or opts out of overrides.
+    private var resolvedRangeKey: String? {
+        guard allowsRangeOverride, entry?.isLinear ?? true else { return nil }
+        if let rangeKey { return rangeKey }
+        if let musicTargetID { return musicTargetID }
+        guard let title else { return nil }
+        return "\(title)|\(defaultRange.lowerBound)...\(defaultRange.upperBound)"
+    }
+
+    private var effectiveDoubleRange: ClosedRange<Double> {
+        tools.effectiveRange(for: resolvedRangeKey, default: defaultRange)
+    }
+
+    private var effectiveRange: ClosedRange<Value> {
+        let effective = effectiveDoubleRange
+        return Value(effective.lowerBound)...Value(effective.upperBound)
+    }
+
+    private var doubleValue: Binding<Double> {
+        Binding(get: { Double(value) }, set: { value = Value($0) })
+    }
+
+    private var resolvedEntry: ParameterValueEntry {
+        entry ?? .inferred(display: display, value: Double(value))
+    }
+
+    private var valueText: String {
+        display ?? ParameterValueText.string(
+            Double(value),
+            decimals: ParameterValueText.decimals(for: effectiveDoubleRange, step: step.map { Double($0) })
+        )
     }
 
     var body: some View {
         Group {
             #if os(iOS)
-            scrubField
+            VStack(spacing: 4) {
+                scrubField
+                rangeBoundsRow
+            }
             #else
-            if let step {
-                Slider(value: $value, in: range, step: step, onEditingChanged: editingChanged)
-            } else {
-                Slider(value: $value, in: range, onEditingChanged: editingChanged)
+            HStack(spacing: 8) {
+                VStack(spacing: 2) {
+                    nativeSlider
+                    rangeBoundsRow
+                }
+                if showsValue {
+                    ParameterValueField(
+                        value: doubleValue, range: effectiveDoubleRange,
+                        step: step.map { Double($0) }, display: display, entry: entry,
+                        rangeKey: resolvedRangeKey, isEntering: $isEnteringValue,
+                        onEditingChanged: onEditingChanged
+                    )
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: valueWidth, alignment: .trailing)
+                }
             }
             #endif
         }
         .anchorPreference(key: ParameterSliderBoundsKey.self, value: .bounds) { bounds in
-            preview == nil ? [:] : [controlID: bounds]
+            // Only the slider being dragged reports its bounds. Reporting every
+            // slider re-resolved the whole panel's frames on each scroll or
+            // layout change, more than once per frame when rows resize.
+            preview != nil && isEditing ? [controlID: bounds] : [:]
         }
         .onDisappear { editingChanged(false) }
         .onChange(of: scenePhase) { _, phase in
@@ -145,11 +245,39 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         }
     }
 
+    @ViewBuilder
+    private var rangeBoundsRow: some View {
+        if tools.isEditingRanges, let key = resolvedRangeKey {
+            ParameterRangeBoundsRow(rangeKey: key, defaultRange: defaultRange, entry: resolvedEntry)
+        }
+    }
+
+    #if !os(iOS)
+    private var nativeSlider: some View {
+        Group {
+            if let step {
+                Slider(value: $value, in: effectiveRange, step: step, onEditingChanged: editingChanged)
+            } else {
+                Slider(value: $value, in: effectiveRange, onEditingChanged: editingChanged)
+            }
+        }
+        .overlay {
+            if let musicTargetID {
+                DerivedValueGhost(targetID: musicTargetID,
+                                  range: Float(effectiveRange.lowerBound)...Float(effectiveRange.upperBound))
+            }
+        }
+        .accessibilityAction(named: Text("Enter Value")) {
+            if showsValue { isEnteringValue = true }
+        }
+    }
+    #endif
+
     #if os(iOS)
     private var scrubField: some View {
+        let range = effectiveRange
         let fraction = CGFloat(min(1, max(0, (value - range.lowerBound) /
             max(Value.leastNonzeroMagnitude, range.upperBound - range.lowerBound))))
-        let valueText = display ?? String(format: "%.2f", Double(value))
         return HStack(spacing: 6) {
             if let icon {
                 Image(systemName: icon).font(.caption).foregroundStyle(.secondary)
@@ -202,9 +330,36 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
                 title: title ?? "Value",
                 display: valueText,
                 onEditingChanged: editingChanged,
+                onDoubleTap: beginValueEntry,
                 isSceneActive: scenePhase == .active
             )
         }
+        .alert(title ?? "Value", isPresented: $isEnteringValue) {
+            TextField("Value", text: $entryText)
+                .keyboardType(.numbersAndPunctuation)
+            Button("Cancel", role: .cancel) {}
+            Button("Set") { commitValueEntry() }
+        }
+    }
+
+    private func beginValueEntry() {
+        let entry = resolvedEntry
+        let range = effectiveDoubleRange
+        let lower = entry.toEntry(range.lowerBound), upper = entry.toEntry(range.upperBound)
+        entryText = ParameterValueText.entryString(
+            entry.toEntry(Double(value)),
+            decimals: ParameterValueText.decimals(for: min(lower, upper)...max(lower, upper))
+        )
+        isEnteringValue = true
+    }
+
+    private func commitValueEntry() {
+        guard let resolved = ParameterValueText.resolve(
+            entryText, entry: resolvedEntry, range: effectiveDoubleRange, step: step.map { Double($0) }
+        ) else { return }
+        onEditingChanged(true)
+        value = Value(resolved)
+        onEditingChanged(false)
     }
     #endif
 
@@ -212,7 +367,10 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         guard editing != isEditing else { return }
         isEditing = editing
         preview?.setEditing(editing, for: controlID)
-        if editing { menuActions.begin() } else { menuActions.end() }
+        if editing {
+            onSliderInteraction()
+            menuActions.begin()
+        } else { menuActions.end() }
         onEditingChanged(editing)
     }
 }
@@ -315,13 +473,27 @@ struct EffectSliderRow: View {
     /// Optional color paired with this effect. The color well is placed beside
     /// the effect name so amount and color read as one compound control.
     var pairedColor: Binding<SIMD3<Float>>? = nil
+    /// Identity for this row's range override; defaults to `musicTargetID`,
+    /// then to the label and built-in range.
+    var rangeKey: String? = nil
+    /// Off for rows whose slider travels a fixed position scale.
+    var allowsRangeOverride: Bool = true
+
+    /// Typed numbers follow the row's own formatter ("35%" accepts 35).
+    private var entry: ParameterValueEntry? {
+        guard let valueFormat else { return nil }
+        return .inferred(format: { valueFormat(Float($0)) },
+                         range: Double(range.lowerBound)...Double(range.upperBound))
+    }
 
     var body: some View {
         Group {
             #if os(iOS)
             HStack(spacing: 6) {
                 ParameterSlider(value: $value, in: range, title: label,
-                                display: formattedValue, icon: icon, musicTargetID: musicTargetID)
+                                display: formattedValue, icon: icon, musicTargetID: musicTargetID,
+                                rangeKey: rangeKey, entry: entry,
+                                allowsRangeOverride: allowsRangeOverride)
                     .disabled(!enabled)
                     .onChange(of: value) { _, _ in onChanged() }
                 pairedColorWell
@@ -396,13 +568,12 @@ struct EffectSliderRow: View {
     }
 
     private var sliderControl: some View {
-        ParameterSlider(value: $value, in: range)
+        ParameterSlider(value: $value, in: range, title: label,
+                        display: valueFormat.map { $0(value) },
+                        musicTargetID: musicTargetID, rangeKey: rangeKey, entry: entry,
+                        valueWidth: reservesTrailingSpace ? 44 : nil,
+                        allowsRangeOverride: allowsRangeOverride)
         .disabled(!enabled)
-        .overlay {
-            if let musicTargetID {
-                DerivedValueGhost(targetID: musicTargetID, range: range)
-            }
-        }
         .onChange(of: value) { _, _ in onChanged() }
         .accessibilityLabel(label)
         .accessibilityValue(formattedValue)
@@ -422,17 +593,8 @@ struct EffectSliderRow: View {
                 .onChange(of: enabled) { _, _ in onChanged() }
                 .accessibilityLabel("Enable \(label)")
                 .accessibilityValue(enabled ? "On" : "Off")
-        } else if let valueFormat {
-            Text(valueFormat(value))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: reservesEmptySpace ? 44 : nil, alignment: .trailing)
-                .accessibilityHidden(true)
-        } else if reservesEmptySpace {
-            Spacer()
-                .frame(width: 44)
-                .accessibilityHidden(true)
         }
+        // Without a toggle the slider's own value readout fills this slot.
     }
 }
 
@@ -446,6 +608,9 @@ struct CompactValueSlider: View {
     var tint: Color = .accentColor
     var helpText: String?
     var onEditingChanged: (Bool) -> Void = { _ in }
+
+    /// Shared by the slider and the readout above it so both see one override.
+    private var rangeKey: String { "\(title)|\(Double(range.lowerBound))...\(Double(range.upperBound))" }
 
     var body: some View {
         #if os(iOS)
@@ -461,20 +626,15 @@ struct CompactValueSlider: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Spacer(minLength: 4)
-                Text(display)
+                ParameterValueField($value, in: range, step: step, display: display,
+                                    rangeKey: rangeKey, onEditingChanged: onEditingChanged)
                     .font(.caption.weight(.bold))
                     .monospacedDigit()
                     .foregroundStyle(display == "Off" ? Color.secondary : tint)
             }
-            .accessibilityHidden(true)
 
-            Group {
-                if let step {
-                    ParameterSlider(value: $value, in: range, step: step, onEditingChanged: onEditingChanged)
-                } else {
-                    ParameterSlider(value: $value, in: range, onEditingChanged: onEditingChanged)
-                }
-            }
+            ParameterSlider(value: $value, in: range, step: step, title: title, display: display,
+                            rangeKey: rangeKey, showsValue: false, onEditingChanged: onEditingChanged)
             .tint(tint)
             .controlSize(.small)
             .accessibilityLabel(title)
@@ -576,6 +736,7 @@ private struct ParameterSliderFramesKey: PreferenceKey {
 struct ThresholdSliderFocusPresentation: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let preview: ParameterSliderPreview
+    var isEnabled = true
     @State private var frames: [UUID: CGRect] = [:]
     @State private var lastFocusedFrames: [CGRect] = []
 
@@ -588,7 +749,7 @@ struct ThresholdSliderFocusPresentation: ViewModifier {
     func body(content: Content) -> some View {
         let activeFrames = focusedFrames
         // Fail open until this control's current, scroll-resolved bounds arrive.
-        let isFocused = !activeFrames.isEmpty
+        let isFocused = isEnabled && !activeFrames.isEmpty
         content
             .overlayPreferenceValue(ParameterSliderBoundsKey.self) { bounds in
                 GeometryReader { geometry in

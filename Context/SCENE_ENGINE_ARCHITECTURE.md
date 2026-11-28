@@ -8,14 +8,15 @@ another music oscillator or advance the animation twice for the same timestamp.
 
 1. A platform renderer submits a monotonic timestamp, immersion mode, and optional
    finger levels. Camera/input adapters still write their targets to `RenderSettings`.
-2. `App/SceneFrameCoordinator` coalesces requests, refreshes `AudioHub`, and supplies
-   an immutable audio snapshot plus the animation adapter to the evaluator.
+2. `App/SceneFrameCoordinator` evaluates on the calling (render) thread with the
+   latest immutable audio snapshot. A coalesced main-actor task refreshes `AudioHub`
+   and performs transport follow-up; no frame waits for it.
 3. Under one scene transaction, the evaluator resets outgoing-scene history when
-   needed, deposits music offsets, advances animation, interpolates manual targets,
-   and updates scene transitions. It captures settings, playback status and time
-   together after those operations finish.
-4. Renderers use the last completed frame. The viewport uses that same settings
-   snapshot for resolution, post-processing, specialization and uniforms. Immersive
+   needed, deposits music offsets, advances the `AnimationTransport` (keyframe
+   sampling), interpolates manual targets, and updates scene transitions. It captures
+   settings, playback status and time together after those operations finish.
+4. Renderers use that frame. The viewport uses the same settings snapshot for
+   resolution, post-processing, specialization and uniforms. Immersive
    presentation/tracking and platform-specific GPU passes remain in their backend.
 
 Requests use monotonic time, not renderer callback count. Duplicate or backwards
@@ -32,7 +33,7 @@ through its headless backend and the shared uniform builder.
 ## State ownership and locking
 
 `RenderSettings.withSceneTransaction` is the synchronous mutation boundary.
-Its recursive lock lets existing property accessors participate in a larger
+Its recursive lock (`RecursiveUnfairLock`) lets existing property accessors participate in a larger
 atomic operation. `withPersistenceSuppressed` uses the same boundary so another
 thread's user edit cannot accidentally inherit a scene load's persistence origin.
 `withSceneReplacement` adds a monotonically increasing generation token, including
@@ -75,20 +76,19 @@ controls or change the scene file format.
 
 ## Remaining boundaries and verification
 
-The evaluator currently runs on the main actor because `AudioHub` and
-`AnimationManager` are app-service adapters. Render requests do not synchronously
-wait for a fresh main-actor evaluation, but a busy UI can delay publication and
-settings readers can briefly contend with a transaction. Moving transport sampling
-and audio-envelope advancement to a dedicated simulation executor is a subsequent
-change, not a performance claim made by this refactor.
+Evaluation runs on the render thread. `AnimationManager` (main actor) keeps
+transport controls and editing and publishes an immutable `AnimationTimeline`;
+`AudioHub` source envelopes are still advanced by a coalesced main-actor task, so
+audio levels can be one main-actor turn old. See
+`Context/STATE_CORE_PERFORMANCE_PLAN.md` for measured costs.
 
 This is an incremental engine boundary, not yet a standalone library target.
 Render backends still use `AppModel` for lifecycle, diagnostics and shader activation;
 `RenderSettings` still carries preference adapters. Quick Look retains UI-only
 gesture/export stubs. Those are separate from its now-real runtime parameter table.
 
-`SceneFrameEvaluatorTests` covers coherent snapshots, monotonic time, request
-coalescing, source shutdown and scene-history invalidation. `AtomicSceneStateTests`
+`SceneFrameEvaluatorTests` covers coherent snapshots, monotonic time, shared
+evaluations, source shutdown and scene-history invalidation. `AtomicSceneStateTests`
 exercises concurrent multi-property writes and snapshot reads.
 `ParameterCompositionTests` covers shared UI/music layers, manual ownership,
 playback composition and runtime-catalog coverage. Existing scene, keyframe,

@@ -5,6 +5,30 @@ import Testing
 @MainActor
 @Suite("Control catalog convergence")
 struct ControlCatalogConvergenceTests {
+    @Test("Motion quick toggles update authoritative renderer settings")
+    func motionQuickToggles() throws {
+        let settings = RenderSettings()
+        let store = ControlStateStore(renderSettings: settings)
+        let access = ControlAccessService(store: store)
+        for rawID in ["toggle.motion.orbit", "toggle.effect.linearRail"] {
+            let id = ControlID(rawID)
+            let descriptor = try #require(ParameterCatalog.toggleDescriptors.first { $0.controlID == id })
+            #expect(descriptor.placement.presentations.contains(.quickToggles))
+            access.writeToggle(true, to: id)
+            #expect(access.readToggle(id) == true)
+            if rawID == "toggle.motion.orbit" {
+                #expect(settings.orbitEnabled)
+            } else {
+                #expect(settings.linearRailEffect.enabled)
+            }
+            access.writeToggle(false, to: id)
+            #expect(access.readToggle(id) == false)
+        }
+        settings.orbitEnabled = true
+        store.loadFromSettings()
+        #expect(store.orbitEnabled)
+    }
+
     @Test("Live writes are presentation-independent")
     func presentationWriteParity() {
         let settings = RenderSettings()
@@ -82,7 +106,6 @@ struct ControlCatalogConvergenceTests {
         })
         #expect(ids == [
             ControlID("toggle.space.boundingShape"),
-            ControlID("toggle.space.surroundings"),
             ControlID("toggle.quality.selfShadows"),
             ControlID("toggle.quality.smartAdvance"),
             ControlID("toggle.input.audioReactive"),

@@ -120,6 +120,18 @@ final class ControlStateStore {
     var livePosition: SIMD3<Float> = .zero
     var liveDetailScale: Float = 1.0
     var liveWorldRotation: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+    var orbitMode: RenderSettings.OrbitMode = .origin
+    func setOrbitMode(_ mode: RenderSettings.OrbitMode) {
+        orbitMode = mode
+        settings?.orbitMode = mode
+    }
+    var orbitEnabled = false
+
+    func setOrbitEnabled(_ enabled: Bool) {
+        orbitEnabled = enabled
+        settings?.orbitEnabled = enabled
+    }
+
     var liveFPS: Double = 0  // Mirrors renderMetrics.fps without observing RenderMetrics directly
     
     private weak var _appModel: AppModel?
@@ -209,6 +221,8 @@ final class ControlStateStore {
         if color != newColor { color = newColor }
         let newLighting = settings.lightingConfig
         if lighting != newLighting { lighting = newLighting }
+        if orbitMode != settings.orbitMode { orbitMode = settings.orbitMode }
+        if orbitEnabled != settings.orbitEnabled { orbitEnabled = settings.orbitEnabled }
         let newAudioReactive = settings.audioReactiveConfig
         if audioReactive != newAudioReactive { audioReactive = newAudioReactive }
         let newIsolatedMappingID = settings.isolatedMusicReactiveMappingID
@@ -394,11 +408,6 @@ final class ControlStateStore {
         // addition centered. Users can type exact values into the placement row.
         let column = scenePrimitives.count % 4
         primitive.position.x = Float(column) * 2.5
-        if kind == .benchy {
-            // Canonical Benchy is baked floor-up (0...1.6); center it around the
-            // scene origin by default.
-            primitive.position.y = -0.8
-        }
         scenePrimitives.append(primitive)
         settings?.scenePrimitives = scenePrimitives
     }
@@ -507,10 +516,13 @@ final class ControlStateStore {
         Task { @MainActor in
             let result = await appModel.installEmbeddedFormulaIfNeededAndWait(formula)
             guard result != .failed else { return }
-            settings?.fractalType = .custom
-            activeCustomFormulaHash = formula.shortHash
-            parameterPipeline?.clearFormulaStacks()
-            appModel.applyFractalDefaults()
+            appModel.renderSettings.withSceneReplacement {
+                settings?.fractalType = .custom
+                activeCustomFormulaHash = formula.shortHash
+                parameterPipeline?.clearFormulaStacks()
+                appModel.applyFractalDefaults()
+                appModel.renderSettings.selectFormulaShader(formula)
+            }
             loadFromSettings()
             appModel.rememberActiveResetPresetFromCurrent()
         }
@@ -532,7 +544,6 @@ final class ControlStateStore {
         )
 
         FormulaCatalog.shared.registerEphemeral(draft)
-        FractalTypeRegistry.registerCustom(draft)
         parameterPipeline?.clearFormulaStacks()
 
         if let settings {
@@ -670,12 +681,6 @@ final class ControlStateStore {
         settings.convolutionEffect = lighting.convolutionEffect
     }
 
-    func commitNavierStrokesEffect() {
-        guard let settings else { return }
-        lighting.navierStrokesEffect.normalize()
-        settings.navierStrokesEffect = lighting.navierStrokesEffect
-    }
-
     func commitFogEffect() {
         guard let settings else { return }
         if settings.isAnimationPlaying {
@@ -714,18 +719,14 @@ final class ControlStateStore {
         settings?.platformEnabled = enabled
     }
 
-    /// The current containment mode, derived from the shape, authored-space,
-    /// and scanned-surroundings enable flags. `.custom` is any manual
-    /// combination with more than one system enabled.
+    /// The current containment mode, derived from the shape and authored-space
+    /// enable flags. `.custom` is the manual combination with both enabled.
     var mixedContainment: MixedContainment {
         let bounded = quality.boundingSphereSkipEnabled
         let space = quality.boundToSpaceEnabled
-        let scrunch = quality.envScrunchEnabled
-        let enabledCount = [bounded, space, scrunch].filter { $0 }.count
-        guard enabledCount <= 1 else { return .custom }
+        if bounded && space { return .custom }
         if bounded { return .bounded }
         if space { return .space }
-        if scrunch { return quality.envScrunchMode == 1 ? .environment : .surroundings }
         return .free
     }
 
@@ -746,12 +747,10 @@ final class ControlStateStore {
         // Capture the flags as locals so the predicate below needs no `self`.
         let bounded = quality.boundingSphereSkipEnabled
         let space = quality.boundToSpaceEnabled
-        let scrunch = quality.envScrunchEnabled
         let isEnabled: (ContainmentSection) -> Bool = { section in
             switch section {
             case .shape: return bounded
             case .space: return space
-            case .surroundings: return scrunch
             }
         }
         let rest = ContainmentSection.defaultOrder.filter { $0 != containmentSectionFocus }
@@ -763,42 +762,25 @@ final class ControlStateStore {
     }
 
     /// Apply a canonical containment mode from the top-bar picker: sets the
-    /// shape, authored-space, and scrunch flags MUTUALLY EXCLUSIVELY. Entering
-    /// `.surroundings` also defaults Contain to Blend when it was still Off —
-    /// without Contain the scrunch mirrors past scanned walls (the room scan is
-    /// an unsigned distance field). `.custom` is a derived, read-only state, so
-    /// it's a no-op here (there's no canonical combo to set). Every flag touched
-    /// is scene-persisted (FractalPreset), so the mode is captured on save.
-    /// The picked mode's card rises to the top of the Bounding tab.
+    /// shape and authored-space flags MUTUALLY EXCLUSIVELY. `.custom` is a
+    /// derived, read-only state, so it's a no-op here (there's no canonical
+    /// combo to set). Every flag touched is scene-persisted (FractalPreset), so
+    /// the mode is captured on save. The picked mode's card rises to the top of
+    /// the Bounding tab.
     func applyMixedContainment(_ mode: MixedContainment) {
         guard mode != .custom else { return }
         let bounded = (mode == .bounded)
         let space = (mode == .space)
-        let scrunch = (mode == .surroundings || mode == .environment)
         quality.boundingSphereSkipEnabled = bounded
         push(\.boundingSphereSkipEnabled, value: bounded)
         quality.boundToSpaceEnabled = space
         push(\.boundToSpaceEnabled, value: space)
-        quality.envScrunchEnabled = scrunch
-        push(\.envScrunchEnabled, value: scrunch)
-        if mode == .surroundings || mode == .environment {
-            let envMode = mode == .environment ? 1 : 0
-            quality.envScrunchMode = envMode
-            push(\.envScrunchMode, value: envMode)
-        }
-        if mode == .environment {
-            quality.envScrunchContain = 1
-            push(\.envScrunchContain, value: 1)
-        } else if scrunch && quality.envScrunchContain == 0 {
-            quality.envScrunchContain = 2
-            push(\.envScrunchContain, value: 2)
-        }
         // The picked mode's card leads the Bounding tab (Free clears the lead).
         containmentSectionFocus = mode.sectionFocus
     }
 
     /// Toggle the bounding shape independently. It does not alter authored
-    /// space or scanned-surroundings containment; combinations become Custom.
+    /// space; the combination becomes Custom.
     /// Turning it on promotes the Shape card to the top of the tab.
     func setBoundingShapeEnabled(_ on: Bool) {
         quality.boundingSphereSkipEnabled = on
@@ -807,27 +789,12 @@ final class ControlStateStore {
     }
 
     /// Toggle the authored room bound independently. Combining it with Shape
-    /// or scanned Surroundings intentionally produces the Custom state.
+    /// intentionally produces the Custom state.
     /// Turning it on promotes the Bound to Space card to the top of the tab.
     func setBoundToSpaceEnabled(_ on: Bool) {
         quality.boundToSpaceEnabled = on
         push(\.boundToSpaceEnabled, value: on)
         if on { containmentSectionFocus = .space }
-    }
-
-    /// Toggle Scrunch INDEPENDENTLY — the individual side/quick toggle, which
-    /// does not touch the bounding shape. Turning it on defaults Contain to
-    /// Blend when it was still Off (same reason as the picker path). Leaving
-    /// both on moves the Containment picker to `.custom`. Turning it on also
-    /// promotes the Surroundings Containment card to the top of the tab.
-    func setScrunchEnabled(_ on: Bool) {
-        quality.envScrunchEnabled = on
-        push(\.envScrunchEnabled, value: on)
-        if on { containmentSectionFocus = .surroundings }
-        if on && quality.envScrunchContain == 0 {
-            quality.envScrunchContain = 2
-            push(\.envScrunchContain, value: 2)
-        }
     }
 
     func commitGradientCycleEffect() {
@@ -871,66 +838,46 @@ final class ControlStateStore {
 
     // MARK: - Containment Section Ordering
 
-    /// The three containment enable flags as a comparable triple — the only
+    /// The containment enable flags as a comparable pair — the only
     /// QualityConfig fields that drive Bounding-tab card ordering. Used to
     /// detect flag changes made from outside the UI (scene load, immersion
     /// switch, external import), which re-derive the leading card.
-    private static func containmentFlags(of quality: QualityConfig) -> (Bool, Bool, Bool) {
-        (
-            quality.boundingSphereSkipEnabled,
-            quality.boundToSpaceEnabled,
-            quality.envScrunchEnabled
-        )
+    private static func containmentFlags(of quality: QualityConfig) -> (Bool, Bool) {
+        (quality.boundingSphereSkipEnabled, quality.boundToSpaceEnabled)
     }
 
     /// Re-derive the focused (top) Bounding card after an external flag
-    /// change. A single enabled system leads; Free clears the focus; a
-    /// multi-system (Custom) state keeps the previous focus only if that
-    /// system stayed enabled, else falls back to no leader.
+    /// change. A single enabled system leads; Free clears the focus; the
+    /// two-system (Custom) state keeps the previous focus.
     private static func containmentFocus(
         of quality: QualityConfig,
         previous: ContainmentSection?
     ) -> ContainmentSection? {
-        let bounded = quality.boundingSphereSkipEnabled
-        let space = quality.boundToSpaceEnabled
-        let scrunch = quality.envScrunchEnabled
-        switch (bounded, space, scrunch) {
-        case (true, false, false): return .shape
-        case (false, true, false): return .space
-        case (false, false, true): return .surroundings
-        case (false, false, false): return nil
-        default:
-            guard let previous else { return nil }
-            switch (previous, bounded, space, scrunch) {
-            case (.shape, true, _, _),
-                 (.space, _, true, _),
-                 (.surroundings, _, _, true):
-                return previous
-            default:
-                return nil
-            }
+        switch (quality.boundingSphereSkipEnabled, quality.boundToSpaceEnabled) {
+        case (true, false): return .shape
+        case (false, true): return .space
+        case (false, false): return nil
+        case (true, true): return previous
         }
     }
 }
 
 // MARK: - Containment Section
 
-/// One containment system's card in the Bounding tab: the Shape bound, the
-/// authored-space bound, or Surroundings (Environment Scrunch). The cards are
-/// positioned by `ControlStateStore.containmentSectionOrder` so the one
-/// matching the Containment picker selection sits directly beneath the
-/// picker — see `MixedContainment.sectionFocus`.
+/// One containment system's card in the Bounding tab: the Shape bound or the
+/// authored-space bound. The cards are positioned by
+/// `ControlStateStore.containmentSectionOrder` so the one matching the
+/// Containment picker selection sits directly beneath the picker — see
+/// `MixedContainment.sectionFocus`.
 enum ContainmentSection: String, CaseIterable, Identifiable {
     case shape
     case space
-    case surroundings
 
     var id: String { rawValue }
 
-    /// Stable fallback ordering when no system leads the selection: Scrunch
-    /// first — the most-reached-for mode in Mixed immersion — then Space, then
+    /// Stable fallback ordering when no system leads the selection: Space, then
     /// Shape. This mirrors the tab's original static layout.
-    static let defaultOrder: [ContainmentSection] = [.surroundings, .space, .shape]
+    static let defaultOrder: [ContainmentSection] = [.space, .shape]
 }
 
 extension ControlStateStore {

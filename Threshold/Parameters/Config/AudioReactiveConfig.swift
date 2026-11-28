@@ -9,11 +9,28 @@
 import Foundation
 
 struct AudioReactiveConfig: Codable, Equatable, Sendable {
+    /// Valid damping values. 0...3 keeps its original meaning (saved presets
+    /// are unchanged); 3...10 is the extended "very slow" territory.
+    static let dampingRange: ClosedRange<Float> = 0.0...10.0
+
+    /// Sliders drive damping through a squared curve so the wide range does
+    /// not cost precision at the low end: the first third of travel covers
+    /// roughly 0...1, the last third covers roughly 4.5...10.
+    static func damping(fromSliderPosition position: Float) -> Float {
+        let p = position.isFinite ? position.clamped(to: 0.0...1.0) : 0.0
+        return dampingRange.upperBound * p * p
+    }
+
+    static func sliderPosition(fromDamping damping: Float) -> Float {
+        let d = damping.isFinite ? damping.clamped(to: dampingRange) : 0.0
+        return (d / dampingRange.upperBound).squareRoot()
+    }
+
     // Master toggle and overall amount
     var fractalAudioReactiveEnabled: Bool = false
     var fractalAudioAmount: Float = 0.25       // 0.0 - 1.0
     var fractalBeatPunch: Float = 0.3          // 0.0 - 1.0
-    var fractalAudioDamping: Float = 0.0       // 0.0 - 3.0
+    var fractalAudioDamping: Float = 0.0       // 0.0 - 10.0 (dampingRange)
 
     // Band sensitivities
     var bassSensitivity: Float = 1.0           // 0.0 - 2.0
@@ -54,7 +71,7 @@ struct AudioReactiveConfig: Codable, Equatable, Sendable {
         // event (min/max with NaN propagate in Swift's generic Comparable path).
         fractalAudioAmount  = fractalAudioAmount.isFinite  ? fractalAudioAmount.clamped(to: 0.0...1.0)  : 0.25
         fractalBeatPunch    = fractalBeatPunch.isFinite    ? fractalBeatPunch.clamped(to: 0.0...1.0)    : 0.3
-        fractalAudioDamping = fractalAudioDamping.isFinite ? fractalAudioDamping.clamped(to: 0.0...3.0) : 0.0
+        fractalAudioDamping = fractalAudioDamping.isFinite ? fractalAudioDamping.clamped(to: Self.dampingRange) : 0.0
         bassSensitivity     = bassSensitivity.isFinite     ? bassSensitivity.clamped(to: 0.0...2.0)     : 1.0
         midSensitivity      = midSensitivity.isFinite      ? midSensitivity.clamped(to: 0.0...2.0)      : 1.0
         trebleSensitivity   = trebleSensitivity.isFinite   ? trebleSensitivity.clamped(to: 0.0...2.0)   : 1.0

@@ -1,5 +1,7 @@
 // Run from the repository root:
 // CLANG_MODULE_CACHE_PATH=/tmp/threshold-module-cache swift Scripts/check_transform_evaluation.swift
+// Add --benchmark for GPU timings; --baseline-shader /path/to/FractalCommon.h
+// compares the actual previous combined/runtime implementation with this one.
 // GPU numerical regression: compare the combined evaluator with the independent
 // legacy point/DE functions, including repeated non-unit derivative recurrence.
 import Foundation
@@ -9,6 +11,11 @@ func require(_ condition: Bool, _ message: String) throws {
     if !condition { throw NSError(domain: "TransformEvaluation", code: 1,
                                  userInfo: [NSLocalizedDescriptionKey: message]) }
 }
+let baselineIndex = CommandLine.arguments.firstIndex(of: "--baseline-shader")
+if let index = baselineIndex {
+    try require(index + 1 < CommandLine.arguments.count, "--baseline-shader requires a file path")
+}
+let baselineShader = try baselineIndex.map { try String(contentsOfFile: CommandLine.arguments[$0 + 1], encoding: .utf8) }
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let shader = try String(contentsOf: root.appendingPathComponent("Threshold/Rendering/Shaders/Common/FractalCommon.h"), encoding: .utf8)
 let header = try String(contentsOf: root.appendingPathComponent("Threshold/Rendering/ShaderTypes.h"), encoding: .utf8)
@@ -135,52 +142,415 @@ for combined in [false, true] {
 }
 print("Passed legacy/custom combined hook dispatch and zero-strength bypass")
 
-// Optional microbenchmark, not an end-to-end frame-rate prediction. Operation
-// kinds are uniform across the dispatch, as they are in the renderer.
-if CommandLine.arguments.contains("--benchmark") {
-    var pipelines: [MTLComputePipelineState] = []
-    for legacy in [true, false] {
-        let benchSource = source + """
-        kernel void bench(device float4* output [[buffer(0)]],
-                          constant int& kind [[buffer(1)]],
-                          uint id [[thread_position_in_grid]]) {
-            SpaceWarpOp op = {};
-            op.type = kind; op.strength = 0.8f; op.p1 = 0.25f; op.p2 = 1.0f;
-            op.axisY = 1.0f;
-            float3 origin = float3(float(id % 101) * 0.021f - 1.0f, 0.3f, -0.4f);
-            SpaceTransform r = {origin, 1.0f};
-            for (int pass = 0; pass < 32; ++pass) {
-                \(legacy ? "float d = warpOpDEUpdate(r.point, r.deScale, 1.0f, op); r.point = applyWarpOp(r.point, origin, op); r.deScale = d;" : "r = transformWarpOp(r, origin, 1.0f, op);")
-                r.point = r.point * 0.5f + origin;
-                r.deScale = min(r.deScale, 1000.0f);
+// Compile the actual runtime stack once, then change only its uniform data. This
+// catches stale stack specializations after live count/type/order/slider edits.
+// The oracle deliberately never calls transformWarpOp, stack wrappers, or the
+// recognized-group helpers: it replays the legacy point and derivative pair.
+let definitionsStart = header.range(of: "#define kMaxSpaceWarpOps ")!.lowerBound
+let runtimeSource = """
+#include <metal_stdlib>
+using namespace metal;
+#define FORCE_INLINE inline __attribute__((always_inline))
+#define FC_HAS_SPACEWARP_ON true
+\(header[definitionsStart..<opEnd])
+struct FractalParams {
+    constant SpaceWarpOp* spaceWarpOps;
+    int spaceWarpCount;
+};
+\(shader[start..<customEnd])
+SpaceTransform legacyStack(float3 point, constant SpaceWarpOp* ops, int count) {
+    SpaceTransform result = {point, 1.0f};
+    const float3 stackOrigin = point;
+    int end = min(count, kMaxSpaceWarpOps);
+    for (int i = 0; i < end; ) {
+        SpaceWarpOp first = ops[i];
+        int length = first.groupControl & kSpaceWarpGroupLengthMask;
+        int passes = min((first.groupControl >> kSpaceWarpGroupIterationShift)
+                         & kSpaceWarpGroupIterationMask, kMaxSpaceWarpGroupIterations);
+        bool grouped = length > 0 && passes > 0;
+        length = grouped ? min(length, end - i) : 1;
+        passes = grouped ? passes : 1;
+        float3 origin = grouped ? result.point : stackOrigin;
+        float originDE = grouped ? result.deScale : 1.0f;
+        for (int pass = 0; pass < passes; ++pass) {
+            for (int child = 0; child < length; ++child) {
+                SpaceWarpOp op = ops[i + child];
+                float divisor = warpOpDEUpdate(result.point, result.deScale, originDE, op);
+                result.point = applyWarpOp(result.point, origin, op);
+                result.deScale = divisor;
             }
-            output[id] = float4(r.point, r.deScale);
+            if (grouped && (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0) {
+                result.point += origin;
+                result.deScale += originDE;
+            }
+        }
+        i += length;
+    }
+    return result;
+}
+float3 stackSample(uint id) {
+    // Exact boundaries and their adjacent floats exercise branch choices at the
+    // sphere/circle radii, box creases, bend axis, and radial origin guards.
+    switch (id) {
+        case 0: return float3(0);
+        case 1: return float3(1e-7f, 0, 0);
+        case 2: return float3(0, 1.0f, 0);
+        case 3: return float3(0.5f, 0, 0);
+        case 4: return float3(nextafter(0.5f, 0.0f), 0, 0);
+        case 5: return float3(nextafter(0.5f, 1.0f), 0, 0);
+        case 6: return float3(1.0f, 0, 0);
+        case 7: return float3(nextafter(1.0f, 0.0f), 0, 0);
+        case 8: return float3(nextafter(1.0f, 2.0f), 0, 0);
+        case 9: return float3(-1.0f, 1.0f, -1.0f);
+        case 10: return float3(1e-6f, 0.7f, 0);
+        case 11: return float3(nextafter(1e-6f, 0.0f), 0.7f, 0);
+        case 12: return float3(nextafter(1e-6f, 1.0f), 0.7f, 0);
+        case 13: return float3(1e-5f, 0, 0);
+        case 14: return float3(nextafter(1e-5f, 0.0f), 0, 0);
+        case 15: return float3(nextafter(1e-5f, 1.0f), 0, 0);
+        case 16: return float3(0, -1.0f, 0);
+        case 17: return float3(-0.5f, 0, 0);
+        case 18: return float3(0, 0, 0.5f);
+        case 19: return float3(0, 0, 1.0f);
+        default: return float3(sin(float(id) * 0.71f), cos(float(id) * 0.37f),
+                               sin(float(id) * 0.13f)) * float(id % 17) * 0.23f;
+    }
+}
+float pointError(float3 value, float3 reference) {
+    // Componentwise relative error avoids overflowing dot(p,p) for large stacks.
+    return max(max(abs(value.x-reference.x), abs(value.y-reference.y)), abs(value.z-reference.z))
+        / max(1.0f, max(max(abs(reference.x), abs(reference.y)), abs(reference.z)));
+}
+kernel void stackCheck(device float4* output [[buffer(0)]],
+                       constant SpaceWarpOp* ops [[buffer(1)]],
+                       constant int& count [[buffer(2)]],
+                       uint id [[thread_position_in_grid]]) {
+    float3 point = stackSample(id);
+    // The unchanged kaleidoscope has an atan2(0, 0) singularity on its axis.
+    // Cover all other kinds there, but compare kaleidoscope away from that
+    // existing nonfinite domain instead of declaring it a new regression.
+    if (count == 1 && ops[0].type == 6 && dot(point.xz, point.xz) < 1e-12f)
+        point = float3(0.3f, 0.5f, -0.2f);
+    FractalParams params = {ops, count};
+    SpaceTransform reference = legacyStack(point, ops, count);
+    SpaceTransform result = applySpaceWarpTransform(point, params);
+    float3 pointOnly = applySpaceWarp(point, params);
+    float scaleOnly = applySpaceWarpDEScale(point, params);
+    bool finite = all(isfinite(reference.point)) && isfinite(reference.deScale)
+        && all(isfinite(result.point)) && isfinite(result.deScale)
+        && all(isfinite(pointOnly)) && isfinite(scaleOnly);
+    float denominator = max(1.0f, abs(reference.deScale));
+    output[id * 2] = float4(pointError(result.point, reference.point),
+        abs(result.deScale-reference.deScale) / denominator,
+        pointError(pointOnly, reference.point), abs(scaleOnly-reference.deScale) / denominator);
+    uint exact = (all(as_type<uint3>(result.point) == as_type<uint3>(reference.point)) ? 1u : 0u)
+        | (as_type<uint>(result.deScale) == as_type<uint>(reference.deScale) ? 2u : 0u)
+        | (all(as_type<uint3>(pointOnly) == as_type<uint3>(reference.point)) ? 4u : 0u)
+        | (as_type<uint>(scaleOnly) == as_type<uint>(reference.deScale) ? 8u : 0u);
+    bool combinedMatchesScaleOnly = as_type<uint>(result.deScale) == as_type<uint>(scaleOnly);
+    output[id * 2 + 1] = float4(float(exact), finite ? 1.0f : 0.0f,
+                              combinedMatchesScaleOnly ? 1.0f : 0.0f, 0);
+}
+"""
+let baselineRuntimeSource = try baselineShader.map { baseline -> String in
+    guard let baselineStart = baseline.range(of: "FORCE_INLINE float3 warpAxisNorm")?.lowerBound,
+          let baselineEnd = baseline.range(of: "FORCE_INLINE float safetyBubbleCubeDistance")?.lowerBound else {
+        throw NSError(domain: "TransformEvaluation", code: 2,
+                      userInfo: [NSLocalizedDescriptionKey: "Baseline shader is missing stack extraction anchors"])
+    }
+    return runtimeSource.replacingOccurrences(of: String(shader[start..<customEnd]),
+                                              with: String(baseline[baselineStart..<baselineEnd]))
+}
+// Disable reassociation for the independent oracle: chaotic repeated folds can
+// amplify different fast-math inlining decisions even when both formulas are
+// unchanged. Production fast-math output is also compared with a supplied
+// --baseline-shader below, separately from this mathematical parity check.
+let parityOptions = MTLCompileOptions()
+if #available(macOS 15.0, *) { parityOptions.mathMode = .safe }
+else { parityOptions.fastMathEnabled = false }
+let runtimeLibrary = try device.makeLibrary(source: runtimeSource, options: parityOptions)
+let runtimePipeline = try device.makeComputePipelineState(function: runtimeLibrary.makeFunction(name: "stackCheck")!)
+
+struct WarpUniform {
+    var type: Int32
+    var strength: Float
+    var p1: Float
+    var p2: Float
+    var axisX: Float = 0
+    var axisY: Float = 1
+    var axisZ: Float = 0
+    var groupControl: Int32 = 0
+}
+try require(MemoryLayout<WarpUniform>.stride == 32, "SpaceWarpOp host ABI must remain 32 bytes")
+func makeOp(_ type: Int32, _ strength: Float = 0.7) -> WarpUniform {
+    var op = WarpUniform(type: type, strength: strength, p1: 0.25, p2: 1)
+    switch type {
+    case 3: op.p1 = 1; op.p2 = 0
+    case 6: op.p1 = .pi / 6
+    case 9: op.p1 = 0.8
+    case 10: op.p1 = log(2)
+    case 11, 18: op.p1 = -0.5; op.p2 = 0.8660254; op.axisX = -0.5773503; op.axisY = 0.8164966; op.axisZ = 0.2
+    case 15: op.strength = strength
+    case 17: op.p1 = 1; op.p2 = 0.25
+    case 19: op.p1 = 1; op.p2 = 0.08
+    default: break
+    }
+    return op
+}
+func group(_ input: [WarpUniform], passes: Int, feedback: Bool = false, length: Int? = nil) -> [WarpUniform] {
+    var ops = input
+    ops[0].groupControl = Int32((length ?? ops.count) | (passes << 8) | (feedback ? 1 << 16 : 0))
+    return ops
+}
+struct StackCase {
+    var name: String
+    var ops: [WarpUniform]
+    var count: Int32
+    var exact: Bool
+    init(_ name: String, _ ops: [WarpUniform], count: Int32? = nil, exact: Bool = false) {
+        self.name = name; self.ops = ops; self.count = count ?? Int32(ops.count); self.exact = exact
+    }
+}
+var stackCases = [StackCase("disabled", [], exact: true), StackCase("unknown identity", [makeOp(21)], exact: true)]
+for kind in 0..<22 {
+    for strength: Float in [-0.31, 0, 0.001, 0.37, 1, 1.7] {
+        stackCases.append(StackCase("live kind \(kind), strength \(strength)", [makeOp(Int32(kind), strength)],
+                                    exact: strength <= 0 && kind != 15 && kind != 17))
+    }
+}
+for logScale: Float in [log(1.1), log(1.5), log(3.5)] {
+    var op = makeOp(10, 0.8)
+    op.p1 = logScale
+    stackCases.append(StackCase("scale-repeat live log-scale \(logScale)", [op]))
+}
+for passes in [2, 3] {
+    stackCases.append(StackCase("near-origin scale-repeat ×\(passes)", group([makeOp(10, 0.8)], passes: passes)))
+}
+let mixed = [makeOp(0), makeOp(1), makeOp(4), makeOp(5), makeOp(8), makeOp(15, 1.7), makeOp(17, -1.3), makeOp(19)]
+for activeCount in [8, 3, 0, 1, 6, 8, 9, 0, 8] {
+    stackCases.append(StackCase("live count/enable \(activeCount)", mixed, count: Int32(activeCount), exact: activeCount == 0))
+}
+stackCases.append(StackCase("live reversed order", Array(mixed.reversed())))
+for index in mixed.indices {
+    var changed = mixed
+    changed[index] = makeOp(Int32((index + 10) % 20), 0.35)
+    stackCases.append(StackCase("live child type \(index)", changed))
+}
+var adjustedAxis = mixed
+for index in [0, 1] {
+    adjustedAxis[index].axisX = 0.31799936; adjustedAxis[index].axisY = 0.8479983; adjustedAxis[index].axisZ = -0.42399916
+}
+stackCases.append(StackCase("live axis sliders", adjustedAxis))
+let mandelbox = [makeOp(3, 1), makeOp(4, 1), makeOp(15, -1.5)]
+for feedback in [false, true] {
+    for passes in [0, 1, 2, 4, 8, 16, 255] {
+        let repeated = group(mandelbox, passes: passes, feedback: feedback)
+        stackCases.append(StackCase("box/sphere/scale ×\(passes), feedback \(feedback)", repeated))
+        stackCases.append(StackCase("nonunit group origin ×\(passes), feedback \(feedback)",
+                                    [makeOp(15, 1.7)] + repeated + [makeOp(0, 0.15), makeOp(1, 0.2)]))
+    }
+}
+for child in mandelbox.indices {
+    for strength: Float in [0, 0.35, 1.6] {
+        var changed = mandelbox
+        changed[child].strength = strength
+        stackCases.append(StackCase("group live child \(child) strength \(strength)", group(changed, passes: 8, feedback: true)))
+    }
+}
+var hall = mandelbox
+hall[0].p1 = 0.8; hall[0].p2 = 1
+hall[1].p1 = 0.09; hall[1].p2 = 0.81
+stackCases.append(StackCase("group live fold/radius sliders", group(hall, passes: 8, feedback: true)))
+for passes in [1, 4, 16] {
+    // Similar-looking sequences must leave the recognized Mandelbox fast path.
+    let circleGroup = group([makeOp(3, 1), makeOp(8, 0.65), makeOp(15, -1.2)], passes: passes, feedback: true)
+    stackCases.append(StackCase("group live sphere-to-circle ×\(passes)", circleGroup))
+    stackCases.append(StackCase("group live reordered ×\(passes)", group(Array(mandelbox.reversed()), passes: passes, feedback: true)))
+    stackCases.append(StackCase("Mandelbox recurrence nonunit origin ×\(passes)",
+                                [makeOp(15, 1.7)] + group([makeOp(17, -1.5)], passes: passes)))
+}
+stackCases.append(StackCase("group truncated by live count", group(mandelbox, passes: 8, feedback: true), count: 2))
+stackCases.append(StackCase("group malformed length clamped", group(mixed, passes: 2, feedback: true, length: 255)))
+stackCases.append(StackCase("reenabled original group", group(mandelbox, passes: 8, feedback: true)))
+let stackSampleCount = 4096
+let stackOutput = device.makeBuffer(length: stackSampleCount * 2 * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared)!
+let stackOps = device.makeBuffer(length: 8 * MemoryLayout<WarpUniform>.stride, options: .storageModeShared)!
+let stackValues = stackOutput.contents().bindMemory(to: SIMD4<Float>.self, capacity: stackSampleCount * 2)
+var stackWorst = SIMD4<Float>(repeating: 0)
+var exactResults = [Int](repeating: 0, count: 4)
+for test in stackCases {
+    let padded = test.ops + Array(repeating: makeOp(21), count: 8 - test.ops.count)
+    padded.withUnsafeBytes { stackOps.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+    var activeCount = test.count
+    let cb = queue.makeCommandBuffer()!
+    let enc = cb.makeComputeCommandEncoder()!
+    enc.setComputePipelineState(runtimePipeline)
+    enc.setBuffer(stackOutput, offset: 0, index: 0)
+    enc.setBuffer(stackOps, offset: 0, index: 1)
+    enc.setBytes(&activeCount, length: MemoryLayout<Int32>.size, index: 2)
+    enc.dispatchThreads(MTLSize(width: stackSampleCount, height: 1, depth: 1),
+                        threadsPerThreadgroup: MTLSize(width: runtimePipeline.threadExecutionWidth, height: 1, depth: 1))
+    enc.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+    try require(cb.status == .completed, "Runtime stack GPU execution failed: \(test.name)")
+    for sample in 0..<stackSampleCount {
+        let errors = stackValues[sample * 2]
+        let metadata = stackValues[sample * 2 + 1]
+        try require(metadata.y == 1, "Nonfinite runtime stack result: \(test.name), sample \(sample)")
+        try require(metadata.z == 1, "Combined/DE-only divisor must be bitwise equal for normal-cache reuse: \(test.name), sample \(sample)")
+        for component in 0..<4 {
+            try require(errors[component].isFinite && errors[component] < 2e-4,
+                        "Runtime stack mismatch: \(test.name), sample \(sample), component \(component), error \(errors[component])")
+            stackWorst[component] = max(stackWorst[component], errors[component])
+            if Int(metadata.x) & (1 << component) != 0 { exactResults[component] += 1 }
+        }
+        if test.exact {
+            try require(metadata.x == 15, "Identity/disabled path must be bitwise equal: \(test.name), sample \(sample)")
+        }
+    }
+}
+let stackTotal = stackCases.count * stackSampleCount
+print("Passed \(stackCases.count) live uniform states × \(stackSampleCount) GPU samples on one runtime pipeline")
+print("Runtime max relative errors [combined point, combined DE, point-only, DE-only]: \(stackWorst)")
+print("Combined and DE-only divisors are bitwise equal in every live state")
+print("Bitwise-equal results per output: \(exactResults) / \(stackTotal) (identity/disabled states require equality)")
+
+// Preserve the renderer's actual fast-math behavior across optimizations. This
+// comparison intentionally uses separate old/new pipelines; comparing an
+// independently inlined oracle under fast math can accumulate harmless rounding
+// into a different orbit after 16 chaotic fold/feedback passes.
+if let baselineSource = baselineRuntimeSource {
+    let captureKernel = """
+    kernel void stackCapture(device float4* output [[buffer(0)]],
+                             constant SpaceWarpOp* ops [[buffer(1)]],
+                             constant int& count [[buffer(2)]],
+                             uint id [[thread_position_in_grid]]) {
+        float3 point = stackSample(id);
+        if (count == 1 && ops[0].type == 6 && dot(point.xz, point.xz) < 1e-12f)
+            point = float3(0.3f, 0.5f, -0.2f);
+        FractalParams params = {ops, count};
+        SpaceTransform result = applySpaceWarpTransform(point, params);
+        output[id * 2] = float4(result.point, result.deScale);
+        output[id * 2 + 1] = float4(applySpaceWarp(point, params), applySpaceWarpDEScale(point, params));
+    }
+    """
+    var capturePipelines = [MTLComputePipelineState]()
+    for capturedSource in [baselineSource, runtimeSource] {
+        let library = try device.makeLibrary(source: capturedSource + captureKernel, options: nil)
+        capturePipelines.append(try device.makeComputePipelineState(function: library.makeFunction(name: "stackCapture")!))
+    }
+    var maximum = SIMD4<Float>(repeating: 0)
+    var exact = [Int](repeating: 0, count: 4)
+    for test in stackCases {
+        let padded = test.ops + Array(repeating: makeOp(21), count: 8 - test.ops.count)
+        padded.withUnsafeBytes { stackOps.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        var baselineValues = [SIMD4<Float>]()
+        for lane in 0..<2 {
+            var activeCount = test.count
+            let cb = queue.makeCommandBuffer()!
+            let enc = cb.makeComputeCommandEncoder()!
+            let pipeline = capturePipelines[lane]
+            enc.setComputePipelineState(pipeline)
+            enc.setBuffer(stackOutput, offset: 0, index: 0)
+            enc.setBuffer(stackOps, offset: 0, index: 1)
+            enc.setBytes(&activeCount, length: MemoryLayout<Int32>.size, index: 2)
+            enc.dispatchThreads(MTLSize(width: stackSampleCount, height: 1, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: pipeline.threadExecutionWidth, height: 1, depth: 1))
+            enc.endEncoding(); cb.commit(); cb.waitUntilCompleted()
+            try require(cb.status == .completed, "Fast-math capture failed: \(test.name)")
+            if lane == 0 {
+                baselineValues = Array(UnsafeBufferPointer(start: stackValues, count: stackSampleCount * 2))
+                continue
+            }
+            for sample in 0..<stackSampleCount {
+                let combinedDE = stackValues[sample * 2].w
+                let separateDE = stackValues[sample * 2 + 1].w
+                try require(combinedDE.bitPattern == separateDE.bitPattern,
+                            "Fast-math normal-cache divisor mismatch: \(test.name), sample \(sample)")
+                for output in 0..<2 {
+                    let before = baselineValues[sample * 2 + output]
+                    let after = stackValues[sample * 2 + output]
+                    let pointDenominator = max(1, abs(before.x), abs(before.y), abs(before.z))
+                    let pointError = max(abs(after.x-before.x), abs(after.y-before.y), abs(after.z-before.z)) / pointDenominator
+                    let scaleError = abs(after.w-before.w) / max(1, abs(before.w))
+                    try require(pointError.isFinite && scaleError.isFinite && pointError < 2e-4 && scaleError < 2e-4,
+                                "Fast-math baseline mismatch: \(test.name), sample \(sample), output \(output), point \(pointError), DE \(scaleError)")
+                    maximum[output * 2] = max(maximum[output * 2], pointError)
+                    maximum[output * 2 + 1] = max(maximum[output * 2 + 1], scaleError)
+                    let samePoint = before.x.bitPattern == after.x.bitPattern && before.y.bitPattern == after.y.bitPattern && before.z.bitPattern == after.z.bitPattern
+                    if samePoint { exact[output * 2] += 1 }
+                    if before.w.bitPattern == after.w.bitPattern { exact[output * 2 + 1] += 1 }
+                }
+            }
+        }
+    }
+    print("Production fast-math baseline comparison: \(stackTotal) samples; max relative errors \(maximum)")
+    print("Production bitwise-equal baseline outputs: \(exact) / \(stackTotal); cached normal divisors bitwise equal in every state")
+}
+
+// Optional microbenchmark, not an end-to-end frame-rate prediction. Unlike a
+// comparison with the two legacy calls, --baseline-shader measures NEW savings
+// against the previous combined evaluator. Use an idle GPU and compare medians;
+// dispatch overhead and thermal state can dominate small workloads.
+if CommandLine.arguments.contains("--benchmark") {
+    let benchmarkSources = [baselineRuntimeSource ?? runtimeSource, runtimeSource]
+    let labels = baselineRuntimeSource == nil ? ["legacy pair", "combined"] : ["before", "after"]
+    var pipelines = [MTLComputePipelineState]()
+    for lane in 0..<2 {
+        let call = baselineIndex == nil && lane == 0 ? "legacyStack(point, ops, count)" : "spaceWarpStackTransform(point, params)"
+        let benchmarkSource = benchmarkSources[lane] + """
+        kernel void stackBench(device float4* output [[buffer(0)]],
+                               constant SpaceWarpOp* ops [[buffer(1)]],
+                               constant int& count [[buffer(2)]],
+                               uint id [[thread_position_in_grid]]) {
+            FractalParams params = {ops, count};
+            float3 origin = float3(float(id % 101) * 0.021f - 1.0f, 0.3f, -0.4f);
+            float3 point = origin;
+            float accumulatedDE = 0;
+            for (int pass = 0; pass < 16; ++pass) {
+                SpaceTransform result = \(call);
+                point = result.point * 0.25f + origin;
+                accumulatedDE += min(result.deScale, 10000.0f);
+            }
+            output[id] = float4(point, accumulatedDE);
         }
         """
-        let lib = try device.makeLibrary(source: benchSource, options: nil)
-        pipelines.append(try device.makeComputePipelineState(function: lib.makeFunction(name: "bench")!))
+        let lib = try device.makeLibrary(source: benchmarkSource, options: nil)
+        pipelines.append(try device.makeComputePipelineState(function: lib.makeFunction(name: "stackBench")!))
     }
-    for kind in [0, 1, 4, 5, 8, 17, 19] {
+    let workloads = [
+        StackCase("twist", [makeOp(0, 0.8)]),
+        StackCase("bend", [makeOp(1, 0.8)]),
+        StackCase("scale-repeat", [makeOp(10, 0.8)]),
+        StackCase("mixed 8-op stack", mixed),
+        StackCase("box/sphere/scale ×8", group(mandelbox, passes: 8, feedback: true)),
+        StackCase("box/circle/scale ×8", group([makeOp(3, 1), makeOp(8, 0.65), makeOp(15, -1.2)], passes: 8, feedback: true))
+    ]
+    print("GPU: \(device.name); timings are milliseconds per \(count) samples ×16 stack evaluations")
+    for workload in workloads {
+        let padded = workload.ops + Array(repeating: makeOp(21), count: 8 - workload.ops.count)
+        padded.withUnsafeBytes { stackOps.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         var timings = [[Double](), [Double]()]
-        for iteration in 0..<12 {
-            // Alternate order to reduce warmup/thermal bias.
+        for iteration in 0..<24 {
+            // Four warmups, then 20 measurements in alternating lane order.
             for lane in (iteration % 2 == 0 ? [0, 1] : [1, 0]) {
                 let cb = queue.makeCommandBuffer()!
                 let enc = cb.makeComputeCommandEncoder()!
                 let pipe = pipelines[lane]
-                var rawKind = Int32(kind)
+                var activeCount = workload.count
                 enc.setComputePipelineState(pipe)
                 enc.setBuffer(buffer, offset: 0, index: 0)
-                enc.setBytes(&rawKind, length: MemoryLayout<Int32>.size, index: 1)
+                enc.setBuffer(stackOps, offset: 0, index: 1)
+                enc.setBytes(&activeCount, length: MemoryLayout<Int32>.size, index: 2)
                 enc.dispatchThreads(MTLSize(width: count, height: 1, depth: 1),
                                     threadsPerThreadgroup: MTLSize(width: pipe.threadExecutionWidth, height: 1, depth: 1))
                 enc.endEncoding(); cb.commit(); cb.waitUntilCompleted()
-                try require(cb.status == .completed, "Benchmark GPU execution failed")
-                if iteration >= 2 { timings[lane].append(cb.gpuEndTime - cb.gpuStartTime) }
+                try require(cb.status == .completed, "Benchmark GPU execution failed: \(workload.name)")
+                if iteration >= 4 { timings[lane].append((cb.gpuEndTime - cb.gpuStartTime) * 1000) }
             }
         }
-        let old = timings[0].sorted()[5] * 1000
-        let new = timings[1].sorted()[5] * 1000
-        print(String(format: "Kind %d: legacy %.3f ms, combined %.3f ms (%.2fx)", kind, old, new, old/new))
+        let before = timings[0].sorted(), after = timings[1].sorted()
+        let old = (before[9] + before[10]) / 2, new = (after[9] + after[10]) / 2
+        print(String(format: "%@: %@ median %.3f / p95 %.3f ms; %@ median %.3f / p95 %.3f ms (%.2fx)",
+                     workload.name, labels[0], old, before[18], labels[1], new, after[18], old / new))
     }
 }

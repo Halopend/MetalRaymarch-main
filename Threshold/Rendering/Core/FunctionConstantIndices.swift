@@ -13,27 +13,27 @@ extension FunctionConstantIndex {
     static let safetyBubbleEnabled = Self.FCIndexSafetyBubbleEnabled
     static let hasSpaceWarp = Self.FCIndexHasSpaceWarp
     static let qualityMode = Self.FCIndexQualityMode
-    static let debugHierarchical = Self.FCIndexDebugHierarchical
-    static let maxRaySteps = Self.FCIndexMaxRaySteps
     static let fractalType = Self.FCIndexFractalType
     static let neonModeEnabled = Self.FCIndexNeonModeEnabled
     static let colorIterations = Self.FCIndexColorIterations
-    static let shareShadows = Self.FCIndexShareShadows
     static let shadowsEnabled = Self.FCIndexShadowsEnabled
     static let mandelbulbPower = Self.FCIndexMandelbulbPower
-    static let warmStart = Self.FCIndexWarmStart
-    static let coherentPacketEnabled = Self.FCIndexCoherentPacket
-    static let coarseWarmStart = Self.FCIndexCoarseWarmStart
-    static let hasEnvScrunch = Self.FCIndexHasEnvScrunch
     static let sphereProjectionEnabled = Self.FCIndexSphereProjection
     static let hasHandField = Self.FCIndexHasHandField
+    static let warpTypeMask = Self.FCIndexWarpTypeMask
+    static let hasScenePrimitives = Self.FCIndexHasScenePrimitives
+    static let bubbleSphere = Self.FCIndexBubbleSphere
+    static let smartAdvance = Self.FCIndexSmartAdvance
+    static let coneCoverageAA = Self.FCIndexConeCoverageAA
+    static let marchGuide = Self.FCIndexMarchGuide
 
     static let shaderSpecializationCases: [Self] = [
         .fractalIterations, .shadowIterations, .safetyBubbleEnabled,
-        .hasSpaceWarp, .qualityMode, .debugHierarchical, .maxRaySteps,
-        .fractalType, .neonModeEnabled, .colorIterations, .shareShadows,
-        .shadowsEnabled, .mandelbulbPower, .warmStart,
-        .coherentPacketEnabled, .coarseWarmStart, .hasEnvScrunch,
-        .sphereProjectionEnabled, .hasHandField,
+        .hasSpaceWarp, .qualityMode,
+        .fractalType, .neonModeEnabled, .colorIterations,
+        .shadowsEnabled, .mandelbulbPower,
+        .sphereProjectionEnabled, .hasHandField, .warpTypeMask,
+        .hasScenePrimitives, .bubbleSphere, .smartAdvance, .coneCoverageAA,
+        .marchGuide,
     ]
 }

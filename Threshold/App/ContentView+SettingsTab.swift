@@ -227,11 +227,14 @@ extension ContentView {
                 handednessSection
             }
 
+            ParameterSliderToolsSettingsSection()
+
             // Text size — Dynamic Type for the menu. visionOS only: Mac/iPad
             // already honor the system text-size setting, so an in-app knob would
             // be redundant there.
 #if os(visionOS)
             textSizeSection
+            sliderWindowFadeSection
 #endif
 
             // Touch indicators — only meaningful where fingers touch the
@@ -256,11 +259,6 @@ extension ContentView {
 #if !os(visionOS)
             mixedRealityScenesSection
 #endif
-
-            // Experimental display features (kept here, not in Advanced,
-            // because they're visual toggles the user can flip while the
-            // scene is running).
-            experimentalDisplaySection
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -386,10 +384,22 @@ extension ContentView {
 
 #endif
 
-    /// VisionOS-only glass-floor platform settings. Mirrors the
-    /// `ContentView+FractalTab` block but is the canonical home for these
-    /// controls now that Settings has a Display sub-tab.
 #if os(visionOS)
+    private var sliderWindowFadeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Fade Window While Adjusting Sliders", isOn: $fadeWindowWhileAdjustingSliders)
+                .font(.headline)
+            Text("Hides the surrounding window and navigation while you adjust a slider, keeping the active slider visible. The window returns when you release it. Off by default.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// Canonical home for the visionOS glass-floor platform controls.
     private var platformSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -415,14 +425,7 @@ extension ContentView {
                 .fixedSize(horizontal: false, vertical: true)
 
             if cache.display.platformEnabled {
-                EffectSliderRow(icon: "circle.dotted", label: "Radius",
-                    value: Binding(
-                        get: { cache.display.platformRadius },
-                        set: { cache.display.platformRadius = $0 }
-                    ), range: ControlCatalog.platformRadius.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.commitPlatformRadius() },
-                    showToggle: false)
+                CatalogSliderRow(spec: ControlCatalog.platformRadius, cache: cache, label: "Radius", icon: "circle.dotted")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -500,7 +503,8 @@ extension ContentView {
                     .foregroundStyle(.secondary)
             }
 
-            ParameterSlider(value: stepBinding, in: 0...Double(lastIndex), step: 1)
+            ParameterSlider(value: stepBinding, in: 0...Double(lastIndex), step: 1,
+                            showsValue: false, allowsRangeOverride: false)
                 .tint(.indigo)
 
             HStack {
@@ -520,40 +524,6 @@ extension ContentView {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.07)))
     }
 #endif
-
-    /// Advanced display tuning controls.
-    private var experimentalDisplaySection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Label("Advanced Display", systemImage: AppIcons.flaskFill)
-                    .font(.headline)
-                Spacer()
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                CompactValueSlider(
-                    title: "Sphere Projection Mismatch (δ)",
-                    value: Binding(
-                        get: { cache.display.deIterationMismatch },
-                        set: {
-                            cache.display.deIterationMismatch = $0
-                            cache.push(\.deIterationMismatch, value: $0)
-                        }
-                    ),
-                    range: ControlCatalog.deIterationMismatch.range,
-                    display: String(format: "%+.2f", cache.display.deIterationMismatch),
-                    tint: .orange
-                )
-                Text("δ biases the geometry fold loop (FC_FRACTAL_ITERATIONS) while the distance estimator stays normalized to the base count — the faithful \"Accidental Sphere Projection\" under-fold. Negative → fewer folds → sphere. 0 = off. Saves with the scene.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.06)))
-    }
 
     // MARK: - Gestures sub-view
 
@@ -655,6 +625,15 @@ extension ContentView {
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
+
+            Toggle("Share built-in scene ratings", isOn: Binding(
+                get: { UsageAnalytics.shared.ratingSharingEnabled },
+                set: { UsageAnalytics.shared.ratingSharingEnabled = $0 }
+            ))
+            .tint(.blue)
+            Text("Share future star-rating changes for built-in scenes to help improve the collection. Includes only the built-in scene ID, rating (0 means cleared), and date. Personal scenes are excluded. Works independently of analytics sharing.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
 
             Link("Privacy Policy", destination: URL(string: "https://github.com/Halopend/MetalRaymarch-main/blob/main/PRIVACY_POLICY.md")!)
                 .font(.caption)
@@ -942,100 +921,51 @@ extension ContentView {
             Spacer()
         }
     }
-    
-    /// Reusable advanced-feature pill. Single source of truth for the badge that
-    /// previously appeared copy-pasted on each Advanced raymarcher card.
-    private var experimentalBadge: some View {
-        Text("ADVANCED")
-            .font(.caption2.bold())
-            .foregroundStyle(.orange)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
-    }
-
-    /// Grouped raymarcher acceleration controls (Advanced tab). Collects the
-    /// distance-field march knobs — Smart Advance, Coherent Packet, and
-    /// Foveation — into a single card with subtle dividers, replacing the three
-    /// loose, badge-duplicating blocks that used to float in the Advanced list.
-    private var raymarcherSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Image(systemName: AppIcons.boltFill).foregroundStyle(themeColor)
-                Text("Raymarcher").font(.headline)
-                Spacer()
-                experimentalBadge
-            }
-            Text("Acceleration controls for the distance-field raymarcher. Each trades a little detail for speed in a different way — safe to flip while the scene is running.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Divider().opacity(0.4)
-
-            // ── Smart Advance — every render path ────────────────────────
-            Toggle(isOn: Binding(
-                get: { appModel.renderSettings.smartAdvanceEnabled },
-                set: { appModel.renderSettings.smartAdvanceEnabled = $0 }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Smart Advance")
-                    Text("Reads the gradient of the march to spot rays skimming nearly parallel to a surface, then leads ahead with larger steps where plain tracing would creep. Faster through open and grazing regions; can soften fine silhouette detail. Works on every render path.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }.tint(themeColor)
-
-            Divider().opacity(0.4)
-
-            // ── Coherent Packet — 8×8 compute path only ──────────────────
-            Toggle(isOn: Binding(
-                get: { appModel.renderSettings.coherentPacketEnabled },
-                set: { appModel.renderSettings.coherentPacketEnabled = $0 }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Coherent Packet")
-                    Text("Predict-validate warm-start: a single DE-eval safety probe with a normal-coherence shadow gate. Shows a layer-of-acceptance debug overlay while on (magenta = hit, green = tight, red = rejected, cyan = shadow fallback). 8×8 compute path only.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }.tint(themeColor)
-
-            Divider().opacity(0.4)
-
-#if !os(iOS)
-            // ── Foveation — 8×8 compute path only ────────────────────────
-            VStack(alignment: .leading, spacing: 4) {
-                CompactValueSlider(
-                    title: "Foveation",
-                    value: Binding(
-                        get: { appModel.renderSettings.foveationStrength },
-                        set: { appModel.renderSettings.foveationStrength = $0 }
-                    ),
-                    range: ControlCatalog.foveationStrength.range,
-                    display: appModel.renderSettings.foveationStrength < 0.01 ? "Off" : "\(Int((appModel.renderSettings.foveationStrength * 100).rounded()))%",
-                    tint: themeColor
-                )
-                Text("Peripheral 8×8 tiles march fewer ray steps, ramping from the center outward. 0 = off. Cuts GPU cost where peripheral vision can't resolve detail. 8×8 compute path only.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-#endif
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(themeColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-    }
 
     private var settingsAdvancedContent: some View {
         @Bindable var appModel = appModel
         return VStack(alignment: .leading, spacing: 16) {
-            // Raymarcher acceleration toggles — Smart Advance, Coherent Packet,
-            // and Foveation grouped into one card (see `raymarcherSection`).
-            raymarcherSection
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Hidden Built-in Scenes", systemImage: "eye.slash")
+                        .font(.headline)
+                    Spacer()
+                    if !appModel.presetManager.hiddenBundledPresets.isEmpty {
+                        Button("Restore All") {
+                            appModel.presetManager.restoreAllBundledPresets()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                Text("Hidden scenes are removed from the scene library on this device. Restore any scene here.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if appModel.presetManager.hiddenBundledPresets.isEmpty {
+                    Text("No hidden built-in scenes.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(appModel.presetManager.hiddenBundledPresets) { preset in
+                        HStack {
+                            Text(preset.name).lineLimit(1)
+                            Spacer()
+                            Button("Restore") {
+                                appModel.presetManager.restoreBundledPreset(id: preset.id)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .background(themeColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+
+            // Raymarcher acceleration controls were removed from here: they
+            // duplicated Performance → Acceleration through a second binding
+            // mechanism (direct RenderSettings writes that bypassed the UI
+            // cache), so the two surfaces could disagree. Performance →
+            // Acceleration is the single home for march knobs.
 
             VStack(alignment: .leading, spacing: 8) {
                 RenderDiagnosticsView()
@@ -1051,6 +981,14 @@ extension ContentView {
             VStack(alignment: .leading, spacing: 8) {
                 HStack { Image(systemName: AppIcons.timer).foregroundStyle(themeColor); Text("Performance Sweep").font(.headline) }
                 let runner = appModel.perfSweepRunner
+                Picker("Measurement", selection: Binding(get: { runner.measurementMode },
+                                                         set: { runner.measurementMode = $0 })) {
+                    ForEach(PerfMeasurementMode.allCases, id: \.self) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }.pickerStyle(.segmented).disabled(runner.isRunning)
+                Text("Frame timing measures normal rendering. March steps counts raymarch work and adds measurement overhead.")
+                    .font(.caption2).foregroundStyle(.secondary)
                 Button {
                     if runner.isRunning { runner.cancel() }
                     else { runner.start(appModel: appModel) }

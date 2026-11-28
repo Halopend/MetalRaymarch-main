@@ -1,0 +1,94 @@
+{
+  "device": "Apple M1 Pro",
+  "method": "Rotating order, identical equation per round, unique numerical salt; system driver caches are not purged. Library compilation and function specialization timed separately; no end-to-end activation or FPS claim.",
+  "os": "Version 27.0.1 (Build 26A434)",
+  "rounds": 3,
+  "samples": [
+    {
+      "entryPoints": 17,
+      "functionSeconds": 2.971891749999486,
+      "librarySeconds": 29.527782374992967,
+      "round": 0,
+      "sourceBytes": 392961,
+      "variant": "full-legacy",
+      "warmLibrarySeconds": 0.000275125028565526
+    },
+    {
+      "entryPoints": 17,
+      "functionSeconds": 2.7636592499911785,
+      "librarySeconds": 19.81207699998049,
+      "round": 0,
+      "sourceBytes": 359397,
+      "variant": "full-explicit",
+      "warmLibrarySeconds": 0.00037533335853368044
+    },
+    {
+      "entryPoints": 5,
+      "functionSeconds": 0.0019511666614562273,
+      "librarySeconds": 8.777035083330702,
+      "round": 0,
+      "sourceBytes": 359432,
+      "variant": "fragment-explicit",
+      "warmLibrarySeconds": 0.00020033330656588078
+    },
+    {
+      "entryPoints": 17,
+      "functionSeconds": 2.7469484166940674,
+      "librarySeconds": 19.455812000029255,
+      "round": 1,
+      "sourceBytes": 359397,
+      "variant": "full-explicit",
+      "warmLibrarySeconds": 0.00031649996526539326
+    },
+    {
+      "entryPoints": 5,
+      "functionSeconds": 0.002496125001925975,
+      "librarySeconds": 9.196044500044081,
+      "round": 1,
+      "sourceBytes": 359432,
+      "variant": "fragment-explicit",
+      "warmLibrarySeconds": 0.00022966664982959628
+    },
+    {
+      "entryPoints": 17,
+      "functionSeconds": 2.682157333358191,
+      "librarySeconds": 26.77032162505202,
+      "round": 1,
+      "sourceBytes": 392961,
+      "variant": "full-legacy",
+      "warmLibrarySeconds": 0.0003174583544023335
+    },
+    {
+      "entryPoints": 5,
+      "functionSeconds": 2.79756149998866,
+      "librarySeconds": 8.603943416615948,
+      "round": 2,
+      "sourceBytes": 359432,
+      "variant": "fragment-explicit",
+      "warmLibrarySeconds": 0.0003565000370144844
+    },
+    {
+      "entryPoints": 17,
+      "functionSeconds": 2.860247916658409,
+      "librarySeconds": 28.591205166711006,
+      "round": 2,
+      "sourceBytes": 392961,
+      "variant": "full-legacy",
+      "warmLibrarySeconds": 0.0003139167092740536
+    },
+    {
+      "entryPoints": 17,
+      "functionSeconds": 0.002312291704583913,
+      "librarySeconds": 18.73667658335762,
+      "round": 2,
+      "sourceBytes": 359397,
+      "variant": "full-explicit",
+      "warmLibrarySeconds": 0.00022325001191347837
+    }
+  ],
+  "sourceHashes": {
+    "fragment-explicit": "4110b9ddd980aaa0be0784d31c60ba5c754b187e21a798163a7fedb619eae4dd",
+    "full-explicit": "2e2a4414bbadb2466f2ccbc5d52877e0a10b6df0dfb6c419dc3ea41d2d00adde",
+    "full-legacy": "507a2553590b132d329ce8d3ac357bf456eb6be75185b2bf639c80fc4a07b856"
+  }
+}

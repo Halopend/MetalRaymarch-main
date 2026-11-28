@@ -101,14 +101,9 @@ struct ControlFinderDestination: Identifiable {
     private static let routeCatalog: [ControlFinderDestination] = [
         // Shape
         destination(
-            ShapeRailSection.formula,
-            description: "Choose the distance-estimator formula that defines the fractal.",
-            keywords: ["fractal type", "distance estimator", "mandelbox", "mandelbulb", "menger", "julia"]
-        ),
-        destination(
             ShapeRailSection.primitives,
-            description: "Choose and size analytic base solids independently of the transformation stack.",
-            keywords: ["primitive", "solid", "sphere", "box", "torus", "capsule", "cylinder", "cone", "hex prism", "pyramid"]
+            description: "Choose a fractal formula or size analytic base solids independently of the transformation stack.",
+            keywords: ["formula", "fractal type", "distance estimator", "mandelbox", "mandelbulb", "menger", "julia", "primitive", "solid", "sphere", "box", "torus", "capsule", "cylinder", "cone", "hex prism", "pyramid"]
         ),
         destination(
             ShapeRailSection.hands,
@@ -137,7 +132,7 @@ struct ControlFinderDestination: Identifiable {
             }(),
             keywords: {
                 #if os(visionOS)
-                ["containment", "bound", "safety bubble", "viewpoint safety", "sphere", "cube", "platonic", "scrunch", "shell", "environment", "room"]
+                ["containment", "bound", "safety bubble", "viewpoint safety", "sphere", "cube", "platonic", "room"]
                 #else
                 ["containment", "bound", "safety bubble", "viewpoint safety", "space", "sphere", "cube", "platonic", "room"]
                 #endif
@@ -164,6 +159,11 @@ struct ControlFinderDestination: Identifiable {
             VisualizationsRailSection.motion,
             description: "Animate color with cycling, pulse, hue, rail, and formula-specific effects.",
             keywords: ["dynamic color", "cycling", "hue rotation", "pulse", "gradient cycle", "linear rail"]
+        ),
+        destination(
+            VisualizationsRailSection.surface,
+            description: "Choose, import, and edit surface shaders and light animation.",
+            keywords: ["surface", "lighting", "simple", "visualizer", "threshfx", "shader", "light animation"]
         ),
         destination(
             VisualizationsRailSection.atmosphere,
@@ -224,7 +224,7 @@ struct ControlFinderDestination: Identifiable {
         // Settings
         settingsDestination(
             .display,
-            description: "Configure handedness, text, touch feedback, the platform, and advanced display options.",
+            description: "Configure handedness, text, touch feedback, and the platform.",
             keywords: ["appearance", "handedness", "text size", "touch indicators", "launcher", "custom scenes"]
         ),
         settingsDestination(

@@ -70,7 +70,7 @@ struct GradientColorMap: Codable, Identifiable, Equatable {
     var mappingMode: ColorMappingMode
     var repeatCount: Float    // How many times the gradient repeats (1.0 = once)
     var offset: Float         // Shifts the gradient start point (0-1)
-    var smoothing: Float      // 0 = sharp transitions, 1 = smooth (default 1.0)
+    var smoothing: Float      // 0 = linear interpolation, 1 = smoothstep easing (default 1.0)
     
     init(name: String, stops: [GradientStop], mappingMode: ColorMappingMode = .blended,
          repeatCount: Float = 1.0, offset: Float = 0.0, smoothing: Float = 1.0) {

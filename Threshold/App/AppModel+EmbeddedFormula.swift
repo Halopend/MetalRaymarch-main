@@ -68,9 +68,14 @@ extension AppModel {
     /// `.deferred` when the renderer isn't up yet (caller must wait and retry),
     /// or `.failed` on validation / compile errors.
     @discardableResult
-    func installEmbeddedFormulaIfNeededAndWait(_ formula: EmbeddedFormula?) async -> EmbeddedFormulaInstallResult {
+    func installEmbeddedFormulaIfNeededAndWait(_ formula: EmbeddedFormula?, selectForRendering: Bool = false, surfaceEffect: SurfaceEffectConfig? = nil) async -> EmbeddedFormulaInstallResult {
         customSceneDiagnostic("🔬 [CSDiag] installEmbeddedFormulaIfNeededAndWait ENTRY formula=\(formula?.name ?? "nil") hash=\(formula?.shortHash ?? "nil") activeHash=\(activeEmbeddedFormulaHash ?? "nil") handlerReady=\(activateEmbeddedFormulaHandler != nil)")
         guard let formula else { return .ready }
+        if formula.effectKind == .surface {
+            let outcome = await installSurfaceEffectForLiveEdit(formula)
+            if case .ready = outcome { return .ready }
+            return .failed
+        }
 
         do {
             try formula.validate()
@@ -82,55 +87,14 @@ extension AppModel {
             return .failed
         }
 
-        // Trusted construction primitives are already present in default.metallib.
-        // Retain their embedded payload for portable scene attribution, but never
-        // synthesize/compile the full renderer source on iPad (a large transient
-        // allocation that can cause jetsam termination rather than a Swift error).
-        if formula.isBundledConstructionPrimitive {
-            FormulaCatalog.shared.unregisterEphemeral()
-            FractalTypeRegistry.unregisterCustom()
-            activeEmbeddedFormula = formula
-            activeEmbeddedFormulaHash = formula.shortHash
-            if let handler = activateEmbeddedFormulaHandler {
-                do {
-                    try await handler(nil)
-                } catch {
-                    errorReporter.report(.preset(.importFailed(
-                        "Failed to restore bundled shaders: \(error.localizedDescription)"
-                    )))
-                    return .failed
-                }
-            }
-            return .ready
-        }
-
-        let hash = formula.shortHash
-        if activeEmbeddedFormulaHash != hash {
-            // Warp → fractal kind switch: the fractal-only library detaches the
-            // warp, so its strength must not linger on the built-in warp arm
-            // (same reset `uninstallEmbeddedFormula` performs on warp detach).
-            let previousWasWarp = (activeEmbeddedFormula?.effectKind == .spaceWarp)
-            FormulaCatalog.shared.registerEphemeral(formula)
-            FractalTypeRegistry.registerCustom(formula)
-            activeEmbeddedFormula = formula
-            activeEmbeddedFormulaHash = hash
-            if previousWasWarp && formula.effectKind != .spaceWarp {
-                renderSettings.spaceWarpStrength = 0
-            }
-            customSceneDiagnostic("🔬 [CSDiag] installEmbeddedFormula registered in FormulaCatalog + FractalTypeRegistry")
-        } else {
-            customSceneDiagnostic("🔬 [CSDiag] installEmbeddedFormula already registered (hash unchanged)")
-        }
-
-        let handler = activateEmbeddedFormulaHandler
-        if handler == nil {
-            // Renderer isn't up yet (typical: a .threshfx was opened from
-            // Finder before the user entered the immersive space). The
-            // renderer's startup task will read `activeEmbeddedFormula` and
-            // activate it once the handler binds. Callers MUST wait for
-            // `rendererStartupWarmupComplete` before applying the preset.
-            customSceneDiagnostic("🔬 [CSDiag] ⚠️ installEmbeddedFormula DEFERRED (handler nil) — pipeline cache will NOT have FractalTypeCustom arm until renderer starts")
-            return .deferred
+        embeddedFormulaActivationGeneration &+= 1
+        let generation = embeddedFormulaActivationGeneration
+        let rendererFormula = formula.isBundledConstructionPrimitive ? nil : formula
+        guard let handler = activateEmbeddedFormulaHandler else {
+            // No renderer exists yet. Retain the requested payload for startup;
+            // callers defer applying its scene until preparation succeeds.
+            publishEmbeddedFormula(formula)
+            return formula.isBundledConstructionPrimitive ? .ready : .deferred
         }
         // The compile of the synthesized ~400 KB source runs for tens of
         // seconds on current Apple Silicon, and the scene-load path awaits it
@@ -140,7 +104,19 @@ extension AppModel {
         customFormulaCompileStatus = .init(id: compileStatusID, formulaName: formula.name)
         defer { if customFormulaCompileStatus?.id == compileStatusID { customFormulaCompileStatus = nil } }
         do {
-            try await handler?(formula)
+            if let surfaceEffect, let prepare = prepareSurfaceEffectHandler {
+                // Validate the whole incoming effect set before publishing the
+                // new formula. A bad surface must not replace its saved metadata.
+                try await prepare(rendererFormula, surfaceEffect)
+            } else {
+                try await handler(rendererFormula)
+            }
+            try Task.checkCancellation()
+            guard generation == embeddedFormulaActivationGeneration else { return .failed }
+            publishEmbeddedFormula(formula)
+            if selectForRendering {
+                renderSettings.withSceneReplacement { renderSettings.selectFormulaShader(formula) }
+            }
             customSceneDiagnostic("🔬 [CSDiag] installEmbeddedFormula handler completed")
             return .ready
         } catch is CancellationError {
@@ -151,17 +127,24 @@ extension AppModel {
             customSceneDiagnostic("🔬 [CSDiag] installEmbeddedFormula activation superseded/cancelled — keeping current registration")
             return .failed
         } catch {
+            guard generation == embeddedFormulaActivationGeneration else { return .failed }
             customSceneDiagnostic("🔬 [CSDiag] ❌ installEmbeddedFormula handler THREW: \(error)")
             errorReporter.report(.preset(.importFailed(
                 "Failed to compile custom shader: \(error.localizedDescription)"
             )))
-            // Uninstall only when the formula that failed to compile is still
-            // the active one — a later install may already have replaced it.
-            if activeEmbeddedFormulaHash == formula.shortHash {
-                uninstallEmbeddedFormula()
-            }
+            // Preparation failed: retain the previous working registration and shader.
             return .failed
         }
+    }
+
+    private func publishEmbeddedFormula(_ formula: EmbeddedFormula) {
+        if formula.isBundledConstructionPrimitive || formula.effectKind == .spaceWarp {
+            FormulaCatalog.shared.unregisterEphemeral()
+        } else {
+            FormulaCatalog.shared.registerEphemeral(formula)
+        }
+        activeEmbeddedFormula = formula
+        activeEmbeddedFormulaHash = formula.shortHash
     }
 
     /// Compile-and-activate for the LIVE FORMULA EDITOR. Differs from
@@ -173,19 +156,28 @@ extension AppModel {
     ///    `uninstallEmbeddedFormula`) — keep-last-good;
     ///  - `activeEmbeddedFormula` advances only AFTER the handler succeeds,
     ///    so the renderer's self-heal can never hot-loop a broken draft;
-    ///  - no catalog registration — the editor already registered the draft
-    ///    on the instant (pragma-parse) path.
+    ///  - successful publication refreshes metadata even when shader code is unchanged.
     func installEmbeddedFormulaForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
+        if draft.effectKind == .surface { return await installSurfaceEffectForLiveEdit(draft) }
         do {
             try draft.validate()
         } catch {
             return .invalid(error)
         }
         guard let handler = activateEmbeddedFormulaHandler else { return .rendererUnavailable }
+        embeddedFormulaActivationGeneration &+= 1
+        let generation = embeddedFormulaActivationGeneration
         do {
             try await handler(draft)
-            activeEmbeddedFormula = draft
-            activeEmbeddedFormulaHash = draft.shortHash
+            try Task.checkCancellation()
+            guard generation == embeddedFormulaActivationGeneration else { throw CancellationError() }
+            renderSettings.withSceneReplacement {
+                publishEmbeddedFormula(draft)
+                if draft.effectKind == .fractal, renderSettings.fractalType != .custom {
+                    renderSettings.fractalType = .custom
+                }
+                renderSettings.selectFormulaShader(draft)
+            }
             return .ready
         } catch {
             return .compileFailed(error)
@@ -193,7 +185,7 @@ extension AppModel {
     }
 
     /// Install a custom formula at runtime: register with FormulaCatalog +
-    /// FractalTypeRegistry, then ask the renderer to compile and swap in the
+    /// FormulaCatalog, then ask the renderer to compile and swap in the
     /// MTLLibrary. No-op when `formula` is nil or already active.
     func installEmbeddedFormulaIfNeeded(_ formula: EmbeddedFormula?) {
         Task { @MainActor in
@@ -219,27 +211,34 @@ extension AppModel {
     @discardableResult
     func activateEmbeddedFormulaForSceneLoad(_ formula: EmbeddedFormula?) async -> EmbeddedFormulaInstallResult {
         if let formula {
-            return await installEmbeddedFormulaIfNeededAndWait(formula)
+            return await installEmbeddedFormulaIfNeededAndWait(formula, selectForRendering: false)
         }
 
-        uninstallEmbeddedFormula()
+        uninstallEmbeddedFormula(selectForRendering: false)
         return .ready
     }
 
     /// Detach the active custom formula and restore default rendering paths.
-    func uninstallEmbeddedFormula() {
-        guard activeEmbeddedFormulaHash != nil else { return }
+    func uninstallEmbeddedFormula(selectForRendering: Bool = true) {
+        embeddedFormulaActivationGeneration &+= 1
+        let generation = embeddedFormulaActivationGeneration
         // A space warp leaves fractalType untouched and drives spaceWarpStrength;
         // reset it on detach so the built-in Twist default doesn't linger at the
         // strength the warp set. (Harmless no-op for custom fractals.)
         let wasWarp = (activeEmbeddedFormula?.effectKind == .spaceWarp)
         FormulaCatalog.shared.unregisterEphemeral()
-        FractalTypeRegistry.unregisterCustom()
         activeEmbeddedFormula = nil
         activeEmbeddedFormulaHash = nil
-        if wasWarp { renderSettings.spaceWarpStrength = 0 }
+        if selectForRendering {
+            renderSettings.withSceneReplacement {
+                renderSettings.selectFormulaShader(nil)
+                if wasWarp { renderSettings.spaceWarpStrength = 0 }
+            }
+        }
+        guard selectForRendering else { return }
         let handler = activateEmbeddedFormulaHandler
         Task { @MainActor in
+            guard generation == embeddedFormulaActivationGeneration else { return }
             try? await handler?(nil)
         }
     }

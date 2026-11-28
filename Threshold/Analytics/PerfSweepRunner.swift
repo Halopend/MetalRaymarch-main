@@ -31,11 +31,15 @@ final class PerfSweepRunner {
     /// Cap on distinct scenes in the curated subset (~1–2 min total).
     var maxScenes: Int = 10
 
+    var measurementMode: PerfMeasurementMode = .timing
+
     private var task: Task<Void, Never>?
 
     func start(appModel: AppModel) {
         guard !isRunning else { return }
-        task = Task { @MainActor in await self.run(appModel: appModel) }
+        isRunning = true
+        let mode = measurementMode
+        task = Task { @MainActor in await self.run(appModel: appModel, mode: mode) }
     }
 
     func cancel() {
@@ -43,28 +47,29 @@ final class PerfSweepRunner {
         BenchmarkManager.shared.cancel()
     }
 
-    private func run(appModel: AppModel) async {
+    private func run(appModel: AppModel, mode: PerfMeasurementMode) async {
+        defer { isRunning = false; task = nil }
         let scenes = curatedScenes(appModel: appModel)
         guard !scenes.isEmpty else { progressText = "No scenes to sweep"; return }
 
-        isRunning = true
         totalScenes = scenes.count
         lastResultPath = nil
-        defer { isRunning = false }
 
         // Force the fragment full-march path during the sweep so "iterations to
         // converge" is measured consistently (the compute path's coarse seeding
         // makes its fine-march count path-dependent). Restore the user's mode after.
         let settings = appModel.renderSettings
-        let userTileSize = settings.tileSize
-        let userResolutionScale = settings.resolutionScale
-        settings.tileSize = 0           // fragment full-march path (instrumented)
-        settings.resolutionScale = 1.0  // native res → no MetalFX warm-start undercount
-        BenchmarkManager.shared.collectIterations = true
+        let policy = BenchmarkSweepPolicy(settings: settings)
+        let previousCollection = BenchmarkManager.shared.collectIterations
+        let previousLiveMeasurement = BenchmarkManager.shared.liveStepMeasurement
+        policy.apply(to: settings)
+        BenchmarkManager.shared.collectIterations = mode.collectsIterations
+        BenchmarkManager.shared.liveStepMeasurement = false
         defer {
-            settings.tileSize = userTileSize
-            settings.resolutionScale = userResolutionScale
-            BenchmarkManager.shared.collectIterations = false
+            policy.restore(to: settings)
+            BenchmarkManager.shared.collectIterations = previousCollection
+            BenchmarkManager.shared.liveStepMeasurement = previousLiveMeasurement
+            BenchmarkManager.shared.cancel()
         }
 
         let raymarch = PerfRaymarchConfig(from: settings.qualityConfig)
@@ -74,21 +79,61 @@ final class PerfSweepRunner {
             if Task.isCancelled { BenchmarkManager.shared.cancel(); progressText = "Cancelled"; return }
             currentScene = i + 1
             progressText = "Loading \(scene.name) (\(i + 1)/\(scenes.count))"
+            let previousGeneration = settings.sceneLoadGeneration
             appModel.loadStaticScene(scene)
-            try? await Task.sleep(for: .seconds(settleSeconds))
+            let loadGeneration = appModel.staticSceneLoadGeneration
+            let loadTask = appModel.staticSceneLoadTask
+            // Awaiting an unstructured compile's value is not cancellation
+            // responsive. Let Cancel restore the temporary policy immediately,
+            // and prevent this load from committing later when Metal returns.
+            do {
+                while appModel.staticSceneLoadGeneration == loadGeneration,
+                      appModel.staticSceneLoadTask != nil {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+            } catch {
+                loadTask?.cancel()
+                progressText = "Cancelled"
+                return
+            }
+            guard !Task.isCancelled else { progressText = "Cancelled"; return }
+            guard appModel.staticSceneLoadGeneration == loadGeneration,
+                  settings.sceneLoadGeneration != previousGeneration else {
+                progressText = "Stopped — scene activation did not complete"
+                return
+            }
+            policy.apply(to: settings)
+            do { try await Task.sleep(for: .seconds(settleSeconds)) }
+            catch { progressText = "Cancelled"; return }
+            guard appModel.staticSceneLoadGeneration == loadGeneration else {
+                progressText = "Stopped — scene changed during sweep"
+                return
+            }
 
-            BenchmarkManager.shared.beginScene(name: scene.name, fractalType: Int(scene.fractalType.rawValue))
+            BenchmarkManager.shared.beginScene(name: scene.name, fractalType: Int(scene.fractalType.rawValue),
+                                               sceneGeneration: settings.sceneLoadGeneration,
+                                               expectedRenderQuality: policy.renderQuality,
+                                               expectedIterationCollection: mode.collectsIterations)
             progressText = "Measuring \(scene.name) (\(i + 1)/\(scenes.count))"
-            try? await Task.sleep(for: .seconds(holdSeconds))
+            do { try await Task.sleep(for: .seconds(holdSeconds)) }
+            catch { progressText = "Cancelled"; return }
+            guard appModel.staticSceneLoadGeneration == loadGeneration else {
+                progressText = "Stopped — scene changed during sweep"
+                return
+            }
 
             if let record = BenchmarkManager.shared.endScene(holdSeconds: holdSeconds) {
+                guard record.configurationStable != false else {
+                    progressText = "Stopped — render quality or configuration changed during measurement"
+                    return
+                }
                 records.append(record)
             }
         }
 
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime]
-        let run = PerfRunRecord(
+        var run = PerfRunRecord(
             capturedAt: iso.string(from: Date()),
             gitSHA: BuildStamp.gitSHA,
             gitDirty: BuildStamp.gitDirty,
@@ -99,6 +144,12 @@ final class PerfSweepRunner {
             raymarch: raymarch,
             scenes: records)
 
+        run.measurementMode = mode
+        #if DEBUG
+        run.buildConfiguration = "Debug"
+        #else
+        run.buildConfiguration = "Release"
+        #endif
         lastResultPath = PerfLog.write(run)
         if records.isEmpty {
             progressText = "Done — no frames captured (is the immersive view running?)"

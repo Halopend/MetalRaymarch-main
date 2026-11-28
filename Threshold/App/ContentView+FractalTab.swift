@@ -33,6 +33,7 @@ extension ContentView {
                 FractalGridView(
                     animationManager: appModel.animationManager,
                     presetManager: appModel.presetManager,
+                    activeStaticSceneID: appModel.activeResetPreset?.id,
                     libraryStore: appModel.library,
                     librarySelection: exploreLibrarySelectionBinding,
                     usesListLayout: usesPortraitIPadLayout,
@@ -42,7 +43,6 @@ extension ContentView {
                             name: original.name,
                             id: original.id,
                             createdAt: original.createdAt,
-                            thumbnailData: generatedPresetPreviewData(named: original.name),
                             embeddedFormula: appModel.activeEmbeddedFormula
                         )
                         updated.tags = original.tags
@@ -69,10 +69,12 @@ extension ContentView {
                 ScrollView(.vertical, showsIndicators: true) {
                     Group {
                         switch currentRoute {
-                        case .shape(.formula):
-                            fractalFormulaContent
-                        case .shape(.primitives):
-                            PrimitivesSection(cache: cache)
+                        case .shape(.formula), .shape(.primitives):
+                            VStack(alignment: .leading, spacing: 20) {
+                                fractalFormulaContent
+                                Divider()
+                                PrimitivesSection(cache: cache)
+                            }
                         case .shape(.hands):
                             fractalHandsContent
                         default:
@@ -120,9 +122,13 @@ extension ContentView {
     /// sit beside the sources and reactivity controls that can drive them.
     var parameterTabContent: some View {
         ScrollView(.vertical, showsIndicators: true) {
-            fractalShapeContent
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+            LazyVStack(alignment: .leading, spacing: 20) {
+                fractalShapeContent
+                TransformationsSection(renderSettings: appModel.renderSettings,
+                                       cache: cache, parametersOnly: true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
     }
     
@@ -197,11 +203,7 @@ extension ContentView {
             // distance estimator uses this uniform).
             if cache.fractalType == .mandelbox {
                 Divider()
-                EffectSliderRow(icon: "arrow.up.left.and.arrow.down.right", label: "Scale",
-                    value: cacheBinding(\.fractalScale), range: ControlCatalog.fractalScale.range,
-                    enabled: .constant(true),
-                    onChanged: { cache.push(\.targetFractalScale, value: cache.fractalScale) },
-                    showToggle: false,
+                CatalogSliderRow(spec: ControlCatalog.fractalScale, cache: cache, label: "Scale", icon: "arrow.up.left.and.arrow.down.right",
                     musicTargetID: ParameterTargetID.Core.fractalScale)
             }
         }
@@ -301,46 +303,21 @@ extension ContentView {
                     .foregroundStyle(.tertiary)
 
                 if cache.handAttraction.enabled {
-                    EffectSliderRow(icon: "circle.dashed", label: "Radius",
-                        value: cacheBinding(\.handAttraction.radius),
-                        range: ControlCatalog.handAttractionRadius.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handAttractionRadius, value: cache.handAttraction.radius) },
-                        showToggle: false)
+                    CatalogSliderRow(spec: ControlCatalog.handAttractionRadius, cache: cache, label: "Radius", icon: "circle.dashed")
 
-                    EffectSliderRow(icon: "arrow.left.and.right", label: "Repel \u{2190}\u{2192} Attract",
-                        value: cacheBinding(\.handAttraction.strength),
-                        range: ControlCatalog.handAttractionStrength.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handAttractionStrength, value: cache.handAttraction.strength) },
-                        showToggle: false,
+                    CatalogSliderRow(spec: ControlCatalog.handAttractionStrength, cache: cache, label: "Repel \u{2190}\u{2192} Attract", icon: "arrow.left.and.right",
                         valueFormat: { v in
                             if abs(v) < 0.02 { return "Off" }
                             return v < 0 ? String(format: "Repel %.0f%%", -v * 100) : String(format: "Attract %.0f%%", v * 100)
                         })
 
-                    EffectSliderRow(icon: "circle.fill", label: "Ball Size",
-                        value: cacheBinding(\.handAttraction.ballScale),
-                        range: ControlCatalog.handAttractionBallScale.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handAttractionBallScale, value: cache.handAttraction.ballScale) },
-                        showToggle: false,
+                    CatalogSliderRow(spec: ControlCatalog.handAttractionBallScale, cache: cache, label: "Ball Size", icon: "circle.fill",
                         valueFormat: { v in String(format: "%.0f%% of radius", v * 100) })
 
-                    EffectSliderRow(icon: "aqi.medium", label: "Blend Softness",
-                        value: cacheBinding(\.handAttraction.softness),
-                        range: ControlCatalog.handAttractionSoftness.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handAttractionSoftness, value: cache.handAttraction.softness) },
-                        showToggle: false,
+                    CatalogSliderRow(spec: ControlCatalog.handAttractionSoftness, cache: cache, label: "Blend Softness", icon: "aqi.medium",
                         valueFormat: { v in String(format: "%.2f\u{00D7}", v) })
 
-                    EffectSliderRow(icon: "arrow.up.forward", label: "Reach Offset",
-                        value: cacheBinding(\.handAttraction.projectionDistance),
-                        range: ControlCatalog.handAttractionProjectionDistance.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handAttractionProjectionDistance, value: cache.handAttraction.projectionDistance) },
-                        showToggle: false,
+                    CatalogSliderRow(spec: ControlCatalog.handAttractionProjectionDistance, cache: cache, label: "Reach Offset", icon: "arrow.up.forward",
                         valueFormat: { v in v < 0.005 ? "At hand" : String(format: "%.0f cm ahead", v * 100) })
                     Text("Reach Offset projects the ball outward from your body through the hand, so it floats in front of the palm instead of on it.")
                         .font(.caption2)
@@ -363,22 +340,12 @@ extension ContentView {
                         .foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if cache.handAttraction.forearmEnabled {
-                        EffectSliderRow(icon: "capsule", label: "Forearm Radius",
-                            value: cacheBinding(\.handAttraction.forearmRadius),
-                            range: ControlCatalog.handAttractionForearmRadius.range,
-                            enabled: .constant(true),
-                            onChanged: { cache.push(\.handAttractionForearmRadius, value: cache.handAttraction.forearmRadius) },
-                            showToggle: false,
+                        CatalogSliderRow(spec: ControlCatalog.handAttractionForearmRadius, cache: cache, label: "Forearm Radius", icon: "capsule",
                             valueFormat: { v in String(format: "%.0f cm", v * 100) })
                     }
 
                     Divider()
-                    EffectSliderRow(icon: "clock.arrow.circlepath", label: "Prediction Offset",
-                        value: cacheBinding(\.handAttraction.predictionOffsetMs),
-                        range: ControlCatalog.handPredictionOffset.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.handPredictionOffsetMs, value: cache.handAttraction.predictionOffsetMs) },
-                        showToggle: false,
+                    CatalogSliderRow(spec: ControlCatalog.handPredictionOffset, cache: cache, label: "Prediction Offset", icon: "clock.arrow.circlepath",
                         valueFormat: { v in
                             if abs(v) < 0.5 { return "ARKit default" }
                             return v > 0 ? String(format: "+%.0f ms lead", v) : String(format: "%.0f ms lag", v)
@@ -406,20 +373,10 @@ extension ContentView {
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                         if cache.handAttraction.pocketEnabled {
-                            EffectSliderRow(icon: "circle.circle", label: "Pocket Size",
-                                value: cacheBinding(\.handAttraction.pocketSize),
-                                range: ControlCatalog.handAttractionPocketSize.range,
-                                enabled: .constant(true),
-                                onChanged: { cache.push(\.handAttractionPocketSize, value: cache.handAttraction.pocketSize) },
-                                showToggle: false,
+                            CatalogSliderRow(spec: ControlCatalog.handAttractionPocketSize, cache: cache, label: "Pocket Size", icon: "circle.circle",
                                 valueFormat: { v in String(format: "%.0f%% of ball", v * 100) })
 
-                            EffectSliderRow(icon: "aqi.low", label: "Pocket Softness",
-                                value: cacheBinding(\.handAttraction.pocketSoftness),
-                                range: ControlCatalog.handAttractionPocketSoftness.range,
-                                enabled: .constant(true),
-                                onChanged: { cache.push(\.handAttractionPocketSoftness, value: cache.handAttraction.pocketSoftness) },
-                                showToggle: false,
+                            CatalogSliderRow(spec: ControlCatalog.handAttractionPocketSoftness, cache: cache, label: "Pocket Softness", icon: "aqi.low",
                                 valueFormat: { v in String(format: "%.2f\u{00D7}", v) })
                         }
                     }
@@ -519,12 +476,7 @@ extension ContentView {
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.05)))
 
                     VStack(alignment: .leading, spacing: 8) {
-                        EffectSliderRow(icon: "circle.dashed", label: "Safety Radius",
-                            value: cacheBinding(\.safetyBubble.radius),
-                            range: ControlCatalog.safetyBubbleRadius.range,
-                            enabled: .constant(true),
-                            onChanged: { cache.push(\.safetyBubbleRadius, value: cache.safetyBubble.radius) },
-                            showToggle: false)
+                        CatalogSliderRow(spec: ControlCatalog.safetyBubbleRadius, cache: cache, label: "Safety Radius", icon: "circle.dashed")
                     }
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.05)))
@@ -546,12 +498,7 @@ extension ContentView {
                             .foregroundStyle(.tertiary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if cache.safetyBubble.mixedAutoShrinkEnabled {
-                            EffectSliderRow(icon: "circle.dashed", label: "Mixed Radius",
-                                value: cacheBinding(\.safetyBubble.mixedRadius),
-                                range: ControlCatalog.safetyBubbleMixedRadius.range,
-                                enabled: .constant(true),
-                                onChanged: { cache.push(\.safetyBubbleMixedRadius, value: cache.safetyBubble.mixedRadius) },
-                                showToggle: false,
+                            CatalogSliderRow(spec: ControlCatalog.safetyBubbleMixedRadius, cache: cache, label: "Mixed Radius", icon: "circle.dashed",
                                 valueFormat: { v in String(format: "%.2f m", v) })
                         }
                     }
@@ -578,7 +525,7 @@ extension ContentView {
                             ), range: ControlCatalog.safetyBubbleBlend.range,
                             enabled: .constant(true),
                             onChanged: { cache.push(\.safetyBubbleBlend, value: cache.safetyBubble.strength) },
-                            showToggle: false)
+                            showToggle: false, allowsRangeOverride: false)
                     }
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.05)))
@@ -627,14 +574,7 @@ extension ContentView {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if cache.display.platformEnabled {
-                    EffectSliderRow(icon: "circle.dotted", label: "Radius",
-                        value: Binding(
-                            get: { cache.display.platformRadius },
-                            set: { cache.display.platformRadius = $0 }
-                        ), range: ControlCatalog.platformRadius.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.commitPlatformRadius() },
-                        showToggle: false)
+                    CatalogSliderRow(spec: ControlCatalog.platformRadius, cache: cache, label: "Radius", icon: "circle.dotted")
                 }
             }
             .padding(10)
@@ -724,7 +664,6 @@ extension ContentView {
     // Spherical Inversion + Sphere Projection now render inside the Transformations
     // section (Shape → Transform) as active "SPACE" cards, add-able from its ✚ menu.
     // See `TransformationsSection.sphericalInversionCard` / `sphereProjectionCard`.
-    // The `ModuleUISection.sphereProjection(cache:)` factory is retained there.
 
     // ── Acceleration panel: the gamut of march speedup techniques ──
     // Each control trades a little quality for frame rate in a different way.
@@ -762,76 +701,29 @@ extension ContentView {
         .help(help)
     }
 
+    /// Controls used by the shared fragment render path. Distance Falloff is
+    /// withheld until geometry, hit caches, and normals honor runtime iterations
+    /// consistently in specialized pipelines.
     private var fractalAccelerationSection: some View {
-        // Two equal columns drive both the slider grid and the toggle ("checkmark")
-        // grid so the whole panel reads side-by-side instead of one tall stack.
+        // Keep the toggle controls in two equal columns.
         let twoCol = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
-        let isCompute = cache.quality.tileSize == 8
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: AppIcons.boltFill).foregroundStyle(.cyan)
                 Text("Acceleration").font(.headline)
-                Spacer()
-                if !isCompute {
-                    Text("Some need Adaptive Compute")
-                        .font(.caption2).foregroundStyle(.tertiary)
-                }
             }
 
-            // ── Sliders, two per row. Foveation is Adaptive-Compute-only. ──
-            LazyVGrid(columns: twoCol, alignment: .leading, spacing: 10) {
-                CompactValueSlider(
-                    title: "Over-Relaxation",
-                    value: Binding(
-                        get: { cache.quality.overRelaxationMax },
-                        set: { cache.quality.overRelaxationMax = $0; cache.push(\.overRelaxationMax, value: $0) }
-                    ),
-                    range: ControlCatalog.overRelaxationMax.range,
-                    display: String(format: "%.2f×", cache.quality.overRelaxationMax),
-                    tint: .cyan,
-                    helpText: "How big a step the march takes in open space (Keinert enhanced sphere tracing). Higher = faster; lower = sharper on thin features. 1.0 = plain conservative tracing."
-                )
-
-                CompactValueSlider(
-                    title: "Cone Marching",
-                    value: Binding(
-                        get: { cache.quality.coneMarchStrength },
-                        set: { cache.quality.coneMarchStrength = $0; cache.push(\.coneMarchStrength, value: $0) }
-                    ),
-                    range: ControlCatalog.coneMarchStrength.range,
-                    display: cache.quality.coneMarchStrength < 0.01 ? "Off" : "\(Int((cache.quality.coneMarchStrength * 100).rounded()))%",
-                    tint: .cyan,
-                    helpText: "Stops each ray within its on-screen pixel footprint, so distant geometry needs far fewer steps. Higher = faster, but inflates distant silhouettes."
-                )
-
-                CompactValueSlider(
-                    title: "Distance Falloff",
-                    value: Binding(
-                        get: { cache.quality.distanceLODStrength },
-                        set: { cache.quality.distanceLODStrength = $0; cache.push(\.distanceLODStrength, value: $0) }
-                    ),
-                    range: ControlCatalog.distanceLODStrength.range,
-                    display: cache.quality.distanceLODStrength < 0.01 ? "Off" : "\(Int((cache.quality.distanceLODStrength * 100).rounded()))%",
-                    tint: .cyan,
-                    helpText: "Faraway geometry uses fewer fractal iterations, where the lost detail is already sub-pixel. Speeds up deep scenes without inflating silhouettes the way cone marching does."
-                )
-
-                #if !os(iOS)
-                CompactValueSlider(
-                    title: "Foveation",
-                    value: Binding(
-                        get: { cache.quality.foveationStrength },
-                        set: { cache.quality.foveationStrength = $0; cache.push(\.foveationStrength, value: $0) }
-                    ),
-                    range: ControlCatalog.foveationStrength.range,
-                    display: cache.quality.foveationStrength < 0.01 ? "Off" : "\(Int((cache.quality.foveationStrength * 100).rounded()))%",
-                    tint: .cyan,
-                    helpText: "Peripheral tiles march fewer steps, ramping from the center outward. Adaptive Compute renderer mode only."
-                )
-                .disabled(!isCompute)
-                .opacity(isCompute ? 1 : 0.45)
-                #endif
-            }
+            CompactValueSlider(
+                title: "Cone Marching",
+                value: Binding(
+                    get: { cache.quality.coneMarchStrength },
+                    set: { cache.quality.coneMarchStrength = $0; cache.push(\.coneMarchStrength, value: $0) }
+                ),
+                range: ControlCatalog.coneMarchStrength.range,
+                display: cache.quality.coneMarchStrength < 0.01 ? "Off" : "\(Int((cache.quality.coneMarchStrength * 100).rounded()))%",
+                tint: .cyan,
+                helpText: "Stops each ray once the distance field fits inside its on-screen pixel footprint, so distant geometry resolves in far fewer steps. Faster in deep scenes; inflates distant silhouettes."
+            )
 
             Divider().opacity(0.4)
 
@@ -839,39 +731,21 @@ extension ContentView {
             LazyVGrid(columns: twoCol, alignment: .leading, spacing: 8) {
                 accelToggleCompact("Smart Advance",
                             isOn: cache.quality.smartAdvanceEnabled,
-                            help: "Leads ahead with larger steps through grazing/receding regions where plain tracing creeps. Faster on open and grazing angles; can soften fine silhouettes.") { v in
+                            help: "Takes larger steps at grazing angles and retreats when an overstep is detected. Can reduce sampling work, but approximate distance estimators may still lose thin features.") { v in
                     cache.quality.smartAdvanceEnabled = v; cache.push(\.smartAdvanceEnabled, value: v)
                 }
 
                 accelToggleCompact("Self-Shadows",
                             isOn: cache.quality.shadowsEnabled,
-                            help: "Soft self-shadowing from the spotlight and sun. Turning it off skips two extra marches on every lit pixel — a large saving — for flatter, faster lighting.") { v in
+                            help: "Approximate self-shadowing from the spotlight and sun. Turning it off reduces lighting samples for flatter lighting. On Vision Pro, the low geometry tier (7 iterations or fewer) already skips these shadows.") { v in
                     cache.quality.shadowsEnabled = v; cache.push(\.shadowsEnabled, value: v)
                 }
 
-                accelToggleCompact("Coherent Packet",
-                            isOn: cache.quality.coherentPacketEnabled,
-                            help: "Predict-validate warm-start probe with a normal-coherence shadow gate; shows a debug overlay while on. Adaptive Compute renderer mode only.") { v in
-                    cache.quality.coherentPacketEnabled = v; cache.push(\.coherentPacketEnabled, value: v)
-                }
-                .disabled(!isCompute)
-                .opacity(isCompute ? 1 : 0.45)
-
-                accelToggleCompact("Temporal Reproject",
-                            isOn: cache.quality.computeTemporalReprojectionEnabled,
-                            help: "Reuses compatible previous-frame depth, then validates each predicted start with the distance field before skipping ahead. Rejected or stale predictions fall back to a full march. On by default; Adaptive Compute renderer mode only.") { v in
-                    cache.quality.computeTemporalReprojectionEnabled = v; cache.push(\.computeTemporalReprojectionEnabled, value: v)
-                }
-                .disabled(!isCompute)
-                .opacity(isCompute ? 1 : 0.45)
-
                 accelToggleCompact("Cone Coverage AA",
                             isOn: cache.quality.coneCoverageAAEnabled,
-                            help: "Anti-aliases silhouettes from the cone footprint so Cone Marching can run harder (fewer steps) without blobby, inflated edges. Softens outer edges only — no sub-pixel thin-feature recovery. Fragment renderer path.") { v in
+                            help: "Blends partial coverage at silhouette edges using the pixel footprint. Can soften outer edges, but does not recover sub-pixel thin features or fully correct silhouette inflation from Cone Marching. Adds shading work at covered edges.") { v in
                     cache.quality.coneCoverageAAEnabled = v; cache.push(\.coneCoverageAAEnabled, value: v)
                 }
-                .disabled(isCompute)
-                .opacity(isCompute ? 0.45 : 1)
             }
         }
         .padding()
@@ -891,7 +765,7 @@ extension ContentView {
             #if os(visionOS)
             // Containment — the headline mode framing, so it sits at the very top
             // of the tab. The MUTUALLY EXCLUSIVE picker sets a single canonical combo
-            // (Shape / Space / Surroundings / Free); individual toggles below are
+            // (Shape / Space / Free); individual toggles below are
             // independent and can override it (e.g. both on) — when they do, the
             // picker shows the read-only "Custom" segment. The mode is derived
             // from the same enable flags.
@@ -990,10 +864,10 @@ extension ContentView {
                 Spacer()
             }
             Picker("Fractal bounds", selection: Binding(
-                get: { cache.mixedContainment.pickerMode },
+                get: { cache.mixedContainment },
                 set: { cache.applyMixedContainment($0) }
             )) {
-                ForEach(MixedContainment.allCases.filter { $0 != .environment }) { mode in
+                ForEach(MixedContainment.allCases) { mode in
                     Text(mode.rawValue).tag(mode)
                 }
             }
@@ -1010,7 +884,6 @@ extension ContentView {
     @ViewBuilder
     private func containmentSectionCard(_ section: ContainmentSection) -> some View {
         switch section {
-        case .surroundings: scrunchToSurroundingsSection
         case .space: boundToSpaceSection
         case .shape: boundingShapeSection
         }
@@ -1019,7 +892,6 @@ extension ContentView {
     private var enabledContainmentSections: [ContainmentSection] {
         cache.containmentSectionOrder.filter { section in
             switch section {
-            case .surroundings: return cache.quality.envScrunchEnabled
             case .space: return cache.quality.boundToSpaceEnabled
             case .shape: return cache.quality.boundingSphereSkipEnabled
             }
@@ -1134,7 +1006,7 @@ extension ContentView {
                     set: { v in cache.setBoundingShapeEnabled(v) }
                 ))
                 .labelsHidden()
-                .help("Bounds the visible fractal to the shape below: rays that miss it skip the march entirely. Large sizes just cull background; tight sizes deliberately clip the fractal to the shape. Independent of Bound to Space and Surroundings Containment; combinations appear as Custom.")
+                .help("Bounds the visible fractal to the shape below: rays that miss it skip the march entirely. Large sizes just cull background; tight sizes deliberately clip the fractal to the shape. Independent of Bound to Space; the combination appears as Custom.")
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -1201,7 +1073,7 @@ extension ContentView {
             accelSliderCompact("Shape Size",
                         value: cache.quality.boundingShapeRadius,
                         range: ControlCatalog.boundingShapeRadius.range,
-                        display: String(format: "%.1f", cache.quality.boundingShapeRadius),
+                        display: String(format: "%.2f", cache.quality.boundingShapeRadius),
                         help: "Radius/half-size of the selected boundary in model units. Only active while Shape is on.") { v in
                 cache.quality.boundingShapeRadius = v; cache.push(\.boundingShapeRadius, value: v)
             }
@@ -1209,85 +1081,6 @@ extension ContentView {
             .opacity(cache.quality.boundingSphereSkipEnabled ? 1 : 0.45)
         }
     }
-
-    #if os(visionOS)
-    /// "Surroundings Containment" (Environment Scrunch): the scanned surroundings
-    /// (scene reconstruction on visionOS) become a distance field the fractal
-    /// scrunches and bulges around — a proximity field like the hands, not a
-    /// see-through cut. Surfaced as a containment card in the Bounding tab; it
-    /// rises to the top when Surroundings/Environment is the selected mode.
-    @ViewBuilder
-    private var scrunchToSurroundingsSection: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "square.3.layers.3d").foregroundStyle(.cyan)
-            Text("Surroundings").font(.headline)
-            Spacer()
-            Toggle("", isOn: Binding(
-                get: { cache.quality.envScrunchEnabled },
-                // Independent toggle — does NOT turn the Bounding shape off. With
-                // Bounding also on, the Containment picker shows Custom. Turning
-                // Scrunch on defaults Contain to Blend when it was still Off.
-                set: { v in cache.setScrunchEnabled(v) }
-            ))
-            .labelsHidden()
-            .help("Scrunches the fractal around your scanned surroundings: it bulges toward nearby real surfaces while keeping a small clearance at the surface itself. Uses the headset's room scan. Independent of the Bounding shape — turning both on is the Custom containment mode. Turning this on defaults Contain to Blend.")
-        }
-
-        VStack(alignment: .leading, spacing: 6) {
-            Picker("Mode", selection: Binding(
-                get: { cache.quality.envScrunchMode },
-                set: { v in
-                    cache.quality.envScrunchMode = v; cache.push(\.envScrunchMode, value: v)
-                    if v == 1 {
-                        cache.quality.envScrunchContain = 1; cache.push(\.envScrunchContain, value: 1)
-                    }
-            }
-        )) {
-            Text("Scrunch").tag(0)
-            Text("Shell").tag(1)
-        }
-        .pickerStyle(.segmented)
-            .help("Scrunch: the fractal bulges around nearby real surfaces. Shell: the fractal only renders within Reach of walls and objects, coating the room instead of filling open space.")
-            accelSliderCompact("Strength",
-                        value: cache.quality.envScrunchStrength,
-                        range: ControlCatalog.surroundingsStrength.range,
-                        display: "\(Int((cache.quality.envScrunchStrength * 100).rounded()))%",
-                        help: "How strongly the fractal deforms toward the scrunched shape. Low values bump gently; 100% fully conforms within the reach band.") { v in
-                cache.quality.envScrunchStrength = v; cache.push(\.envScrunchStrength, value: v)
-            }
-            accelSliderCompact("Reach",
-                        value: cache.quality.envScrunchReach,
-                        range: ControlCatalog.surroundingsReach.range,
-                        display: String(format: "%.1f m", cache.quality.envScrunchReach),
-                        help: "Scrunch: how far from a real surface the pull engages. Shell: the thickness of the rendered layer around walls and objects.") { v in
-                cache.quality.envScrunchReach = v; cache.push(\.envScrunchReach, value: v)
-            }
-            Picker("Contain", selection: Binding(
-                get: { cache.quality.envScrunchContain },
-                set: { v in
-                    cache.quality.envScrunchContain = v; cache.push(\.envScrunchContain, value: v)
-                }
-            )) {
-                Text("Off").tag(0)
-                Text("Hard").tag(1)
-                Text("Blend").tag(2)
-            }
-            .pickerStyle(.segmented)
-            .help("Keeps the fractal stuck to your scanned room. The room scan is an unsigned distance field, so on its own the scrunch mirrors an outside shell / doubling beyond real walls — Contain clips the fractal to the scanned room box to cut that. Hard: a crisp boundary. Blend: a soft feathered edge (width below). Works with Strength 0 too, for pure auto-containment.")
-            if cache.quality.envScrunchContain == 2 {
-                accelSliderCompact("Blend Width",
-                            value: cache.quality.envScrunchContainFeather,
-                            range: ControlCatalog.surroundingsBlendWidth.range,
-                            display: String(format: "%.2f m", cache.quality.envScrunchContainFeather),
-                            help: "How gradually the fractal fades out as it crosses the scanned room boundary.") { v in
-                    cache.quality.envScrunchContainFeather = v; cache.push(\.envScrunchContainFeather, value: v)
-                }
-            }
-        }
-        .disabled(!cache.quality.envScrunchEnabled)
-        .opacity(cache.quality.envScrunchEnabled ? 1 : 0.45)
-    }
-    #endif
 
     /// The edge treatment applies to both authored space and shape bounds.
     private var boundingEdgeTreatmentActive: Bool {
@@ -1531,42 +1324,11 @@ extension ContentView {
                 performanceQualityControls
             })
 
-            // ── Renderer Mode card ──
-            AnyView(perfCard {
-                HStack(spacing: 6) {
-                    Image(systemName: "cpu").foregroundStyle(.cyan)
-                    Text("Renderer Mode").font(.headline)
-                    Spacer()
-                    Text(RendererModeOption.from(tileSize: cache.quality.tileSize).rawValue)
-                        .fontWeight(.bold)
-                }
-
-                Picker("Renderer Mode", selection: Binding(
-                    get: { RendererModeOption.from(tileSize: cache.quality.tileSize) },
-                    set: { newMode in
-                        guard cache.quality.tileSize != newMode.tileSize else { return }
-                        cache.quality.tileSize = newMode.tileSize
-                        cache.push(\.tileSize, value: newMode.tileSize)
-
-                        appModel.preparePipeline(
-                            iterations: cache.quality.baseFractalIterations,
-                            raySteps: cache.quality.baseMaxRaySteps
-                        )
-                    }
-                )) {
-                    ForEach(RendererModeOption.allCases, id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            })
-
             // ── Acceleration card (already carries its own card chrome) ──
             AnyView(fractalAccelerationSection)
 
             // Live performance dashboard sits last so the actionable controls —
-            // Budget, Renderer Mode, Acceleration — lead the page on every device.
+            // Budget, Acceleration — lead the page on every device.
             #if os(iOS)
             if usesPhonePerformanceOrdering {
                 AnyView(FPSIndicatorView())
@@ -1681,7 +1443,6 @@ extension ContentView {
                         }
                         .buttonStyle(.bordered)
                         .tint(abs(cache.quality.resolutionScale - scale) < 0.01 ? .blue : .secondary)
-                        .disabled(cache.quality.tileSize == 8)
                     }
                 }
             }
@@ -1702,13 +1463,6 @@ extension ContentView {
                     display: "\(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale))%",
                     tint: .cyan
                 )
-                .disabled(cache.quality.tileSize == 8)
-            }
-
-            if cache.quality.tileSize == 8 {
-                Text(effectiveDirectBudgetUnavailableText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
         #endif
@@ -1742,7 +1496,9 @@ extension ContentView {
                         cache.quality.renderQuality = snapped
                         cache.push(\.renderQuality, value: snapped)
                     }
-                ), in: QualityConfig.visionMinRenderQuality...QualityConfig.visionMaxRenderQuality, step: 0.05)
+                ), in: QualityConfig.visionMinRenderQuality...QualityConfig.visionMaxRenderQuality, step: 0.05,
+                   display: "\(Int((cache.quality.renderQuality * 100).rounded()))%",
+                   entry: .percent, allowsRangeOverride: false)
                 .accessibilityLabel(Text("Render Quality"))
                 Text("Sharp")
                     .font(.caption2)

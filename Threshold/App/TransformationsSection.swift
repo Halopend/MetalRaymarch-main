@@ -19,18 +19,14 @@ import Foundation
 import simd
 
 struct TransformationsSection: View {
-    private enum EquationAccessibilityTarget: Hashable {
-        case vocabulary(TransformationLessonID)
-        case hint(TransformationLessonID)
-        case answer(TransformationLessonID)
-        case result(TransformationLessonID)
-    }
 
     let renderSettings: RenderSettings
     /// Live UI store. `ControlStateStore` is `@Observable`, so reading its sphere-system
     /// flags in `body` auto-subscribes this view — the system cards below track the
     /// same state the Space tab / quick toggles drive (DisplayConfig, scene-persisted).
     let cache: ControlStateStore
+    /// Input shows live values; Shape retains stack management.
+    var parametersOnly: Bool = false
 
     // Local redraw token for presentation-only changes such as enable switches and
     // discrete steppers. Stack structure has its own revision in ControlStateStore;
@@ -41,33 +37,17 @@ struct TransformationsSection: View {
     @State private var expandedGroups: Set<UUID> = []
     @State private var expandedOperationIDs: Set<UUID> = []
     @State private var expandedTechnicalDetailIDs: Set<UUID> = []
-    @SceneStorage("Transformations.educationEquationDraft.v1")
-    private var legacyEquationDraft = ""
-    @SceneStorage("Transformations.focusedEquationRawID.v1")
-    private var legacyFocusedEquationRawID = -1
     @SceneStorage("Transformations.educationEquationDrafts.v2")
     private var equationDraftsRaw = ""
     @SceneStorage("Transformations.focusedEquationLessonID.v2")
     private var focusedEquationLessonIDRaw = ""
-    @State private var mappedKind: SpaceWarpKind?
     @State private var pendingNextEquationID: TransformationLessonID?
-    @State private var mappingResultMessage = ""
-    @State private var equationError: String?
-    @State private var isEquationCheckHistoryExpanded = false
-    @State private var isEquationGuideExpanded = false
     @State private var expandedEducationLevelIDs: Set<Int> = []
     @State private var didInitializeEducationExpansion = false
-    @State private var assistanceStages: [TransformationLessonID: TransformationAssistanceStage] = [:]
-    @FocusState private var isEquationEditorFocused: Bool
-    @AccessibilityFocusState private var equationAccessibilityTarget: EquationAccessibilityTarget?
     @AppStorage(TransformationExperienceMode.defaultsKey)
     private var experienceModeRaw = TransformationExperienceMode.justUse.rawValue
     @AppStorage(TransformationUnlockProgress.defaultsKey)
     private var mappedLessonIDsRaw = ""
-    @AppStorage(TransformationUnlockProgress.legacyDefaultsKey)
-    private var legacyMappedTransformationIDsRaw = ""
-    @AppStorage(TransformationEquationCheckHistoryStore.defaultsKey)
-    private var equationCheckHistoryRaw = ""
 
     private var ops: [SpaceWarpOpValue] {
         // Observe structure only. Slider samples mutate the ignored value mirror and
@@ -82,10 +62,7 @@ struct TransformationsSection: View {
         .justUse
     }
     private var mappedLessonIDs: Set<TransformationLessonID> {
-        TransformationUnlockProgress.decode(
-            mappedLessonIDsRaw,
-            legacyEncoded: legacyMappedTransformationIDsRaw
-        )
+        TransformationUnlockProgress.decode(mappedLessonIDsRaw)
     }
     private var mappedTransformationIDs: Set<Int32> {
         TransformationUnlockProgress.runtimeKindIDs(from: mappedLessonIDs)
@@ -117,38 +94,7 @@ struct TransformationsSection: View {
             mappedIDs: mappedLessonIDs
         )
     }
-    private var equationInput: String {
-        guard let lessonID = focusedEquationLesson?.id else { return "" }
-        return TransformationEquationDraftStore.draft(
-            for: lessonID,
-            in: equationDraftsRaw
-        )
-    }
-    private var equationInputBinding: Binding<String> {
-        Binding(
-            get: { equationInput },
-            set: { draft in
-                guard let lessonID = focusedEquationLesson?.id else { return }
-                equationDraftsRaw = TransformationEquationDraftStore.update(
-                    draft,
-                    for: lessonID,
-                    in: equationDraftsRaw
-                )
-                mappedKind = nil
-                mappingResultMessage = ""
-                equationError = nil
-                pendingNextEquationID = nil
-                equationAccessibilityTarget = nil
-            }
-        )
-    }
-    private var focusedEquationChecks: [TransformationEquationCheckRecord] {
-        guard let lessonID = focusedEquationLesson?.id else { return [] }
-        return TransformationEquationCheckHistoryStore.checks(
-            for: lessonID,
-            in: equationCheckHistoryRaw
-        )
-    }
+
     private var currentEducationLevel: TransformationEducationLevel {
         TransformationEducationPath.deepestUnlockedLevel(mappedIDs: mappedLessonIDs)
     }
@@ -158,12 +104,6 @@ struct TransformationsSection: View {
             return level
         }
         return currentEducationLevel
-    }
-    private var focusedEducationMappedCount: Int {
-        TransformationEducationPath.mappedCount(
-            in: focusedEducationLevel,
-            mappedIDs: mappedLessonIDs
-        )
     }
 
     /// The persisted/GPU stack stays flat, but the editor presents each contiguous
@@ -214,6 +154,40 @@ struct TransformationsSection: View {
     private var sphereProjectionActive: Bool { cache.display.sphereProjectionEnabled }
 
     var body: some View {
+        if parametersOnly {
+            parameterControls
+        } else {
+            managementContent
+        }
+    }
+
+    private var parameterControls: some View {
+        LazyVStack(alignment: .leading, spacing: 12) {
+            if sphericalInversionActive { sphericalInversionCard }
+            if sphereProjectionActive { sphereProjectionCard }
+            ForEach(ops) { op in
+                VStack(alignment: .leading, spacing: 8) {
+                    parameterHeader(title: op.kind.displayName, icon: op.kind.icon)
+                    operationEditor(op)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))
+            }
+        }
+    }
+
+    private func parameterHeader(title: String, icon: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Label(title, systemImage: icon)
+                .font(.headline)
+            Spacer(minLength: 8)
+            Text("Transformations")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var managementContent: some View {
         // LazyVStack, NOT VStack: users can stack many transforms, and a plain VStack
         // builds/hosts every op card (DisclosureGroup + sliders + toggles) synchronously
         // when the tab opens — which HANGS on a long stack. Lazy hosts only visible cards.
@@ -276,9 +250,7 @@ struct TransformationsSection: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))
         .onAppear {
-            migrateLegacyLessonProgressIfNeeded()
             initializeFocusedEquationIfNeeded()
-            migrateLegacyEquationDraftIfNeeded()
             synchronizeRuntimeInteractionAccess(
                 mode: experienceMode,
                 mappedIDs: mappedTransformationIDs
@@ -294,22 +266,12 @@ struct TransformationsSection: View {
             synchronizeRuntimeInteractionAccess(
                 mode: experienceMode,
                 mappedIDs: TransformationUnlockProgress.runtimeKindIDs(
-                    from: TransformationUnlockProgress.decode(
-                        currentRaw,
-                        legacyEncoded: legacyMappedTransformationIDsRaw
-                    )
+                    from: TransformationUnlockProgress.decode(currentRaw)
                 )
             )
             reconcileEducationPresentation(
                 previousRaw: previousRaw,
                 currentRaw: currentRaw
-            )
-        }
-        .onChange(of: legacyMappedTransformationIDsRaw) { _, _ in
-            migrateLegacyLessonProgressIfNeeded()
-            synchronizeRuntimeInteractionAccess(
-                mode: experienceMode,
-                mappedIDs: mappedTransformationIDs
             )
         }
         .onChange(of: experienceModeRaw) { _, currentRaw in
@@ -368,7 +330,7 @@ struct TransformationsSection: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Full Catalog")
                     .font(.caption.weight(.semibold))
-                Text("Add a transformation, then open only the card you want to tune.")
+                Text("Add a transformation. Use the sliders button to tune it or ƒ to reveal its equation.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -466,402 +428,22 @@ struct TransformationsSection: View {
 
     // MARK: - Equation mapping
 
-    /// The first-release catalog is deliberately learned, not browsed. The guide
-    /// exposes the mathematical map and a small Metal vocabulary; entering a known
-    /// expression unlocks the production GPU operator. User input is only matched
-    /// against the local lesson catalog — it is never compiled or executed.
-    private var equationWorkbench: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            educationWorkbenchHeader
-
-            Text("Study the named transformation as mathematics first, then translate the same point map into Metal. A correct translation completes the lesson and adds its first instance.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text("The mapper recognizes authored patterns; it never runs entered text as shader code.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-
-            if let focusedEquationLesson {
-                transformationLessonCard(focusedEquationLesson)
-            }
-
-            VStack(alignment: .trailing, spacing: 7) {
-                TextField("Write the Metal translation, leaving the result in p…", text: equationInputBinding, axis: .vertical)
-                    .font(.system(.caption, design: .monospaced))
-                    .lineLimit(4...16)
-                    .textFieldStyle(.roundedBorder)
-                    #if !os(macOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-                    .autocorrectionDisabled()
-                    .focused($isEquationEditorFocused)
-                    .accessibilityLabel("Metal equation")
-                    .accessibilityHint("Enter the complete Metal translation for the named transformation lesson.")
-
-                Button(action: mapEquation) {
-                    Label("Check Translation", systemImage: "checkmark.circle")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderedProminent)
-                .transformationActionHitTarget()
-                .disabled(equationInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-
-            if let mappedKind {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        mappingResult(mappedKind)
-                        Spacer(minLength: 4)
-                        nextEquationButton
-                    }
-                    VStack(alignment: .leading, spacing: 7) {
-                        mappingResult(mappedKind)
-                        nextEquationButton
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            } else if let equationError {
-                Label(equationError, systemImage: "questionmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .transition(.opacity)
-            }
-
-            if !focusedEquationChecks.isEmpty {
-                equationCheckHistory
-            }
-
-            DisclosureGroup(isExpanded: $isEquationGuideExpanded) {
-                VStack(alignment: .leading, spacing: 8) {
-                    if isEquationGuideExpanded {
-                        Text("Each point-map receives mutable `float3 p`, original `float3 p0`, and a GPU-ready `SpaceWarpOp op`. Leave the result in `p`; each clue explains the fields it uses. Distance correction stays in the proven renderer.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        ForEach(TransformationEducationPath.levels) { level in
-                            educationLevelSection(level)
-                        }
-                    }
-                }
-                .padding(.top, 7)
-            } label: {
-                Label("Equation Guide", systemImage: "book.closed")
-                    .font(.caption.weight(.semibold))
-                    .transformationActionHitTarget()
-            }
-        }
-        .padding(9)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color.indigo.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 9)
-            .stroke(Color.indigo.opacity(0.28), lineWidth: 1))
-    }
-
-    private var equationCheckHistory: some View {
-        DisclosureGroup(isExpanded: $isEquationCheckHistoryExpanded) {
-            LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(focusedEquationChecks) { check in
-                    equationCheckHistoryRow(check)
-                }
-            }
-            .padding(.top, 7)
-        } label: {
-            Label(
-                "Previous Checks (\(focusedEquationChecks.count))",
-                systemImage: "clock.arrow.circlepath"
-            )
-            .font(.caption.weight(.semibold))
-            .transformationActionHitTarget()
-        }
-        .accessibilityHint("Shows earlier translations checked for this lesson.")
-    }
-
-    private func equationCheckHistoryRow(
-        _ check: TransformationEquationCheckRecord
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Label(
-                    check.wasAccepted ? "Accepted" : "Needs work",
-                    systemImage: check.wasAccepted
-                        ? "checkmark.circle.fill"
-                        : "exclamationmark.circle"
-                )
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(check.wasAccepted ? Color.mint : Color.orange)
-                Spacer(minLength: 4)
-                Text(
-                    check.checkedAt,
-                    format: .dateTime
-                        .month(.abbreviated)
-                        .day()
-                        .hour()
-                        .minute()
-                )
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-            }
-
-            Text(check.submittedText)
-                .font(.system(.caption2, design: .monospaced))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(check.feedback)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(8)
-        .background(
-            RoundedRectangle(cornerRadius: 7)
-                .fill(check.wasAccepted
-                    ? Color.mint.opacity(0.07)
-                    : Color.orange.opacity(0.07))
-        )
-        .accessibilityElement(children: .combine)
-    }
-
-    private var educationWorkbenchHeader: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                educationWorkbenchTitle
-                Spacer()
-                educationWorkbenchProgress
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                educationWorkbenchTitle
-                educationWorkbenchProgress
-            }
-        }
-    }
-
-    private var educationWorkbenchTitle: some View {
-        Label("Theory → Metal", systemImage: "function")
-            .font(.subheadline.weight(.semibold))
-    }
-
-    private var educationWorkbenchProgress: some View {
-        Text("LEVEL \(focusedEducationLevel.numeral) · \(focusedEducationMappedCount)/\(focusedEducationLevel.kinds.count) MAPPED")
-            .font(.caption2.monospacedDigit().weight(.bold))
-            .foregroundStyle(mappedLessons.isEmpty ? Color.secondary : Color.mint)
-            .accessibilityLabel(
-                "Level \(focusedEducationLevel.id), \(focusedEducationLevel.title), "
-                + "\(focusedEducationMappedCount) of \(focusedEducationLevel.kinds.count) mapped"
-            )
-    }
-
-    private func mappingResult(_ kind: SpaceWarpKind) -> some View {
-        Label(mappingResultMessage, systemImage: kind.icon)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.mint)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityFocused(
-                $equationAccessibilityTarget,
-                equals: .result(.core(kind))
-            )
-    }
-
-    @ViewBuilder
-    private var nextEquationButton: some View {
-        if pendingNextEquationID != nil {
-            Button("Next map") {
-                moveToNextEquation()
-            }
-            .font(.caption.weight(.semibold))
-            .buttonStyle(.bordered)
-            .transformationActionHitTarget()
-            .accessibilityHint("Moves the workbench to the next unfinished lesson.")
-        }
-    }
-
-    @ViewBuilder
-    private func educationLevelSection(_ level: TransformationEducationLevel) -> some View {
-        let isOpen = TransformationEducationPath.isUnlocked(
-            level,
-            mappedIDs: mappedLessonIDs
-        )
-        let mappedCount = TransformationEducationPath.mappedCount(
-            in: level,
-            mappedIDs: mappedLessonIDs
-        )
-        let isComplete = TransformationEducationPath.isComplete(
-            level,
-            mappedIDs: mappedLessonIDs
-        )
-        let mappedPriorKnowledge = level.lessons.filter {
-            mappedLessonIDs.contains($0.id)
-        }
-
-        if isOpen {
-            DisclosureGroup(isExpanded: educationLevelExpansionBinding(level.id)) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(level.subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if let advancement = educationAdvancementMessage(
-                        for: level,
-                        mappedCount: mappedCount
-                    ) {
-                        Text(advancement)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.indigo)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    ForEach(level.lessons) { lesson in
-                        equationLessonRow(lesson)
-                    }
-                }
-                .padding(.top, 6)
-            } label: {
-                educationLevelHeader(
-                    level,
-                    mappedCount: mappedCount,
-                    isComplete: isComplete,
-                    isLocked: false
-                )
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                educationLevelHeader(
-                    level,
-                    mappedCount: mappedCount,
-                    isComplete: isComplete,
-                    isLocked: true
-                )
-
-                Text(educationGateMessage(for: level))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if !mappedPriorKnowledge.isEmpty {
-                    Text("MAPPED FROM PRIOR KNOWLEDGE")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.mint)
-                    ForEach(mappedPriorKnowledge) { lesson in
-                        equationLessonRow(lesson)
-                    }
-                }
-            }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.035)))
-        }
-    }
-
-    private func educationLevelHeader(_ level: TransformationEducationLevel,
-                                      mappedCount: Int,
-                                      isComplete: Bool,
-                                      isLocked: Bool) -> some View {
-        let status = isLocked
-            ? "LOCKED"
-            : (isComplete ? "COMPLETE" : "\(mappedCount) OF \(level.kinds.count)")
-        let icon = isLocked ? "lock.fill" : (isComplete ? "checkmark.seal.fill" : "seal")
-
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                Label("LEVEL \(level.numeral) · \(level.title.uppercased())", systemImage: icon)
-                Spacer()
-                Text(status)
-                    .font(.caption2.monospacedDigit().weight(.bold))
-                    .foregroundStyle(isComplete ? Color.mint : Color.secondary)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Label("LEVEL \(level.numeral) · \(level.title.uppercased())", systemImage: icon)
-                Text(status)
-                    .font(.caption2.monospacedDigit().weight(.bold))
-                    .foregroundStyle(isComplete ? Color.mint : Color.secondary)
-            }
-        }
-        .font(.caption.weight(.semibold))
-        .transformationActionHitTarget()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Level \(level.id), \(level.title)")
-        .accessibilityValue(
-            isLocked ? "Locked" : (isComplete
-                ? "Complete"
-                : "\(mappedCount) of \(level.kinds.count) mapped")
-        )
-    }
-
-    private func educationLevelExpansionBinding(_ levelID: Int) -> Binding<Bool> {
-        Binding(
-            get: { expandedEducationLevelIDs.contains(levelID) },
-            set: { isExpanded in
-                if isExpanded { expandedEducationLevelIDs.insert(levelID) }
-                else { expandedEducationLevelIDs.remove(levelID) }
-            }
-        )
-    }
-
     private func focusEquation(_ id: TransformationLessonID?) {
         focusedEquationLessonIDRaw = id?.rawValue ?? ""
     }
 
-    private func migrateLegacyLessonProgressIfNeeded() {
-        let migrated = TransformationUnlockProgress.migratedEncoding(
-            mappedLessonIDsRaw,
-            legacyEncoded: legacyMappedTransformationIDsRaw
-        )
-        guard migrated != mappedLessonIDsRaw else { return }
-        mappedLessonIDsRaw = migrated
-    }
-
     private func initializeFocusedEquationIfNeeded() {
         guard focusedEquationID == nil else { return }
-        if !legacyEquationDraft.isEmpty,
-           let legacyLessonID = legacyDraftLessonID,
-           educationGuideLessons.contains(where: { $0.id == legacyLessonID }) {
-            focusEquation(legacyLessonID)
-            return
-        }
         guard let initial = TransformationEducationPath.preferredLesson(
             mappedIDs: mappedLessonIDs
         ) else { return }
         focusEquation(initial.id)
     }
 
-    private func migrateLegacyEquationDraftIfNeeded() {
-        guard !legacyEquationDraft.isEmpty,
-              let lessonID = legacyDraftLessonID else { return }
-        if TransformationEquationDraftStore.draft(
-            for: lessonID,
-            in: equationDraftsRaw
-        ).isEmpty {
-            equationDraftsRaw = TransformationEquationDraftStore.update(
-                legacyEquationDraft,
-                for: lessonID,
-                in: equationDraftsRaw
-            )
-        }
-        legacyEquationDraft = ""
-        legacyFocusedEquationRawID = -1
-    }
-
-    /// V1 stored one draft plus a renderer raw ID. `-1` meant the original
-    /// default lesson (Mirror); preserve that historical meaning even though V2
-    /// intentionally starts new learners with the simpler Scale lesson.
-    private var legacyDraftLessonID: TransformationLessonID? {
-        TransformationEquationDraftStore.legacyLessonID(
-            focusedRawID: legacyFocusedEquationRawID
-        )
-    }
-
     private func reconcileEducationPresentation(previousRaw: String,
                                                 currentRaw: String) {
-        let previous = TransformationUnlockProgress.decode(
-            previousRaw,
-            legacyEncoded: legacyMappedTransformationIDsRaw
-        )
-        let current = TransformationUnlockProgress.decode(
-            currentRaw,
-            legacyEncoded: legacyMappedTransformationIDsRaw
-        )
+        let previous = TransformationUnlockProgress.decode(previousRaw)
+        let current = TransformationUnlockProgress.decode(currentRaw)
         guard previous != current else { return }
 
         if pendingNextEquationID != nil {
@@ -896,458 +478,8 @@ struct TransformationsSection: View {
         }
     }
 
-    private func assistanceStage(for lesson: TransformationEquationLesson) -> TransformationAssistanceStage {
-        assistanceStages[lesson.id] ?? .theory
-    }
-
-    private func advanceAssistance(for lesson: TransformationEquationLesson,
-                                   event: TransformationAssistanceEvent) {
-        let current = assistanceStage(for: lesson)
-        let isMapped = mappedLessonIDs.contains(lesson.id)
-        let next = TransformationAssistancePolicy.advance(
-            from: current,
-            event: event,
-            isMapped: isMapped,
-            isFocused: focusedEquationLesson?.id == lesson.id
-        )
-        guard next != current else { return }
-        withAnimation(.easeInOut(duration: 0.15)) {
-            assistanceStages[lesson.id] = next
-        }
-        switch next {
-        case .vocabulary:
-            moveAccessibilityFocus(to: .vocabulary(lesson.id))
-            postAccessibilityAnnouncement(
-                "Metal vocabulary revealed for \(lesson.kind.displayName)."
-            )
-        case .hint:
-            moveAccessibilityFocus(to: .hint(lesson.id))
-            postAccessibilityAnnouncement(
-                "Implementation hint for \(lesson.kind.displayName). \(lesson.hint)"
-            )
-        case .fullAnswer:
-            moveAccessibilityFocus(to: .answer(lesson.id))
-            postAccessibilityAnnouncement(
-                "Full Metal answer revealed for \(lesson.kind.displayName)."
-            )
-        case .theory:
-            break
-        }
-    }
-
     private func postAccessibilityAnnouncement(_ message: String, urgent: Bool = false) {
         PlatformAccessibilityAdapter.announce(message, urgent: urgent)
-    }
-
-    private func educationAdvancementMessage(for level: TransformationEducationLevel,
-                                             mappedCount: Int) -> String? {
-        guard let threshold = level.requiredToAdvance,
-              let index = TransformationEducationPath.levels.firstIndex(where: { $0.id == level.id }),
-              TransformationEducationPath.levels.indices.contains(index + 1) else {
-            let remainingLessons = TransformationEducationPath.unmappedLessonCount(
-                mappedIDs: mappedLessonIDs
-            )
-            if remainingLessons == 0 {
-                return "Learning path complete. Every built-in transformation has been mapped."
-            }
-            if mappedCount == level.kinds.count {
-                return "Final level complete · \(remainingLessons) earlier \(remainingLessons == 1 ? "lesson remains" : "lessons remain")."
-            }
-            return "Final level — map these systems in any order."
-        }
-
-        let next = TransformationEducationPath.levels[index + 1]
-        let remaining = max(0, threshold - mappedCount)
-        if remaining == 0 {
-            return "Level \(next.numeral) — \(next.title) is open."
-        }
-        return "Map \(remaining) more \(remaining == 1 ? "equation" : "equations") here to open Level \(next.numeral)."
-    }
-
-    private func educationGateMessage(for level: TransformationEducationLevel) -> String {
-        guard let blocker = TransformationEducationPath.blockingLevel(
-            for: level,
-            mappedIDs: mappedLessonIDs
-        ) else { return "This level is ready." }
-        let remaining = TransformationEducationPath.mappingsRemainingToAdvance(
-            from: blocker,
-            mappedIDs: mappedLessonIDs
-        )
-        return "Map \(remaining) more \(remaining == 1 ? "equation" : "equations") in Level \(blocker.numeral) to continue toward Level \(level.numeral)."
-    }
-
-    @ViewBuilder
-    private func transformationLessonCard(_ lesson: TransformationEquationLesson) -> some View {
-        let isMapped = mappedLessonIDs.contains(lesson.id)
-        let stage = assistanceStage(for: lesson)
-
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Label(lesson.kind.displayName, systemImage: lesson.kind.icon)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.indigo)
-                Spacer()
-                Text(isMapped ? "COMPLETED" : "CURRENT LESSON")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(isMapped ? Color.mint : Color.secondary)
-            }
-
-            Text(lesson.kind.tagline)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(alignment: .leading, spacing: 7) {
-                Text("MATHEMATICAL MODEL")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.secondary)
-                TransformationMathEquationView(
-                    notation: lesson.mathematicalNotation,
-                    spokenNotation: lesson.spokenMathematicalNotation
-                )
-                Text("Read it as: \(lesson.spokenMathematicalNotation)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(9)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.indigo.opacity(0.08)))
-            .accessibilityElement(children: .combine)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("YOUR TRANSLATION TASK")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.secondary)
-                Text("Express this exact point transformation in Metal using the supplied `p` and `op`, then leave the transformed point back in `p`.")
-                    .font(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if stage >= .vocabulary {
-                Divider()
-                VStack(alignment: .leading, spacing: 7) {
-                    Label("Metal Vocabulary", systemImage: "curlybraces")
-                        .font(.caption.weight(.semibold))
-                    Text("These are the language pieces used by this lesson—not their final order or complete implementation.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    ForEach(TransformationEquationCatalog.metalVocabulary(for: lesson)) { entry in
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(entry.notation)
-                                .font(.system(.caption2, design: .monospaced).weight(.semibold))
-                                .foregroundStyle(.indigo)
-                                .textSelection(.enabled)
-                            Text(entry.meaning)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel("\(entry.notation). \(entry.meaning)")
-                    }
-                }
-                .accessibilityFocused(
-                    $equationAccessibilityTarget,
-                    equals: .vocabulary(lesson.id)
-                )
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    assistanceControls(for: lesson, isMapped: isMapped, stage: stage)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    assistanceControls(for: lesson, isMapped: isMapped, stage: stage)
-                }
-            }
-
-            if stage >= .hint {
-                VStack(alignment: .leading, spacing: 3) {
-                    Label("Implementation Hint", systemImage: "lightbulb")
-                        .font(.caption.weight(.semibold))
-                    Text(lesson.hint)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                    .accessibilityFocused(
-                        $equationAccessibilityTarget,
-                        equals: .hint(lesson.id)
-                    )
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            if stage >= .fullAnswer {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("FULL METAL ANSWER")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.indigo)
-                    codeBlock(lesson.metalNotation)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Full Metal answer. \(lesson.metalNotation)")
-                .accessibilityFocused(
-                    $equationAccessibilityTarget,
-                    equals: .answer(lesson.id)
-                )
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            Text("Choose a different named lesson in the guide below.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-        }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Color.indigo.opacity(0.07)))
-        .overlay(RoundedRectangle(cornerRadius: 7)
-            .stroke(Color.indigo.opacity(0.2), lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func assistanceControls(for lesson: TransformationEquationLesson,
-                                    isMapped: Bool,
-                                    stage: TransformationAssistanceStage) -> some View {
-        if stage < .hint {
-            Button(stage < .vocabulary ? "Show Metal vocabulary" : "Get implementation hint") {
-                let event: TransformationAssistanceEvent = stage < .vocabulary
-                    ? .showVocabulary
-                    : .requestHint
-                advanceAssistance(for: lesson, event: event)
-            }
-            .font(.caption.weight(.semibold))
-            .buttonStyle(.bordered)
-            #if !os(macOS)
-            .frame(minHeight: 44)
-            #endif
-        }
-
-        if stage < .fullAnswer,
-           TransformationAssistancePolicy.canRevealAnswer(
-               from: stage,
-               isMapped: isMapped,
-               isFocused: focusedEquationLesson?.id == lesson.id
-           ) {
-            Button(isMapped ? "Review Metal answer" : "Reveal full Metal answer") {
-                advanceAssistance(for: lesson, event: .revealAnswer)
-            }
-            .font(.caption.weight(.semibold))
-            .buttonStyle(.bordered)
-            #if !os(macOS)
-            .frame(minHeight: 44)
-            #endif
-        }
-    }
-
-    @ViewBuilder
-    private func equationLessonRow(_ lesson: TransformationEquationLesson) -> some View {
-        let isMapped = mappedLessonIDs.contains(lesson.id)
-        let isFocused = focusedEquationLesson?.id == lesson.id
-
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Label(lesson.kind.displayName, systemImage: lesson.kind.icon)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(isMapped ? Color.mint : Color.primary)
-                Spacer()
-                if isMapped {
-                    Text("MAPPED")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.mint)
-                }
-            }
-
-            Text(lesson.mathematicalNotation)
-                .font(.system(.caption2, design: .monospaced))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(lesson.spokenMathematicalNotation)
-
-            if isFocused {
-                Label("Current lesson", systemImage: "checkmark.circle.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.indigo)
-                    .accessibilityAddTraits(.isSelected)
-            } else {
-                Button("Study this lesson") {
-                    withAnimation(.easeInOut(duration: 0.15)) {
-                        focusEquation(lesson.id)
-                        mappedKind = nil
-                        mappingResultMessage = ""
-                        equationError = nil
-                        pendingNextEquationID = nil
-                        equationAccessibilityTarget = nil
-                    }
-                    isEquationEditorFocused = true
-                    postAccessibilityAnnouncement(
-                        "\(lesson.kind.displayName) is now the current lesson."
-                    )
-                }
-                .font(.caption.weight(.semibold))
-                .buttonStyle(.bordered)
-                #if !os(macOS)
-                .frame(minHeight: 44)
-                #endif
-            }
-
-            Text(isFocused
-                 ? (isMapped
-                    ? "Use the lesson above to review its theory or Metal answer."
-                    : "Use the lesson above to translate its mathematical model into Metal.")
-                 : "Select this named transformation to study its mathematical model.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 7).fill(
-            isMapped ? Color.mint.opacity(0.08) : Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 7)
-            .stroke(isFocused ? Color.indigo.opacity(0.45) : Color.clear, lineWidth: 1))
-    }
-
-    private func mapEquation() {
-        guard experienceMode == .education else { return }
-        guard let lesson = focusedEquationLesson else { return }
-        let attempt = TransformationEquationCatalog.assess(
-            equationInput,
-            for: lesson
-        )
-        let freshlyPersistedCheckHistory = UserDefaults.standard.string(
-            forKey: TransformationEquationCheckHistoryStore.defaultsKey
-        ) ?? ""
-        equationCheckHistoryRaw = TransformationEquationCheckHistoryStore.record(
-            equationInput,
-            assessment: attempt,
-            for: lesson.id,
-            merging: [
-                equationCheckHistoryRaw,
-                freshlyPersistedCheckHistory,
-            ]
-        )
-        guard attempt == .matched else {
-            let message = attempt.guidance
-            withAnimation(.easeInOut(duration: 0.15)) {
-                mappedKind = nil
-                mappingResultMessage = ""
-                equationError = message
-                pendingNextEquationID = nil
-            }
-            postAccessibilityAnnouncement(message, urgent: true)
-            return
-        }
-        let kind = lesson.kind
-
-        let freshlyPersistedProgress = UserDefaults.standard.string(
-            forKey: TransformationUnlockProgress.defaultsKey
-        ) ?? ""
-        let freshlyPersistedLegacyProgress = UserDefaults.standard.string(
-            forKey: TransformationUnlockProgress.legacyDefaultsKey
-        ) ?? ""
-        let mappedIDsBefore = mappedLessonIDs.union(
-            TransformationUnlockProgress.decode(
-                freshlyPersistedProgress,
-                legacyEncoded: freshlyPersistedLegacyProgress
-            )
-        )
-        let wasMapped = mappedIDsBefore.contains(.core(kind))
-        let updatedProgress = TransformationUnlockProgress.unlock(
-            kind,
-            merging: [mappedLessonIDsRaw, freshlyPersistedProgress],
-            legacyEncodedValues: [
-                legacyMappedTransformationIDsRaw,
-                freshlyPersistedLegacyProgress,
-            ]
-        )
-        mappedLessonIDsRaw = updatedProgress
-        let mappedIDsAfter = TransformationUnlockProgress.decode(
-            updatedProgress,
-            legacyEncoded: freshlyPersistedLegacyProgress
-        )
-        let runtimeKindIDsAfter = TransformationUnlockProgress.runtimeKindIDs(
-            from: mappedIDsAfter
-        )
-        synchronizeRuntimeInteractionAccess(
-            mode: experienceMode,
-            mappedIDs: runtimeKindIDsAfter
-        )
-        let newlyOpenedLevels = TransformationEducationPath.newlyUnlockedLevels(
-            before: mappedIDsBefore,
-            after: mappedIDsAfter
-        )
-        assistanceStages[.core(kind)] = .fullAnswer
-        let preferredLesson = TransformationEducationPath.preferredLesson(
-            mappedIDs: mappedIDsAfter
-        )
-        let nextLesson = preferredLesson.flatMap {
-            $0.id != lesson.id && !mappedIDsAfter.contains($0.id) ? $0 : nil
-        }
-
-        let canAdd = ops.count < Int(kMaxSpaceWarpOps)
-        let alreadyInStack = TransformationAccessPolicy.hasExactInstance(
-            of: kind,
-            in: ops
-        )
-        if !wasMapped && canAdd && !alreadyInStack {
-            add(kind, mappedIDs: runtimeKindIDsAfter)
-        }
-
-        withAnimation(.easeInOut(duration: 0.18)) {
-            mappedKind = kind
-            equationError = nil
-            if wasMapped {
-                mappingResultMessage = "\(kind.displayName) is already mapped and available in Add."
-            } else if alreadyInStack {
-                mappingResultMessage = "\(kind.displayName) mapped. Its existing scene instance is now fully revealed."
-            } else if canAdd {
-                mappingResultMessage = "\(kind.displayName) mapped and added to the stack."
-            } else {
-                mappingResultMessage = "\(kind.displayName) mapped. The stack is full, so use it later from Add."
-            }
-            if newlyOpenedLevels.count == 1, let openedLevel = newlyOpenedLevels.first {
-                mappingResultMessage += " Level \(openedLevel.numeral) — \(openedLevel.title) is now open."
-            } else if let firstOpened = newlyOpenedLevels.first,
-                      let deepestOpened = newlyOpenedLevels.last {
-                mappingResultMessage += " Levels \(firstOpened.numeral)–\(deepestOpened.numeral) are now open; continue with Level \(deepestOpened.numeral) — \(deepestOpened.title)."
-            }
-            pendingNextEquationID = nextLesson?.id
-            equationDraftsRaw = TransformationEquationDraftStore.update(
-                "",
-                for: lesson.id,
-                in: equationDraftsRaw
-            )
-        }
-        moveAccessibilityFocus(to: .result(lesson.id))
-        let nextAnnouncement = nextLesson == nil ? "" : " Next map is ready."
-        postAccessibilityAnnouncement(mappingResultMessage + nextAnnouncement)
-    }
-
-    private func moveToNextEquation() {
-        guard pendingNextEquationID != nil,
-              let nextID = resolvedNextEquationID(
-                preferredID: pendingNextEquationID,
-                mappedIDs: mappedLessonIDs
-              ),
-              let lesson = educationGuideLessons.first(where: { $0.id == nextID }) else {
-            pendingNextEquationID = nil
-            return
-        }
-        withAnimation(.easeInOut(duration: 0.15)) {
-            focusEquation(nextID)
-            pendingNextEquationID = nil
-            mappedKind = nil
-            mappingResultMessage = ""
-            equationError = nil
-            equationAccessibilityTarget = nil
-            if let level = TransformationEducationPath.level(containing: lesson.kind) {
-                expandedEducationLevelIDs = [level.id]
-            }
-        }
-        isEquationEditorFocused = true
-        let subject = mappedLessonIDs.contains(lesson.id)
-            ? lesson.kind.displayName
-            : "The next equation"
-        postAccessibilityAnnouncement("\(subject) is ready to assemble.")
     }
 
     private func resolvedNextEquationID(
@@ -1369,14 +501,6 @@ struct TransformationsSection: View {
            !mappedIDs.contains(preferred.id),
            guideIDs.contains(preferred.id) else { return nil }
         return preferred.id
-    }
-
-    private func moveAccessibilityFocus(to target: EquationAccessibilityTarget) {
-        equationAccessibilityTarget = nil
-        Task { @MainActor in
-            await Task.yield()
-            equationAccessibilityTarget = target
-        }
     }
 
     // MARK: - One op card
@@ -1404,21 +528,11 @@ struct TransformationsSection: View {
             .font(.caption)
 
             if isOpRevealed(op) {
-                if insideGroup {
+                if insideGroup || expandedOperationIDs.contains(op.id) {
                     operationEditor(op)
-                } else {
-                    DisclosureGroup(isExpanded: operationExpandedBinding(op.id)) {
-                        // DisclosureGroup may evaluate its content builder while
-                        // closed. Keep slider rows and technical source genuinely lazy.
-                        if expandedOperationIDs.contains(op.id) {
-                            operationEditor(op)
-                                .padding(.top, 6)
-                        }
-                    } label: {
-                        Label("Edit parameters", systemImage: "slider.horizontal.3")
-                            .font(.caption.weight(.semibold))
-                            .transformationActionHitTarget()
-                    }
+                }
+                if expandedTechnicalDetailIDs.contains(op.id) {
+                    underTheHood(op)
                 }
             } else {
                 Label("Complete the \(op.kind.displayName) lesson to edit its controls and add another",
@@ -1515,7 +629,6 @@ struct TransformationsSection: View {
         .opacity(enabled ? 1.0 : 0.4)
         .disabled(!enabled)
 
-        underTheHood(op)
     }
 
     private func operationExpandedBinding(_ id: UUID) -> Binding<Bool> {
@@ -1608,6 +721,32 @@ struct TransformationsSection: View {
                                  isLast: Bool, insideGroup: Bool) -> some View {
         let subject = stackOpSubject(op, index: index)
         if isOpRevealed(op) {
+            if !insideGroup {
+                Button {
+                    let binding = operationExpandedBinding(op.id)
+                    binding.wrappedValue.toggle()
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .foregroundStyle(expandedOperationIDs.contains(op.id) ? Color.accentColor : .secondary)
+                }
+                .buttonStyle(.borderless)
+                .transformationActionHitTarget()
+                .help(expandedOperationIDs.contains(op.id) ? "Hide parameters" : "Show parameters")
+                .accessibilityLabel("\(subject) parameters")
+                .accessibilityValue(expandedOperationIDs.contains(op.id) ? "Shown" : "Hidden")
+            }
+            Button {
+                let binding = technicalDetailExpandedBinding(op.id)
+                binding.wrappedValue.toggle()
+            } label: {
+                Image(systemName: "function")
+                    .foregroundStyle(expandedTechnicalDetailIDs.contains(op.id) ? Color.accentColor : .secondary)
+            }
+            .buttonStyle(.borderless)
+            .transformationActionHitTarget()
+            .help(expandedTechnicalDetailIDs.contains(op.id) ? "Hide equation" : "Show equation")
+            .accessibilityLabel("\(subject) equation")
+            .accessibilityValue(expandedTechnicalDetailIDs.contains(op.id) ? "Shown" : "Hidden")
             Toggle("", isOn: Binding(
                 get: { liveOp(op.id)?.isEnabled ?? op.isEnabled },
                 set: { value in
@@ -1922,34 +1061,25 @@ struct TransformationsSection: View {
     private func underTheHood(_ op: SpaceWarpOpValue) -> some View {
         let kind = op.kind
         let d = kind.descriptor
-        DisclosureGroup(isExpanded: technicalDetailExpandedBinding(op.id)) {
-            if expandedTechnicalDetailIDs.contains(op.id) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(d.blurb)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(kind.formula)
-                        .font(.caption2.monospaced())
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let src = WarpSource.metalFunction(named: d.gpuApplyFn) {
-                        codeBlock(src)
-                    }
-                    if let de = d.gpuDEScaleFn, let src = WarpSource.metalFunction(named: de) {
-                        Text("Distance-estimator correction")
-                            .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                        codeBlock(src)
-                    }
-                }
-                .padding(.top, 6)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(kind.formula)
+                .font(.caption2.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(d.blurb)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let src = WarpSource.metalFunction(named: d.gpuApplyFn) {
+                codeBlock(src)
             }
-        } label: {
-            Label("Under the hood — ƒ \(d.gpuApplyFn)", systemImage: "function")
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.tint)
-                .transformationActionHitTarget()
+            if let de = d.gpuDEScaleFn, let src = WarpSource.metalFunction(named: de) {
+                Text("Distance-estimator correction")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                codeBlock(src)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func technicalDetailExpandedBinding(_ id: UUID) -> Binding<Bool> {
@@ -2104,21 +1234,25 @@ struct TransformationsSection: View {
         remove: @escaping () -> Void,
         @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
-                    Spacer(minLength: 4)
-                    spaceSystemHeaderActions(title: title, remove: remove)
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
+            if parametersOnly {
+                parameterHeader(title: title, icon: icon)
+            } else {
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        Spacer()
+                        spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
+                        Spacer(minLength: 4)
                         spaceSystemHeaderActions(title: title, remove: remove)
                     }
+                    VStack(alignment: .leading, spacing: 5) {
+                        spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
+                        HStack(spacing: 8) {
+                            Spacer()
+                            spaceSystemHeaderActions(title: title, remove: remove)
+                        }
+                    }
                 }
+                .font(.caption)
             }
-            .font(.caption)
 
             content()
         }
@@ -2406,30 +1540,6 @@ struct TransformationsSection: View {
         renderSettings.musicReactiveMappings.filter {
             $0.isEnabled && $0.target.spaceWarpSlot == index
         }
-    }
-}
-
-/// Native mathematical typography shared by macOS, iPadOS, and visionOS. The
-/// lesson catalog is authored with Unicode math symbols, so this provides the
-/// visual role people expect from rendered LaTeX without a WebView, JavaScript,
-/// network dependency, or a platform-specific math renderer.
-private struct TransformationMathEquationView: View {
-    let notation: String
-    let spokenNotation: String
-    @ScaledMetric(relativeTo: .title3) private var equationSize: CGFloat = 22
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Text(notation)
-                .font(.system(size: equationSize, weight: .medium, design: .serif))
-                .kerning(0.2)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.vertical, 3)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spokenNotation)
     }
 }
 

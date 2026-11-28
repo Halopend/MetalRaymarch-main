@@ -58,104 +58,6 @@ struct SaveControl: View {
     }
 }
 
-enum PresetPreviewGenerator {
-    @MainActor
-    static func makePNGData(
-        name: String,
-        fractalType: FractalModelType,
-        gradientState: GradientState,
-        lightingPreset: LightingPreset
-    ) -> Data? {
-        let content = PresetPreviewCard(
-            name: name,
-            fractalType: fractalType,
-            gradientState: gradientState,
-            lightingPreset: lightingPreset
-        )
-        .frame(width: 512, height: 320)
-
-        return PlatformImageEncodingAdapter.pngData(for: content)
-    }
-}
-
-struct PresetPreviewCard: View {
-    let name: String
-    let fractalType: FractalModelType
-    let gradientState: GradientState
-    let lightingPreset: LightingPreset
-
-    private var gradientStops: [Gradient.Stop] {
-        let stops = gradientState.gradient.stops
-        guard !stops.isEmpty else {
-            return [
-                .init(color: .blue, location: 0),
-                .init(color: .purple, location: 1)
-            ]
-        }
-
-        return stops.map { stop in
-            Gradient.Stop(
-                color: Color(
-                    red: Double(stop.color.x.clamped(to: 0...1)),
-                    green: Double(stop.color.y.clamped(to: 0...1)),
-                    blue: Double(stop.color.z.clamped(to: 0...1))
-                ),
-                location: CGFloat(stop.position.clamped(to: 0...1))
-            )
-        }
-    }
-
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                gradient: Gradient(stops: gradientStops),
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            RadialGradient(
-                colors: [.white.opacity(0.42), .clear],
-                center: .center,
-                startRadius: 20,
-                endRadius: 260
-            )
-
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
-                    Image(systemName: fractalType.icon)
-                        .font(.system(size: 44, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 64, height: 64)
-                        .background(Circle().fill(.black.opacity(0.22)))
-
-                    Spacer()
-
-                    Text(lightingPreset.displayName)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.92))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(.black.opacity(0.24)))
-                }
-
-                Spacer()
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(name)
-                        .font(.system(size: 30, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                    Text(fractalType.displayName)
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.86))
-                        .lineLimit(1)
-                }
-            }
-            .padding(26)
-        }
-    }
-}
-
 struct SaveDestinationSheet: View {
     let onSave: (SaveChoice, String?) -> Void
     let onCancel: () -> Void
@@ -173,7 +75,7 @@ struct SaveDestinationSheet: View {
     private var primaryActionTitle: String {
         switch choice {
         case .resetLocation: return "Update Reset Point"
-        case .presetCustomName, .presetWithPreview: return "Save Preset"
+        case .presetCustomName: return "Save Preset"
         case nil: return "Choose an Option"
         }
     }
@@ -196,13 +98,6 @@ struct SaveDestinationSheet: View {
                     systemImage: AppIcons.characterCursorIbeam
                 )
 
-                saveChoiceButton(
-                    choice: .presetWithPreview,
-                    title: "Save Preset with Preview",
-                    subtitle: "Include a generated library thumbnail.",
-                    systemImage: AppIcons.photoBadgePlus
-                )
-
                 Divider()
 
                 saveChoiceButton(
@@ -213,7 +108,7 @@ struct SaveDestinationSheet: View {
                 )
             }
 
-            if choice == .presetCustomName || choice == .presetWithPreview {
+            if choice == .presetCustomName {
                 TextField("Preset name (optional)", text: $manualPresetName)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
@@ -666,7 +561,6 @@ struct PerformanceMetricsView: View {
 
     var body: some View {
         let m = appModel.renderMetrics
-        let mode = RendererModeOption.from(tileSize: cache.quality.tileSize)
         VStack(alignment: .leading, spacing: 12) {
             // Hero: big FPS + the headline frame numbers beside it.
             HStack(alignment: .center, spacing: 14) {
@@ -682,7 +576,6 @@ struct PerformanceMetricsView: View {
                 Divider().frame(height: 44)
                 VStack(alignment: .leading, spacing: 3) {
                     metricLine("GPU frame", m.gpuFrameMs > 0 ? String(format: "%.1f ms", m.gpuFrameMs) : "—")
-                    metricLine("Mode", mode.rawValue)
                     metricLine("Path", m.renderPath)
                 }
                 .font(.caption.monospacedDigit())

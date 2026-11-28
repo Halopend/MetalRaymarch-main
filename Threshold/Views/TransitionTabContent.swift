@@ -3,7 +3,7 @@
 //  Threshold
 //
 //  Controls for smoothed scene transitions. Hosts the
-//  "Same Scene Transition Time" slider which eases live parameters
+//  "Scene Transition Time" slider which eases live parameters
 //  toward a newly selected scene's starting keyframe over time.
 //
 
@@ -36,7 +36,7 @@ struct TransitionTabContent: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Scene Transitions")
                 .font(.subheadline.bold())
-            Text("Smoothly ease parameters toward a new scene's starting point instead of jumping instantly.")
+            Text("Ease scene rotation and compatible shape parameters. Camera framing switches immediately; keyframe playback controls its own motion.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -49,7 +49,7 @@ struct TransitionTabContent: View {
         VStack(alignment: .leading, spacing: 8) {
             #if !os(iOS)
             HStack {
-                Label("Same Scene Transition Time", systemImage: AppIcons.timer)
+                Label("Scene Transition Time", systemImage: AppIcons.timer)
                     .font(.subheadline.bold())
                 Spacer()
                 Text(durationLabel)
@@ -58,14 +58,20 @@ struct TransitionTabContent: View {
             }
             #endif
 
+            Picker("Transition Type", selection: $animationManager.sceneTransitionStyle) {
+                ForEach(SceneTransitionStyle.allCases) { style in
+                    Text(style.rawValue).tag(style)
+                }
+            }
             ParameterSlider(
                 value: $animationManager.sceneTransitionDuration,
                 in: 0...3,
                 step: 0.05,
                 title: "Transition time", display: durationLabel
             )
+            .disabled(animationManager.sceneTransitionStyle == .instant)
 
-            Text(animationManager.sceneTransitionDuration <= 0
+            Text(animationManager.sceneTransitionStyle == .instant || animationManager.sceneTransitionDuration <= 0
                  ? "Off — scenes switch instantly."
                  : "Parameters play out over time toward the new starting point.")
                 .font(.caption2)
@@ -161,7 +167,8 @@ struct TransitionTabContent: View {
                         Text("Required Drop")
                             .font(.caption)
                         Spacer()
-                        Text(cueThresholdLabel)
+                        ParameterValueField($animationManager.musicCueThreshold, in: 0.05...1, step: 0.05,
+                                            display: cueThresholdLabel, rangeKey: "transition.musicCueThreshold")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -170,7 +177,8 @@ struct TransitionTabContent: View {
                         value: $animationManager.musicCueThreshold,
                         in: 0.05...1,
                         step: 0.05,
-                        title: "Required drop", display: cueThresholdLabel
+                        title: "Required drop", display: cueThresholdLabel,
+                        rangeKey: "transition.musicCueThreshold", showsValue: false
                     )
 
                     Text("Lower values trigger more readily.")
@@ -183,7 +191,9 @@ struct TransitionTabContent: View {
                         Text("Minimum Gap")
                             .font(.caption)
                         Spacer()
-                        Text(cueMinimumIntervalLabel)
+                        ParameterValueField($animationManager.musicCueMinimumInterval, in: 0...30, step: 0.5,
+                                            display: cueMinimumIntervalLabel,
+                                            rangeKey: "transition.musicCueMinimumInterval")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -192,7 +202,8 @@ struct TransitionTabContent: View {
                         value: $animationManager.musicCueMinimumInterval,
                         in: 0...30,
                         step: 0.5,
-                        title: "Minimum gap", display: cueMinimumIntervalLabel
+                        title: "Minimum gap", display: cueMinimumIntervalLabel,
+                        rangeKey: "transition.musicCueMinimumInterval", showsValue: false
                     )
                 }
             }
@@ -221,8 +232,8 @@ struct TransitionTabContent: View {
     }
 
     private var durationLabel: String {
-        if animationManager.sceneTransitionDuration <= 0 {
-            return "Off"
+        if animationManager.sceneTransitionStyle == .instant || animationManager.sceneTransitionDuration <= 0 {
+            return "Instant"
         }
         return String(format: "%.2f s", animationManager.sceneTransitionDuration)
     }

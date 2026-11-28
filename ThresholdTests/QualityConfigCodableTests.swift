@@ -39,17 +39,50 @@ struct QualityConfigCodableTests {
         #expect(settings.resolutionScale == QualityConfig.minimumResolutionScale)
     }
 
-    @Test("Retired cone warm-start settings are ignored without losing compute settings")
-    func retiredConeToggleMigration() throws {
-        let data = Data(#"{"coarsePrepassWarmStartEnabled":true,"tileSize":8,"computeTemporalReprojectionEnabled":false}"#.utf8)
+    @Test("Legacy acceleration settings cannot restore retired render paths or distance LOD")
+    func retiredAccelerationRestoration() throws {
+        let legacy = try JSONDecoder().decode(
+            QualityConfig.self,
+            from: Data(#"{"tileSize":8,"distanceLODStrength":1.0,"smartAdvanceEnabled":true,"coneMarchStrength":0.4,"shadowsEnabled":false}"#.utf8)
+        )
+        let settings = RenderSettings()
+        settings.qualityConfig = legacy
+        for spec in [ControlCatalog.distanceLODStrength, ControlCatalog.overRelaxationMax] {
+            let descriptor = try #require(ParameterCatalog.allDescriptors.first { $0.id == spec.id })
+            #expect(descriptor.placement == .internalOnly)
+            #expect(descriptor.placement.route == nil)
+            #expect(descriptor.placement.presentations.isEmpty)
+        }
+        #expect(settings.tileSize == 0)
+        #expect(settings.distanceLODStrength == 0)
+        #expect(settings.snapshot().distanceLODStrength == 0)
+        #expect(settings.qualityConfig.tileSize == 0)
+        #expect(settings.qualityConfig.distanceLODStrength == 0)
+        #expect(settings.smartAdvanceEnabled)
+        #expect(abs(settings.coneMarchStrength - 0.4) < 0.0001)
+        #expect(!settings.shadowsEnabled)
+
+        settings.tileSize = 8
+        settings.distanceLODStrength = 0.75
+        #expect(settings.tileSize == 0)
+        #expect(settings.snapshot().distanceLODStrength == 0)
+    }
+
+    @Test("Legacy ray history flags are ignored and omitted on re-encode")
+    func ignoresLegacyRayHistoryFlags() throws {
+        let retiredKeys = ["coarsePrepassWarmStartEnabled", "warmStartEnabled",
+                           "computeTemporalReprojectionEnabled", "coherentPacketEnabled"]
+        var object: [String: Any] = ["tileSize": 8, "coneMarchStrength": 0.4, "smartAdvanceEnabled": true]
+        for key in retiredKeys { object[key] = true }
+        let data = try JSONSerialization.data(withJSONObject: object)
         let config = try JSONDecoder().decode(QualityConfig.self, from: data)
         #expect(config.tileSize == 8)
-        #expect(!config.computeTemporalReprojectionEnabled)
+        #expect(config.coneMarchStrength == 0.4)
+        #expect(config.smartAdvanceEnabled)
         let encoded = try JSONEncoder().encode(config)
-        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        #expect(object["coarsePrepassWarmStartEnabled"] == nil)
-        let restored = try JSONDecoder().decode(QualityConfig.self, from: encoded)
-        #expect(restored == config)
+        let saved = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        for key in retiredKeys { #expect(saved[key] == nil) }
+        #expect(try JSONDecoder().decode(QualityConfig.self, from: encoded) == config)
     }
 
     @Test("default resolution matches the platform's Low preset")
@@ -57,12 +90,10 @@ struct QualityConfigCodableTests {
 #if os(iOS)
         #expect(QualityConfig().resolutionScale == 0.25)
         #expect(ControlCatalog.resolutionScale.defaultValue == 0.25)
-        #expect(SceneQualityTarget.standard.resolutionScale == 0.25)
         #expect(QualityConfig.minimumResolutionScale == 0.10)
 #else
         #expect(QualityConfig().resolutionScale == 0.33)
         #expect(ControlCatalog.resolutionScale.defaultValue == 0.33)
-        #expect(SceneQualityTarget.standard.resolutionScale == 0.33)
         #expect(QualityConfig.minimumResolutionScale == 0.33)
 #endif
 
@@ -87,8 +118,6 @@ struct QualityConfigCodableTests {
         #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.medium.scale) == 67)
         #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.high.scale) == 83)
         #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.full.scale) == 100)
-        #expect(SceneQualityTarget.high.resolutionScale == 0.375)
-        #expect(SceneQualityTarget.ultra.resolutionScale == 0.50)
         #else
         #expect(DetailBudgetPreset.visiblePresets.count == 4)
         #expect(DetailBudgetPreset.low.scale == 0.33)
@@ -97,8 +126,6 @@ struct QualityConfigCodableTests {
         #expect(DetailBudgetPreset.full.scale == 1.0)
         #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.low.scale) == 33)
         #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.full.scale) == 100)
-        #expect(SceneQualityTarget.high.resolutionScale == 0.75)
-        #expect(SceneQualityTarget.ultra.resolutionScale == 1.0)
         #endif
     }
 
@@ -179,13 +206,13 @@ struct QualityConfigCodableTests {
         // budget, and applying it must leave the device at Low.
         let opening = PresetManager.mandelboxDefaultPreset()
         #expect(opening.fractalIterations == QualityPreset.low.fractalIterations)
-        #expect(opening.maxRaySteps == QualityPreset.low.raySteps)
+        #expect(opening.maxRaySteps == 88)
 
         let fresh = RenderSettings()
         #expect(fresh.baseFractalIterations == QualityPreset.low.fractalIterations)
         opening.apply(to: fresh, scope: .session)
         #expect(fresh.baseFractalIterations == QualityPreset.low.fractalIterations)
-        #expect(fresh.baseMaxRaySteps == QualityPreset.low.raySteps)
+        #expect(fresh.baseMaxRaySteps == 88)
 
         // A preset created without explicit quality carries the same Low budget
         // (FractalPreset's placeholder defaults), so scene captures from a fresh
@@ -254,24 +281,20 @@ struct QualityConfigCodableTests {
         #expect(config.renderQuality == QualityConfig.visionDefaultRenderQuality)
     }
 
-    @Test("temporal starts default on while smart advance remains opt-in")
-    func raymarchAcceleratorDefaultsAndExplicitChoices() throws {
+    @Test("smart advance remains opt-in")
+    func smartAdvanceDefaultsAndExplicitChoice() throws {
         let defaults = QualityConfig()
-        #expect(defaults.computeTemporalReprojectionEnabled == true)
         #expect(defaults.smartAdvanceEnabled == false)
 
         let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data("{}".utf8))
-        #expect(legacy.computeTemporalReprojectionEnabled == true)
         #expect(legacy.smartAdvanceEnabled == false)
 
         var explicitChoices = defaults
-        explicitChoices.computeTemporalReprojectionEnabled = false
         explicitChoices.smartAdvanceEnabled = true
         let decoded = try JSONDecoder().decode(
             QualityConfig.self,
             from: JSONEncoder().encode(explicitChoices)
         )
-        #expect(decoded.computeTemporalReprojectionEnabled == false)
         #expect(decoded.smartAdvanceEnabled == true)
     }
 
@@ -293,5 +316,33 @@ struct QualityConfigCodableTests {
         let json = Data("{}".utf8)
         let decoded = try JSONDecoder().decode(QualityConfig.self, from: json)
         #expect(decoded.coneCoverageAAEnabled == false)
+    }
+}
+
+@Suite("Mandelbox and Kleinian scene ray-step floors")
+struct MandelboxRayStepFloorTests {
+    @Test(arguments: [FractalModelType.mandelbox, .kleinian]) func tiers(fractalType: FractalModelType) {
+        #expect(QualityPreset.allCases.map { $0.values(for: fractalType).raySteps } == [88, 97, 107, 150])
+        #expect(QualityPreset.low.values(for: .mandelbulb).raySteps == 68)
+    }
+
+    @Test(arguments: [FractalModelType.mandelbox, .kleinian]) @MainActor
+    func sceneFloorAndManualOverride(fractalType: FractalModelType) {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            var preset = FractalPreset(name: "Low-budget scene")
+            preset.fractalType = fractalType
+            preset.maxRaySteps = 64
+            settings.baseMaxRaySteps = 68
+            preset.apply(to: settings)
+            #expect(settings.baseMaxRaySteps == 88)
+            settings.baseMaxRaySteps = 150
+            preset.apply(to: settings)
+            #expect(settings.baseMaxRaySteps == 150)
+            settings.baseMaxRaySteps = 64
+            #expect(settings.baseMaxRaySteps == 64)
+            preset.apply(to: settings, scope: .session)
+            #expect(settings.baseMaxRaySteps == 64)
+        }
     }
 }

@@ -40,14 +40,11 @@ extension Renderer {
 
         Task { [weak self] in
             guard let self else { return }
-            let (formula, stackSrc, stackSig) = await MainActor.run {
-                (self.appModel.activeEmbeddedFormula,
-                 self.appModel.renderSettings.warpStackCodegenSource,
-                 self.appModel.renderSettings.warpStackCodegenSignature)
-            }
-            if formula != nil || stackSrc != nil {
+            let formula = await MainActor.run { self.appModel.activeEmbeddedFormula }
+            if formula != nil || self.appModel.renderSettings.surfaceEffect.customEffect != nil {
                 do {
-                    try await self.activateEmbeddedFormula(formula, warpStackSource: stackSrc, warpStackSignature: stackSig)
+                    let prepared = try await self.activateEmbeddedFormula(formula, surfaceEffect: self.appModel.renderSettings.surfaceEffect)
+                    if let prepared { self.appModel.renderSettings.registerPreparedShader(prepared, for: formula) }
                     print("🔧 [CustomScene] Self-heal: recompiled effect set after a frame requested it with no library installed")
                 } catch {
                     print("❌ [CustomScene] Self-heal activation failed: \(error)")
@@ -61,29 +58,13 @@ extension Renderer {
         customLibrarySelfHealInFlight = false
     }
 
-    // MARK: - State
-
-    /// `MTLLibrary` for the currently active embedded formula (or `nil` when no
-    /// `.threshfx` is loaded). Backed by `Renderer._customShaderLibraryStorage`
-    /// to avoid stored-property limits on extensions.
-    var customShaderLibrary: MTLLibrary? {
-        get { Renderer.customShaderState.currentLibrary() }
-        set { Renderer.customShaderState.update(library: newValue, hash: customShaderHash) }
-    }
-
-    /// `EmbeddedFormula.shortHash` for the active library, or `nil` when none.
-    var customShaderHash: String? {
-        get { Renderer.customShaderState.currentHash() }
-        set { Renderer.customShaderState.update(library: customShaderLibrary, hash: newValue) }
-    }
-
     /// Cache-key prefix to apply when looking up pipelines for the active
     /// embedded formula (returns "" when no custom library is active).
     func customCacheKeyPrefix() -> String {
         // Namespace whenever ANY custom library is active — a custom fractal OR a
         // custom space warp riding a built-in — so warp-on-built-in pipelines do
         // not collide with the default-library built-in pipelines.
-        guard let h = customShaderHash else { return "" }
+        guard let h = frameShaderBinding?.hash else { return "" }
         return "CX\(h)_"
     }
 
@@ -95,7 +76,16 @@ extension Renderer {
         // renders its own DE; a built-in with an active space warp renders the
         // built-in DE (present in the superset library) with the warp injected.
         // nil → the bundled default library.
-        return customShaderLibrary
+        return frameShaderBinding?.library
+    }
+
+    /// Every draw/compute request binds the resources carried by its own settings,
+    /// including captures made between display frames.
+    func bindFrameShader(_ binding: SceneShaderBinding?) {
+        if frameShaderBinding?.id != binding?.id {
+            resetPipelineFastPaths()
+        }
+        frameShaderBinding = binding
     }
 
     // MARK: - Activation / deactivation
@@ -105,71 +95,46 @@ extension Renderer {
     ///
     /// Throws if Metal compilation fails. The renderer continues to function
     /// (built-in fractal types unaffected).
-    /// Activate the current EFFECT SET = (custom fractal/warp formula) + (composable
-    /// transform stack codegen). Any of the three may be absent. The stack codegen
-    /// (`warpStackSource`/`warpStackSignature`) is read from `RenderSettings` by the
-    /// caller and baked into the combined hash so distinct stacks compile + cache
-    /// distinct libraries. A built-in fractal with a non-empty stack rides a custom
-    /// library exactly as a `.threshfx` warp on a built-in does.
+    @discardableResult
     func activateEmbeddedFormula(_ formula: EmbeddedFormula?,
-                                 warpStackSource: String? = nil,
-                                 warpStackSignature: String = "s0") async throws {
+                                 surfaceEffect: SurfaceEffectConfig = .standard,
+                                 force: Bool = false) async throws -> SceneShaderBinding? {
         customShaderActivationGeneration &+= 1
-        let activationGeneration = customShaderActivationGeneration
-        customSceneDiagnostic("🔬 [CSDiag] activateEmbeddedFormula ENTRY formula=\(formula?.name ?? "nil") stackSig=\(warpStackSignature) currentHash=\(customShaderHash ?? "nil") libraryPresent=\(customShaderLibrary != nil)")
-
-        let isWarp = (formula?.effectKind == .spaceWarp)
-        let fractalEffect = isWarp ? nil : formula
-        let warpEffect = isWarp ? formula : nil
-        let hasEffect = (formula != nil) || (warpStackSource != nil)
-
-        guard hasEffect else {
-            // Nothing active (no formula, empty stack) → detach, fall back to the
-            // bundled default library. Pipelines stay cached (hash-namespaced, inert).
-            if customShaderLibrary != nil {
-                customSceneDiagnostic("🔬 [CSDiag] activateEmbeddedFormula DEACTIVATE — library detached, pipelines retained")
+        let generation = customShaderActivationGeneration
+        let prepared = try await Self.customShaderSession.prepare(
+            formula, surfaceEffect: surfaceEffect, device: device, force: force
+        ) { library, hash in
+            try await self.prepareCustomGenericPipeline(library: library, hash: hash)
+        }
+        // Keep actor-local cache bookkeeping behind the same reentrancy guard
+        // as activation: a newer request can run before this continuation resumes.
+        guard generation == customShaderActivationGeneration else { throw CancellationError() }
+        if prepared.changed {
+            if let binding = prepared.binding {
+                pipelineCache["CX\(binding.hash)_GENERIC"] = binding.pipeline
+                retainCustomShaderPipelines(mostRecentHash: binding.hash)
+                customSceneDiagnostic("🔬 [CSDiag] Activated effect set hash=\(binding.hash)")
+            } else {
                 resetPipelineFastPaths()
-                computeWarmStartGate.invalidate()
-                customShaderLibrary = nil
-                customShaderHash = nil
+                customSceneDiagnostic("🔬 [CSDiag] Library detached; pipelines retained")
             }
-            return
         }
+        return prepared.binding
+    }
 
-        let newHash = CustomShaderCompiler.combinedHash(fractal: fractalEffect, spaceWarp: warpEffect, warpStackSignature: warpStackSignature)
-
-        // Already active and unchanged — no work (self-heal retries, startup
-        // re-activations, and stack slider tweaks that didn't change structure).
-        if customShaderHash == newHash, customShaderLibrary != nil {
-            customSceneDiagnostic("🔬 [CSDiag] activateEmbeddedFormula NO-OP (hash unchanged + library present)")
-            return
-        }
-
-        // Compile (cached internally by combined hash). While this runs the default
-        // library's runtime-loop fallback keeps rendering the current stack.
-        customSceneDiagnostic("🔬 [CSDiag] activateEmbeddedFormula compiling library… stackSig=\(warpStackSignature)")
-        let compiler = ensureCompiler()
-        let library = try await compiler.library(forFractal: fractalEffect, spaceWarp: warpEffect,
-                                                 warpStackSource: warpStackSource, warpStackSignature: warpStackSignature)
-
-        // Actor methods are re-entrant across the compiler await. A previous
-        // activation may finish after a newer scene was selected; never let
-        // that stale library replace the current scene's shader.
-        guard activationGeneration == customShaderActivationGeneration else {
-            return
-        }
-
-        // Install atomically with compute-history invalidation: an outgoing
-        // custom field must not seed the incoming field's march predictions.
-        computeWarmStartGate.invalidate()
-        customShaderLibrary = library
-        customShaderHash = newHash
-        retainCustomShaderPipelines(mostRecentHash: newHash)
-
-        customSceneDiagnostic("🔬 [CSDiag] ✅ activateEmbeddedFormula INSTALLED hash=\(newHash) — library now present")
-        if RENDERER_DEBUG {
-            print("🧪 [CustomShader] Activated effect set hash=\(newHash)")
-        }
+    private func prepareCustomGenericPipeline(library: MTLLibrary, hash: String) async throws -> MTLRenderPipelineState {
+        if let cached = pipelineCache["CX\(hash)_GENERIC"] { return cached }
+        let device = self.device
+        // Immutable native configuration; pipeline construction stays off actor.
+        nonisolated(unsafe) let layerRenderer = self.layerRenderer
+        let sampleCount = rasterSampleCount
+        nonisolated(unsafe) let vertexDescriptor = mtlVertexDescriptor
+        let archive = pipelineArchiveTask()
+        return try await Task.detached(priority: .userInitiated) {
+            try Renderer.buildSpecializedPipeline(device: device, layerRenderer: layerRenderer,
+                rasterSampleCount: sampleCount, mtlVertexDescriptor: vertexDescriptor,
+                identity: nil, library: library, archive: await archive.value)
+        }.value
     }
 
     // MARK: - Force recompile (debug)
@@ -178,17 +143,9 @@ extension Renderer {
     /// WITHOUT installing it. Backs `AppModel.warmCustomFormulaLibraryHandler`
     /// (Custom Scenes browse prewarm): a prewarmed formula makes the eventual
     /// `activateEmbeddedFormula` a cache hit, skipping the ~10–40 s compile.
-    /// The effect-set split and stack arguments must match `activateEmbeddedFormula`'s
-    /// so the combined hash — and therefore the cached entry — is reused.
     func prewarmCustomFormula(_ formula: EmbeddedFormula,
-                              warpStackSource: String?,
-                              warpStackSignature: String) async throws {
-        let isWarp = (formula.effectKind == .spaceWarp)
-        _ = try await ensureCompiler().library(
-            forFractal: isWarp ? nil : formula,
-            spaceWarp: isWarp ? formula : nil,
-            warpStackSource: warpStackSource,
-            warpStackSignature: warpStackSignature)
+                                             surfaceEffect: SurfaceEffectConfig = .standard) async throws {
+        try await Self.customShaderSession.prewarm(formula, surfaceEffect: surfaceEffect, device: device)
     }
 
     // MARK: - Force recompile (debug)
@@ -202,33 +159,33 @@ extension Renderer {
     /// switches). Returns a short status summary for the UI.
     func forceRecompileShaders() async -> String {
         let renderCount = pipelineCache.count
-        let computeCount = computePipelineCache.count
 
         // Drop all cached pipeline states; next frames rebuild lazily.
         pipelineCache.removeAll()
-        computePipelineCache.removeAll()
+        pendingPipelineBuildKeys.invalidate()
+        renderPipelineBuildRetryStates.removeAll()
         recentCustomFormulaHashes.removeAll()
         resetPipelineFastPaths()
-        computeWarmStartGate.invalidate()
 
         // If a custom formula is active, recompile it from source. Evicting the
-        // compiler's library cache and detaching the live library forces
+        // compiler's library cache and bypassing the unchanged guard forces
         // `activateEmbeddedFormula` past its no-op guard and re-runs the Metal
         // compiler instead of returning the cached `MTLLibrary`.
         let formula = await MainActor.run { appModel.activeEmbeddedFormula }
-        if let formula {
-            await ensureCompiler().evictAll()
-            customShaderLibrary = nil
-            customShaderHash = nil
+        let surface = appModel.renderSettings.surfaceEffect
+        if formula != nil || surface.customEffect != nil {
+            await Self.customShaderSession.compiler(for: device).evictAll()
             do {
-                try await activateEmbeddedFormula(formula)
-                return "Recompiled '\(formula.name)' and cleared \(renderCount) render / \(computeCount) compute pipelines."
+                if let prepared = try await activateEmbeddedFormula(formula, surfaceEffect: surface, force: true) {
+                    appModel.renderSettings.registerPreparedShader(prepared, for: formula)
+                }
+                return "Recompiled '\(formula?.name ?? surface.effect?.name ?? "Surface")' and cleared \(renderCount) render pipelines."
             } catch {
-                return "⚠️ Recompile of '\(formula.name)' failed: \(error.localizedDescription)"
+                return "⚠️ Recompile of '\(formula?.name ?? "Surface")' failed: \(error.localizedDescription)"
             }
         }
 
-        return "Cleared \(renderCount) render / \(computeCount) pipelines — rebuilding on next frames."
+        return "Cleared \(renderCount) render pipelines — rebuilding on next frames."
     }
 
     // MARK: - Eviction
@@ -258,83 +215,27 @@ extension Renderer {
     /// Drop cached pipelines belonging to one specific custom formula.
     func evictCustomShaderPipelines(forHash hash: String) {
         let prefix = "CX\(hash)_"
+        pendingPipelineBuildKeys.invalidate(prefix: prefix)
+        resetPipelineFastPaths()
         var renderEvicted = 0
-        var computeEvicted = 0
 
         for key in pipelineCache.keys.filter({ $0.hasPrefix(prefix) }) {
             pipelineCache.removeValue(forKey: key)
             renderEvicted += 1
         }
-        for key in computePipelineCache.keys.filter({ $0.hasPrefix(prefix) }) {
-            computePipelineCache.removeValue(forKey: key)
-            computeEvicted += 1
+        if RENDERER_DEBUG && renderEvicted > 0 {
+            print("🧹 [CustomShader] Evicted \(renderEvicted) render pipelines for \(hash)")
         }
-
-        if RENDERER_DEBUG && (renderEvicted + computeEvicted) > 0 {
-            print("🧹 [CustomShader] Evicted \(renderEvicted) render + \(computeEvicted) compute pipelines for \(hash)")
-        }
-        customSceneDiagnostic("🔬 [CSDiag] evictCustomShaderPipelines(forHash: \(hash)) render=\(renderEvicted) compute=\(computeEvicted)")
+        customSceneDiagnostic("🔬 [CSDiag] evictCustomShaderPipelines(forHash: \(hash)) render=\(renderEvicted)")
     }
 
     /// Reset the one-entry pipeline fast paths so a stale cached pointer from
     /// the previous formula can't be returned after a switch/deactivation.
     func resetPipelineFastPaths() {
         lastSelectedPipeline = nil
-        lastSelectIter = -1
-        lastSelectCustomHash = nil
-        lastSelectedComputePipeline = nil
-        lastComputeFI = -1
-        lastComputeCustomHash = nil
+        lastSelectedIdentity = nil
     }
 
-    // MARK: - Helpers
-
-    private func ensureCompiler() -> CustomShaderCompiler {
-        Renderer.customShaderState.compiler(for: device)
-    }
-
-    // MARK: - Storage
-
-    /// Storage holder kept outside the `Renderer` actor's stored-property
-    /// declaration so extensions can vend computed accessors. Access is
-    /// already serialized by the `Renderer` actor.
-    final class CustomShaderState: @unchecked Sendable {
-        private let lock = NSLock()
-        private var library: MTLLibrary?
-        private var hash: String?
-        private var compiler: CustomShaderCompiler?
-
-        func currentLibrary() -> MTLLibrary? {
-            lock.lock()
-            defer { lock.unlock() }
-            return library
-        }
-
-        func currentHash() -> String? {
-            lock.lock()
-            defer { lock.unlock() }
-            return hash
-        }
-
-        func update(library: MTLLibrary?, hash: String?) {
-            lock.lock()
-            self.library = library
-            self.hash = hash
-            lock.unlock()
-        }
-
-        func compiler(for device: MTLDevice) -> CustomShaderCompiler {
-            lock.lock()
-            defer { lock.unlock() }
-            if let compiler { return compiler }
-            let compiler = CustomShaderCompiler(device: device)
-            self.compiler = compiler
-            return compiler
-        }
-    }
-
-    /// Single per-process holder. The `Renderer` is the sole owner of the live
-    /// instance (one renderer per app), so storing this statically simplifies
-    /// the actor isolation while keeping the storage isolated by construction.
-    nonisolated(unsafe) static var customShaderState = CustomShaderState()
+    /// Preserve the spatial renderer's process-wide compiler/binding ownership.
+    nonisolated static let customShaderSession = CustomShaderSession()
 }

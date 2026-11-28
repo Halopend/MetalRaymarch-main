@@ -31,14 +31,7 @@ enum SettingsPersistence {
         case safetyBubble   = "cfg.safetyBubble"
         case handAttraction = "cfg.handAttraction"
         case display        = "cfg.display"
-        case buddhabrot     = "cfg.buddhabrot"
         case music          = "cfg.music"
-    }
-
-    enum LegacyKey {
-        static let musicPreferredServiceID = "music.preferredServiceID"
-        static let musicServicePriority = "music.servicePriority"
-        static let musicReactivePresets = "musicReactivePresets"
     }
 
     enum Music {
@@ -276,206 +269,27 @@ enum SettingsPersistence {
     /// if a domain has never been saved, preserving the hard-coded defaults).
     static func restoreAll(into settings: RenderSettings) {
         if let c = load(GeometryConfig.self,      domain: .geometry)      { settings.geometryConfig = c }
-        if let c = load(QualityConfig.self,       domain: .quality) {
-            settings.qualityConfig = migrateIOSResolutionScaleDefault(
-                migrateConeMarchStrengthDefault(
-                    migrateVisionRenderQualityDefault(migrateMacResolutionScale(c))
-                )
-            )
-        }
+        if let c = load(QualityConfig.self,       domain: .quality)       { settings.qualityConfig = c }
         if let c = load(ColorConfig.self,         domain: .color)         { settings.colorConfig = c }
         if let c = load(LightingConfig.self,      domain: .lighting)      { settings.lightingConfig = c }
         if let c = load(AudioReactiveConfig.self, domain: .audioReactive) { settings.audioReactiveConfig = c }
         if let c = load(GestureConfig.self,       domain: .gesture)       { settings.gestureConfig = c }
-        if let c = load(SafetyBubbleConfig.self,  domain: .safetyBubble)  { settings.safetyBubbleConfig = migrateSafetyBubbleDefaultOn(c) }
-        if let c = load(HandAttractionConfig.self, domain: .handAttraction) {
-            settings.handAttractionConfig = migrateHandAttractionDefaultOn(c)
-        }
+        if let c = load(SafetyBubbleConfig.self,  domain: .safetyBubble)  { settings.safetyBubbleConfig = c }
+        if let c = load(HandAttractionConfig.self, domain: .handAttraction) { settings.handAttractionConfig = c }
         if let c = load(DisplayConfig.self,       domain: .display)       { settings.displayConfig = c }
-    }
-
-    /// One-time visionOS migration: installs that persisted a bubble config before
-    /// the comfort default flipped to ON carry `enabled = false` / the old 0.5
-    /// strength forward forever, so the new default would never be visible on an
-    /// existing device. Nudge to the new defaults exactly once; the flag keeps a
-    /// user who deliberately disables the bubble afterward from being re-stomped.
-    private static func migrateSafetyBubbleDefaultOn(_ config: SafetyBubbleConfig) -> SafetyBubbleConfig {
-        #if os(visionOS)
-        let flagKey = "didMigrateSafetyBubbleDefaultOn"
-        guard !defaults.bool(forKey: flagKey) else { return config }
-        defaults.set(true, forKey: flagKey)
-        var migrated = config
-        migrated.enabled = SafetyBubbleConfig.defaultEnabled
-        migrated.strength = SafetyBubbleConfig.defaultStrength
-        save(migrated, domain: .safetyBubble)
-        return migrated
-        #else
-        return config
-        #endif
-    }
-
-    /// One-time migration: Hand Interaction graduated from beta (previously off
-    /// until the user opted in) to on-by-default. Installs that persisted a
-    /// config before the change carry `enabled = false` forward forever, so
-    /// nudge to on exactly once; a user who deliberately disables it afterward
-    /// is never re-stomped.
-    private static func migrateHandAttractionDefaultOn(_ config: HandAttractionConfig) -> HandAttractionConfig {
-        let flagKey = "didMigrateHandAttractionDefaultOn"
-        guard !defaults.bool(forKey: flagKey) else { return config }
-        defaults.set(true, forKey: flagKey)
-        var migrated = config
-        migrated.enabled = true
-        save(migrated, domain: .handAttraction)
-        return migrated
-    }
-
-    /// One-time macOS migration: installs that ran before the Mac MetalFX default
-    /// existed persisted `resolutionScale` at the old native 1.0, which bypasses the
-    /// upscale path and makes the raymarch pay for every Retina pixel. Nudge a
-    /// still-native value down to the new 0.75 Mac default exactly once. The flag
-    /// makes it idempotent and one-directional, so a user who deliberately returns to
-    /// native afterward is never re-stomped; an already sub-native value is left alone.
-    private static func migrateMacResolutionScale(_ config: QualityConfig) -> QualityConfig {
-        #if os(macOS)
-        let flagKey = "didMigrateMacResolutionScaleToMetalFX"
-        guard !defaults.bool(forKey: flagKey) else { return config }
-        defaults.set(true, forKey: flagKey)
-        guard config.resolutionScale >= 0.985 else { return config }
-        var migrated = config
-        migrated.resolutionScale = 0.75
-        save(migrated, domain: .quality)
-        return migrated
-        #else
-        return config
-        #endif
-    }
-
-    /// Move an iPhone/iPad installation still on the former 33% default to
-    /// the new 25% default once. Keep any other saved scale the user chose.
-    private static func migrateIOSResolutionScaleDefault(_ config: QualityConfig) -> QualityConfig {
-        #if os(iOS)
-        let flagKey = "didMigrateIOSResolutionScaleTo25"
-        guard !defaults.bool(forKey: flagKey) else { return config }
-        defaults.set(true, forKey: flagKey)
-        let wasHistoricalDefault = abs(config.resolutionScale - 0.33) < 1e-6
-            || config.resolutionScale >= 0.985
-        guard wasHistoricalDefault else { return config }
-        var migrated = config
-        migrated.resolutionScale = QualityConfig.defaultResolutionScale
-        save(migrated, domain: .quality)
-        return migrated
-        #else
-        return config
-        #endif
-    }
-
-    /// One-time migration from the former off-by-default Cone Marching setting.
-    /// Only the exact old default is changed; any tuned nonzero value survives.
-    private static func migrateConeMarchStrengthDefault(_ config: QualityConfig) -> QualityConfig {
-        let flagKey = "didMigrateConeMarchStrengthDefaultTo84"
-        guard !defaults.bool(forKey: flagKey) else { return config }
-        defaults.set(true, forKey: flagKey)
-        guard config.coneMarchStrength == 0 else { return config }
-        var migrated = config
-        migrated.coneMarchStrength = QualityConfig.defaultConeMarchStrength
-        save(migrated, domain: .quality)
-        return migrated
-    }
-
-    /// One-time visionOS migration: the compositor Render Quality default
-    /// dropped from 0.5 to 0.33 (Low-parity with the Mac/iOS detail budget).
-    /// An install that persisted the old default never sees the new one — its
-    /// saved value keeps winning on restore — so nudge a still-untouched 0.5
-    /// down to the new default exactly once, mirroring
-    /// `migrateMacResolutionScale`. The flag keeps it idempotent and
-    /// one-directional: a value the user deliberately chose (including a
-    /// re-chosen 0.5) is never re-stomped.
-    private static func migrateVisionRenderQualityDefault(_ config: QualityConfig) -> QualityConfig {
-        #if os(visionOS)
-        let flagKey = "didMigrateVisionRenderQualityToLow"
-        guard !defaults.bool(forKey: flagKey) else { return config }
-        defaults.set(true, forKey: flagKey)
-        guard abs(config.renderQuality - 0.5) < 1e-6 else { return config }
-        var migrated = config
-        migrated.renderQuality = QualityConfig.visionDefaultRenderQuality
-        save(migrated, domain: .quality)
-        return migrated
-        #else
-        return config
-        #endif
     }
 
     // MARK: - Music (Typed Section)
 
     static func loadMusicConfig(defaultServicePriority: [String] = []) -> MusicConfig {
         var config = load(MusicConfig.self, domain: .music) ?? .init()
-        let migrated = migrateLegacyMusicKeys(into: &config, defaultServicePriority: defaultServicePriority)
         if config.preferences.servicePriority.isEmpty {
             config.preferences.servicePriority = defaultServicePriority
-        }
-        if migrated {
-            save(config, domain: .music)
         }
         return config
     }
 
     static func saveMusicConfig(_ config: MusicConfig) {
         save(config, domain: .music)
-    }
-
-    @discardableResult
-    private static func migrateLegacyMusicKeys(into config: inout MusicConfig, defaultServicePriority: [String]) -> Bool {
-        MusicLegacyMigrationAdapter.migrate(
-            defaults: defaults,
-            decoder: JSONDecoder(),
-            config: &config,
-            defaultServicePriority: defaultServicePriority
-        )
-    }
-
-    private enum MusicLegacyMigrationAdapter {
-        @discardableResult
-        static func migrate(
-            defaults: UserDefaults,
-            decoder: JSONDecoder,
-            config: inout MusicConfig,
-            defaultServicePriority: [String]
-        ) -> Bool {
-            var migrated = false
-
-            if config.preferences.preferredServiceID == nil,
-               let preferred = defaults.string(forKey: LegacyKey.musicPreferredServiceID) {
-                config.preferences.preferredServiceID = preferred
-                migrated = true
-            }
-
-            if config.preferences.servicePriority.isEmpty,
-               let data = defaults.data(forKey: LegacyKey.musicServicePriority),
-               let ids = try? decoder.decode([String].self, from: data),
-               !ids.isEmpty {
-                config.preferences.servicePriority = ids
-                migrated = true
-            }
-
-            if config.presets.isEmpty,
-               let data = defaults.data(forKey: LegacyKey.musicReactivePresets),
-               let presets = try? decoder.decode([MusicReactivePreset].self, from: data),
-               !presets.isEmpty {
-                config.presets = presets
-                migrated = true
-            }
-
-            if config.preferences.servicePriority.isEmpty, !defaultServicePriority.isEmpty {
-                config.preferences.servicePriority = defaultServicePriority
-            }
-
-            if migrated {
-                defaults.removeObject(forKey: LegacyKey.musicPreferredServiceID)
-                defaults.removeObject(forKey: LegacyKey.musicServicePriority)
-                defaults.removeObject(forKey: LegacyKey.musicReactivePresets)
-            }
-
-            return migrated
-        }
     }
 }

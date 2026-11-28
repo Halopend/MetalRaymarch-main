@@ -180,7 +180,7 @@ struct SceneTagEditor: View {
                     Image(systemName: "plus")
                 }
                 .buttonStyle(.bordered)
-                .disabled(SceneTagging.normalized(newTag) == nil)
+                .disabled(tagToAdd == nil)
                 .accessibilityLabel("Add tag")
             }
 
@@ -207,11 +207,16 @@ struct SceneTagEditor: View {
         }
     }
 
-    private func addTag() {
+    private var tagToAdd: String? {
         guard let tag = SceneTagging.normalized(newTag),
               !SceneTagging.isReserved(tag),
               !SceneTagging.contains(tags, tag: tag),
-              tags.count < SceneTagging.maximumTagCount else { return }
+              tags.count < SceneTagging.maximumTagCount else { return nil }
+        return tag
+    }
+
+    private func addTag() {
+        guard let tag = tagToAdd else { return }
         tags = SceneTagging.normalized(tags + [tag])
         newTag = ""
     }
@@ -220,12 +225,3 @@ struct SceneTagEditor: View {
 /// Marks a scene that carries its own embedded effect definition rather than
 /// referencing a reusable library `.threshfx`. See CONTENT_MODEL_PROPOSAL.md
 /// §2.7.1 — it makes the source of the effect obvious at a glance.
-struct EmbeddedEffectBadge: View {
-    var body: some View {
-        Image(systemName: "link")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .help("This scene carries its own embedded effect — not a shared library effect.")
-            .accessibilityLabel("Embedded effect")
-    }
-}

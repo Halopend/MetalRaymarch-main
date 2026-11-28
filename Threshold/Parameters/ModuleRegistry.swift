@@ -12,10 +12,10 @@
 //  typed key/value params. On load those params are ROUTED to the right domain and
 //  CAPABILITY-FILTERED against the active fractal before they are applied.
 //
-//  The domains themselves are class-based `Module` objects (see Module.swift):
+//  The domains themselves are immutable `Module` values (see Module.swift):
 //  each module owns its params, capability gates, and apply wiring. This file
 //  holds the scene-side value types (ModuleKey / ParamValue / ModuleParamBlock)
-//  and a thin `ModuleRegistry` facade that builds the module instances once and
+//  and a thin `ModuleRegistry` facade that builds the module values once and
 //  delegates apply/capability to them.
 //
 //  See FractalPreset.modules for the scene-side hook and apply(to:) for where
@@ -121,14 +121,14 @@ struct ModuleParamBlock: Codable, Equatable, Sendable {
 
 // MARK: - Registry facade
 
-/// The registry of class-based modules. A thin facade that builds the module
-/// instances once and delegates capability/apply to the module objects. This is
+/// The registry of value-typed modules. A thin facade that builds the module
+/// instances once and delegates capability/apply to the module values. This is
 /// the stable entry point used by FractalPreset's scene-apply path and the tests;
-/// the behavior lives on the `Module` subclasses in Module.swift.
+/// the behavior lives on the `Module` declarations in Module.swift.
 enum ModuleRegistry {
 
-    /// All registered modules. Add a new domain by adding its subclass here.
-    static let all: [Module] = [SpaceModule(), LightingModule()]
+    /// All registered modules. Add a new domain by adding its declaration here.
+    static let all: [Module] = [.space, .lighting]
 
     private static let byKey: [ModuleKey: Module] = {
         var map: [ModuleKey: Module] = [:]
@@ -140,6 +140,16 @@ enum ModuleRegistry {
     /// the active fractal. No-op for domains without a registered module.
     static func apply(_ key: ModuleKey, block: ModuleParamBlock, to settings: RenderSettings) {
         byKey[key]?.apply(block, to: settings)
+    }
+
+    /// Normalize keyed scene blocks once, preserving their existing iteration
+    /// order and the final fractal's capability gates. Unknown modules/fields
+    /// remain forward-compatible no-ops.
+    static func resolve(_ blocks: [String: ModuleParamBlock]?, for fractal: FractalModelType) -> [SceneSettingPatch] {
+        (blocks ?? [:]).flatMap { rawKey, block in
+            guard let key = ModuleKey(rawValue: rawKey), let module = byKey[key] else { return [SceneSettingPatch]() }
+            return module.resolve(block, for: fractal)
+        }
     }
 
     /// Whether a typed param applies to the active fractal. Universal params pass;

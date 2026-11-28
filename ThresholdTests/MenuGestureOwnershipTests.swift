@@ -19,13 +19,6 @@ struct MenuGestureOwnershipTests {
         #expect(!GestureDefaults.perFingerTapRightActions.contains(.toggleMenu))
     }
 
-    @Test("legacy per-finger menu actions are sanitized")
-    func legacyMenuActionsAreSanitized() {
-        let actions: [PerFingerTapAction] = [.none, .toggleMenu, .openShapeMenu, .toggleMenu, .openRenderMenu]
-
-        #expect(actions.removingMenuToggleActions == [.none, .none, .openShapeMenu, .none, .openRenderMenu])
-    }
-
     @Test("gesture configuration copies only when its version changes")
     func gestureConfigurationIsVersioned() {
         let settings = RenderSettings()

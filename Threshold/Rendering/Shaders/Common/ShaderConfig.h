@@ -103,13 +103,6 @@ constant bool FC_SAFETY_BUBBLE_ENABLED [[function_constant(FCIndexSafetyBubbleEn
 // Quality mode - enables aggressive optimizations for lower quality settings
 constant int FC_QUALITY_MODE [[function_constant(FCIndexQualityMode)]]; // 0=high, 1=medium, 2=low
 
-// Debug mode - can be compiled out entirely in release builds
-constant bool FC_DEBUG_HIERARCHICAL [[function_constant(FCIndexDebugHierarchical)]];
-
-// Max ray marching steps - controls main raymarch loop unrolling
-// This is the second most critical loop after Map()
-constant int FC_MAX_RAY_STEPS [[function_constant(FCIndexMaxRaySteps)]];
-
 // Devirtualize fractal type dispatch to eliminate unused formulas
 constant int FC_FRACTAL_TYPE [[function_constant(FCIndexFractalType)]];
 
@@ -120,9 +113,6 @@ constant bool FC_NEON_MODE_ENABLED [[function_constant(FCIndexNeonModeEnabled)]]
 // Color iterations - when defined, enables loop unrolling in ColourWithScheme
 constant int FC_COLOR_ITERATIONS [[function_constant(FCIndexColorIterations)]];
 
-// Shadow sharing toggle - allows per-pixel shadows when disabled
-constant bool FC_SHARE_SHADOWS [[function_constant(FCIndexShareShadows)]];
-
 // Shadow enable toggle - eliminates entire shadow computation when disabled
 constant bool FC_SHADOWS_ENABLED [[function_constant(FCIndexShadowsEnabled)]];
 
@@ -130,19 +120,6 @@ constant bool FC_SHADOWS_ENABLED [[function_constant(FCIndexShadowsEnabled)]];
 // branches in fastPowR and constant-folds power multiplications in the inner loop.
 constant int FC_MANDELBULB_POWER [[function_constant(FCIndexMandelbulbPower)]];
 
-// Retired fragment warm-start function-constant slot. Reserved for compatibility
-// with older pipeline callers; no fragment history consumer remains.
-constant bool FC_WARM_START [[function_constant(FCIndexWarmStart)]];
-
-// Coherent-packet experiment toggle (adaptiveHierarchical8x8 only). When baked
-// false (the default settings state), the warm-start probe, the shadow
-// normal-coherence gate, and the layer-of-acceptance debug overlay are all
-// dead-code-eliminated. Unset (generic/shared pipelines) falls back to the
-// runtime uniform so cache-miss fallbacks stay correct.
-constant bool FC_COHERENT_PACKET [[function_constant(FCIndexCoherentPacket)]];
-
-// Retired cone prepass slot; preserve numeric function-constant compatibility.
-constant bool FC_COARSE_WARM_START [[function_constant(FCIndexCoarseWarmStart)]];
 
 // Sphere-projection presence gate. Undefined pipelines retain the runtime blend
 // check; exact scene pipelines bake false for the common unprojected case so the
@@ -163,13 +140,45 @@ constant bool FC_SPHERE_PROJECTION_ON = is_function_constant_defined(FC_SPHERE_P
 constant bool FC_HAS_SPACEWARP [[function_constant(FCIndexHasSpaceWarp)]];
 constant bool FC_HAS_SPACEWARP_ON = is_function_constant_defined(FC_HAS_SPACEWARP) ? FC_HAS_SPACEWARP : true;
 
-// Compiles out the Environment Scrunch DE-tail (grid sample + containment) when
-// the device-local toggle is off. Same DEFAULTS-TRUE-when-unset contract as
-// FC_HAS_SPACEWARP: generic/fallback pipelines keep the full path; specialized
-// pipelines bake it off. The scrunch tail runs in every DE evaluation, so even
-// runtime-disabled it costs march-loop registers (measured ~12% GPU on Mac).
-constant bool FC_HAS_ENVSCRUNCH [[function_constant(FCIndexHasEnvScrunch)]];
-constant bool FC_HAS_ENVSCRUNCH_ON = is_function_constant_defined(FC_HAS_ENVSCRUNCH) ? FC_HAS_ENVSCRUNCH : true;
+// Scene-primitive union tail (up to 8 placed SDF objects, 12 kinds). Scene
+// pipelines bake FALSE when the scene has no primitives, which removes the loop
+// and every kind's SDF from each DE call site. Defaults TRUE when unset.
+constant bool FC_HAS_SCENE_PRIMITIVES [[function_constant(FCIndexHasScenePrimitives)]];
+constant bool FC_HAS_SCENE_PRIMITIVES_ON = is_function_constant_defined(FC_HAS_SCENE_PRIMITIVES)
+    ? FC_HAS_SCENE_PRIMITIVES : true;
+
+// Safety-bubble shape. Baked TRUE only when the authored bubble is the pure
+// sphere (shape == 0): the DE tail then evaluates length - radius directly and
+// the cube morph and the five solids drop out. Never baked false; unset keeps
+// the runtime shape dispatch (morphs, solids, animated shape).
+constant bool FC_BUBBLE_SPHERE [[function_constant(FCIndexBubbleSphere)]];
+constant bool FC_BUBBLE_SPHERE_ON = is_function_constant_defined(FC_BUBBLE_SPHERE) ? FC_BUBBLE_SPHERE : false;
+
+// March-loop toggles: frame-uniform settings read inside the hottest loop.
+// Scene pipelines bake smart-advance so the unused step update is compiled
+// out. FC_CONE_COVERAGE_AA is only set by the Mac benchmark opt-in: baking it
+// is exact in source terms but shifts float rounding in the generated code.
+// Unset keeps the uniform.
+constant bool FC_SMART_ADVANCE [[function_constant(FCIndexSmartAdvance)]];
+constant bool FC_CONE_COVERAGE_AA [[function_constant(FCIndexConeCoverageAA)]];
+
+// March guide (frame-to-frame warm start). Baked TRUE only by the viewport
+// renderer, which owns the guide buffers; the entry-point arguments do not
+// exist on any other pipeline (visionOS, screenshot, Quick Look).
+constant bool FC_MARCH_GUIDE [[function_constant(FCIndexMarchGuide)]];
+constant bool FC_MARCH_GUIDE_ON = is_function_constant_defined(FC_MARCH_GUIDE) ? FC_MARCH_GUIDE : false;
+
+// Space-warp op-type mask. Bit `t` is set when an op of type `t` can be in the
+// packed stack; bit kWarpTypeMaskGroupBit when any op carries a repeat group.
+// Scene pipelines bake the mask of the AUTHORED, enabled stack (a superset of
+// what the simplifier packs, see spaceWarpTypeMask in Swift), so every absent
+// kernel and the group walker are dead-code-eliminated from each DE call site.
+// Unset (generic, screenshot, Quick Look, custom-warp) = every type present.
+constant int FC_WARP_TYPE_MASK [[function_constant(FCIndexWarpTypeMask)]];
+constant int FC_WARP_TYPE_MASK_V = is_function_constant_defined(FC_WARP_TYPE_MASK) ? FC_WARP_TYPE_MASK : 0x7fffffff;
+#define kWarpTypeMaskGroupBit 20
+#define WARP_HAS(t) (((FC_WARP_TYPE_MASK_V >> (t)) & 1) != 0)
+#define WARP_HAS_GROUPS WARP_HAS(kWarpTypeMaskGroupBit)
 
 // Compiles out the hand-field sculpting tail (hand balls + forearm carves).
 // macOS has no hand tracking and always bakes this off; visionOS keys it off

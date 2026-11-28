@@ -50,7 +50,7 @@ classDiagram
     class MusicService
     class PresetManager
     class StorageLocation { <<singleton — local/iCloud root>> }
-    class FractalTypeRegistry { <<formulas>> }
+    class FormulaCatalog { <<coherent formula definitions>> }
 
     AppModel *-- RenderSettings
     AppModel *-- ParameterPipeline
@@ -71,7 +71,7 @@ classDiagram
     AnimationManager ..> RenderSettings : applyKeyframe (immediate)
     ParameterPipeline ..> RenderSettings : writes (smoothed)
     Renderer ..> RenderSettings : reads per frame
-    GestureController ..> FractalTypeRegistry : descriptor lookup
+    GestureController ..> FormulaCatalog : descriptor lookup
 ```
 
 **Three platform entry points** each create one `AppModel`:
@@ -271,64 +271,54 @@ classDiagram
 
 ## 4. Formulas subsystem
 
-A class-based registry. `FractalTypeDescriptor` is a base **class** (`@unchecked Sendable`);
-each fractal is a `final class` subclass. `FractalTypeRegistry` resolves them by `rawValue`,
-with a lock-protected overlay for runtime-loaded custom formulas (`EmbeddedFormula` →
-`CustomFractalDescriptor`). (It was a protocol until 2026-07; converted to a class — see
-the `FractalTypeDescriptor.swift` header.)
+`FormulaCatalog` owns immutable bundled parameter schemas and one mutex-owned
+custom registration. Each `FormulaDefinition` publishes parameters, type metadata,
+and revision together. `FractalTypeDescriptor` is a compiler-checked `Sendable`
+value; built-in definitions are data and custom definitions derive from the
+embedded formula contract. Parameter batches retain the exact definition they
+were built from, including their invalidation token.
 
 ```mermaid
 classDiagram
     direction TB
-
-    class FractalTypeDescriptor {
-        <<class @unchecked Sendable>>
-        displayName, icon, category
-        defaultFormulaParams()
-        gestureRanges / bindings
-    }
-    class FractalModelType { <<enum Int32>> }
-    class FractalTypeRegistry {
-        <<static + overlayLock>>
-        staticDescriptors
-        registerCustom()
-    }
     class FormulaCatalog {
-        <<singleton @unchecked Sendable>>
-        loads catalog.json
+        <<Sendable singleton>>
+        immutable bundled schemas
+        Mutex custom registration
+        definition(for type)
+        registerEphemeral(formula)
     }
-    class EmbeddedFormula {
-        <<struct Codable>>
-        metalSource, params, sourceHash
+    class FormulaDefinition {
+        <<Sendable struct>>
+        type
+        parameters
+        metadata
+        registrationToken
+        buildParams()
     }
+    class FractalTypeDescriptor {
+        <<Sendable struct>>
+        identity and capability values
+        quality and camera policy
+        fallback parameters
+        gesture bindings
+    }
+    class FormulaDescriptor { <<Sendable struct Codable>> }
+    class EmbeddedFormula { <<struct Codable>> }
+    class FractalModelType { <<enum Int32 Codable>> }
+    class ParameterNodeRegistry { <<Sendable singleton>> }
+    class ParameterNodeBatch { <<Sendable struct>> }
+    class RenderSettings
 
-    class MandelboxDescriptor { <<final class>> }
-    class MandelbulbDescriptor { <<final class>> }
-    class MengerDescriptor { <<final class>> }
-    class MandelbulbJuliaDescriptor { <<final class>> }
-    class QuaternionJuliaDescriptor { <<final class>> }
-    class OctahedronDescriptor { <<final class>> }
-    class MengerSphereDescriptor { <<final class>> }
-    class TheliPseudoKleinianDescriptor { <<final class>> }
-    class KleinianDescriptor { <<final class>> }
-    class CustomFractalDescriptor { <<final class>> }
-
-    MandelboxDescriptor --|> FractalTypeDescriptor
-    MandelbulbDescriptor --|> FractalTypeDescriptor
-    MengerDescriptor --|> FractalTypeDescriptor
-    MandelbulbJuliaDescriptor --|> FractalTypeDescriptor
-    QuaternionJuliaDescriptor --|> FractalTypeDescriptor
-    OctahedronDescriptor --|> FractalTypeDescriptor
-    MengerSphereDescriptor --|> FractalTypeDescriptor
-    TheliPseudoKleinianDescriptor --|> FractalTypeDescriptor
-    KleinianDescriptor --|> FractalTypeDescriptor
-    CustomFractalDescriptor --|> FractalTypeDescriptor
-
-    FractalTypeRegistry o-- FractalTypeDescriptor
-    FractalModelType ..> FractalTypeRegistry : .descriptor
-    EmbeddedFormula ..> CustomFractalDescriptor : builds
-    CustomFractalDescriptor ..> FractalTypeRegistry : overlay
-    FormulaCatalog ..> FractalModelType
+    FormulaCatalog o-- FormulaDefinition
+    FormulaDefinition *-- FractalTypeDescriptor
+    FormulaDefinition *-- FormulaDescriptor
+    EmbeddedFormula ..> FormulaCatalog : registers one definition
+    FractalModelType ..> FormulaCatalog : metadata and defaults
+    ParameterNodeRegistry ..> FormulaCatalog : captures definition
+    ParameterNodeBatch *-- FormulaDefinition
+    ParameterNodeRegistry o-- ParameterNodeBatch
+    RenderSettings ..> FormulaDefinition : type switch snapshot
 ```
 
 ---
@@ -362,7 +352,7 @@ classDiagram
     GestureController *-- MenuToggleGestureEngine
     GestureController ..> HandTrackingState
     GestureController ..> ParameterPipeline : dispatchGesture
-    GestureController ..> FractalTypeRegistry : gesture ranges
+    GestureController ..> FormulaCatalog : gesture ranges
     GestureController ..> GestureSensitivityStore
     TwoPointGrabEngine *-- GrabZoomMapping
 ```

@@ -30,6 +30,9 @@ FORCE_INLINE float DE_Octahedron(float3 pos, FormulaParams fp, float3x3 rot,
     float3 trapPos = z;
     int i = 0;
 
+    // rot is the identity unless the CPU-computed flag says otherwise (same
+    // gate as Kleinian / Mandelbulb): skip the per-iteration matrix multiply.
+    const bool hasRotation = hasRot1Precomputed(fp);
     for (; i < iterations; ++i) {
         // Octahedral folds (abs + branchless descending sort = octahedral symmetry)
         z = abs(z);
@@ -39,7 +42,7 @@ FORCE_INLINE float DE_Octahedron(float3 pos, FormulaParams fp, float3x3 rot,
         z = float3(mx, sum - mx - mn, mn);
 
         z = fma(z, scale, negOffsetScaled);
-        z = rot * z;
+        if (hasRotation) { z = rot * z; }
         dr = fma(dr, scale, 1.0f);
 
         float r2 = dot(z, z);
@@ -65,6 +68,9 @@ FORCE_INLINE float DE_Octahedron_Dist(float3 pos, FormulaParams fp, float3x3 rot
     float3 z = pos;
     float dr = 1.0f;
 
+    // rot is the identity unless the CPU-computed flag says otherwise (same
+    // gate as Kleinian / Mandelbulb): skip the per-iteration matrix multiply.
+    const bool hasRotation = hasRot1Precomputed(fp);
     for (int i = 0; i < iterations; ++i) {
         z = abs(z);
         float sum = z.x + z.y + z.z;
@@ -73,7 +79,7 @@ FORCE_INLINE float DE_Octahedron_Dist(float3 pos, FormulaParams fp, float3x3 rot
         z = float3(mx, sum - mx - mn, mn);
 
         z = fma(z, scale, negOffsetScaled);
-        z = rot * z;
+        if (hasRotation) { z = rot * z; }
         dr = fma(dr, scale, 1.0f);
     }
 

@@ -7,10 +7,10 @@
 //  Strategy
 //  --------
 //  Apple's `MTLDevice.makeLibrary(source:)` cannot resolve `#include "..."` for
-//  bundled headers. To produce a self-contained Metal source we concatenate every
-//  header that the static build relies on (`ShaderTypes.h`, `FractalFormulaCommon.h`,
-//  every per-formula header, and `Shaders.metal`) — these source bodies live in the
-//  build-generated `EmbeddedMetalSources` enum.
+//  bundled headers. The self-contained compilation unit uses the shared ABI,
+//  renderer assembly and declared formula dependencies from EmbeddedMetalSources.
+//  Legacy formulas retain their implicit access to all bundled helpers. A
+//  fragment profile preprocesses out compute-only modules for viewport/Quick Look.
 //  The user's DE source from `EmbeddedFormula.metalSource` is spliced in before
 //  `FractalFormulas.h`, and the dispatch switches gain a `case FractalTypeCustom`
 //  arm via the marker comments `// __CUSTOM_DISPATCH_DIST__` and
@@ -91,36 +91,50 @@ actor CustomShaderCompiler {
         // Formula type declarations + helpers.
         pieces.append(stripLocalIncludes(EmbeddedMetalSources.fractalFormulaCommonH))
 
-        // Built-in formula headers — Shaders.metal still references their dispatch
-        // arms even though only the custom case runs on this pipeline.
-        let builtIns: [String] = [
-            EmbeddedMetalSources.mandelbulbH,
-            EmbeddedMetalSources.mengerH,
-            EmbeddedMetalSources.quaternionJuliaH,
-            EmbeddedMetalSources.octahedronH,
-            EmbeddedMetalSources.mengerSphereH,
-            EmbeddedMetalSources.theliPseudoKleinianH,
-            EmbeddedMetalSources.kleinianH,
-            EmbeddedMetalSources.boxFoldMandelbulbH,
-        ]
-        for body in builtIns {
-            pieces.append(stripLocalIncludes(body))
-        }
-
         return pieces.joined(separator: "\n\n")
     }()
 
     private static let strippedDispatchTemplate = stripLocalIncludes(EmbeddedMetalSources.fractalFormulasH)
     private static let synthesizedSourceSuffix = shaderSections.body
 
+    enum Profile: Sendable { case full, fragment }
+    private let profile: Profile
     private let device: MTLDevice
     private var libraryCache: [String: MTLLibrary] = [:]
+    private struct Compilation {
+        let id: UUID
+        let task: Task<MTLLibrary, Error>
+    }
+    private var compilations: [String: Compilation] = [:]
+    private let compileOverride: (@Sendable (String) async throws -> MTLLibrary)?
     /// Least-recently used key first. The cache is deliberately tiny, so an
     /// array keeps the policy straightforward without meaningful overhead.
     private var libraryCacheRecency: [String] = []
 
+    struct Statistics: Sendable {
+        var builds = 0
+        var cacheHits = 0
+        var coalescedRequests = 0
+    }
+    private(set) var statistics = Statistics()
+
     init(device: MTLDevice) {
         self.device = device
+        self.profile = .full
+        self.compileOverride = nil
+    }
+
+    init(device: MTLDevice, profile: Profile) {
+        self.device = device
+        self.profile = profile
+        self.compileOverride = nil
+    }
+
+    /// Inject the compilation operation for deterministic lifecycle tests.
+    init(device: MTLDevice, compile: @escaping @Sendable (String) async throws -> MTLLibrary) {
+        self.device = device
+        self.profile = .full
+        self.compileOverride = compile
     }
 
     // MARK: - Public API
@@ -131,12 +145,8 @@ actor CustomShaderCompiler {
     /// continues to work via `library.makeFunction(name:constantValues:)`.
     /// Stable cache key for an effect set (fractal + space warp). Distinct from a
     /// single formula's `sourceHash`, so old and combined entries never collide.
-    /// `warpStackSignature` is RETIRED (warp codegen was removed; the stack renders
-    /// via the bundled count-driven runtime loop). It is now always "s0", kept only
-    /// so the cache key shape is unchanged for the custom-FORMULA path.
-    static func combinedHash(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?,
-                             warpStackSignature: String = "s0") -> String {
-        "f\(fractal?.shortHash ?? "0")w\(spaceWarp?.shortHash ?? "0")\(warpStackSignature)"
+    static func combinedHash(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, surface: EmbeddedFormula? = nil) -> String {
+        "f\(fractal?.shortHash ?? "0")w\(spaceWarp?.shortHash ?? "0")s0" + (surface.map { "u\($0.shortHash)" } ?? "")
     }
 
     /// Compile (or return cached) the combined library for an effect set.
@@ -155,48 +165,60 @@ actor CustomShaderCompiler {
     /// while every other custom scene crashes on external load). The async API
     /// hands the work to Metal's own compile queue and suspends the actor,
     /// freeing the cooperative thread so frames keep flowing.
-    func library(forFractal fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?,
-                 warpStackSource: String? = nil, warpStackSignature: String = "s0") async throws -> MTLLibrary {
-        let key = Self.combinedHash(fractal: fractal, spaceWarp: spaceWarp, warpStackSignature: warpStackSignature)
+    func library(forFractal fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, surface: EmbeddedFormula? = nil) async throws -> MTLLibrary {
+        let key = Self.combinedHash(fractal: fractal, spaceWarp: spaceWarp, surface: surface)
         if let cached = libraryCache[key] {
+            statistics.cacheHits += 1
             markLibraryRecentlyUsed(key)
             return cached
         }
-        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, warpStackSource: warpStackSource)
-        let options = MTLCompileOptions()
-        if #available(visionOS 2.0, *) {
-            options.mathMode = .fast
-        } else {
-            options.fastMathEnabled = true
+        if let pending = compilations[key] {
+            statistics.coalescedRequests += 1
+            return try await pending.task.value
         }
-
+        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, profile: profile, surface: surface)
         let device = self.device
-        let formulaName = fractal?.name ?? spaceWarp?.name ?? "effect"
-        do {
-            let lib: MTLLibrary = try await withCheckedThrowingContinuation { continuation in
-                // The completion handler runs on a Metal-owned thread, not this
-                // actor's executor; it only resumes the continuation, so it
-                // touches no actor-isolated state.
-                device.makeLibrary(source: source, options: options) { library, error in
-                    if let library {
-                        continuation.resume(returning: library)
-                    } else {
-                        continuation.resume(throwing: error ?? CustomShaderCompilerError.metalCompileFailed(
-                            formula: formulaName,
-                            detail: "Metal returned no library and no error."
-                        ))
+        let compileOverride = self.compileOverride
+        let formulaName = fractal?.name ?? spaceWarp?.name ?? surface?.name ?? "effect"
+        let id = UUID()
+        // An unstructured task is shared by all waiters. Cancelling a browse
+        // prewarm must not cancel the same compile needed by scene activation.
+        let task = Task<MTLLibrary, Error> {
+            do {
+                if let compileOverride { return try await compileOverride(source) }
+                let options = MTLCompileOptions()
+                options.mathMode = .fast
+                return try await withCheckedThrowingContinuation { continuation in
+                    device.makeLibrary(source: source, options: options) { library, error in
+                        if let library {
+                            continuation.resume(returning: library)
+                        } else {
+                            continuation.resume(throwing: error ?? CustomShaderCompilerError.metalCompileFailed(
+                                formula: formulaName, detail: "Metal returned no library and no error."))
+                        }
                     }
                 }
+            } catch let error as CustomShaderCompilerError {
+                throw error
+            } catch {
+                throw CustomShaderCompilerError.metalCompileFailed(
+                    formula: formulaName, detail: (error as NSError).localizedDescription)
             }
-            cacheLibrary(lib, for: key)
-            return lib
-        } catch let error as CustomShaderCompilerError {
-            throw error
+        }
+        statistics.builds += 1
+        compilations[key] = Compilation(id: id, task: task)
+        do {
+            let library = try await task.value
+            // Force recompile can invalidate this request while Metal is running.
+            // An old completion must not cache itself or remove a newer request.
+            if compilations[key]?.id == id {
+                compilations.removeValue(forKey: key)
+                cacheLibrary(library, for: key)
+            }
+            return library
         } catch {
-            throw CustomShaderCompilerError.metalCompileFailed(
-                formula: formulaName,
-                detail: (error as NSError).localizedDescription
-            )
+            if compilations[key]?.id == id { compilations.removeValue(forKey: key) }
+            throw error
         }
     }
 
@@ -205,12 +227,14 @@ actor CustomShaderCompiler {
     /// formula otherwise returns the cached `MTLLibrary` and never re-runs the
     /// Metal compiler.
     func evictAll() {
+        compilations.removeAll()
         libraryCache.removeAll()
         libraryCacheRecency.removeAll()
     }
 
     /// Drop one cached library by its `combinedHash` key.
     func evict(combinedHash key: String) {
+        compilations.removeValue(forKey: key)
         libraryCache.removeValue(forKey: key)
         libraryCacheRecency.removeAll { $0 == key }
     }
@@ -237,8 +261,7 @@ actor CustomShaderCompiler {
     /// fractal DE is injected at the dispatch markers; a custom space warp is
     /// injected at `// __CUSTOM_SPACE_WARP__`. Either may be nil (the corresponding
     /// markers keep their built-in defaults).
-    static func synthesizeSource(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?,
-                                 warpStackSource: String? = nil) throws -> String {
+    static func synthesizeSource(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, profile: Profile = .full, surface: EmbeddedFormula? = nil) throws -> String {
         // The pieces preceding the user's DE source come from ONE helper shared
         // with `fractalUserSourceStartLine`, so compile-log line mapping can
         // never drift from the actual layout.
@@ -255,7 +278,7 @@ actor CustomShaderCompiler {
         // present; otherwise the markers stay as comments (FractalTypeCustom → far).
         let dispatchH: String
         if let fractal {
-            dispatchH = try injectCustomDispatch(Self.strippedDispatchTemplate, stem: fractal.functionStem)
+            dispatchH = try injectCustomDispatch(Self.strippedDispatchTemplate, stem: fractal.functionStem, usesContext: fractal.shaderContract?.version == 2)
         } else {
             dispatchH = Self.strippedDispatchTemplate
         }
@@ -264,16 +287,19 @@ actor CustomShaderCompiler {
         // Render kernels + helpers (Shaders.metal body) — inject the space warp at
         // its marker when present (replaces the built-in Twist default).
         var suffix = Self.synthesizedSourceSuffix
+        if let surface {
+            try surface.validate()
+            // A stable virtual filename gives the editor exact diagnostics even
+            // when a custom fractal changes the number of preceding source lines.
+            let injected = "#define THRESHOLD_CUSTOM_SURFACE_EFFECT 1\n#line 1 \"surface_effect.metal\"\n"
+                + surface.metalSource + "\n#line 1 \"surface_dispatch.metal\"\n"
+                + "FORCE_INLINE float3 customSurfaceEffect(SurfaceInput input, FormulaParams fp) { return Surface_\(surface.functionStem)(input, fp); }\n"
+            suffix = suffix.replacingOccurrences(of: "// __CUSTOM_SURFACE_EFFECT__", with: injected)
+        }
         if let spaceWarp {
             suffix = try injectCustomSpaceWarp(suffix, warpSource: spaceWarp.metalSource)
         }
-        // Composable transform stack codegen — unrolled, type-dispatched
-        // spaceWarpStackApply/DEScale. A custom .threshfx warp (above) takes
-        // precedence (it #defines THRESHOLD_CUSTOM_SPACE_WARP so applySpaceWarp
-        // never calls the stack), so injecting both is harmless.
-        if let warpStackSource {
-            suffix = try injectSpaceWarpStack(suffix, generated: warpStackSource)
-        }
+        if profile == .fragment { pieces.append("#define THRESHOLD_FRAGMENT_ONLY 1") }
         pieces.append(suffix)
 
         return pieces.joined(separator: "\n\n")
@@ -290,6 +316,11 @@ actor CustomShaderCompiler {
         if let fractal { pieces.append("// Fractal: \(fractal.id) — \(fractal.name) [\(fractal.shortHash)]") }
         if let spaceWarp { pieces.append("// Space warp: \(spaceWarp.id) — \(spaceWarp.name) [\(spaceWarp.shortHash)]") }
         pieces.append(Self.synthesizedSourcePrefix)
+        pieces.append("namespace BundledFormulas {\n" + stripLocalIncludes(EmbeddedMetalSources.mandelboxH) + "\n}")
+        if fractal?.shaderContract?.version == 2 { pieces.append("#define THRESHOLD_CONTEXT_FORMULA 1") }
+        let modules = FormulaSourceModule.resolve(fractal?.shaderContract?.dependencies ?? FormulaSourceModule.allCases)
+        for module in modules { pieces.append(stripLocalIncludes(module.source)) }
+        if fractal?.shaderContract != nil { pieces.append("#define THRESHOLD_SELECTED_FORMULA 1") }
         if let fractal { pieces.append("// === Embedded fractal source — '\(fractal.id)' ===") }
         return pieces
     }
@@ -314,20 +345,6 @@ actor CustomShaderCompiler {
             count += 1
         }
         return count
-    }
-
-    /// Replace the `// __SPACEWARP_STACK_CODEGEN__` marker with the generated
-    /// unrolled stack (which begins with `#define THRESHOLD_CODEGEN_SPACEWARP_STACK`
-    /// to suppress the bundled runtime-loop defaults guarded by the matching
-    /// `#ifndef`).
-    static func injectSpaceWarpStack(_ src: String, generated: String) throws -> String {
-        let marker = "// __SPACEWARP_STACK_CODEGEN__"
-        guard src.contains(marker) else { throw CustomShaderCompilerError.missingDispatchMarker(marker) }
-        let replacement = """
-        // __SPACEWARP_STACK_CODEGEN__ (codegen stack injected)
-        \(generated)
-        """
-        return src.replacingOccurrences(of: marker, with: replacement)
     }
 
     /// Replace the `// __CUSTOM_SPACE_WARP__` marker with the plugin's warp source,
@@ -379,24 +396,108 @@ actor CustomShaderCompiler {
     /// Inject `case FractalTypeCustom: return DE_<stem>...` arms into both
     /// dispatch switches by replacing the `// __CUSTOM_DISPATCH_*__` markers
     /// embedded in `FractalFormulas.h`.
-    static func injectCustomDispatch(_ src: String, stem: String) throws -> String {
+    static func injectCustomDispatch(_ src: String, stem: String, usesContext: Bool = false) throws -> String {
         let distMarker  = "// __CUSTOM_DISPATCH_DIST__"
         let orbitMarker = "// __CUSTOM_DISPATCH_ORBIT__"
 
         guard src.contains(distMarker)  else { throw CustomShaderCompilerError.missingDispatchMarker(distMarker) }
         guard src.contains(orbitMarker) else { throw CustomShaderCompilerError.missingDispatchMarker(orbitMarker) }
 
+        let contextArgument = usesContext ? ", context" : ""
         let distArm = """
             case FractalTypeCustom:
-                return DE_\(stem)_Dist(pos, fp, fp.rotMatrix1, iterations);
+                return DE_\(stem)_Dist(pos, fp, fp.rotMatrix1, iterations\(contextArgument));
         """
         let orbitArm = """
             case FractalTypeCustom:
-                return DE_\(stem)(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
+                return DE_\(stem)(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit\(contextArgument));
         """
 
         return src
             .replacingOccurrences(of: distMarker,  with: distArm)
             .replacingOccurrences(of: orbitMarker, with: orbitArm)
+    }
+}
+
+
+/// Shared activation transaction for flat and spatial renderers. Compilation
+/// and pipeline preparation complete before one atomic publication. A superseded
+/// or cancelled request leaves the previous complete binding intact.
+final class CustomShaderSession: @unchecked Sendable {
+    struct Activation: Sendable {
+        let binding: SceneShaderBinding?
+        let changed: Bool
+    }
+    typealias PipelinePreparer = @Sendable (MTLLibrary, String) async throws -> MTLRenderPipelineState
+
+    private let lock = NSLock()
+    private var binding: SceneShaderBinding?
+    private var cachedCompiler: CustomShaderCompiler?
+    private var generation: UInt64 = 0
+
+    init(compiler: CustomShaderCompiler? = nil) { cachedCompiler = compiler }
+
+    func snapshot() -> (library: MTLLibrary?, hash: String?, pipeline: MTLRenderPipelineState?) {
+        lock.lock(); defer { lock.unlock() }
+        return (binding?.library, binding?.hash, binding?.pipeline)
+    }
+
+    func compiler(for device: MTLDevice) -> CustomShaderCompiler {
+        lock.lock(); defer { lock.unlock() }
+        if let cachedCompiler { return cachedCompiler }
+        let compiler = CustomShaderCompiler(device: device, profile: .fragment)
+        cachedCompiler = compiler
+        return compiler
+    }
+
+    private func begin() -> UInt64 {
+        lock.lock(); defer { lock.unlock() }
+        generation &+= 1
+        return generation
+    }
+
+    private func publish(_ prepared: SceneShaderBinding?, generation expected: UInt64) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard generation == expected else { throw CancellationError() }
+        binding = prepared
+    }
+
+    private func effects(_ formula: EmbeddedFormula?) -> (fractal: EmbeddedFormula?, warp: EmbeddedFormula?) {
+        formula?.effectKind == .spaceWarp ? (nil, formula) : (formula, nil)
+    }
+
+    func prepare(_ formula: EmbeddedFormula?, surfaceEffect: SurfaceEffectConfig = .standard,
+                 device: MTLDevice, force: Bool = false,
+                 pipeline: PipelinePreparer) async throws -> Activation {
+        let ticket = begin()
+        let current = snapshot()
+        guard formula != nil || surfaceEffect.customEffect != nil else {
+            try publish(nil, generation: ticket)
+            return Activation(binding: nil, changed: current.library != nil)
+        }
+        let (fractal, warp) = effects(formula)
+        let hash = CustomShaderCompiler.combinedHash(fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect)
+        if !force, current.hash == hash, let library = current.library, let pipeline = current.pipeline {
+            return Activation(binding: SceneShaderBinding(library: library, hash: hash, pipeline: pipeline,
+                              formula: formula, surfaceEffect: surfaceEffect), changed: false)
+        }
+        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect)
+        let prepared = SceneShaderBinding(library: library, hash: hash,
+            pipeline: try await pipeline(library, hash), formula: formula, surfaceEffect: surfaceEffect)
+        try Task.checkCancellation()
+        try publish(prepared, generation: ticket)
+        return Activation(binding: prepared, changed: true)
+    }
+
+    /// Warm the same compiler/cache without changing the active binding. Native
+    /// builders choose whether prewarming includes their generic pipeline.
+    func prewarm(_ formula: EmbeddedFormula, surfaceEffect: SurfaceEffectConfig = .standard,
+                 device: MTLDevice, pipeline: PipelinePreparer? = nil) async throws {
+        let (fractal, warp) = effects(formula)
+        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect)
+        if let pipeline {
+            _ = try await pipeline(library, CustomShaderCompiler.combinedHash(
+                fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect))
+        }
     }
 }

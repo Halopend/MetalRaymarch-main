@@ -197,7 +197,6 @@ class AppModel {
 
     enum RuntimeViewMode: String, Codable {
         case raymarch
-        case buddhabrot
     }
 
     private static let runtimeViewModeDefaultsKey = "AppModel.runtimeViewMode"
@@ -242,15 +241,11 @@ class AppModel {
     /// Presentation hosts use this transient flag to reveal the live renderer
     /// without changing the user's normal controls visibility.
     var isAudioReactivityIsolationPreviewActive = false
-    /// Sanitize the persisted view mode. The Buddhabrot renderer is DORMANT
-    /// (never constructed), but a stale persisted `"buddhabrot"` from an older
-    /// build booted the app into the Buddhabrot-only panel, replacing all
-    /// navigation. Only the live `.raymarch` mode may restore.
+    /// Sanitize the persisted view mode. A stale value from an older build
+    /// (the removed Buddhabrot mode) falls back to `.raymarch`.
     private static func restoredRuntimeViewMode() -> RuntimeViewMode {
         let raw = UserDefaults.standard.string(forKey: runtimeViewModeDefaultsKey)
-        guard raw != RuntimeViewMode.buddhabrot.rawValue,
-              let mode = RuntimeViewMode(rawValue: raw ?? "") else { return .raymarch }
-        return mode
+        return RuntimeViewMode(rawValue: raw ?? "") ?? .raymarch
     }
 
     var runtimeViewMode: RuntimeViewMode = AppModel.restoredRuntimeViewMode() {
@@ -317,10 +312,9 @@ class AppModel {
             }
             immersionStyleForRenderer = immersionStylePreference
             // Containment follows immersion. Entering Mixed resets to the safe,
-            // pre-gated default — Bounded (bounding shape on, Scrunch off) — so a
+            // pre-gated default — Bounded (bounding shape on) — so a
             // fractal doesn't dump unbounded into the room. Entering Immersive
-            // means you're inside the fractal, so drop all containment (bounding
-            // shape and Scrunch). This only flips
+            // means you're inside the fractal, so drop all containment. This only flips
             // on a manual style change — the user can re-pick a containment mode
             // afterward, and scene loads set these authoritatively themselves so
             // they suppress the coupling via immersionChangeIsSceneDriven.
@@ -328,11 +322,9 @@ class AppModel {
                 if immersionStylePreference != .immersive {
                     renderSettings.boundingSphereSkipEnabled = true
                     renderSettings.boundToSpaceEnabled = false
-                    renderSettings.envScrunchEnabled = false
                 } else {
                     renderSettings.boundingSphereSkipEnabled = false
                     renderSettings.boundToSpaceEnabled = false
-                    renderSettings.envScrunchEnabled = false
                 }
                 // RenderSettings is intentionally lock-backed/non-observable.
                 // Resync every ControlStateStore after this coupled write so the
@@ -391,9 +383,8 @@ class AppModel {
     nonisolated let renderSettings = RenderSettings()
     nonisolated let parameterPipeline = ParameterPipeline()
     nonisolated let sceneFrameEvaluator = SceneFrameEvaluator()
+    nonisolated let animationTransport = AnimationTransport()
 
-    // Buddhabrot volume renderer settings (shared between UI and render loop)
-    nonisolated let buddhabrotSettings = BuddhabrotSettings()
 
     // Microphone FFT backend. `AudioHub` owns source selection and publishes
     // the coherent render-facing snapshot; this remains available during the
@@ -409,7 +400,7 @@ class AppModel {
     /// Central audio composition root. It owns a dedicated analyzer per PCM
     /// capture source, media-feature fallback policy, and the immutable
     /// snapshot read by every renderer.
-    let audioHub: AudioHub
+    nonisolated let audioHub: AudioHub
     
     // Hand tracking state
     var handTrackingEnabled: Bool = {
@@ -470,6 +461,9 @@ class AppModel {
 
     // Preset management
     let presetManager = PresetManager()
+    var libraryLoadingStatus: LibraryLoadingStatus? {
+        presetManager.loadingStatus ?? animationManager?.loadingStatus
+    }
     /// Drives the on-device performance sweep that writes the per-build perf log.
     let perfSweepRunner = PerfSweepRunner()
     /// Receives OS-delivered MetricKit payloads without adding work to the
@@ -489,6 +483,7 @@ class AppModel {
     @ObservationIgnored var externalImportDecodeTask: Task<Void, Never>?
     @ObservationIgnored var externalImportDecodeGeneration: UInt64 = 0
     @ObservationIgnored var externalPreviewRestorePreset: FractalPreset?
+    @ObservationIgnored var externalPreviewRestoreShader: SceneShaderBinding?
     @ObservationIgnored var externalPreviewRestoreScene: AnimationScene?
     @ObservationIgnored var externalPreviewRestoreEmbeddedFormula: EmbeddedFormula?
     @ObservationIgnored var externalPreviewCapturedScene = false
@@ -516,7 +511,8 @@ class AppModel {
     /// It makes rapid open/close/open requests last-writer-wins even though the
     /// renderer calls cross an actor boundary.
     @ObservationIgnored var spatialMenuPresentationGeneration: UInt64 = 0
-    @ObservationIgnored private(set) var activeResetPreset: FractalPreset?
+    /// Also drives the scene browser's selection when navigation happens elsewhere.
+    private(set) var activeResetPreset: FractalPreset?
 
     @ObservationIgnored private let menuWindowRetoggleGuardInterval: CFTimeInterval = 0.45
     @ObservationIgnored private var lastMenuWindowOpenedAt: CFTimeInterval = 0
@@ -529,6 +525,7 @@ class AppModel {
 
     @ObservationIgnored var activeRenderLoopTask: Task<Void, Never>?
     @ObservationIgnored var activeRenderLoopID: UUID?
+    @ObservationIgnored var activeLayerRendererIdentity: ObjectIdentifier?
     @ObservationIgnored nonisolated(unsafe) private var storageWatcherObservers: [NSObjectProtocol] = []
 
     // Render-loop lifecycle (begin/registration, active-task set/cancel,
@@ -545,9 +542,11 @@ class AppModel {
     // Embedded-formula activation handler (set by Renderer).
     // When non-nil, AppModel can ask the renderer to compile + install a custom
     // MTLLibrary for a `.threshfx` formula. Pass `nil` to detach.
+    var prepareSurfaceEffectHandler: ((EmbeddedFormula?, SurfaceEffectConfig) async throws -> Void)?
     var activateEmbeddedFormulaHandler: ((EmbeddedFormula?) async throws -> Void)? {
         didSet {
             guard let handler = activateEmbeddedFormulaHandler else { return }
+            let generation = embeddedFormulaActivationGeneration
             let formula = activeEmbeddedFormula
             let rendererFormula = formula?.isBundledConstructionPrimitive == true ? nil : formula
             let queuedPreset = pendingPresetForActivation
@@ -561,12 +560,14 @@ class AppModel {
                 )
             }
             Task { @MainActor in
+                guard generation == embeddedFormulaActivationGeneration else { return }
                 // Cleared here (inside the detached task) rather than at
                 // didSet scope exit: the status must outlive this synchronous
                 // body for the whole duration of the compile.
                 defer { if customFormulaCompileStatus?.id == autoCompileStatusID { customFormulaCompileStatus = nil } }
                 do {
                     try await handler(rendererFormula)
+                    guard generation == embeddedFormulaActivationGeneration else { return }
                     // If a preset was queued behind a deferred activation,
                     // apply it now. This is the late-binding path that
                     // handles imports that happened *before* the user
@@ -576,6 +577,7 @@ class AppModel {
                     // triggered this didSet, so the formula is now compiled
                     // and we can apply the preset.
                     if let queued = queuedPreset,
+                       pendingPresetForActivation?.id == queued.id,
                        queued.embeddedFormula?.shortHash == formula?.shortHash {
                         let navigationRequest = pendingPresetSceneNavigationRequest
                         pendingPresetForActivation = nil
@@ -597,6 +599,7 @@ class AppModel {
                     // slot; tearing the registration down here would destroy
                     // its install and kill its self-heal.
                 } catch {
+                    guard generation == embeddedFormulaActivationGeneration else { return }
                     self.errorReporter.report(.preset(.importFailed(
                         "Failed to compile custom shader: \(error.localizedDescription)"
                     )))
@@ -615,6 +618,7 @@ class AppModel {
     /// Stored so preview cancellation and save/export paths can restore the
     /// previous custom formula rather than only its hash.
     @ObservationIgnored var activeEmbeddedFormula: EmbeddedFormula?
+    @ObservationIgnored var embeddedFormulaActivationGeneration: UInt64 = 0
 
     /// Embedded-formula PREWARM handler (set by Renderer / ViewportRenderer).
     /// Compiles a `.threshfx` formula's MTLLibrary into the renderer's compiler
@@ -704,9 +708,6 @@ class AppModel {
         }
     }
     
-    // Pipeline profiler trigger (set by Renderer)
-    var triggerProfilerHandler: (() -> Void)?
-
     // Force shader/pipeline recompile (set by the live renderer — the visionOS
     // `Renderer` actor or the macOS/iOS `ViewportRenderer`). Clears the
     // specialized pipeline caches and recompiles the active custom `.threshfx`
@@ -720,14 +721,6 @@ class AppModel {
         await forceShaderRecompileHandler?() ?? "No renderer is active."
     }
     
-    /// Run the pipeline profiler to analyze rendering costs
-    func runProfiler() {
-        triggerProfilerHandler?()
-    }
-    
-    // SharePlay session for collaborative fractal exploration
-    var shareSession: FractalShareSession?
-
     var parameterOperationDebugTrace: Bool = false {
         didSet {
             parameterPipeline.setDebugTraceEnabled(parameterOperationDebugTrace)
@@ -763,7 +756,7 @@ class AppModel {
         Task { await gestureProcessor.setDebugTraceEnabled(parameterOperationDebugTrace) }
         
         // Initialize animation manager
-        animationManager = AnimationManager(renderSettings: renderSettings)
+        animationManager = AnimationManager(renderSettings: renderSettings, transport: animationTransport)
 
         // The cue group can include both animations and saved static scenes.
         // Keep static-scene loading routed through AppModel so custom formulas,
@@ -827,9 +820,6 @@ class AppModel {
             )
         }
         
-        // Initialize SharePlay session
-        shareSession = FractalShareSession(renderSettings: renderSettings)
-        
         refreshMenuInteractionState()
         
         // Add built-in presets if this is first launch
@@ -841,9 +831,6 @@ class AppModel {
         // persistence, so startup cannot write a half-applied hybrid back into
         // these blobs.
         SettingsPersistence.restoreAll(into: renderSettings)
-        if let buddhabrot = SettingsPersistence.load(BuddhabrotConfig.self, domain: .buddhabrot) {
-            buddhabrotSettings.config = buddhabrot
-        }
 
         // Restore last scene/session state if available. If it carries an
         // embedded formula, install it so custom scenes survive app relaunch.
@@ -856,12 +843,7 @@ class AppModel {
             }
         }
         
-        migrateDistinctWindowGestureDefaultsIfNeeded()
-        migrateMenuGestureOwnershipIfNeeded()
         
-        // Configure SharePlay session listener
-        shareSession?.configureGroupSessions()
-
         // Live-watch the active store folder so external adds/deletes in iCloud
         // Drive reflect without a relaunch. Re-evaluated when the store root
         // resolves (async iCloud discovery) or the user switches storage mode.
@@ -907,10 +889,7 @@ class AppModel {
             defaults.string(forKey: TransformationExperienceMode.defaultsKey) ?? ""
         )
         let mappedLessonIDs = TransformationUnlockProgress.decode(
-            defaults.string(forKey: TransformationUnlockProgress.defaultsKey) ?? "",
-            legacyEncoded: defaults.string(
-                forKey: TransformationUnlockProgress.legacyDefaultsKey
-            ) ?? ""
+            defaults.string(forKey: TransformationUnlockProgress.defaultsKey) ?? ""
         )
         let mappedIDs = TransformationUnlockProgress.runtimeKindIDs(
             from: mappedLessonIDs
@@ -928,7 +907,6 @@ class AppModel {
         // user-originated debounced writes; a blanket save of the live renderer
         // would undo the scene mutation boundary and overwrite device defaults.
         SettingsPersistence.flushPendingSaves()
-        SettingsPersistence.save(buddhabrotSettings.config, domain: .buddhabrot)
         // Flush the AnimationManager's 100 ms coalesced hidden-defaults /
         // override writes (they live only in UserDefaults): quit/kill within
         // the coalesce window — or a visionOS SIGKILL teardown that skips the
@@ -1199,52 +1177,13 @@ class AppModel {
     /// Nudge `spaceWarpStrength` up so the loaded warp is visible.
     @MainActor
     func installSpaceWarp(_ warp: EmbeddedFormula) {
-        do { try warp.validate() } catch {
-            errorReporter.report(.preset(.importFailed("Invalid space warp: \(error.localizedDescription)")))
-            return
-        }
-        // A warp and a custom fractal share the single `activeEmbeddedFormula`
-        // slot. Overwriting a custom fractal with a warp compiles a warp-only
-        // library whose `FractalTypeCustom` dispatch returns 1e10 — fog/sky
-        // forever with no self-heal (the library is present, so the slot looks
-        // alive). Detach the custom-DE registration first: a kind switch, not
-        // an overwrite.
-        let previousFormula = activeEmbeddedFormula
-        let switchKinds = (previousFormula != nil) && (previousFormula?.effectKind != .spaceWarp)
-        if switchKinds {
-            FormulaCatalog.shared.unregisterEphemeral()
-            FractalTypeRegistry.unregisterCustom()
-            activeEmbeddedFormula = nil
-            activeEmbeddedFormulaHash = nil
-        }
-        activeEmbeddedFormula = warp
-        // Set the hash too, so `uninstallEmbeddedFormula()` (whose guard is
-        // `activeEmbeddedFormulaHash != nil`) can detach the warp when a plain
-        // scene is later loaded.
-        activeEmbeddedFormulaHash = warp.shortHash
-        if renderSettings.spaceWarpStrength <= 0 {
-            renderSettings.spaceWarpStrength = 0.6
-        }
-        // Activate now if the renderer is up; otherwise the handler's didSet
-        // re-activates `activeEmbeddedFormula` when it binds (cold-start opens).
-        if let handler = activateEmbeddedFormulaHandler {
-            Task { @MainActor in
-                // Sequence the outgoing formula's detach before the warp
-                // activation so the warp's compiled library can't be clobbered
-                // by a late handler(nil) deactivation.
-                if switchKinds { try? await handler(nil) }
-                do { try await handler(warp) }
-                catch is CancellationError {
-                    // Superseded by a newer activation: it owns the slot now;
-                    // clearing state here would destroy the winner's install.
-                }
-                catch {
-                    self.errorReporter.report(.preset(.importFailed("Failed to compile space warp: \(error.localizedDescription)")))
-                    // Clear stale state so a failed warp doesn't linger.
-                    self.activeEmbeddedFormula = nil
-                    self.activeEmbeddedFormulaHash = nil
-                    self.renderSettings.spaceWarpStrength = 0
-                }
+        Task { @MainActor in
+            let result = await installEmbeddedFormulaIfNeededAndWait(warp)
+            guard result != .failed else { return }
+            renderSettings.withSceneReplacement {
+                if renderSettings.fractalType == .custom { renderSettings.fractalType = .mandelbox }
+                if renderSettings.spaceWarpStrength <= 0 { renderSettings.spaceWarpStrength = 0.6 }
+                renderSettings.selectFormulaShader(warp)
             }
         }
     }
@@ -1477,16 +1416,19 @@ class AppModel {
     func switchFractalType(_ type: FractalModelType) {
         guard renderSettings.fractalType != type else { return }
 
-        // A custom distance estimator is tied to `.custom`; detach it before
-        // selecting a built-in type. Custom space warps intentionally survive
-        // type changes because they apply to every fractal.
-        if type != .custom, activeEmbeddedFormula?.effectKind == .fractal {
-            uninstallEmbeddedFormula()
-        }
+        renderSettings.withSceneReplacement {
+            // A custom distance estimator is tied to `.custom`; detach it before
+            // selecting a built-in type. Custom space warps intentionally survive
+            // type changes because they apply to every fractal.
+            if type != .custom, activeEmbeddedFormula?.effectKind == .fractal {
+                uninstallEmbeddedFormula()
+            }
 
-        renderSettings.fractalType = type
-        parameterPipeline.clearFormulaStacks()
-        applyFractalDefaults()
+            renderSettings.fractalType = type
+            parameterPipeline.clearFormulaStacks()
+            applyFractalDefaults()
+            renderSettings.selectFormulaShader(activeEmbeddedFormula)
+        }
         rememberActiveResetPresetFromCurrent()
         NotificationCenter.default.post(
             name: AppModel.fractalSettingsDidChangeNotification,
@@ -1495,15 +1437,13 @@ class AppModel {
     }
 
     func rememberActiveResetPreset(_ preset: FractalPreset) {
-        var snapshot = FractalPreset.fromSettings(
+        activeResetPreset = FractalPreset.fromSettings(
             renderSettings,
             name: preset.name,
             id: preset.id,
             createdAt: preset.createdAt,
             embeddedFormula: activeEmbeddedFormula
         )
-        snapshot.thumbnailData = nil
-        activeResetPreset = snapshot
     }
 
     /// Capture the CURRENT settings as the reset target — used when the user
@@ -1512,13 +1452,11 @@ class AppModel {
     /// to the freshly-selected type instead of the previously-loaded scene's
     /// type ("reset should also work for last fractal type selected").
     func rememberActiveResetPresetFromCurrent(name: String = "__typeDefault__") {
-        var snapshot = FractalPreset.fromSettings(
+        activeResetPreset = FractalPreset.fromSettings(
             renderSettings,
             name: name,
             embeddedFormula: activeEmbeddedFormula
         )
-        snapshot.thumbnailData = nil
-        activeResetPreset = snapshot
     }
 
     /// Optional side-effects to run around a scene load. Defaults match the
@@ -1686,63 +1624,9 @@ class AppModel {
         refreshMenuInteractionState()
     }
 
-    /// Capture a screenshot for preset thumbnails
+    /// Capture a screenshot of the current render.
     func captureScreenshot() async -> Data? {
         return await captureScreenshotHandler?()
-    }
-
-    /// One-time migration to keep menu opening easy with either finger and
-    /// normalize older menu sensitivity defaults to a faster/easier-open setup.
-    private func migrateDistinctWindowGestureDefaultsIfNeeded() {
-        let migrationKey = "gestureDistinctWindowMapping.v8"
-        guard UserDefaults.standard.bool(forKey: migrationKey) == false else { return }
-
-        // Ensure gesture toggle is enabled so menu recovery remains possible.
-        renderSettings.menuToggleGestureEnabled = true
-
-        // Keep menu recovery easy even for installs that persisted an older or
-        // harder-to-perform mode before the current default existed.
-        renderSettings.menuToggleGestureMode = .middleOrRingToPalm
-
-        let priorLeftDefault: [PerFingerTapAction] = [.none, .none, .none, .openShapeMenu, .none]
-        if renderSettings.perFingerTapLeftActions == [.none, .none, .none, .none, .none]
-            || renderSettings.perFingerTapLeftActions == priorLeftDefault {
-            renderSettings.perFingerTapLeftActions = GestureDefaults.perFingerTapLeftActions
-            GestureDefaults.savePerFingerTapActions(renderSettings.perFingerTapLeftActions, keyPrefix: "perFingerTapLeft")
-        }
-
-        // Adopt the Open Quick Toggles gesture on the right ring finger for installs
-        // that predate it, as long as that slot is still unassigned.
-        var rightActions = renderSettings.perFingerTapRightActions
-        if rightActions.count == 5, rightActions[3] == .none {
-            rightActions[3] = .openQuickToggles
-            renderSettings.perFingerTapRightActions = rightActions
-            GestureDefaults.savePerFingerTapActions(rightActions, keyPrefix: "perFingerTapRight")
-        }
-
-        UserDefaults.standard.set(true, forKey: migrationKey)
-    }
-
-    /// Keep menu open/close controlled by the explicit menu gesture picker.
-    /// Earlier builds also mapped right-middle per-finger tap to Toggle Menu,
-    /// which made changing "Open Menu With" look ineffective.
-    private func migrateMenuGestureOwnershipIfNeeded() {
-        let migrationKey = "gestureMenuToggleOwnership.v1"
-        guard UserDefaults.standard.bool(forKey: migrationKey) == false else { return }
-
-        let leftActions = renderSettings.perFingerTapLeftActions.removingMenuToggleActions
-        if leftActions != renderSettings.perFingerTapLeftActions {
-            renderSettings.perFingerTapLeftActions = leftActions
-            GestureDefaults.savePerFingerTapActions(leftActions, keyPrefix: "perFingerTapLeft")
-        }
-
-        let rightActions = renderSettings.perFingerTapRightActions.removingMenuToggleActions
-        if rightActions != renderSettings.perFingerTapRightActions {
-            renderSettings.perFingerTapRightActions = rightActions
-            GestureDefaults.savePerFingerTapActions(rightActions, keyPrefix: "perFingerTapRight")
-        }
-
-        UserDefaults.standard.set(true, forKey: migrationKey)
     }
 
     deinit {

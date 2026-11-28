@@ -21,11 +21,21 @@ constant float kMinQualityForShadows = 0.25f;   // Skip shadows below this quali
 // Kept cool to avoid muddy yellow shifts when post glow is enabled.
 constant half3 kGlowColor = half3(0.07h, 0.11h, 0.20h);
 
-// Inner ray-glow accumulation tuning (SceneWithCache / SceneWithCacheFromStart):
+// Inner ray-glow accumulation tuning (SceneWithCache):
 // near-miss DE values below this floor contribute glow; the accumulator is
 // scaled down by kGlowAccumScale before being stored in SceneResult.
 constant float kGlowNearMissFloor = 0.04f;
 constant float kGlowAccumScale = 0.25f;
+
+// March guide: "no near sample yet" for a ray's open stretch (see SceneResult.clearT).
+constant float kMarchGuideOpen = 1.0e30f;
+
+// What one fragment hands the march guide for the next frame (Temporal/MarchGuide.h).
+struct MarchGuideSample {
+    float clearT;                // SceneResult.clearT of this fragment's ray
+    float cameraClearance;       // distance field at the camera (only when sampled)
+    bool sampleCameraClearance;  // set on the sparse pixels that take that sample
+};
 
 // =============================================================================
 // SHARED HELPER FUNCTIONS - Eliminate duplicate code across shaders
@@ -61,7 +71,7 @@ FORCE_INLINE half3 applyGlow(half3 col, half glow) {
 }
 
 // Per-step inner ray-glow accumulation, shared by SceneWithCache and
-// SceneWithCacheFromStart. Glow builds up as the march grazes near-misses
+// the scene march. Glow builds up as the march grazes near-misses
 // (small DE values just above the hit threshold) — see kGlowNearMissFloor.
 FORCE_INLINE float accumulateGlow(float glow, float h, float glowIntensity) {
     return fma(saturate(kGlowNearMissFloor - h), glowIntensity, glow);
@@ -135,11 +145,7 @@ FORCE_INLINE float3 sphericalInvertPoint(float3 point, float radius) {
 // optional sphere-projection iteration macros (post-sphere-fold). This is the
 // canonical projection used by the Space-tab "Sphere Projection" control on the
 // base Mandelbox fast path.
-FORCE_INLINE float3 mapProjectToSphere(float3 p, float radius) {
-    float len = length(p);
-    if (len <= 1e-6f) { return float3(radius, 0.0f, 0.0f); }
-    return p * (radius / len);
-}
+
 
 // === SPACE MODULE: cross-fractal sphere projection (domain warp) ============
 // Mandelbox applies sphere projection per-fold inside Map(). For every other

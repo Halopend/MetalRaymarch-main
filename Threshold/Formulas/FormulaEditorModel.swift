@@ -53,6 +53,8 @@ final class FormulaEditorModel {
 
     // MARK: - Draft state (observable)
 
+    var effectKind: EffectKind { loadedDefinition?.effectKind ?? .fractal }
+    var studioTitle: String { effectKind == .surface ? "Surface Effect Studio" : "Metal DE Studio" }
     private(set) var formulaID: String
     private(set) var name: String
     private(set) var source: String
@@ -87,6 +89,7 @@ final class FormulaEditorModel {
     // MARK: - Compile-loop state
 
     private var debounceTask: Task<Void, Never>?
+    private var loadedDefinition: EmbeddedFormula?
     private var compileTask: Task<Void, Never>?
     private var compileInFlight = false
     private var pendingCompile = false
@@ -177,6 +180,15 @@ final class FormulaEditorModel {
     /// Reset to a fresh draft (New Formula) — new identity, template source,
     /// same handlers — and activate it.
     func startNewDraft() {
+        if effectKind == .surface {
+            var draft = BundledSurfaceEffects.simple
+            draft.id = "user.surface.\(UUID().uuidString.lowercased())"
+            draft.name = "New Surface Effect"
+            load(draft)
+            activate()
+            return
+        }
+        loadedDefinition = nil
         setAutomaticallyCompilesEdits(true)
         formulaID = "user.\(UUID().uuidString.lowercased())"
         name = "New Formula"
@@ -213,6 +225,7 @@ final class FormulaEditorModel {
         isInvalidated = false
         publishedDefinitionGeneration = nil // force a fresh publish
 
+        loadedDefinition = formula
         formulaID = formula.id
         name = formula.name
         let parsed = FormulaPragmaParser.parse(formula.metalSource)
@@ -295,27 +308,24 @@ final class FormulaEditorModel {
         let parsed = FormulaPragmaParser.parse(source)
         parsedParams = parsed.params
         pragmaDiagnostics = parsed.diagnostics
-        stemDerivation = FormulaPragmaParser.deriveFunctionStem(from: source)
+        stemDerivation = FormulaPragmaParser.deriveFunctionStem(from: source, kind: effectKind)
     }
 
     /// The draft as it stands. The stem falls back to a placeholder while the
     /// source doesn't define a unique DE pair (registration tolerates it; the
     /// compile pre-flight blocks it with a diagnostic instead).
     func currentDraft() -> EmbeddedFormula {
-        EmbeddedFormula(
-            kind: .fractal,
-            id: formulaID,
-            name: name,
-            category: "My Formulas",
-            author: nil,
-            formulaDescription: nil,
-            functionStem: stemDerivation.stem ?? "PendingStem",
-            metalSource: source,
-            params: parsedParams,
-            defaultIterations: nil,
-            defaultColorIterations: nil,
-            supportedEffectTagsRaw: []
-        )
+        var draft = loadedDefinition ?? EmbeddedFormula(
+            schemaVersion: EmbeddedFormula.currentSchemaVersion,
+            kind: .fractal, id: formulaID, name: name, category: "My Formulas",
+            functionStem: "PendingStem", metalSource: source, params: [],
+            supportedEffectTagsRaw: [], shaderContract: FormulaShaderContract())
+        draft.id = formulaID
+        draft.name = name
+        draft.functionStem = stemDerivation.stem ?? "PendingStem"
+        draft.metalSource = source
+        draft.params = parsedParams
+        return draft
     }
 
     // MARK: - Compile loop (debounced path)
@@ -406,8 +416,10 @@ final class FormulaEditorModel {
                 message: String(describing: error), rawLine: "")]
             status = .compileFailed
         case .compileFailed(let error):
-            let log = (error as NSError).localizedDescription
-            let startLine = CustomShaderCompiler.fractalUserSourceStartLine(
+            let rawLog = (error as NSError).localizedDescription
+            let log = draft.effectKind == .surface
+                ? rawLog.replacingOccurrences(of: "surface_effect.metal:", with: "program_source:") : rawLog
+            let startLine = draft.effectKind == .surface ? 1 : CustomShaderCompiler.fractalUserSourceStartLine(
                 fractal: draft, spaceWarp: nil)
             let lineCount = draft.metalSource.reduce(into: 1) { count, ch in
                 if ch == "\n" { count += 1 }

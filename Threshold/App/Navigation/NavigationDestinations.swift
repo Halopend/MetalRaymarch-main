@@ -38,6 +38,7 @@ enum ExploreRailSection: String, CaseIterable, Codable, Hashable, Sendable {
 enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     /// Legacy decode-only value. Parameters now live under the Input workspace.
     case parameters = "Parameters"
+    /// Legacy route; formulas now live inside Primitives.
     case formula = "Formula"
     case primitives = "Primitives"
     case hands = "Hands"
@@ -49,8 +50,7 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     case performance = "Performance"
 
     static let allCases: [ShapeRailSection] = [
-        .formula, .primitives, .hands, .space,
-        .transformations, .bounding,
+        .primitives, .transformations, .space, .hands, .bounding,
     ]
 
     var icon: String {
@@ -103,13 +103,14 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
     case mapping = "Mapping"
     case grading = "Grading"
     case motion = "Cycling"
+    case surface = "Surface Effects"
     case atmosphere = "Atmosphere"
     case transition = "Transition"
     /// Legacy decode-only value. NavigationStore redirects it to Input.
     case reactive = "Reactive"
 
     static let allCases: [VisualizationsRailSection] = [
-        .color, .mapping, .atmosphere, .grading, .motion, .transition,
+        .color, .mapping, .surface, .atmosphere, .grading, .motion, .transition,
     ]
 
     /// A safe destination when opening the top-level Look workspace. Older
@@ -139,6 +140,7 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
         case .mapping: return "target"
         case .grading: return "camera.filters"
         case .motion: return "sparkles"
+        case .surface: return "lightbulb.2"
         case .atmosphere: return "cloud.fog.fill"
         case .transition: return "timer"
         case .reactive: return "waveform.path.ecg"
@@ -212,45 +214,30 @@ enum MusicRailSection: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-/// How a scene is contained in the room — the headline framing over the two
-/// mutually-exclusive grounding modes (Bounding Shape vs surroundings
-/// containment). This is the concept that distinguishes an intentionally
-/// *unbounded* Mixed scene from a bounded one:
+/// How a scene is contained in the room. This is the concept that
+/// distinguishes an intentionally *unbounded* Mixed scene from a bounded one:
 ///
 ///  - `.bounded`      — a bounding shape holds the fractal. The safe default:
 ///                      big/overwhelming fractals stay pre-gated behind a shape.
 ///  - `.space`        — an authored room-sized box holds the fractal in world
 ///                      space without depending on a scanned environment.
-///  - `.surroundings` — no bounding shape; the fractal conforms to the scanned
-///                      room (Scrunch), grounding it to real surfaces. Best in
-///                      Mixed immersion.
-///  - `.environment`  — no bounding shape; Shell mode renders only near scanned
-///                      walls/objects, leaving open space empty.
 ///  - `.free`         — no containment; the fractal fills the space unbounded.
 ///
 /// Derived from the underlying enable flags (all scene-persisted), so it needs
 /// no separate saved field — a scene records its mode simply by saving its
-/// Bounding Shape / Scrunch toggles.
+/// Bounding Shape / Bound to Space toggles.
 enum MixedContainment: String, CaseIterable, Identifiable {
     case bounded = "Shape"
     case space = "Room"
-    case surroundings = "Surroundings"
-    case environment = "Environment"
     case free = "Open"
     /// Derived, read-only override state: multiple containment systems are on
     /// at once. Only reachable by flipping the individual side/quick toggles
     /// (the top-bar picker is mutually exclusive); tapping it in the picker is a
-    /// no-op. Pick Shape/Surroundings/Environment/Free to snap back to a
+    /// no-op. Pick Shape/Room/Open to snap back to a
     /// single mode.
     case custom = "Custom"
 
     var id: String { rawValue }
-
-    /// Shell is a variation of the Surroundings mode, selected inside its card.
-    /// The top-level picker therefore presents one choice for both states.
-    var pickerMode: MixedContainment {
-        self == .environment ? .surroundings : self
-    }
 
     var help: String {
         switch self {
@@ -258,10 +245,6 @@ enum MixedContainment: String, CaseIterable, Identifiable {
             return "Clip the fractal to a chosen shape to give it a clear outer edge."
         case .space:
             return "Fit the fractal to your scanned room. Fallback dimensions apply until room tracking is ready."
-        case .surroundings:
-            return "Let the fractal respond to nearby walls and objects. Choose Scrunch or Shell in the card below."
-        case .environment:
-            return "Show the fractal as a shell on scanned walls and objects, leaving open space empty."
         case .free:
             return "No outer limit. The fractal can fill outward freely."
         case .custom:
@@ -277,7 +260,6 @@ enum MixedContainment: String, CaseIterable, Identifiable {
         switch self {
         case .bounded: return .shape
         case .space: return .space
-        case .surroundings, .environment: return .surroundings
         case .free, .custom: return nil
         }
     }
@@ -315,29 +297,13 @@ enum SettingsSubTab: String, CaseIterable, Identifiable, Codable, Hashable, Send
 enum SaveChoice {
     case resetLocation
     case presetCustomName
-    case presetWithPreview
 }
 
-enum RendererModeOption: String, CaseIterable {
-    case fragment = "Fragment"
-    case adaptiveCompute = "Adaptive Compute"
-
-    var tileSize: Int {
-        switch self {
-        case .fragment: return 0
-        case .adaptiveCompute: return 8
-        }
-    }
-
-    static func from(tileSize: Int) -> RendererModeOption {
-        switch tileSize {
-        case 8:
-            return .adaptiveCompute
-        default:
-            return .fragment
-        }
-    }
-}
+// RendererModeOption was removed with the Renderer Mode picker: the product
+// renders with a single fragment path on every platform, so there is no
+// renderer "mode" left to pick. The old 8×8 compute opt-in (tileSize == 8)
+// was a Vision Pro-only experimental path whose controls were inert
+// everywhere else; tileSize is now pinned to 0 (fragment).
 
 enum QualityGoalPreference: Int, CaseIterable {
     case simplified = 0
