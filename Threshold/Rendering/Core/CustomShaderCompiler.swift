@@ -159,7 +159,7 @@ actor CustomShaderCompiler {
     /// that thread is a Swift cooperative-pool thread; starving the pool on
     /// visionOS makes the app miss the compositor's frame deadline and the
     /// system kills it with no Swift trace. This bites precisely on a *fresh*
-    /// custom-shader activation — e.g. opening a `.threshscene`/`.threshfx` from
+    /// custom-shader activation — e.g. opening a `.thresh`/`.threshfx` from
     /// Finder — because an already-active formula is a cache hit that never
     /// recompiles (which is why the currently-loaded scene appears to "work"
     /// while every other custom scene crashes on external load). The async API

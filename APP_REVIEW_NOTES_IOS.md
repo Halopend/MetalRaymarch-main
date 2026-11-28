@@ -71,7 +71,7 @@ Apple Music access is requested when the user connects or uses its library or
 playback features.
 
 For an import demonstration, use the bundled sample scene
-`Accidental Sphere Projection.threshscene` or the standalone formula
+`Accidental Sphere Projection.thresh` or the standalone formula
 `SampleSphereFold.threshfx`, available in the app's example resources. No
 external sample file is needed for the typical first session.
 

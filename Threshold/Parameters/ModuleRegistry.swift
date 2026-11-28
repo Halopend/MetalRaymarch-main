@@ -5,7 +5,7 @@
 //  A module system for loading typed/keyed scene params, and the scene-side data
 //  types that carry them.
 //
-//  Background: a `.threshscene` is a flat `FractalPreset` blob — every field is a
+//  Background: a `.thresh` scene is a flat `FractalPreset` blob — every field is a
 //  named property with no notion of which *domain* (space, lighting, color…) it
 //  belongs to. This adds an additive, backward-compatible layer on top of that: a
 //  scene can carry a `modules` dictionary keyed by a MODULE TYPE KEY, each holding

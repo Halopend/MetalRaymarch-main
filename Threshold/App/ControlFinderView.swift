@@ -235,7 +235,7 @@ struct ControlFinderDestination: Identifiable {
         settingsDestination(
             .export,
             description: "Export the current setup, saved presets, formulas, and animations.",
-            keywords: ["share", "file", "scene", "preset", "animation", "threshscene", "threshfx"]
+            keywords: ["share", "file", "scene", "preset", "animation", "thresh", "threshscene", "threshfx"]
         ),
         settingsDestination(
             .advanced,

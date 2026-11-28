@@ -8,8 +8,9 @@ import AppKit
 ///
 /// Dispatches a Threshold document URL to a live GPU render of the fractal it
 /// describes, with graceful fallbacks so a preview is never blank:
-///   * `.threshscene` / `.threshmp`  → decode `FractalPreset`, render live.
-///   * `.threshanim` / `.threshanimv`→ info card (live keyframe render = M3).
+///   * `.thresh` (legacy `.threshscene` / `.threshmp`) → decode `FractalPreset`,
+///     render live.
+///   * `.threshanim` (legacy `.threshanimv`) → info card (live keyframe render = M3).
 ///   * `.threshfx`                   → info card (embedded-formula render = M3).
 /// Fallback order for scenes: live render → branded info card drawn with
 /// Core Graphics.

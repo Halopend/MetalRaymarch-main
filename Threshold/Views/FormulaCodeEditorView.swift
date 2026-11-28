@@ -584,7 +584,7 @@ private struct FormulaEditorContent: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Text("Have a file to share too? Send the original Threshold file—such as .threshfx or .threshscene—through Files, AirDrop, or your normal feedback channel. Include the device, macOS version, active formula, and steps to reproduce; no performance-report file is needed.")
+                Text("Have a file to share too? Send the original Threshold file—such as .threshfx or .thresh—through Files, AirDrop, or your normal feedback channel. Include the device, macOS version, active formula, and steps to reproduce; no performance-report file is needed.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
 

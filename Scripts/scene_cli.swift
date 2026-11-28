@@ -17,7 +17,7 @@ Compress scene files in place as standard gzip, preserving filenames and exact
 JSON contents. Gzip files are verified and skipped. Files in the earlier private
 THRSCN01 envelope are rewritten as gzip so outside tools can read them, even when
 that costs a few bytes. Plain JSON files that would grow stay JSON.
-Supported: .thresh, .threshscene, .threshmp, .threshanim, .threshanimv
+Supported: .thresh, .threshanim (and the legacy .threshscene, .threshmp, .threshanimv)
   --recursive   Include subfolders (hidden files and symlinks are skipped).
   --dry-run     Report conversions and savings without writing files.
   --help        Show this help.

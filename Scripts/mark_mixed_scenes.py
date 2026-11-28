@@ -2,7 +2,7 @@
 """Validate or stamp `"mixedModeScene": true` in Threshold/Examples/Mixed.
 
 Xcode's synchronized folders flatten bundled resources into the app-bundle
-root, so the runtime can't tell which folder a .threshscene shipped in. The
+root, so the runtime can't tell which folder a scene file shipped in. The
 Mixed browse section instead keys off the `mixedModeScene` field in the file.
 Scenes SAVED while Mixed immersion is active get the flag automatically; run
 this script after dropping older scene files into Examples/Mixed:
@@ -30,7 +30,7 @@ if not root.is_dir():
 
 changed = 0
 unmarked = []
-for path in sorted(root.rglob("*.threshscene")):
+for path in sorted(p for p in root.rglob("*") if p.suffix.lower() in (".thresh", ".threshscene", ".threshmp")):
     contents = path.read_bytes()
     if contents.startswith(b"THRSCN"):
         sys.exit(f"{path.name} uses the old private envelope; convert it first with "

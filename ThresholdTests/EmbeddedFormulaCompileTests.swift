@@ -3,7 +3,7 @@
 //  ThresholdTests
 //
 //  The strongest guard for EXTERNAL loading of scenes whose distance estimator
-//  is *embedded* (custom-fractal `.threshfx` / `.threshscene` carrying an
+//  is *embedded* (custom-fractal `.threshfx` / `.thresh` carrying an
 //  `EmbeddedFormula`, and space-warp `.threshfx`). Decoding such a file is only
 //  half the story — the renderer must compile the embedded Metal DE source into
 //  an `MTLLibrary` at activation time (Renderer.activateEmbeddedFormula ->
@@ -60,8 +60,7 @@ struct EmbeddedFormulaCompileTests {
         // Polychora 24-Cell sample; it must compile through the runtime path,
         // not merely decode.
         let presetDirectories = ["Scenes", "Mixed", "Custom Scene Example", "Music Presets"]
-        for url in files(withExtension: "threshscene", in: presetDirectories)
-                 + files(withExtension: "threshmp", in: presetDirectories) {
+        for url in files(withExtension: "thresh", in: presetDirectories) {
             let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)
             if let formula = preset.embeddedFormula {
                 result.append((url.lastPathComponent, formula))
@@ -244,8 +243,7 @@ struct EmbeddedFormulaCompileTests {
     private static func collectCompileCases() -> [EmbeddedFormulaCompileCase] {
         let presetDirectories = ["Scenes", "Mixed", "Custom Scene Example", "Music Presets"]
         var cases: [EmbeddedFormulaCompileCase] = []
-        for url in files(withExtension: "threshscene", in: presetDirectories)
-                 + files(withExtension: "threshmp", in: presetDirectories) {
+        for url in files(withExtension: "thresh", in: presetDirectories) {
             cases.append(.init(sourceName: url.lastPathComponent, fileURL: url, decodeAsKind: .preset))
         }
         for url in files(withExtension: "threshfx", in: presetDirectories + ["Formulas"]) {

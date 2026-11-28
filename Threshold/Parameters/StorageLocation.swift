@@ -10,9 +10,9 @@
 //  independent of the mode.
 //
 //      <root>/
-//        ├── Scenes/            (.threshscene)
-//        ├── Music Presets/     (.threshmp)
-//        └── Animations/        (.threshanim / .threshanimv)
+//        ├── Scenes/            (.thresh; legacy .threshscene / .threshmp)
+//        ├── Music Presets/     (legacy folder, scanned for scenes)
+//        └── Animations/        (.threshanim; legacy .threshanimv)
 //
 //  Local root  : App sandbox  Documents/Threshold/
 //  iCloud root : the ubiquity container's Documents/ (browseable in Files.app)

@@ -181,7 +181,7 @@ to capture live settings (including Cone Marching). **Save** updates that scene
 without changing its ID. Built-in edits live in the user library.
 
 Choose **Prepare Scene Export**, then **Share Exported Snapshot** to save the draft
-as a `.threshscene` file. Add it to `Threshold/Examples/Scenes` to ship it with
+as a `.thresh` file. Add it to `Threshold/Examples/Scenes` to ship it with
 the app; synchronized resources are discovered automatically. When replacing a
 bundled scene, replace its existing file and retain its ID rather than adding a
 second file with the same ID. Rebuild with `Scripts/build.sh mac`.

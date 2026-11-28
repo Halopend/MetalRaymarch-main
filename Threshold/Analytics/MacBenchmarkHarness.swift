@@ -876,7 +876,7 @@ enum MacBenchmarkHarness {
         if name == "Mandelbox" || name == "__default__"
             || name.caseInsensitiveCompare("start") == .orderedSame {
             // The app's startup scene is a built-in mandelbox default, not a
-            // bundled .threshscene, so resolve it directly.
+            // bundled .thresh scene, so resolve it directly.
             return PresetManager.mandelboxDefaultPreset()
         }
         return nil

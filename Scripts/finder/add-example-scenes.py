@@ -48,10 +48,11 @@ def main(paths):
         return 1
     for name in paths:
         source = Path(name)
-        if source.suffix.lower() not in ('.threshscene', '.thresh'):
+        if source.suffix.lower() not in ('.thresh', '.threshscene', '.threshmp'):
             skipped.append(f'{source.name}: not a Threshold scene file')
             continue
-        target = DESTINATION / source.name
+        # Examples ship with the canonical extension; legacy aliases are renamed.
+        target = DESTINATION / (source.stem + '.thresh')
         try:
             # Avoid requesting source access when this example is already present.
             if target.exists():

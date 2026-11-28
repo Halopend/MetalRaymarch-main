@@ -590,7 +590,7 @@ actor Renderer {
             }
 
             // If an embedded formula was already registered (e.g. opening a
-            // custom .threshscene/.threshfx from Finder, which opens the
+            // custom .thresh/.threshfx from Finder, which opens the
             // immersive space with `activeEmbeddedFormula` already set), activate
             // it so the renderer compiles the custom MTLLibrary instead of
             // rendering fog/sky only.

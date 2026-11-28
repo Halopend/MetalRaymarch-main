@@ -16,7 +16,7 @@ extension AppModel {
     /// embedded-formula install, pipeline prep, eased parameter transition,
     /// gesture overrides, and a settings-changed notification so any live UI
     /// reloads its cache. Shared by the keyboard scene-switch shortcut, the
-    /// in-app browse UI, and external file imports (`.threshscene`/`.threshfx`)
+    /// in-app browse UI, and external file imports (`.thresh`/`.threshfx`)
     /// so all entry points stay in lockstep.
     @MainActor
     func loadStaticScene(

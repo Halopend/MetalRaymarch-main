@@ -14,7 +14,7 @@ Prioritized performance-debt backlog + phased plan. Companion to
 - Canonical scene = the named benchmark scene **"Stress test"** (driven by
   `Scripts/perf-gate.sh` via `THRESHOLD_BENCHMARK_SCENES="Stress test"`; baselined
   in `Baselines/mac-stress-1080p-accel-{on,off}.json` + `Baselines/png-accel-*/Stress test.png`).
-  There is no `Stress_test.threshscene` file — the harness resolves the scene by
+  There is no `Stress_test.thresh` file — the harness resolves the scene by
   name from the bundled presets. **19.4 ms @ 1080p** on this Mac, byte-identical PNGs across runs.
 - Heaviest scene = **Bulatov limit set, ~40 ms**.
 - Both are **ALU-bound (~68–70%** of GPU time in ALU, windowed counters). Not
@@ -68,7 +68,7 @@ Prioritized performance-debt backlog + phased plan. Companion to
   GPU thermal noise. Until fixed, only compare runs whose steps counters match,
   or A/B inside one launch via plan mode.
 - Benchmark launches resolve scenes hermetically: `perf-gate.sh` stages
-  `Baselines/scenes/*.threshscene` into a temp store and points the app at it
+  `Baselines/scenes/*.thresh` into a temp store and points the app at it
   with `THRESHOLD_BENCHMARK_STORE_ROOT` (unsigned debug builds cannot see an
   iCloud-mode user store, which silently dropped "Stress test" from the catalog).
 - PNG captures are now fog-deterministic: the fog hue-cycle phase integrates

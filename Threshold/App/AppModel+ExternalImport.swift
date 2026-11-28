@@ -2,7 +2,7 @@
 //  AppModel+ExternalImport.swift
 //  Threshold
 //
-//  Open-file flow (.threshscene / .threshmp / .threshanim / .threshfx):
+//  Open-file flow (.thresh / .threshanim / .threshfx, plus legacy aliases):
 //  open -> background decode -> direct load when already in the active store,
 //  otherwise preview (with restore-on-cancel) -> import commit.
 //  Kept outside AppModel so the app coordinator remains focused.

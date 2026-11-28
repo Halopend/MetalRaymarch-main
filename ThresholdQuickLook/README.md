@@ -13,14 +13,14 @@ and are sandboxed (`com.apple.security.app-sandbox`, read-only user-selected fil
 
 ## What it renders
 
-Handles all five document UTIs (declared in `Threshold/App/Info.plist`):
+Handles every Threshold document type (declared in `Threshold/App/Info.plist`):
 
 | Ext | UTI | Behavior |
 |---|---|---|
-| `.threshscene` | `…threshold.scene` | **Live render** (built-in **and** embedded-DE); preview is **interactive** (drag = orbit, scroll = zoom) |
-| `.threshmp` | `…threshold.music-preset` | **Live render** (built-in + embedded-DE) + interactive |
+| `.thresh` (legacy `.threshscene`) | `…threshold.scene` | **Live render** (built-in **and** embedded-DE); preview is **interactive** (drag = orbit, scroll = zoom) |
+| `.threshmp` (legacy) | `…threshold.music-preset` | **Live render** (built-in + embedded-DE) + interactive |
 | `.threshanim` | `…threshold.animation` | Info card (live keyframe render = M3) |
-| `.threshanimv` | `…threshold.music-animation` | Info card (M3) |
+| `.threshanimv` (legacy) | `…threshold.music-animation` | Info card (M3) |
 | `.threshfx` | `…threshold.formula` | Info card (embedded-Metal render = M3) |
 
 Fallback order for scenes: **live render → branded info card**, so a preview is never blank.
@@ -42,7 +42,7 @@ decode FractalPreset → RenderSettings() → preset.apply(to:) → settings.sna
 into the appex's own `default.metallib` — identical GPU code to the app, loaded
 via `makeDefaultLibrary(bundle:)`.
 
-### Embedded distance estimators (custom `.threshscene` DEs)
+### Embedded distance estimators (custom `.thresh` DEs)
 
 Scenes whose `fractalType == .custom` carry an `embeddedFormula` with Metal DE
 source. For those, `HeadlessRenderer` calls the app's `CustomShaderCompiler`

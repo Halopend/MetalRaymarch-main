@@ -1081,18 +1081,14 @@ extension PresetManager {
         //
         // Classification lives inside each file (`mixedModeScene`,
         // `platformVisibility`), never in the folder name, so there is nothing
-        // to sniff for here. Legacy `.threshscene` / `.threshmp` and the
-        // canonical `.thresh` are all recognised.
+        // to sniff for here. Bundled examples use the canonical `.thresh`;
+        // legacy aliases are still recognised.
+        let sceneExtensions = Set(ThresholdExportFormat.scenePreset.readableExtensions)
         var urls: [URL] = []
         if let resourcePath = Bundle.main.resourcePath {
             let enumerator = FileManager.default.enumerator(atPath: resourcePath)
             while let file = enumerator?.nextObject() as? String {
-                let isPreset = file.hasSuffix(".threshscene")
-                    || file.hasSuffix(".threshscene.json")
-                    || file.hasSuffix(".threshmp")
-                    || file.hasSuffix(".threshmp.json")
-                    || file.hasSuffix(".thresh")
-                guard isPreset else { continue }
+                guard sceneExtensions.contains((file as NSString).pathExtension.lowercased()) else { continue }
                 urls.append(URL(fileURLWithPath: resourcePath).appendingPathComponent(file))
             }
         }

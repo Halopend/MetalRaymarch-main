@@ -5,7 +5,7 @@
 //  Adds runtime-compiled embedded formula support to the Renderer actor.
 //
 //  When an `EmbeddedFormula` is active (loaded from a `.threshfx`, `.threshanim`,
-//  or `.threshscene` file), the renderer compiles its Metal source via
+//  or `.thresh` file), the renderer compiles its Metal source via
 //  `CustomShaderCompiler` and routes pipeline lookups for
 //  `FractalModelType.custom` through the resulting `MTLLibrary`. Cache keys for
 //  custom-formula pipelines are prefixed with `CX{shortHash}_` so they coexist

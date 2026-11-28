@@ -3,7 +3,7 @@
 //  Threshold
 //
 //  Portable distance-estimator payload that can ship inside .threshfx, .threshanim,
-//  or .threshscene files. Carries Metal source for both DE variants
+//  or .thresh scene files. Carries Metal source for both DE variants
 //  (DE_<stem> + DE_<stem>_Dist) plus catalog-style parameter metadata.
 //
 //  The renderer compiles the embedded source at runtime into a separate MTLLibrary
@@ -165,7 +165,7 @@ struct FormulaShaderContract: Codable, Equatable, Sendable {
 
 /// A self-contained fractal distance estimator: Metal source + parameter metadata.
 ///
-/// The same payload is embedded inside `.threshfx`, `.threshanim`, and `.threshscene`
+/// The same payload is embedded inside `.threshfx`, `.threshanim`, and `.thresh`
 /// files under the shared `embeddedFormula` JSON key. When loaded, the renderer:
 ///   1. Validates the source (length, regex, forbidden tokens).
 ///   2. Registers an ephemeral entry in `FormulaCatalog` keyed to `FractalModelType.custom`.

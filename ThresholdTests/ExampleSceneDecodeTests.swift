@@ -3,7 +3,7 @@
 //  ThresholdTests
 //
 //  End-to-end guard for the EXTERNAL scene-loading pipeline: every shipped
-//  example file (.threshscene / .threshmp / .threshanim / .threshfx) must
+//  example file (.thresh / .threshanim / .threshfx) must
 //  decode through the SAME decoders the app uses when a user opens one of these
 //  files from Finder / Files / drag-drop (AppModel.openExternalFile ->
 //  PresetManager.decodePreset / AnimationManager.decodeScene /
@@ -35,8 +35,7 @@ struct ExampleSceneDecodeTests {
 
     /// Every Examples subfolder that ships scene/music presets. Mirrors the
     /// PresetManager bundle scan (Scenes + Mixed + Custom Scene Example), plus
-    /// "Music Presets" where the shipped `.threshmp` examples actually live —
-    /// without it the `.threshmp` non-empty check below never sees them.
+    /// "Music Presets", where the shipped music-reactive examples live.
     private static let sceneDirs = ["Scenes", "Mixed", "Custom Scene Example", "Music Presets"]
 
     private static func files(withExtension ext: String, in subdir: String) -> [URL] {
@@ -63,20 +62,20 @@ struct ExampleSceneDecodeTests {
 
     @Test("Examples directory is present and non-empty")
     func examplesDirectoryExists() {
-        let scenes = Self.files(withExtension: "threshscene", inAny: Self.sceneDirs)
-        let music = Self.files(withExtension: "threshmp", inAny: Self.sceneDirs)
+        let scenes = Self.files(withExtension: "thresh", inAny: Self.sceneDirs)
+        let music = Self.files(withExtension: "thresh", in: "Music Presets")
         let anims = Self.files(withExtension: "threshanim", in: "Animations")
         let fx = Self.files(withExtension: "threshfx", in: "Formulas")
-        #expect(!scenes.isEmpty, "no .threshscene example files found at \(Self.examplesDir.path)")
-        #expect(!music.isEmpty, "no .threshmp example files found")
+        #expect(!scenes.isEmpty, "no .thresh example files found at \(Self.examplesDir.path)")
+        #expect(!music.isEmpty, "no music preset example files found")
         #expect(!anims.isEmpty, "no .threshanim example files found")
         #expect(!fx.isEmpty, "no .threshfx example files found")
     }
 
-    @Test("Every .threshscene decodes as a FractalPreset (the .onOpenURL preset path)")
-    func threshscenesDecode() throws {
+    @Test("Every bundled scene decodes as a FractalPreset (the .onOpenURL preset path)")
+    func scenesDecode() throws {
         let decoder = Self.iso8601Decoder()
-        let files = Self.files(withExtension: "threshscene", inAny: Self.sceneDirs)
+        let files = Self.files(withExtension: "thresh", inAny: Self.sceneDirs)
         for url in files {
             let data = try Data(contentsOf: url)
             #expect(throws: Never.self, "FAILED to decode \(url.lastPathComponent)") {
@@ -85,23 +84,19 @@ struct ExampleSceneDecodeTests {
         }
     }
 
-    @Test("Every .threshmp decodes as a FractalPreset (music-preset path)")
-    func threshmpsDecode() throws {
-        let decoder = Self.iso8601Decoder()
-        let files = Self.files(withExtension: "threshmp", inAny: Self.sceneDirs)
-        for url in files {
-            let data = try Data(contentsOf: url)
-            #expect(throws: Never.self, "FAILED to decode \(url.lastPathComponent)") {
-                _ = try SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder)
-            }
-        }
-    }
+    /// Music Presets that ship on every platform. Tuned, Tunnel and pre were
+    /// plain `.thresh` files before the examples moved off `.threshmp`, so this
+    /// check never covered them; they are listed to keep their current
+    /// classification.
+    private static let unrestrictedMusicPresets: Set<String> = [
+        "CLOWNING_AROUND.thresh", "Tuned.thresh", "Tunnel.thresh", "pre_1C96A9D1.thresh",
+    ]
 
-    @Test("Every bundled music preset except CLOWNING AROUND is explicitly Mac-only")
+    @Test("Every bundled music preset except the unrestricted ones is explicitly Mac-only")
     func bundledMusicPresetsAreMacOnly() throws {
         let decoder = Self.iso8601Decoder()
-        let files = Self.files(withExtension: "threshmp", in: "Music Presets")
-            .filter { $0.lastPathComponent != "CLOWNING_AROUND.threshmp" }
+        let files = Self.files(withExtension: "thresh", in: "Music Presets")
+            .filter { !Self.unrestrictedMusicPresets.contains($0.lastPathComponent) }
         for url in files {
             let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)
             #expect(
@@ -114,9 +109,9 @@ struct ExampleSceneDecodeTests {
     @Test("CLOWNING AROUND carries no Mac requirement — it ships on every platform")
     func clowningAroundIsUnrestricted() throws {
         let decoder = Self.iso8601Decoder()
-        let files = Self.files(withExtension: "threshmp", in: "Music Presets")
-        guard let url = files.first(where: { $0.lastPathComponent == "CLOWNING_AROUND.threshmp" }) else {
-            Issue.record("CLOWNING_AROUND.threshmp is missing from the bundled Music Presets")
+        let files = Self.files(withExtension: "thresh", in: "Music Presets")
+        guard let url = files.first(where: { $0.lastPathComponent == "CLOWNING_AROUND.thresh" }) else {
+            Issue.record("CLOWNING_AROUND.thresh is missing from the bundled Music Presets")
             return
         }
         let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)
@@ -158,7 +153,7 @@ struct ExampleSceneDecodeTests {
         // (and the bundle flattens it anyway), so every Mixed example must
         // classify itself through `mixedModeScene`.
         let decoder = Self.iso8601Decoder()
-        let files = Self.files(withExtension: "threshscene", in: "Mixed")
+        let files = Self.files(withExtension: "thresh", in: "Mixed")
         #expect(!files.isEmpty, "expected shipped Mixed examples")
         for url in files {
             let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)

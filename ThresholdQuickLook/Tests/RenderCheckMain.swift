@@ -11,7 +11,7 @@ import simd
 // metallib (via the THRESHOLD_QL_METALLIB env seam in HeadlessRenderer). It
 // exercises the REAL extension render path — HeadlessRenderer.render(preset:)
 // including the runtime embedded-DE compile — over every bundled FractalPreset
-// document (.threshscene AND .threshmp):
+// document (.thresh, plus the legacy .threshscene and .threshmp):
 //   * ALL must render (non-nil): guards against a closure/compile/GPU
 //     regression that would make previews fall back or crash.
 //   * the well-framed allowlist must render NON-BLACK: guards against a camera/

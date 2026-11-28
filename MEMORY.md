@@ -13,7 +13,7 @@ Live Xcode project: **`Threshold.xcodeproj`**. The legacy project left Git at
 Real-time Metal ray marcher for **macOS, iPadOS, visionOS** (deployment target 26.0, Swift 6).
 GPL-3.0-or-later app code; imported formulas/shaders keep their own attribution headers
 (e.g. `Sources/HybridPKFraments/*.frag` = attributed community sources, **not referenced by app code** — reference material only).
-Core workflow: portable scenes/formulas (`.threshscene` / `.threshfx`) that embed a validated Metal distance estimator,
+Core workflow: portable scenes/formulas (`.thresh` / `.threshfx`) that embed a validated Metal distance estimator,
 compiled at runtime and grafted into the renderer. Unofficial bundle IDs say `com.puppypower.Threshold`.
 
 ## 2. Targets & build (all verified)
@@ -116,7 +116,7 @@ compiled at runtime and grafted into the renderer. Unofficial bundle IDs say `co
   quaternionJulia=6, octahedron=11, mengerSphere=14, theliPseudoKleinian=15, kleinian=17, boxFoldMandelbulb=18,
   constructionPrimitive=23, **custom=1000**. Source of truth `Threshold/Formulas/catalog.json` (v1) loaded by
   `FormulaCatalog`; parallel registry `FractalTypeRegistry` with lock-protected overlay for the dynamic `.custom` descriptor.
-- **`EmbeddedFormula`** payload (also embedded in `.threshscene`/`.threshanim` under key `embeddedFormula`;
+- **`EmbeddedFormula`** payload (also embedded in `.thresh`/`.threshanim` under key `embeddedFormula`;
   standalone wrapper `EmbeddedFormulaContainer{version:1, formula}`): `schemaVersion(=1)`, `kind` (fractal|spaceWarp),
   id/name/category/author, `functionStem`, `metalSource`, `params: [FormulaParamDescriptor]`, defaults.
   `sourceHash` = SHA256("stem|metalSource"); `==` compares id+sourceHash only. `validate()` enforces: schema ≤1,
@@ -176,12 +176,12 @@ compiled at runtime and grafted into the renderer. Unofficial bundle IDs say `co
 
 ## 6. File formats & storage
 
-- Canonical extension map (`ThresholdExportFormat`, PresetManager.swift): `.threshscene` = scenePreset (FractalPreset,
-  no music mappings) · `.threshmp` = musicPreset (FractalPreset **with** audio mappings) · `.threshanim` = AnimationScene ·
-  `.threshanimv` = AnimationScene with attachedSong · `.threshfx` = `EmbeddedFormulaContainer`. All JSON (ISO8601;
-  store files prettyPrinted+sortedKeys; bundled assets also accepted as `*.json`).
-  **README mentions `.threshlive` — no such format exists in code** (README/code discrepancy; "live" in
-  AnimationManager means live-recording sessions of render settings).
+- Canonical extension map (`ThresholdExportFormat`, PresetManager.swift): `.thresh` = scenePreset (FractalPreset, with
+  or without music mappings) · `.threshanim` = AnimationScene (with or without attachedSong) · `.threshfx` =
+  `EmbeddedFormulaContainer`. Read-only legacy aliases: `.threshscene`/`.threshmp` → scene, `.threshanimv` → animation.
+  Scene and animation files are gzip-compressed JSON (ISO8601, compact, sortedKeys) or plain JSON; `.threshfx` is
+  plain JSON. All bundled examples use the canonical extensions.
+  ("Live" in AnimationManager means live-recording sessions of render settings; there is no `.threshlive` format.)
 - `StorageLocation` (@MainActor singleton): mode `local`/`iCloud` ("Storage.mode"); subdirs
   `Scenes/`, `Music Presets/`, `Animations/`, `Settings/`, `Formulas/`; local root `Documents/Threshold/`,
   iCloud root = ubiquity container Documents/; **`Backups/` always local** (Documents/Backups/, PresetManager
@@ -251,8 +251,7 @@ compiled at runtime and grafted into the renderer. Unofficial bundle IDs say `co
   deliberately not initialized during launch/connect; simulator rejected.
 - Session: iOS/visionOS `.playAndRecord` + route/interruption observers (debounced restart, max 3/10 s); macOS
   `MacMicrophonePreflight` probes CoreAudio **before** touching `AVAudioEngine.inputNode` (uncatchable ObjC exception otherwise).
-- `.threshmp` = full `FractalPreset` JSON chosen by `PresetManager.exportPresetFile` when
-  `hasMusicReactiveMappings`; in-tab saved presets are a different type (`MusicReactivePreset`, UserDefaults) — not the file format.
+- Music-reactive scenes are ordinary `.thresh` files whose `FractalPreset` carries audio mappings; in-tab saved presets are a different type (`MusicReactivePreset`, UserDefaults) — not the file format.
 
 ## 9. Animation & gestures
 
@@ -281,7 +280,7 @@ compiled at runtime and grafted into the renderer. Unofficial bundle IDs say `co
   `CustomShaderCompiler.synthesizeSource` cached by `sourceHash`); animations/formulas → CG info cards;
   `PreviewViewController` adds `InteractiveFractalView` (MTKView drag=orbit, scroll=zoom). `RenderKitStubs` keeps appex SwiftUI-free.
   `ql_render_check.sh` builds a shaders.metallib + compiles `RenderCheckMain` (swiftc) and asserts: every bundled
-  `.threshscene`/`.threshmp` renders non-nil; an 18-scene allowlist non-black (mean luminance ≥12); custom-DE nil renders
+  `.thresh` scene (legacy `.threshscene`/`.threshmp` also accepted) renders non-nil; an 18-scene allowlist non-black (mean luminance ≥12); custom-DE nil renders
   SKIPPED (not failed) on GitHub's paravirtual GPU. Metal toolchain found under `~/Library/Developer/DVTDownloads/MetalToolchain/mounts`.
 - Analytics: `UsageAnalytics` opt-in (default OFF); ~1 Hz sampling; aggregate feature distributions + avgFPS → CloudKit
   **public DB** "UsageSnapshot" every 300 s active use; explicit "Submit report" sends redacted PerformanceReport

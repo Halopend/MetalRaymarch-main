@@ -13,7 +13,7 @@ guard CommandLine.arguments.count == 3 else {
 }
 let source = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
 let staged = URL(fileURLWithPath: CommandLine.arguments[2])
-guard ["thresh", "threshscene"].contains(source.pathExtension.lowercased()) else {
+guard ["thresh", "threshscene", "threshmp"].contains(source.pathExtension.lowercased()) else {
     fail("Select a Threshold scene file.")
 }
 
