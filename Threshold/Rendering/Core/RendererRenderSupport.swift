@@ -454,7 +454,8 @@ extension Renderer {
             renderQuality: frameBreakdown.renderQuality,
             physicalPixels: frameBreakdown.physicalPixels,
             now: CACurrentMediaTime(),
-            transient: frameBreakdown.fallbackPipeline
+            transient: frameBreakdown.fallbackPipeline,
+            sceneGeneration: frameBreakdown.sceneGeneration
         )
         Self.recordFramePerf(
             frameTimeSeconds: frameTimeSeconds,

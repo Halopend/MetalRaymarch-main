@@ -33,9 +33,11 @@
 //  Settling: the compositor ramps the drawable to a new quality "over a set
 //  duration" (layer_renderer.h) that it does not publish. Rather than guess that
 //  duration, `DrawableSettleTracker` watches the physical size frame by frame
-//  and GPU samples are only accepted once the size has started moving and then
-//  held still for `settleStableFrames` frames (with a bounded fallback so a size
-//  that never settles cannot blind the governor).
+//  and GPU samples are only accepted once the size has moved since the change
+//  and then held still for `settleStableFrames` frames (with a bounded fallback
+//  so a size that never moves or never settles cannot blind the governor). A
+//  late resize at the same quality withdraws the settle and purges samples
+//  drawn at the stale size.
 //
 //  Why it stays smooth and quiet:
 //  - Shedding is proportional to the overshoot with a per-step cap; recovery is
@@ -86,8 +88,8 @@ struct AdaptiveRenderQualityTuning: Sendable {
     var recoverStep: Float = 0.02
     /// Smallest GPU-path shed step.
     var minShedStep: Float = 0.02
-    /// Minimum spacing before a GPU-path recovery. Waived once when the user
-    /// raises the ceiling.
+    /// Minimum spacing before a GPU-path recovery. Waived for the climb that
+    /// follows the user raising the ceiling.
     var gpuRecoverInterval: CFTimeInterval = 1.0
     /// One recovery may at most multiply the shaded pixels by this. The cost
     /// prediction is a straight line through measured points; this bounds how
@@ -105,13 +107,15 @@ struct AdaptiveRenderQualityTuning: Sendable {
     /// is not mistaken for settled (UNVERIFIED: the compositor ramp cadence is
     /// undocumented; the probe log's `rampMs` measures it).
     var settleStableFrames: Int = 10
-    /// If the physical size has not moved this long after a quality change,
-    /// the new quality maps to the same size (or the compositor ignored it):
-    /// treat the ramp as started so stability alone can settle it.
-    var rampStartTimeout: CFTimeInterval = 0.25
-    /// Upper bound on waiting for the size to settle. If it never holds still
-    /// (for example gaze-dependent foveation resizing every frame), samples are
-    /// accepted after this long, each tagged with the size it was drawn at.
+    /// Upper bound on waiting for the size to settle. Samples are accepted
+    /// after this long, each tagged with the size it was drawn at, if the size
+    /// never holds still (for example gaze-dependent foveation resizing every
+    /// frame) or never moves (the new quality maps to the same size). A size
+    /// that has not moved is NOT taken as settled any sooner: the compositor's
+    /// ramp start delay is undocumented, and old-size samples judged as the
+    /// new quality's cost are exactly the error the settle exists to prevent.
+    /// A ramp that starts even later than this is caught when the size moves:
+    /// the settle is withdrawn and samples at the stale size are purged.
     var maxSettleWait: CFTimeInterval = 1.0
     /// Samples kept by the filter, and how many it needs before it reports.
     var filterWindow: Int = 30
@@ -130,6 +134,18 @@ struct AdaptiveRenderQualityTuning: Sendable {
     /// least this fraction of the current pixel count. Two points a few percent
     /// apart turn filter noise into a meaningless slope.
     var slopeMinPixelSpan: Double = 0.1
+    /// A recovery is sized by the fitted line (instead of the all-per-pixel
+    /// bound) only with at least this many operating points...
+    var recoverFitMinPoints: Int = 3
+    /// ...spanning this fraction of the current pixel count...
+    var recoverSlopeMinPixelSpan: Double = 0.25
+    /// ...lying within this RMS fraction of the current GPU time of the line...
+    var recoverFitMaxResidual: Double = 0.05
+    /// ...and with at least this share of the current GPU time per-pixel. A
+    /// near-zero slope is where filter noise or a scene change does the most
+    /// damage (the line then allows any resolution), and where the bound costs
+    /// least (a near-fixed cost climbs geometrically under it anyway).
+    var recoverMinPerPixelShare: Double = 0.15
     /// Operating points (pixels, GPU ms) kept for the cost fit.
     var costPointCapacity: Int = 6
     /// If the cost at the current quality moves by more than this fraction
@@ -203,6 +219,18 @@ struct QualityPixelMap: Equatable, Sendable {
     /// Two points (necessarily with distinct pixel counts) define the relation.
     var isUsable: Bool { points.count >= 2 }
 
+    /// Adds the point only if it keeps every existing point (no point at the
+    /// same quality, pixels strictly between its neighbours). For pairs that
+    /// may be stale (`DrawableSettleTracker.Settled.measured == false`).
+    mutating func recordIfConsistent(quality: Float, pixels: Double) {
+        guard quality.isFinite, quality > 0, pixels.isFinite, pixels > 0 else { return }
+        let consistent = points.allSatisfy {
+            abs($0.quality - quality) >= Self.sameQuality
+                && ($0.quality < quality ? $0.pixels < pixels : $0.pixels > pixels)
+        }
+        if consistent { record(quality: quality, pixels: pixels) }
+    }
+
     mutating func record(quality: Float, pixels: Double) {
         guard quality.isFinite, quality > 0, pixels.isFinite, pixels > 0 else { return }
         points.removeAll {
@@ -268,6 +296,18 @@ struct QualityPixelMap: Equatable, Sendable {
 
 /// Watches the physical size of each frame's drawable to tell when the
 /// compositor has finished ramping to the requested quality.
+///
+/// "Settled by stability" needs evidence: the size must have MOVED since the
+/// quality change and then held still for `settleStableFrames`. A size that
+/// has not moved proves nothing (the compositor may not have started its
+/// ramp yet; its start delay is undocumented), so such a change is accepted
+/// only through the `maxSettleWait` bound, it never sets the measured ramp
+/// time, and its (quality, old size) pair is reported as unmeasured: the map
+/// may add it only where it contradicts no measured point. If the size moves again
+/// after a settle was reported at the same quality (a ramp that started after
+/// `maxSettleWait`, or a second ramp phase), the settle is withdrawn and the
+/// new settled size is reported, so the map and the GPU filter end up
+/// describing the size the quality really produces.
 struct DrawableSettleTracker: Sendable {
     /// Quality applied to the layer for the frames being observed.
     private(set) var quality: Float?
@@ -276,50 +316,84 @@ struct DrawableSettleTracker: Sendable {
     /// Consecutive frames the physical size has held at `pixels`.
     private(set) var stableFrames = 0
     /// Seconds from the last quality change until the size settled (the
-    /// measured compositor ramp), or nil until one has been measured.
+    /// measured compositor ramp), or nil until one has been measured. Only
+    /// set by a settle where the size actually moved.
     private(set) var lastRampSeconds: CFTimeInterval?
     private var qualityChangedAt: CFTimeInterval = 0
-    private var pixelsAtQualityChange: Int?
+    /// Start of the `maxSettleWait` bound: the quality change, restarted when
+    /// a settle is withdrawn or a ramp starts after the bound had run out, so
+    /// a late ramp is not accepted mid-way through by the expired bound.
+    private var settleWaitStart: CFTimeInterval = 0
     private var lastPixelChangeAt: CFTimeInterval = 0
-    private var rampStarted = false
+    /// The size has changed since the last quality change. Every such change
+    /// also resets `stableFrames`, so the stable run this gates always starts
+    /// after the quality change: a long run at the old size never counts.
+    private var sizeMovedSinceChange = false
     private var reportedSettled = false
 
-    /// Records one frame. Returns the settled (quality, pixels) pair the first
-    /// frame the size is known to have settled at this quality.
+    /// A settled drawable: the quality and the physical pixels it settled at.
+    struct Settled: Equatable, Sendable {
+        var quality: Float
+        var pixels: Int
+        /// True when the size moved after the quality change and then held
+        /// (settled by stability). False when the `maxSettleWait` bound ran
+        /// out with the size unmoved: either the quality maps to the same size
+        /// or the compositor has not started its ramp yet.
+        var measured: Bool
+    }
+
+    /// Records one frame. Returns the settled drawable the first frame the
+    /// size is known to have settled at this quality (or the bound ran out
+    /// with it unmoved), and again if it later settles at a different size
+    /// for the same quality.
     mutating func observe(quality: Float, pixels: Int, now: CFTimeInterval,
-                          tuning: AdaptiveRenderQualityTuning) -> (quality: Float, pixels: Int)? {
+                          tuning: AdaptiveRenderQualityTuning) -> Settled? {
         if self.quality.map({ abs($0 - quality) > 0.0005 }) ?? true {
             self.quality = quality
             qualityChangedAt = now
-            pixelsAtQualityChange = self.pixels ?? pixels
-            rampStarted = false
+            settleWaitStart = now
+            sizeMovedSinceChange = false
             reportedSettled = false
         }
         if pixels != self.pixels {
+            // The very first frame is not a move: there is no earlier size.
+            if self.pixels != nil {
+                let lateRampStart = !sizeMovedSinceChange && now - settleWaitStart >= tuning.maxSettleWait
+                if reportedSettled || lateRampStart { settleWaitStart = now }
+                sizeMovedSinceChange = true
+                // A settle already reported at this quality described another
+                // size: withdraw it so the size it settles at now is reported.
+                reportedSettled = false
+            }
             self.pixels = pixels
             stableFrames = 0
             lastPixelChangeAt = now
         } else {
             stableFrames += 1
         }
-        if !rampStarted,
-           pixels != pixelsAtQualityChange || now - qualityChangedAt >= tuning.rampStartTimeout {
-            rampStarted = true
+        guard !reportedSettled else { return nil }
+        if settledByStability(tuning: tuning) {
+            reportedSettled = true
+            lastRampSeconds = lastPixelChangeAt - qualityChangedAt
+            return Settled(quality: quality, pixels: pixels, measured: true)
         }
-        guard !reportedSettled, settledByStability(tuning: tuning) else { return nil }
-        reportedSettled = true
-        lastRampSeconds = max(0, lastPixelChangeAt - qualityChangedAt)
-        return (quality, pixels)
+        if !sizeMovedSinceChange, now - settleWaitStart >= tuning.maxSettleWait {
+            // Reported (so a later move withdraws it and restarts the bound),
+            // but not as a measurement.
+            reportedSettled = true
+            return Settled(quality: quality, pixels: pixels, measured: false)
+        }
+        return nil
     }
 
-    /// The size moved (or was given time to) and then held still.
+    /// The size moved after the quality change and then held still.
     func settledByStability(tuning: AdaptiveRenderQualityTuning) -> Bool {
-        rampStarted && stableFrames >= max(1, tuning.settleStableFrames)
+        sizeMovedSinceChange && stableFrames >= max(1, tuning.settleStableFrames)
     }
 
     func isSettled(now: CFTimeInterval, tuning: AdaptiveRenderQualityTuning) -> Bool {
         guard quality != nil else { return false }
-        return settledByStability(tuning: tuning) || now - qualityChangedAt >= tuning.maxSettleWait
+        return settledByStability(tuning: tuning) || now - settleWaitStart >= tuning.maxSettleWait
     }
 
     /// Whether a GPU sample drawn at `samplePixels` describes the settled
@@ -485,7 +559,8 @@ enum AdaptiveRenderQualityLaw {
         var pixels: Double? = nil
         /// Learned quality -> physical pixel relation.
         var pixelMap = QualityPixelMap()
-        /// The user just raised the ceiling: recovery skips its cooldown once.
+        /// The user raised the ceiling and the climb toward it is still under
+        /// way: recovery skips its cooldown.
         var recoverCooldownWaived = false
     }
 
@@ -503,12 +578,19 @@ enum AdaptiveRenderQualityLaw {
         return interval * 1000.0 * tuning.gpuBudgetFraction
     }
 
-    /// GPU ms per pixel (model unit), least-squares fitted through the current
-    /// point and `points`, clamped between 0 (all fixed cost) and
-    /// `gpuMs / pixels` (no fixed cost). Nil until the points span
-    /// `slopeMinPixelSpan` of the current pixel count.
-    static func costSlope(model: QualityPixelModel, gpuMs: Double, points: [CostPoint],
-                          tuning: AdaptiveRenderQualityTuning) -> Double? {
+    /// Least-squares line through the current point and `points` (model unit).
+    struct CostFit {
+        /// Unclamped fitted GPU ms per pixel.
+        var slope: Double
+        /// Points behind the fit, the current one included.
+        var count: Int
+        /// Pixel span of the points as a fraction of the current pixel count.
+        var span: Double
+        /// RMS distance of the points from the line, as a fraction of `gpuMs`.
+        var residual: Double
+    }
+
+    static func costFit(model: QualityPixelModel, gpuMs: Double, points: [CostPoint]) -> CostFit? {
         var xs = [model.pixels]
         var ys = [gpuMs]
         for point in points where point.gpuMs.isFinite && point.gpuMs > 0 {
@@ -516,8 +598,7 @@ enum AdaptiveRenderQualityLaw {
             xs.append(x)
             ys.append(point.gpuMs)
         }
-        guard xs.count >= 2, let lo = xs.min(), let hi = xs.max(),
-              hi - lo >= tuning.slopeMinPixelSpan * model.pixels else { return nil }
+        guard xs.count >= 2, let lo = xs.min(), let hi = xs.max(), model.pixels > 0, gpuMs > 0 else { return nil }
         let meanX = xs.reduce(0, +) / Double(xs.count)
         let meanY = ys.reduce(0, +) / Double(ys.count)
         var covariance = 0.0
@@ -527,7 +608,47 @@ enum AdaptiveRenderQualityLaw {
             variance += (x - meanX) * (x - meanX)
         }
         guard variance > 0 else { return nil }
-        return min(max(covariance / variance, 0), gpuMs / model.pixels)
+        let slope = covariance / variance
+        var squares = 0.0
+        for (x, y) in zip(xs, ys) {
+            let error = y - (meanY + slope * (x - meanX))
+            squares += error * error
+        }
+        return CostFit(slope: slope, count: xs.count, span: (hi - lo) / model.pixels,
+                       residual: (squares / Double(xs.count)).squareRoot() / gpuMs)
+    }
+
+    /// GPU ms per pixel (model unit), least-squares fitted through the current
+    /// point and `points`, clamped between 0 (all fixed cost) and
+    /// `gpuMs / pixels` (no fixed cost). Nil until the points span
+    /// `slopeMinPixelSpan` of the current pixel count. Good enough to shape a
+    /// shed (an under-estimated slope only sheds further) and to stop probing,
+    /// not to size a recovery: see `recoverySlope`.
+    static func costSlope(model: QualityPixelModel, gpuMs: Double, points: [CostPoint],
+                          tuning: AdaptiveRenderQualityTuning) -> Double? {
+        guard let fit = costFit(model: model, gpuMs: gpuMs, points: points),
+              fit.span >= tuning.slopeMinPixelSpan else { return nil }
+        return min(max(fit.slope, 0), gpuMs / model.pixels)
+    }
+
+    /// The fitted slope, only when it is trustworthy enough to size a
+    /// recovery past the all-per-pixel bound; nil otherwise. A recovery sized
+    /// by the line moves to `pixels + (aim - gpuMs) / slope`, so an
+    /// UNDER-estimated slope overshoots, and a slope near 0 (two noisy points,
+    /// or cost points from a different scene) would allow the full
+    /// `maxRecoverPixelRatio` with no cost check at all. Trusted only with
+    /// `recoverFitMinPoints` points spanning `recoverSlopeMinPixelSpan`, lying
+    /// within `recoverFitMaxResidual` of the line, and with a per-pixel share
+    /// of the current cost of at least `recoverMinPerPixelShare`.
+    static func recoverySlope(model: QualityPixelModel, gpuMs: Double, points: [CostPoint],
+                              tuning: AdaptiveRenderQualityTuning) -> Double? {
+        guard let fit = costFit(model: model, gpuMs: gpuMs, points: points),
+              fit.count >= tuning.recoverFitMinPoints,
+              fit.span >= tuning.recoverSlopeMinPixelSpan,
+              fit.residual <= tuning.recoverFitMaxResidual else { return nil }
+        let slope = min(fit.slope, gpuMs / model.pixels)
+        guard slope * model.pixels >= tuning.recoverMinPerPixelShare * gpuMs else { return nil }
+        return slope
     }
 
     /// Predicted GPU time at `target` pixels from the cost measured at the
@@ -590,16 +711,16 @@ enum AdaptiveRenderQualityLaw {
                   input.recoverCooldownWaived || elapsed >= tuning.gpuRecoverInterval,
                   let gpuMs else { return nil }
             let aim = tuning.recoverPredictedLoad * budget
-            var target: Double
-            if let slope {
-                // The fitted line through the current point. A flat cost (slope
-                // 0) affords the ceiling; the pixel-ratio cap still applies.
-                target = slope > 0 ? model.pixels + (aim - gpuMs) / slope : .infinity
-            } else {
-                // Unmeasured slope: treating every ms as per-pixel is an upper
-                // bound on how fast cost grows (a fixed cost only slows it), so
-                // this target is safe for any cost that is linear in pixels.
-                target = model.pixels * aim / gpuMs
+            // Treating every ms as per-pixel is an upper bound on how fast cost
+            // grows (a fixed cost only slows it), so this target is safe for
+            // any cost that is linear in pixels, whatever its split. A mostly
+            // fixed-cost scene still climbs geometrically (x aim/gpuMs per
+            // recovery) under it.
+            var target = model.pixels * aim / gpuMs
+            if let trusted = gpuMs < aim
+                ? recoverySlope(model: model, gpuMs: gpuMs, points: input.costPoints, tuning: tuning) : nil {
+                // A well-measured line through the current point goes further.
+                target = max(target, model.pixels + (aim - gpuMs) / trusted)
             }
             target = min(target, model.pixels * max(1, tuning.maxRecoverPixelRatio))
             let request = PixelRequest(kind: .recover, pixels: target)
@@ -607,7 +728,9 @@ enum AdaptiveRenderQualityLaw {
                 return request
             }
             // Too small a move to be worth a ramp. Without a measured slope, one
-            // probe step (predicted with the capped ratio) measures it.
+            // probe step (predicted with the capped ratio) measures it. Any
+            // fitted slope stops probing, trusted for recovery or not: once two
+            // points show the cost, re-probing them would hunt.
             guard slope == nil else { return nil }
             let probe = min(input.ceiling, quality + tuning.recoverStep)
             let probePixels = model.pixels(at: probe)
@@ -719,7 +842,8 @@ struct AdaptiveRenderQualityDiagnostics: Codable, Equatable, Sendable {
     var gpuMsPerMegapixel: Double?
     /// GPU samples are currently accepted (drawable settled).
     var settled: Bool
-    /// Last measured compositor ramp: quality change -> size settled.
+    /// Last measured compositor ramp: quality change -> size settled, start
+    /// delay included. Only from a change where the size actually moved.
     var lastRampMs: Double?
     /// Points in the learned quality -> pixels map.
     var pixelMapPoints: Int
@@ -740,7 +864,8 @@ struct AdaptiveRenderQualityController {
     private var effective: Float?
     private var lastAdjust: CFTimeInterval = 0
     private var lastCeiling: Float?
-    /// Set when the user raises the ceiling; the next recovery skips its cooldown.
+    /// Set when the user raises the ceiling; recoveries skip their cooldown
+    /// until the climb ends (see `update`).
     private var recoverCooldownWaived = false
     private var gpuSamples: [GPUSample] = []
     private var gpuSampleCursor = 0
@@ -752,6 +877,8 @@ struct AdaptiveRenderQualityController {
     private var costPoints: [AdaptiveRenderQualityLaw.CostPoint] = []
     /// First filtered GPU time seen at the current quality.
     private var arrivalGPUMs: Double?
+    /// Scene-load generation of the most recent GPU sample.
+    private var lastSceneGeneration: UInt64?
     /// Physical-size settle detection, fed by `observeDrawable`.
     private(set) var settle = DrawableSettleTracker()
     /// Learned quality -> physical pixels relation, fed by `observeDrawable`.
@@ -797,8 +924,36 @@ struct AdaptiveRenderQualityController {
     mutating func observeDrawable(physicalPixels: Int, renderQuality: Float, now: CFTimeInterval) {
         guard physicalPixels > 0, renderQuality.isFinite, now.isFinite else { return }
         if let point = settle.observe(quality: renderQuality, pixels: physicalPixels, now: now, tuning: tuning) {
-            pixelMap.record(quality: point.quality, pixels: Double(point.pixels))
+            if point.measured {
+                pixelMap.record(quality: point.quality, pixels: Double(point.pixels))
+            } else {
+                // Possibly the previous quality's size: it may fill a gap (the
+                // first quality of a session, which never resizes) but must not
+                // displace a measured point.
+                pixelMap.recordIfConsistent(quality: point.quality, pixels: Double(point.pixels))
+            }
+            discardGPUSamples(drawnAt: { $0 != point.pixels })
+        } else if !gpuSamples.isEmpty, !settle.isSettled(now: now, tuning: tuning) {
+            // Normally the filter is empty while unsettled (it restarts on every
+            // quality change and accepts nothing until the settle). Samples here
+            // were accepted at a size the compositor has since moved away from
+            // at the same quality (a ramp that started after `maxSettleWait`, or
+            // a second phase): they are not this quality's cost.
+            discardGPUSamples(drawnAt: { _ in true })
         }
+    }
+
+    /// Drops the pixel-tagged GPU samples matching `stale`. If any go, the
+    /// cost at the current quality is being re-measured, so its arrival
+    /// reference (the scene-change detector's baseline) restarts too.
+    private mutating func discardGPUSamples(drawnAt stale: (Int) -> Bool) {
+        let before = gpuSamples.count
+        gpuSamples.removeAll { $0.pixels.map(stale) ?? false }
+        guard gpuSamples.count != before else { return }
+        // Back to append mode (count < window); ring order is irrelevant to
+        // the percentile filter.
+        gpuSampleCursor = 0
+        arrivalGPUMs = nil
     }
 
     /// Feed one completed frame's GPU time.
@@ -812,10 +967,22 @@ struct AdaptiveRenderQualityController {
     ///   - now: the same monotonic clock `update` receives.
     ///   - transient: the frame was drawn by a fallback pipeline while the exact
     ///     one compiles. It proves GPU timing exists but is not steady-state cost.
+    ///   - sceneGeneration: the scene-load generation the frame was drawn for
+    ///     (`RenderSettings.sceneLoadGeneration`). A new generation forgets
+    ///     everything measured on the previous scene (`forgetSceneCosts`).
     mutating func recordGPUFrame(ms: Double?, renderQuality: Float?, physicalPixels: Int? = nil,
-                                 now: CFTimeInterval, transient: Bool = false) {
+                                 now: CFTimeInterval, transient: Bool = false,
+                                 sceneGeneration: UInt64? = nil) {
         guard let ms, ms.isFinite, ms > 0, now.isFinite else { return }
         hasGPUTiming = true
+        // Frames complete in submission order, so the first frame of a new
+        // scene arrives after every frame of the old one. Checked before the
+        // transient/quality guards: a fallback-pipeline frame of the new scene
+        // already proves the old scene's costs are stale.
+        if let sceneGeneration {
+            if let seen = lastSceneGeneration, seen != sceneGeneration { forgetSceneCosts() }
+            lastSceneGeneration = sceneGeneration
+        }
         guard !transient, let effective, let renderQuality, abs(renderQuality - effective) < 0.0005 else { return }
         let pixels = physicalPixels.flatMap { $0 > 0 ? $0 : nil }
         if let pixels, settle.quality != nil {
@@ -842,12 +1009,26 @@ struct AdaptiveRenderQualityController {
     }
 
     /// Call for frames that present no scene (loading frames): drops the
-    /// samples and restarts the cooldowns, so nothing is decided from a
-    /// smoothed FPS that is not being updated.
+    /// samples and what was measured on the scene, and restarts the cooldowns,
+    /// so nothing is decided from a smoothed FPS that is not being updated or
+    /// from costs of a scene (or pipeline) that is being replaced.
     mutating func holdForNonSceneFrame(now: CFTimeInterval) {
-        resetGPUSamples()
+        forgetSceneCosts()
         fpsDeficitSince = nil
         if now.isFinite { lastAdjust = now }
+    }
+
+    /// Forgets everything measured on the current scene: the filter, the cost
+    /// points behind the fitted slope, and the arrival reference. The cost
+    /// points describe one scene's fixed vs per-pixel split; carried into a
+    /// scene with another split they fit a wrong (often flat or negative)
+    /// slope, and the drift check against `arrivalGPUMs` cannot catch a new
+    /// scene whose cost at this quality happens to be similar. The quality ->
+    /// pixels map is kept: it describes the compositor, not the scene.
+    private mutating func forgetSceneCosts() {
+        resetGPUSamples()
+        costPoints.removeAll()
+        arrivalGPUMs = nil
     }
 
     /// Bookkeeping for any change of the applied quality (governor move or a
@@ -903,8 +1084,8 @@ struct AdaptiveRenderQualityController {
             return ceiling
         }
 
-        // A raised ceiling skips the recovery cooldown once, so the governor
-        // jumps to the predicted-safe quality as soon as its window is valid.
+        // A raised ceiling skips the recovery cooldown, so the governor jumps to
+        // the predicted-safe quality as soon as its window is valid.
         if let lastCeiling, ceiling > lastCeiling + 0.0005 { recoverCooldownWaived = true }
 
         // Seed from the ceiling, then clamp into [hardFloor, ceiling] every frame so a
@@ -962,8 +1143,20 @@ struct AdaptiveRenderQualityController {
             )
             if let next = AdaptiveRenderQualityLaw.nextQuality(input, tuning: tuning), next != quality {
                 noteQualityChange(from: quality, now: now)
-                recoverCooldownWaived = false
+                // The waiver lasts for the whole climb toward a raised ceiling,
+                // not just its first move: a conservative model (the
+                // all-per-pixel bound, the map's quality^2 extrapolation) may
+                // take several predicted-safe moves to get there, and each one
+                // already waits for the drawable to settle and the filter to
+                // refill, so the cooldown would only add a second per move.
+                // It cannot oscillate: it ends on any shed and on the first
+                // considered hold below.
+                recoverCooldownWaived = recoverCooldownWaived && next > quality && next < ceiling
                 quality = next
+            } else if recoverCooldownWaived, measured != nil {
+                // A valid window and no move: the climb is over (dead band,
+                // too small a step, or a shed is pending its cooldown).
+                recoverCooldownWaived = false
             }
         }
 
