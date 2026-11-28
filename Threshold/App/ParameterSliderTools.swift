@@ -561,7 +561,7 @@ private struct ParameterRangeBoundField: View {
 
 // MARK: - Numeric keyboard
 
-/// Decimal keypad on iOS/visionOS. The keypad has no minus or return key, so a
+/// Decimal keypad on iOS. The keypad has no minus or return key, so a
 /// keyboard toolbar adds a sign toggle and Done (which commits by ending focus).
 struct NumericEntryKeyboard: ViewModifier {
     @Binding var text: String
@@ -570,6 +570,11 @@ struct NumericEntryKeyboard: ViewModifier {
     func body(content: Content) -> some View {
         #if os(macOS)
         content
+        #elseif os(visionOS)
+        // visionOS has no keyboard toolbar placement; its system keyboard
+        // carries its own minus and return keys.
+        content
+            .keyboardType(.numbersAndPunctuation)
         #else
         content
             .keyboardType(.decimalPad)
