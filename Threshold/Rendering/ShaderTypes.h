@@ -40,7 +40,7 @@ typedef NS_ENUM(EnumBackingType, BufferIndex)
     BufferIndexMeshPositions = 0,
     BufferIndexMeshGenerics  = 1,
     BufferIndexUniforms      = 2,
-    BufferIndexBenchCounters = 3,  // device atomic_uint[2] = {stepSum, hitCount} for the benchmark iteration counter
+    BufferIndexBenchCounters = 3,  // device atomic_uint[2] = {stepSum, hitCount} for the benchmark iteration counter; [6] with {allRayStepSum, rayCount, missStepSum, marchedMissCount} when benchCollectSteps == 2
     // March guide (the arguments exist when FCIndexMarchGuide is baked true).
     BufferIndexMarchGuideParams = 4, // constant MarchGuideParams (viewport) / MarchGuideStereoParams (compositor)
     BufferIndexMarchGuideRead   = 5, // previous frame's pyramid (uint bit patterns of float distances)
@@ -410,7 +410,7 @@ typedef struct
     float coneMarchScale;    // Cone marching: per-distance growth of the march hit threshold (= projected pixel footprint × stop margin). 0 = off
     int coneCoverageAAEnabled; // 1 = CTSS-lite silhouette AA: composite near-miss edges over background by cone-footprint coverage (fragment path). 0 = off
     int shadowsEnabled;      // 0 = skip the per-pixel shadow marches (flat, cheaper lighting); 1 = full soft shadows
-    int benchCollectSteps;   // 1 = accumulate per-ray march step counts into BufferIndexBenchCounters (benchmark only)
+    int benchCollectSteps;   // 1 = accumulate per-ray march step counts into BufferIndexBenchCounters (benchmark only); 2 = also over rays that miss (Mac harness)
 
     // Lateral pixel footprint for cone silhouette anti-aliasing.
     float pixelFootprintPerDist;
@@ -495,6 +495,8 @@ typedef struct
     matrix_float4x4 previousViewProjection; // model space → clip of the frame that wrote the read pyramid
     vector_float3 previousCameraPosition;   // model space
     float cellsPerRadian;       // level-0 cells crossed per radian of ray direction, worst case over the frustum
+    vector_float4 tangentMap;   // previous frame: view-plane tangent = ndc.xy * .xy + .zw
+    float cellsPerTangent;      // level-0 cells per unit of view-plane tangent (the larger axis)
     vector_float2 extentCells;  // previous render target size in level-0 cells (fractional)
     uint32_t readEnabled;       // 0 = no usable previous frame; rays start cold
     uint32_t sideX;             // level-0 pyramid size in cells (powers of two), same for read and write

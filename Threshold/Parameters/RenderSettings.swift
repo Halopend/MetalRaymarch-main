@@ -1037,7 +1037,7 @@ final class RenderSettings: @unchecked Sendable {
     var fractalAudioDamping: Float {
         get { withLock { authored.audioReactive.fractalAudioDamping } }
         set {
-            let clamped = max(0.0, min(3.0, newValue))
+            let clamped = newValue.clamped(to: AudioReactiveConfig.dampingRange)
             withLock { authored.audioReactive.fractalAudioDamping = clamped }
             persistAudioReactive()
         }
@@ -1053,7 +1053,7 @@ final class RenderSettings: @unchecked Sendable {
         withLock { authored.audioReactive.fractalAudioAmount = clamped }
     }
     func setFractalAudioDampingLive(_ v: Float) {
-        let clamped = max(0.0, min(3.0, v))
+        let clamped = v.clamped(to: AudioReactiveConfig.dampingRange)
         withLock { authored.audioReactive.fractalAudioDamping = clamped }
     }
     /// Persist the audio-reactive domain now (used by the arm-slider gesture on

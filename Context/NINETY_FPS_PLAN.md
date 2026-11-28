@@ -1,5 +1,48 @@
 # Threshold 90 fps implementation plan (synthesised from the verified candidates)
 
+## Guide band and moving-camera lookup (2026-11-27, night)
+
+Four changes to the march guide, all in the shared shader code, so they apply to the Mac/iPad viewport and to the visionOS compositor. Measured on the Mac only: "Bulatov Limit Set", 1920x1080, Debug, accel-on. **Not run on a headset.**
+
+A new harness counter made this measurable: `THRESHOLD_BENCHMARK_ALL_STEPS=1` logs primary-march distance evaluations per ray over all 2.07 M pixels. It showed that with the guide reading, hit rays were only about 40% of the remaining march; the rest was 413,000 sky rays near the object marching 18 evaluations each, plus 1.35 M pure-sky rays paying one evaluation each for nothing.
+
+| Bulatov, accel-on | Evaluations per ray, before | after | Fastest frame, before | after |
+|---|---|---|---|---|
+| Still camera | 7.10 | 4.19 | 5.45 ms | 4.24 ms |
+| Orbit 0.02 deg per frame | 8.57 | 4.81 | 6.10 ms | 4.52 ms |
+| Orbit 0.2 deg per frame | 12.01 | 8.62 | 6.52 ms | 5.54 ms |
+| Orbit 1 deg per frame | 16.9 | 16.9 | 8.4 ms | 8.4 ms |
+| Guide never read (cold) | 18.81 | 18.81 | 10.15 ms | 10.14 ms |
+
+Steps per hit ray, still camera: 16.3 to 13.7. Evaluation counts are exact and repeat across launches; the times are single launches on a machine that was not quiet, good to about 3%.
+
+- **Narrower band** (most of the still-camera gain; `MARCH GUIDE BAND` in `SceneRaymarch.h`). The band was the glow floor plus twice the larger of the cone-march and footprint terms: 0.123 at Bulatov's object, 17 pixels of dilation. It is now max(glow floor if glow is on, 1.25 hit thresholds) plus two footprints: about 0.066. The hit threshold already contains the cone-march term, so that term is no longer added a second time. With glow off the floor is zero; a frame recorded with glow off is not read once glow comes on (`MarchGuide.bandCovers`).
+- **No march for rays known open to the far limit.** A warm ray whose start is already past the limit returns a miss before the loop.
+- **Per-ray lookup size under motion.** The shift a camera move causes on screen was taken at the frustum corner for every ray (2.4 x the centre value on the Mac, about 4 x on a headset view). It is now computed from the ray's own position in the view, padded for the cells the lookup covers, falling back to the corner value near the edge of a wide view.
+- **3 x 3 read once the camera has moved**, 2 x 2 for a still camera as before. A whole cell either side instead of half lets the walk use cells three times finer for the same parallax.
+
+**Image.** The gate's cold captures are byte-identical for accel-on and accel-off. Warm against cold on Bulatov: 23,769 pixels differ by more than 8/255, against 24,757 before, so the narrower band did not add differences. The compositor test (`MarchGuideCompositorTests`, stereo entry point through a rate map): moved head 30.0 to 23.0 steps per hit ray, still head 23.3 to 18.8, Repel hands 33.3 to 30.8, with lost and gained pixels still balanced and inside the shifted-start floor.
+
+**Gate.** `Baselines/mac-bulatov-1080p-accel-on-guide.json` was re-taken (fastest frame 5.61 to 4.30 ms, steps 16.3 to 13.7): the old one failed on step drift by design. The two cold baselines and both reference PNGs are unchanged. `Scripts/build.sh vision`, `ios` and `test` (645 tests) pass.
+
+**Tried and not kept**
+
+- Finer guide cells: 2-pixel cells save 3% of evaluations with a still camera and 1-pixel cells 6%, nothing under motion, for 4 x and 16 x the memory. The band, not the cell size, was the limit.
+- Stopping the march when a sample's empty sphere already reaches the far limit: cold evaluations 18.81 to 18.01 (about 2% of the frame), fast orbit 5% fewer, but 206 pixels of the cold capture change by up to 13/255 (rays no longer register a hit just past the far limit). Reverted; it needs a decision and a new reference PNG.
+- A threshold margin of 1.0 instead of 1.25: 1% more, no image difference seen; 1.25 kept as slack.
+
+**Looked at by a read-only review, not built** (27 agents: six finders, a merge, two sceptics per candidate)
+
+- Walking the lookup along the exact screen segment a moved ray traces in the previous frame: refuted as written. It over-claims when the camera retreats and around non-spherical safety bubbles, where today's uniform 3 x parallax pull-back is doing more than its comment says. The per-ray size and 3 x 3 read above are the safe part of it.
+- Splitting the 3 x parallax pull-back into exact terms: refuted. The gain is below what can be measured, and the review found that a wall thinner than the per-frame motion, just inside the safety bubble, can already be skipped when leaning back. That is on the headset checklist below.
+- Mandelbox escape early-out for far samples: plausible 5 to 12% on the cold and moving paths, but the test as proposed can return a too-small distance in open space; needs a term in the sample's distance from the origin. Not attempted.
+- Skipping the Jacobian in the hit re-evaluation when a warp is active, and a guide-free pipeline while geometry animates: both real, both under 3%, neither helps a static scene on a headset.
+
+**For the headset, on top of the list in the next section**
+
+- Lean back from a thin-walled surface that the safety bubble is carving and watch for the wall failing to reappear.
+- Orbit at 1 degree per frame still gets nothing from the guide on the Mac: the camera-clearance ball is smaller than the pull-back at that speed. That is about 7 m/s at Bulatov's scale, so it should not matter for a head, but fast locomotion will run cold.
+
 ## March guide on the visionOS compositor (2026-11-27, evening)
 
 The guide of the next section now also runs in the visionOS renderer (`fragmentShader`, `Renderer.renderFrame`). **Nothing here has run on a Vision Pro: no headset was attached. There is no device frame time, and no device image has been looked at.** It is wired on by default; the checks at the end of this section are what the owner has to run before trusting it.

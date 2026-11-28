@@ -564,6 +564,12 @@ final class ViewportRenderer {
     /// the GPU has finished with. Bound every frame; only written by the shader
     /// when profiling is armed (see fragmentShaderMono / benchCollectSteps).
     private let benchCounterBuffers: [MTLBuffer]
+    /// {stepSum, hitCount, allRayStepSum, rayCount, missStepSum,
+    /// marchedMissCount}; the last four only fill when `benchCountsAllRays`.
+    private static let benchCounterWords = 6
+    /// Harness switch, `THRESHOLD_BENCHMARK_ALL_STEPS=1`: also count the march
+    /// steps of rays that miss (one more atomic per pixel, so not on by default).
+    private static let benchCountsAllRays = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_ALL_STEPS"] == "1"
     private let inFlightSemaphore = DispatchSemaphore(value: maxBuffersInFlight)
     private let baseRotationMatrix = matrix4x4_rotation(radians: -.pi / 2, axis: [0, 1, 0])
     private let startTime = CACurrentMediaTime()
@@ -707,7 +713,7 @@ final class ViewportRenderer {
             guard let buffer = device.makeBuffer(length: Self.alignedUniformsSize, options: .storageModeShared) else { return nil }
             buffer.label = "ThresholdMac Uniforms \(index)"
             buffers.append(buffer)
-            guard let benchBuffer = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 2, options: .storageModeShared) else { return nil }
+            guard let benchBuffer = device.makeBuffer(length: MemoryLayout<UInt32>.stride * Self.benchCounterWords, options: .storageModeShared) else { return nil }
             benchBuffer.label = "ThresholdMac BenchCounters \(index)"
             benchBuffers.append(benchBuffer)
         }
@@ -758,7 +764,7 @@ final class ViewportRenderer {
     /// the CAMetalLayer drawable / MTKView display link / MetalFX so a benchmark
     /// can run continuously with no on-screen window.
     private func encodeBenchmarkPass(color: MTLTexture, depth: MTLTexture, appModel: AppModel)
-        -> (gpuMs: Double, cpuEncodeMs: Double, avgSteps: Double)? {
+        -> (gpuMs: Double, cpuEncodeMs: Double, avgSteps: Double, allRaySteps: Double, missSteps: Double, marchedMisses: Double)? {
         let cpuStart = CACurrentMediaTime()
         let frameSlot = uniformBufferIndex
         let uniformBuffer = uniformBuffers[frameSlot]
@@ -767,7 +773,7 @@ final class ViewportRenderer {
 
         let benchBuffer = benchCounterBuffers[frameSlot]
         let collectSteps = BenchmarkManager.shared.shouldCollectSteps
-        if collectSteps { memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * 2) }
+        if collectSteps { memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * Self.benchCounterWords) }
 
         // Benchmarks render synchronously right after construction; give the
         // background generic-pipeline build a chance to land first.
@@ -784,18 +790,24 @@ final class ViewportRenderer {
 
         let gpuMs = max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0)
         var avgSteps = 0.0
+        var allRaySteps = 0.0
+        var missSteps = 0.0
+        var marchedMisses = 0.0
         if collectSteps {
-            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: 2)
+            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: Self.benchCounterWords)
             let hit = counters[1]
             avgSteps = hit > 0 ? Double(counters[0]) / Double(hit) : 0
+            allRaySteps = counters[3] > 0 ? Double(counters[2]) / Double(counters[3]) : 0
+            marchedMisses = Double(counters[5])
+            missSteps = counters[5] > 0 ? Double(counters[4]) / Double(counters[5]) : 0
         }
-        return (gpuMs, cpuEncodeMs, avgSteps)
+        return (gpuMs, cpuEncodeMs, avgSteps, allRaySteps, missSteps, marchedMisses)
     }
 
     /// Perf-measurement path: renders into cached `.private` targets (no CPU
     /// readback overhead) and returns cost.
     func renderBenchmarkFrame(appModel: AppModel, width: Int, height: Int)
-        -> (gpuMs: Double, cpuEncodeMs: Double, avgSteps: Double)? {
+        -> (gpuMs: Double, cpuEncodeMs: Double, avgSteps: Double, allRaySteps: Double, missSteps: Double, marchedMisses: Double)? {
         guard width > 0, height > 0 else { return nil }
         drawableSize = CGSize(width: width, height: height)
 
@@ -1074,7 +1086,7 @@ final class ViewportRenderer {
         let benchBuffer = benchCounterBuffers[frameSlot]
         let collectSteps = BenchmarkManager.shared.shouldCollectSteps
         if collectSteps {
-            memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * 2)
+            memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * Self.benchCounterWords)
         }
         commandBuffer.addCompletedHandler { [avgStepsHolder, benchBuffer, collectSteps] _ in
             guard collectSteps else { avgStepsHolder.withLock { $0 = 0 }; return }
@@ -2040,7 +2052,7 @@ final class ViewportRenderer {
             colorScheme: colorScheme,
             floorPlane: SIMD4<Float>(0, 1, 0, 0),
             floorCenterRadius: SIMD4<Float>(0, 0, 0, 0),
-            benchCollectSteps: BenchmarkManager.shared.shouldCollectSteps ? 1 : 0,
+            benchCollectSteps: BenchmarkManager.shared.shouldCollectSteps ? (Self.benchCountsAllRays ? 2 : 1) : 0,
             benchAblate: Self.benchAblateMode,
             passthroughBackground: 0,
             boundingFogEnabled: Int32(settings.boundingShapeFogMode),

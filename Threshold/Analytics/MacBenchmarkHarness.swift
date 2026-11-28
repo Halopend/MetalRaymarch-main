@@ -64,6 +64,10 @@
 //                                          =capture: also warm-start the PNG capture
 //                                          (cold by default, so the image does not
 //                                          depend on the frames before it).
+//    THRESHOLD_BENCHMARK_ALL_STEPS=1       also count the primary-march steps of rays
+//                                          that miss, and log steps per ray over all
+//                                          pixels. Adds an atomic per pixel: for
+//                                          comparing step counts, not frame times.
 //    THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA
 //                                          also bake FC_CONE_COVERAGE_AA (not baked
 //                                          in shipped pipelines: rounding-level
@@ -792,6 +796,10 @@ enum MacBenchmarkHarness {
         var cpuSum = 0.0
         var stepSum = 0.0
         var stepN = 0
+        var allRayStepSum = 0.0
+        var allRayStepN = 0
+        var missStepSum = 0.0
+        var marchedMissSum = 0.0
         var measured = 0
         var genericFrames = 0
         for _ in 0..<job.frames {
@@ -803,6 +811,10 @@ enum MacBenchmarkHarness {
             if m.gpuMs > 0 { gpu.append(m.gpuMs) }
             cpuSum += m.cpuEncodeMs
             if m.avgSteps > 0 { stepSum += m.avgSteps; stepN += 1 }
+            if m.allRaySteps > 0 {
+                allRayStepSum += m.allRaySteps; allRayStepN += 1
+                missStepSum += m.missSteps; marchedMissSum += m.marchedMisses
+            }
         }
         if genericFrames > 0 {
             log("  WARN \(genericFrames)/\(measured) measured frame(s) used the generic pipeline")
@@ -815,6 +827,13 @@ enum MacBenchmarkHarness {
                              qc: settings.qualityConfig)
         log(String(format: "  '%@' → gpu avg %.2fms  p95 %.2fms  max %.2fms  steps %.1f  cpuEnc %.2fms",
                    job.name, rec.gpuMsAvg, rec.gpuMsP95, rec.gpuMsMax, rec.iterationsAvg, rec.cpuEncodeMsAvg))
+        if allRayStepN > 0 {
+            // THRESHOLD_BENCHMARK_ALL_STEPS=1: primary-march distance evaluations
+            // per ray over every pixel, hit or not. Deterministic, unlike the frame time.
+            log(String(format: "  '%@' → march evals per ray %.3f; misses that marched: %.0f rays, %.1f evals each (min frame %.3fms)",
+                       job.name, allRayStepSum / Double(allRayStepN), marchedMissSum / Double(allRayStepN),
+                       missStepSum / Double(allRayStepN), rec.gpuMsMin))
+        }
 
         var pngPath: String?
         if let dir = pngDir {

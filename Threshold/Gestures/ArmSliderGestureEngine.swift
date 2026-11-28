@@ -63,7 +63,7 @@ final class ArmSliderGestureEngine {
             tracked: context.rightHand.forearmTracked && context.leftHand.isTracked
         ) {
             renderMutations.append(
-                .setFractalAudioDamping(state.right.value * GestureDefaults.armSliderDampingMax)
+                .setFractalAudioDamping(AudioReactiveConfig.damping(fromSliderPosition: state.right.value))
             )
         } else if rightWasEngaged {
             renderMutations.append(.persistAudioReactive)

@@ -51,6 +51,11 @@ Prioritized performance-debt backlog + phased plan. Companion to
   to 9.3 ms across launches while steps per hit ray stay at 16.3 in every frame
   and the fastest frame stays within 2%. Cold configs (10 ms and up) do not show
   this. `Scripts/perf-gate.sh` gates `accel-on-guide` on `gpuMsMin` for that reason.
+- **For guide and march changes, compare evaluation counts, then time.**
+  `THRESHOLD_BENCHMARK_ALL_STEPS=1` logs primary-march distance evaluations per
+  ray over every pixel, and how many rays that miss still marched. The counts
+  are identical across launches; warm frame times are not. It adds an atomic
+  per pixel, so take times from a run without it.
 - **Do not measure in the first minute after a build.** Runs started right after
   `Scripts/build.sh` came out 20 to 40% slow for their first frames or throughout.
 

@@ -93,6 +93,19 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         atomic_fetch_add_explicit(&benchCounters[0], (uint)max(sceneResult.steps, 0), memory_order_relaxed);
         atomic_fetch_add_explicit(&benchCounters[1], 1u, memory_order_relaxed);
     }
+    // Mode 2 (Mac harness, THRESHOLD_BENCHMARK_ALL_STEPS): also every ray's
+    // steps, hit or not, into words 2 and 3, and the rays that marched and
+    // missed into 4 and 5. Needs the six-word buffer.
+    if (uniforms.benchCollectSteps >= 2 && benchCounters != nullptr) {
+        // Primary-march distance evaluations: a hit's loop index is one short.
+        uint steps = (uint)max(sceneResult.steps, 0) + (ret.x < kRayMissThreshold ? 1u : 0u);
+        atomic_fetch_add_explicit(&benchCounters[2], steps, memory_order_relaxed);
+        atomic_fetch_add_explicit(&benchCounters[3], 1u, memory_order_relaxed);
+        if (ret.x >= kRayMissThreshold && steps > 0u) {
+            atomic_fetch_add_explicit(&benchCounters[4], steps, memory_order_relaxed);
+            atomic_fetch_add_explicit(&benchCounters[5], 1u, memory_order_relaxed);
+        }
+    }
 
     // Cone-coverage AA: a ray that missed but whose footprint grazed a surface
     // shades the recorded edge sample and composites it over the background by its

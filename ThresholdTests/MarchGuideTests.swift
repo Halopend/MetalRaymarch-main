@@ -64,6 +64,17 @@ struct MarchGuideTests {
         #expect(!MarchGuide.sameGeometry(base, primitive))
     }
 
+    @Test("A frame recorded with glow off is not read once glow is on")
+    func glowBand() {
+        var off = Uniforms(), on = Uniforms()
+        off.glowIntensity = 0
+        on.glowIntensity = 0.35
+        #expect(MarchGuide.bandCovers(recorded: on, reading: on))
+        #expect(MarchGuide.bandCovers(recorded: off, reading: off))
+        #expect(MarchGuide.bandCovers(recorded: on, reading: off))
+        #expect(!MarchGuide.bandCovers(recorded: off, reading: on))
+    }
+
     @Test("The compositor comparison leaves the hand field to the shader")
     func handsIgnoredForCompositor() {
         var base = Uniforms()

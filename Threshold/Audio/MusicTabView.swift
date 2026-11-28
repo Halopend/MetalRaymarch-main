@@ -593,10 +593,18 @@ struct MusicTabContent: View {
                 set: { v in cache.audioReactive.fractalBeatPunch = v; cache.push(\.fractalBeatPunch, value: v) }
             ), range: 0...1)
 
+            // The slider works in curved position space (see
+            // AudioReactiveConfig.damping(fromSliderPosition:)); the readout
+            // shows the real damping value.
             sliderRow(label: "Damping", value: Binding(
-                get: { cache.audioReactive.fractalAudioDamping },
-                set: { v in cache.audioReactive.fractalAudioDamping = v; cache.push(\.fractalAudioDamping, value: v) }
-            ), range: 0...3)
+                get: { AudioReactiveConfig.sliderPosition(fromDamping: cache.audioReactive.fractalAudioDamping) },
+                set: { p in
+                    let v = AudioReactiveConfig.damping(fromSliderPosition: p)
+                    cache.audioReactive.fractalAudioDamping = v
+                    cache.push(\.fractalAudioDamping, value: v)
+                }
+            ), range: 0...1,
+               display: "\(Int((cache.audioReactive.fractalAudioDamping * 100).rounded()))%")
         }
     }
 
@@ -1875,10 +1883,11 @@ struct MusicTabContent: View {
 
     // MARK: - Helpers
 
-    private func sliderRow(label: String, value: Binding<Float>, range: ClosedRange<Float>, showsFlashingWarning: Bool = false) -> some View {
+    private func sliderRow(label: String, value: Binding<Float>, range: ClosedRange<Float>,
+                           showsFlashingWarning: Bool = false, display: String? = nil) -> some View {
         #if os(iOS)
         ParameterSlider(value: value, in: range, title: label,
-                        display: "\(Int(value.wrappedValue * 100))%",
+                        display: display ?? "\(Int(value.wrappedValue * 100))%",
                         showsFlashingWarning: showsFlashingWarning)
         #else
         HStack {
@@ -1892,7 +1901,7 @@ struct MusicTabContent: View {
             }
             .frame(width: 96, alignment: .leading)
             ParameterSlider(value: value, in: range)
-            Text("\(Int(value.wrappedValue * 100))%")
+            Text(display ?? "\(Int(value.wrappedValue * 100))%")
                 .font(.caption.monospacedDigit())
                 .frame(width: 44, alignment: .trailing)
         }

@@ -14,11 +14,13 @@
 // Why a pyramid: the previous frame vouches for points along ITS rays, which
 // leave the previous camera position. Seen from the previous camera, a point at
 // distance u on a current ray sits in a direction that differs from the current
-// ray's by at most parallax/u, where parallax is how far the camera moved. The
-// four cells around a lookup cover half a cell either side, so a level is
-// trusted only for the part of the ray far enough out that this shift stays
-// inside the covered cells; nearer than that a coarser level (wider cells) has
-// to vouch first. The lookup walks coarse → fine, each level extending the
+// ray's by at most parallax/u, where parallax is how far the camera moved. A
+// lookup reads the cells around the direction (2×2 for a still camera, 3×3
+// once it has moved), so a level is trusted only for the part of the ray far
+// enough out that this shift stays inside the cells read; nearer than that a
+// coarser level (wider cells) has to vouch first. How far a direction change
+// moves a point on screen depends on where in the view it is, so the shift is
+// sized per ray. The lookup walks coarse → fine, each level extending the
 // distance the next finer one may build on. A still camera reads one level.
 //
 // The walk has to start somewhere: a few pixels per frame also evaluate the
@@ -28,10 +30,12 @@
 //
 // Why the previous frame's rays can vouch for rays between them: a ray's open
 // stretch ends at the first sample that came within a band of any surface, and
-// the band (SceneWithCache) is wider than two pixel footprints at that
-// distance. Every sample before it therefore cleared a sphere that reaches past
-// the neighbouring pixels' rays, so nothing thinner than a pixel can hide
-// between the rays that wrote a cell.
+// the band (MARCH GUIDE BAND in SceneRaymarch.h) is wider than two pixel
+// footprints at that distance. Every sample before it therefore cleared a
+// sphere that reaches past the neighbouring pixels' rays, so nothing thinner
+// than a pixel can hide between the rays that wrote a cell. What the band adds
+// beyond the two footprints is what a skipped point must still clear: the hit
+// threshold, and the glow floor while glow is on.
 //
 // What it cannot know, and how that is contained:
 //  - Geometry that changed between frames. The renderer only enables reads when
@@ -59,6 +63,27 @@ FORCE_INLINE uint marchGuideMin4(const device uint* guide, uint offset, uint2 si
     return min(min(v00, v10), min(v01, v11));
 }
 
+// Minimum of the 3×3 cells centred on the cell that holds `p`: at least one
+// whole cell either side, where the 2×2 read has half. Same clamping and hole
+// rules as marchGuideMin4.
+FORCE_INLINE uint marchGuideMin9(const device uint* guide, uint offset, uint2 side, float2 p,
+                                 bool holesPoison = false)
+{
+    int2 centre = int2(floor(p));
+    int2 last = int2(side) - 1;
+    uint lowest = kMarchGuideNoData;
+    uint highest = 0u;
+    for (int dy = -1; dy <= 1; ++dy) {
+        uint row = offset + uint(clamp(centre.y + dy, 0, last.y)) * side.x;
+        for (int dx = -1; dx <= 1; ++dx) {
+            uint value = guide[row + uint(clamp(centre.x + dx, 0, last.x))];
+            lowest = min(lowest, value);
+            highest = max(highest, value);
+        }
+    }
+    return (holesPoison && highest == kMarchGuideNoData) ? kMarchGuideNoData : lowest;
+}
+
 // Word offset of pyramid level L: level k is (side.x >> k) by (side.y >> k)
 // cells, packed in order — the sum of side.x·side.y / 4^k for k < L.
 FORCE_INLINE uint marchGuideLevelOffset(uint2 side, uint level)
@@ -83,12 +108,14 @@ FORCE_INLINE float marchGuideStartDistance(constant MarchGuideParams& guide, con
     float2 ndc = clip.xy / clip.w;
     float2 cell0 = float2(fma(ndc.x, 0.5f, 0.5f), fma(ndc.y, -0.5f, 0.5f)) * guide.extentCells;
 
-    // Level-0 cells of direction shift per unit of 1/distance.
     float parallax = distance(cameraPos, guide.previousCameraPosition);
-    float shiftCells = parallax * guide.cellsPerRadian;
     // The four-cell lookup covers 0.5 cell either side; 0.125 of that is spent
-    // on sub-pixel projection jitter between the two frames.
-    const float kCoveredCells = 0.25f;
+    // on sub-pixel projection jitter between the two frames, 0.125 on the
+    // distance to the nearest ray that recorded. A camera that moved reads 3×3
+    // cells instead: a whole cell either side, so three times the shift fits
+    // in a level and the walk can use cells three times finer.
+    const bool moved = parallax > 0.0f;
+    const float kCoveredCells = moved ? 0.75f : 0.25f;
     // The bubble carve follows the camera, so surfaces near it move by up to
     // the same distance; the remainder is the ray-length change itself.
     float pullBack = 3.0f * parallax;
@@ -99,6 +126,22 @@ FORCE_INLINE float marchGuideStartDistance(constant MarchGuideParams& guide, con
     float open = max(coldT, 1e-4f);
     uint ballBits = cells[guide.cameraClearanceOffset];
     if (ballBits != kMarchGuideNoData) open = max(open, as_type<float>(ballBits) - pullBack);
+
+    // Level-0 cells of direction shift per unit of 1/distance. A direction
+    // change dθ moves a point at tangent radius r on screen by at most
+    // (1 + r²)·dθ tangent units, so the ray's own radius sets the stretch
+    // rather than the frustum corner. The directions a lookup has to cover lie
+    // within its covered cells of this one; `reach` bounds that for any level
+    // the walk can start at (twice the level picked from the unpadded radius).
+    // Near the edge of a wide view the padded stretch stops being a small
+    // correction, and the corner value, valid everywhere on screen, is used.
+    float radius = length(fma(ndc, guide.tangentMap.xy, guide.tangentMap.zw));
+    float stretch = fma(radius, radius, 1.0f);
+    float cornerShift = parallax * guide.cellsPerRadian;
+    float shiftCells = min(parallax * guide.cellsPerTangent * stretch, cornerShift);
+    float reach = 4.0f * max(shiftCells / (kCoveredCells * open), 1.0f) * kCoveredCells / guide.cellsPerTangent;
+    float padded = fma(radius + reach, radius + reach, 1.0f);
+    shiftCells = padded <= 2.0f * stretch ? min(parallax * guide.cellsPerTangent * padded, cornerShift) : cornerShift;
 
     // Coarsest level worth reading: the finest one already valid at that distance.
     float needScale = shiftCells / (kCoveredCells * open);
@@ -115,8 +158,9 @@ FORCE_INLINE float marchGuideStartDistance(constant MarchGuideParams& guide, con
         float2 extent = guide.extentCells * scale;
         // Directions within the covered shift must have been on screen.
         if (any(p < kCoveredCells) || any(p > extent - kCoveredCells)) continue;
-        uint bits = marchGuideMin4(cells, marchGuideLevelOffset(side, uint(level)), side >> uint(level), p,
-                                   holesPoison);
+        uint levelOffset = marchGuideLevelOffset(side, uint(level));
+        uint bits = moved ? marchGuideMin9(cells, levelOffset, side >> uint(level), p, holesPoison)
+                          : marchGuideMin4(cells, levelOffset, side >> uint(level), p, holesPoison);
         if (bits == kMarchGuideNoData) continue;
         open = max(open, as_type<float>(bits) - pullBack);
     }

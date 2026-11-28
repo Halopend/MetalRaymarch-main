@@ -208,6 +208,7 @@ struct GradientStopRow: View {
     
     @State private var localPosition: Float
     @State private var localColor: Color
+    @Environment(\.menuAdjustmentActions) private var menuAdjustmentActions
     
     init(stop: GradientStop, index: Int, onUpdate: @escaping (GradientStop) -> Void,
          onDelete: @escaping () -> Void, canDelete: Bool) {
@@ -230,6 +231,10 @@ struct GradientStopRow: View {
             ColorPicker("", selection: $localColor, supportsOpacity: false)
                 .labelsHidden()
                 .frame(width: 30)
+                .retainsMenuDuringSystemColorPanel(
+                    begin: menuAdjustmentActions.begin,
+                    end: menuAdjustmentActions.end
+                )
                 .onChange(of: localColor) { _, newColor in
                     if let components = newColor.cgColor?.components, components.count >= 3 {
                         var updated = stop

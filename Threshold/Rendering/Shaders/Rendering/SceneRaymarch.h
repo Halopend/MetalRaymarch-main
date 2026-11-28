@@ -2,7 +2,7 @@
 struct SceneResult {
     float2 distGlow;    // .x = distance, .y = glow
     OrbitCache cache;   // Cached orbit state from final hit position
-    int steps;          // Fine-march iterations taken to converge (benchmark metric)
+    int steps;          // Benchmark metric. Hit: loop index of the converging step. Miss: distance evaluations made (0 = never marched)
     // === CONE-COVERAGE AA (CTSS-lite) ===
     // Set only on a grazed miss when coneCoverageAA is on: the ray missed but its
     // pixel footprint clipped a surface. edgeCoverage is that silhouette's coverage
@@ -118,17 +118,38 @@ FORCE_INLINE bool smartStepUpdate(float h,
     return sorFail;
 }
 
-// March guide band at ray distance t: .x + .y·t. A ray's open stretch ends at
-// the first sample closer than this to a surface. It is wider than the glow
-// floor (skipped samples never carried glow), two hit thresholds (a warm start
-// rarely opens on a surface) and two footprints of the rays that record into
-// the guide (neighbouring rays vouch for the gap between them).
-FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, float epsilonScale,
-                                   float coneMarchScale, float footprintPerDist)
+// === MARCH GUIDE BAND ===
+// A ray's open stretch ends at the first sample closer than the band to a
+// surface. A ray that warm-starts next frame lies within two footprints of a
+// ray that recorded, so at any point it skips the field is at least the band
+// less two footprints. What is left has to cover:
+//  - the glow floor while glow is on: a skipped sample then never carried glow
+//    (with glow off no sample carries any, and the floor is zero);
+//  - kMarchGuideThresholdMargin hit thresholds: the warm start does not open
+//    on a surface. The threshold already contains the cone-march term, so that
+//    term is not added a second time.
+constant float kMarchGuideThresholdMargin = 1.25f;
+
+FORCE_INLINE float marchGuideGlowFloor(float glowIntensity)
 {
-    return float2(max(kGlowNearMissFloor,
-                      2.0f * deHitThresholdScale * fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale)),
-                  2.0f * max(max(0.0008f * deHitThresholdScale, coneMarchScale), footprintPerDist));
+    return glowIntensity > 0.0f ? kGlowNearMissFloor : 0.0f;
+}
+
+// The band at a sample at ray distance t whose hit threshold is hitThreshold.
+FORCE_INLINE float marchGuideBandAt(float t, float hitThreshold, float glowFloor, float footprintPerDist)
+{
+    return fma(t, 2.0f * footprintPerDist, max(glowFloor, kMarchGuideThresholdMargin * hitThreshold));
+}
+
+// Linear upper bound of the band, .x + .y·t, for code that needs it before
+// the march (quality 1 outside SceneWithCache).
+FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, float epsilonScale,
+                                   float coneMarchScale, float footprintPerDist, float glowIntensity)
+{
+    return float2(max(marchGuideGlowFloor(glowIntensity),
+                      kMarchGuideThresholdMargin * deHitThresholdScale * fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale)),
+                  kMarchGuideThresholdMargin * max(0.0008f * deHitThresholdScale, coneMarchScale)
+                      + 2.0f * footprintPerDist);
 }
 
 // Raymarch that caches orbit state on hit for reuse in normals/colors.
@@ -168,7 +189,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // vouches for its neighbours up to where it comes within the guide
             // band of the sphere (the band a marched ray would have kept clear).
             float reach = length(rO - boundingCenter) + boundingSphereRadius;
-            float band = max(kGlowNearMissFloor, 2.0f * guideFootprint * reach);
+            float band = max(marchGuideGlowFloor(glowIntensity), 2.0f * guideFootprint * reach);
             float bandT = rayIntersectBoundingSphere(rO, rD, boundingCenter, boundingSphereRadius + band);
             result.clearT = bandT < 0.0f ? kMarchGuideOpen : bandT;
             return result;
@@ -182,6 +203,14 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // one start per ray (each frame's start is never before the last one's).
     const bool warmStarted = warmStartT > t;
     t = max(t, warmStartT);
+    // The previous frame found this ray open all the way to the far limit:
+    // nothing to march. (The loop would evaluate the field once past the limit
+    // and leave.)
+    if (warmStarted && t > maxRayDistance) {
+        result.distGlow = float2(kRayMissThreshold + 100.0, 0.0);
+        result.clearT = t;
+        return result;
+    }
 
     float glow = 0.0;
 
@@ -221,10 +250,10 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     //
     // March guide: openT is the ray's open stretch — the last sample before the
     // first one that came within the guide band of a surface (the next frame may
-    // start there). The band is bandFloor + bandPerDist·t; see marchGuideBand.
-    const float2 guideBand = marchGuideBand(deHitThresholdScale, quality, epsilonScale, coneMarchScale, guideFootprint);
-    const float bandFloor = guideBand.x;
-    const float bandPerDist = guideBand.y;
+    // start there). See MARCH GUIDE BAND above.
+    const float glowFloor = marchGuideGlowFloor(glowIntensity);
+    const float2 guideBand = marchGuideBand(deHitThresholdScale, quality, epsilonScale, coneMarchScale,
+                                            guideFootprint, glowIntensity);
     float openT = t;
     bool inBand = false;
     bool gaveUp = false;
@@ -232,6 +261,9 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     float stepLen = 0.0;
     bool hit = false;
     int hitStep = 0;
+    // Distance evaluations a ray that never hits made (benchmark metric); set
+    // where the loop is left.
+    int missEvals = maxSteps;
     if (coneCoverageAA == 0)
     {
         for(int j = 0; j < maxSteps; j++)
@@ -254,7 +286,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             float h = MapUnified(p, params, iterations, type, fp);
 
             // March guide: openT follows the samples until the first one in the band.
-            inBand = inBand || (h < fma(t, bandPerDist, bandFloor));
+            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
             openT = inBand ? openT : t;
 
             bool sorFail = smartAdvance
@@ -268,7 +300,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
                 break;
             }
 
-            if (UNLIKELY(t > maxRayDistance)) break;
+            if (UNLIKELY(t > maxRayDistance)) { missEvals = j + 1; break; }
 
             glow = accumulateGlow(glow, h, glowIntensity);
             t += stepLen;
@@ -291,7 +323,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // next frame approaches the spot with real samples: a graze settles
             // there, a wrong guide keeps retreating a frame at a time until it is right.
             result.clearT = (hitStep == 0 && warmStarted)
-                ? max(t - 2.0f * fma(t, bandPerDist, bandFloor), 0.0f) : openT;
+                ? max(t - 2.0f * fma(t, guideBand.y, guideBand.x), 0.0f) : openT;
             return result;
         }
     }
@@ -321,7 +353,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             float h = MapUnified(p, params, iterations, type, fp);
 
             // March guide: openT follows the samples until the first one in the band.
-            inBand = inBand || (h < fma(t, bandPerDist, bandFloor));
+            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
             openT = inBand ? openT : t;
 
             bool sorFail = smartAdvance
@@ -344,7 +376,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
                 if (ratio < minConeRatio) { minConeRatio = ratio; edgeP = p; edgeTLocal = t; }
             }
 
-            if (UNLIKELY(t > maxRayDistance)) break;
+            if (UNLIKELY(t > maxRayDistance)) { missEvals = j + 1; break; }
 
             glow = accumulateGlow(glow, h, glowIntensity);
             t += stepLen;
@@ -367,7 +399,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // next frame approaches the spot with real samples: a graze settles
             // there, a wrong guide keeps retreating a frame at a time until it is right.
             result.clearT = (hitStep == 0 && warmStarted)
-                ? max(t - 2.0f * fma(t, bandPerDist, bandFloor), 0.0f) : openT;
+                ? max(t - 2.0f * fma(t, guideBand.y, guideBand.x), 0.0f) : openT;
             return result;
         }
 
@@ -393,6 +425,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
     // A ray that never entered the band is open as far as it got.
     result.clearT = inBand ? openT : t;
+    result.steps = missEvals;
     result.distGlow = float2(kRayMissThreshold + 100.0, finalizeGlow(glow));
     return result;
 }

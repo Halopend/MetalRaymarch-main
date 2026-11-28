@@ -122,7 +122,8 @@ final class MarchGuide {
         guard Self.readsAllowed, !buffers.isEmpty,
               uniforms.sphericalInversionMode == 0,
               let written, written.right == nil,
-              Self.sameGeometry(written.left.uniforms, uniforms) else {
+              Self.sameGeometry(written.left.uniforms, uniforms),
+              Self.bandCovers(recorded: written.left.uniforms, reading: uniforms) else {
             return params
         }
 
@@ -134,6 +135,8 @@ final class MarchGuide {
         let tanHalfY = 1.0 / max(abs(projection.columns.1.y), 1e-6)
         let cellsPerTangent = max(written.extentCells.x / (2 * tanHalfX), written.extentCells.y / (2 * tanHalfY))
         params.cellsPerRadian = cellsPerTangent * (1 + tanHalfX * tanHalfX + tanHalfY * tanHalfY)
+        params.cellsPerTangent = cellsPerTangent
+        params.tangentMap = Self.tangentMap(projection: written.left.uniforms.projectionMatrix)
         params.previousViewProjection = written.left.viewProjection
         params.previousCameraPosition = written.left.cameraPosition
         params.extentCells = written.extentCells
@@ -171,6 +174,15 @@ final class MarchGuide {
         return cellsPerTangent * (1 + tanMaxX * tanMaxX + tanMaxY * tanMaxY)
     }
 
+    /// Maps a direction's NDC position to its view-plane tangent
+    /// (`ndc.xy * .xy + .zw`): clip.x = P00·x + P20·z and clip.w = -z, so
+    /// x / -z = (ndc.x + P20) / P00, and the same in y.
+    static func tangentMap(projection: simd_float4x4) -> SIMD4<Float> {
+        let scaleX = projection.columns.0.x, scaleY = projection.columns.1.y
+        guard abs(scaleX) > 1e-6, abs(scaleY) > 1e-6 else { return .zero }
+        return SIMD4<Float>(1 / scaleX, 1 / scaleY, projection.columns.2.x / scaleX, projection.columns.2.y / scaleY)
+    }
+
     /// Compositor form of `beginFrame`: `eyes` holds the frame's per-eye
     /// uniforms (`eyeCount` of them), the viewport is one eye's logical size.
     /// Follow with `encodeClear`, `bind`, the draw, then `encodeReduce`.
@@ -201,6 +213,7 @@ final class MarchGuide {
                 // Spherical inversion bends the eye rays per pixel (see beginFrame).
                 now.uniforms.sphericalInversionMode == 0
                     && Self.sameGeometry(then.uniforms, now.uniforms, ignoringHands: true)
+                    && Self.bandCovers(recorded: then.uniforms, reading: now.uniforms)
             }
             guard readable(written.left, frame.left) else { return nil }
             if let then = written.right, let now = frame.right, !readable(then, now) { return nil }
@@ -217,8 +230,11 @@ final class MarchGuide {
             eye.cellsOffset = UInt32(index * eyeWords)
             eye.overflowOffset = UInt32(pyramidWords + 1)
             if let then {
-                eye.guide.cellsPerRadian = Self.stereoCellsPerRadian(projection: then.uniforms.projectionMatrix,
-                                                                     sideX: sideX, sideY: sideY)
+                let projection = then.uniforms.projectionMatrix
+                eye.guide.cellsPerRadian = Self.stereoCellsPerRadian(projection: projection, sideX: sideX, sideY: sideY)
+                eye.guide.cellsPerTangent = max(Float(sideX) * abs(projection.columns.0.x),
+                                                Float(sideY) * abs(projection.columns.1.y)) / 2
+                eye.guide.tangentMap = Self.tangentMap(projection: projection)
                 eye.guide.previousViewProjection = then.viewProjection
                 eye.guide.previousCameraPosition = then.cameraPosition
                 eye.guide.readEnabled = 1
@@ -430,6 +446,13 @@ final class MarchGuide {
             && sameBytes(a.sceneFields.scenePrimitives, b.sceneFields.scenePrimitives)
             && a.sceneFields.scenePrimitiveCount == b.sceneFields.scenePrimitiveCount
             && a.boundingShapeCenter == b.boundingShapeCenter
+    }
+
+    /// The guide band only keeps its glow floor while glow is on (see MARCH
+    /// GUIDE BAND in SceneRaymarch.h). A frame recorded with glow off stops its
+    /// open stretches closer to surfaces than a frame with glow on may skip to.
+    static func bandCovers(recorded: Uniforms, reading: Uniforms) -> Bool {
+        recorded.glowIntensity > 0 || reading.glowIntensity <= 0
     }
 
     /// Byte comparison, for the nested blocks that have no padding

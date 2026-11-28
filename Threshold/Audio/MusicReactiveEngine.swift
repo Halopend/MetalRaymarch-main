@@ -124,7 +124,7 @@ final class MusicReactiveEngine {
         }
         lastSceneLoadGeneration = sceneGeneration
 
-        let damping = max(0.0, min(3.0, settings.fractalAudioDamping))
+        let damping = settings.fractalAudioDamping.clamped(to: AudioReactiveConfig.dampingRange)
 
         // Global damping has two effects, so the slider feels like a single
         // "calm the response" control instead of only softening the envelope:
@@ -133,12 +133,10 @@ final class MusicReactiveEngine {
         //      decay / drift rates). Without this, oscillating curves keep
         //      wobbling at full speed and damping appears to "do nothing".
         // At damping 0 → full speed (1.0); damping 1 → ~15% speed (very calm).
-        // The slider extends to 3 for triple-strength damping: beyond 1 the
-        // motion scale keeps easing down (continuous from 0.15) to a 0.05 floor
-        // at 3, so it never goes negative or inverts the oscillation direction.
-        let motionScale: Float = damping <= 1.0
-            ? (1.0 - 0.85 * damping)
-            : max(0.05, 0.15 - 0.05 * (damping - 1.0))
+        // Beyond 1 the motion scale keeps easing down (continuous from 0.15)
+        // to 0.05 at 3, then falls off as 1/damping to 0.015 at the maximum of
+        // 10. It stays positive, so the oscillation direction never inverts.
+        let motionScale = Self.motionScale(forDamping: damping)
 
         let bass = applyDamping(current: dampedBass, target: bandLevels.bass, damping: damping, deltaTime: dt)
         dampedBass = bass
@@ -382,8 +380,16 @@ final class MusicReactiveEngine {
     // MARK: - Internals
 
     @inline(__always)
+    /// Response-curve speed multiplier for a damping value. Continuous and
+    /// strictly decreasing across the whole damping range.
+    static func motionScale(forDamping damping: Float) -> Float {
+        if damping <= 1.0 { return 1.0 - 0.85 * damping }
+        if damping <= 3.0 { return 0.15 - 0.05 * (damping - 1.0) }
+        return 0.15 / damping
+    }
+
     private func applyDamping(current: Float, target: Float, damping: Float, deltaTime: Float) -> Float {
-        let clampedDamping = max(0.0, min(3.0, damping))
+        let clampedDamping = damping.clamped(to: AudioReactiveConfig.dampingRange)
         guard clampedDamping > 0.001 else { return target }
         let responseTime = 0.02 + clampedDamping * 0.5
         let blend = 1.0 - exp(-deltaTime / responseTime)

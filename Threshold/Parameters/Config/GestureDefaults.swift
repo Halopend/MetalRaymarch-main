@@ -52,8 +52,6 @@ enum GestureDefaults {
     static let armSliderReleaseRadius: Float = 0.09
     /// Per-frame exponential smoothing toward the touched position (0..1).
     static let armSliderSmoothing: Float = 0.35
-    /// Full-slide (wrist end) music-dampening value; intensity uses its own 0…1 range.
-    static let armSliderDampingMax: Float = 3.0
 
     // MARK: - Two-hand pinch thresholds
     static let twoHandPinchActivateThreshold: Float = 0.7
