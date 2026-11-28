@@ -60,7 +60,17 @@ extension Renderer {
         return try device.makeRenderPipelineState(descriptor: pipelineDescriptor)
     }
 
-    /// Build a specialized pipeline with function constants for compile-time optimization
+    /// Function constants of a main-pass `fragmentShader` pipeline: the scene's
+    /// specialization (none for the generic shader) plus the march guide, whose
+    /// buffers `renderFrame` binds on every main pass. Pipelines drawn anywhere
+    /// else (screenshot) must not use this.
+    static func mainPassConstants(identity: FragmentPipelineIdentity?) -> MTLFunctionConstantValues {
+        let constants = identity?.makeConstants() ?? MTLFunctionConstantValues()
+        if MarchGuide.compositorEnabled { MarchGuide.bake(into: constants) }
+        return constants
+    }
+
+    /// Build a main-pass pipeline with function constants for compile-time optimization
     static func buildSpecializedPipeline(device: MTLDevice,
                                          layerRenderer: LayerRenderer,
                                          rasterSampleCount: Int,
@@ -75,7 +85,7 @@ extension Renderer {
             rasterSampleCount: rasterSampleCount,
             mtlVertexDescriptor: mtlVertexDescriptor,
             fragmentFunctionName: fragmentFunctionName,
-            functionConstants: identity?.makeConstants() ?? MTLFunctionConstantValues(),
+            functionConstants: mainPassConstants(identity: identity),
             library: library,
             archive: archive
         )

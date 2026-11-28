@@ -117,6 +117,9 @@ actor Renderer {
 
     var uniforms: UnsafeMutablePointer<UniformsArray>
 
+    /// Frame-to-frame march warm start, one pyramid per eye; see MarchGuide.swift.
+    let marchGuide: MarchGuide
+
     let rasterSampleCount: Int = 1
     let mtlVertexDescriptor: MTLVertexDescriptor  // Stored for pipeline building
     var hasLoggedFoveationAvailability = false
@@ -334,6 +337,7 @@ actor Renderer {
         self.dynamicUniformBuffer = uniformBuffer
 
         self.dynamicUniformBuffer.label = "UniformBuffer"
+        self.marchGuide = MarchGuide(device: device, eyeCount: 2)
 
         for slot in 0..<maxBuffersInFlight {
             guard let buffer = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 2,
@@ -911,6 +915,9 @@ actor Renderer {
             ?? EvaluatedSceneFrame.capture(settings, at: input.timestamp)
         let drawableRenderContext = beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable)
         func presentLoadingFrame() {
+            // Also reached after the scene pass was encoded; whatever it wrote
+            // to the march guide is not worth tracking through this path.
+            marchGuide.invalidate()
             lastPresentationTime = nil
             adaptiveRenderQuality.holdForNonSceneFrame(now: CACurrentMediaTime())
             guard encodeLoadingFrame(commandBuffer: commandBuffer, drawable: drawable),
@@ -983,11 +990,21 @@ actor Renderer {
             }
             renderPass.colorAttachments[0].loadAction = .load
         }
+        // March guide: clear this frame's cells before the pass, reduce them
+        // after it. Every main-pass pipeline bakes the guide (mainPassConstants).
+        let guideViewport = drawable.views[0].textureMap.viewport
+        let guideParams = MarchGuide.compositorEnabled
+            ? marchGuide.beginStereoFrame(eyes: uniforms[0], eyeCount: drawable.views.count,
+                                          viewportWidth: Int(guideViewport.width),
+                                          viewportHeight: Int(guideViewport.height))
+            : nil
+        if guideParams != nil { marchGuide.encodeClear(commandBuffer: commandBuffer) }
         guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass) else {
             presentLoadingFrame()
             return
         }
         renderEncoder.label = "Primary Render Encoder"
+        if let guideParams { marchGuide.bind(to: renderEncoder, params: guideParams) }
 
         renderEncoder.pushDebugGroup("Draw Box")
 
@@ -1053,6 +1070,7 @@ actor Renderer {
         renderEncoder.popDebugGroup()
 
         renderEncoder.endEncoding()
+        if guideParams != nil { marchGuide.encodeReduce(commandBuffer: commandBuffer) }
 
         if let convolution = prepared.convolution,
            !encodeConvolutionToDrawable(commandBuffer: commandBuffer, drawable: drawable,
@@ -1108,7 +1126,11 @@ actor Renderer {
             }
         }
 
-        guard encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable) else { return }
+        guard encodeDrawableRenderContextPass(drawableRenderContext, commandBuffer: commandBuffer, drawable: drawable) else {
+            // The command buffer is dropped, so the guide pass never runs.
+            marchGuide.invalidate()
+            return
+        }
 
         drawable.encodePresent(commandBuffer: commandBuffer)
 
@@ -1183,9 +1205,9 @@ actor Renderer {
         genericFragmentTask = Task.detached(priority: .utility) { [weak self] in
             let archive = await archive.value
             guard !Task.isCancelled else { return }
-            let pipeline = try? Renderer.buildRenderPipelineWithDevice(
+            let pipeline = try? Renderer.buildSpecializedPipeline(
                 device: device, layerRenderer: layer, rasterSampleCount: samples,
-                mtlVertexDescriptor: vertexDescriptor, archive: archive
+                mtlVertexDescriptor: vertexDescriptor, identity: nil, archive: archive
             )
             await self?.installGenericFragmentPipeline(pipeline)
         }

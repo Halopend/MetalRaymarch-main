@@ -1,4 +1,7 @@
-// === MARCH GUIDE: frame-to-frame warm start for the viewport march ===
+// === MARCH GUIDE: frame-to-frame warm start for the march ===
+//
+// The scheme is described for the Mac/iPad viewport first; what the visionOS
+// compositor changes follows under "COMPOSITOR" below.
 //
 // What is carried between frames: for every 4×4-pixel cell, the shortest
 // distance any of its rays covered through open space last frame
@@ -40,8 +43,10 @@
 
 // Minimum of the four cells around `p` (level-L cell coordinates). Cells
 // outside the pyramid are clamped onto it; kMarchGuideNoData stays the maximum,
-// so an unwritten cell never lowers the result.
-FORCE_INLINE uint marchGuideMin4(const device uint* guide, uint offset, uint2 side, float2 p)
+// so an unwritten cell never lowers the result. With `holesPoison`, any
+// unwritten cell among the four makes the result kMarchGuideNoData.
+FORCE_INLINE uint marchGuideMin4(const device uint* guide, uint offset, uint2 side, float2 p,
+                                 bool holesPoison = false)
 {
     int2 base = int2(floor(p - 0.5f));
     int2 last = int2(side) - 1;
@@ -49,7 +54,9 @@ FORCE_INLINE uint marchGuideMin4(const device uint* guide, uint offset, uint2 si
     uint2 b = uint2(clamp(base + 1, int2(0), last));
     uint row0 = offset + a.y * side.x;
     uint row1 = offset + b.y * side.x;
-    return min(min(guide[row0 + a.x], guide[row0 + b.x]), min(guide[row1 + a.x], guide[row1 + b.x]));
+    uint v00 = guide[row0 + a.x], v10 = guide[row0 + b.x], v01 = guide[row1 + a.x], v11 = guide[row1 + b.x];
+    if (holesPoison && max(max(v00, v10), max(v01, v11)) == kMarchGuideNoData) return kMarchGuideNoData;
+    return min(min(v00, v10), min(v01, v11));
 }
 
 // Word offset of pyramid level L: level k is (side.x >> k) by (side.y >> k)
@@ -62,9 +69,11 @@ FORCE_INLINE uint marchGuideLevelOffset(uint2 side, uint level)
 
 // Distance along (cameraPos, rd) that the previous frame vouches is open, or -1
 // when it vouches for nothing beyond `coldT` (the distance every ray may start
-// at regardless). All positions and directions are model space.
+// at regardless). All positions and directions are model space. `holesPoison`:
+// a level is skipped where any of the four cells was not written (compositor).
 FORCE_INLINE float marchGuideStartDistance(constant MarchGuideParams& guide, const device uint* cells,
-                                           float3 cameraPos, float3 rd, float coldT)
+                                           float3 cameraPos, float3 rd, float coldT,
+                                           bool holesPoison = false)
 {
     if (guide.readEnabled == 0) return -1.0f;
 
@@ -106,7 +115,8 @@ FORCE_INLINE float marchGuideStartDistance(constant MarchGuideParams& guide, con
         float2 extent = guide.extentCells * scale;
         // Directions within the covered shift must have been on screen.
         if (any(p < kCoveredCells) || any(p > extent - kCoveredCells)) continue;
-        uint bits = marchGuideMin4(cells, marchGuideLevelOffset(side, uint(level)), side >> uint(level), p);
+        uint bits = marchGuideMin4(cells, marchGuideLevelOffset(side, uint(level)), side >> uint(level), p,
+                                   holesPoison);
         if (bits == kMarchGuideNoData) continue;
         open = max(open, as_type<float>(bits) - pullBack);
     }
@@ -135,9 +145,178 @@ FORCE_INLINE void marchGuideRecord(device atomic_uint* cells, constant MarchGuid
     }
 }
 
+// === COMPOSITOR (visionOS: stereo, foveated) ===
+//
+// One guide per eye. Each eye is exactly the scheme above: its rays leave its
+// own position and its safety bubble is centred there, so its claims are made
+// from, and read back at, that eye's position. (A guide shared between the eyes
+// would carry the eye separation as permanent parallax and never reach a fine
+// level.) Both eyes' pyramids sit in the same buffer, cellsOffset apart.
+//
+// Cells are indexed by ray direction through the eye's view-projection, a grid
+// over the logical view that does not move with gaze. Fragments are foveated
+// physical pixels, so three things change:
+//  - Spacing. Away from the fovea neighbouring rays are several logical pixels
+//    apart. Each fragment measures its own spacing from screen derivatives of
+//    its cell coordinate, and the guide band of its march is widened to two of
+//    those spacings (guideFootprintPerDist), so the rays that record still
+//    vouch for the gap between them.
+//  - Coverage. A fragment wider than a cell writes every cell its footprint
+//    touches, so a cell is unwritten only where nothing was rendered. For any
+//    direction on screen, the fragment whose footprint contains it has then
+//    written that direction's cell and lies within its own band of it. A
+//    fragment too wide to write all its cells (kMarchGuideMaxSplat) raises the
+//    eye's overflow word instead and the whole pyramid is ignored next frame.
+//  - Holes. An unwritten cell means "not rendered", and nothing may be claimed
+//    for it: it poisons the reduction and every lookup that touches it.
+//
+// Tracked hands move every frame, so the hand field is left out of the
+// geometry comparison and handled per ray instead. What is recorded is kept
+// true of the scene without hands, and each frame adds its own hands back: no
+// ray records past a zone where a hand may have opened space, or warm-starts
+// past one where a hand may have added surface (marchGuideHandLimits).
+
+// Where the eye ray lands in this frame's grid (level-0 cell coordinates), and
+// the clip-space w of its direction (positive for anything on screen).
+FORCE_INLINE float3 marchGuideCell(constant MarchGuideEyeParams& eye, float3 rd)
+{
+    float4 clip = eye.viewProjection * float4(rd, 0.0f);
+    float invW = 1.0f / max(clip.w, 1e-6f);
+    float2 cell = float2(fma(clip.x * invW, 0.5f, 0.5f), fma(clip.y * invW, -0.5f, 0.5f))
+                * float2(float(eye.guide.sideX), float(eye.guide.sideY));
+    return float3(cell, clip.w);
+}
+
+// Distance at which the ray enters a ball: 0 when it starts inside,
+// kMarchGuideOpen when it never does.
+FORCE_INLINE float marchGuideBallEntry(float3 ro, float3 rd, float3 center, float radius)
+{
+    float3 oc = ro - center;
+    float b = dot(oc, rd);
+    float c = dot(oc, oc) - radius * radius;
+    if (c <= 0.0f) return 0.0f;
+    float disc = b * b - c;
+    if (b >= 0.0f || disc <= 0.0f) return kMarchGuideOpen;
+    return -b - sqrt(disc);
+}
+
+// Distances along the ray that bound what the guide may say while tracked hands
+// shape the distance field: .x for what the ray reads (its warm start), .y for
+// what it records. kMarchGuideOpen where there is no limit.
+//
+// The zones are derived from applyHandAttractionOne / applyForearmOne
+// (FractalCommon.h); change them together. With d the field before the hand
+// tail, r a radius and k a blend width:
+//  - A carve (Repel ball, pocket, forearm capsule) is a smooth maximum with
+//    -(dist - r). It only raises the field, so a warm start that the fractal
+//    alone allows is still open. But a sample inside the carve may have
+//    reported more room than the fractal alone leaves, and the hand will have
+//    moved by the next frame: nothing is recorded past where the ray enters
+//    r + k, outside which (d >= 0) the carve leaves the field untouched.
+//  - The Attract ball is a smooth minimum with dist - r. It only lowers the
+//    field, so what a ray records stays true of the fractal alone. But it
+//    puts surface where the fractal alone is open: a warm start stops where
+//    the ray enters r + 2k, grown until the blend is at least a guide band
+//    clear (outside r + 2k + m the result is d itself or at least 0.75k + m).
+FORCE_INLINE float2 marchGuideHandLimits(float3 ro, float3 rd, constant HandFieldParams& hand, float2 band)
+{
+    float2 limits = float2(kMarchGuideOpen);
+    if (!FC_HAS_HANDFIELD_ON || hand.enabled == 0) return limits;
+    if (fabs(hand.strength) >= 0.001f) {
+        float ballRadius = max(hand.radius * hand.shape.x, 1e-3f);
+        float effectRadius = ballRadius * saturate(fabs(hand.strength));
+        float blend = max(ballRadius * hand.shape.y, 1e-4f);
+        // Past its own cull distance the hand tail returns the field untouched.
+        float cull = 4.0f * hand.radius;
+        const bool attract = hand.strength >= 0.0f;
+        float readReach = 0.0f;
+        float writeReach = 0.0f;
+        if (attract) {
+            readReach = min(effectRadius + 2.0f * blend, cull);
+            if (hand.pocketEnabled != 0) {
+                float pocketRadius = max(ballRadius * hand.shape.z, 1e-3f);
+                writeReach = min(pocketRadius + max(pocketRadius * hand.shape.w, 1e-4f), cull);
+            }
+        } else {
+            writeReach = min(effectRadius + blend, cull);
+        }
+        for (int side = 0; side < 2; ++side) {
+            float4 palm = side == 0 ? hand.leftHand : hand.rightHand;
+            if (!(palm.w > 0.5f)) continue;
+            if (readReach > 0.0f) {
+                // Radius R with 1.05·reach + max(0, band(|oc| + R) - 0.75k) = R.
+                float grown = (1.05f * readReach + band.x + band.y * distance(ro, palm.xyz) - 0.75f * blend)
+                            / max(1.0f - band.y, 0.5f);
+                limits.x = min(limits.x, marchGuideBallEntry(ro, rd, palm.xyz, max(1.05f * readReach, grown)));
+            }
+            if (writeReach > 0.0f) {
+                limits.y = min(limits.y, marchGuideBallEntry(ro, rd, palm.xyz, 1.05f * writeReach));
+            }
+        }
+    }
+    for (int arm = 0; arm < 2; ++arm) {
+        float4 a = arm == 0 ? hand.leftForearmA : hand.rightForearmA;
+        float4 b = arm == 0 ? hand.leftForearmB : hand.rightForearmB;
+        if (!(a.w > 0.5f && b.w > 0.0f)) continue;
+        // Three balls along the segment cover the capsule: every point of it is
+        // within the capsule reach of the axis and a sixth of its length from a centre.
+        float reach = 1.05f * (b.w + max(b.w * hand.shape.y, 1e-4f)) + distance(a.xyz, b.xyz) * (1.0f / 6.0f);
+        for (int i = 0; i < 3; ++i) {
+            float3 center = mix(a.xyz, b.xyz, (float(i) + 0.5f) * (1.0f / 3.0f));
+            limits.y = min(limits.y, marchGuideBallEntry(ro, rd, center, reach));
+        }
+    }
+    return limits;
+}
+
+// marchGuideStartDistance for one eye of the compositor.
+FORCE_INLINE float marchGuideEyeStartDistance(constant MarchGuideEyeParams& eye, const device uint* cells,
+                                              float3 cameraPos, float3 rd, float coldT)
+{
+    if (eye.guide.readEnabled == 0) return -1.0f;
+    if (cells[eye.overflowOffset] != kMarchGuideNoData) return -1.0f;
+    return marchGuideStartDistance(eye.guide, cells, cameraPos, rd, coldT, true);
+}
+
+// Record this fragment's sample for the next frame. `cell` is the fragment's
+// place in the grid and `spacing` the distance to its neighbours there, per
+// axis, both in level-0 cells.
+FORCE_INLINE void marchGuideRecordFoveated(device atomic_uint* cells, constant MarchGuideEyeParams& eye,
+                                           float2 cell, float2 spacing, MarchGuideSample sample)
+{
+    // 1.5 spacings touch at most floor(1.5·s) + 2 cells; also catches NaN.
+    if (!(max(spacing.x, spacing.y) <= float(kMarchGuideMaxSplat - 2) / 1.5f)) {
+        atomic_store_explicit(&cells[eye.overflowOffset], 0u, memory_order_relaxed);
+        return;
+    }
+    // A fragment narrower than 3/8 of a cell writes only the cell it is in: the
+    // fragment containing any direction is then within half a cell of it, which
+    // is inside the four cells a lookup reads. A wider one writes everything
+    // within 3/4 of its spacing either side. Half a spacing would tile exactly
+    // if every fragment saw its own size; derivatives are shared by a 2×2
+    // quad, and the extra quarter keeps neighbours overlapping where the rate
+    // changes between quads.
+    float2 reach = select(0.75f * spacing, float2(0.0f), spacing <= 0.375f);
+    int2 last = int2(int(eye.guide.sideX), int(eye.guide.sideY)) - 1;
+    int2 lo = clamp(int2(floor(cell - reach)), int2(0), last);
+    int2 hi = clamp(int2(floor(cell + reach)), int2(0), last);
+    // Non-negative floats order the same as their bit patterns.
+    uint bits = as_type<uint>(max(sample.clearT, 0.0f));
+    for (int y = lo.y; y <= hi.y; ++y) {
+        for (int x = lo.x; x <= hi.x; ++x) {
+            atomic_fetch_min_explicit(&cells[uint(y) * eye.guide.sideX + uint(x)], bits, memory_order_relaxed);
+        }
+    }
+    if (sample.sampleCameraClearance) {
+        uint ballBits = as_type<uint>(max(sample.cameraClearance, 0.0f));
+        atomic_fetch_min_explicit(&cells[eye.guide.cameraClearanceOffset], ballBits, memory_order_relaxed);
+    }
+}
+
 #ifndef THRESHOLD_FRAGMENT_ONLY
 // One pyramid reduction step: each destination cell takes the minimum of its
-// 2×2 source cells. Unwritten cells (kMarchGuideNoData) stay the maximum.
+// 2×2 source cells. Unwritten cells (kMarchGuideNoData) stay the maximum; with
+// holesPoison one of them leaves the destination unwritten too.
 kernel void marchGuideReduce(device uint* cells [[buffer(0)]],
                              constant MarchGuideReduceParams& params [[buffer(1)]],
                              uint2 gid [[thread_position_in_grid]])
@@ -146,7 +325,9 @@ kernel void marchGuideReduce(device uint* cells [[buffer(0)]],
     uint sourceSideX = params.destinationSideX * 2u;
     uint row0 = params.sourceOffset + (gid.y * 2u) * sourceSideX + gid.x * 2u;
     uint row1 = row0 + sourceSideX;
-    uint value = min(min(cells[row0], cells[row0 + 1u]), min(cells[row1], cells[row1 + 1u]));
+    uint v00 = cells[row0], v10 = cells[row0 + 1u], v01 = cells[row1], v11 = cells[row1 + 1u];
+    uint value = min(min(v00, v10), min(v01, v11));
+    if (params.holesPoison != 0u && max(max(v00, v10), max(v01, v11)) == kMarchGuideNoData) value = kMarchGuideNoData;
     cells[params.destinationOffset + gid.y * params.destinationSideX + gid.x] = value;
 }
 #endif

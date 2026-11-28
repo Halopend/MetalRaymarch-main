@@ -7,7 +7,7 @@ static library and runtime custom-formula library on the same implementation.
 
 - `Common`: shared IO, math, DE parameters/transform machinery, color, and ray setup types.
 - `Rendering`: proxy vertices, scene marching, and lighting.
-- `Temporal`: the frame-to-frame march guide (`MarchGuide.h`, viewport pipelines only) and MetalFX motion vectors for viewport upscaling.
+- `Temporal`: the frame-to-frame march guide (`MarchGuide.h`: per pixel cell for the viewport, per eye and per ray direction for the visionOS compositor) and MetalFX motion vectors for viewport upscaling.
 - `Post`: edge detection, post effects, output encoding, RCAS, and MetalFX resolve.
 - `Overlays`: spatial radial menu shaders.
 

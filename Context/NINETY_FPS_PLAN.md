@@ -1,8 +1,64 @@
 # Threshold 90 fps implementation plan (synthesised from the verified candidates)
 
+## March guide on the visionOS compositor (2026-11-27, evening)
+
+The guide of the next section now also runs in the visionOS renderer (`fragmentShader`, `Renderer.renderFrame`). **Nothing here has run on a Vision Pro: no headset was attached. There is no device frame time, and no device image has been looked at.** It is wired on by default; the checks at the end of this section are what the owner has to run before trusting it.
+
+**What was built**
+
+- One guide per eye, both in the same pair of buffers (`MarchGuide(device:eyeCount: 2)`, `beginStereoFrame`). Each eye is the viewport scheme unchanged: its rays leave its own position and its safety bubble is centred there. A guide shared by both eyes was rejected: the eye separation would sit in the parallax term every frame, and at 64 mm the finest level would only be trusted beyond tens of metres.
+- Cells are indexed by ray direction through the eye's own view-projection, on a power-of-two grid over the logical view (cells of 2 to 4 logical pixels; 512 x 512 for an 1888 x 1792 view, about 5.6 MB for both eyes and both buffers). The grid does not follow gaze and only reallocates when the view crosses a power of two, so the render-quality governor does not reset it.
+- Foveation. Each fragment measures the spacing to its neighbours from screen derivatives of its cell coordinate. A fragment wider than 3/8 of a cell writes every cell within 3/4 of its spacing (up to 8 x 8 cells), and the guide band of its own march is widened to two of its spacings (`guideFootprintPerDist`), so the fragments that record still vouch for the gap between them. A fragment too wide for 8 x 8 raises an overflow word and that eye's whole pyramid is ignored the next frame.
+- Coverage holes. With the writes above a cell is unwritten only where nothing was rendered. On the compositor an unwritten cell is not "no data, ignore" as in the viewport: it poisons the pyramid reduction above it and any lookup that touches it (`holesPoison`), so nothing is ever claimed for a direction no ray covered.
+- Hands. `MarchGuide.sameGeometry` compares `handField`, and tracked palms differ every frame, so the viewport comparison would have left the guide permanently cold with Hands on. The compositor leaves `handField` out of the comparison (`ignoringHands`) and bounds each ray in the shader instead (`marchGuideHandLimits`): nothing is recorded past where a ray enters a zone a hand may have carved open (Repel ball, pocket, forearm capsule), and no warm start passes a zone where a hand may have added surface (Attract ball). What is stored is therefore true of the scene without hands, and each frame adds its own hands back.
+  - Cost of that, at the default hand settings (radius 0.36 m, shape 0.35 / 1.0): Attract stops warm starts at a ball of about 0.4 m around each tracked palm (strength 1; about 0.3 m at strength 0.3). A palm within that distance of an eye leaves that eye with no warm start at all, and a hand raised at arm's length covers a large part of the view. Repel does not restrict warm starts; it only stops recording inside about 0.26 m of a palm (strength 1) and, for a forearm, 1.05 x (capsule radius + blend) plus a sixth of its length, which the next frame sees as shorter starts in those directions.
+  - So: Hands off, or hands down, the guide reads normally. Attract with hands raised in view, expect most of the gain to go. This is by construction, not measured.
+- Safety bubble: nothing new. It is centred on each eye and each eye has its own guide, so it is covered by the same 3 x parallax pull-back as on the Mac. On a headset the head is never still, so the guide will always be on the moving-camera path (coarse levels near the eye, finer ones farther out). The orbit rows of the Mac table below are the nearest thing measured to that, and they are Mac numbers.
+- Every main-pass pipeline bakes the guide (`Renderer.mainPassConstants`): generic, specialized and custom-formula. The screenshot pipeline does not. If the frame's command buffer is dropped after the pass was encoded, the guide is invalidated.
+- `THRESHOLD_BENCHMARK_MARCH_GUIDE` works on device when set in the Xcode scheme's environment: `0` records but never reads; `off` builds the compositor pipelines without the guide at all (the shader as it was before). Unset is the shipped behaviour.
+
+**Verified on this Mac**
+
+- `Scripts/build.sh vision` and `Scripts/build.sh ios` build; `Scripts/build.sh test` (clean, serial) passes, 644 tests in 100 suites.
+- `Scripts/perf-gate.sh` passes against the unchanged baselines, PNGs byte-identical: accel-on 10.23 ms (baseline 10.47), accel-off 12.79 (13.16), accel-on-guide fastest frame 5.45 (5.61); steps 21.9 / 27.4 / 16.3 as before. The Mac viewport path is unchanged apart from one extra word per guide buffer.
+- `MarchGuideCompositorTests` runs the real `vertexShader` / `fragmentShader` pair on the Mac GPU: two eyes by vertex amplification into a layered target, through a rasterization rate map, with `MarchGuide` driving the buffers the way `renderFrame` does. Scene: a Mandelbox filling 70% of a 1024 x 1024 logical view, 596 x 596 physical pixels per eye, widest fragment spacing 5 logical pixels. Steps are fine-march steps per hit ray; "lost" is a pixel that hits cold and misses or lands more than 3% farther warm; the floor is the same frame rendered cold with every ray started 0.4 farther along, which is safe by construction.
+
+| Case | Steps cold | Steps warm | Lost / gained, warm vs cold | Lost / gained, floor |
+|---|---|---|---|---|
+| Head moved 1.9 cm and 0.23 degrees | 34.58 | 30.01 | 1893 / 1867 | 1185 / 1235 |
+| Still head, 2-pixel cells | 34.58 | 23.30 | 920 / 1016 | 1115 / 1221 |
+| Moving hands, Repel, hands filling the view | 34.58 | 33.25 | 655 / 665 | 1181 / 1235 |
+| Moving hands, Attract with pocket, same | 32.64 | 31.82 | 1482 / 1592 | 1101 / 1186 |
+| Overflow forced (1-pixel cells) | 34.58 | 34.58 | 0 / 0, image identical to cold | |
+
+  Of 497,000 hit pixels, the guide changes which marginal rays hit on about 0.4%, evenly in both directions, which is the size of what moving the start of every ray does with no guide involved.
+
+**What that test does not show**
+
+- It is not a headset: synthetic rate map, synthetic poses, one scene, Debug shader on a Mac GPU. Its step counts are not frame times.
+- It does not prove the foveation handling is needed. A deliberately naive port (each fragment writes one cell, band not widened, unwritten cells ignored) was run through the same cases and scored the same or slightly better (lost 1856 moving, 665 still; 21.6 steps still against 23.3). On this scene the conservative handling costs about 7% of the still-head saving and prevents nothing visible. It is kept because the argument for it does not depend on the scene (peripheral rays are up to 5 pixels apart against a 2-pixel band), not because a failure was observed.
+- Metal on this Mac would not thin a rate map past about 6 logical pixels per physical pixel whatever rate was asked for (0.03 asked, 5.8 px got). If the headset is the same, the overflow path never fires there; that is unknown.
+
+**Assumptions only a headset can settle**
+
+- `drawable.views[0].textureMap.viewport` is taken as the logical (pre-foveation) size. If it is the physical size the grid is merely finer than intended; the scheme does not depend on it.
+- Derivative-based spacing assumes neighbouring 2 x 2 quads differ in pixel size by less than 3 x.
+- Per fragment the shader adds one matrix-vector product, two derivatives, one to four atomic writes in the fovea-to-mid range (up to 64 at the far edge), the pyramid lookups, and eight ball tests while Hands is on. On the Mac viewport the bookkeeping cost 3 to 4% when the guide could not be read; the device figure is unknown.
+- Frames in flight: two command buffers can be queued. The guide relies on them executing in commit order on one queue, as on the Mac.
+
+**On-device checks for the owner** (in-app Performance Sweep, governor pinned off, same scene and render quality for each pair)
+
+1. GPU ms with the scheme environment unset, then `THRESHOLD_BENCHMARK_MARCH_GUIDE=off`, then `=0`. Unset against `off` is the net gain; `0` against `off` is the bookkeeping cost. If unset is not faster than `off`, the guide should not ship on the headset.
+2. Holes at silhouettes while moving the head: slow and fast translation, rotation, and leaning in until the safety bubble starts carving. Look for flicker or missing slivers at object edges, in the periphery as well as at the gaze point. Compare against `=0`.
+3. Both eyes: close one eye at a time. A defect in one eye only points at the per-eye offsets or the second view's projection.
+4. Hands off, then Hands on with Attract, with Repel, with the pocket, and with forearms: sweep a hand through the view and hold it near a surface. Watch for surface popping in where the hand was a frame ago, and note GPU ms with a hand raised (expected: most of the gain gone under Attract).
+5. Mixed and Full immersion, Bound to Space on, and a scene change mid-run (the first frames after any geometry change run cold).
+6. A scene that fills the view and one that is mostly sky. Bulatov on the Mac is 96% sky, where the guide gains most.
+7. Render quality changing under the governor: the image must not pop when the drawable size steps.
+
 ## Frame-to-frame march guide (2026-11-27, later the same day)
 
-Mac/iPad viewport only (`fragmentShaderMono`); visionOS is untouched and unmeasured. Same harness and scene as the status below; fastest frame of 240 unless marked, because the guide's frames are short enough that GPU clock scaling moves the average between launches (5.4 to 9.3 ms across launches at a constant 16.3 steps per hit ray).
+Measured on the Mac/iPad viewport only (`fragmentShaderMono`). The visionOS port is the section above; it is unmeasured. Same harness and scene as the status below; fastest frame of 240 unless marked, because the guide's frames are short enough that GPU clock scaling moves the average between launches (5.4 to 9.3 ms across launches at a constant 16.3 steps per hit ray).
 
 | Bulatov, 1080p, Debug | accel-on | accel-off (raw) |
 |---|---|---|
@@ -19,7 +75,7 @@ Mac/iPad viewport only (`fragmentShaderMono`); visionOS is untouched and unmeasu
 - Image: with the guide reading, about 3.4% of Bulatov pixels differ from the cold image (26,000 by more than 8/255), all on 1 to 2 px edges and grooves of the distant object; about 3,100 pixels gain a hit and 2,500 lose one (accel-on). That is the same size as the existing difference between accel-on and accel-off. A still view is stable frame to frame (two consecutive captures identical); the cold image has per-frame dither shimmer on about 1% of pixels (379 by more than 8/255).
 - Bulatov is 96% sky, which is where most of the still-camera gain comes from. A scene that fills the frame will gain less; none has been measured.
 - `Scripts/perf-gate.sh` now runs three configs: the two cold ones (guide pinned off, so the march itself stays gated) and `accel-on-guide`. Captures always start cold, so the reference PNG does not depend on frame history. `THRESHOLD_BENCHMARK_ORBIT_DEG` adds camera motion to any harness run.
-- Not done: visionOS. The guide is indexed by ray direction, so it does not need the foveation rate map, but stereo, the compositor's drawable pool and a headset measurement are all open.
+- visionOS: ported the same evening (section above). A headset measurement is still open.
 
 ## Status (2026-11-27)
 

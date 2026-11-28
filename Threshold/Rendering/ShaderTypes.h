@@ -41,8 +41,8 @@ typedef NS_ENUM(EnumBackingType, BufferIndex)
     BufferIndexMeshGenerics  = 1,
     BufferIndexUniforms      = 2,
     BufferIndexBenchCounters = 3,  // device atomic_uint[2] = {stepSum, hitCount} for the benchmark iteration counter
-    // March guide (viewport pipelines only; the arguments exist when FCIndexMarchGuide is baked true).
-    BufferIndexMarchGuideParams = 4, // constant MarchGuideParams
+    // March guide (the arguments exist when FCIndexMarchGuide is baked true).
+    BufferIndexMarchGuideParams = 4, // constant MarchGuideParams (viewport) / MarchGuideStereoParams (compositor)
     BufferIndexMarchGuideRead   = 5, // previous frame's pyramid (uint bit patterns of float distances)
     BufferIndexMarchGuideWrite  = 6  // this frame's level 0, filled with atomic min
 };
@@ -79,7 +79,7 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     FCIndexBubbleSphere        = 21, // bool: Safety bubble is the pure sphere (shape 0); only ever baked true
     FCIndexSmartAdvance        = 22, // bool: Bake the smart-advance march toggle
     FCIndexConeCoverageAA      = 23, // bool: Bake the cone-coverage silhouette AA toggle
-    FCIndexMarchGuide          = 24, // bool: Entry point takes the frame-to-frame march guide buffers (viewport only)
+    FCIndexMarchGuide          = 24, // bool: Entry point takes the frame-to-frame march guide buffers
 };
 
 // Fractal type selection
@@ -482,10 +482,12 @@ typedef struct
     Uniforms uniforms[2];
 } UniformsArray;
 
-// === MARCH GUIDE (frame-to-frame warm start, viewport renderer) ===
+// === MARCH GUIDE (frame-to-frame warm start) ===
 // Each frame the fragment shader records, per 4×4-pixel cell, the shortest
 // distance any of the cell's rays travelled through open space. The next frame
 // starts its rays there instead of at the camera. See Shaders/Temporal/MarchGuide.h.
+// Per buffer: one pyramid per eye, each followed by two words (the camera
+// clearance, then the compositor's overflow flag).
 #define kMarchGuideCellShift 2          // level-0 cell = 4×4 pixels
 #define kMarchGuideNoData 0xffffffffu   // cell no ray wrote (cleared value)
 typedef struct
@@ -507,7 +509,27 @@ typedef struct
     uint32_t destinationOffset; // word offset of the next level
     uint32_t destinationSideX;  // size of the next level in cells
     uint32_t destinationSideY;
+    uint32_t holesPoison;       // 1 = a destination cell with any unwritten source cell stays unwritten (compositor)
 } MarchGuideReduceParams;
+
+// Compositor (visionOS) renderer: one guide per eye, both in the same pair of
+// buffers. Cells are indexed by ray direction through the eye's own
+// view-projection instead of by fragment position, because fragment positions
+// there are foveated physical pixels whose layout follows gaze.
+#define kMarchGuideMaxSplat 8           // most cells per axis one fragment may write
+typedef struct
+{
+    MarchGuideParams guide;         // read side, as in the viewport; offsets are relative to cellsOffset
+    matrix_float4x4 viewProjection; // this frame, model space → clip: the grid this frame's cells are written through
+    vector_float2 tangentPerCell;   // view-plane tangent units spanned by one level-0 cell, per axis
+    uint32_t cellsOffset;           // word offset of this eye's pyramid in the read and write buffers
+    uint32_t overflowOffset;        // relative: set by any fragment too large to write all the cells it covers
+} MarchGuideEyeParams;
+
+typedef struct
+{
+    MarchGuideEyeParams eyes[2];    // indexed by amplification id
+} MarchGuideStereoParams;
 
 #ifdef __METAL_VERSION__
 // Size gates (TECH_DEBT.md #8d): these structs live in the constant address

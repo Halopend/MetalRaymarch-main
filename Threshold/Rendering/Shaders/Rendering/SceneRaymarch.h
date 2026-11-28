@@ -118,17 +118,34 @@ FORCE_INLINE bool smartStepUpdate(float h,
     return sorFail;
 }
 
+// March guide band at ray distance t: .x + .y·t. A ray's open stretch ends at
+// the first sample closer than this to a surface. It is wider than the glow
+// floor (skipped samples never carried glow), two hit thresholds (a warm start
+// rarely opens on a surface) and two footprints of the rays that record into
+// the guide (neighbouring rays vouch for the gap between them).
+FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, float epsilonScale,
+                                   float coneMarchScale, float footprintPerDist)
+{
+    return float2(max(kGlowNearMissFloor,
+                      2.0f * deHitThresholdScale * fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale)),
+                  2.0f * max(max(0.0008f * deHitThresholdScale, coneMarchScale), footprintPerDist));
+}
+
 // Raymarch that caches orbit state on hit for reuse in normals/colors.
 // deOmegaCap / deHitThresholdScale / deStartDistance are the formula-declared
 // march profile (see the DE MARCH PROFILE note) — the march is type-blind.
 // The defaults are the conservative profile for DEs that declare nothing.
 // warmStartT > 0 is a distance the march guide vouches is open along this ray.
-FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, float warmStartT = -1.0f)
+// guideFootprintPerDist > 0 replaces pixelFootprintPerDist in the guide band
+// where the rays that record are spaced wider than a pixel (foveated periphery).
+FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, float warmStartT = -1.0f, float guideFootprintPerDist = -1.0f)
 {
     SceneResult result;
     result.cache = makeEmptyOrbitCache();
     result.steps = 0;
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
+
+    const float guideFootprint = guideFootprintPerDist > 0.0f ? guideFootprintPerDist : pixelFootprintPerDist;
 
     float dither = interleavedGradientNoise(fragCoord, time) * 0.015;
     // Formula-declared near-camera start (tiny-DE formulas start closer so
@@ -151,7 +168,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // vouches for its neighbours up to where it comes within the guide
             // band of the sphere (the band a marched ray would have kept clear).
             float reach = length(rO - boundingCenter) + boundingSphereRadius;
-            float band = max(kGlowNearMissFloor, 2.0f * pixelFootprintPerDist * reach);
+            float band = max(kGlowNearMissFloor, 2.0f * guideFootprint * reach);
             float bandT = rayIntersectBoundingSphere(rO, rD, boundingCenter, boundingSphereRadius + band);
             result.clearT = bandT < 0.0f ? kMarchGuideOpen : bandT;
             return result;
@@ -204,13 +221,10 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     //
     // March guide: openT is the ray's open stretch — the last sample before the
     // first one that came within the guide band of a surface (the next frame may
-    // start there). The band, bandFloor + bandPerDist·t, is wider than the glow
-    // floor (skipped samples never carried glow), two hit thresholds (a warm
-    // start rarely opens on a surface) and two pixel footprints (neighbouring
-    // rays vouch for the gap between them).
-    const float bandFloor = max(kGlowNearMissFloor,
-                                2.0f * deHitThresholdScale * fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale));
-    const float bandPerDist = 2.0f * max(max(0.0008f * deHitThresholdScale, coneMarchScale), pixelFootprintPerDist);
+    // start there). The band is bandFloor + bandPerDist·t; see marchGuideBand.
+    const float2 guideBand = marchGuideBand(deHitThresholdScale, quality, epsilonScale, coneMarchScale, guideFootprint);
+    const float bandFloor = guideBand.x;
+    const float bandPerDist = guideBand.y;
     float openT = t;
     bool inBand = false;
     bool gaveUp = false;

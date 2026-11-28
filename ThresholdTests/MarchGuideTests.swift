@@ -64,6 +64,41 @@ struct MarchGuideTests {
         #expect(!MarchGuide.sameGeometry(base, primitive))
     }
 
+    @Test("The compositor comparison leaves the hand field to the shader")
+    func handsIgnoredForCompositor() {
+        var base = Uniforms()
+        base.fractalScale = 2.8
+        var handMoved = base
+        handMoved.handField.enabled = 1
+        handMoved.handField.leftHand = SIMD4<Float>(0.1, 0.2, 0.3, 1)
+        #expect(!MarchGuide.sameGeometry(base, handMoved))
+        #expect(MarchGuide.sameGeometry(base, handMoved, ignoringHands: true))
+
+        var scaled = handMoved
+        scaled.fractalScale = 2.81
+        #expect(!MarchGuide.sameGeometry(base, scaled, ignoringHands: true))
+    }
+
+    @Test("The compositor grid spans the view on powers of two")
+    func stereoGrid() {
+        #expect(MarchGuide.stereoGridSide(viewportWidth: 1888, viewportHeight: 1792) == (512, 512))
+        #expect(MarchGuide.stereoGridSide(viewportWidth: 2048, viewportHeight: 1024) == (512, 256))
+        #expect(MarchGuide.stereoGridSide(viewportWidth: 2049, viewportHeight: 1) == (1024, 1))
+    }
+
+    @Test("Cells per radian: centred frustum matches the viewport form, off-centre is wider")
+    func stereoCellsPerRadian() {
+        var projection = RenderPrecompute.makePerspectiveProjection(fovyRadians: .pi / 2, aspect: 1, nearZ: 0.01, farZ: 500)
+        // 90° square view: one tangent unit either side, so 256 cells per
+        // tangent on a 512 grid and sec² = 3 at the corner.
+        let centred = MarchGuide.stereoCellsPerRadian(projection: projection, sideX: 512, sideY: 512)
+        #expect(abs(centred - 256 * 3) < 0.01)
+        // Shifted by half the view: the far edge is at tangent 1.5.
+        projection.columns.2.x = 0.5
+        let shifted = MarchGuide.stereoCellsPerRadian(projection: projection, sideX: 512, sideY: 512)
+        #expect(abs(shifted - 256 * (1 + 2.25 + 1)) < 0.01)
+    }
+
     @Test("Pyramid level offsets pack the levels back to back")
     func levelOffsets() {
         #expect(MarchGuide.levelOffset(sideX: 512, sideY: 256, level: 0) == 0)
