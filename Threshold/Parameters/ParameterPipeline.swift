@@ -227,10 +227,13 @@ final class ParameterPipeline: @unchecked Sendable {
             let formulaIndex = formulaID.formulaIndex
             let params = settings.formulaParams
             let current = FormulaCatalog.getParam(params, index: formulaIndex)
-            let nodeRange: ClosedRange<Float> = ParameterNodeRegistry.shared
+            let builtInRange: ClosedRange<Float> = ParameterNodeRegistry.shared
                 .node(for: fractalType, formulaIndex: formulaIndex)?.range ?? -Float.greatestFiniteMagnitude...Float.greatestFiniteMagnitude
+            // A slider range the user widened must not be clamped back here.
+            let nodeRange = ParameterRangeOverrides.clampRange(for: operation.targetID, default: builtInRange)
             let outcome = _state.withLock { state -> (resolved: Float, base: Float) in
                 var stack = state.formulaStacks[operation.targetID] ?? ParameterLayerStack(defaultValue: current, range: nodeRange, timestamp: timestamp)
+                stack.setRange(nodeRange)
                 stack.setBaseIfNeeded(current, timestamp: timestamp)
                 let incoming = operation.value
                 let strategy = ParameterNodeRegistry.shared
@@ -282,8 +285,11 @@ final class ParameterPipeline: @unchecked Sendable {
               let spec = ControlCatalog.spec(operation.targetID) else { return }
 
         let base = binding.read(settings)
+        // A slider range the user widened must not be clamped back here.
+        let range = ParameterRangeOverrides.clampRange(for: operation.targetID, default: spec.range)
         let outcome = _state.withLock { state -> (resolved: Float, base: Float) in
-            var stack = state.coreStacks[operation.targetID] ?? ParameterLayerStack(defaultValue: base, range: spec.range, timestamp: operation.timestamp)
+            var stack = state.coreStacks[operation.targetID] ?? ParameterLayerStack(defaultValue: base, range: range, timestamp: operation.timestamp)
+            stack.setRange(range)
             stack.setBaseIfNeeded(base, timestamp: operation.timestamp)
 
             let incoming = operation.value
@@ -292,7 +298,7 @@ final class ParameterPipeline: @unchecked Sendable {
             let anchor = stack.baseRawValue ?? base
 
             state.coreStacks[operation.targetID] = stack
-            return (min(spec.range.upperBound, max(spec.range.lowerBound, resolved)), anchor)
+            return (min(range.upperBound, max(range.lowerBound, resolved)), anchor)
         }
         let resolved = outcome.resolved
 

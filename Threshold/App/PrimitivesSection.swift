@@ -275,7 +275,10 @@ struct PrimitivesSection: View {
                     enabled: .constant(true),
                     onChanged: {},
                     showToggle: false,
-                    valueFormat: { String(format: "%.2f", $0) }
+                    valueFormat: { String(format: "%.2f", $0) },
+                    rangeKey: ParameterNodeRegistry.shared.node(
+                        for: .constructionPrimitive, formulaIndex: dimension.index
+                    )?.id
                 )
             }
         }
@@ -297,10 +300,11 @@ struct PrimitivesSection: View {
                         formulaIndex: dimension.index
                       ) else { return }
 
+                let allowed = ParameterRangeOverrides.clampRange(for: node.id, default: dimension.range)
                 cache.dispatchParameterOperation(ParameterOperation(
                     targetID: node.id,
                     source: .slider,
-                    value: min(max(newValue, dimension.range.lowerBound), dimension.range.upperBound),
+                    value: min(max(newValue, allowed.lowerBound), allowed.upperBound),
                     frameIndex: UInt64(Date().timeIntervalSince1970 * 1_000)
                 ))
             }

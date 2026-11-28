@@ -12,6 +12,7 @@ struct ParameterScrubInput: UIViewRepresentable {
     let title: String
     let display: String
     let onEditingChanged: (Bool) -> Void
+    var onDoubleTap: () -> Void = {}
     let isSceneActive: Bool
 
     func makeUIView(context: Context) -> ParameterScrubTouchView {
@@ -24,6 +25,7 @@ struct ParameterScrubInput: UIViewRepresentable {
         view.step = step
         view.valueChanged = { value = $0 }
         view.editingChanged = onEditingChanged
+        view.doubleTapped = onDoubleTap
         view.accessibilityLabel = title
         view.accessibilityValue = display
         view.setEnabled(isEnabled && isSceneActive)
@@ -40,9 +42,15 @@ final class ParameterScrubTouchView: UIView, UIGestureRecognizerDelegate {
     var step: Double?
     var valueChanged: (Double) -> Void = { _ in }
     var editingChanged: (Bool) -> Void = { _ in }
+    var doubleTapped: () -> Void = {}
     private var isEditing = false
     private var enabled = true
     private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(scrub(_:)))
+    private lazy var doubleTap: UITapGestureRecognizer = {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(enterValue))
+        tap.numberOfTapsRequired = 2
+        return tap
+    }()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -53,6 +61,7 @@ final class ParameterScrubTouchView: UIView, UIGestureRecognizerDelegate {
         pan.delegate = self
         pan.maximumNumberOfTouches = 1
         addGestureRecognizer(pan)
+        addGestureRecognizer(doubleTap)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -61,11 +70,13 @@ final class ParameterScrubTouchView: UIView, UIGestureRecognizerDelegate {
         guard self.enabled != enabled else { return }
         self.enabled = enabled
         pan.isEnabled = enabled
+        doubleTap.isEnabled = enabled
         accessibilityTraits = enabled ? .adjustable : [.adjustable, .notEnabled]
         if !enabled { finishEditing() }
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === pan else { return enabled }
         let velocity = pan.velocity(in: self)
         return enabled && abs(velocity.x) > abs(velocity.y)
     }
@@ -86,6 +97,11 @@ final class ParameterScrubTouchView: UIView, UIGestureRecognizerDelegate {
         default:
             break
         }
+    }
+
+    @objc private func enterValue() {
+        guard enabled, !isEditing else { return }
+        doubleTapped()
     }
 
     private func update(at x: CGFloat) {

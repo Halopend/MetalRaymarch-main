@@ -41,7 +41,8 @@ struct CatalogSliderRow: View, Identifiable {
             range: spec.range, enabled: enabled,
             onChanged: { if let onChanged { onChanged() } else { binding.commit(cache) } },
             showToggle: showToggle, valueFormat: valueFormat,
-            musicTargetID: musicTargetID, pairedColor: pairedColor
+            musicTargetID: musicTargetID, pairedColor: pairedColor,
+            rangeKey: spec.id
         )
     }
 }

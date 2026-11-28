@@ -167,7 +167,8 @@ struct TransitionTabContent: View {
                         Text("Required Drop")
                             .font(.caption)
                         Spacer()
-                        Text(cueThresholdLabel)
+                        ParameterValueField($animationManager.musicCueThreshold, in: 0.05...1, step: 0.05,
+                                            display: cueThresholdLabel, rangeKey: "transition.musicCueThreshold")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -176,7 +177,8 @@ struct TransitionTabContent: View {
                         value: $animationManager.musicCueThreshold,
                         in: 0.05...1,
                         step: 0.05,
-                        title: "Required drop", display: cueThresholdLabel
+                        title: "Required drop", display: cueThresholdLabel,
+                        rangeKey: "transition.musicCueThreshold", showsValue: false
                     )
 
                     Text("Lower values trigger more readily.")
@@ -189,7 +191,9 @@ struct TransitionTabContent: View {
                         Text("Minimum Gap")
                             .font(.caption)
                         Spacer()
-                        Text(cueMinimumIntervalLabel)
+                        ParameterValueField($animationManager.musicCueMinimumInterval, in: 0...30, step: 0.5,
+                                            display: cueMinimumIntervalLabel,
+                                            rangeKey: "transition.musicCueMinimumInterval")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -198,7 +202,8 @@ struct TransitionTabContent: View {
                         value: $animationManager.musicCueMinimumInterval,
                         in: 0...30,
                         step: 0.5,
-                        title: "Minimum gap", display: cueMinimumIntervalLabel
+                        title: "Minimum gap", display: cueMinimumIntervalLabel,
+                        rangeKey: "transition.musicCueMinimumInterval", showsValue: false
                     )
                 }
             }

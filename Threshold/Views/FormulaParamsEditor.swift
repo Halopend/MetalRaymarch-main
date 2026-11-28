@@ -415,18 +415,16 @@ private struct ParameterNodeRow: View {
 
                   ParameterSlider(value: sensitivitySliderPosition,
                       in: 0...1, title: "Sensitivity",
-                      display: String(format: "%.1fx", sensitivityValue))
+                      display: String(format: "%.1fx", sensitivityValue),
+                      // The track is log-spaced: 0 -> 0.1x, 0.5 -> 1x, 1 -> 10x.
+                      entry: .custom(toEntry: { pow(10, $0 * 2 - 1) },
+                                     fromEntry: { $0 > 0 ? (log10($0) + 1) / 2 : 0 }),
+                      valueWidth: 32)
                     .tint(.orange)
                     .onChange(of: sensitivityValue) { _, newVal in
                         GestureSensitivityStore.shared.setSensitivity(newVal, for: floatNode.id)
                     }
 
-                #if !os(iOS)
-                Text(String(format: "%.1fx", sensitivityValue))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 32)
-                #endif
 
                 Button {
                     sensitivityValue = GestureSensitivityStore.defaultSensitivity
@@ -685,15 +683,9 @@ private struct TripletRow: View {
                             set: { setTripletGain($0) }
                         ),
                         in: 0...2, title: "Gain", display: String(format: "%.2f", tripletGain),
-                        icon: AppIcons.waveformCircleFill
+                        icon: AppIcons.waveformCircleFill, valueWidth: 32
                     )
                     .tint(.pink)
-                    #if !os(iOS)
-                    Text(String(format: "%.2f", tripletGain))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32)
-                    #endif
                 }
                 .padding(.leading, 16)
             }

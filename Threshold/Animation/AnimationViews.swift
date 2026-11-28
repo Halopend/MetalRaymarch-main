@@ -1197,12 +1197,9 @@ struct SceneEditorView: View {
             Label("New segment", systemImage: AppIcons.timer)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Slider(value: $defaultDuration, in: 0.5...10.0, step: 0.5)
-                .frame(minWidth: 140, maxWidth: 210)
-            Text("\(String(format: "%.1f", defaultDuration))s")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .trailing)
+            ParameterSlider(value: $defaultDuration, in: 0.5...10.0, step: 0.5, title: "New segment",
+                            display: String(format: "%.1fs", defaultDuration), entry: .raw)
+                .frame(minWidth: 192, maxWidth: 262)
         }
         .frame(minHeight: AnimationEditorLayout.defaultRowHeight)
         .help("Duration assigned to each newly captured keyframe after the first")
@@ -1218,11 +1215,11 @@ struct SceneEditorView: View {
             Text(label)
                 .font(.caption)
                 .frame(width: AnimationEditorLayout.settingsLabelWidth, alignment: .leading)
-            Slider(value: value, in: range, step: step)
-                .frame(minWidth: AnimationEditorLayout.settingsSliderMinWidth, maxWidth: AnimationEditorLayout.settingsSliderMaxWidth)
-            Text(String(format: format, value.wrappedValue))
-                .font(.caption.monospacedDigit())
-                .frame(width: AnimationEditorLayout.settingsValueWidth, alignment: .trailing)
+            ParameterSlider(value: value, in: range, step: step, title: label,
+                            display: String(format: format, value.wrappedValue), entry: .raw,
+                            valueWidth: AnimationEditorLayout.settingsValueWidth)
+                .frame(minWidth: AnimationEditorLayout.settingsSliderMinWidth + AnimationEditorLayout.settingsValueWidth + 8,
+                       maxWidth: AnimationEditorLayout.settingsSliderMaxWidth + AnimationEditorLayout.settingsValueWidth + 8)
         }
         .frame(minHeight: AnimationEditorLayout.defaultRowHeight)
         #endif
@@ -1237,11 +1234,11 @@ struct SceneEditorView: View {
             Text(label)
                 .font(.caption)
                 .frame(width: AnimationEditorLayout.settingsLabelWidth, alignment: .leading)
-            Slider(value: value, in: range, step: step)
-                .frame(minWidth: AnimationEditorLayout.settingsSliderMinWidth, maxWidth: AnimationEditorLayout.settingsSliderMaxWidth)
-            Text("\(String(format: format, value.wrappedValue))\(suffix)")
-                .font(.caption.monospacedDigit())
-                .frame(width: AnimationEditorLayout.settingsValueWidth, alignment: .trailing)
+            ParameterSlider(value: value, in: range, step: step, title: label,
+                            display: "\(String(format: format, value.wrappedValue))\(suffix)", entry: .raw,
+                            valueWidth: AnimationEditorLayout.settingsValueWidth)
+                .frame(minWidth: AnimationEditorLayout.settingsSliderMinWidth + AnimationEditorLayout.settingsValueWidth + 8,
+                       maxWidth: AnimationEditorLayout.settingsSliderMaxWidth + AnimationEditorLayout.settingsValueWidth + 8)
         }
         .frame(minHeight: AnimationEditorLayout.defaultRowHeight)
         #endif
@@ -1507,11 +1504,11 @@ struct KeyframeEditorView: View {
                             HStack {
                                 Text("Duration").font(.caption).foregroundStyle(.secondary)
                                 Spacer()
-                                Slider(value: $keyframe.duration, in: 0.0...30.0, step: 0.1)
-                                    .frame(maxWidth: 170)
-                                Text(String(format: "%.1fs", keyframe.duration))
-                                    .font(.caption.monospacedDigit())
-                                    .frame(width: 46, alignment: .trailing)
+                                ParameterSlider(value: $keyframe.duration, in: 0.0...30.0, step: 0.1,
+                                                title: "Duration",
+                                                display: String(format: "%.1fs", keyframe.duration),
+                                                entry: .raw, valueWidth: 46)
+                                    .frame(maxWidth: 224)
                             }
                             .frame(height: AnimationEditorLayout.keyframeSheetControlRowHeight)
                             #endif
@@ -1789,15 +1786,9 @@ struct KeyframeEditorView: View {
                 .font(.subheadline)
                 .frame(width: 72, alignment: .leading)
                 .lineLimit(1)
-            if let step {
-                Slider(value: value, in: range, step: step)
-            } else {
-                Slider(value: value, in: range)
-            }
-            Text(String(format: format, value.wrappedValue))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 54, alignment: .trailing)
+            ParameterSlider(value: value, in: range, step: step, title: label,
+                            display: String(format: format, value.wrappedValue), entry: .raw,
+                            valueWidth: 54)
         }
         .frame(height: 36)
         .padding(.horizontal, AnimationEditorLayout.keyframeSheetHorizontalPadding)

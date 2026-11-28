@@ -227,6 +227,8 @@ extension ContentView {
                 handednessSection
             }
 
+            ParameterSliderToolsSettingsSection()
+
             // Text size — Dynamic Type for the menu. visionOS only: Mac/iPad
             // already honor the system text-size setting, so an in-app knob would
             // be redundant there.
@@ -501,7 +503,8 @@ extension ContentView {
                     .foregroundStyle(.secondary)
             }
 
-            ParameterSlider(value: stepBinding, in: 0...Double(lastIndex), step: 1)
+            ParameterSlider(value: stepBinding, in: 0...Double(lastIndex), step: 1,
+                            showsValue: false, allowsRangeOverride: false)
                 .tint(.indigo)
 
             HStack {

@@ -604,7 +604,11 @@ struct MusicTabContent: View {
                     cache.push(\.fractalAudioDamping, value: v)
                 }
             ), range: 0...1,
-               display: "\(Int((cache.audioReactive.fractalAudioDamping * 100).rounded()))%")
+               display: "\(Int((cache.audioReactive.fractalAudioDamping * 100).rounded()))%",
+               entry: .custom(
+                   toEntry: { Double(AudioReactiveConfig.damping(fromSliderPosition: Float($0))) * 100 },
+                   fromEntry: { Double(AudioReactiveConfig.sliderPosition(fromDamping: Float($0 / 100))) }
+               ))
         }
     }
 
@@ -1884,11 +1888,12 @@ struct MusicTabContent: View {
     // MARK: - Helpers
 
     private func sliderRow(label: String, value: Binding<Float>, range: ClosedRange<Float>,
-                           showsFlashingWarning: Bool = false, display: String? = nil) -> some View {
+                           showsFlashingWarning: Bool = false, display: String? = nil,
+                           entry: ParameterValueEntry? = .percent) -> some View {
         #if os(iOS)
         ParameterSlider(value: value, in: range, title: label,
                         display: display ?? "\(Int(value.wrappedValue * 100))%",
-                        showsFlashingWarning: showsFlashingWarning)
+                        showsFlashingWarning: showsFlashingWarning, entry: entry)
         #else
         HStack {
             HStack(spacing: 6) {
@@ -1900,10 +1905,8 @@ struct MusicTabContent: View {
                 }
             }
             .frame(width: 96, alignment: .leading)
-            ParameterSlider(value: value, in: range)
-            Text(display ?? "\(Int(value.wrappedValue * 100))%")
-                .font(.caption.monospacedDigit())
-                .frame(width: 44, alignment: .trailing)
+            ParameterSlider(value: value, in: range, title: label,
+                            display: display ?? "\(Int(value.wrappedValue * 100))%", entry: entry)
         }
         #endif
     }

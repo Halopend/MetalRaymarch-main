@@ -103,6 +103,11 @@ struct ParameterLayerStack: Sendable {
     }
 
 
+    /// Follows a user range override made after this stack was created.
+    mutating func setRange(_ range: ClosedRange<Float>) {
+        if self.range != range { self.range = range }
+    }
+
     mutating func setBaseIfNeeded(_ value: Float, timestamp: TimeInterval) {
         guard ui == nil else { return }
         ui = ParameterLayerEntry(rawValue: value, smoothingTime: nil, timestamp: timestamp)

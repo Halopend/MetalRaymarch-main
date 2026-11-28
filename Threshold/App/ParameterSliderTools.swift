@@ -1,0 +1,471 @@
+//
+//  ParameterSliderTools.swift
+//  Threshold
+//
+//  Shared tooling for every `ParameterSlider`: a value readout that can be
+//  double-clicked to type a value, and an opt-in mode for overriding a
+//  slider's minimum and maximum.
+//
+
+import SwiftUI
+
+// MARK: - Range editing state
+
+/// UI state for the slider tools: whether range editing is showing, and the
+/// persisted overrides keyed by slider.
+@Observable
+@MainActor
+final class ParameterSliderTools {
+    static let shared = ParameterSliderTools(defaults: .standard, publishesToPipeline: true)
+
+    enum Bound { case lower, upper }
+
+    /// Session-only: range fields stay out of the way until asked for.
+    var isEditingRanges = false
+    private(set) var overrides: [String: ParameterRangeOverride]
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let publishesToPipeline: Bool
+
+    init(defaults: UserDefaults, publishesToPipeline: Bool = false) {
+        self.defaults = defaults
+        self.publishesToPipeline = publishesToPipeline
+        self.overrides = ParameterRangeOverrides.load(from: defaults)
+    }
+
+    var hasOverrides: Bool { !overrides.isEmpty }
+
+    func isOverridden(_ key: String) -> Bool { overrides[key] != nil }
+
+    func effectiveRange(for key: String?, default base: ClosedRange<Double>) -> ClosedRange<Double> {
+        guard let key, let override = overrides[key] else { return base }
+        return override.applied(to: base)
+    }
+
+    /// Sets one end of a slider's range. Passing `nil`, or the built-in bound,
+    /// removes the override on that side. Returns `false` and changes nothing
+    /// if the result would not be a valid range.
+    @discardableResult
+    func setBound(_ bound: Bound, to value: Double?, for key: String,
+                  default base: ClosedRange<Double>) -> Bool {
+        var override = overrides[key] ?? ParameterRangeOverride()
+        var proposed = value
+        if let candidate = proposed {
+            guard candidate.isFinite else { return false }
+            let builtIn = bound == .lower ? base.lowerBound : base.upperBound
+            if candidate == builtIn { proposed = nil }
+        }
+        switch bound {
+        case .lower: override.lower = proposed
+        case .upper: override.upper = proposed
+        }
+        let lower = override.lower ?? base.lowerBound
+        let upper = override.upper ?? base.upperBound
+        guard lower < upper else { return false }
+        overrides[key] = override.isEmpty ? nil : override
+        persist()
+        return true
+    }
+
+    func reset(_ key: String) {
+        guard overrides[key] != nil else { return }
+        overrides[key] = nil
+        persist()
+    }
+
+    func resetAll() {
+        guard !overrides.isEmpty else { return }
+        overrides.removeAll()
+        persist()
+    }
+
+    private func persist() {
+        ParameterRangeOverrides.save(overrides, to: defaults)
+        if publishesToPipeline { ParameterRangeOverrides.publish(overrides) }
+    }
+}
+
+// MARK: - Value text
+
+/// Maps between a slider's stored value and the number a person reads and
+/// types. Most sliders are `.raw`; a slider shown as "35%" over a 0...1 value
+/// is `.percent`.
+struct ParameterValueEntry: Sendable {
+    var toEntry: @Sendable (Double) -> Double
+    var fromEntry: @Sendable (Double) -> Double
+    /// False for curved mappings, where min/max overrides have no clear meaning.
+    var isLinear = true
+
+    static let raw = ParameterValueEntry(toEntry: { $0 }, fromEntry: { $0 })
+    static let percent = scaled(by: 100)
+
+    static func scaled(by scale: Double) -> ParameterValueEntry {
+        ParameterValueEntry(toEntry: { $0 * scale }, fromEntry: { $0 / scale })
+    }
+
+    static func custom(toEntry: @escaping @Sendable (Double) -> Double,
+                       fromEntry: @escaping @Sendable (Double) -> Double) -> ParameterValueEntry {
+        ParameterValueEntry(toEntry: toEntry, fromEntry: fromEntry, isLinear: false)
+    }
+
+    /// Display scales this app's readouts use: plain, percent / centimetres,
+    /// milliseconds.
+    private static let knownScales: [Double] = [1, 100, 1000]
+
+    /// Works out the scale a readout applies by comparing a formatted sample
+    /// with the value it was made from, so typing matches what is shown.
+    static func inferred(display: String?, value: Double) -> ParameterValueEntry {
+        guard let display else { return .raw }
+        if let shown = ParameterValueText.parse(display), abs(shown) >= 3, value != 0 {
+            let ratio = shown / value
+            if let scale = knownScales.first(where: { abs(ratio / $0 - 1) < 0.15 }) {
+                return scale == 1 ? .raw : .scaled(by: scale)
+            }
+            return .raw
+        }
+        return display.contains("%") ? .percent : .raw
+    }
+
+    /// Same, sampling the formatter at the end of the range so the answer does
+    /// not depend on the current value.
+    static func inferred(format: (Double) -> String, range: ClosedRange<Double>) -> ParameterValueEntry {
+        let probe = abs(range.upperBound) >= abs(range.lowerBound) ? range.upperBound : range.lowerBound
+        return inferred(display: format(probe), value: probe)
+    }
+}
+
+enum ParameterValueText {
+    /// Decimal places that keep roughly three significant steps across `range`.
+    static func decimals(for range: ClosedRange<Double>, step: Double? = nil) -> Int {
+        if let step, step > 0, step == step.rounded() { return 0 }
+        let span = range.upperBound - range.lowerBound
+        guard span.isFinite, span > 0 else { return 2 }
+        if span >= 1000 { return 0 }
+        if span >= 100 { return 1 }
+        return min(5, max(2, Int((2 - log10(span)).rounded(.up))))
+    }
+
+    static func string(_ value: Double, decimals: Int) -> String {
+        String(format: "%.\(decimals)f", value)
+    }
+
+    /// Text placed in the field when editing starts: enough precision to
+    /// round-trip, without trailing zeros.
+    static func entryString(_ value: Double, decimals: Int) -> String {
+        var text = String(format: "%.\(min(6, decimals + 2))f", value)
+        if text.contains(".") {
+            while text.hasSuffix("0") { text.removeLast() }
+            if text.hasSuffix(".") { text.removeLast() }
+        }
+        return text == "-0" ? "0" : text
+    }
+
+    /// Reads the first number in `text`, ignoring units ("35%", "1.5s",
+    /// "12 cm") and accepting a decimal comma.
+    static func parse(_ text: String) -> Double? {
+        let normalized = text
+            .replacingOccurrences(of: "\u{2212}", with: "-")
+            .replacingOccurrences(of: ",", with: ".")
+        guard let match = normalized.range(
+            of: #"[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?"#,
+            options: .regularExpression
+        ) else { return nil }
+        guard let value = Double(normalized[match]), value.isFinite else { return nil }
+        return value
+    }
+
+    /// The stored value for typed text: converted, clamped to `range`, and
+    /// snapped to `step`.
+    static func resolve(_ text: String, entry: ParameterValueEntry,
+                        range: ClosedRange<Double>, step: Double?) -> Double? {
+        guard let typed = parse(text) else { return nil }
+        var value = entry.fromEntry(typed)
+        guard value.isFinite else { return nil }
+        if let step, step > 0 {
+            value = range.lowerBound + ((value - range.lowerBound) / step).rounded() * step
+        }
+        return min(range.upperBound, max(range.lowerBound, value))
+    }
+}
+
+// MARK: - Menu hold
+
+/// Keeps a transient control surface open while one of the tool text fields
+/// has keyboard focus, the same way an active slider drag does.
+private struct MenuHoldWhileActive: ViewModifier {
+    @Environment(\.menuAdjustmentActions) private var menuActions
+    let isActive: Bool
+    @State private var isHolding = false
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isActive, initial: true) { _, active in setHolding(active) }
+            .onDisappear { setHolding(false) }
+    }
+
+    private func setHolding(_ holding: Bool) {
+        guard holding != isHolding else { return }
+        isHolding = holding
+        if holding { menuActions.begin() } else { menuActions.end() }
+    }
+}
+
+// MARK: - Value field
+
+/// A value readout that turns into a text field when double-clicked (or
+/// double-tapped). Text styling comes from the surrounding view.
+struct ParameterValueField: View {
+    @Binding var value: Double
+    /// The range typed values are clamped to.
+    let range: ClosedRange<Double>
+    var step: Double?
+    var display: String?
+    var entry: ParameterValueEntry?
+    /// Set to let the context menu reset this slider's range override.
+    var rangeKey: String?
+    var isEntering: Binding<Bool>?
+    var onEditingChanged: (Bool) -> Void = { _ in }
+
+    @State private var localIsEntering = false
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    private var tools: ParameterSliderTools { .shared }
+    private var entering: Bool { isEntering?.wrappedValue ?? localIsEntering }
+
+    private var resolvedEntry: ParameterValueEntry {
+        entry ?? .inferred(display: display, value: value)
+    }
+
+    private var entryDecimals: Int {
+        let entry = resolvedEntry
+        let lower = entry.toEntry(range.lowerBound), upper = entry.toEntry(range.upperBound)
+        return ParameterValueText.decimals(for: min(lower, upper)...max(lower, upper),
+                                           step: step.map { abs(entry.toEntry($0) - entry.toEntry(0)) })
+    }
+
+    private var readout: String {
+        display ?? ParameterValueText.string(value, decimals: ParameterValueText.decimals(for: range, step: step))
+    }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            // Kept in the layout while editing so the row does not reflow.
+            Text(readout)
+                .opacity(entering ? 0 : 1)
+            if entering {
+                TextField("Value", text: $text)
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.trailing)
+                    .labelsHidden()
+                    #if !os(macOS)
+                    .keyboardType(.numbersAndPunctuation)
+                    #endif
+                    .focused($isFocused)
+                    .frame(minWidth: 36)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 1)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(.tint, lineWidth: 1))
+                    .foregroundStyle(.primary)
+                    .onSubmit { commit() }
+                    #if os(macOS)
+                    .onExitCommand { cancel() }
+                    #endif
+                    .onAppear {
+                        text = ParameterValueText.entryString(resolvedEntry.toEntry(value), decimals: entryDecimals)
+                        isFocused = true
+                    }
+                    .onChange(of: isFocused) { _, focused in
+                        if !focused { commit() }
+                    }
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { setEntering(true) }
+        .contextMenu { toolsMenu }
+        .modifier(MenuHoldWhileActive(isActive: entering))
+        .help("Double-click to type a value")
+        .accessibilityHidden(!entering)
+    }
+
+    @ViewBuilder
+    private var toolsMenu: some View {
+        Button("Enter Value…") { setEntering(true) }
+        Divider()
+        Toggle("Edit Slider Ranges", isOn: Binding(
+            get: { tools.isEditingRanges },
+            set: { tools.isEditingRanges = $0 }
+        ))
+        if let rangeKey, tools.isOverridden(rangeKey) {
+            Button("Reset This Slider's Range") { tools.reset(rangeKey) }
+        }
+    }
+
+    private func setEntering(_ entering: Bool) {
+        if let isEntering { isEntering.wrappedValue = entering } else { localIsEntering = entering }
+    }
+
+    private func commit() {
+        guard entering else { return }
+        if let resolved = ParameterValueText.resolve(text, entry: resolvedEntry, range: range, step: step),
+           resolved != value {
+            // Mirror a slider drag so controls that commit on release still do.
+            onEditingChanged(true)
+            value = resolved
+            onEditingChanged(false)
+        }
+        setEntering(false)
+    }
+
+    private func cancel() {
+        guard entering else { return }
+        setEntering(false)
+    }
+}
+
+extension ParameterValueField {
+    /// For rows that place their own readout apart from the slider. Pass the
+    /// slider's `rangeKey` so typed values honour its range override.
+    init<V: BinaryFloatingPoint>(_ value: Binding<V>, in range: ClosedRange<V>, step: V? = nil,
+                                 display: String? = nil, entry: ParameterValueEntry? = nil,
+                                 rangeKey: String? = nil,
+                                 onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
+        let base = Double(range.lowerBound)...Double(range.upperBound)
+        self.init(
+            value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }),
+            range: ParameterSliderTools.shared.effectiveRange(for: rangeKey, default: base),
+            step: step.map { Double($0) }, display: display, entry: entry,
+            rangeKey: rangeKey, onEditingChanged: onEditingChanged
+        )
+    }
+}
+
+// MARK: - Range fields
+
+/// Minimum and maximum fields shown under a slider while range editing is on.
+struct ParameterRangeBoundsRow: View {
+    let rangeKey: String
+    let defaultRange: ClosedRange<Double>
+    var entry: ParameterValueEntry = .raw
+
+    private var tools: ParameterSliderTools { .shared }
+
+    var body: some View {
+        let override = tools.overrides[rangeKey]
+        HStack(spacing: 6) {
+            ParameterRangeBoundField(rangeKey: rangeKey, bound: .lower, defaultRange: defaultRange,
+                                     entry: entry, isOverridden: override?.lower != nil)
+            Spacer(minLength: 4)
+            if override != nil {
+                Button {
+                    tools.reset(rangeKey)
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                }
+                .buttonStyle(.borderless)
+                .help("Restore the built-in range")
+                .accessibilityLabel("Restore built-in range")
+            }
+            Spacer(minLength: 4)
+            ParameterRangeBoundField(rangeKey: rangeKey, bound: .upper, defaultRange: defaultRange,
+                                     entry: entry, isOverridden: override?.upper != nil)
+        }
+        .font(.caption2.monospacedDigit())
+    }
+}
+
+private struct ParameterRangeBoundField: View {
+    let rangeKey: String
+    let bound: ParameterSliderTools.Bound
+    let defaultRange: ClosedRange<Double>
+    let entry: ParameterValueEntry
+    let isOverridden: Bool
+
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    private var tools: ParameterSliderTools { .shared }
+
+    private var current: Double {
+        let range = tools.effectiveRange(for: rangeKey, default: defaultRange)
+        return bound == .lower ? range.lowerBound : range.upperBound
+    }
+
+    private var currentText: String {
+        let lower = entry.toEntry(defaultRange.lowerBound), upper = entry.toEntry(defaultRange.upperBound)
+        let decimals = ParameterValueText.decimals(for: min(lower, upper)...max(lower, upper))
+        return ParameterValueText.entryString(entry.toEntry(current), decimals: decimals)
+    }
+
+    var body: some View {
+        TextField(bound == .lower ? "Min" : "Max", text: $text)
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(bound == .lower ? .leading : .trailing)
+            .labelsHidden()
+            #if !os(macOS)
+            .keyboardType(.numbersAndPunctuation)
+            #endif
+            .focused($isFocused)
+            .frame(width: 58)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(isOverridden ? Color.orange.opacity(0.8) : Color.clear, lineWidth: 1)
+            )
+            .foregroundStyle(isOverridden ? Color.orange : Color.secondary)
+            .onSubmit { commit() }
+            .onAppear { text = currentText }
+            .onChange(of: currentText) { _, updated in
+                if !isFocused { text = updated }
+            }
+            .onChange(of: isFocused) { _, focused in
+                if !focused { commit() }
+            }
+            .modifier(MenuHoldWhileActive(isActive: isFocused))
+            .help(bound == .lower ? "Slider minimum" : "Slider maximum")
+            .accessibilityLabel(bound == .lower ? "Slider minimum" : "Slider maximum")
+    }
+
+    private func commit() {
+        defer { text = currentText }
+        guard text != currentText else { return }
+        // An emptied field means "back to the built-in bound".
+        if text.trimmingCharacters(in: .whitespaces).isEmpty {
+            tools.setBound(bound, to: nil, for: rangeKey, default: defaultRange)
+            return
+        }
+        guard let typed = ParameterValueText.parse(text) else { return }
+        tools.setBound(bound, to: entry.fromEntry(typed), for: rangeKey, default: defaultRange)
+    }
+}
+
+// MARK: - Settings entry point
+
+/// The way into range editing from Settings; also reachable from any value
+/// readout's context menu.
+struct ParameterSliderToolsSettingsSection: View {
+    private var tools: ParameterSliderTools { .shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Edit Slider Ranges", isOn: Binding(
+                get: { tools.isEditingRanges },
+                set: { tools.isEditingRanges = $0 }
+            ))
+            .font(.headline)
+            Text("Shows a minimum and maximum field under each slider so you can widen or narrow its travel. Your ranges are kept when you turn this off. Double-click any slider's value to type a number.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Restore All Built-In Ranges") { tools.resetAll() }
+                .font(.caption.weight(.semibold))
+                .disabled(!tools.hasOverrides)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+}

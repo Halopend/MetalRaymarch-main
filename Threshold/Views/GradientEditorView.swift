@@ -243,15 +243,10 @@ struct GradientStopRow: View {
                     }
                 }
             
-            // Position slider
-            #if !os(iOS)
-            Text("\(localPosition, specifier: "%.2f")")
-                .font(.caption)
-                .monospacedDigit()
-                .frame(width: 35)
-            #endif
-            
-            ParameterSlider(value: $localPosition, in: 0...1, title: "Position", onEditingChanged: { editing in
+            // Position slider. A stop's position is a fraction of the gradient,
+            // so its 0...1 travel is fixed.
+            ParameterSlider(value: $localPosition, in: 0...1, title: "Position",
+                            valueWidth: 35, allowsRangeOverride: false, onEditingChanged: { editing in
                 if !editing {
                     var updated = stop
                     updated.position = localPosition

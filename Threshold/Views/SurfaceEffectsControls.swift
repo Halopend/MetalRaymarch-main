@@ -169,16 +169,23 @@ struct SurfaceEffectParameters: View {
                         HStack {
                             Text(parameter.name)
                             Spacer()
-                            Text(config.value(at: parameter.index), format: .number.precision(.fractionLength(2)))
+                            ParameterValueField(surfaceParameterBinding(parameter.index),
+                                                in: parameter.min...parameter.max,
+                                                rangeKey: "surface.\(effect.id).\(parameter.index)")
                                 .monospacedDigit()
                         }.font(.caption)
-                        Slider(value: Binding(get: { config.value(at: parameter.index) }, set: { value in
-                            update { $0.setValue(value, at: parameter.index) }
-                        }), in: parameter.min...parameter.max)
+                        ParameterSlider(value: surfaceParameterBinding(parameter.index),
+                                        in: parameter.min...parameter.max,
+                                        rangeKey: "surface.\(effect.id).\(parameter.index)", showsValue: false)
                     }
                 }
             }
         }
+    }
+    private func surfaceParameterBinding(_ index: Int) -> Binding<Float> {
+        Binding(get: { config.value(at: index) }, set: { value in
+            update { $0.setValue(value, at: index) }
+        })
     }
     private func update(_ change: (inout SurfaceEffectConfig) -> Void) {
         var next = config

@@ -526,7 +526,7 @@ extension ContentView {
                             ), range: ControlCatalog.safetyBubbleBlend.range,
                             enabled: .constant(true),
                             onChanged: { cache.push(\.safetyBubbleBlend, value: cache.safetyBubble.strength) },
-                            showToggle: false)
+                            showToggle: false, allowsRangeOverride: false)
                     }
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.05)))
@@ -1497,7 +1497,9 @@ extension ContentView {
                         cache.quality.renderQuality = snapped
                         cache.push(\.renderQuality, value: snapped)
                     }
-                ), in: QualityConfig.visionMinRenderQuality...QualityConfig.visionMaxRenderQuality, step: 0.05)
+                ), in: QualityConfig.visionMinRenderQuality...QualityConfig.visionMaxRenderQuality, step: 0.05,
+                   display: "\(Int((cache.quality.renderQuality * 100).rounded()))%",
+                   entry: .percent, allowsRangeOverride: false)
                 .accessibilityLabel(Text("Render Quality"))
                 Text("Sharp")
                     .font(.caption2)
