@@ -145,7 +145,7 @@ That is -32% accel-on and -30% raw, still above 11.1 ms on this Debug Mac proxy.
 
 **Reverted / not shipped**
 - Item 1 bubble early-out: slower (13.6 -> 14.1-14.6 ms parity), reverted.
-- Item 9 cone-coverage AA bake: a further -9% (11.58 ms accel-on) but 124 pixels change (max channel delta 11). Constant exists (index 23); only `THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA` sets it. Needs an owner decision.
+- Item 9 cone-coverage AA bake: a further -9% (11.58 ms accel-on) but 124 pixels change (max channel delta 11). Constant exists (index 23); only `THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA` sets it. Needs an owner decision. (2026-11-28: now baked in every scene pipeline, visionOS and Mac/iPad, `_CA` in the keys; `THRESHOLD_BENCHMARK_FC_SKIP=coneCoverageAA` restores the runtime read for A/Bs. Re-baseline the perf gate.)
 - Item 8 (shadow iterations on Mac): within noise, skipped. Items 5, 13, 14, 16: not attempted.
 
 **Needs a headset**

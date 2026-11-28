@@ -155,10 +155,15 @@ constant bool FC_BUBBLE_SPHERE [[function_constant(FCIndexBubbleSphere)]];
 constant bool FC_BUBBLE_SPHERE_ON = is_function_constant_defined(FC_BUBBLE_SPHERE) ? FC_BUBBLE_SPHERE : false;
 
 // March-loop toggles: frame-uniform settings read inside the hottest loop.
-// Scene pipelines bake smart-advance so the unused step update is compiled
-// out. FC_CONE_COVERAGE_AA is only set by the Mac benchmark opt-in: baking it
-// is exact in source terms but shifts float rounding in the generated code.
-// Unset keeps the uniform.
+// Scene pipelines (visionOS FragmentPipelineIdentity, Mac/iPad viewport
+// specializations) bake both: smart-advance so the unused step update is
+// compiled out, cone-coverage AA so SceneWithCache compiles only the march
+// loop it runs (it writes the loop twice, unswitched on this toggle) and
+// fragmentMain drops the edge composite when it is off. Baking is exact in
+// source terms; the single-loop code is scheduled and contracted differently,
+// so float rounding moves at the margin (124 of 2M pixels, max delta 11/255,
+// on the Mac Bulatov capture). Unset (generic, preset prewarm, screenshot,
+// Quick Look) keeps the uniform.
 constant bool FC_SMART_ADVANCE [[function_constant(FCIndexSmartAdvance)]];
 constant bool FC_CONE_COVERAGE_AA [[function_constant(FCIndexConeCoverageAA)]];
 

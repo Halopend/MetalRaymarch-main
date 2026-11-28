@@ -53,7 +53,7 @@
 //                                          palm near the camera (hand-field tail).
 //    THRESHOLD_BENCHMARK_FC_SKIP=a,b       leave function constants undefined for an
 //                                          A/B: warpMask, scenePrimitives, bubbleSphere,
-//                                          smartAdvance.
+//                                          smartAdvance, coneCoverageAA.
 //    THRESHOLD_BENCHMARK_ORBIT_DEG=0.1     rotate the model by this many degrees
 //                                          before every warmup, measured and
 //                                          capture frame (camera motion for the
@@ -68,10 +68,6 @@
 //                                          that miss, and log steps per ray over all
 //                                          pixels. Adds an atomic per pixel: for
 //                                          comparing step counts, not frame times.
-//    THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA
-//                                          also bake FC_CONE_COVERAGE_AA (not baked
-//                                          in shipped pipelines: rounding-level
-//                                          image change, see RaymarchRenderView).
 //    THRESHOLD_BENCHMARK_FRACTAL_ITERATIONS=24
 //                                          force every animation keyframe to the
 //                                          same DE iteration cost for cache A/Bs.

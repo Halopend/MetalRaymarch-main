@@ -429,7 +429,7 @@ final class ViewportRenderer {
     /// so a Mac launch measures the shadow/AO tier and DE tail Vision Pro actually
     /// compiles. The harness also applies the visionOS safety-bubble default.
     /// Always false outside a THRESHOLD_BENCHMARK run, so no shipped image changes.
-    /// Benchmark-only A/B lever: THRESHOLD_BENCHMARK_FC_SKIP=warpMask,scenePrimitives,bubbleSphere,smartAdvance
+    /// Benchmark-only A/B lever: THRESHOLD_BENCHMARK_FC_SKIP=warpMask,scenePrimitives,bubbleSphere,smartAdvance,coneCoverageAA
     /// leaves the named function constants undefined (their runtime path) so each
     /// specialization can be measured alone on one binary. Empty outside a benchmark.
     private static let benchSkippedConstants: Set<String> = BenchmarkMode.isActive
@@ -437,8 +437,6 @@ final class ViewportRenderer {
             .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         : []
     static func benchSkipsConstant(_ name: String) -> Bool { benchSkippedConstants.contains(name) }
-    static let benchBakesConeCoverageAA: Bool = BenchmarkMode.isActive
-        && ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_FC_BAKE"] == "coneCoverageAA"
 
     /// Benchmark-only (THRESHOLD_BENCHMARK_HAND=1, with device parity): one
     /// synthetic tracked palm 0.45 m in front of the camera, so the hand-field
@@ -1355,11 +1353,10 @@ final class ViewportRenderer {
             ? nil : settings.hasScenePrimitives
         let bubbleSphere = settings.bakesSphereBubble && !Self.benchSkipsConstant("bubbleSphere")
         let smartAdvance: Bool? = Self.benchSkipsConstant("smartAdvance") ? nil : settings.smartAdvanceEnabled
-        // Not baked in shipped pipelines: compiling the silhouette-AA bookkeeping
-        // out of the march loop is semantically exact but shifts float rounding
-        // (124 of 2M pixels on the Bulatov capture), so it stays a benchmark
-        // opt-in (THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA) until signed off.
-        let coneCoverageAA: Bool? = Self.benchBakesConeCoverageAA ? settings.coneCoverageAAEnabled : nil
+        // Baked like FragmentPipelineIdentity.coneCoverageAA: the specialized
+        // march compiles only the loop it runs. Source-exact; the different
+        // generated code shifts float rounding at the margin (see ShaderConfig.h).
+        let coneCoverageAA: Bool? = Self.benchSkipsConstant("coneCoverageAA") ? nil : settings.coneCoverageAAEnabled
         let deviceTier: (shadowIterations: Int32, qualityMode: Int32)? = Self.benchDeviceParity
             ? (reducedSecondaryIterationsForShader(iterations: geomIterations,
                                                    fractalType: settings.fractalType, forShadow: true),

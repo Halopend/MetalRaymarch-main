@@ -33,13 +33,23 @@ struct FragmentSpecializationTests {
             #expect(sphere.cacheKey != identity.prewarmed.cacheKey && sphere.cacheKey.contains("_BS1"))
             #expect(sphere.prewarmed.cacheKey == identity.prewarmed.cacheKey)
             for axis in [\FragmentPipelineIdentity.hands, \.sphereProjection, \.shadows, \.scenePrimitives,
-                         \.smartAdvance] {
+                         \.smartAdvance, \.coneCoverageAA] {
                 var off = identity, on = identity
                 off[keyPath: axis] = false
                 on[keyPath: axis] = true
                 #expect(off != on)
                 #expect(off.cacheKey != on.cacheKey)
             }
+            // Cone-coverage AA is baked from the frame's device toggle, so
+            // flipping it at runtime selects (and builds) the other pipeline;
+            // the preset prewarm leaves it to the uniform, like smart advance.
+            #expect(identity.coneCoverageAA == false && identity.cacheKey.contains("_CA0"))
+            settings.coneCoverageAAEnabled = true
+            let antialiased = FragmentPipelineIdentity(settings: settings.snapshot(), iterations: 10, neon: identity.neon)
+            settings.coneCoverageAAEnabled = false
+            #expect(antialiased.coneCoverageAA == true && antialiased.cacheKey.contains("_CA1"))
+            #expect(antialiased.prewarmed == identity.prewarmed)
+            #expect(!identity.prewarmed.cacheKey.contains("_CA"))
             var anotherLibrary = identity
             anotherLibrary.shaderHash = "different-source"
             #expect(anotherLibrary.cacheKey != identity.cacheKey)
@@ -206,6 +216,115 @@ struct FragmentSpecializationTests {
             }
         }
         print("Fragment feature parity maximum errors: color=\(observedColorError), depth=\(observedDepthError)")
+    }
+
+    /// FC_CONE_COVERAGE_AA is baked into every scene pipeline. Through the
+    /// real viewport pipeline (bundled screenshotVertexShader +
+    /// fragmentShaderMono), baking each value must draw what the runtime toggle
+    /// draws, up to the rounding the single-loop code shifts, and the AA must
+    /// still do something when baked on.
+    @Test("Baked cone-coverage AA draws what the runtime toggle draws, on and off")
+    func coneCoverageBakeParity() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let queue = try #require(device.makeCommandQueue())
+        let library = try #require(MetalLibraryCache.bundledDefaultLibrary(device: device))
+        let live = RenderSettings()
+        live.withPersistenceSuppressed {
+            live.fractalType = .mandelbox
+            live.baseFractalIterations = 10
+            live.fractalIterations = 10
+            live.baseMaxRaySteps = 128
+            live.maxRaySteps = 128
+            live.fractalScale = 2.8
+            live.safetyBubbleEnabled = false
+            // Cone marching off: its threshold (5 px at the default strength)
+            // would swallow the one-pixel band the AA composites.
+            live.coneMarchStrength = 0
+        }
+        let frame = live.snapshot()
+        let side = 128
+        let projection = RenderPrecompute.makePerspectiveProjection(fovyRadians: .pi / 3, aspect: 1, nearZ: 0.01, farZ: 500)
+        func render(identity: FragmentPipelineIdentity, antialias: Bool) async throws -> [SIMD4<Float>] {
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = library.makeFunction(name: "screenshotVertexShader")
+            descriptor.fragmentFunction = try await library.makeFunction(name: "fragmentShaderMono",
+                                                                         constantValues: identity.makeConstants())
+            descriptor.colorAttachments[0].pixelFormat = .rgba32Float
+            descriptor.depthAttachmentPixelFormat = .depth32Float
+            let pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
+            var uniforms = Self.uniforms(frame, eye: 0)
+            // Far enough back that the whole fractal is in view: silhouettes
+            // against the sky are what the AA composites.
+            uniforms.modelViewMatrix.columns.3.z = -12
+            uniforms.inverseModelViewMatrix = uniforms.modelViewMatrix.inverse
+            uniforms.coneMarchScale = RenderPrecompute.coneMarchScale(strength: frame.coneMarchStrength,
+                                                                      projection: projection, viewportHeight: Float(side))
+            uniforms.pixelFootprintPerDist = RenderPrecompute.pixelFootprintPerDist(projection: projection,
+                                                                                   viewportHeight: Float(side))
+            uniforms.coneCoverageAAEnabled = antialias ? 1 : 0
+            var pair = UniformsArray(uniforms: (uniforms, uniforms))
+            let buffer = try #require(device.makeBuffer(bytes: &pair, length: MemoryLayout<UniformsArray>.stride))
+            let counters = try #require(device.makeBuffer(length: 32, options: .storageModeShared))
+            func texture(_ format: MTLPixelFormat, _ storage: MTLStorageMode) throws -> MTLTexture {
+                let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: side, height: side, mipmapped: false)
+                descriptor.storageMode = storage
+                descriptor.usage = .renderTarget
+                return try #require(device.makeTexture(descriptor: descriptor))
+            }
+            let color = try texture(.rgba32Float, .shared), depth = try texture(.depth32Float, .private)
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = color
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].storeAction = .store
+            pass.depthAttachment.texture = depth
+            pass.depthAttachment.loadAction = .clear
+            pass.depthAttachment.clearDepth = 1
+            pass.depthAttachment.storeAction = .dontCare
+            let command = try #require(queue.makeCommandBuffer())
+            let encoder = try #require(command.makeRenderCommandEncoder(descriptor: pass))
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setVertexBuffer(buffer, offset: 0, index: BufferIndex.uniforms.rawValue)
+            encoder.setFragmentBuffer(buffer, offset: 0, index: BufferIndex.uniforms.rawValue)
+            encoder.setFragmentBuffer(counters, offset: 0, index: BufferIndex.benchCounters.rawValue)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+            command.commit()
+            await command.completed()
+            try #require(command.status == .completed)
+            var pixels = [SIMD4<Float>](repeating: .zero, count: side * side)
+            pixels.withUnsafeMutableBytes {
+                color.getBytes($0.baseAddress!, bytesPerRow: side * 16, from: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0)
+            }
+            return pixels
+        }
+        func differing(_ a: [SIMD4<Float>], _ b: [SIMD4<Float>]) -> (count: Int, worst: Float) {
+            var count = 0, worst: Float = 0
+            for (x, y) in zip(a, b) {
+                let delta = abs(x - y).max()
+                worst = max(worst, delta)
+                if delta > 1.0 / 255.0 { count += 1 }
+            }
+            return (count, worst)
+        }
+        var exact = FragmentPipelineIdentity(settings: frame, iterations: 10, neon: false)
+        exact.hands = false
+        var runtime = exact
+        runtime.coneCoverageAA = nil
+        var images: [Bool: [SIMD4<Float>]] = [:]
+        for antialias in [false, true] {
+            var baked = exact
+            baked.coneCoverageAA = antialias
+            let bakedImage = try await render(identity: baked, antialias: antialias)
+            let runtimeImage = try await render(identity: runtime, antialias: antialias)
+            let difference = differing(bakedImage, runtimeImage)
+            print("Cone-coverage AA \(antialias ? "on" : "off"): baked vs runtime, \(difference.count) of \(side * side) "
+                + "pixels differ by over 1/255 (worst \(difference.worst))")
+            #expect(difference.count <= side * side / 200, "Baking must only move marginal pixels")
+            images[antialias] = bakedImage
+        }
+        let aaEffect = differing(try #require(images[false]), try #require(images[true]))
+        print("Cone-coverage AA baked on vs off: \(aaEffect.count) pixels differ")
+        #expect(aaEffect.count > 0, "The baked AA loop should composite some silhouette edges")
     }
 
     private static func uniforms(_ settings: RenderSettingsSnapshot, eye: Float) -> Uniforms {

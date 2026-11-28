@@ -186,6 +186,11 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     /// FC_SMART_ADVANCE: the frame's smart-advance march toggle. nil (preset
     /// prewarm: it is a device setting) keeps the uniform read.
     var smartAdvance: Bool?
+    /// FC_CONE_COVERAGE_AA: the frame's cone-coverage AA toggle. Baked, the
+    /// march compiles only the loop it runs (SceneWithCache writes it twice,
+    /// unswitched on this toggle). nil (preset prewarm, like smartAdvance)
+    /// keeps the uniform read and both loops.
+    var coneCoverageAA: Bool?
     var hands: Bool?
     var sphereProjection: Bool?
     var shadows: Bool?
@@ -211,6 +216,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         scenePrimitives = settings.hasScenePrimitives
         bubbleSphere = settings.bakesSphereBubble ? true : nil
         smartAdvance = settings.smartAdvanceEnabled
+        coneCoverageAA = settings.coneCoverageAAEnabled
         #if os(macOS)
         hands = false
         #else
@@ -258,6 +264,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         copy.scenePrimitives = nil
         copy.bubbleSphere = nil
         copy.smartAdvance = nil
+        copy.coneCoverageAA = nil
         return copy
     }
 
@@ -274,6 +281,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         if let scenePrimitives { features += "_PR\(scenePrimitives ? 1 : 0)" }
         if bubbleSphere == true { features += "_BS1" }
         if let smartAdvance { features += "_SA\(smartAdvance ? 1 : 0)" }
+        if let coneCoverageAA { features += "_CA\(coneCoverageAA ? 1 : 0)" }
         // Secondary iteration count is derived from type and primary count.
         let prefix = shaderHash.map { "CX\($0)_" } ?? ""
         return prefix + "FT\(fractalType)_FI\(iterations)" + features
@@ -306,6 +314,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         boolean(scenePrimitives, .FCIndexHasScenePrimitives)
         boolean(bubbleSphere == true ? true : nil, .FCIndexBubbleSphere)
         boolean(smartAdvance, .FCIndexSmartAdvance)
+        boolean(coneCoverageAA, .FCIndexConeCoverageAA)
         return constants
     }
 }
