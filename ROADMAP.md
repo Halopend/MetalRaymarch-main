@@ -74,6 +74,10 @@ and record Vision Pro measurements for performance-sensitive changes.
   inputs in [`Context/REBUILD_ARCHITECTURE.md`](Context/REBUILD_ARCHITECTURE.md)
   are available — and record that call: its inputs are aging while in-place work
   (formula editor, `ControlCatalog` convergence) executes rebuild seeds anyway.
+- Decide on the temporal rendering proposal
+  ([`Context/TEMPORAL_RENDERING_ARCHITECTURE.md`](Context/TEMPORAL_RENDERING_ARCHITECTURE.md)):
+  accumulate clarity over frames instead of lowering resolution. Its Phase 1 is
+  PERF_PUSH's deferred-shading split.
 
 ## Completed progression log
 

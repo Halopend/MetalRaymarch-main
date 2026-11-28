@@ -108,6 +108,9 @@ paper trail. Expected outcome: a few ms shaved and several catalog entries
 moved to "refuted" — both are wins.
 
 ### Phase 2 — The big lever: deferred shading (multi-session)
+Proposed follow-on (2026-11-28): [`Context/TEMPORAL_RENDERING_ARCHITECTURE.md`](Context/TEMPORAL_RENDERING_ARCHITECTURE.md)
+treats this split as step one of a temporal pipeline (HDR resolve, lighting at its
+own rate, reprojected hit start, per-region budgets on Vision Pro).
 Item 9, informed by item 7's ablation numbers. Minimal G-buffer (hit t /
 position + iteration count; recompute normal in shade pass vs store — measure
 both). Success criteria: Stress test and Bulatov `gpuMsAvg` down with PNGs
