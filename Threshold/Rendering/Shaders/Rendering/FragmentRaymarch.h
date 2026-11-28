@@ -1,7 +1,17 @@
 // Shared fragment body for Mandelbox rendering
-
+//
+// `uniforms` supplies every eye-independent field and `eye` only the fields
+// that differ between the two eyes of a compositor frame: projectionMatrix,
+// modelViewMatrix, inverseModelViewMatrix, coneMarchScale and
+// pixelFootprintPerDist (UniformsEyeInputs in UniformsBuilder.swift; the
+// vertex shader also reads inverseProjectionMatrix). The compositor entry
+// point passes uniforms[0] and uniforms[ampId]: slot 1 is slot 0 with only
+// those fields replaced (RendererGameState), so this is exact, and the scene
+// fields are read at a constant index the compiler can treat as uniform
+// across the draw. Single-view entry points pass the same slot twice.
 inline FragmentOutput fragmentMain(ColorInOut in,
                                    constant Uniforms& uniforms,
+                                   constant Uniforms& eye,
                                    float2 fragCoord,
                                    float time,
                                    device atomic_uint* benchCounters = nullptr,
@@ -12,7 +22,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
 {
     FragmentOutput output;
 
-    float3 cameraPos = (uniforms.inverseModelViewMatrix * float4(0,0,0,1)).xyz;
+    float3 cameraPos = (eye.inverseModelViewMatrix * float4(0,0,0,1)).xyz;
     float3 rd = normalize(in.rayDir);
 
     // === Get fractal type and parameters ===
@@ -67,7 +77,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         } else {
             // Live fragment rendering keeps the authored iteration count at all
             // distances. A literal zero folds out the legacy LOD in this inline march.
-            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist, warmStartT, guideFootprintPerDist);
+            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, eye.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, eye.pixelFootprintPerDist, warmStartT, guideFootprintPerDist);
         }
     }
     if (guideSample != nullptr) {
@@ -124,7 +134,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     {
         // Compute hit position and clip-space depth once (used for depth output and debug visualization)
         float3 p = edgeAA ? sceneResult.edgePos : (marchOrigin + ret.x * marchDir);
-        float4 clipPos = uniforms.projectionMatrix * uniforms.modelViewMatrix * float4(p, 1.0);
+        float4 clipPos = eye.projectionMatrix * eye.modelViewMatrix * float4(p, 1.0);
         float depth = encodeDepthFromClip(clipPos);
         output.depth = depth;
 
@@ -270,10 +280,10 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     // poles drew a dark vignette seam across the scene.) The projection's
     // off-centre terms (per-eye asymmetry, sub-pixel jitter) are left out so
     // both eyes darken the same directions.
-    float3 viewDir = (uniforms.modelViewMatrix * float4(rd, 0.0f)).xyz;
-    float viewW = (uniforms.projectionMatrix * float4(viewDir, 0.0f)).w;
-    float2 screenTangent = float2(uniforms.projectionMatrix[0][0] * viewDir.x,
-                                  uniforms.projectionMatrix[1][1] * viewDir.y) / max(viewW, 1e-6f);
+    float3 viewDir = (eye.modelViewMatrix * float4(rd, 0.0f)).xyz;
+    float viewW = (eye.projectionMatrix * float4(viewDir, 0.0f)).w;
+    float2 screenTangent = float2(eye.projectionMatrix[0][0] * viewDir.x,
+                                  eye.projectionMatrix[1][1] * viewDir.y) / max(viewW, 1e-6f);
     float2 screenUV = saturate(fma(screenTangent, float2(0.5f), float2(0.5f)));
 
     col = PostEffectsWithScheme(col, half2(screenUV), uniforms.colorScheme, uniforms.precomputedAudio, half(uniforms.limitFlash), glow);
@@ -288,7 +298,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     col = compositeFloorCircle(col, floorHit);
     if (floorHit.alpha > 0.0f) {
         float3 floorPoint = cameraPos + rd * floorHit.distance;
-        float4 floorClipPos = uniforms.projectionMatrix * uniforms.modelViewMatrix * float4(floorPoint, 1.0);
+        float4 floorClipPos = eye.projectionMatrix * eye.modelViewMatrix * float4(floorPoint, 1.0);
         output.depth = encodeDepthFromClip(floorClipPos);
     }
 

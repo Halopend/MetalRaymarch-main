@@ -314,14 +314,22 @@ extension Renderer {
             enabled: true,
             effectiveScale: effectiveScale)
 
-        func uniforms(forViewIndex viewIndex: Int) -> Uniforms {
+        // The only inputs that differ between the eyes (UniformsEyeInputs).
+        func eyeInputs(forViewIndex viewIndex: Int) -> UniformsEyeInputs {
             let view = drawable.views[viewIndex]
             let viewMatrix = (deviceTransform * view.transform).inverse
             let projection = drawable.computeProjection(viewIndex: viewIndex)
-
             let modelView = viewMatrix * modelMatrix
-            let inverseModelView = modelView.inverse
+            let viewportHeight: Float = Float(view.textureMap.viewport.height)
+            return UniformsEyeInputs(
+                projectionMatrix: projection,
+                modelViewMatrix: modelView,
+                inverseModelViewMatrix: modelView.inverse,
+                coneMarchScale: RenderPrecompute.coneMarchScale(strength: settingsSnapshot.coneMarchStrength, projection: projection, viewportHeight: viewportHeight),
+                pixelFootprintPerDist: RenderPrecompute.pixelFootprintPerDist(projection: projection, viewportHeight: viewportHeight))
+        }
 
+        func uniforms(for eye: UniformsEyeInputs) -> Uniforms {
             // Display state, not artistic (same stamping contract as the
             // Mac/iOS draw delegates): float compositor layers get the
             // platform's fixed EDR headroom, 8-bit sRGB stays at SDR's 1.0.
@@ -336,20 +344,18 @@ extension Renderer {
                 ? min(settingsSnapshot.safetyBubbleRadius, settingsSnapshot.safetyBubbleMixedRadius)
                 : settingsSnapshot.safetyBubbleRadius
 
-            let viewportHeight: Float = Float(view.textureMap.viewport.height)
-
             // Shared assembler (TECH_DEBT.md #2): the ~76-field list + the derived
             // math (bubble scaling, epsilon/LOD, animated color/glow) live
             // once in makeUniforms; only the visionOS-specific inputs are named here.
             let platform = UniformsPlatformInputs(
-                projectionMatrix: projection,
-                modelViewMatrix: modelView,
-                inverseModelViewMatrix: inverseModelView,
+                projectionMatrix: eye.projectionMatrix,
+                modelViewMatrix: eye.modelViewMatrix,
+                inverseModelViewMatrix: eye.inverseModelViewMatrix,
                 modelToWorldMatrix: modelMatrix,
                 boundSpaceWorldToLocalMatrix: resolvedRoomBounds.worldToRoomMatrix,
                 maxViewDistance: maxViewDistance,
-                coneMarchScale: RenderPrecompute.coneMarchScale(strength: settingsSnapshot.coneMarchStrength, projection: projection, viewportHeight: viewportHeight),
-                pixelFootprintPerDist: RenderPrecompute.pixelFootprintPerDist(projection: projection, viewportHeight: viewportHeight),
+                coneMarchScale: eye.coneMarchScale,
+                pixelFootprintPerDist: eye.pixelFootprintPerDist,
                 safetyBubbleRadiusMeters: bubbleRadiusMeters,
                 handField: handAttraction.asHandFieldParams,
                 precomputedFractal: precomputedFractal,
@@ -377,9 +383,13 @@ extension Renderer {
                                     platform: platform)
         }
 
-        self.uniforms[0].uniforms.0 = uniforms(forViewIndex: 0)
+        // Eye 1 is eye 0 with only the per-eye fields replaced, so every scene
+        // field is bit-identical in both slots: the compositor fragment shader
+        // reads those from slot 0 (FragmentShaders.h).
+        let left = uniforms(for: eyeInputs(forViewIndex: 0))
+        self.uniforms[0].uniforms.0 = left
         if drawable.views.count > 1 {
-            self.uniforms[0].uniforms.1 = uniforms(forViewIndex: 1)
+            self.uniforms[0].uniforms.1 = left.withEye(eyeInputs(forViewIndex: 1))
         }
     }
 }

@@ -79,7 +79,9 @@ struct FragmentSpecializationTests {
         fragment ParityOutput featureParity(ColorInOut in [[stage_in]],
                                              constant UniformsArray& u [[buffer(0)]],
                                              constant uint& eye [[buffer(1)]]) {
-            FragmentOutput value = fragmentMain(in, u.uniforms[eye], in.position.xy, 1.0f, nullptr, false);
+            // Scene fields from slot 0, the eye's own matrices from its slot,
+            // as the compositor entry point reads them.
+            FragmentOutput value = fragmentMain(in, u.uniforms[0], u.uniforms[eye], in.position.xy, 1.0f, nullptr, false);
             return { value.color, value.depth };
         }
         """

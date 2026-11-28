@@ -31,7 +31,7 @@ import simd
 /// derive from `(snapshot, effectiveScale, time)` alone. Each caller computes
 /// these with its own matrices, precomputes, and feature availability.
 struct UniformsPlatformInputs {
-    // Geometry / camera (per eye on visionOS).
+    // Geometry / camera (per eye on visionOS: see UniformsEyeInputs).
     var projectionMatrix: matrix_float4x4      // already jitter-baked where applicable
     var modelViewMatrix: matrix_float4x4
     var inverseModelViewMatrix: matrix_float4x4
@@ -82,6 +82,41 @@ struct UniformsPlatformInputs {
     var boundToSpaceMode: Int32
     var boundSpaceSize: SIMD3<Float>
     var boundAmbientStrength: Float
+}
+
+/// The `Uniforms` fields that differ between the two eyes of one compositor
+/// frame: each eye's view and projection, and the footprint values derived
+/// from its projection (and viewport). Every other field is a function of the
+/// scene state `assembleUniforms` reads, identical for both eyes.
+///
+/// The compositor builds eye 0 with `assembleUniforms` and eye 1 as a copy
+/// with only these replaced (`withEye`), and its fragment shader reads these
+/// from its own eye's slot and everything else from slot 0 (fragmentMain in
+/// FragmentRaymarch.h). A new per-eye field goes here AND through `eye` there;
+/// `UniformsPerEyeTests` fails when `assembleUniforms` derives anything else
+/// from these inputs.
+struct UniformsEyeInputs {
+    var projectionMatrix: matrix_float4x4
+    var modelViewMatrix: matrix_float4x4
+    var inverseModelViewMatrix: matrix_float4x4
+    var coneMarchScale: Float
+    var pixelFootprintPerDist: Float
+}
+
+extension Uniforms {
+    /// This eye's copy of a frame's uniforms: `self` with the per-eye fields
+    /// (and `inverseProjectionMatrix`, derived from the projection exactly as
+    /// `assembleUniforms` derives it) replaced.
+    func withEye(_ eye: UniformsEyeInputs) -> Uniforms {
+        var copy = self
+        copy.projectionMatrix = eye.projectionMatrix
+        copy.modelViewMatrix = eye.modelViewMatrix
+        copy.inverseModelViewMatrix = eye.inverseModelViewMatrix
+        copy.inverseProjectionMatrix = eye.projectionMatrix.inverse
+        copy.coneMarchScale = eye.coneMarchScale
+        copy.pixelFootprintPerDist = eye.pixelFootprintPerDist
+        return copy
+    }
 }
 
 func packedSceneFields(primitives: [ScenePrimitive]) -> SceneFieldParams {

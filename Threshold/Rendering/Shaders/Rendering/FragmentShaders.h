@@ -9,24 +9,27 @@ fragment FragmentOutput fragmentShader(ColorInOut in [[stage_in]],
                                device atomic_uint* guideWrite [[buffer(BufferIndexMarchGuideWrite), function_constant(FC_MARCH_GUIDE_ON)]],
                                ushort ampId [[amplification_id]])
 {
-    constant Uniforms& uniforms = uniformsArray.uniforms[ampId];
+    // Scene fields from slot 0, per-eye fields from this eye's slot (see
+    // fragmentMain): both eyes share everything but UniformsEyeInputs.
+    constant Uniforms& uniforms = uniformsArray.uniforms[0];
+    constant Uniforms& eyeUniforms = uniformsArray.uniforms[ampId];
     float2 fragCoord = in.position.xy;
     if (!FC_MARCH_GUIDE_ON) {
-        return fragmentMain(in, uniforms, fragCoord, uniforms.time, benchCounters, true);
+        return fragmentMain(in, uniforms, eyeUniforms, fragCoord, uniforms.time, benchCounters, true);
     }
 
     constant MarchGuideEyeParams& eye = guide.eyes[ampId];
     // The same eye ray fragmentMain builds; the guide is indexed by its direction.
-    float3 cameraPos = (uniforms.inverseModelViewMatrix * float4(0,0,0,1)).xyz;
+    float3 cameraPos = (eyeUniforms.inverseModelViewMatrix * float4(0,0,0,1)).xyz;
     float3 rd = normalize(in.rayDir);
     float3 cell = marchGuideCell(eye, rd);
     // Distance to the neighbouring fragments' rays, in cells and in tangent
     // units; fragCoord is foveated, so it varies across the view.
     float2 spacing = abs(dfdx(cell.xy)) + abs(dfdy(cell.xy));
-    float footprint = max(uniforms.pixelFootprintPerDist,
+    float footprint = max(eyeUniforms.pixelFootprintPerDist,
                           max(spacing.x * eye.tangentPerCell.x, spacing.y * eye.tangentPerCell.y));
     float2 band = marchGuideBand(uniforms.precomputedFractal.deHitThresholdScale, 1.0f,
-                                 uniforms.marchEpsilonScale, uniforms.coneMarchScale, footprint,
+                                 uniforms.marchEpsilonScale, eyeUniforms.coneMarchScale, footprint,
                                  uniforms.glowIntensity);
     // .x bounds the warm start, .y what is recorded.
     float2 handLimits = marchGuideHandLimits(cameraPos, rd, uniforms.handField, band);
@@ -39,7 +42,7 @@ fragment FragmentOutput fragmentShader(ColorInOut in [[stage_in]],
     sample.cameraClearance = 0.0f;
     // The field at the camera says nothing about the fractal while a hand carve covers it.
     sample.sampleCameraClearance = marchGuideSamplesCamera(fragCoord) && handLimits.y > 0.0f;
-    FragmentOutput output = fragmentMain(in, uniforms, fragCoord, uniforms.time, benchCounters, true,
+    FragmentOutput output = fragmentMain(in, uniforms, eyeUniforms, fragCoord, uniforms.time, benchCounters, true,
                                          warmStartT, &sample, footprint);
     sample.clearT = min(sample.clearT, handLimits.y);
     if (cell.z > 1e-6f) {
@@ -60,7 +63,7 @@ fragment FragmentOutput fragmentShaderMono(ColorInOut in [[stage_in]],
     constant Uniforms& uniforms = uniformsArray.uniforms[0];
     float2 fragCoord = in.position.xy;
     if (!FC_MARCH_GUIDE_ON) {
-        return fragmentMain(in, uniforms, fragCoord, uniforms.time, benchCounters, false);
+        return fragmentMain(in, uniforms, uniforms, fragCoord, uniforms.time, benchCounters, false);
     }
 
     // The same eye ray fragmentMain builds; the guide is indexed by its direction.
@@ -72,7 +75,7 @@ fragment FragmentOutput fragmentShaderMono(ColorInOut in [[stage_in]],
     sample.clearT = 0.0f;
     sample.cameraClearance = 0.0f;
     sample.sampleCameraClearance = marchGuideSamplesCamera(fragCoord);
-    FragmentOutput output = fragmentMain(in, uniforms, fragCoord, uniforms.time, benchCounters, false,
+    FragmentOutput output = fragmentMain(in, uniforms, uniforms, fragCoord, uniforms.time, benchCounters, false,
                                          warmStartT, &sample);
     marchGuideRecord(guideWrite, guide, fragCoord, sample);
     return output;
