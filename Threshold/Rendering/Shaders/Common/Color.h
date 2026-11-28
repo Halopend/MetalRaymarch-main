@@ -11,7 +11,7 @@
 // Sample gradient at position t (0-1) using the stop array
 // When loopSmooth is true, the gradient wraps seamlessly: after the last stop it blends
 // back into the first stop, eliminating the hard cut when gradient cycles.
-FORCE_INLINE half3 sampleGradient(float t, thread const float4 *stops, int stopCount, float smoothing, bool loopSmooth = false)
+FORCE_INLINE half3 sampleGradient(float t, constant float4 *stops, int stopCount, float smoothing, bool loopSmooth = false)
 {
     if (stopCount <= 0) return half3(1.0h);
     if (stopCount == 1) return half3(stops[0].xyz);
@@ -229,61 +229,14 @@ FORCE_INLINE OrbitCache makeEmptyOrbitCache() {
     return cache;
 }
 
-// Unified colour function - uses cached orbit data when available, otherwise iterates
+// Unified colour function. Shades from the orbit state the hit evaluation
+// cached (MapWithOrbitCacheUnified): every caller runs after a hit or an
+// edge-AA sample, both of which fill the cache.
 // Supports all color modes including neon
-half3 ColourWithScheme(float3 pos, float quality, float minRad2Val, float fractalScale, float foldingLimit, float sphereRadius, int colorIters, float colorMix, ColorSchemeParams scheme, OrbitCache cache = {})
+__attribute__((noinline))
+half3 ColourWithScheme(float3 pos, float colorMix, constant ColorSchemeParams& scheme,
+                       float trap, int trapIter, float3 trapPos, int steps)
 {
-    float4 p;
-    float trap;
-    int trapIter;
-    float3 trapPos;
-    int steps;
-
-    // Use function constant when defined for compile-time loop unrolling
-    // This allows the compiler to specialize the loop when colorIterations is known
-    const int baseColorIters = is_function_constant_defined(FC_COLOR_ITERATIONS)
-        ? FC_COLOR_ITERATIONS
-        : colorIters;
-
-    if (cache.valid) {
-        // Use cached orbit state
-        p = cache.p;
-        trap = cache.trap;
-        trapIter = cache.trapIteration;
-        trapPos = cache.trapPosition;
-        steps = cache.iterationsUsed;
-    } else {
-        // Compute orbit state
-        float4 scale = float4(fractalScale) / minRad2Val;
-        scale.w = abs(scale.w);
-        float sphereRadiusSq = sphereRadius * sphereRadius;
-
-        p = float4(pos, 1.0);
-        float4 p0 = p;
-        trap = 1.0;
-        float minTrap = 1.0;
-        trapIter = 0;
-        trapPos = pos;
-
-        // Scale by quality (runtime), but base is specialized per pipeline when FC is defined
-        steps = max(int(float(baseColorIters) * quality), 1);
-        for (int i = 0; i < steps; i++)
-        {
-            p.xyz = clamp(p.xyz, -foldingLimit, foldingLimit) * 2.0 - p.xyz;
-            float r2 = dot(p.xyz, p.xyz);
-            p.xyz *= clamp(1.0 / max(r2, sphereRadiusSq), 1.0, 1.0/sphereRadiusSq);
-            p.xyz = p.xyz * scale.xyz + p0.xyz;
-
-            // Track orbit trap with iteration and position
-            if (r2 < minTrap) {
-                minTrap = r2;
-                trapIter = i;
-                trapPos = p.xyz;
-            }
-            trap = min(trap, r2);
-        }
-    }
-
     // === NEON MODE CHECK ===
     // Use function constant when defined to eliminate neon code path entirely
     const bool neonEnabled = is_function_constant_defined(FC_NEON_MODE_ENABLED)
@@ -441,16 +394,16 @@ FORCE_INLINE float3 ApproximateMandelbulbNormal(float3 pos, float distance, Frac
     return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
 }
 
-// Compute normal using cached orbit state
-// Three paths, in priority order:
+// Compute normal using cached orbit state. `cache` must come from
+// MapWithOrbitCacheUnified at `pos` (true for every hit and edge-AA sample).
+// Paths, in priority order:
 //   1. Analytic Jacobian (cache.hasJacobian) — ZERO extra Map() calls
 //      Normal = normalize(J^T * normalize(p.xyz))
 //      where J = dF/dp0 accumulated during MapWithOrbitCache iteration
 //   2. Cached center distance — 3 extra Map() calls (reduced iterations on
 //      generic pipelines; on specialized ones the warped / world-field
 //      branches also reuse the cached centre instead of a 4th evaluation)
-//   3. Standard finite differences — 4 Map() calls with full iterations
-FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, int iterations, int fractalType, FormulaParams fp = {}, OrbitCache cache = {})
+FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, int iterations, int fractalType, FormulaParams fp, OrbitCache cache)
 {
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     const bool worldFieldsActive = worldFieldsMayAlterDistance(pos, params);
@@ -465,7 +418,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         );
         return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
     } else if ((type == FractalTypeMandelbulb || type == FractalTypeMandelbulbJulia)
-               && cache.valid && params.sphereProjBlend <= 0.0f
+               && params.sphereProjBlend <= 0.0f
                && params.spaceWarpStrength <= 0.0f && params.spaceWarpCount <= 0
                && !worldFieldsActive) {
         // Mandelbulb-specific fast path: use cached escape direction as the base
@@ -473,7 +426,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // when sphere projection is active so the warped finite-difference path
         // (below) produces correct normals on the projected surface.
         return ApproximateMandelbulbNormal(pos, distance, params, iterations, fp, cache.distance, cache);
-    } else if (cache.valid && formulaUsesContext(type)) {
+    } else if (formulaUsesContext(type)) {
         // Fallback: use cached center distance, reduced iterations.
         int normalIters = ReducedSecondaryIterations(iterations, type, false);
         float e = max(distance * 0.0005f, 0.0001f);
@@ -501,7 +454,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
 
         float3 gradient = float3(dx - d0, dy - d0, dz - d0);
         return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
-    } else if (type != FractalTypeMandelbox && cache.valid) {
+    } else {
         // Non-Mandelbox with cached center distance: 3 lean _Dist calls
         // with reduced iterations (40% of full).  The cache already holds
         // the center DE from the hit evaluation — reuse it.
@@ -563,16 +516,6 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             FractalDE_Dispatch(applySpaceWarp(applySphereProjectionDomain(pos + float3(e,0,0), blend, prad), params), type, fp, normalIters) - d0,
             FractalDE_Dispatch(applySpaceWarp(applySphereProjectionDomain(pos + float3(0,e,0), blend, prad), params), type, fp, normalIters) - d0,
             FractalDE_Dispatch(applySpaceWarp(applySphereProjectionDomain(pos + float3(0,0,e), blend, prad), params), type, fp, normalIters) - d0
-        );
-        return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
-    } else {
-        // Fallback: 4 Map calls with full iterations
-        float e = distance * 0.001;
-        float d = MapUnified(pos, params, iterations, type, fp);
-        float3 gradient = float3(
-            MapUnified(pos + float3(e,0,0), params, iterations, type, fp) - d,
-            MapUnified(pos + float3(0,e,0), params, iterations, type, fp) - d,
-            MapUnified(pos + float3(0,0,e), params, iterations, type, fp) - d
         );
         return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
     }

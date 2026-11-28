@@ -6,8 +6,8 @@
 //  (`RendererGameState`), the Mac path (`RaymarchRenderView.makeUniforms`), and
 //  the Quick Look path (`HeadlessRenderer.packUniforms`). Every new field had to
 //  be added in all three in the same order, and the identical derived math
-//  (safety-bubble scale correction, march-epsilon / LOD zoom rescale, spring
-//  visibility, animated color/glow) was pasted verbatim. That copy-drift bit
+//  (safety-bubble scale correction, march-epsilon / LOD zoom rescale,
+//  animated color/glow) was pasted verbatim. That copy-drift bit
 //  three times in three days.
 //
 //  This file collapses the field list AND the shared derived math into one
@@ -213,11 +213,6 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     shadowsEnabled: settings.shadowsEnabled ? 1 : 0,
                     benchCollectSteps: platform.benchCollectSteps,
                     pixelFootprintPerDist: platform.pixelFootprintPerDist,
-                    // Spring blob overlay is never shown. Its shader call stays because
-                    // removing it changes 0.2% of benchmark pixels by one 8-bit level.
-                    springDisplacementX: 0, springDisplacementY: 0, springDisplacementZ: 0,
-                    springStretch: 0, springAnchorNDC: SIMD2<Float>(0.7, -0.7),
-                    springVisible: 0, springRestRadius: 0.06,
                     floorPlane: platform.floorPlane,
                     floorCenterRadius: platform.floorCenterRadius,
                     formulaParams: settings.formulaParams,

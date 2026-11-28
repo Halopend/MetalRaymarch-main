@@ -27,6 +27,16 @@ constant half3 kGlowColor = half3(0.07h, 0.11h, 0.20h);
 constant float kGlowNearMissFloor = 0.04f;
 constant float kGlowAccumScale = 0.25f;
 
+// March guide: "no near sample yet" for a ray's open stretch (see SceneResult.clearT).
+constant float kMarchGuideOpen = 1.0e30f;
+
+// What one fragment hands the march guide for the next frame (Temporal/MarchGuide.h).
+struct MarchGuideSample {
+    float clearT;                // SceneResult.clearT of this fragment's ray
+    float cameraClearance;       // distance field at the camera (only when sampled)
+    bool sampleCameraClearance;  // set on the sparse pixels that take that sample
+};
+
 // =============================================================================
 // SHARED HELPER FUNCTIONS - Eliminate duplicate code across shaders
 // =============================================================================

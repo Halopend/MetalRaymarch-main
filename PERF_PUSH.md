@@ -43,6 +43,17 @@ Prioritized performance-debt backlog + phased plan. Companion to
 3. A change ships only with a before/after `gpuMsAvg`/`gpuMsP95` pair from the
    same machine + resolution. No estimates. Refuted ideas get logged too.
 
+## Harness caveats (measured 2026-11-27)
+
+- **Compare fastest frames (`gpuMsMin`) for the march guide, not averages.** With
+  the guide reading, Bulatov frames take about 5.5 ms and the harness leaves the
+  GPU idle between them; the same build then reports gpuMsAvg anywhere from 5.4
+  to 9.3 ms across launches while steps per hit ray stay at 16.3 in every frame
+  and the fastest frame stays within 2%. Cold configs (10 ms and up) do not show
+  this. `Scripts/perf-gate.sh` gates `accel-on-guide` on `gpuMsMin` for that reason.
+- **Do not measure in the first minute after a build.** Runs started right after
+  `Scripts/build.sh` came out 20 to 40% slow for their first frames or throughout.
+
 ## Harness caveats (measured 2026-07-25/26)
 
 - **accel-on is bimodal ACROSS LAUNCHES**: identical code lands in either a

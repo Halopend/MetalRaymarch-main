@@ -40,7 +40,11 @@ typedef NS_ENUM(EnumBackingType, BufferIndex)
     BufferIndexMeshPositions = 0,
     BufferIndexMeshGenerics  = 1,
     BufferIndexUniforms      = 2,
-    BufferIndexBenchCounters = 3   // device atomic_uint[2] = {stepSum, hitCount} for the benchmark iteration counter
+    BufferIndexBenchCounters = 3,  // device atomic_uint[2] = {stepSum, hitCount} for the benchmark iteration counter
+    // March guide (viewport pipelines only; the arguments exist when FCIndexMarchGuide is baked true).
+    BufferIndexMarchGuideParams = 4, // constant MarchGuideParams
+    BufferIndexMarchGuideRead   = 5, // previous frame's pyramid (uint bit patterns of float distances)
+    BufferIndexMarchGuideWrite  = 6  // this frame's level 0, filled with atomic min
 };
 
 typedef NS_ENUM(EnumBackingType, VertexAttribute)
@@ -75,6 +79,7 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     FCIndexBubbleSphere        = 21, // bool: Safety bubble is the pure sphere (shape 0); only ever baked true
     FCIndexSmartAdvance        = 22, // bool: Bake the smart-advance march toggle
     FCIndexConeCoverageAA      = 23, // bool: Bake the cone-coverage silhouette AA toggle
+    FCIndexMarchGuide          = 24, // bool: Entry point takes the frame-to-frame march guide buffers (viewport only)
 };
 
 // Fractal type selection
@@ -410,15 +415,6 @@ typedef struct
     // Lateral pixel footprint for cone silhouette anti-aliasing.
     float pixelFootprintPerDist;
 
-    // === SPRING BLOB NAVIGATION WIDGET (never activated; springVisible is always 0) ===
-    float springDisplacementX;        // Spring displacement X (NDC-ish space)
-    float springDisplacementY;        // Spring displacement Y
-    float springDisplacementZ;        // Spring displacement Z
-    float springStretch;              // 0 = rest, 1 = fully stretched
-    vector_float2 springAnchorNDC;    // Screen-space anchor position (NDC: -1 to 1)
-    int springVisible;                // 0 = hidden, 1 = visible
-    float springRestRadius;           // Blob rest radius in NDC units
-    
     vector_float4 floorPlane; // xyz = model-space normal, w = plane constant
     vector_float4 floorCenterRadius; // xyz = model-space center, w = radius in model units
     
@@ -486,6 +482,33 @@ typedef struct
     Uniforms uniforms[2];
 } UniformsArray;
 
+// === MARCH GUIDE (frame-to-frame warm start, viewport renderer) ===
+// Each frame the fragment shader records, per 4×4-pixel cell, the shortest
+// distance any of the cell's rays travelled through open space. The next frame
+// starts its rays there instead of at the camera. See Shaders/Temporal/MarchGuide.h.
+#define kMarchGuideCellShift 2          // level-0 cell = 4×4 pixels
+#define kMarchGuideNoData 0xffffffffu   // cell no ray wrote (cleared value)
+typedef struct
+{
+    matrix_float4x4 previousViewProjection; // model space → clip of the frame that wrote the read pyramid
+    vector_float3 previousCameraPosition;   // model space
+    float cellsPerRadian;       // level-0 cells crossed per radian of ray direction, worst case over the frustum
+    vector_float2 extentCells;  // previous render target size in level-0 cells (fractional)
+    uint32_t readEnabled;       // 0 = no usable previous frame; rays start cold
+    uint32_t sideX;             // level-0 pyramid size in cells (powers of two), same for read and write
+    uint32_t sideY;
+    uint32_t levelCount;        // pyramid levels (level L is sideX >> L by sideY >> L)
+    uint32_t cameraClearanceOffset; // word after the last level: distance field at the camera (min of the sparse samples)
+} MarchGuideParams;
+
+typedef struct
+{
+    uint32_t sourceOffset;      // word offset of the level being reduced
+    uint32_t destinationOffset; // word offset of the next level
+    uint32_t destinationSideX;  // size of the next level in cells
+    uint32_t destinationSideY;
+} MarchGuideReduceParams;
+
 #ifdef __METAL_VERSION__
 // Size gates (TECH_DEBT.md #8d): these structs live in the constant address
 // space (not by-value), so the concern is growth awareness + keeping the
@@ -503,6 +526,7 @@ typedef struct
 // pointer.
 // 2026-11-12: +192 B — independent surface effect parameter bank and selectors.
 // 2026-11-26: -48 B — DistanceCacheParams removed with the distance cache.
+// 2026-11-27: -32 B — the never-shown spring blob overlay's fields removed.
 static_assert(sizeof(Uniforms) <= 2528,
               "Uniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
 static_assert(sizeof(FormulaParams) <= 176,

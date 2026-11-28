@@ -18,7 +18,6 @@ $(SRCROOT)/Threshold/Rendering/Shaders/Common/ShaderConfig.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Common/ShaderIO.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Common/ShaderMath.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Overlays/SpatialRadialMenu.h
-$(SRCROOT)/Threshold/Rendering/Shaders/Overlays/SpringBlob.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Post/MetalFXResolve.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Post/PostEffects.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/FragmentRaymarch.h
@@ -27,5 +26,6 @@ $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/Lighting.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/SimpleLighting.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/SceneRaymarch.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/VertexShaders.h
+$(SRCROOT)/Threshold/Rendering/Shaders/Temporal/MarchGuide.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Temporal/MotionVectors.h
 $(SRCROOT)/Threshold/Formulas/Mandelbox/Mandelbox.h

@@ -547,6 +547,8 @@ final class ViewportRenderer {
     private let customShaderBox = CustomShaderSession()
     private let spatialUpscaler: ViewportSpatialUpscaler
     private let temporalUpscaler: ViewportTemporalUpscaler
+    /// Frame-to-frame march warm start; see MarchGuide.swift.
+    private let marchGuide: MarchGuide
     private var blitPipelineState: MTLRenderPipelineState? { genericPipelineSlot.blit }
     private var motionPipelineState: MTLRenderPipelineState? { genericPipelineSlot.motion }
     private let clearColor: MTLClearColor
@@ -691,6 +693,8 @@ final class ViewportRenderer {
                                                colorFormat: colorPixelFormat,
                                                depthFormat: depthPixelFormat)
 
+        marchGuide = MarchGuide(device: device)
+
         let depthDescriptor = MTLDepthStencilDescriptor()
         depthDescriptor.depthCompareFunction = .less
         depthDescriptor.isDepthWriteEnabled = true
@@ -771,9 +775,8 @@ final class ViewportRenderer {
         guard let commandBuffer = commandQueue.makeCommandBuffer() else { return nil }
         guard let pipeline = resolveActivePipeline(appModel: appModel) else { return nil }
         let descriptor = makeOffscreenRenderPassDescriptor(color: color, depth: depth)
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return nil }
-        encodeRaymarch(into: encoder, pipeline: pipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
-        encoder.endEncoding()
+        guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: descriptor, pipeline: pipeline,
+                                 uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else { return nil }
         let cpuEncodeMs = (CACurrentMediaTime() - cpuStart) * 1000.0
 
         commandBuffer.commit()
@@ -823,6 +826,9 @@ final class ViewportRenderer {
         guard width > 0, height > 0 else { return nil }
         benchFixedTime = 5.0
         defer { benchFixedTime = nil }
+        // A warm-started frame depends on the frames before it; the capture is
+        // the perf gate's reference image, so it starts every ray cold.
+        if !MarchGuide.warmCaptures { marchGuide.invalidate() }
         drawableSize = CGSize(width: width, height: height)
         let cd = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: colorPixelFormat, width: width, height: height, mipmapped: false)
@@ -862,7 +868,11 @@ final class ViewportRenderer {
             count -= 1
             return true
         }
-        if recovering { return }
+        if recovering {
+            // The failed command buffer may not have finished the guide pyramid.
+            marchGuide.invalidate()
+            return
+        }
 
         // Brackets the whole frame (every return path below) as one Instruments
         // signpost interval; see RenderSignposts.swift.
@@ -1111,12 +1121,11 @@ final class ViewportRenderer {
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: temporalPass.color,
                                                                         depth: temporalPass.depth,
                                                                         storeDepth: true)
-            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: offscreenDescriptor) else {
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
                 commandBuffer.commit()
                 return
             }
-            encodeRaymarch(into: encoder, pipeline: activePipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
-            encoder.endEncoding()
 
             // 2. Motion-vector pass: reconstruct world position from depth and
             //    reproject through the previous frame's view-projection.
@@ -1169,12 +1178,11 @@ final class ViewportRenderer {
             // 1. Raymarch into the low-resolution offscreen target.
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: spatialPass.color,
                                                                         depth: spatialPass.depth)
-            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: offscreenDescriptor) else {
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
                 commandBuffer.commit()
                 return
             }
-            encodeRaymarch(into: encoder, pipeline: activePipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
-            encoder.endEncoding()
 
             // 2. MetalFX spatial upscale → full-resolution output.
             if !usesBasicUpscale {
@@ -1205,12 +1213,11 @@ final class ViewportRenderer {
                   let sourceTexture = ensureNativePostProcessTexture(for: drawable),
                   let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height) {
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: sourceTexture, depth: depth)
-            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: offscreenDescriptor) else {
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
                 commandBuffer.commit()
                 return
             }
-            encodeRaymarch(into: encoder, pipeline: activePipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
-            encoder.endEncoding()
 
             // Blit the raymarch output through the output filters to the drawable.
             let blitDescriptor = MTLRenderPassDescriptor()
@@ -1233,12 +1240,11 @@ final class ViewportRenderer {
 
             wasTemporalActive = false
         } else if let directPassDescriptor {
-            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: directPassDescriptor) else {
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: directPassDescriptor, pipeline: activePipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
                 commandBuffer.commit()
                 return
             }
-            encodeRaymarch(into: encoder, pipeline: activePipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
-            encoder.endEncoding()
 
             wasTemporalActive = false
         }
@@ -1255,8 +1261,34 @@ final class ViewportRenderer {
         }
     }
 
-    /// Encodes the raymarch draw into an active render encoder. Shared by the
-    /// direct (native) and offscreen (upscaled) render passes.
+    /// Encodes one complete raymarch render pass plus the march-guide work
+    /// around it: clear this frame's guide cells, draw, then reduce them into
+    /// the pyramid the next frame reads. Shared by every viewport path (direct,
+    /// upscaled, filtered, benchmark). Returns false when the render encoder
+    /// could not be created; nothing was drawn.
+    private func encodeRaymarchPass(commandBuffer: MTLCommandBuffer,
+                                    descriptor: MTLRenderPassDescriptor,
+                                    pipeline: MTLRenderPipelineState,
+                                    uniformBuffer: MTLBuffer,
+                                    benchBuffer: MTLBuffer) -> Bool {
+        let target = descriptor.colorAttachments[0].texture
+        let uniforms = uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0
+        let guideParams = marchGuide.beginFrame(uniforms: uniforms,
+                                                width: target?.width ?? 1,
+                                                height: target?.height ?? 1)
+        marchGuide.encodeClear(commandBuffer: commandBuffer)
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
+            marchGuide.invalidate()
+            return false
+        }
+        marchGuide.bind(to: encoder, params: guideParams)
+        encodeRaymarch(into: encoder, pipeline: pipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
+        encoder.endEncoding()
+        marchGuide.encodeReduce(commandBuffer: commandBuffer)
+        return true
+    }
+
+    /// Encodes the raymarch draw into an active render encoder.
     private func encodeRaymarch(into encoder: MTLRenderCommandEncoder,
                                 pipeline: MTLRenderPipelineState,
                                 uniformBuffer: MTLBuffer,
@@ -2042,6 +2074,7 @@ final class ViewportRenderer {
         // specialization arrives.
         var hasHandField = false
         constants.setConstantValue(&hasHandField, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
+        MarchGuide.bake(into: constants)
         let fragmentFunction = try library.makeFunction(name: "fragmentShaderMono", constantValues: constants)
 
         let descriptor = MTLRenderPipelineDescriptor()

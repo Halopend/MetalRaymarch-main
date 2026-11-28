@@ -54,6 +54,16 @@
 //    THRESHOLD_BENCHMARK_FC_SKIP=a,b       leave function constants undefined for an
 //                                          A/B: warpMask, scenePrimitives, bubbleSphere,
 //                                          smartAdvance.
+//    THRESHOLD_BENCHMARK_ORBIT_DEG=0.1     rotate the model by this many degrees
+//                                          before every warmup, measured and
+//                                          capture frame (camera motion for the
+//                                          frame-to-frame march guide). Unset = a
+//                                          still camera.
+//    THRESHOLD_BENCHMARK_MARCH_GUIDE=0     keep the march guide recording but
+//                                          never read it: every ray starts cold.
+//                                          =capture: also warm-start the PNG capture
+//                                          (cold by default, so the image does not
+//                                          depend on the frames before it).
 //    THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA
 //                                          also bake FC_CONE_COVERAGE_AA (not baked
 //                                          in shipped pipelines: rounding-level
@@ -763,7 +773,18 @@ enum MacBenchmarkHarness {
             + "after \(specializationFrames) frame(s)"
             + (ViewportRenderer.benchDeviceParity ? " [device parity]" : ""))
 
+        // Optional camera motion: a fixed model rotation per frame, so the pose
+        // of every frame (and of the capture) is the same in every launch.
+        let orbitStep = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_ORBIT_DEG"]
+            .flatMap(Float.init).map { simd_quatf(angle: $0 * .pi / 180, axis: SIMD3<Float>(0, 1, 0)) }
+        func advanceOrbit() {
+            guard let orbitStep else { return }
+            settings.worldRotation = simd_normalize(orbitStep * settings.worldRotation)
+        }
+        if orbitStep != nil { log("  orbit \(ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_ORBIT_DEG"] ?? "")° per frame") }
+
         for _ in 0..<job.warmup {
+            advanceOrbit()
             _ = renderer.renderBenchmarkFrame(appModel: appModel, width: job.width, height: job.height)
         }
 
@@ -774,6 +795,7 @@ enum MacBenchmarkHarness {
         var measured = 0
         var genericFrames = 0
         for _ in 0..<job.frames {
+            advanceOrbit()
             guard let m = renderer.renderBenchmarkFrame(appModel: appModel,
                                                         width: job.width, height: job.height) else { continue }
             measured += 1
@@ -799,6 +821,7 @@ enum MacBenchmarkHarness {
             // Pin the phase accumulators again right before capture (they resume
             // integrating during the measurement frames).
             settings.benchFreezeAnimationPhases()
+            advanceOrbit()
             if let cap = renderer.captureBenchmarkBytes(appModel: appModel,
                                                         width: job.width, height: job.height) {
                 let safe = job.name.replacingOccurrences(of: "/", with: "_")

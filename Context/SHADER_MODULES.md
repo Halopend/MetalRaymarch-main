@@ -7,9 +7,9 @@ static library and runtime custom-formula library on the same implementation.
 
 - `Common`: shared IO, math, DE parameters/transform machinery, color, and ray setup types.
 - `Rendering`: proxy vertices, scene marching, and lighting.
-- `Temporal`: MetalFX motion vectors for viewport upscaling.
+- `Temporal`: the frame-to-frame march guide (`MarchGuide.h`, viewport pipelines only) and MetalFX motion vectors for viewport upscaling.
 - `Post`: edge detection, post effects, output encoding, RCAS, and MetalFX resolve.
-- `Overlays`: spring navigation and spatial radial menu shaders.
+- `Overlays`: spatial radial menu shaders.
 
 `Scripts/expand_metal_source.py` expands the assembly for custom formulas. It
 retains the formula include marker so `CustomShaderCompiler` can insert built-in

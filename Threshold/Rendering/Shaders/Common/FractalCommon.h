@@ -411,11 +411,21 @@ FORCE_INLINE float warpMandelboxDEUpdate(float3 p, float currentDE, float origin
     return fma(currentDE, localScale, originDE);
 }
 
+// Dispatch discriminator. When the baked mask names exactly one warp kind, every
+// packed op is of that kind (the mask is a superset of the packed stack's
+// types), so the kind is a compile-time constant and the switches below fold to
+// their single live case with no per-op load or compare chain.
+FORCE_INLINE int warpOpType(SpaceWarpOp op) {
+    const int kinds = FC_WARP_TYPE_MASK_V & ((1 << kWarpTypeMaskGroupBit) - 1);
+    const bool sole = is_function_constant_defined(FC_WARP_TYPE_MASK) && popcount(kinds) == 1;
+    return sole ? int(ctz(kinds)) : op.type;
+}
+
 // Runtime dispatch (default path): a coherent switch over op.type. Unknown
 // discriminators FAIL CLOSED to identity: they previously fell into the twist
 // arm, so a newer build's stack rendered an unplanned Twist on an older install.
 FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
-    switch (op.type) {
+    switch (warpOpType(op)) {
         default: return p;
         case 0: return WARP_HAS(0) ? warpTwist(p, op) : p;
         case 1: return WARP_HAS(1) ? warpBend(p, op) : p;
@@ -442,7 +452,7 @@ FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
 // Conservative DE divisor for one op (radial / scaling warps stretch distance;
 // twist/bend shears stretch it too — see warpTwistDEScale/warpBendDEScale).
 FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
-    switch (op.type) {
+    switch (warpOpType(op)) {
         case 0:  return WARP_HAS(0) ? warpTwistDEScale(p, op) : 1.0f;
         case 1:  return WARP_HAS(1) ? warpBendDEScale(p, op) : 1.0f;
         case 4:  return WARP_HAS(4) ? warpSphereFoldDEScale(p, op) : 1.0f;
@@ -457,7 +467,7 @@ FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
 // Update the accumulated DE divisor. Most transforms are multiplicative; the
 // Mandelbox recurrence has the standard derivative +1 term and is special-cased.
 FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, SpaceWarpOp op) {
-    if (WARP_HAS(17) && op.type == 17) return warpMandelboxDEUpdate(p, currentDE, originDE, op);
+    if (WARP_HAS(17) && warpOpType(op) == 17) return warpMandelboxDEUpdate(p, currentDE, originDE, op);
     return currentDE * warpOpDEScale(p, op);
 }
 
@@ -498,7 +508,8 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
                                             SpaceWarpOp op) {
     float3 p = input.point;
     SpaceTransform r = input;
-    switch (op.type) {
+    const int opType = warpOpType(op);
+    switch (opType) {
         case 0: {
             if (!WARP_HAS(0)) return r;
             if (op.strength <= 0.0f) return r;
@@ -557,7 +568,7 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             return r;
         case 4: case 5: case 8:
             if (!(WARP_HAS(4) || WARP_HAS(5) || WARP_HAS(8))) return r;
-            return transformRadialWarpOp(input, op, op.type);
+            return transformRadialWarpOp(input, op, opType);
         case 17: { // Affine derivative recurrence must preserve origin feedback.
             if (!WARP_HAS(17)) return r;
             float3 folded = fma(clamp(p, -op.p1, op.p1), float3(2.0f), -p);

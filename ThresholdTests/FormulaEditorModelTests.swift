@@ -165,7 +165,7 @@ struct FormulaEditorModelTests {
         #expect(Set(indices).count == indices.count)
         // 5 and 10 were the removed adaptive-kernel constants and 6 the ray-step
         // budget (now uniform-only); the slots stay unused.
-        #expect(indices == [0, 1, 2, 3, 4, 7, 8, 9, 11, 12, 17, 18, 19, 20, 21, 22, 23])
+        #expect(indices == [0, 1, 2, 3, 4, 7, 8, 9, 11, 12, 17, 18, 19, 20, 21, 22, 23, 24])
         #expect(FunctionConstantIndex.sphereProjectionEnabled.rawValue == 17)
         #expect(FunctionConstantIndex.hasHandField.rawValue == 18)
     }

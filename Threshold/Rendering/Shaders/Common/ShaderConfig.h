@@ -162,6 +162,12 @@ constant bool FC_BUBBLE_SPHERE_ON = is_function_constant_defined(FC_BUBBLE_SPHER
 constant bool FC_SMART_ADVANCE [[function_constant(FCIndexSmartAdvance)]];
 constant bool FC_CONE_COVERAGE_AA [[function_constant(FCIndexConeCoverageAA)]];
 
+// March guide (frame-to-frame warm start). Baked TRUE only by the viewport
+// renderer, which owns the guide buffers; the entry-point arguments do not
+// exist on any other pipeline (visionOS, screenshot, Quick Look).
+constant bool FC_MARCH_GUIDE [[function_constant(FCIndexMarchGuide)]];
+constant bool FC_MARCH_GUIDE_ON = is_function_constant_defined(FC_MARCH_GUIDE) ? FC_MARCH_GUIDE : false;
+
 // Space-warp op-type mask. Bit `t` is set when an op of type `t` can be in the
 // packed stack; bit kWarpTypeMaskGroupBit when any op carries a repeat group.
 // Scene pipelines bake the mask of the AUTHORED, enabled stack (a superset of

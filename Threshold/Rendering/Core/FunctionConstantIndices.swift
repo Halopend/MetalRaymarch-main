@@ -25,6 +25,7 @@ extension FunctionConstantIndex {
     static let bubbleSphere = Self.FCIndexBubbleSphere
     static let smartAdvance = Self.FCIndexSmartAdvance
     static let coneCoverageAA = Self.FCIndexConeCoverageAA
+    static let marchGuide = Self.FCIndexMarchGuide
 
     static let shaderSpecializationCases: [Self] = [
         .fractalIterations, .shadowIterations, .safetyBubbleEnabled,
@@ -33,5 +34,6 @@ extension FunctionConstantIndex {
         .shadowsEnabled, .mandelbulbPower,
         .sphereProjectionEnabled, .hasHandField, .warpTypeMask,
         .hasScenePrimitives, .bubbleSphere, .smartAdvance, .coneCoverageAA,
+        .marchGuide,
     ]
 }

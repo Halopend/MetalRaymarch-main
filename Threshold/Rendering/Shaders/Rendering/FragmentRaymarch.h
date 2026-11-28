@@ -5,7 +5,9 @@ inline FragmentOutput fragmentMain(ColorInOut in,
                                    float2 fragCoord,
                                    float time,
                                    device atomic_uint* benchCounters = nullptr,
-                                   bool reversedDepth = true)
+                                   bool reversedDepth = true,
+                                   float warmStartT = -1.0f,
+                                   thread MarchGuideSample* guideSample = nullptr)
 {
     FragmentOutput output;
 
@@ -59,7 +61,14 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         } else {
             // Live fragment rendering keeps the authored iteration count at all
             // distances. A literal zero folds out the legacy LOD in this inline march.
-            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist);
+            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist, warmStartT);
+        }
+    }
+    if (guideSample != nullptr) {
+        guideSample->clearT = sceneResult.clearT;
+        // Distance field at the camera: everything within it is open.
+        if (guideSample->sampleCameraClearance) {
+            guideSample->cameraClearance = MapUnified(marchOrigin, fractalParams, lodIterations, fractalType, uniforms.formulaParams);
         }
     }
     ret = sceneResult.distGlow;
@@ -113,11 +122,17 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         float3 nor = (benchAblate == 13) ? -marchDir
                    : GetNormal(p, hitDist, fractalParams, lodIterations, fractalType, uniforms.formulaParams, hitCache);
 
-        if (uniforms.surfaceEffect.mode != 0) {
-            col = ShadeSurfaceEffect(p, nor, -marchDir,
-                uniforms.surfaceEffect.useSceneColors != 0 ? ColourWithScheme(p, 1.0, uniforms.minDistance,
-                    uniforms.fractalScale, uniforms.foldingLimit, uniforms.sphereRadius,
-                    int(uniforms.colorIterations), uniforms.colorMix, uniforms.colorScheme, hitCache) : half3(0),
+        // Scheme colour of the hit, evaluated once for whichever shading path
+        // consumes it (a surface effect only when it asks for scene colours).
+        const bool surfaceEffectActive = uniforms.surfaceEffect.mode != 0;
+        half3 baseColor = half3(0.0h);
+        if (surfaceEffectActive ? (uniforms.surfaceEffect.useSceneColors != 0) : (benchAblate != 11)) {
+            baseColor = ColourWithScheme(p, uniforms.colorMix, uniforms.colorScheme,
+                hitCache.trap, hitCache.trapIteration, hitCache.trapPosition, hitCache.iterationsUsed);
+        }
+
+        if (surfaceEffectActive) {
+            col = ShadeSurfaceEffect(p, nor, -marchDir, baseColor,
                 uniforms.precomputedLighting, uniforms.time, uniforms.surfaceEffect);
         } else {
             // Use precomputed spotlight position and intensity from CPU
@@ -131,12 +146,6 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             float lightIntensity = uniforms.precomputedLighting.lightIntensity;
 
             int shadowIterations = ReducedSecondaryIterations(lodIterations, fractalType, true);
-            // Shadow params still need per-pixel bubble center, but use precomputed fractal values
-            FractalParams shadowParams = makeFractalParamsFromPrecomputed(
-                uniforms.precomputedFractal,
-                uniforms.minDistance,
-                marchOrigin, uniforms.safetyBubbleRadius, uniforms.safetyBubbleEnabled, uniforms.safetyBubbleShape, uniforms.safetyBubbleFadeEnabled, uniforms.safetyBubbleFadeWidth, uniforms.safetyBubbleStrength, uniforms.sphereProjectionBlend, uniforms.sphereProjectionRadius, uniforms.spaceWarpStrength, uniforms.spaceWarpParam1, uniforms.spaceWarpParam2, uniforms.spaceWarpParam3, uniforms.spaceWarpAxis, uniforms.spaceWarpStack.ops, uniforms.spaceWarpStack.count, &uniforms.sceneFields, &uniforms.handField);
-
             // Shadow marches are skipped when their result is multiplied by an
             // EXACT zero in ShadeSurface: shaSpot only ever scales terms
             // proportional to bri = quantizeCelLight(max(dot(spot,nor),0)/attenPow
@@ -148,11 +157,10 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             // spatially coherent, so whole waves drop the 2×3-step march.
             bool needSpotShadow = needsLightShadow(spot, nor, uniforms.precomputedLighting.lightIntensity);
             bool needSunShadow = needsLightShadow(sunDir, nor, uniforms.precomputedLighting.sunDiffuseScale);
-            half shaSpot = (benchAblate == 12 || !needSpotShadow) ? half(1.0h) : half(Shadow(p, spot, quality, shadowParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0));
-            half shaSun = (benchAblate == 12 || !needSunShadow) ? half(1.0h) : half(Shadow(p, sunDir, quality, shadowParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0));
+            half shaSpot = (benchAblate == 12 || !needSpotShadow) ? half(1.0h) : half(Shadow(p, spot, quality, fractalParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0));
+            half shaSun = (benchAblate == 12 || !needSunShadow) ? half(1.0h) : half(Shadow(p, sunDir, quality, fractalParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0));
 
-            col = (benchAblate == 11) ? half3(0.6h, 0.6h, 0.6h)
-                : ColourWithScheme(p, quality, uniforms.minDistance, uniforms.fractalScale, uniforms.foldingLimit, uniforms.sphereRadius, max(int(uniforms.colorIterations * quality), 1), uniforms.colorMix, uniforms.colorScheme, hitCache);
+            col = (benchAblate == 11) ? half3(0.6h, 0.6h, 0.6h) : baseColor;
 
             float3 V = -marchDir;
             half roomAmb = 1.0h;
@@ -235,8 +243,8 @@ inline FragmentOutput fragmentMain(ColorInOut in,
 
     col = PostEffectsWithScheme(col, half2(in.texCoord), uniforms.colorScheme, uniforms.precomputedAudio, half(uniforms.limitFlash), glow);
 
-    // Bounding Fog: applied before the floor circle / spring blob composite so
-    // those overlays stay at full strength. Fades to black in Full immersion;
+    // Bounding Fog: applied before the floor circle composite so
+    // that overlay stays at full strength. Fades to black in Full immersion;
     // combined with the alpha fade below it fades to passthrough in
     // Partial/Mixed.
     col *= boundFade;
@@ -248,11 +256,6 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         float4 floorClipPos = uniforms.projectionMatrix * uniforms.modelViewMatrix * float4(floorPoint, 1.0);
         output.depth = encodeDepthFromClip(floorClipPos);
     }
-
-    // Spring blob navigation widget (screen-space overlay)
-    // texCoord is [0,1] — convert to NDC [-1, 1] for SDF
-    float2 blobUV = in.texCoord * 2.0f - 1.0f;
-    col = compositeSpringBlob(col, blobUV, uniforms);
 
     // Final-color edge post effect. Mac/iPad MetalFX frames patch this flag off
     // and apply the same operation after upscale in macBlitFragment, keeping a

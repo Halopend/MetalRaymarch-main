@@ -220,6 +220,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
                     let constants = MTLFunctionConstantValues()
                     var disabled = false
                     constants.setConstantValue(&disabled, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
+                    MarchGuide.bake(into: constants)
                     let descriptor = MTLRenderPipelineDescriptor()
                     descriptor.vertexFunction = library.makeFunction(name: "screenshotVertexShader")
                     descriptor.fragmentFunction = try library.makeFunction(name: "fragmentShaderMono", constantValues: constants)
@@ -320,6 +321,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         constants.setConstantValue(&spaceWarp, type: .bool, index: FunctionConstantIndex.hasSpaceWarp.rawValue)
         var handField = request.hasHandField
         constants.setConstantValue(&handField, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
+        MarchGuide.bake(into: constants)
         if var warpTypeMask = request.warpTypeMask {
             constants.setConstantValue(&warpTypeMask, type: .int, index: FunctionConstantIndex.warpTypeMask.rawValue)
         }

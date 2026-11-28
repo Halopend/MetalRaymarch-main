@@ -1,5 +1,26 @@
 # Threshold 90 fps implementation plan (synthesised from the verified candidates)
 
+## Frame-to-frame march guide (2026-11-27, later the same day)
+
+Mac/iPad viewport only (`fragmentShaderMono`); visionOS is untouched and unmeasured. Same harness and scene as the status below; fastest frame of 240 unless marked, because the guide's frames are short enough that GPU clock scaling moves the average between launches (5.4 to 9.3 ms across launches at a constant 16.3 steps per hit ray).
+
+| Bulatov, 1080p, Debug | accel-on | accel-off (raw) |
+|---|---|---|
+| Start of the day (`5f8a2814` baselines, gpuMsAvg) | 12.38 | 15.13 |
+| March loop and colour-path restructure, no guide | 9.77 | 12.30 |
+| Guide compiled in but not readable (geometry changing every frame) | 10.15 | 12.70 |
+| Guide reading, still camera | 5.5 | 5.7 |
+| Guide reading, orbit 0.02° per frame | 5.81 (cold 10.34) | |
+| Guide reading, orbit 0.2° per frame | 6.94 (cold 8.63) | |
+| Orbit 1° per frame (guide cannot engage) | 8.70 (cold 8.67) | |
+
+- What it is: `Shaders/Temporal/MarchGuide.h` + `Core/MarchGuide.swift`. Each frame records, per 4x4-pixel cell, how far its rays ran through open space; the next frame starts its rays there. A min pyramid plus a sampled distance at the camera keep it conservative when the camera moves.
+- It only reads when every uniform that shapes the distance field equals the previous frame's (`MarchGuide.sameGeometry`, with `MarchGuideTests` failing on an unclassified `Uniforms` field). Audio-reactive or keyframed geometry therefore runs cold and pays the 3 to 4% bookkeeping in row three.
+- Image: with the guide reading, about 3.4% of Bulatov pixels differ from the cold image (26,000 by more than 8/255), all on 1 to 2 px edges and grooves of the distant object; about 3,100 pixels gain a hit and 2,500 lose one (accel-on). That is the same size as the existing difference between accel-on and accel-off. A still view is stable frame to frame (two consecutive captures identical); the cold image has per-frame dither shimmer on about 1% of pixels (379 by more than 8/255).
+- Bulatov is 96% sky, which is where most of the still-camera gain comes from. A scene that fills the frame will gain less; none has been measured.
+- `Scripts/perf-gate.sh` now runs three configs: the two cold ones (guide pinned off, so the march itself stays gated) and `accel-on-guide`. Captures always start cold, so the reference PNG does not depend on frame history. `THRESHOLD_BENCHMARK_ORBIT_DEG` adds camera motion to any harness run.
+- Not done: visionOS. The guide is indexed by ray direction, so it does not need the foveation rate map, but stereo, the compositor's drawable pool and a headset measurement are all open.
+
 ## Status (2026-11-27)
 
 Measured only on the bundled "Bulatov Limit Set" scene, Mac benchmark harness, Debug build, 1920x1080. The Stress test was not run. Nothing has been run on a Vision Pro.
