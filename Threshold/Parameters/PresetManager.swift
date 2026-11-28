@@ -171,6 +171,11 @@ class PresetManager {
     private(set) var hiddenBundledSceneIDs: Set<UUID>
     private(set) var bundledCatalogLoaded = false
     private(set) var loadingStatus: LibraryLoadingStatus? = .init(title: "Loading built-in scenes…")
+    /// Root whose library has finished its first full load. Later watcher,
+    /// foreground and save-triggered rescans of that root run silently: the
+    /// scenes are already on screen, and a banner for a sub-second refresh
+    /// only flashes over the render.
+    @ObservationIgnored private var loadedLibraryRoot: URL?
     @ObservationIgnored private var bundledLoadTask: Task<BundledPresetCollection, Never>?
     private static let hiddenBundledSceneIDsDefaultsKey = "Threshold.hiddenBundledSceneIDs"
     /// True only while a detached store scan is enumerating and decoding preset
@@ -688,7 +693,7 @@ class PresetManager {
         needsFollowupPresetScan = false
         presetReloadGeneration &+= 1
         let generation = presetReloadGeneration
-        loadingStatus = .init(title: "Opening scene library…")
+        reportLoadingStatus(.init(title: "Opening scene library…"), root: root)
         presetReloadTask?.cancel()
         presetReloadTask = Task { [weak self] in
             if !immediate {
@@ -732,7 +737,7 @@ class PresetManager {
     private func performPresetScan(_ request: PresetScanRequest) async -> PresetScanResult {
         activePresetScanCount += 1
         isIndexingPresetFiles = true
-        loadingStatus = .init(title: "Finding scenes…")
+        reportLoadingStatus(.init(title: "Finding scenes…"), root: request.root)
         let generation = presetReloadGeneration
         let progressToken = UUID()
         activeScanProgressToken = progressToken
@@ -749,7 +754,8 @@ class PresetManager {
                     guard let self, generation == self.presetReloadGeneration,
                           self.activeScanProgressToken == progressToken,
                           self.storeRoot == request.root else { return }
-                    self.loadingStatus = .init(title: "Loading scenes…", completed: completed, total: total)
+                    self.reportLoadingStatus(.init(title: "Loading scenes…", completed: completed, total: total),
+                                             root: request.root)
                 }
             }
             print("📂 Preset filesystem scan: files=\(result.fileCount), decoded=\(result.decodedCount), reused=\(result.reusedCount), elapsed=\(started.duration(to: .now)), cancelled=\(result.cancelled)")
@@ -795,7 +801,7 @@ class PresetManager {
         await ensureBundledPresetsLoaded()
         guard !Task.isCancelled, generation == presetReloadGeneration, storeRoot == root else { return }
         let bundled = Self.bundledPresetsCache ?? []
-        loadingStatus = .init(title: "Preparing scene library…")
+        reportLoadingStatus(.init(title: "Preparing scene library…"), root: root)
         let worker = Task.detached(priority: .utility) {
             Self.migrateAndSeedIfNeeded(
                 root: root,
@@ -823,9 +829,16 @@ class PresetManager {
                 allowsPlaceholderProbe: true
             )
         } else {
+            loadedLibraryRoot = root
             loadingStatus = nil
             presetReloadTask = nil
         }
+    }
+
+    /// Publishes library progress only until a root's first load completes.
+    private func reportLoadingStatus(_ status: LibraryLoadingStatus, root: URL) {
+        guard loadedLibraryRoot != root else { return }
+        loadingStatus = status
     }
 
     /// Bundled defaults are seeded once per store; there's nothing to "re-merge"

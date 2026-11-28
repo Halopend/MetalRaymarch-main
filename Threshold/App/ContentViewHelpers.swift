@@ -247,7 +247,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
 
     @ViewBuilder
     private var rangeBoundsRow: some View {
-        if tools.isEditingRanges, let key = resolvedRangeKey {
+        if tools.showsRanges, let key = resolvedRangeKey {
             ParameterRangeBoundsRow(rangeKey: key, defaultRange: defaultRange, entry: resolvedEntry)
         }
     }
@@ -336,7 +336,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         }
         .alert(title ?? "Value", isPresented: $isEnteringValue) {
             TextField("Value", text: $entryText)
-                .keyboardType(.numbersAndPunctuation)
+                .keyboardType(.decimalPad)
             Button("Cancel", role: .cancel) {}
             Button("Set") { commitValueEntry() }
         }

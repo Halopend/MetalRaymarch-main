@@ -84,12 +84,12 @@ struct ExampleSceneDecodeTests {
         }
     }
 
-    /// Music Presets that ship on every platform. Tuned, Tunnel and pre were
+    /// Music Presets that ship on every platform. Tuned, Tunnel and Klienian were
     /// plain `.thresh` files before the examples moved off `.threshmp`, so this
     /// check never covered them; they are listed to keep their current
     /// classification.
     private static let unrestrictedMusicPresets: Set<String> = [
-        "CLOWNING_AROUND.thresh", "Tuned.thresh", "Tunnel.thresh", "pre_1C96A9D1.thresh",
+        "CLOWNING_AROUND.thresh", "Tuned.thresh", "Tunnel.thresh", "Klienian_3EB56755.thresh",
     ]
 
     @Test("Every bundled music preset except the unrestricted ones is explicitly Mac-only")

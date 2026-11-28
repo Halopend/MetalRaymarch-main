@@ -60,7 +60,7 @@ struct ContentView: View {
 #endif
     @AppStorage("RadialMenu.enabled") var radialMenuEnabled = false
     @AppStorage("ContentView.showPerformanceInMenu") var showPerformanceInMenu: Bool = false
-    @AppStorage("ContentView.showFPSInHUD") var showFPSInHUD: Bool = true
+    @AppStorage("ContentView.showFPSInHUD") var showFPSInHUD: Bool = false
     /// Vision Pro Mixed-reality scenes are hidden from the scene catalog on
     /// flat-display hosts unless the user opts in (Settings ▸ Display). Held
     /// here so flipping the toggle re-renders the navigation rail and scene
@@ -328,10 +328,6 @@ struct ContentView: View {
                 // and only renders while currentError is set.
                 ErrorBannerView(errorReporter: appModel.errorReporter)
 
-                if let status = appModel.libraryLoadingStatus {
-                    LibraryLoadingBanner(status: status)
-                        .transition(.opacity)
-                }
 
                 if let saveConfirmationMessage {
                     Label(saveConfirmationMessage, systemImage: AppIcons.checkmarkCircleFill)
@@ -346,6 +342,12 @@ struct ContentView: View {
                 }
             }
             .padding(.top, 8)
+        }
+        .overlay(alignment: .bottomLeading) {
+            if let status = appModel.libraryLoadingStatus {
+                LibraryLoadingBanner(status: status)
+                    .padding(16)
+            }
         }
         .overlay {
             if let fileName = appModel.externalImportLoadingFileName {

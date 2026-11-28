@@ -1,26 +1,45 @@
 import SwiftUI
 
 /// Nonmodal feedback: library work must never cover or disable scene controls.
+/// Appears only when loading outlasts `revealDelay`, so quick loads never
+/// flash a banner over the render.
 struct LibraryLoadingBanner: View {
     let status: LibraryLoadingStatus
+    var revealDelay: Duration = .milliseconds(700)
+
+    @State private var isRevealed = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            ProgressView().controlSize(.small)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(status.title).font(.callout.weight(.semibold))
-                Text(status.detail).font(.caption).foregroundStyle(.secondary)
-                if let fraction = status.fractionCompleted {
-                    ProgressView(value: fraction).tint(.cyan)
+        Group {
+            if isRevealed {
+                banner.transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: isRevealed)
+        .task {
+            try? await Task.sleep(for: revealDelay)
+            if !Task.isCancelled { isRevealed = true }
+        }
+    }
+
+    private var banner: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.mini)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(status.title).font(.caption.weight(.semibold))
+                if let completed = status.completed, let total = status.total, total > 0 {
+                    Text("\(completed) of \(total)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: 360, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.cyan.opacity(0.3), lineWidth: 1))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(maxWidth: 220, alignment: .leading)
+        .background(.ultraThinMaterial, in: Capsule())
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("\(status.title) \(status.detail)"))
         .allowsHitTesting(false)
     }
 }

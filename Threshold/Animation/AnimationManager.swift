@@ -32,6 +32,9 @@ final class AnimationManager {
     @ObservationIgnored private var failedPlaceholderProbeURLs: Set<URL> = []
     @ObservationIgnored private var pendingRootWrites: [UUID: AnimationScene] = [:]
     private(set) var loadingStatus: LibraryLoadingStatus? = .init(title: "Loading animations…")
+    /// Root whose user scenes have finished a first scan. Later watcher-driven
+    /// rescans of it stay silent instead of flashing the library banner.
+    @ObservationIgnored private var loadedLibraryRoot: URL?
     @ObservationIgnored private var bundledScenes: [AnimationScene] = []
     @ObservationIgnored private var bundledSceneIDs: Set<UUID> = []
     @ObservationIgnored private var libraryLoadTask: Task<Void, Never>?
@@ -96,7 +99,9 @@ final class AnimationManager {
         userSceneReloadGeneration &+= 1
         let generation = userSceneReloadGeneration
         userSceneReloadTask?.cancel()
-        loadingStatus = .init(title: "Loading animations…")
+        if loadedLibraryRoot == nil || loadedLibraryRoot != storeRoot {
+            loadingStatus = .init(title: "Loading animations…")
+        }
 
         userSceneReloadTask = Task { [weak self] in
             if !immediate {
@@ -161,6 +166,7 @@ final class AnimationManager {
                 allowsPlaceholderProbe: true
             )
         } else {
+            loadedLibraryRoot = storeRoot
             loadingStatus = nil
         }
     }

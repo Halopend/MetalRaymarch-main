@@ -365,7 +365,6 @@ struct ExternalFileImportSheet: View {
 /// only invalidate this small capsule, not the entire ContentView tree.
 struct FPSIndicatorView: View {
     @Environment(AppModel.self) private var appModel
-    @AppStorage("ContentView.showFPSInHUD") private var showFPS = true
 
     private var fps: Double { appModel.renderMetrics.fps }
     private var gpuMs: Double { appModel.renderMetrics.gpuFrameMs }
@@ -395,17 +394,15 @@ struct FPSIndicatorView: View {
             Image(systemName: appModel.isUsingSpecializedPipeline ? AppIcons.boltFill : AppIcons.boltSlash)
                 .font(.caption2)
                 .foregroundStyle(appModel.isUsingSpecializedPipeline ? .green : .orange)
-            if showFPS {
-                HStack(spacing: 5) {
-                    Circle().fill(fpsColor).frame(width: 10, height: 10)
-                    Text("\(fps, specifier: "%.0f")")
-                        .font(.system(size: 16, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(fpsColor)
-                    Text("FPS")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                }
+            HStack(spacing: 5) {
+                Circle().fill(fpsColor).frame(width: 10, height: 10)
+                Text("\(fps, specifier: "%.0f")")
+                    .font(.system(size: 16, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(fpsColor)
+                Text("FPS")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
             }
             Label(appModel.renderMetrics.upscalerPath,
                   systemImage: appModel.renderMetrics.upscalerPath == "Direct"

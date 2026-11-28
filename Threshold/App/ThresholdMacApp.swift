@@ -183,10 +183,6 @@ private struct ThresholdControlsWindowView: View {
         }
         .frame(minWidth: 980, minHeight: 576)
         .background(Color(nsColor: .windowBackgroundColor))
-        .environment(\.onParameterSliderInteraction, {
-            appModel.requestControlsWindowDismissal()
-            dismissWindow(id: AppModel.controlsWindowID)
-        })
         .onAppear {
             // A Window-menu request (or an in-flight open request) must not
             // punch through recording mode after its hide transition has won.
@@ -399,6 +395,7 @@ private struct ThresholdMacRootView: View {
     @State private var sliderPreview = ParameterSliderPreview()
     @AppStorage("MacTabLauncher.style") private var launcherStyle: NavigationPresentationStyle = .controlPanel
     @AppStorage("RadialMenu.enabled") private var radialMenuEnabled = false
+    @AppStorage("ContentView.showFPSInHUD") private var showFPSInHUD = false
     @AppStorage("MacTabLauncher.curvature") private var launcherCurvature: Double = 0.82
     @AppStorage("hasCompletedIntroOnboarding") private var hasCompletedIntroOnboarding = false
     @State private var showStorageChoice = false
@@ -555,7 +552,7 @@ private struct ThresholdMacRootView: View {
                 // point during warmup — then it fades out shortly after the
                 // compile completes (the completion handler below re-marks
                 // HUD activity, handing it back to the shared idle fade).
-                if !hasDetachedControls && !appModel.isViewportChromeHidden {
+                if showFPSInHUD && !hasDetachedControls && !appModel.isViewportChromeHidden {
                     FPSIndicatorView()
                         .environment(appModel)
                         .padding(.top, panelPadding)
@@ -631,10 +628,11 @@ private struct ThresholdMacRootView: View {
                 instruction: "Arrow keys · Swipe card",
                 bottomPadding: panelPadding
             )
-            .overlay(alignment: .top) {
+            .overlay(alignment: .bottomLeading) {
                 if let status = appModel.libraryLoadingStatus {
                     LibraryLoadingBanner(status: status)
-                        .padding(.top, panelPadding)
+                        .padding(.leading, panelPadding)
+                        .padding(.bottom, panelPadding)
                 }
             }
             .frame(minWidth: minimumWindowSize.width, minHeight: minimumWindowSize.height)

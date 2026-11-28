@@ -82,6 +82,8 @@
 		A1B2C3D4E5F6000000000003 /* EmbeddedMetalSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91DE710F7BB2749FB8800C0F /* EmbeddedMetalSources.swift */; };
 		A1B2C3D4E5F6000000000004 /* UniformsBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000021 /* UniformsBuilder.swift */; };
 		A1B2C3D4E5F6000000000005 /* UniformsBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000022 /* UniformsBuilder.swift */; };
+		A1B2C3D4E5F60718293A4B01 /* ParameterRangeOverrides.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B00 /* ParameterRangeOverrides.swift */; };
+		A1B2C3D4E5F60718293A4B02 /* ParameterRangeOverrides.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B00 /* ParameterRangeOverrides.swift */; };
 		A2DE4D640BCEBEE8E04E7BA9 /* ParameterTargetID.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D7A3D65630F4A3C1CADC20B /* ParameterTargetID.swift */; };
 		A49EED5D47CFEEEC9B2D0D66 /* SafetyBubbleConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 592A3385CBE68CE5E0CE2736 /* SafetyBubbleConfig.swift */; };
 		A6C001000000000000000001 /* Threshold/Parameters/RenderParameterCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6C001000000000000000003 /* Threshold/Parameters/RenderParameterCatalog.swift */; };
@@ -240,6 +242,7 @@
 		A0FD07C8F2A32EDA66397083 /* LightingTypes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LightingTypes.swift; path = Threshold/App/LightingTypes.swift; sourceTree = SOURCE_ROOT; };
 		A1B2C3D4E5F6000000000021 /* UniformsBuilder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = UniformsBuilder.swift; path = Threshold/Rendering/Core/UniformsBuilder.swift; sourceTree = SOURCE_ROOT; };
 		A1B2C3D4E5F6000000000022 /* UniformsBuilder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = UniformsBuilder.swift; path = Threshold/Rendering/Core/UniformsBuilder.swift; sourceTree = SOURCE_ROOT; };
+		A1B2C3D4E5F60718293A4B00 /* ParameterRangeOverrides.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ParameterRangeOverrides.swift; path = Threshold/Parameters/ParameterRangeOverrides.swift; sourceTree = SOURCE_ROOT; };
 		A2ABDB6BC0435A12CEF659CF /* FractalModelType.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FractalModelType.swift; path = Threshold/App/FractalModelType.swift; sourceTree = SOURCE_ROOT; };
 		A424ED642B5B85C7FB53FA28 /* ConfigField.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ConfigField.swift; path = Threshold/Parameters/Config/ConfigField.swift; sourceTree = SOURCE_ROOT; };
 		A6098FB1FAC140F981B15B41 /* GestureDefaults.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GestureDefaults.swift; path = Threshold/Parameters/Config/GestureDefaults.swift; sourceTree = SOURCE_ROOT; };
@@ -529,6 +532,7 @@
 				702BDF3FED9D3E9316D3A869 /* SettingsPersistence.swift */,
 				7D3E7246F6CB0F47DC18ED2B /* SpaceWarpStackModel.swift */,
 				95CB57512C86EAC0883E044E /* ControlSpec.swift */,
+				A1B2C3D4E5F60718293A4B00 /* ParameterRangeOverrides.swift */,
 				AAF26029304E8AB831E2E084 /* SpaceWarpStackSimplifier.swift */,
 				6016FBED960DB946AF37F903 /* ModuleRegistry.swift */,
 				D2555ADE15D5BF67D9AB3B11 /* Module.swift */,
@@ -1023,6 +1027,7 @@
 				C4807A89ECEEE04A95C69465 /* SettingsPersistence.swift in Sources */,
 				D367EA7C7D517BB304CEEF32 /* SpaceWarpStackModel.swift in Sources */,
 				8CAE5CA4CCAB2B0085B384B7 /* ControlSpec.swift in Sources */,
+				A1B2C3D4E5F60718293A4B01 /* ParameterRangeOverrides.swift in Sources */,
 				8871D872C80A7264206ED627 /* SpaceWarpStackSimplifier.swift in Sources */,
 				1FC8EF16EE937BA67E698385 /* ModuleRegistry.swift in Sources */,
 				9C1E45BA0410BDA01AB29456 /* Module.swift in Sources */,
@@ -1107,6 +1112,7 @@
 				5D83C598DA34F54BA4518A31 /* SettingsPersistence.swift in Sources */,
 				84EA36A7D0C29B1E9558C14B /* SpaceWarpStackModel.swift in Sources */,
 				6A478DFFF48F4875E96BD3DF /* ControlSpec.swift in Sources */,
+				A1B2C3D4E5F60718293A4B02 /* ParameterRangeOverrides.swift in Sources */,
 				951334F4D354F4E162CEB308 /* SpaceWarpStackSimplifier.swift in Sources */,
 				B42E5DA7510913C32DE5B60D /* ModuleRegistry.swift in Sources */,
 				A9FCB5B990EE53439ED9FE83 /* Module.swift in Sources */,

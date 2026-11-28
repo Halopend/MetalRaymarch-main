@@ -82,6 +82,15 @@ struct FractalGridView: View {
     /// Explore is selected by a folder scope. Content traits stay filters, so
     /// they never create another competing level in the navigation.
     var librarySelection: Binding<LibrarySidebarSelection>? = nil
+    /// False when the workspace rail already lists the folder scopes, so the
+    /// in-content folder menu would only repeat it.
+    var showsLibraryScopeMenu = true
+    @AppStorage(SceneTagging.customTagsDefaultsKey) private var customTagsRaw = ""
+    @State private var isNewTagPromptPresented = false
+    @State private var newTagName = ""
+    /// Scene that receives the tag created from a card's Tags ▸ New Tag… item;
+    /// nil when the prompt came from the filter bar (the tag only gets selected).
+    @State private var newTagTarget: SceneTagTarget?
     @SceneStorage("FractalGridView.libraryKind") private var storedLibraryKindRaw = LibraryItemKind.scene.rawValue
     /// Held here so toggling Settings ▸ Display re-renders every browse tab
     /// live: `sceneCatalogPresets` re-filters with the current opt-in.
@@ -94,6 +103,9 @@ struct FractalGridView: View {
     /// here — see CONTENT_MODEL_PROPOSAL.md §2.4.
     @SceneStorage("FractalGridView.selectedCategory") private var selectedCategoryPathRaw: String?
     @SceneStorage("FractalGridView.sceneSourceFilter") private var sceneSourceFilter = "all"
+    /// Fractal-type filter, keyed by the label the card subtitle shows (the
+    /// embedded formula's name, else the built-in type's name). nil = every type.
+    @SceneStorage("FractalGridView.fractalTypeFilter") private var selectedFractalType: String?
     @State private var selectedStaticSceneForEdit: FractalPreset?
     @State private var pendingSceneDeletion: FractalPreset?
     @State private var isSceneDeleteConfirmationPresented = false
@@ -106,6 +118,7 @@ struct FractalGridView: View {
         activeStaticSceneID: UUID? = nil,
         libraryStore: LibraryStore? = nil,
         librarySelection: Binding<LibrarySidebarSelection>? = nil,
+        showsLibraryScopeMenu: Bool = true,
         usesListLayout: Bool = false,
         captureCurrentScene: ((FractalPreset) -> FractalPreset)? = nil,
         onCreateAnimation: (() -> Void)? = nil,
@@ -120,6 +133,7 @@ struct FractalGridView: View {
         self.captureCurrentScene = captureCurrentScene
         self.usesListLayout = usesListLayout
         self.librarySelection = librarySelection
+        self.showsLibraryScopeMenu = showsLibraryScopeMenu
         self.onCreateAnimation = onCreateAnimation
         self.onEditScene = onEditScene
         self.onLoadAnimationScene = onLoadAnimationScene
@@ -186,6 +200,12 @@ struct FractalGridView: View {
         .onChange(of: availableTags) { _, tags in
             if let selectedTag, !tags.contains(where: { $0.caseInsensitiveCompare(selectedTag) == .orderedSame }) {
                 self.selectedTag = nil
+            }
+        }
+        .onChange(of: availableFractalTypes) { _, types in
+            // Drop a type filter that no scene in this kind uses anymore.
+            if let selectedFractalType, !types.contains(selectedFractalType) {
+                self.selectedFractalType = nil
             }
         }
         .onChange(of: sidebarSection.rows.map(\.id)) { _, rowIDs in
@@ -286,7 +306,8 @@ struct FractalGridView: View {
                             onEdit: staticSceneEditAction(for: preset),
                             deleteTitle: sceneDeleteTitle(for: preset),
                             onDelete: { requestSceneDeletion(preset) },
-                            revealURL: presetManager?.storedFileURL(for: preset.id)
+                            revealURL: presetManager?.storedFileURL(for: preset.id),
+                            tagTarget: presetManager == nil ? nil : .staticPreset(preset.id)
                         ) {
                             selectStaticScenePreset(preset, using: animationManager)
                         }
@@ -357,7 +378,8 @@ struct FractalGridView: View {
                             isSelected: activeSelection == .animation(scene.id),
                             onEdit: onEditScene.map { editScene in
                                 { editScene(scene) }
-                            }
+                            },
+                            tagTarget: animationManager == nil ? nil : .animation(scene.id)
                         ) {
                             if let animationManager {
                                 selectScene(scene, using: animationManager)
@@ -381,6 +403,7 @@ struct FractalGridView: View {
     private func filteredStaticPresets() -> [FractalPreset] {
         allStaticPresets().filter {
             matchesSelectedTag($0.tags)
+                && matchesSelectedFractalType(Self.fractalTypeLabel(for: $0))
                 && matchesSelectedCategory($0)
                 && (sceneSourceFilter == "all"
                     || (sceneSourceFilter == "builtIn") == (presetManager?.isBundledPreset($0) == true))
@@ -467,6 +490,7 @@ struct FractalGridView: View {
         animationManager.scenes.filter {
             $0.keyframes.count >= 2
                 && matchesSelectedTag($0.tags)
+                && matchesSelectedFractalType(Self.fractalTypeLabel(for: $0))
                 && matchesSelectedCategory($0)
         }
     }
@@ -474,8 +498,63 @@ struct FractalGridView: View {
     private var availableTags: [String] {
         let staticTags = allStaticPresets().flatMap(\.tags)
         let animationTags = (animationManager?.scenes ?? []).flatMap(\.tags)
-        return Array(Set(SceneTagging.normalized(staticTags + animationTags)))
+        let customTags = SceneTagging.knownTags(customRaw: customTagsRaw)
+        return Array(Set(SceneTagging.normalized(customTags + staticTags + animationTags, limit: nil)
+            .filter { !SceneTagging.isReserved($0) }))
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    // MARK: - Fractal type filter
+
+    static func fractalTypeLabel(for preset: FractalPreset) -> String {
+        preset.embeddedFormula?.name ?? preset.fractalType.displayName
+    }
+
+    /// nil for an animation that runs on whatever fractal is active.
+    static func fractalTypeLabel(for scene: AnimationScene) -> String? {
+        scene.embeddedFormula?.name ?? scene.fractalType?.displayName
+    }
+
+    /// Types present in the current kind's scenes, so the menu never offers an
+    /// empty result.
+    private var availableFractalTypes: [String] {
+        let labels: [String]
+        switch currentKind {
+        case .scene:
+            labels = allStaticPresets().map(Self.fractalTypeLabel(for:))
+        case .animation:
+            labels = (animationManager?.scenes ?? [])
+                .filter { $0.keyframes.count >= 2 }
+                .compactMap(Self.fractalTypeLabel(for:))
+        default:
+            labels = []
+        }
+        return Array(Set(labels)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private func matchesSelectedFractalType(_ label: String?) -> Bool {
+        guard let selectedFractalType else { return true }
+        return label == selectedFractalType
+    }
+
+    private var fractalTypeFilterMenu: some View {
+        let types = availableFractalTypes
+        return Picker("Fractal Type", selection: Binding(
+            get: { selectedFractalType ?? "" },
+            set: { selectedFractalType = $0.isEmpty ? nil : $0 }
+        )) {
+            Text("All Types").tag("")
+            if !types.isEmpty { Divider() }
+            ForEach(types, id: \.self) { type in
+                Text(type).tag(type)
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .controlSize(.small)
+        .fixedSize()
+        .help("Show only scenes built on one fractal type")
+        .accessibilityLabel("Filter by fractal type")
     }
 
     private func matchesSelectedTag(_ tags: [String]) -> Bool {
@@ -550,23 +629,15 @@ struct FractalGridView: View {
 
     @ViewBuilder
     private var tagFilterBar: some View {
-        if currentKind == .scene || currentKind == .animation || !availableTags.isEmpty {
+        if currentKind == .scene || currentKind == .animation {
             VStack(alignment: .leading, spacing: 8) {
-                if currentKind == .scene {
-                    Picker("Scene Source", selection: $sceneSourceFilter) {
-                        Text("All").tag("all")
-                        Text("Built-in").tag("builtIn")
-                        Text("Custom").tag("custom")
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel("Switch between built-in and custom scenes")
-                }
-
-                if currentKind == .scene || currentKind == .animation {
+                if showsLibraryScopeMenu {
                     libraryScopeMenuButton
                 }
 
-                if !availableTags.isEmpty {
+                // Tags scroll on the left; the scene-source toggle stays
+                // pinned to the right of the same row.
+                HStack(spacing: 10) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             Label("Tags", systemImage: "tag.fill")
@@ -598,7 +669,39 @@ struct FractalGridView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+
+                            Button {
+                                promptForNewTag(target: nil)
+                            } label: {
+                                Label("New Tag", systemImage: "plus")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule().strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Create a new tag")
                         }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    // Source switch on top, fractal-type menu beneath it.
+                    VStack(alignment: .trailing, spacing: 6) {
+                        if currentKind == .scene {
+                            Picker("Scene Source", selection: $sceneSourceFilter) {
+                                Text("All").tag("all")
+                                Text("Built-in").tag("builtIn")
+                                Text("Custom").tag("custom")
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .controlSize(.small)
+                            .fixedSize()
+                            .accessibilityLabel("Switch between built-in and custom scenes")
+                        }
+
+                        fractalTypeFilterMenu
                     }
                 }
             }
@@ -607,6 +710,22 @@ struct FractalGridView: View {
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.06)))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Filter the selected folder")
+            .alert("New Tag", isPresented: $isNewTagPromptPresented) {
+                TextField("Tag name", text: $newTagName)
+                Button("Add") {
+                    guard let tag = SceneTagging.registerCustomTag(newTagName) else { return }
+                    if let newTagTarget {
+                        setTag(tag, enabled: true, on: newTagTarget)
+                    } else {
+                        selectedTag = tag
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(newTagTarget == nil
+                     ? "Then tag scenes from a scene's context menu: Tags."
+                     : "The new tag is added to this scene.")
+            }
         }
     }
 
@@ -765,7 +884,7 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, revealURL: URL? = nil, action: @escaping () -> Void) -> some View {
+    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
                 if usesListLayout {
@@ -843,11 +962,14 @@ struct FractalGridView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
 
         VStack(alignment: .leading, spacing: 5) {
-            if onEdit != nil || onDelete != nil {
+            if onEdit != nil || onDelete != nil || tagTarget != nil {
                 card
                 .contextMenu {
                     if let onEdit {
                         Button("Edit Scene…", systemImage: "slider.horizontal.3", action: onEdit)
+                    }
+                    if let tagTarget {
+                        sceneTagsMenu(tags: tags, target: tagTarget)
                     }
                     if let onDelete {
                         if onEdit != nil { Divider() }
@@ -863,6 +985,9 @@ struct FractalGridView: View {
                 }
                 .accessibilityAction(named: Text("Edit Scene")) {
                     onEdit?()
+                }
+                .accessibilityAction(named: Text("New Tag")) {
+                    if let tagTarget { promptForNewTag(target: tagTarget) }
                 }
             } else {
                 card
@@ -889,6 +1014,62 @@ struct FractalGridView: View {
         }
     }
 
+    // MARK: - Quick tagging (scene card context menu)
+
+    /// Tags ▸ submenu: one checkmark toggle per known tag, plus New Tag….
+    @ViewBuilder
+    private func sceneTagsMenu(tags: [String], target: SceneTagTarget) -> some View {
+        let isFull = SceneTagging.normalized(tags).count >= SceneTagging.maximumTagCount
+        Menu {
+            ForEach(availableTags, id: \.self) { tag in
+                let isOn = SceneTagging.contains(tags, tag: tag)
+                Toggle(tag, isOn: Binding(
+                    get: { isOn },
+                    set: { setTag(tag, enabled: $0, on: target) }
+                ))
+                .disabled(!isOn && isFull)
+            }
+            if !availableTags.isEmpty { Divider() }
+            Button("New Tag…", systemImage: "plus") {
+                promptForNewTag(target: target)
+            }
+            .disabled(isFull)
+        } label: {
+            Label("Tags", systemImage: "tag")
+        }
+    }
+
+    private func promptForNewTag(target: SceneTagTarget?) {
+        newTagName = ""
+        newTagTarget = target
+        isNewTagPromptPresented = true
+    }
+
+    /// Adds or removes `tag` on a scene and saves it. Built-in scenes save as
+    /// the same override their rating uses.
+    private func setTag(_ tag: String, enabled: Bool, on target: SceneTagTarget) {
+        func apply(_ tags: [String]) -> [String] {
+            let without = tags.filter { $0.caseInsensitiveCompare(tag) != .orderedSame }
+            return SceneTagging.normalized(enabled ? without + [tag] : without)
+        }
+        switch target {
+        case .staticPreset(let id):
+            guard let presetManager,
+                  var preset = allStaticPresets().first(where: { $0.id == id }) else { return }
+            let updatedTags = apply(preset.tags)
+            guard updatedTags != preset.tags else { return }
+            preset.tags = updatedTags
+            _ = presetManager.updatePreset(preset)
+        case .animation(let id):
+            guard let animationManager,
+                  var scene = animationManager.scenes.first(where: { $0.id == id }) else { return }
+            let updatedTags = apply(scene.tags)
+            guard updatedTags != scene.tags else { return }
+            scene.tags = updatedTags
+            animationManager.updateScene(scene)
+        }
+    }
+
     private func cardDetail(_ detail: String, hasCustomDistanceEstimator: Bool) -> String {
         hasCustomDistanceEstimator ? "Custom DE · \(detail)" : detail
     }
@@ -898,6 +1079,12 @@ struct FractalGridView: View {
             .font(.subheadline)
             .frame(width: 18)
     }
+}
+
+/// Which scene a card's quick-tag menu edits.
+enum SceneTagTarget: Hashable {
+    case staticPreset(UUID)
+    case animation(UUID)
 }
 
 // MARK: - Static Scene Settings

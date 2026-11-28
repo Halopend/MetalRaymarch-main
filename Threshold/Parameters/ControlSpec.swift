@@ -72,9 +72,11 @@ struct ControlSpec: Sendable, Equatable {
         self.motionStrategy = motionStrategy
     }
 
-    /// Clamp a value into this control's range.
+    /// Clamp a value into this control's range, widened by any slider range
+    /// override the user set, so a value beyond the built-in range survives.
     func clamp(_ v: Float) -> Float {
-        min(range.upperBound, max(range.lowerBound, v))
+        let allowed = ParameterRangeOverrides.clampRange(for: id, default: range)
+        return min(allowed.upperBound, max(allowed.lowerBound, v))
     }
 
     /// Integer projection for controls whose UI metadata is Float-backed but

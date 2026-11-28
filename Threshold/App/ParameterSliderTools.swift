@@ -8,6 +8,9 @@
 //
 
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 // MARK: - Range editing state
 
@@ -22,6 +25,58 @@ final class ParameterSliderTools {
 
     /// Session-only: range fields stay out of the way until asked for.
     var isEditingRanges = false
+    /// True while the Option key is held (macOS): range fields show
+    /// temporarily without turning range editing on.
+    private(set) var isOptionHeld = false
+    /// Holding Option for `optionLockDelay` pins the range fields open;
+    /// a quick tap of Option unpins them.
+    private(set) var isOptionLocked = false
+    static let optionLockDelay: Duration = .seconds(1.5)
+    /// Range fields being typed into; they stay visible after Option is released.
+    /// Tracked by field identity so a field that vanishes can never leave a stale count.
+    private(set) var focusedBoundFields: Set<UUID> = []
+    /// Bumped per slider when its range is reset, so open fields drop their typed text.
+    private(set) var resetGenerations: [String: Int] = [:]
+
+    /// Whether sliders currently show their minimum and maximum fields.
+    var showsRanges: Bool { isEditingRanges || isOptionHeld || isOptionLocked || !focusedBoundFields.isEmpty }
+
+    func boundFieldFocusChanged(_ id: UUID, focused: Bool) {
+        if focused { focusedBoundFields.insert(id) } else { focusedBoundFields.remove(id) }
+    }
+
+    #if os(macOS)
+    @ObservationIgnored private var flagsMonitor: Any?
+    @ObservationIgnored private var lockTask: Task<Void, Never>?
+    @ObservationIgnored private var pressWasLockedAtStart = false
+
+    private func installOptionMonitor() {
+        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            let held = event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option
+            self?.optionChanged(held: held)
+            return event
+        }
+    }
+
+    private func optionChanged(held: Bool) {
+        guard held != isOptionHeld else { return }
+        isOptionHeld = held
+        lockTask?.cancel()
+        if held {
+            pressWasLockedAtStart = isOptionLocked
+            guard !isOptionLocked else { return }
+            lockTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: Self.optionLockDelay)
+                guard !Task.isCancelled, let self, self.isOptionHeld else { return }
+                self.isOptionLocked = true
+            }
+        } else if pressWasLockedAtStart {
+            // A press that began while pinned unpins on release.
+            isOptionLocked = false
+            pressWasLockedAtStart = false
+        }
+    }
+    #endif
     private(set) var overrides: [String: ParameterRangeOverride]
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -31,6 +86,9 @@ final class ParameterSliderTools {
         self.defaults = defaults
         self.publishesToPipeline = publishesToPipeline
         self.overrides = ParameterRangeOverrides.load(from: defaults)
+        #if os(macOS)
+        if publishesToPipeline { installOptionMonitor() }
+        #endif
     }
 
     var hasOverrides: Bool { !overrides.isEmpty }
@@ -68,12 +126,14 @@ final class ParameterSliderTools {
     }
 
     func reset(_ key: String) {
+        resetGenerations[key, default: 0] += 1
         guard overrides[key] != nil else { return }
         overrides[key] = nil
         persist()
     }
 
     func resetAll() {
+        for key in overrides.keys { resetGenerations[key, default: 0] += 1 }
         guard !overrides.isEmpty else { return }
         overrides.removeAll()
         persist()
@@ -246,6 +306,7 @@ struct ParameterValueField: View {
 
     @State private var localIsEntering = false
     @State private var text = ""
+    @State private var fieldID = UUID()
     @FocusState private var isFocused: Bool
 
     private var tools: ParameterSliderTools { .shared }
@@ -297,10 +358,8 @@ struct ParameterValueField: View {
                     .textFieldStyle(.plain)
                     .multilineTextAlignment(.trailing)
                     .labelsHidden()
-                    #if !os(macOS)
-                    .keyboardType(.numbersAndPunctuation)
-                    #endif
                     .focused($isFocused)
+                    .modifier(NumericEntryKeyboard(text: $text, isFocused: $isFocused))
             }
             .fixedSize()
             .padding(.horizontal, 4)
@@ -415,6 +474,7 @@ private struct ParameterRangeBoundField: View {
     let isOverridden: Bool
 
     @State private var text = ""
+    @State private var fieldID = UUID()
     @FocusState private var isFocused: Bool
 
     private var tools: ParameterSliderTools { .shared }
@@ -449,10 +509,8 @@ private struct ParameterRangeBoundField: View {
                     .textFieldStyle(.plain)
                     .multilineTextAlignment(bound == .lower ? .leading : .trailing)
                     .labelsHidden()
-                    #if !os(macOS)
-                    .keyboardType(.numbersAndPunctuation)
-                    #endif
                     .focused($isFocused)
+                    .modifier(NumericEntryKeyboard(text: $text, isFocused: $isFocused))
             }
             .fixedSize()
             .padding(.horizontal, 4)
@@ -469,8 +527,15 @@ private struct ParameterRangeBoundField: View {
                 if !isFocused { text = updated }
             }
             .onChange(of: isFocused) { _, focused in
+                tools.boundFieldFocusChanged(fieldID, focused: focused)
                 if !focused { commit() }
             }
+            .onChange(of: tools.resetGenerations[rangeKey] ?? 0) { _, _ in
+                // Discard typed text first so losing focus doesn't re-apply it.
+                text = currentText
+                isFocused = false
+            }
+            .onDisappear { tools.boundFieldFocusChanged(fieldID, focused: false) }
             .modifier(MenuHoldWhileActive(isActive: isFocused))
             .help(bound == .lower ? "Slider minimum" : "Slider maximum")
             .accessibilityLabel(bound == .lower ? "Slider minimum" : "Slider maximum")
@@ -489,30 +554,37 @@ private struct ParameterRangeBoundField: View {
     }
 }
 
-// MARK: - Settings entry point
+// MARK: - Numeric keyboard
 
-/// The way into range editing from Settings; also reachable from any value
-/// readout's context menu.
-struct ParameterSliderToolsSettingsSection: View {
-    private var tools: ParameterSliderTools { .shared }
+/// Decimal keypad on iOS/visionOS. The keypad has no minus or return key, so a
+/// keyboard toolbar adds a sign toggle and Done (which commits by ending focus).
+struct NumericEntryKeyboard: ViewModifier {
+    @Binding var text: String
+    var isFocused: FocusState<Bool>.Binding
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle("Edit Slider Ranges", isOn: Binding(
-                get: { tools.isEditingRanges },
-                set: { tools.isEditingRanges = $0 }
-            ))
-            .font(.headline)
-            Text("Shows a minimum and maximum field under each slider so you can widen or narrow its travel. Your ranges are kept when you turn this off. Double-click any slider's value to type a number.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Restore All Built-In Ranges") { tools.resetAll() }
-                .font(.caption.weight(.semibold))
-                .disabled(!tools.hasOverrides)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+        #else
+        content
+            .keyboardType(.decimalPad)
+            .toolbar {
+                if isFocused.wrappedValue {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Button("\u{00B1}") { toggleSign() }
+                            .accessibilityLabel("Toggle sign")
+                        Spacer()
+                        Button("Done") { isFocused.wrappedValue = false }
+                    }
+                }
+            }
+        #endif
+    }
+
+    private func toggleSign() {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("-") { text = String(trimmed.dropFirst()) }
+        else if trimmed.hasPrefix("\u{2212}") { text = String(trimmed.dropFirst()) }
+        else { text = "-" + trimmed }
     }
 }

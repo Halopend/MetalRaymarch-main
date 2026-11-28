@@ -50,7 +50,44 @@ enum SceneTagging {
         PlatformVisibility.isReservedTag(tag)
     }
 
+    /// UserDefaults key for the user's own tag vocabulary (newline-separated),
+    /// so a tag can exist before any scene carries it.
+    static let customTagsDefaultsKey = "SceneTagging.customTags"
+
+    static func decodeCustomTags(_ raw: String) -> [String] {
+        normalized(raw.components(separatedBy: "\n"), limit: nil)
+    }
+
+    static var customTags: [String] {
+        decodeCustomTags(UserDefaults.standard.string(forKey: customTagsDefaultsKey) ?? "")
+    }
+
+    /// Library categories the app always offers, even before any scene
+    /// carries them. The bundled examples are tagged with these.
+    static let builtInTags = ["Blackout", "Experimental", "Pure Math", "Traditional"]
+
+    /// Built-in categories plus the user's own vocabulary, deduplicated.
+    static func knownTags(customRaw: String) -> [String] {
+        normalized(builtInTags + decodeCustomTags(customRaw), limit: nil)
+    }
+
+    /// Adds `tag` to the user's vocabulary; returns the cleaned tag, or nil if invalid.
+    @discardableResult
+    static func registerCustomTag(_ tag: String) -> String? {
+        guard let cleaned = normalized(tag), !isReserved(cleaned) else { return nil }
+        var tags = customTags
+        if !contains(tags, tag: cleaned) {
+            tags.append(cleaned)
+            UserDefaults.standard.set(tags.joined(separator: "\n"), forKey: customTagsDefaultsKey)
+        }
+        return cleaned
+    }
+
     static func normalized(_ tags: [String]) -> [String] {
+        normalized(tags, limit: maximumTagCount)
+    }
+
+    static func normalized(_ tags: [String], limit: Int?) -> [String] {
         var result: [String] = []
         for tag in tags {
             guard let cleaned = normalized(tag),
@@ -58,7 +95,7 @@ enum SceneTagging {
                 continue
             }
             result.append(cleaned)
-            if result.count == maximumTagCount { break }
+            if let limit, result.count == limit { break }
         }
         return result
     }
@@ -167,6 +204,7 @@ struct SceneTagRow: View {
 struct SceneTagEditor: View {
     @Binding var tags: [String]
     @State private var newTag = ""
+    @AppStorage(SceneTagging.customTagsDefaultsKey) private var customTagsRaw = ""
 
     var body: some View {
         let userTags = SceneTagging.normalized(tags).filter { !SceneTagging.isReserved($0) }
@@ -199,6 +237,24 @@ struct SceneTagEditor: View {
                     }
                 }
             }
+
+            let suggestions = SceneTagging.knownTags(customRaw: customTagsRaw)
+                .filter { !SceneTagging.contains(tags, tag: $0) }
+            if !suggestions.isEmpty, tags.count < SceneTagging.maximumTagCount {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(suggestions, id: \.self) { tag in
+                            Button {
+                                tags = SceneTagging.normalized(tags + [tag])
+                            } label: {
+                                SceneTagPill(tag: tag)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Add tag \(tag)")
+                        }
+                    }
+                }
+            }
         }
         .onAppear {
             // Reserved visibility tags are a legacy encoding of the platform
@@ -218,6 +274,7 @@ struct SceneTagEditor: View {
     private func addTag() {
         guard let tag = tagToAdd else { return }
         tags = SceneTagging.normalized(tags + [tag])
+        SceneTagging.registerCustomTag(tag)
         newTag = ""
     }
 }

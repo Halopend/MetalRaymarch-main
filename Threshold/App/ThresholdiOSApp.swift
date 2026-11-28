@@ -36,6 +36,14 @@ private struct ThresholdiOSRootView: View {
     @State private var isStartupCoverVisible = true
     private let controlsAnimation = MenuChrome.panelSpring
 
+    @State private var startupClock = ContinuousClock.now
+    private static let startupLibraryWaitCap: Duration = .seconds(8)
+
+    /// Re-evaluates cover dismissal when either startup dependency settles.
+    private var startupCoverKey: Int {
+        (appModel.rendererStartupWarmupComplete ? 1 : 0) | (appModel.libraryLoadingStatus == nil ? 2 : 0)
+    }
+
     private var isPhone: Bool {
         UIDevice.current.userInterfaceIdiom == .phone
     }
@@ -56,10 +64,22 @@ private struct ThresholdiOSRootView: View {
                         .zIndex(100)
                 }
             }
-            .task(id: appModel.rendererStartupWarmupComplete) {
+            .task(id: startupCoverKey) {
                 guard appModel.rendererStartupWarmupComplete else {
                     isStartupCoverVisible = true
                     return
+                }
+                // On a cold launch the scene library is still decoding after the
+                // pipeline is ready. Dropping the cover then left a static render
+                // with only a small corner banner, which read as a frozen app.
+                // Hold the cover (with progress) until the library's first load
+                // finishes, capped so a slow iCloud store never traps the user.
+                if appModel.libraryLoadingStatus != nil {
+                    let remaining = Self.startupLibraryWaitCap - startupClock.duration(to: .now)
+                    if remaining > .zero {
+                        try? await Task.sleep(for: remaining)
+                        guard !Task.isCancelled else { return }
+                    }
                 }
 
                 // Pipeline readiness precedes the first visible Metal frame. Keep
@@ -132,17 +152,18 @@ private struct ThresholdiOSRootView: View {
                 .ignoresSafeArea()
                 .background(Color.black)
                 .overlay(alignment: .bottom) {
-                    VStack(spacing: 8) {
-                        if let status = appModel.libraryLoadingStatus {
-                            LibraryLoadingBanner(status: status)
-                                .transition(.opacity)
-                        }
-                        if !appModel.rendererStartupWarmupComplete && !isPhone {
-                            shaderCompileBanner
-                                .transition(.opacity)
-                        }
+                    if !appModel.rendererStartupWarmupComplete && !isPhone {
+                        shaderCompileBanner
+                            .transition(.opacity)
+                            .padding(.bottom, max(24, safeAreaInsets.bottom + 12))
                     }
-                    .padding(.bottom, max(24, safeAreaInsets.bottom + 12))
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if let status = appModel.libraryLoadingStatus {
+                        LibraryLoadingBanner(status: status)
+                            .padding(.leading, max(12, safeAreaInsets.leading + 12))
+                            .padding(.bottom, max(12, safeAreaInsets.bottom + 8))
+                    }
                 }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: appModel.rendererStartupWarmupComplete)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: appModel.libraryLoadingStatus != nil)
@@ -394,8 +415,15 @@ private struct ThresholdiOSRootView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
                     .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
 
-                ProgressView()
-                    .tint(.white.opacity(0.82))
+                if let fraction = appModel.libraryLoadingStatus?.fractionCompleted {
+                    ProgressView(value: fraction)
+                        .tint(.white.opacity(0.82))
+                        .frame(width: 160)
+                        .animation(.linear(duration: 0.15), value: fraction)
+                } else {
+                    ProgressView()
+                        .tint(.white.opacity(0.82))
+                }
 
                 Text(appModel.libraryLoadingStatus?.title ?? "Preparing your first frame…")
                     .font(.callout)

@@ -227,8 +227,6 @@ extension ContentView {
                 handednessSection
             }
 
-            ParameterSliderToolsSettingsSection()
-
             // Text size — Dynamic Type for the menu. visionOS only: Mac/iPad
             // already honor the system text-size setting, so an in-app knob would
             // be redundant there.
@@ -344,8 +342,8 @@ extension ContentView {
             Label("Performance Display", systemImage: AppIcons.chartBarFill)
                 .font(.headline)
 
-            Toggle("Show FPS in viewport", isOn: $showFPSInHUD)
-            Text("The viewport indicator still identifies the active Direct, Spatial, or Temporal path when FPS is hidden.")
+            Toggle("Show FPS indicator in viewport", isOn: $showFPSInHUD)
+            Text("Adds FPS, GPU frame time, and the active Direct, Spatial, or Temporal path over the top-left of the viewport.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
