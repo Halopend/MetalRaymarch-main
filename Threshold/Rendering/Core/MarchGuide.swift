@@ -396,7 +396,7 @@ final class MarchGuide {
         "projectionMatrix", "modelViewMatrix", "inverseModelViewMatrix", "inverseProjectionMatrix", "time", "maxRaySteps",
         "maxViewDistance", "marchEpsilonScale", "colorMix", "glowIntensity", "colorIterations", "limitFlash",
         "lightingSoftness", "stepMultiplier", "smartAdvanceEnabled", "coneMarchScale", "coneCoverageAAEnabled",
-        "shadowsEnabled", "benchCollectSteps", "pixelFootprintPerDist",
+        "shadowsEnabled", "benchCollectSteps", "pixelFootprintPerDist", "foveatedFootprint", "coneMarchPixels",
         "floorPlane", "floorCenterRadius",
         "surfaceEffect", "precomputedLighting", "precomputedAudio", "precomputedFog", "colorScheme",
         "benchAblate", "passthroughBackground", "boundingFogEnabled", "boundingShadowDepth",
@@ -451,8 +451,20 @@ final class MarchGuide {
     /// The guide band only keeps its glow floor while glow is on (see MARCH
     /// GUIDE BAND in SceneRaymarch.h). A frame recorded with glow off stops its
     /// open stretches closer to surfaces than a frame with glow on may skip to.
+    ///
+    /// The band also carries the recording fragment's hit threshold, whose
+    /// cone term the compositor sizes per fragment under the foveated
+    /// footprint. A frame recorded under the other footprint model is not read
+    /// (the toggle flips rarely; one cold frame). Within one model the
+    /// threshold at a given direction still moves between frames (gaze moves
+    /// the rate map; the cone strength or render quality changes): a reader
+    /// whose threshold outgrew the recorded band never skips past a surface,
+    /// since the band stays above the recorder's own threshold; it at most
+    /// registers its hit on the warm start's first sample (the "opened on a
+    /// surface" case in SceneWithCache, which retreats the recorded stretch).
     static func bandCovers(recorded: Uniforms, reading: Uniforms) -> Bool {
-        recorded.glowIntensity > 0 || reading.glowIntensity <= 0
+        (recorded.glowIntensity > 0 || reading.glowIntensity <= 0)
+            && recorded.foveatedFootprint == reading.foveatedFootprint
     }
 
     /// Byte comparison, for the nested blocks that have no padding

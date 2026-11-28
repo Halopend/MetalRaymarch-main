@@ -84,6 +84,35 @@ enum RenderPrecompute {
         return pixelFootprintPerDist * s * coneMarchMaxPixels
     }
 
+    /// Foveated footprint (compositor, `Uniforms.foveatedFootprint`): cone-march
+    /// threshold per unit strength, in units of the fragment's own footprint
+    /// (one PHYSICAL pixel, from screen derivatives of the eye ray). Chosen so
+    /// the default strength stops rays within 2 physical pixels: 2 / 0.84 ≈ 2.38.
+    /// The uniform path's `coneMarchMaxPixels` (6) counts logical pixels, so its
+    /// default is 5.04 of them everywhere; in physical pixels that is too
+    /// blunt where the rate map runs at full rate and render quality is high
+    /// (a physical pixel there is about one logical pixel) and needlessly sharp
+    /// in the periphery and at low quality (several logical pixels each).
+    static let foveatedConePixelsPerStrength: Float = 2.0 / QualityConfig.defaultConeMarchStrength
+
+    /// `Uniforms.coneMarchPixels`: `strength · foveatedConePixelsPerStrength`
+    /// per-fragment footprints; 0 (off) at strength 0, like `coneMarchScale`.
+    static func foveatedConeMarchPixels(strength: Float) -> Float {
+        strength.clamped(to: 0.0...QualityConfig.maximumConeMarchStrength) * foveatedConePixelsPerStrength
+    }
+
+    /// `THRESHOLD_FOVEATED_FOOTPRINT=0` / `=1` forces the foveated footprint
+    /// off / on for the whole launch, over the persisted setting: a device A/B
+    /// from an Xcode scheme that leaves the user's toggle alone. Unset or any
+    /// other value: nil, the setting decides.
+    static let foveatedFootprintOverride: Bool? = {
+        switch ProcessInfo.processInfo.environment["THRESHOLD_FOVEATED_FOOTPRINT"] {
+        case "0": return false
+        case "1": return true
+        default: return nil
+        }
+    }()
+
     /// Raw per-pixel lateral footprint at depth 1: `2·tan(fovY/2) / viewportHeight`.
     ///
     /// This is `coneMarchScale` WITHOUT the LOD-widening `s · coneMarchMaxPixels`

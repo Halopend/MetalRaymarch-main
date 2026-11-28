@@ -411,6 +411,17 @@ typedef struct
 
     // Lateral pixel footprint for cone silhouette anti-aliasing.
     float pixelFootprintPerDist;
+    // Foveated footprint, read by the compositor entry point only (scene
+    // fields: equal in both eyes). 1 = derive the march footprint per fragment
+    // from screen derivatives of the eye ray, i.e. the physical, foveated and
+    // render-quality-scaled pixel, instead of the frame-uniform
+    // pixelFootprintPerDist / coneMarchScale. QualityConfig.foveatedFootprint;
+    // THRESHOLD_FOVEATED_FOOTPRINT overrides it.
+    int foveatedFootprint;
+    // Cone-march hit threshold in per-fragment footprints (strength x K, see
+    // RenderPrecompute.foveatedConeMarchPixels); 0 = cone marching off. Read
+    // only while foveatedFootprint is 1.
+    float coneMarchPixels;
 
     vector_float4 floorPlane; // xyz = model-space normal, w = plane constant
     vector_float4 floorCenterRadius; // xyz = model-space center, w = radius in model units
@@ -550,6 +561,8 @@ typedef struct
 // 2026-11-27: -32 B — the never-shown spring blob overlay's fields removed.
 // 2026-11-28: +64 B — inverseProjectionMatrix for the fullscreen-triangle eye
 // rays (2080 → 2144, inside the existing bound).
+// 2026-11-28: +16 B — foveatedFootprint + coneMarchPixels (8 B + padding),
+// 2144 → 2160.
 static_assert(sizeof(Uniforms) <= 2528,
               "Uniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
 static_assert(sizeof(FormulaParams) <= 176,

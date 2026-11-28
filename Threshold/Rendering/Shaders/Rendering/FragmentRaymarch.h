@@ -1,17 +1,70 @@
 // Shared fragment body for Mandelbox rendering
+
+// The per-unit-distance footprint the march works with: coneMarchScale grows
+// the hit threshold (threshold = max(threshold, coneMarchScale * t)) and
+// pixelFootprintPerDist is the lateral radius cone-coverage AA measures the
+// surface against (coneR = pixelFootprintPerDist * t). The march guide band
+// is built from the threshold actually used, so it follows both.
+struct MarchFootprint {
+    float coneMarchScale;
+    float pixelFootprintPerDist;
+};
+
+// Frame-uniform footprint: one logical (viewport) pixel at the view centre,
+// coneMarchScale = that x strength x RenderPrecompute.coneMarchMaxPixels.
+// Every single-view path, and the compositor with foveatedFootprint off.
+FORCE_INLINE MarchFootprint uniformMarchFootprint(constant Uniforms& eye)
+{
+    return MarchFootprint{ eye.coneMarchScale, eye.pixelFootprintPerDist };
+}
+
+// FOVEATED FOOTPRINT (compositor). Under a rasterization rate map and
+// renderQuality < 1 a fragment covers far more than one logical pixel, by an
+// amount that varies across the view and follows gaze, so the frame-uniform
+// footprint under-sizes the periphery (steps spent resolving detail the
+// physical pixel then averages away) while its strength x 6 px cone over-sizes
+// the fovea at high quality. `rayFootprint` is the angle between this
+// fragment's ray and its neighbours' (screen derivatives of the normalized eye
+// ray, larger axis: physical pixels, so it includes the rate map and the
+// quality scale), per unit distance.
 //
+// Lower bound: max with eye.pixelFootprintPerDist, one logical pixel at the
+// view centre. Rates never exceed 1, so the derivative only falls below it by
+// the cos^2 off-axis foreshortening on rate-1 regions; detail finer than a
+// logical pixel cannot be displayed, and the uniform path never resolved it
+// either. A cap at the uniform value instead would forbid exactly the
+// periphery and low-quality savings this exists for. The fovea gets sharper
+// only through K: coneMarchPixels is strength x 2/0.84, so the default
+// strength stops rays within 2 physical pixels instead of 5.04 logical ones.
+FORCE_INLINE MarchFootprint foveatedMarchFootprint(constant Uniforms& uniforms,
+                                                   constant Uniforms& eye,
+                                                   float rayFootprint)
+{
+    const float footprint = max(rayFootprint, eye.pixelFootprintPerDist);
+    return MarchFootprint{ footprint * uniforms.coneMarchPixels, footprint };
+}
+
+// Angular spacing of the eye rays at this fragment. Derivatives: call from
+// uniform control flow (the top of the entry point).
+FORCE_INLINE float eyeRayFootprint(float3 rd)
+{
+    return max(length(dfdx(rd)), length(dfdy(rd)));
+}
+
 // `uniforms` supplies every eye-independent field and `eye` only the fields
 // that differ between the two eyes of a compositor frame: projectionMatrix,
-// modelViewMatrix, inverseModelViewMatrix, coneMarchScale and
-// pixelFootprintPerDist (UniformsEyeInputs in UniformsBuilder.swift; the
-// vertex shader also reads inverseProjectionMatrix). The compositor entry
-// point passes uniforms[0] and uniforms[ampId]: slot 1 is slot 0 with only
-// those fields replaced (RendererGameState), so this is exact, and the scene
-// fields are read at a constant index the compiler can treat as uniform
-// across the draw. Single-view entry points pass the same slot twice.
+// modelViewMatrix and inverseModelViewMatrix, plus coneMarchScale and
+// pixelFootprintPerDist, which arrive through `footprint` (built from `eye` by
+// the entry point) (UniformsEyeInputs in UniformsBuilder.swift; the vertex
+// shader also reads inverseProjectionMatrix). The compositor entry point
+// passes uniforms[0] and uniforms[ampId]: slot 1 is slot 0 with only those
+// fields replaced (RendererGameState), so this is exact, and the scene fields
+// are read at a constant index the compiler can treat as uniform across the
+// draw. Single-view entry points pass the same slot twice.
 inline FragmentOutput fragmentMain(ColorInOut in,
                                    constant Uniforms& uniforms,
                                    constant Uniforms& eye,
+                                   MarchFootprint footprint,
                                    float2 fragCoord,
                                    float time,
                                    device atomic_uint* benchCounters = nullptr,
@@ -77,7 +130,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         } else {
             // Live fragment rendering keeps the authored iteration count at all
             // distances. A literal zero folds out the legacy LOD in this inline march.
-            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, eye.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, eye.pixelFootprintPerDist, warmStartT, guideFootprintPerDist);
+            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, footprint.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, footprint.pixelFootprintPerDist, warmStartT, guideFootprintPerDist);
         }
     }
     if (guideSample != nullptr) {

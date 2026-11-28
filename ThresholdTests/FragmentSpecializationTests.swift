@@ -81,7 +81,8 @@ struct FragmentSpecializationTests {
                                              constant uint& eye [[buffer(1)]]) {
             // Scene fields from slot 0, the eye's own matrices from its slot,
             // as the compositor entry point reads them.
-            FragmentOutput value = fragmentMain(in, u.uniforms[0], u.uniforms[eye], in.position.xy, 1.0f, nullptr, false);
+            FragmentOutput value = fragmentMain(in, u.uniforms[0], u.uniforms[eye], uniformMarchFootprint(u.uniforms[eye]),
+                                                in.position.xy, 1.0f, nullptr, false);
             return { value.color, value.depth };
         }
         """

@@ -511,6 +511,7 @@ final class RenderSettings: @unchecked Sendable {
             loadFloat("coneMarchStrength", default: QualityConfig.defaultConeMarchStrength)
         )  // 0 = off; defaults to 84%, with an extended range up to 200%
         value.coneCoverageAAEnabled = loadBool("coneCoverageAAEnabled", default: false)
+        value.foveatedFootprint = loadBool("foveatedFootprint", default: true)
         value.overRelaxationMax = loadFloat("overRelaxationMax", default: 1.4)
         value.distanceLODStrength = 0
         value.shadowsEnabled = loadBool("shadowsEnabled", default: true)

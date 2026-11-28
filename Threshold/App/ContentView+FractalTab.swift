@@ -750,6 +750,16 @@ extension ContentView {
                             help: "Blends partial coverage at silhouette edges using the pixel footprint. Can soften outer edges, but does not recover sub-pixel thin features or fully correct silhouette inflation from Cone Marching. Adds shading work at covered edges.") { v in
                     cache.quality.coneCoverageAAEnabled = v; cache.push(\.coneCoverageAAEnabled, value: v)
                 }
+
+                #if os(visionOS)
+                // Compositor-only (QualityConfig.foveatedFootprint): the
+                // viewport renderers have no foveation to follow.
+                accelToggleCompact("Foveated Footprint",
+                            isOn: cache.quality.foveatedFootprint,
+                            help: "Sizes Cone Marching and Cone Coverage AA by each pixel's real size under foveation and Render Quality: sharper where you look at high quality, fewer steps in the periphery and at low quality.") { v in
+                    cache.quality.foveatedFootprint = v; cache.push(\.foveatedFootprint, value: v)
+                }
+                #endif
             }
         }
         .padding()

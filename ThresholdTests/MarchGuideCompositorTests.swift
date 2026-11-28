@@ -22,6 +22,9 @@ struct MarchGuideCompositorTests {
         var readEnabled: Bool
         /// Per eye, linear view distance per physical pixel; 0 = miss.
         var distance: [[Float]]
+        /// Per eye, whether the pass shaded the physical pixel (a miss still
+        /// writes its far depth over the 0 clear).
+        var covered: [[Bool]]
         var width: Int
         var height: Int
         var stepsPerHit: Double
@@ -54,7 +57,9 @@ struct MarchGuideCompositorTests {
         /// makes the cells smaller than 4 × 4 pixels.
         var gridSize = MarchGuideCompositorTests.screen
 
-        init?(device: MTLDevice, edgeRate: Float) async throws {
+        /// `coneStrength` 0 (the default) keeps the cone term off on both
+        /// footprint paths.
+        init?(device: MTLDevice, edgeRate: Float, coneStrength: Float = 0) async throws {
             guard device.supportsVertexAmplificationCount(2),
                   device.supportsRasterizationRateMap(layerCount: 2),
                   let queue = device.makeCommandQueue(),
@@ -71,6 +76,7 @@ struct MarchGuideCompositorTests {
                 live.maxRaySteps = 160
                 live.fractalScale = 2.8
                 live.safetyBubbleEnabled = true
+                live.coneMarchStrength = coneStrength
             }
             settings = live.snapshot()
             projection = RenderPrecompute.makePerspectiveProjection(fovyRadians: .pi / 3, aspect: 1, nearZ: 0.01, farZ: 500)
@@ -134,8 +140,11 @@ struct MarchGuideCompositorTests {
 
         static let screenSize = MarchGuideCompositorTests.screen
 
-        /// Both eyes' uniforms for a head at `head` (model space) turned by `yaw`.
-        func eyes(head: SIMD3<Float>, yaw: Float, hand: HandFieldParams = .off, startShift: Float = 0) -> UniformsArray {
+        /// Both eyes' uniforms for a head at `head` (model space) turned by
+        /// `yaw`. `foveated` sets Uniforms.foveatedFootprint (whatever the
+        /// setting or the environment say).
+        func eyes(head: SIMD3<Float>, yaw: Float, hand: HandFieldParams = .off, startShift: Float = 0,
+                  foveated: Bool = true) -> UniformsArray {
             func eye(_ offset: Float) -> Uniforms {
                 let rotation = simd_float4x4(simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0)))
                 var cameraToModel = rotation
@@ -144,7 +153,10 @@ struct MarchGuideCompositorTests {
                 let platform = UniformsPlatformInputs(
                     projectionMatrix: projection, modelViewMatrix: view, inverseModelViewMatrix: cameraToModel,
                     modelToWorldMatrix: matrix_identity_float4x4, boundSpaceWorldToLocalMatrix: matrix_identity_float4x4,
-                    maxViewDistance: 40, coneMarchScale: 0,
+                    maxViewDistance: 40,
+                    coneMarchScale: RenderPrecompute.coneMarchScale(strength: settings.coneMarchStrength,
+                                                                    projection: projection,
+                                                                    viewportHeight: Float(Self.screenSize)),
                     pixelFootprintPerDist: RenderPrecompute.pixelFootprintPerDist(projection: projection,
                                                                                  viewportHeight: Float(Self.screenSize)),
                     safetyBubbleRadiusMeters: settings.safetyBubbleRadius, handField: hand,
@@ -160,12 +172,15 @@ struct MarchGuideCompositorTests {
                     boundToSpaceMode: 0, boundSpaceSize: SIMD3(4, 4, 4), boundAmbientStrength: 0)
                 var uniforms = assembleUniforms(settings: settings, effectiveScale: 1, time: 1, platform: platform)
                 uniforms.precomputedFractal.deStartDistance += startShift
+                uniforms.foveatedFootprint = foveated ? 1 : 0
                 return uniforms
             }
             return UniformsArray(uniforms: (eye(-0.032), eye(0.032)))
         }
 
-        func render(_ eyes: UniformsArray, guide: MarchGuide) async throws -> Frame {
+        /// `scissor`, in logical (screen) coordinates, limits the pass to one
+        /// region of the rate map, both eyes.
+        func render(_ eyes: UniformsArray, guide: MarchGuide, scissor: MTLScissorRect? = nil) async throws -> Frame {
             var eyes = eyes
             let uniforms = try #require(device.makeBuffer(bytes: &eyes, length: MemoryLayout<UniformsArray>.stride,
                                                           options: .storageModeShared))
@@ -192,6 +207,7 @@ struct MarchGuideCompositorTests {
             let viewport = MTLViewport(originX: 0, originY: 0, width: Double(Self.screenSize),
                                        height: Double(Self.screenSize), znear: 0, zfar: 1)
             encoder.setViewports([viewport, viewport])
+            if let scissor { encoder.setScissorRects([scissor, scissor]) }
             var mappings = (0..<2).map {
                 MTLVertexAmplificationViewMapping(viewportArrayIndexOffset: UInt32($0), renderTargetArrayIndexOffset: UInt32($0))
             }
@@ -211,7 +227,7 @@ struct MarchGuideCompositorTests {
             let width = depth.width, height = depth.height
             // depth = wzScale / D - zScale for a hit at view distance D; a miss writes ~0.
             let zScale = projection.columns.2.z, wzScale = projection.columns.3.z
-            var distance: [[Float]] = []
+            var distance: [[Float]] = [], covered: [[Bool]] = []
             for eye in 0..<2 {
                 var raw = [Float](repeating: 0, count: width * height)
                 raw.withUnsafeMutableBytes {
@@ -219,10 +235,11 @@ struct MarchGuideCompositorTests {
                                    from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, slice: eye)
                 }
                 distance.append(raw.map { $0 < 1e-5 ? 0 : wzScale / ($0 + zScale) })
+                covered.append(raw.map { $0 > 0 })
             }
             let counts = counters.contents().bindMemory(to: UInt32.self, capacity: 2)
             return Frame(readEnabled: params.eyes.0.guide.readEnabled != 0 && params.eyes.1.guide.readEnabled != 0,
-                         distance: distance, width: width, height: height,
+                         distance: distance, covered: covered, width: width, height: height,
                          stepsPerHit: counts[1] > 0 ? Double(counts[0]) / Double(counts[1]) : 0)
         }
 
@@ -384,6 +401,109 @@ struct MarchGuideCompositorTests {
         #expect(frames.warm.readEnabled)
         #expect(frames.warm.stepsPerHit < frames.cold.stepsPerHit)
         Self.expectNoHoles(guide, floor: floor)
+    }
+
+    /// Foveated footprint on vs off, cold (a fresh guide each render, so no
+    /// warm start), at the default cone strength, region by region of the
+    /// synthetic rate map (full rate over the middle of the screen, 0.15 asked
+    /// for over the outer quarters). Off is the frame-uniform footprint:
+    /// strength x 6 logical pixels everywhere (5.04 px). On is strength x 2/0.84
+    /// = 2 PHYSICAL pixels, floored at one logical pixel.
+    ///
+    /// Both renders take the same samples along every ray (the threshold does
+    /// not move them), so where one threshold is the larger everywhere the
+    /// comparison is exact: that render's hits contain the other's and none of
+    /// them lands farther. Full rate: on is the smaller (2 < 5.04). Where a
+    /// physical pixel spans more than 2.52 logical ones in angle: on is larger.
+    @Test("The foveated footprint sharpens the full-rate centre and coarsens the low-rate periphery")
+    func foveatedFootprint() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        guard let fixture = try await Fixture(device: device, edgeRate: 0.15,
+                                              coneStrength: QualityConfig.defaultConeMarchStrength) else { return }
+        // Logical pixels per physical pixel along the middle row, in angle
+        // (cos² of the angle off-axis: the per-fragment footprint is the angle
+        // between neighbouring rays, the uniform one a tangent at the centre).
+        let tanHalf = 1 / fixture.projection.columns.0.x
+        func angularSpacing(atLogicalX x: Float) -> Float {
+            let middle = Float(Self.screen) / 2
+            let physical = fixture.rateMap.physicalCoordinates(screenCoordinates: MTLCoordinate2D(x: x, y: middle), layer: 0)
+            let a = fixture.rateMap.screenCoordinates(physicalCoordinates: MTLCoordinate2D(x: physical.x - 0.5, y: physical.y), layer: 0)
+            let b = fixture.rateMap.screenCoordinates(physicalCoordinates: MTLCoordinate2D(x: physical.x + 0.5, y: physical.y), layer: 0)
+            let tangent = (x / middle - 1) * tanHalf
+            return (b.x - a.x) / (1 + tangent * tangent)
+        }
+        // The periphery strip: from the left edge for as long as every
+        // physical pixel spans over 3 logical ones in angle (on is the larger
+        // threshold there with margin).
+        var stripWidth = 0
+        while stripWidth < Self.screen / 2, angularSpacing(atLogicalX: Float(stripWidth) + 0.5) > 3 { stripWidth += 1 }
+        try #require(stripWidth >= 64, "The rate map should leave a wide low-rate strip, got \(stripWidth) px")
+        print("Foveated footprint: low-rate strip \(stripWidth) logical px wide; angular spacing "
+            + "\(String(format: "%.2f", angularSpacing(atLogicalX: 0.5))) px at the edge, "
+            + "\(String(format: "%.2f", angularSpacing(atLogicalX: Float(Self.screen) / 2))) at the centre")
+
+        enum Expected { case sharper, coarser, mixed }
+        let regions: [(String, MTLScissorRect, Expected)] = [
+            ("fovea", MTLScissorRect(x: 384, y: 384, width: 256, height: 256), .sharper),
+            ("periphery", MTLScissorRect(x: 0, y: 0, width: stripWidth, height: Self.screen), .coarser),
+            ("whole view", MTLScissorRect(x: 0, y: 0, width: Self.screen, height: Self.screen), .mixed),
+        ]
+        for (label, rect, expected) in regions {
+            let off = try await fixture.render(fixture.eyes(head: Self.head, yaw: 0, foveated: false),
+                                               guide: MarchGuide(device: device, eyeCount: 2), scissor: rect)
+            let on = try await fixture.render(fixture.eyes(head: Self.head, yaw: 0, foveated: true),
+                                              guide: MarchGuide(device: device, eyeCount: 2), scissor: rect)
+            #expect(off.covered == on.covered)
+            // The scissor is in logical coordinates: every shaded physical
+            // pixel's centre maps inside it, give or take one physical pixel.
+            var outside = 0
+            for y in 0..<on.height {
+                for x in 0..<on.width where on.covered[0][y * on.width + x] {
+                    let logical = fixture.rateMap.screenCoordinates(
+                        physicalCoordinates: MTLCoordinate2D(x: Float(x) + 0.5, y: Float(y) + 0.5), layer: 0)
+                    let slack = fixture.widestSpacing
+                    if logical.x < Float(rect.x) - slack || logical.x > Float(rect.x + rect.width) + slack
+                        || logical.y < Float(rect.y) - slack || logical.y > Float(rect.y + rect.height) + slack {
+                        outside += 1
+                    }
+                }
+            }
+            #expect(outside == 0, "\(label): \(outside) shaded pixels outside the logical scissor")
+
+            var hitsOff = 0, hitsOn = 0, onlyOff = 0, onlyOn = 0, both = 0, nearer = 0, farther = 0
+            var relativeChange = 0.0
+            for eye in 0..<2 {
+                for i in 0..<(on.width * on.height) {
+                    let a = off.distance[eye][i], b = on.distance[eye][i]
+                    if a > 0 { hitsOff += 1 }
+                    if b > 0 { hitsOn += 1 }
+                    if a > 0, b == 0 { onlyOff += 1 }
+                    if b > 0, a == 0 { onlyOn += 1 }
+                    if a > 0, b > 0 {
+                        both += 1
+                        relativeChange += Double((b - a) / a)
+                        if b < a * 0.9999 { nearer += 1 }
+                        if b > a * 1.0001 { farther += 1 }
+                    }
+                }
+            }
+            let meanChange = both > 0 ? relativeChange / Double(both) : 0
+            print("Foveated footprint [\(label)]: steps per hit off \(String(format: "%.2f", off.stepsPerHit)) "
+                + "on \(String(format: "%.2f", on.stepsPerHit)) (\(String(format: "%+.1f%%", 100 * (on.stepsPerHit / off.stepsPerHit - 1)))); "
+                + "hits off \(hitsOff) on \(hitsOn) (only off \(onlyOff), only on \(onlyOn)); of \(both) hit by both: "
+                + "on nearer \(nearer), farther \(farther), mean distance change \(String(format: "%+.3f%%", 100 * meanChange))")
+            #expect(hitsOff > 5_000, "\(label) should show surface")
+            switch expected {
+            case .sharper:
+                #expect(onlyOn == 0 && nearer == 0, "A smaller threshold never stops a ray earlier")
+                #expect(on.stepsPerHit > off.stepsPerHit)
+            case .coarser:
+                #expect(onlyOff == 0 && farther == 0, "A larger threshold never stops a ray later")
+                #expect(on.stepsPerHit < off.stepsPerHit)
+            case .mixed:
+                break
+            }
+        }
     }
 }
 #endif

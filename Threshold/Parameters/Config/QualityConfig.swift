@@ -468,6 +468,14 @@ struct DeviceQualityValues: Equatable, Sendable {
     // feature recovery). Fragment path only for now. Off by default.
     var coneCoverageAAEnabled: Bool = false
 
+    // Vision Pro: size the cone-march threshold, cone-coverage AA radius and
+    // march-guide band from each fragment's real (foveated, render-quality
+    // scaled) pixel instead of one frame-uniform logical pixel: sharper fovea
+    // at high render quality, fewer steps in the periphery and at low quality.
+    // Compositor path only; the Mac/iPad viewport has no rate map. A/B lever
+    // (also THRESHOLD_FOVEATED_FOOTPRINT=0/1, see RenderPrecompute).
+    var foveatedFootprint: Bool = true
+
     // Over-relaxation ceiling (Keinert enhanced sphere tracing): the largest
     // step multiplier the auto-ramp may reach once geometry settles. 1.0 = plain
     // conservative sphere tracing (sharpest on thin features, slowest); higher
@@ -490,6 +498,7 @@ struct DeviceQualityValues: Equatable, Sendable {
         ConfigField("smartAdvanceEnabled", \.smartAdvanceEnabled),
         ConfigField("coneMarchStrength", \.coneMarchStrength),
         ConfigField("coneCoverageAAEnabled", \.coneCoverageAAEnabled),
+        ConfigField("foveatedFootprint", \.foveatedFootprint),
         ConfigField("overRelaxationMax", \.overRelaxationMax),
         ConfigField("distanceLODStrength", \.distanceLODStrength),
     ]

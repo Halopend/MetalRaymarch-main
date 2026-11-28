@@ -251,6 +251,10 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     shadowsEnabled: settings.shadowsEnabled ? 1 : 0,
                     benchCollectSteps: platform.benchCollectSteps,
                     pixelFootprintPerDist: platform.pixelFootprintPerDist,
+                    // Scene-level (same for both eyes); only the compositor
+                    // entry point reads them.
+                    foveatedFootprint: (RenderPrecompute.foveatedFootprintOverride ?? settings.foveatedFootprint) ? 1 : 0,
+                    coneMarchPixels: RenderPrecompute.foveatedConeMarchPixels(strength: settings.coneMarchStrength),
                     floorPlane: platform.floorPlane,
                     floorCenterRadius: platform.floorCenterRadius,
                     formulaParams: settings.formulaParams,
