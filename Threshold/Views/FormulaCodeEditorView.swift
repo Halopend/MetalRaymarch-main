@@ -169,13 +169,17 @@ private struct FormulaEditorContent: View {
     var body: some View {
         #if os(macOS)
         // The formula library lives in a toolbar popover, not a sidebar.
-        HSplitView {
+        // A plain HStack rather than HSplitView: the AppKit split view laid
+        // its panes under the title bar, cutting off the editor's top row.
+        HStack(spacing: 0) {
             editorColumn
-                .frame(minWidth: 460)
+                .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
             inspectorSidebar
-                .frame(minWidth: 240, idealWidth: 280, maxWidth: 360)
+                .frame(width: 300)
+                .frame(maxHeight: .infinity)
         }
-        .frame(minWidth: 740, minHeight: 560)
+        .frame(minWidth: 760, minHeight: 560)
         #else
         GeometryReader { geometry in
             let inspectorWidth = min(400, max(260, geometry.size.width * 0.38))

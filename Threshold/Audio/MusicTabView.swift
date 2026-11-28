@@ -607,7 +607,8 @@ struct MusicTabContent: View {
                display: "\(Int((cache.audioReactive.fractalAudioDamping * 100).rounded()))%",
                entry: .custom(
                    toEntry: { Double(AudioReactiveConfig.damping(fromSliderPosition: Float($0))) * 100 },
-                   fromEntry: { Double(AudioReactiveConfig.sliderPosition(fromDamping: Float($0 / 100))) }
+                   fromEntry: { Double(AudioReactiveConfig.sliderPosition(fromDamping: Float($0 / 100))) },
+                   monotonic: true
                ))
         }
     }

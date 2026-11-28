@@ -174,7 +174,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
 
     /// Nil when this slider cannot be identified, or opts out of overrides.
     private var resolvedRangeKey: String? {
-        guard allowsRangeOverride, entry?.isLinear ?? true else { return nil }
+        guard allowsRangeOverride, entry?.allowsRangeOverride ?? true else { return nil }
         if let rangeKey { return rangeKey }
         if let musicTargetID { return musicTargetID }
         guard let title else { return nil }

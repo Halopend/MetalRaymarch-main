@@ -153,8 +153,10 @@ final class ParameterSliderTools {
 struct ParameterValueEntry: Sendable {
     var toEntry: @Sendable (Double) -> Double
     var fromEntry: @Sendable (Double) -> Double
-    /// False for curved mappings, where min/max overrides have no clear meaning.
-    var isLinear = true
+    /// False for curved mappings that may fold back on themselves, where
+    /// min/max overrides have no clear meaning. A monotonic curve keeps it:
+    /// its bounds are typed in entry units and stored as slider positions.
+    var allowsRangeOverride = true
 
     static let raw = ParameterValueEntry(toEntry: { $0 }, fromEntry: { $0 })
     static let percent = scaled(by: 100)
@@ -163,9 +165,12 @@ struct ParameterValueEntry: Sendable {
         ParameterValueEntry(toEntry: { $0 * scale }, fromEntry: { $0 / scale })
     }
 
+    /// `monotonic`: the mapping only ever rises (or only falls), so a min/max
+    /// in entry units maps to one slider position each.
     static func custom(toEntry: @escaping @Sendable (Double) -> Double,
-                       fromEntry: @escaping @Sendable (Double) -> Double) -> ParameterValueEntry {
-        ParameterValueEntry(toEntry: toEntry, fromEntry: fromEntry, isLinear: false)
+                       fromEntry: @escaping @Sendable (Double) -> Double,
+                       monotonic: Bool = false) -> ParameterValueEntry {
+        ParameterValueEntry(toEntry: toEntry, fromEntry: fromEntry, allowsRangeOverride: monotonic)
     }
 
     /// Display scales this app's readouts use: plain, percent / centimetres,
