@@ -74,9 +74,7 @@ actor Renderer {
     nonisolated(unsafe) var postProcessPreparationTask: Task<Void, Never>?
     private var postProcessFragmentSourceTexture: MTLTexture?
     private let convolutionFilter = StereoConvolutionFilter()
-    private weak var retiringConvolutionSource: MTLTexture?
     private var convolutionAllocationRetryAfter: TimeInterval = 0
-    nonisolated(unsafe) private var convolutionAllocationTask: Task<Void, Never>?
     // Custom-formula self-heal bookkeeping (see scheduleCustomLibrarySelfHeal
     // in RendererCustomShader.swift): set while a recovery activation is in
     // flight, with a minimum spacing between attempts so a formula that fails
@@ -414,7 +412,6 @@ actor Renderer {
         hasStopped = true
         setupTask?.cancel()
         postProcessPreparationTask?.cancel()
-        convolutionAllocationTask?.cancel()
         genericFragmentTask?.cancel()
         renderArchiveTask?.cancel()
         archiveSerializeTask?.cancel()
@@ -433,7 +430,6 @@ actor Renderer {
     deinit {
         setupTask?.cancel()
         postProcessPreparationTask?.cancel()
-        convolutionAllocationTask?.cancel()
         genericFragmentTask?.cancel()
         renderArchiveTask?.cancel()
         archiveSerializeTask?.cancel()
@@ -977,19 +973,14 @@ actor Renderer {
         let renderEncodeTraceState = RenderTrace.begin("Render Encode")
         defer { RenderTrace.end("Render Encode", renderEncodeTraceState) }
 
-        let convolutionSource = prepared.convolution?.source
+        // The convolution source is cleared by the scene pass itself, as the
+        // drawable would be; the filter never samples outside the region the
+        // pass rasterized (StereoConvolutionFilter.regions), so no padding
+        // pre-pass is needed whatever a rate-mapped clear covers.
         let renderPass = MTLRenderPassDescriptor()
         configureDirectRenderTargets(renderPassDescriptor: renderPass, drawable: drawable,
-                                     colorOverride: convolutionSource)
+                                     colorOverride: prepared.convolution?.source)
 
-        if let source = convolutionSource, renderPass.rasterizationRateMap != nil {
-            let color = renderPass.colorAttachments[0].clearColor
-            guard StereoConvolutionFilter.initializeSource(commandBuffer: commandBuffer, source: source, color: color) else {
-                presentLoadingFrame()
-                return
-            }
-            renderPass.colorAttachments[0].loadAction = .load
-        }
         // March guide: clear this frame's cells before the pass, reduce them
         // after it. Every main-pass pipeline bakes the guide (mainPassConstants).
         let guideViewport = drawable.views[0].textureMap.viewport
@@ -1074,7 +1065,7 @@ actor Renderer {
 
         if let convolution = prepared.convolution,
            !encodeConvolutionToDrawable(commandBuffer: commandBuffer, drawable: drawable,
-                                        convolution: convolution) {
+                                        convolution: convolution, frameSlot: frameSlot) {
             presentLoadingFrame()
             return
         }
@@ -1177,7 +1168,9 @@ actor Renderer {
             guard let source = prepareConvolutionSource(for: drawable) else { return nil }
             convolution = PreparedConvolution(effect: effect, pipeline: effectPipeline, source: source)
         } else {
-            retireConvolutionSource()
+            // Free the drawable-sized target while the effect is off; frames
+            // still in flight retain it until they complete.
+            postProcessFragmentSourceTexture = nil
             convolution = nil
         }
         return PreparedFrame(frame: frame, pipeline: pipeline, convolution: convolution)
@@ -1258,118 +1251,99 @@ actor Renderer {
     
     // MARK: - Convolution output
 
-    private func retireConvolutionSource() {
-        if let source = postProcessFragmentSourceTexture {
-            retiringConvolutionSource = source
-            postProcessFragmentSourceTexture = nil
-        }
-    }
-
-    /// Reuse one private color target in queue order. Size it for the largest
-    /// physical eye region in the current rate map, with no change to sampling.
-    /// The queue retains replaced textures until their last GPU use finishes.
+    /// The private colour target the scene pass renders into while the
+    /// convolution is active, the size and format of the drawable's colour
+    /// texture. The compositor allocates that texture for maxRenderQuality, so
+    /// the runtime renderQuality and the gaze-driven rate map only change how
+    /// much of it is used and the source never has to grow while the layer
+    /// lives; it is replaced only if the drawable's size, format or view count
+    /// actually changes.
+    ///
+    /// Allocated synchronously: a private texture is a virtual-memory
+    /// reservation with no initialisation or copy (about 0.02-0.4 ms for a
+    /// 2600×2300×2 rgba16Float array on an M-series Mac), it happens at most
+    /// once per enable, and an asynchronous allocation had to show LOADING
+    /// frames while it ran. A replaced texture is retained by the command
+    /// buffers that still use it.
     private func prepareConvolutionSource(for drawable: LayerRenderer.Drawable) -> MTLTexture? {
         let color = drawable.colorTextures[0]
         let viewCount = drawable.views.count
-        let rateMaps = drawable.rasterizationRateMaps
-        let extents = drawable.views.indices.compactMap { eye -> MTLSize? in
-            guard !rateMaps.isEmpty else { return nil }
-            let perEye = rateMaps.count == viewCount
-            let map = perEye ? rateMaps[eye] : rateMaps[0]
-            let layer = perEye ? 0 : eye
-            return layer < map.layerCount ? map.physicalSize(layer: layer) : nil
-        }
-        let layered = layerRenderer.configuration.layout == .layered
-        // Grow in small increments to avoid reallocating on every foveation
-        // change. A dedicated drawable retains the existing full-size target.
-        func extent(_ minimum: Int, limit: Int) -> Int { min(limit, (minimum + 63) / 64 * 64) }
-        let width = layered && extents.count == viewCount
-            ? extent(extents.map(\.width).max() ?? color.width, limit: color.width) : color.width
-        let height = layered && extents.count == viewCount
-            ? extent(extents.map(\.height).max() ?? color.height, limit: color.height) : color.height
-        guard width > 0, height > 0, viewCount > 0 else { return nil }
+        guard color.width > 0, color.height > 0, viewCount > 0 else { return nil }
         if let existing = postProcessFragmentSourceTexture,
-           existing.width >= width, existing.height >= height,
-           existing.width <= color.width, existing.height <= color.height,
+           existing.width == color.width, existing.height == color.height,
            existing.arrayLength == viewCount, existing.pixelFormat == color.pixelFormat {
             return existing
         }
-        retireConvolutionSource()
-        guard retiringConvolutionSource == nil, convolutionAllocationTask == nil,
-              CACurrentMediaTime() >= convolutionAllocationRetryAfter else { return nil }
-        let device = device
-        let format = color.pixelFormat
-        convolutionAllocationTask = Task.detached(priority: .utility) { [weak self] in
-            guard !Task.isCancelled else { return }
-            let descriptor = MTLTextureDescriptor()
-            descriptor.textureType = .type2DArray
-            descriptor.pixelFormat = format
-            descriptor.width = width
-            descriptor.height = height
-            descriptor.arrayLength = viewCount
-            descriptor.storageMode = .private
-            descriptor.usage = [.shaderRead, .renderTarget]
-            let before = device.currentAllocatedSize
-            let texture = device.makeTexture(descriptor: descriptor)
-            texture?.label = "Post Processing Fragment Source"
-            await self?.completeConvolutionAllocation(texture, allocatedBefore: before)
-        }
-        return nil
-    }
-
-    private func completeConvolutionAllocation(_ texture: MTLTexture?, allocatedBefore: Int) {
-        convolutionAllocationTask = nil
-        guard !hasStopped else { return }
-        if let texture {
-            postProcessFragmentSourceTexture = texture
-            RenderTrace.event("Convolution Allocation", "before=\(allocatedBefore) texture=\(texture.allocatedSize) after=\(device.currentAllocatedSize)")
-        } else {
+        postProcessFragmentSourceTexture = nil
+        // A failed allocation retains the previous complete frame; do not retry
+        // a large allocation every frame under memory pressure.
+        guard CACurrentMediaTime() >= convolutionAllocationRetryAfter else { return nil }
+        let descriptor = MTLTextureDescriptor()
+        descriptor.textureType = .type2DArray
+        descriptor.pixelFormat = color.pixelFormat
+        descriptor.width = color.width
+        descriptor.height = color.height
+        descriptor.arrayLength = viewCount
+        descriptor.storageMode = .private
+        descriptor.usage = [.shaderRead, .renderTarget]
+        let before = device.currentAllocatedSize
+        let start = CACurrentMediaTime()
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
             convolutionAllocationRetryAfter = CACurrentMediaTime() + 1
-            print("⚠️ Vision Pro convolution texture unavailable (Metal bytes before allocation: \(allocatedBefore)); retaining loading frame")
+            print("⚠️ Vision Pro convolution texture unavailable (Metal bytes before allocation: \(before)); retaining previous frame")
+            return nil
         }
+        texture.label = "Convolution Source"
+        let milliseconds = (CACurrentMediaTime() - start) * 1000
+        RenderTrace.event("Convolution Allocation",
+                          "\(color.width)x\(color.height)x\(viewCount) ms=\(String(format: "%.3f", milliseconds)) before=\(before) texture=\(texture.allocatedSize) after=\(device.currentAllocatedSize)")
+        postProcessFragmentSourceTexture = texture
+        return texture
     }
 
-    /// Applies convolution in physical pixel space, without changing scene depth.
-    /// The caller presents only after every eye has been encoded.
+    /// Filters the scene pass's output into the drawable, one layered pass per
+    /// destination texture (one in the layered layout), without changing scene
+    /// depth. The caller presents only after every eye has been encoded.
+    /// `frameSlot` stays owned until this frame's command buffer completes, so
+    /// it safely selects the rate-map parameter slot.
     private func encodeConvolutionToDrawable(
         commandBuffer: MTLCommandBuffer,
         drawable: LayerRenderer.Drawable,
-        convolution: PreparedConvolution
+        convolution: PreparedConvolution,
+        frameSlot: Int
     ) -> Bool {
         let source = convolution.source
-        let clearAlpha: Double = passthroughBackgroundActive ? 0 : 1
         let rateMaps = drawable.rasterizationRateMaps
         let perEye = rateMaps.count == drawable.views.count
+        var eyesByTexture: [Int: [StereoConvolutionFilter.Eye]] = [:]
         for (eye, view) in drawable.views.enumerated() {
             let mapping = view.textureMap
             let destination = drawable.colorTextures[mapping.textureIndex]
-            var originX = max(0, Int(mapping.viewport.originX))
-            var originY = max(0, Int(mapping.viewport.originY))
-            var width = min(source.width, destination.width) - originX
-            var height = min(source.height, destination.height) - originY
-            if !rateMaps.isEmpty {
-                let map = perEye ? rateMaps[eye] : rateMaps[0]
-                let physical = map.physicalSize(layer: perEye ? 0 : eye)
-                originX = 0
-                originY = 0
-                width = min(source.width, destination.width, physical.width)
-                height = min(source.height, destination.height, physical.height)
-            } else {
-                width = min(width, Int(mapping.viewport.width))
-                height = min(height, Int(mapping.viewport.height))
-            }
-            guard StereoConvolutionFilter.encode(
-                commandBuffer: commandBuffer,
-                source: source,
-                sourceSlice: eye,
-                destination: destination,
-                destinationSlice: mapping.sliceIndex,
-                region: MTLRegionMake2D(originX, originY, width, height),
-                effect: convolution.effect,
-                pipeline: convolution.pipeline,
-                clearAlpha: clearAlpha
-            ) else { return false }
+            // Same map and layer as the scene pass rendered this eye with.
+            let map = rateMaps.isEmpty ? nil : (perEye ? rateMaps[eye] : rateMaps[0])
+            let layer = perEye ? 0 : eye
+            let size = MTLSize(width: min(source.width, destination.width),
+                               height: min(source.height, destination.height), depth: 1)
+            guard let regions = StereoConvolutionFilter.regions(viewport: mapping.viewport, rateMap: map,
+                                                                layer: layer, textureSize: size) else { return false }
+            eyesByTexture[mapping.textureIndex, default: []].append(StereoConvolutionFilter.Eye(
+                sourceSlice: eye, destinationSlice: mapping.sliceIndex,
+                written: regions.written, output: regions.output,
+                rateMap: map, rateMapLayer: layer))
         }
-        return true
+        let clearAlpha: Double = passthroughBackgroundActive ? 0 : 1
+        let outputs = eyesByTexture.sorted { $0.key < $1.key }.map {
+            StereoConvolutionFilter.Output(destination: drawable.colorTextures[$0.key], eyes: $0.value)
+        }
+        return convolutionFilter.encode(
+            commandBuffer: commandBuffer,
+            source: source,
+            outputs: outputs,
+            effect: convolution.effect,
+            pipeline: convolution.pipeline,
+            frameSlot: frameSlot,
+            frameSlotCount: maxBuffersInFlight,
+            clearColor: MTLClearColor(red: 0, green: 0, blue: 0, alpha: clearAlpha)
+        )
     }
 }
