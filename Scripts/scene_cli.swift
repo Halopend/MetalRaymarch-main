@@ -13,8 +13,10 @@ private func reportError(_ message: String) {
 private let usage = """
 Usage: Scripts/scenes.sh compress FOLDER [--recursive] [--dry-run]
 
-Compress scene files in place, preserving filenames and exact JSON contents.
-Already compressed files are verified and skipped. Files that would grow stay JSON.
+Compress scene files in place as standard gzip, preserving filenames and exact
+JSON contents. Gzip files are verified and skipped. Files in the earlier private
+THRSCN01 envelope are rewritten as gzip so outside tools can read them, even when
+that costs a few bytes. Plain JSON files that would grow stay JSON.
 Supported: .thresh, .threshscene, .threshmp, .threshanim, .threshanimv
   --recursive   Include subfolders (hidden files and symlinks are skipped).
   --dry-run     Report conversions and savings without writing files.
@@ -62,7 +64,7 @@ private func runSceneCLI() throws -> Int32 {
         do {
             let resource = try url.resourceValues(forKeys: keys)
             guard resource.isRegularFile == true, resource.isSymbolicLink != true else { continue }
-            guard (resource.fileSize ?? 0) <= SceneFileCodec.maximumJSONSize + 48 else {
+            guard (resource.fileSize ?? 0) <= SceneFileCodec.maximumFileSize else {
                 throw SceneFileCodec.FileError.tooLarge
             }
             let original = try Data(contentsOf: url)
@@ -70,7 +72,8 @@ private func runSceneCLI() throws -> Int32 {
             guard try JSONSerialization.jsonObject(with: json) is [String: Any] else {
                 throw CLIError.message("Scene JSON must be an object.")
             }
-            if SceneFileCodec.isCompressed(original) {
+            // Files in the earlier private envelope are rewritten as gzip.
+            if SceneFileCodec.isGzip(original) {
                 skipped += 1
                 print("SKIP already compressed: \(url.path)")
                 continue
@@ -81,7 +84,7 @@ private func runSceneCLI() throws -> Int32 {
                 print("SKIP no size savings: \(url.path)")
                 continue
             }
-            guard try SceneFileCodec.jsonData(from: compressed) == original else {
+            guard try SceneFileCodec.jsonData(from: compressed) == json else {
                 throw CLIError.message("Lossless verification failed; original preserved.")
             }
             if !dryRun {
@@ -93,13 +96,14 @@ private func runSceneCLI() throws -> Int32 {
             }
             converted += 1
             savings += original.count - compressed.count
-            print("\(dryRun ? "WOULD COMPRESS" : "COMPRESSED") \(url.path): \(original.count) → \(compressed.count) bytes")
+            let verb = SceneFileCodec.isCompressed(original) ? "CONVERT" : "COMPRESS"
+            print("\(dryRun ? "WOULD \(verb)" : "\(verb)ED") \(url.path): \(original.count) → \(compressed.count) bytes")
         } catch {
             failed += 1
             reportError("ERROR \(url.path): \(error.localizedDescription)")
         }
     }
-    print("\(dryRun ? "Dry run: " : "")\(converted) \(dryRun ? "would compress" : "compressed"), \(skipped) skipped, \(failed) failed; \(savings) bytes \(dryRun ? "would be saved" : "saved").")
+    print("\(dryRun ? "Dry run: " : "")\(converted) \(dryRun ? "would compress" : "compressed"), \(skipped) skipped, \(failed) failed; net size change \(savings > 0 ? "-" : "+")\(abs(savings)) bytes.")
     return failed == 0 ? 0 : 1
 }
 

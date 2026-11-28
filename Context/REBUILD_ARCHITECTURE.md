@@ -936,7 +936,7 @@ builds.
 
 ### 12.8 Animate tab (Scenes)
 
-Play/Edit mode picker, scene list (name, thumbnail, play/edit/select), Infinite Zoom
+Play/Edit mode picker, scene list (name, play/edit/select), Infinite Zoom
 card (toggle + signed speed slider, −max…+max, 0 = stationary).
 
 → Infinite Zoom's signed speed is a catalog param feeding `ScaleContext` (§6.3)
@@ -960,7 +960,7 @@ rebuild they're one editor, two filters.
 Sub-tabs: **Display** (visionOS platform toggle+radius, dominant hand, text size,
 iOS touch indicators, experimental/legacy toggles) · **Gestures** (full binding config)
 · **Sharing** (Siri shortcuts, scene/animation share) · **Export** (save scene/preset,
-custom name, thumbnail, video export) · **Advanced** (force-recompile shader cache,
+custom name, video export) · **Advanced** (force-recompile shader cache,
 beta feature gates: Allow Custom Scenes, Hand Effects Beta).
 
 **Quick Toggles** sidebar: 4-col grid of one-tap toggles spanning Formula, Lighting &
@@ -1001,8 +1001,7 @@ commands and safety-relevant bindings are allowed to be non-user-editable, per �
 ### 12.13 File handling
 
 Open `.threshscene` / `.threshanim` / `.threshfx` from Finder or Siri; Quick Look
-thumbnail + interactive preview extension; Save sheet (reset location / named preset /
-named preset with thumbnail).
+thumbnail + interactive preview extension; Save sheet (reset location / named preset).
 
 → Unchanged in spirit — §7.1/§7.4's envelope format is designed to keep this flow
 intact; Quick Look becomes trivial once the headless harness (§9) already renders

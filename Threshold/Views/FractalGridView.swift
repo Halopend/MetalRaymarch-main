@@ -274,7 +274,6 @@ struct FractalGridView: View {
                             subtitle: preset.embeddedFormula?.name ?? preset.fractalType.displayName,
                             detail: staticSceneDetail(for: preset),
                             systemImage: "photo",
-                            thumbnailData: preset.thumbnailData,
                             tags: preset.tags,
                             hasCustomDistanceEstimator: preset.embeddedFormula != nil,
                             rating: preset.rating,
@@ -766,12 +765,12 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, thumbnailData: Data? = nil, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, revealURL: URL? = nil, action: @escaping () -> Void) -> some View {
+    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, revealURL: URL? = nil, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
                 if usesListLayout {
                     HStack(alignment: .top, spacing: 10) {
-                        sceneCardIcon(systemImage: systemImage, thumbnailData: thumbnailData)
+                        sceneCardIcon(systemImage: systemImage)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -791,7 +790,7 @@ struct FractalGridView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 8) {
-                    sceneCardIcon(systemImage: systemImage, thumbnailData: thumbnailData)
+                    sceneCardIcon(systemImage: systemImage)
 
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
@@ -894,34 +893,10 @@ struct FractalGridView: View {
         hasCustomDistanceEstimator ? "Custom DE · \(detail)" : detail
     }
 
-    @ViewBuilder
-    private func sceneCardIcon(systemImage: String, thumbnailData: Data?) -> some View {
-        if let thumbnailData,
-           let image = FractalPreset(id: UUID(), name: "Preview", thumbnailData: thumbnailData).thumbnailImage {
-            #if os(visionOS) || os(iOS)
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 40, height: 30)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1))
-            #elseif os(macOS)
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 40, height: 30)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1))
-            #else
-            Image(systemName: systemImage)
-                .font(.subheadline)
-                .frame(width: 18)
-            #endif
-        } else {
-            Image(systemName: systemImage)
-                .font(.subheadline)
-                .frame(width: 18)
-        }
+    private func sceneCardIcon(systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .font(.subheadline)
+            .frame(width: 18)
     }
 }
 
@@ -1071,9 +1046,8 @@ private struct StaticSceneSettingsView: View {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         var document = try JSONSerialization.jsonObject(with: encoder.encode(preset)) as! [String: Any]
-        // Keep image data out of the editor and make typed state authoritative,
-        // so legacy compatibility fields cannot undo edits to sceneState.
-        document.removeValue(forKey: "thumbnailData")
+        // Make typed state authoritative, so legacy compatibility fields
+        // cannot undo edits to sceneState.
         if preset.sceneState != nil {
             document["canonicalStateOnly"] = true
         }
@@ -1096,7 +1070,6 @@ private struct StaticSceneSettingsView: View {
         }
         edited.categoryPath = preset.categoryPath
         edited.createdAt = preset.createdAt
-        edited.thumbnailData = preset.thumbnailData
         preset = edited
     }
 

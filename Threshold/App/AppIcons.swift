@@ -92,7 +92,6 @@ enum AppIcons {
     static let person3Fill = "person.3.fill"
     static let personSlash = "person.slash"
     static let photo = "photo"
-    static let photoBadgePlus = "photo.badge.plus"
     static let pin = "pin"
     static let pinFill = "pin.fill"
     static let playCircleFill = "play.circle.fill"

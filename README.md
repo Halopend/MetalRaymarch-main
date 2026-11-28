@@ -27,15 +27,23 @@ Try Threshold on Apple platforms through TestFlight:
 
 ## Scene file storage
 
-New `.thresh` and `.threshanim` files use LZFSE compression when it reduces size.
-Readers detect the format by contents, so existing plain JSON files and legacy
-extensions remain supported. Existing files are converted when saved; the scene
-editor continues to display readable JSON. Older app releases cannot open the
-compressed representation.
+New `.thresh` and `.threshanim` files are gzip-compressed JSON when that reduces
+size. Readers detect the format by contents, so existing plain JSON files and
+legacy extensions remain supported. Existing files are converted when saved; the
+scene editor continues to display readable JSON.
 
-The binary envelope is `THRSCN01` (8 bytes), the uncompressed JSON length
-(8 bytes, unsigned big endian), a SHA-256 digest of the JSON (32 bytes), then
-the LZFSE payload. Decoding is capped at 64 MiB and checks the length and digest.
+A compressed file is a standard gzip member (RFC 1952) with nothing else around
+it, so any gzip tool reads it without this app:
+
+```sh
+gzip -dc < "My Scene.thresh" | python3 -m json.tool
+```
+
+Decoding is capped at 64 MiB and checks each gzip member's length and CRC-32.
+Multi-member gzip and trailing zero padding are accepted, as `gzip` itself does.
+Files saved by development builds in the earlier private `THRSCN01` envelope
+(LZFSE with a SHA-256 digest) still open and become gzip when saved again; app
+builds from before the switch to gzip cannot open gzip scenes.
 Formula files, internal JSON backups and checkpoints remain plain JSON.
 
 To convert existing files in a folder from the command line (macOS with Xcode):
@@ -47,7 +55,8 @@ Scripts/scenes.sh compress "/path/to/Scenes" --recursive
 
 Omit `--recursive` to process only the folder itself. Conversion keeps filenames
 and exact JSON contents, verifies lossless decoding, and replaces each file
-atomically. Already compressed files are verified and skipped. Invalid files
+atomically. Gzip files are verified and skipped; files in the earlier `THRSCN01`
+envelope are rewritten as gzip. Invalid files
 remain untouched; other files continue processing. Exit codes: `0` success,
 `1` file/traversal failures, `2` invalid arguments or folder. CLI regression checks:
 `python3 Scripts/test_scene_cli.py`.

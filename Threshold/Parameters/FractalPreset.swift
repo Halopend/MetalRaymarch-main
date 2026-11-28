@@ -2,22 +2,16 @@
 //  FractalPreset.swift
 //  Threshold
 //
-//  Represents a saved preset with all render settings and a preview image.
+//  Represents a saved preset with all render settings.
 //  Extracted from PresetManager.swift for single-responsibility.
 //
 
 import SwiftUI
 import Foundation
-import ImageIO
 import simd
 import CryptoKit
 import Compression
-
-#if os(visionOS) || os(iOS)
-typealias PlatformImage = UIImage
-#elseif os(macOS)
-typealias PlatformImage = NSImage
-#endif
+import zlib
 
 // MARK: - Canonical scene state
 
@@ -226,7 +220,7 @@ enum PlatformVisibility: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// Represents a saved preset with all render settings and a preview image
+/// Represents a saved preset with all render settings
 struct FractalPreset: Codable, Identifiable, Sendable {
     static let currentSchemaVersion = 4
 
@@ -252,7 +246,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     /// conflict resolution in the iCloud merge. Decodes to `createdAt` for presets
     /// saved before this field existed (backward-compatible).
     var updatedAt: Date
-    var thumbnailData: Data?  // PNG image data
     var rating: Int = 0 // 0-5 stars
     
     // Common settings
@@ -412,7 +405,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var safetyBubbleFadeWidth: Float?     // SafetyBubbleConfig — edge fade width
 
     enum CodingKeys: String, CodingKey {
-        case id, name, tags, platformVisibility, categoryPath, jumpingOff, createdAt, updatedAt, thumbnailData, rating
+        case id, name, tags, platformVisibility, categoryPath, jumpingOff, createdAt, updatedAt, rating
         case fractalIterations, maxRaySteps, colorMix, colorIterations, position, scale
         case fractalType, colorScheme, colorSchemeSaturation, colorSchemeContrast, colorSchemeGamma
         case colorSchemeVibrance, colorSchemeCurve, colorSchemeShadows, colorSchemeHighlights
@@ -450,12 +443,11 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         case handAttraction
     }
     
-    init(id: UUID = UUID(), name: String, createdAt: Date = Date(), updatedAt: Date? = nil, thumbnailData: Data? = nil) {
+    init(id: UUID = UUID(), name: String, createdAt: Date = Date(), updatedAt: Date? = nil) {
         self.id = id
         self.name = name
         self.createdAt = createdAt
         self.updatedAt = updatedAt ?? createdAt
-        self.thumbnailData = thumbnailData
     }
 
     /// One typed compatibility schema owns flat-field I/O and canonical export
@@ -637,10 +629,9 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         let decodedJumpingOff = try container.decodeIfPresent(Bool.self, forKey: .jumpingOff)
         let decodedCreatedAt = try container.decode(Date.self, forKey: .createdAt)
         let decodedUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? decodedCreatedAt
-        let decodedThumbnailData = try container.decodeIfPresent(Data.self, forKey: .thumbnailData)
         let decodedRating = try container.decodeIfPresent(Int.self, forKey: .rating) ?? 0
         self.init(id: decodedID, name: decodedName, createdAt: decodedCreatedAt,
-                  updatedAt: decodedUpdatedAt, thumbnailData: decodedThumbnailData)
+                  updatedAt: decodedUpdatedAt)
         tags = rawTags.filter { !PlatformVisibility.isReservedTag($0) }
         platformVisibility = decodedPlatformVisibility
         categoryPath = decodedCategoryPath
@@ -797,7 +788,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         try container.encodeIfPresent(jumpingOff, forKey: .jumpingOff)
         try container.encode(createdAt, forKey: .createdAt)
         try container.encode(updatedAt, forKey: .updatedAt)
-        try container.encodeIfPresent(thumbnailData, forKey: .thumbnailData)
         try container.encode(rating, forKey: .rating)
         try container.encodeIfPresent(formulaParamValues, forKey: .formulaParamValues)
         try container.encodeIfPresent(tileSize, forKey: .tileSize)
@@ -916,8 +906,8 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         surfaceEffect ?? sceneState?.display.surfaceEffect ?? ((lightingMode ?? sceneState?.display.lightingMode) == .simple ? .simple(ambient: simpleAmbientFill ?? sceneState?.display.simpleAmbientFill ?? 0.16) : .standard)
     }
 
-    static func fromSettings(_ settings: RenderSettings, name: String, id: UUID = UUID(), createdAt: Date = Date(), thumbnailData: Data? = nil, embeddedFormula: EmbeddedFormula? = nil) -> FractalPreset {
-        var preset = FractalPreset(id: id, name: name, createdAt: createdAt, thumbnailData: thumbnailData)
+    static func fromSettings(_ settings: RenderSettings, name: String, id: UUID = UUID(), createdAt: Date = Date(), embeddedFormula: EmbeddedFormula? = nil) -> FractalPreset {
+        var preset = FractalPreset(id: id, name: name, createdAt: createdAt)
         let state = SceneState(capturing: settings)
         for field in Self.legacySceneFields { field.capture(&preset, state) }
 
@@ -1182,86 +1172,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         }
         #endif
     }
-
-    /// Get the thumbnail as a platform image.
-    /// Uses ImageIO to downsample to display size, avoiding full-resolution decoding.
-    private static let thumbnailMaxPixelSize: CGFloat = 240 // 120pt @2x
-    nonisolated(unsafe) private static let thumbnailCache: NSCache<NSString, PlatformImage> = {
-        let cache = NSCache<NSString, PlatformImage>()
-        // Bound orphaned data-hash entries (old payloads keep their key until
-        // evicted — content changes mint new keys).
-        cache.countLimit = 256
-        return cache
-    }()
-
-    static func clearThumbnailCache(for id: UUID) {
-        thumbnailCache.removeObject(forKey: id.uuidString as NSString)
-    }
-
-    static func clearThumbnailCache() {
-        thumbnailCache.removeAllObjects()
-    }
-
-    /// Decode thumbnail payloads into the shared digest cache, off the main
-    /// actor. Scene-card bodies call `thumbnailImage` on the main thread
-    /// during SwiftUI evaluation; with the cache warmed, a card's first
-    /// render is a hit instead of an ImageIO decode. `NSCache` is thread-safe
-    /// and every stored member is a value type, so this is callable from any
-    /// isolation. Bounded by the cache's own `countLimit`.
-    nonisolated static func prewarmThumbnailCache(for presets: [FractalPreset]) {
-        for preset in presets.prefix(thumbnailCache.countLimit) {
-            guard preset.thumbnailData != nil else { continue }
-            _ = preset.thumbnailImage
-        }
-    }
-
-    /// Stable cache key for a thumbnail payload: a digest of the BYTES, not the
-    /// preset id. Scene-card views build display-only presets with a fresh
-    /// `UUID()` per body evaluation, so the id-keyed cache missed on every
-    /// render — each card re-ran ImageIO decoding and inserted an orphaned
-    /// cache entry. Same bytes → same key → cache hit; changed bytes get a new
-    /// key, so no explicit invalidation is needed for content changes.
-    private static func thumbnailCacheKey(for data: Data) -> NSString {
-        var hasher = SHA256()
-        hasher.update(data: data)
-        let digest = hasher.finalize()
-        let hex = digest.prefix(12).map { String(format: "%02x", $0) }.joined()
-        return hex as NSString
-    }
-
-    var thumbnailImage: PlatformImage? {
-        guard let data = thumbnailData else { return nil }
-        let cacheKey = Self.thumbnailCacheKey(for: data)
-        if let cached = Self.thumbnailCache.object(forKey: cacheKey) {
-            return cached
-        }
-        guard let decoded = Self.downsampledImage(from: data) else {
-            return nil
-        }
-        Self.thumbnailCache.setObject(decoded, forKey: cacheKey, cost: data.count)
-        return decoded
-    }
-
-    private static func downsampledImage(from data: Data) -> PlatformImage? {
-        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
-        guard let source = CGImageSourceCreateWithData(data as CFData, options as CFDictionary) else {
-            return nil
-        }
-        let downsampleOptions: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: thumbnailMaxPixelSize,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true
-        ]
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, downsampleOptions as CFDictionary) else {
-            return nil
-        }
-        #if os(visionOS) || os(iOS)
-        return UIImage(cgImage: cgImage)
-        #elseif os(macOS)
-        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-        #endif
-    }
 }
 
 extension FractalPreset {
@@ -1296,13 +1206,23 @@ extension FractalPreset {
 
 // MARK: - Scene file compression
 
-/// Shared by the app and Quick Look. The magic identifies a versioned LZFSE
-/// envelope; files without it remain ordinary JSON, regardless of extension.
-/// Kept here because this source is compiled into all three targets.
+/// Shared by the app and Quick Look. Compressed scenes are ordinary gzip
+/// (RFC 1952) around the JSON document, so `gunzip`, Python's `gzip` module or
+/// any zlib binding reads them without knowing anything about this app. Files
+/// are recognised by content, never by extension: gzip, plain JSON, and the
+/// earlier private `THRSCN01` LZFSE envelope (read-only) all decode.
+/// Kept here because this source is compiled into all three targets, which
+/// is also why it uses only system libraries (Compression and zlib).
 enum SceneFileCodec {
-    private static let magic = Data("THRSCN01".utf8)
-    private static let headerSize = 48 // magic + decoded length + SHA-256
+    private static let gzipMagic = Data([0x1f, 0x8b, 0x08])
+    private static let gzipOverhead = 18 // 10-byte header + CRC-32 + length
+    private static let legacyMagic = Data("THRSCN01".utf8)
+    private static let legacyHeaderSize = 48 // magic + decoded length + SHA-256
     static let maximumJSONSize = 64 * 1024 * 1024
+    /// Largest file a reader should accept. Gzip from other tools can exceed
+    /// its JSON (stored blocks add 5 bytes per 64 KiB, plus optional header
+    /// fields), so this leaves slack; the decoded size is capped separately.
+    static let maximumFileSize = maximumJSONSize + 1024 * 1024
 
     enum FileError: LocalizedError {
         case tooLarge, invalidCompressedFile
@@ -1314,15 +1234,21 @@ enum SceneFileCodec {
         }
     }
 
+    /// True for the standard gzip representation written by this codec.
+    static func isGzip(_ data: Data) -> Bool {
+        data.starts(with: gzipMagic)
+    }
+
+    /// True for any compressed representation this codec reads.
     static func isCompressed(_ data: Data) -> Bool {
-        data.starts(with: magic)
+        isGzip(data) || data.starts(with: legacyMagic)
     }
 
     static func encode<T: Encodable>(_ value: T, encoder: JSONEncoder) throws -> Data {
-        // Indentation makes repeated compatibility fields differ by nesting
-        // depth and noticeably worsens LZFSE's output. Keep the full document,
-        // but encode it compactly before compression. Copy the configuration:
-        // callers also reuse their encoder for human-readable JSON backups.
+        // Indentation only adds bytes for the compressor to remove again. Keep
+        // the full document, but encode it compactly before compression. Copy
+        // the configuration: callers also reuse their encoder for
+        // human-readable JSON backups.
         let compact = JSONEncoder()
         compact.outputFormatting = encoder.outputFormatting.subtracting(.prettyPrinted)
         compact.dateEncodingStrategy = encoder.dateEncodingStrategy
@@ -1341,39 +1267,113 @@ enum SceneFileCodec {
         guard json.count <= maximumJSONSize else { throw FileError.tooLarge }
         guard !json.isEmpty else { return json }
         let capacity = json.count + json.count / 8 + 1024
-        var compressed = Data(count: capacity)
-        let count = compressed.withUnsafeMutableBytes { destination in
+        var deflated = Data(count: capacity)
+        // COMPRESSION_ZLIB is a raw DEFLATE stream (RFC 1951), which is
+        // exactly the body a gzip member carries.
+        let count = deflated.withUnsafeMutableBytes { destination in
             json.withUnsafeBytes { source in
                 compression_encode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, capacity,
-                    source.bindMemory(to: UInt8.self).baseAddress!, json.count, nil, COMPRESSION_LZFSE)
+                    source.bindMemory(to: UInt8.self).baseAddress!, json.count, nil, COMPRESSION_ZLIB)
             }
         }
         // Small or incompressible documents can stay JSON. Detection is by
         // content, so both representations remain interchangeable.
-        guard count > 0, count + headerSize < json.count else { return json }
-        var result = magic
-        let length = UInt64(json.count)
-        for shift in stride(from: 56, through: 0, by: -8) {
-            result.append(UInt8(truncatingIfNeeded: length >> shift))
-        }
-        result.append(contentsOf: SHA256.hash(data: json))
-        result.append(compressed.prefix(count))
+        guard count > 0, count + gzipOverhead < json.count else { return json }
+        // Deflate, no flags, no timestamp (identical input gives identical
+        // bytes), no extra flags, OS unknown.
+        var result = Data([0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff])
+        result.append(deflated.prefix(count))
+        appendLittleEndian(crc32(json), to: &result)
+        appendLittleEndian(UInt32(truncatingIfNeeded: json.count), to: &result)
         return result
     }
 
     static func jsonData(from data: Data) throws -> Data {
-        guard data.count <= maximumJSONSize + headerSize else { throw FileError.tooLarge }
-        guard isCompressed(data) else {
-            // Recognize the envelope family, so future versions fail clearly
-            // instead of being mistaken for malformed JSON.
-            if data.starts(with: Data("THRSCN".utf8)) { throw FileError.invalidCompressedFile }
-            return data
+        guard data.count <= maximumFileSize else { throw FileError.tooLarge }
+        if isGzip(data) { return try gunzip(data) }
+        if data.starts(with: legacyMagic) { return try legacyJSONData(from: data) }
+        // Recognize the legacy envelope family, so unknown versions fail
+        // clearly instead of being mistaken for malformed JSON.
+        if data.starts(with: Data("THRSCN".utf8)) { throw FileError.invalidCompressedFile }
+        return data
+    }
+
+    // MARK: gzip (RFC 1952)
+
+    /// Decodes a gzip file with the system zlib, which parses every header
+    /// field and verifies each member's CRC-32 and length. Accepts several
+    /// members (RFC 1952 section 2.2) and trailing zero padding, as gzip and
+    /// Python's gzip module do; any other trailing bytes are rejected. Output
+    /// is capped as it is produced, never trusting the declared length.
+    private static func gunzip(_ data: Data) throws -> Data {
+        var stream = z_stream()
+        // 15 + 16: maximum window, gzip wrapper only.
+        guard inflateInit2_(&stream, 15 + 16, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else {
+            throw FileError.invalidCompressedFile
         }
-        guard data.count > headerSize else { throw FileError.invalidCompressedFile }
+        defer { inflateEnd(&stream) }
+        var output = Data()
+        let chunkSize = 64 * 1024
+        var chunk = [UInt8](repeating: 0, count: chunkSize)
+        try data.withUnsafeBytes { (input: UnsafeRawBufferPointer) in
+            stream.next_in = UnsafeMutablePointer(mutating: input.bindMemory(to: Bytef.self).baseAddress)
+            stream.avail_in = uInt(input.count)
+            try chunk.withUnsafeMutableBufferPointer { buffer in
+                while true {
+                    stream.next_out = buffer.baseAddress
+                    stream.avail_out = uInt(chunkSize)
+                    let status = inflate(&stream, Z_NO_FLUSH)
+                    let produced = chunkSize - Int(stream.avail_out)
+                    guard output.count + produced <= maximumJSONSize else { throw FileError.tooLarge }
+                    output.append(buffer.baseAddress!, count: produced)
+                    switch status {
+                    case Z_OK:
+                        continue
+                    case Z_STREAM_END:
+                        let rest = UnsafeRawBufferPointer(start: stream.next_in, count: Int(stream.avail_in))
+                        if rest.isEmpty || rest.allSatisfy({ $0 == 0 }) { return }
+                        guard rest.starts(with: gzipMagic), inflateReset(&stream) == Z_OK else {
+                            throw FileError.invalidCompressedFile
+                        }
+                    default:
+                        // Z_BUF_ERROR: truncated. Z_DATA_ERROR: bad header,
+                        // data, CRC or length. Z_MEM_ERROR: out of memory.
+                        throw FileError.invalidCompressedFile
+                    }
+                }
+            }
+        }
+        guard !output.isEmpty else { throw FileError.invalidCompressedFile }
+        return output
+    }
+
+    private static func appendLittleEndian(_ value: UInt32, to data: inout Data) {
+        for shift in stride(from: 0, to: 32, by: 8) {
+            data.append(UInt8(truncatingIfNeeded: value >> UInt32(shift)))
+        }
+    }
+
+    /// CRC-32 as used by gzip, zip and PNG (the system zlib's).
+    static func crc32<Bytes: DataProtocol>(_ data: Bytes) -> UInt32 {
+        var crc = zlib.crc32(0, nil, 0)
+        for region in data.regions {
+            region.withUnsafeBytes { buffer in
+                crc = zlib.crc32(crc, buffer.bindMemory(to: Bytef.self).baseAddress, uInt(buffer.count))
+            }
+        }
+        return UInt32(crc)
+    }
+
+    // MARK: Legacy THRSCN01 envelope (read-only)
+
+    /// `THRSCN01`, the decoded length (8 bytes, big endian), a SHA-256 of the
+    /// JSON, then an LZFSE payload. No longer written.
+    private static func legacyJSONData(from data: Data) throws -> Data {
+        guard data.count > legacyHeaderSize else { throw FileError.invalidCompressedFile }
         let length = data.dropFirst(8).prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         guard length > 0, length <= UInt64(maximumJSONSize) else { throw FileError.tooLarge }
         let expectedSize = Int(length)
-        let payload = Data(data.dropFirst(headerSize))
+        let payload = Data(data.dropFirst(legacyHeaderSize))
         var json = Data(count: expectedSize)
         let count = json.withUnsafeMutableBytes { destination in
             payload.withUnsafeBytes { source in

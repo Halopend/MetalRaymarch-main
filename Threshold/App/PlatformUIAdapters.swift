@@ -6,23 +6,6 @@ import AppKit
 import UIKit
 #endif
 
-/// Native image encoding kept out of reusable SwiftUI controls.
-enum PlatformImageEncodingAdapter {
-    @MainActor
-    static func pngData<Content: View>(for content: Content, scale: CGFloat = 2) -> Data? {
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = scale
-        #if os(macOS)
-        guard let image = renderer.nsImage,
-              let tiffData = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiffData) else { return nil }
-        return bitmap.representation(using: .png, properties: [:])
-        #else
-        return renderer.uiImage?.pngData()
-        #endif
-    }
-}
-
 /// Platform accessibility announcement seam used by shared views.
 enum PlatformAccessibilityAdapter {
     @MainActor

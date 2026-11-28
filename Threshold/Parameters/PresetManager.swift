@@ -752,7 +752,6 @@ class PresetManager {
                     self.loadingStatus = .init(title: "Loading scenes…", completed: completed, total: total)
                 }
             }
-            if !Task.isCancelled { FractalPreset.prewarmThumbnailCache(for: result.records) }
             print("📂 Preset filesystem scan: files=\(result.fileCount), decoded=\(result.decodedCount), reused=\(result.reusedCount), elapsed=\(started.duration(to: .now)), cancelled=\(result.cancelled)")
             return result
         }
@@ -900,9 +899,9 @@ class PresetManager {
 
     /// Save current settings as a new preset.
     @discardableResult
-    func savePreset(name: String, settings: RenderSettings, thumbnailData: Data? = nil,
+    func savePreset(name: String, settings: RenderSettings,
                     embeddedFormula: EmbeddedFormula? = nil) -> PresetSaveResult {
-        let preset = FractalPreset.fromSettings(settings, name: name, thumbnailData: thumbnailData, embeddedFormula: embeddedFormula)
+        let preset = FractalPreset.fromSettings(settings, name: name, embeddedFormula: embeddedFormula)
         presets.insert(preset, at: 0) // Add to beginning (newest first)
         let result = persist(preset)
         if case .failed = result {
@@ -945,7 +944,6 @@ class PresetManager {
             return result
         }
 
-        FractalPreset.clearThumbnailCache(for: updated.id)
         scheduleBackup()
         let priorRating = previous?.rating ?? Self.bundledPresetsCache?.first(where: { $0.id == updated.id })?.rating
         if priorRating != updated.rating {
@@ -959,7 +957,6 @@ class PresetManager {
     func deletePreset(_ preset: FractalPreset) {
         presets.removeAll { $0.id == preset.id }
         pendingRootWrites.removeValue(forKey: preset.id)
-        FractalPreset.clearThumbnailCache(for: preset.id)
         if let root = storeRoot {
             invalidatePresetReloadForLocalMutation()
             documents.remove(ids: [preset.id], root: root)
@@ -982,7 +979,6 @@ class PresetManager {
         if !removed.isEmpty { invalidatePresetReloadForLocalMutation() }
         for preset in removed {
             pendingRootWrites.removeValue(forKey: preset.id)
-            FractalPreset.clearThumbnailCache(for: preset.id)
             if let root = storeRoot {
                 documents.remove(ids: [preset.id], root: root)
             } else {
@@ -1046,7 +1042,6 @@ class PresetManager {
             return result
         }
         scheduleBackup()
-        FractalPreset.clearThumbnailCache(for: preset.id)
         UsageAnalytics.shared.trackPresetSaved(preset: preset)
         return result
     }

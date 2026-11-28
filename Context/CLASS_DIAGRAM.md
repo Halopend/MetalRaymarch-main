@@ -471,7 +471,7 @@ classDiagram
     class PresetManager {
         +presets : FractalPreset[]
         -pendingSaveTask : SaveTask?
-        +savePreset(name, settings, thumbnail, embeddedFormula) void
+        +savePreset(name, settings, embeddedFormula) void
         +deletePreset(preset) void
         +loadPreset(preset, into, includePerformance, resetEnvironment) void
         +importPreset(fromURL) FractalPreset?
@@ -484,7 +484,6 @@ classDiagram
         +id : UUID
         +name : String
         +createdAt : Date
-        +thumbnailData : Data?
         +fractalType : FractalModelType
         +position : SIMD3~Float~
         +fractalScale : Float

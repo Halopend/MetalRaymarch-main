@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """End-to-end CLI checks against a temporary folder; no user scenes are edited."""
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -40,7 +41,8 @@ class SceneCLITests(unittest.TestCase):
 
             result = run()
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertTrue(first.read_bytes().startswith(b"THRSCN01"))
+            # Converted files are ordinary gzip, readable without the app.
+            self.assertEqual(gzip.decompress(first.read_bytes()), original)
             self.assertEqual(second.read_bytes(), original)
 
             damaged = folder / "Damaged.thresh"
@@ -51,7 +53,7 @@ class SceneCLITests(unittest.TestCase):
             invalid.write_bytes(b"not JSON")
             result = run("--recursive")
             self.assertEqual(result.returncode, 1)
-            self.assertTrue(second.read_bytes().startswith(b"THRSCN01"))
+            self.assertEqual(gzip.decompress(second.read_bytes()), original)
             self.assertEqual(damaged.read_bytes(), bytes(corrupt))
             self.assertEqual(invalid.read_bytes(), b"not JSON")
             self.assertIn("2 failed", result.stdout)

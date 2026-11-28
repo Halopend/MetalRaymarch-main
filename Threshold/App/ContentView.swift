@@ -531,8 +531,6 @@ struct ContentView: View {
                         saveCurrentAsResetDefaults()
                     case .presetCustomName:
                         saveCurrentAsPreset(named: customName)
-                    case .presetWithPreview:
-                        saveCurrentAsPreset(named: customName, includeGeneratedPreview: true)
                     }
                     showSaveDestinationSheet = false
                 },
@@ -702,14 +700,13 @@ struct ContentView: View {
         showSaveConfirmation("Reset point updated")
     }
 
-    private func saveCurrentAsPreset(named providedName: String? = nil, includeGeneratedPreview: Bool = false) {
+    private func saveCurrentAsPreset(named providedName: String? = nil) {
         let autoName = "Preset \(Self.presetDateFormatter.string(from: Date()))"
         let presetName = providedName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalName = (presetName?.isEmpty == false) ? (presetName ?? autoName) : autoName
         let result = appModel.presetManager.savePreset(
             name: finalName,
             settings: appModel.renderSettings,
-            thumbnailData: includeGeneratedPreview ? generatedPresetPreviewData(named: finalName) : nil,
             embeddedFormula: appModel.activeEmbeddedFormula
         )
         switch result {
@@ -733,15 +730,6 @@ struct ContentView: View {
                 saveConfirmationMessage = nil
             }
         }
-    }
-
-    func generatedPresetPreviewData(named name: String) -> Data? {
-        PresetPreviewGenerator.makePNGData(
-            name: name,
-            fractalType: appModel.renderSettings.fractalType,
-            gradientState: appModel.renderSettings.gradientState,
-            lightingPreset: appModel.renderSettings.lightingPreset
-        )
     }
 
     private func previewExternalFile(_ request: ExternalFileImportRequest) {
@@ -1951,8 +1939,7 @@ struct ContentView: View {
 
 // MARK: - Extracted Components
 //
-// ResetControl, SaveControl, PresetPreviewGenerator,
-// PresetPreviewCard, SaveDestinationSheet, ExternalFileImportSheet, and
+// ResetControl, SaveControl, SaveDestinationSheet, ExternalFileImportSheet, and
 // FPSIndicatorView moved to ContentViewComponents.swift (Phase 3 refactor).
 // The platform-gated View helpers (thresholdGlassBackground, etc.) moved to
 // ContentViewModifiers.swift.

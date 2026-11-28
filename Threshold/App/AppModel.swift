@@ -1437,15 +1437,13 @@ class AppModel {
     }
 
     func rememberActiveResetPreset(_ preset: FractalPreset) {
-        var snapshot = FractalPreset.fromSettings(
+        activeResetPreset = FractalPreset.fromSettings(
             renderSettings,
             name: preset.name,
             id: preset.id,
             createdAt: preset.createdAt,
             embeddedFormula: activeEmbeddedFormula
         )
-        snapshot.thumbnailData = nil
-        activeResetPreset = snapshot
     }
 
     /// Capture the CURRENT settings as the reset target — used when the user
@@ -1454,13 +1452,11 @@ class AppModel {
     /// to the freshly-selected type instead of the previously-loaded scene's
     /// type ("reset should also work for last fractal type selected").
     func rememberActiveResetPresetFromCurrent(name: String = "__typeDefault__") {
-        var snapshot = FractalPreset.fromSettings(
+        activeResetPreset = FractalPreset.fromSettings(
             renderSettings,
             name: name,
             embeddedFormula: activeEmbeddedFormula
         )
-        snapshot.thumbnailData = nil
-        activeResetPreset = snapshot
     }
 
     /// Optional side-effects to run around a scene load. Defaults match the
@@ -1628,7 +1624,7 @@ class AppModel {
         refreshMenuInteractionState()
     }
 
-    /// Capture a screenshot for preset thumbnails
+    /// Capture a screenshot of the current render.
     func captureScreenshot() async -> Data? {
         return await captureScreenshotHandler?()
     }

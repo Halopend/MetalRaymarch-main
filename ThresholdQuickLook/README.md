@@ -23,8 +23,7 @@ Handles all five document UTIs (declared in `Threshold/App/Info.plist`):
 | `.threshanimv` | `…threshold.music-animation` | Info card (M3) |
 | `.threshfx` | `…threshold.formula` | Info card (embedded-Metal render = M3) |
 
-Fallback order for scenes: **live render → embedded `thumbnailData` PNG →
-branded info card**, so a preview is never blank.
+Fallback order for scenes: **live render → branded info card**, so a preview is never blank.
 
 ## How the live render works
 

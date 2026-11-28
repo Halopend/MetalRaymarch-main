@@ -297,7 +297,6 @@ enum SettingsSubTab: String, CaseIterable, Identifiable, Codable, Hashable, Send
 enum SaveChoice {
     case resetLocation
     case presetCustomName
-    case presetWithPreview
 }
 
 // RendererModeOption was removed with the Renderer Mode picker: the product
