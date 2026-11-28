@@ -31,7 +31,6 @@ extension Renderer {
     static func buildRenderPipelineWithDevice(device: MTLDevice,
                                               layerRenderer: LayerRenderer,
                                               rasterSampleCount: Int,
-                                              mtlVertexDescriptor: MTLVertexDescriptor,
                                               colorFormat: MTLPixelFormat? = nil,
                                               depthFormat: MTLPixelFormat? = nil,
                                               vertexFunctionName: String = "vertexShader",
@@ -42,7 +41,7 @@ extension Renderer {
                                               archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
         try buildRenderPipelineWithDevice(
             device: device, target: CompositorRenderTarget(layerRenderer: layerRenderer),
-            rasterSampleCount: rasterSampleCount, mtlVertexDescriptor: mtlVertexDescriptor,
+            rasterSampleCount: rasterSampleCount,
             colorFormat: colorFormat, depthFormat: depthFormat,
             vertexFunctionName: vertexFunctionName, fragmentFunctionName: fragmentFunctionName,
             usesVertexAmplification: usesVertexAmplification, functionConstants: functionConstants,
@@ -52,7 +51,6 @@ extension Renderer {
     static func buildRenderPipelineWithDevice(device: MTLDevice,
                                               target: CompositorRenderTarget,
                                               rasterSampleCount: Int,
-                                              mtlVertexDescriptor: MTLVertexDescriptor,
                                               colorFormat: MTLPixelFormat? = nil,
                                               depthFormat: MTLPixelFormat? = nil,
                                               vertexFunctionName: String = "vertexShader",
@@ -86,7 +84,8 @@ extension Renderer {
         pipelineDescriptor.label = functionConstants != nil ? "RenderPipeline_Specialized" : "RenderPipeline"
         pipelineDescriptor.vertexFunction = vertexFunction
         pipelineDescriptor.fragmentFunction = fragmentFunction
-        pipelineDescriptor.vertexDescriptor = mtlVertexDescriptor
+        // No vertex descriptor: the vertex shader generates a fullscreen
+        // triangle from [[vertex_id]] (VertexShaders.h).
         pipelineDescriptor.rasterSampleCount = rasterSampleCount
 
         pipelineDescriptor.colorAttachments[0].pixelFormat = colorFormat ?? target.colorFormat
@@ -117,14 +116,13 @@ extension Renderer {
     static func buildSpecializedPipeline(device: MTLDevice,
                                          layerRenderer: LayerRenderer,
                                          rasterSampleCount: Int,
-                                         mtlVertexDescriptor: MTLVertexDescriptor,
                                          identity: FragmentPipelineIdentity?,
                                          fragmentFunctionName: String = "fragmentShader",
                                          library: MTLLibrary? = nil,
                                          archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
         try buildSpecializedPipeline(
             device: device, target: CompositorRenderTarget(layerRenderer: layerRenderer),
-            rasterSampleCount: rasterSampleCount, mtlVertexDescriptor: mtlVertexDescriptor,
+            rasterSampleCount: rasterSampleCount,
             identity: identity, fragmentFunctionName: fragmentFunctionName,
             library: library, archive: archive)
     }
@@ -132,7 +130,6 @@ extension Renderer {
     static func buildSpecializedPipeline(device: MTLDevice,
                                          target: CompositorRenderTarget,
                                          rasterSampleCount: Int,
-                                         mtlVertexDescriptor: MTLVertexDescriptor,
                                          identity: FragmentPipelineIdentity?,
                                          fragmentFunctionName: String = "fragmentShader",
                                          library: MTLLibrary? = nil,
@@ -141,7 +138,6 @@ extension Renderer {
             device: device,
             target: target,
             rasterSampleCount: rasterSampleCount,
-            mtlVertexDescriptor: mtlVertexDescriptor,
             fragmentFunctionName: fragmentFunctionName,
             functionConstants: mainPassConstants(identity: identity),
             library: library,

@@ -33,7 +33,7 @@ struct PreparedFormulaActivationTests {
             let box = CustomShaderSession(compiler: compiler)
             let builder = ViewportSpecializedPipelineBuilder(device: device,
                 colorPixelFormat: .rgba16Float, depthPixelFormat: .depth32Float,
-                vertexDescriptor: MTLVertexDescriptor(), cache: ViewportSpecializedPipelineCache())
+                cache: ViewportSpecializedPipelineCache())
             var older = FractalPrimitiveKind.sphere.formula
             older.metalSource += "\n// WAIT_FOR_NEWER"
             let waitingFormula = older
@@ -73,7 +73,7 @@ struct PreparedFormulaActivationTests {
         let cache = ViewportSpecializedPipelineCache()
         let builder = ViewportSpecializedPipelineBuilder(device: device,
             colorPixelFormat: .rgba16Float, depthPixelFormat: .depth32Float,
-            vertexDescriptor: MTLVertexDescriptor(), cache: cache)
+            cache: cache)
         var formula = FractalPrimitiveKind.sphere.formula
         try await box.activate(formula, device: device, builder: builder)
         let ready = box.snapshot()

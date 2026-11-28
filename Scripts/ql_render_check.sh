@@ -75,7 +75,7 @@ echo "    ${#FILES[@]} swift files"
 echo "==> compiling render-check tool (-Onone, asserts active)"
 xcrun -sdk macosx swiftc -Onone -g -target arm64-apple-macos26.0 \
   -import-objc-header "$REPO/Threshold/Rendering/ShaderTypes.h" \
-  -framework Metal -framework MetalKit -framework ModelIO -framework AppKit \
+  -framework Metal -framework MetalKit -framework AppKit \
   "${FILES[@]}" -o "$BUILD/render-check"
 
 echo "==> rendering all bundled scenes"

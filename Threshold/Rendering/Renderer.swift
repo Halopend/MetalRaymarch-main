@@ -7,7 +7,6 @@
 
 @preconcurrency import CompositorServices
 @preconcurrency import Metal
-import MetalKit
 import simd
 import ARKit
 import QuartzCore
@@ -121,7 +120,6 @@ actor Renderer {
     let marchGuide: MarchGuide
 
     let rasterSampleCount: Int = 1
-    let mtlVertexDescriptor: MTLVertexDescriptor  // Stored for pipeline building
     var hasLoggedFoveationAvailability = false
     var hasLoggedWorldTrackingWarning = false
     var hasLoggedDeviceAnchorInfo = false
@@ -233,16 +231,6 @@ actor Renderer {
     
     var lastImmersiveSpaceState: AppModel.ImmersiveSpaceState?
 
-    var mesh: MTKMesh
-    
-    // Cached mesh vertex layout — avoids per-frame enumeration + type-casting of MDLVertexBufferLayout
-    struct CachedMeshBinding {
-        let bufferIndex: Int
-        let buffer: MTLBuffer
-        let offset: Int
-    }
-    var cachedMeshBindings: [CachedMeshBinding] = []
-
     let arSession: ARKitSession
     let worldTracking: WorldTrackingProvider
     var handTracking: HandTrackingProvider?
@@ -350,31 +338,22 @@ actor Renderer {
 
         uniforms = UnsafeMutableRawPointer(dynamicUniformBuffer.contents()).bindMemory(to:UniformsArray.self, capacity:1)
 
-        let mtlVertexDescriptor = Renderer.buildMetalVertexDescriptor()
-        self.mtlVertexDescriptor = mtlVertexDescriptor
-
+        // The main pass is one fullscreen triangle: every pixel of each eye is
+        // shaded exactly once and writes its own depth (reverse-Z: hits, misses
+        // at the far value 1e-7, see fragmentMain), so there is nothing to
+        // occlude and the test must never reject a fragment. `.always` replaces
+        // `.less` against a 1.0 clear, which passed only because no written
+        // depth reaches 1.0 — and 1.0 is the NEAR plane in reverse-Z, the wrong
+        // value for any pixel the pass did not write (the clear is now the far
+        // value 0; configureDirectRenderTargets).
         let depthStateDescriptor = MTLDepthStencilDescriptor()
-        depthStateDescriptor.depthCompareFunction = MTLCompareFunction.less
+        depthStateDescriptor.depthCompareFunction = MTLCompareFunction.always
         depthStateDescriptor.isDepthWriteEnabled = true
         guard let depthState = device.makeDepthStencilState(descriptor: depthStateDescriptor) else {
             if RENDERER_DEBUG { print("❌ Failed to create depth stencil state") }
             return nil
         }
         self.depthState = depthState
-
-        do {
-            mesh = try Renderer.buildMesh(device: device, mtlVertexDescriptor: mtlVertexDescriptor)
-        } catch {
-            if RENDERER_DEBUG { print("❌ Unable to build MetalKit Mesh: \(error)") }
-            return nil
-        }
-
-        // Pre-compute mesh vertex layout bindings (avoids per-frame enumeration + type-cast)
-        for (index, element) in mesh.vertexDescriptor.layouts.enumerated() {
-            guard let layout = element as? MDLVertexBufferLayout, layout.stride != 0 else { continue }
-            let buf = mesh.vertexBuffers[index]
-            cachedMeshBindings.append(CachedMeshBinding(bufferIndex: index, buffer: buf.buffer, offset: buf.offset))
-        }
 
         worldTracking = WorldTrackingProvider()
         handTracking = HandTrackingProvider()
@@ -642,30 +621,6 @@ actor Renderer {
         appModel.setActiveRenderLoopTask(renderLoopTask, id: renderLoopID)
     }
     
-    static func buildMetalVertexDescriptor() -> MTLVertexDescriptor {
-        // Create a Metal vertex descriptor specifying how vertices will by laid out for input into our render
-        //   pipeline and how we'll layout our Model IO vertices
-
-        let mtlVertexDescriptor = MTLVertexDescriptor()
-
-        mtlVertexDescriptor.attributes[VertexAttribute.position.rawValue].format = MTLVertexFormat.float3
-        mtlVertexDescriptor.attributes[VertexAttribute.position.rawValue].offset = 0
-        mtlVertexDescriptor.attributes[VertexAttribute.position.rawValue].bufferIndex = BufferIndex.meshPositions.rawValue
-
-        mtlVertexDescriptor.attributes[VertexAttribute.texcoord.rawValue].format = MTLVertexFormat.float2
-        mtlVertexDescriptor.attributes[VertexAttribute.texcoord.rawValue].offset = 0
-        mtlVertexDescriptor.attributes[VertexAttribute.texcoord.rawValue].bufferIndex = BufferIndex.meshGenerics.rawValue
-
-        mtlVertexDescriptor.layouts[BufferIndex.meshPositions.rawValue].stride = 12
-        mtlVertexDescriptor.layouts[BufferIndex.meshPositions.rawValue].stepRate = 1
-        mtlVertexDescriptor.layouts[BufferIndex.meshPositions.rawValue].stepFunction = MTLVertexStepFunction.perVertex
-
-        mtlVertexDescriptor.layouts[BufferIndex.meshGenerics.rawValue].stride = 8
-        mtlVertexDescriptor.layouts[BufferIndex.meshGenerics.rawValue].stepRate = 1
-        mtlVertexDescriptor.layouts[BufferIndex.meshGenerics.rawValue].stepFunction = MTLVertexStepFunction.perVertex
-
-        return mtlVertexDescriptor
-    }
 
     // Pipeline cache telemetry (debug-only logging in selection paths)
     var renderPipelineCacheHits: Int = 0
@@ -691,32 +646,6 @@ actor Renderer {
     var lastSelectedPipeline: MTLRenderPipelineState?
     var lastSelectedIsSpecialized: Bool = false
     
-    static func buildMesh(device: MTLDevice,
-                          mtlVertexDescriptor: MTLVertexDescriptor) throws -> MTKMesh {
-        /// Create and condition mesh data to feed into a pipeline using the given vertex descriptor
-
-        let metalAllocator = MTKMeshBufferAllocator(device: device)
-
-        let mdlMesh = MDLMesh.newEllipsoid(withRadii: .init(repeating: 100),
-                                           radialSegments: 64,
-                                           verticalSegments: 32,
-                                           geometryType: .triangles,
-                                           inwardNormals: false,
-                                           hemisphere: false,
-                                           allocator: metalAllocator)
-
-        let mdlVertexDescriptor = MTKModelIOVertexDescriptorFromMetal(mtlVertexDescriptor)
-
-        guard let attributes = mdlVertexDescriptor.attributes as? [MDLVertexAttribute] else {
-            throw RendererError.badVertexDescriptor
-        }
-        attributes[VertexAttribute.position.rawValue].name = MDLVertexAttributePosition
-        attributes[VertexAttribute.texcoord.rawValue].name = MDLVertexAttributeTextureCoordinate
-
-        mdlMesh.vertexDescriptor = mdlVertexDescriptor
-
-        return try MTKMesh(mesh:mdlMesh, device:device)
-    }
 
     func renderFrame() {
         /// Per frame updates hare
@@ -1006,11 +935,10 @@ actor Renderer {
         renderEncoder.label = "Primary Render Encoder"
         if let guideParams { marchGuide.bind(to: renderEncoder, params: guideParams) }
 
-        renderEncoder.pushDebugGroup("Draw Box")
+        renderEncoder.pushDebugGroup("Draw Raymarch")
 
-        renderEncoder.setCullMode(.front)
-
-        renderEncoder.setFrontFacing(.counterClockwise)
+        // One fullscreen triangle (VertexShaders.h); never cull it.
+        renderEncoder.setCullMode(.none)
 
         renderEncoder.setRenderPipelineState(prepared.pipeline)
         // Fallback-pipeline frames are not steady-state cost for the governor.
@@ -1055,17 +983,7 @@ actor Renderer {
         renderEncoder.setViewports(viewports)
         applyVertexAmplificationIfNeeded(to: renderEncoder, viewCount: viewports.count)
 
-        for binding in cachedMeshBindings {
-            renderEncoder.setVertexBuffer(binding.buffer, offset: binding.offset, index: binding.bufferIndex)
-        }
-
-        for submesh in mesh.submeshes {
-            renderEncoder.drawIndexedPrimitives(type: submesh.primitiveType,
-                                                indexCount: submesh.indexCount,
-                                                indexType: submesh.indexType,
-                                                indexBuffer: submesh.indexBuffer.buffer,
-                                                indexBufferOffset: submesh.indexBuffer.offset)
-        }
+        renderEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
         renderEncoder.popDebugGroup()
 
@@ -1199,7 +1117,6 @@ actor Renderer {
         guard !hasStopped, genericFragmentTask == nil, CACurrentMediaTime() >= genericFragmentRetryAfter else { return nil }
         let device = device
         nonisolated(unsafe) let layer = layerRenderer
-        nonisolated(unsafe) let vertexDescriptor = mtlVertexDescriptor
         let samples = rasterSampleCount
         let archive = pipelineArchiveTask()
         genericFragmentTask = Task.detached(priority: .utility) { [weak self] in
@@ -1207,7 +1124,7 @@ actor Renderer {
             guard !Task.isCancelled else { return }
             let pipeline = try? Renderer.buildSpecializedPipeline(
                 device: device, layerRenderer: layer, rasterSampleCount: samples,
-                mtlVertexDescriptor: vertexDescriptor, identity: nil, archive: archive
+                identity: nil, archive: archive
             )
             await self?.installGenericFragmentPipeline(pipeline)
         }

@@ -24,7 +24,6 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
         case commandQueueCreationFailed
         case uniformBufferCreationFailed
         case depthStencilCreationFailed
-        case meshBuildFailed(String)
         case frameEncodingFailed(String)
 
         var description: String {
@@ -33,7 +32,6 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
             case .commandQueueCreationFailed:     return "Failed to create Metal command queue"
             case .uniformBufferCreationFailed:    return "Failed to create uniform buffer"
             case .depthStencilCreationFailed:     return "Failed to create depth stencil state"
-            case .meshBuildFailed(let msg):       return "Mesh build failed: \(msg)"
             case .frameEncodingFailed(let msg):   return "Frame encoding failed: \(msg)"
             }
         }

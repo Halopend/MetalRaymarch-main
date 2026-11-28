@@ -10,10 +10,6 @@ let alignedUniformsSize = (MemoryLayout<UniformsArray>.size + 0xFF) & -0x100
 // remove latency in application state. Mac has a separate resource ring.
 let maxBuffersInFlight = 2
 
-enum RendererError: Error {
-    case badVertexDescriptor
-}
-
 extension LayerRenderer.Clock.Instant.Duration {
     var timeInterval: TimeInterval {
         let nanoseconds = TimeInterval(components.attoseconds / 1_000_000_000)

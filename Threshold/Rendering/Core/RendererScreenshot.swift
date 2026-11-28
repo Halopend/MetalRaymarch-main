@@ -1,6 +1,11 @@
 import Foundation
 @preconcurrency import Metal
-import MetalKit
+import CoreGraphics
+#if os(visionOS) || os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 extension Renderer {
     /// Setup screenshot capture resources
@@ -52,9 +57,6 @@ extension Renderer {
             pipelineDescriptor.fragmentFunction = fragmentFunction
             pipelineDescriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
             pipelineDescriptor.depthAttachmentPixelFormat = .depth32Float
-
-            let mtlVertexDescriptor = Renderer.buildMetalVertexDescriptor()
-            pipelineDescriptor.vertexDescriptor = mtlVertexDescriptor
 
             let pipeline: MTLRenderPipelineState = try await withCheckedThrowingContinuation { continuation in
                 // Pipeline compilation can take long enough to starve the
@@ -147,8 +149,8 @@ extension Renderer {
         }
 
         renderEncoder.label = "Screenshot Render Encoder"
-        renderEncoder.setCullMode(.front)
-        renderEncoder.setFrontFacing(.counterClockwise)
+        // One fullscreen triangle (VertexShaders.h); never cull it.
+        renderEncoder.setCullMode(.none)
         renderEncoder.setRenderPipelineState(screenshotPipeline)
         renderEncoder.setDepthStencilState(depthState)
 
@@ -164,19 +166,7 @@ extension Renderer {
                                    znear: 0, zfar: 1)
         renderEncoder.setViewport(viewport)
 
-        for (index, element) in mesh.vertexDescriptor.layouts.enumerated() {
-            guard let layout = element as? MDLVertexBufferLayout, layout.stride != 0 else { continue }
-            let buffer = mesh.vertexBuffers[index]
-            renderEncoder.setVertexBuffer(buffer.buffer, offset: buffer.offset, index: index)
-        }
-
-        for submesh in mesh.submeshes {
-            renderEncoder.drawIndexedPrimitives(type: submesh.primitiveType,
-                                                indexCount: submesh.indexCount,
-                                                indexType: submesh.indexType,
-                                                indexBuffer: submesh.indexBuffer.buffer,
-                                                indexBufferOffset: submesh.indexBuffer.offset)
-        }
+        renderEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
         renderEncoder.endEncoding()
 

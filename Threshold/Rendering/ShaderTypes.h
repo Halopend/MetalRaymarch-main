@@ -37,20 +37,14 @@ int ThresholdLLVMProfileWriteFile(void);
 
 typedef NS_ENUM(EnumBackingType, BufferIndex)
 {
-    BufferIndexMeshPositions = 0,
-    BufferIndexMeshGenerics  = 1,
+    // 0 and 1 were the proxy mesh's vertex buffers; the raymarch now draws a
+    // vertex-id fullscreen triangle (VertexShaders.h) and binds none.
     BufferIndexUniforms      = 2,
     BufferIndexBenchCounters = 3,  // device atomic_uint[2] = {stepSum, hitCount} for the benchmark iteration counter; [6] with {allRayStepSum, rayCount, missStepSum, marchedMissCount} when benchCollectSteps == 2
     // March guide (the arguments exist when FCIndexMarchGuide is baked true).
     BufferIndexMarchGuideParams = 4, // constant MarchGuideParams (viewport) / MarchGuideStereoParams (compositor)
     BufferIndexMarchGuideRead   = 5, // previous frame's pyramid (uint bit patterns of float distances)
     BufferIndexMarchGuideWrite  = 6  // this frame's level 0, filled with atomic min
-};
-
-typedef NS_ENUM(EnumBackingType, VertexAttribute)
-{
-    VertexAttributePosition  = 0,
-    VertexAttributeTexcoord  = 1,
 };
 
 // Function constant indices for shader specialization
@@ -360,6 +354,9 @@ typedef struct
     matrix_float4x4 projectionMatrix;
     matrix_float4x4 modelViewMatrix;
     matrix_float4x4 inverseModelViewMatrix;
+    // inverse(projectionMatrix), computed on the CPU (assembleUniforms): the
+    // fullscreen-triangle vertex shader unprojects its corners into eye rays.
+    matrix_float4x4 inverseProjectionMatrix;
     float time;
     float minDistance;
     float fractalScale;
@@ -551,6 +548,8 @@ typedef struct
 // 2026-11-12: +192 B — independent surface effect parameter bank and selectors.
 // 2026-11-26: -48 B — DistanceCacheParams removed with the distance cache.
 // 2026-11-27: -32 B — the never-shown spring blob overlay's fields removed.
+// 2026-11-28: +64 B — inverseProjectionMatrix for the fullscreen-triangle eye
+// rays (2080 → 2144, inside the existing bound).
 static_assert(sizeof(Uniforms) <= 2528,
               "Uniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
 static_assert(sizeof(FormulaParams) <= 176,

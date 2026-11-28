@@ -128,11 +128,10 @@ extension Renderer {
         // Immutable native configuration; pipeline construction stays off actor.
         nonisolated(unsafe) let layerRenderer = self.layerRenderer
         let sampleCount = rasterSampleCount
-        nonisolated(unsafe) let vertexDescriptor = mtlVertexDescriptor
         let archive = pipelineArchiveTask()
         return try await Task.detached(priority: .userInitiated) {
             try Renderer.buildSpecializedPipeline(device: device, layerRenderer: layerRenderer,
-                rasterSampleCount: sampleCount, mtlVertexDescriptor: vertexDescriptor,
+                rasterSampleCount: sampleCount,
                 identity: nil, library: library, archive: await archive.value)
         }.value
     }

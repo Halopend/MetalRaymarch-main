@@ -1,11 +1,5 @@
 typedef struct
 {
-    float3 position [[attribute(VertexAttributePosition)]];
-    float2 texCoord [[attribute(VertexAttributeTexcoord)]];
-} Vertex;
-
-typedef struct
-{
     float4 color [[color(0)]];
     float depth [[depth(any)]]; // Output clip-space depth for async timewarp
 } FragmentOutput;
@@ -13,6 +7,8 @@ typedef struct
 typedef struct
 {
     float4 position [[position]];
-    float2 texCoord;
-    float3 modelPos;
+    // Model-space direction of this fragment's eye ray, not normalized. Linear
+    // in screen position (see makeVertexOutput), so linear interpolation is
+    // exact; every raymarch entry point normalizes it.
+    float3 rayDir [[center_no_perspective]];
 } ColorInOut;

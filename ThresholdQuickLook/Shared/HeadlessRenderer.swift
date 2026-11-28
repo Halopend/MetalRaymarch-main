@@ -1,7 +1,6 @@
 import Foundation
 import Metal
 import MetalKit
-import ModelIO
 import simd
 import CoreGraphics
 #if canImport(AppKit)
@@ -15,7 +14,7 @@ import AppKit
 // run loop. Faithful reproduction of the app's Mac screenshot path:
 //   decode FractalPreset → RenderSettings → apply → snapshot()
 //   → packUniforms (mirror of makeUniforms in RaymarchRenderView.swift)
-//   → draw a proxy ellipsoid with screenshotVertexShader / fragmentShaderMono
+//   → draw a fullscreen triangle with screenshotVertexShader / fragmentShaderMono
 //   → read back BGRA → CGImage.
 //
 // The raymarch shaders are compiled into THIS bundle's own default.metallib
@@ -183,8 +182,6 @@ final class HeadlessRenderer: @unchecked Sendable {
     private let commandQueue: MTLCommandQueue
     private let pipelineState: MTLRenderPipelineState        // built-in fractals
     private let depthState: MTLDepthStencilState
-    private let mesh: MTKMesh
-    private let vertexDescriptor: MTLVertexDescriptor
 
     /// Custom (embedded-DE) pipelines compiled on demand from a scene's Metal
     /// source, cached by `EmbeddedFormula.sourceHash` so the interactive view
@@ -199,7 +196,7 @@ final class HeadlessRenderer: @unchecked Sendable {
     private let maxSide = 1024
     private let minSide = 128
 
-    enum Failure: Error { case noDevice, noQueue, noLibrary, noFunction(String), badMesh }
+    enum Failure: Error { case noDevice, noQueue, noLibrary, noFunction(String), noDepthState }
 
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw Failure.noDevice }
@@ -230,24 +227,12 @@ final class HeadlessRenderer: @unchecked Sendable {
             throw Failure.noFunction("fragmentShaderMono")
         }
 
-        let vd = MTLVertexDescriptor()
-        vd.attributes[VertexAttribute.position.rawValue].format = .float3
-        vd.attributes[VertexAttribute.position.rawValue].offset = 0
-        vd.attributes[VertexAttribute.position.rawValue].bufferIndex = BufferIndex.meshPositions.rawValue
-        vd.attributes[VertexAttribute.texcoord.rawValue].format = .float2
-        vd.attributes[VertexAttribute.texcoord.rawValue].offset = 0
-        vd.attributes[VertexAttribute.texcoord.rawValue].bufferIndex = BufferIndex.meshGenerics.rawValue
-        vd.layouts[BufferIndex.meshPositions.rawValue].stride = 12
-        vd.layouts[BufferIndex.meshPositions.rawValue].stepFunction = .perVertex
-        vd.layouts[BufferIndex.meshGenerics.rawValue].stride = 8
-        vd.layouts[BufferIndex.meshGenerics.rawValue].stepFunction = .perVertex
-        self.vertexDescriptor = vd
-
+        // No vertex descriptor: screenshotVertexShader generates a fullscreen
+        // triangle from [[vertex_id]].
         let pd = MTLRenderPipelineDescriptor()
         pd.label = "Threshold QL Raymarch"
         pd.vertexFunction = vertexFunction
         pd.fragmentFunction = fragmentFunction
-        pd.vertexDescriptor = vd
         pd.colorAttachments[0].pixelFormat = .bgra8Unorm
         pd.depthAttachmentPixelFormat = .depth32Float
         pd.rasterSampleCount = 1
@@ -256,21 +241,8 @@ final class HeadlessRenderer: @unchecked Sendable {
         let dsd = MTLDepthStencilDescriptor()
         dsd.depthCompareFunction = .less
         dsd.isDepthWriteEnabled = true
-        guard let ds = device.makeDepthStencilState(descriptor: dsd) else { throw Failure.badMesh }
+        guard let ds = device.makeDepthStencilState(descriptor: dsd) else { throw Failure.noDepthState }
         self.depthState = ds
-
-        let allocator = MTKMeshBufferAllocator(device: device)
-        let mdlMesh = MDLMesh.newEllipsoid(withRadii: SIMD3<Float>(repeating: 100),
-                                           radialSegments: 64, verticalSegments: 32,
-                                           geometryType: .triangles,
-                                           inwardNormals: false, hemisphere: false,
-                                           allocator: allocator)
-        let mdlVD = MTKModelIOVertexDescriptorFromMetal(vd)
-        (mdlVD.attributes[VertexAttribute.position.rawValue] as! MDLVertexAttribute).name = MDLVertexAttributePosition
-        (mdlVD.attributes[VertexAttribute.texcoord.rawValue] as! MDLVertexAttribute).name = MDLVertexAttributeTextureCoordinate
-        mdlMesh.vertexDescriptor = mdlVD
-        guard let built = try? MTKMesh(mesh: mdlMesh, device: device) else { throw Failure.badMesh }
-        self.mesh = built
     }
 
     // MARK: Public render entry points
@@ -386,7 +358,6 @@ final class HeadlessRenderer: @unchecked Sendable {
         pd.label = "Threshold QL Custom DE"
         pd.vertexFunction = vfn
         pd.fragmentFunction = ffn
-        pd.vertexDescriptor = vertexDescriptor
         pd.colorAttachments[0].pixelFormat = .bgra8Unorm
         pd.depthAttachmentPixelFormat = .depth32Float
         pd.rasterSampleCount = 1
@@ -406,7 +377,7 @@ final class HeadlessRenderer: @unchecked Sendable {
 
     // MARK: Core render
 
-    /// Shared draw: binds pipeline + uniforms + proxy mesh into a render pass.
+    /// Shared draw: binds pipeline + uniforms and draws the fullscreen triangle.
     /// Returns false if the encoder or uniform buffer could not be created.
     @discardableResult
     private func encodeDraw(uniforms: Uniforms, passDescriptor rpd: MTLRenderPassDescriptor,
@@ -418,24 +389,14 @@ final class HeadlessRenderer: @unchecked Sendable {
                                                     options: .storageModeShared),
               let benchBuffer = device.makeBuffer(length: 16, options: .storageModeShared),
               let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return false }
-        enc.setCullMode(.front)
-        enc.setFrontFacing(.counterClockwise)
+        enc.setCullMode(.none)
         enc.setRenderPipelineState(pipeline)
         enc.setDepthStencilState(depthState)
         enc.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(width), height: Double(height), znear: 0, zfar: 1))
         enc.setVertexBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
         enc.setFragmentBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
         enc.setFragmentBuffer(benchBuffer, offset: 0, index: BufferIndex.benchCounters.rawValue)
-        for (i, vb) in mesh.vertexBuffers.enumerated() {
-            enc.setVertexBuffer(vb.buffer, offset: vb.offset, index: i)
-        }
-        for submesh in mesh.submeshes {
-            enc.drawIndexedPrimitives(type: submesh.primitiveType,
-                                      indexCount: submesh.indexCount,
-                                      indexType: submesh.indexType,
-                                      indexBuffer: submesh.indexBuffer.buffer,
-                                      indexBufferOffset: submesh.indexBuffer.offset)
-        }
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         enc.endEncoding()
         return true
     }

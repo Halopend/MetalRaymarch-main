@@ -349,13 +349,12 @@ extension Renderer {
         let ticket = pendingPipelineBuildKeys.begin(cacheKey)
 
         // Capture only Sendable values / references we know are Metal-thread-safe.
-        // MTLVertexDescriptor and LayerRenderer are not marked Sendable by the SDK,
-        // but Metal pipeline construction is thread-safe and we never mutate these
-        // descriptors after renderer init — so we escape via nonisolated(unsafe).
+        // LayerRenderer is not marked Sendable by the SDK, but Metal pipeline
+        // construction is thread-safe and we only read its configuration — so
+        // we escape via nonisolated(unsafe).
         let device = self.device
         nonisolated(unsafe) let layerRenderer = self.layerRenderer
         let rasterSampleCount = self.rasterSampleCount
-        nonisolated(unsafe) let vertexDescriptor = self.mtlVertexDescriptor
         let fragmentName = "fragmentShader"
         // Snapshot the active custom library at enqueue time so the eventual
         // build matches the cache key prefix. `MTLLibrary` is thread-safe.
@@ -372,7 +371,6 @@ extension Renderer {
                     device: device,
                     layerRenderer: layerRenderer,
                     rasterSampleCount: rasterSampleCount,
-                    mtlVertexDescriptor: vertexDescriptor,
                     identity: identity,
                     fragmentFunctionName: fragmentName,
                     library: customLibrary,

@@ -139,7 +139,7 @@ struct SurfaceEffectTests {
         let box = CustomShaderSession(compiler: compiler)
         let builder = ViewportSpecializedPipelineBuilder(device: device,
             colorPixelFormat: .rgba16Float, depthPixelFormat: .depth32Float,
-            vertexDescriptor: MTLVertexDescriptor(), cache: ViewportSpecializedPipelineCache())
+            cache: ViewportSpecializedPipelineCache())
         var external = BundledSurfaceEffects.simple
         external.metalSource += "\n// editable"
         let surface = SurfaceEffectConfig(effect: external)

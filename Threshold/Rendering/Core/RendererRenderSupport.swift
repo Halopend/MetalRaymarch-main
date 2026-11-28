@@ -266,14 +266,17 @@ extension Renderer {
         renderPassDescriptor.depthAttachment.storeAction = .store
 
         renderPassDescriptor.colorAttachments[0].loadAction = .clear
-        // Partial/Mixed immersion: clear transparent so pixels the proxy mesh
-        // never covers show passthrough rather than opaque black (miss rays
-        // inside the mesh go transparent in fragmentMain via
-        // passthroughBackground).
+        // Partial/Mixed immersion: clear transparent so any texel the
+        // fullscreen triangle does not shade (padding outside the viewports)
+        // shows passthrough rather than opaque black (miss rays go transparent
+        // in fragmentMain via passthroughBackground).
         let clearAlpha: Double = passthroughBackgroundActive ? 0.0 : 1.0
         renderPassDescriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0.0, green: 0.0, blue: 0.0, alpha: clearAlpha)
         renderPassDescriptor.depthAttachment.loadAction = .clear
-        renderPassDescriptor.depthAttachment.clearDepth = 1.0
+        // CompositorServices uses reverse Z: 0 is the far plane, the depth of
+        // empty space (as LoadingFrameRenderer clears it). The scene pass
+        // overwrites every shaded pixel under an `.always` test (Renderer.init).
+        renderPassDescriptor.depthAttachment.clearDepth = 0.0
 
         if let systemMap = drawable.rasterizationRateMaps.first {
             renderPassDescriptor.rasterizationRateMap = systemMap

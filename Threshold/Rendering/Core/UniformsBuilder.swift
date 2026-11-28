@@ -173,6 +173,9 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
     return Uniforms(projectionMatrix: platform.projectionMatrix,
                     modelViewMatrix: platform.modelViewMatrix,
                     inverseModelViewMatrix: platform.inverseModelViewMatrix,
+                    // Derived here, not passed in, so it can never disagree with
+                    // the (possibly jittered) projection it inverts.
+                    inverseProjectionMatrix: platform.projectionMatrix.inverse,
                     time: time,
                     minDistance: settings.minDistance,
                     fractalScale: settings.fractalScale,

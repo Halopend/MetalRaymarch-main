@@ -32,15 +32,6 @@ let variants = ["cold", "library-warm"]
 let colorFormat: MTLPixelFormat = .rgba16Float
 let depthFormat: MTLPixelFormat = .depth32Float
 
-func vertexDescriptor() -> MTLVertexDescriptor {
-    let d = MTLVertexDescriptor()
-    d.attributes[0].format = .float3; d.attributes[0].offset = 0; d.attributes[0].bufferIndex = 0
-    d.attributes[1].format = .float2; d.attributes[1].offset = 0; d.attributes[1].bufferIndex = 1
-    d.layouts[0].stride = 12; d.layouts[0].stepRate = 1; d.layouts[0].stepFunction = .perVertex
-    d.layouts[1].stride = 8; d.layouts[1].stepRate = 1; d.layouts[1].stepFunction = .perVertex
-    return d
-}
-
 func constants(specialized: Bool) -> MTLFunctionConstantValues {
     let c = MTLFunctionConstantValues()
     func setI(_ value: Int32, _ index: Int) { var v = value; c.setConstantValue(&v, type: .int, index: index) }
@@ -64,7 +55,6 @@ func renderPipeline(library: MTLLibrary, specialized: Bool) throws -> (Double, D
     let descriptor = MTLRenderPipelineDescriptor()
     descriptor.vertexFunction = library.makeFunction(name: "screenshotVertexShader")
     descriptor.fragmentFunction = fragment
-    descriptor.vertexDescriptor = vertexDescriptor()
     descriptor.colorAttachments[0].pixelFormat = colorFormat
     descriptor.depthAttachmentPixelFormat = depthFormat
     descriptor.rasterSampleCount = 1

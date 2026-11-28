@@ -34,7 +34,7 @@ app, no `MTKView`, no run loop):
 ```
 decode FractalPreset → RenderSettings() → preset.apply(to:) → settings.snapshot()
   → packUniforms()  (faithful mirror of makeUniforms in RaymarchRenderView.swift)
-  → draw a radius-100 proxy ellipsoid with screenshotVertexShader / fragmentShaderMono
+  → draw a vertex-id fullscreen triangle with screenshotVertexShader / fragmentShaderMono
   → read back BGRA → CGImage
 ```
 

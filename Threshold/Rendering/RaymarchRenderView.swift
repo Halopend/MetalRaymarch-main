@@ -1,7 +1,6 @@
 #if os(macOS) || os(iOS)
 @preconcurrency import Metal
 @preconcurrency import MetalKit
-import ModelIO
 import QuartzCore
 import SwiftUI
 import simd
@@ -324,14 +323,7 @@ final class ViewportGenericPipelineSlot: @unchecked Sendable {
 
 final class ViewportRenderer {
     private enum SetupError: Error {
-        case badVertexDescriptor
         case metalLibraryUnavailable
-    }
-
-    private struct CachedMeshBinding {
-        let bufferIndex: Int
-        let buffer: MTLBuffer
-        let offset: Int
     }
 
     /// Mirrors the motion-parameter struct in Shaders.metal (Stage B temporal
@@ -491,21 +483,6 @@ final class ViewportRenderer {
         true
         #endif
     }()
-    /// Depth clamp (`MTLDepthClipMode.clamp`) is unsupported by the Simulator's
-    /// Metal implementation, and Metal has no runtime query for it — so calling
-    /// `setDepthClipMode(.clamp)` there trips
-    /// `MTLValidateFeatureSupport: 'Depth Clip Mode is not supported on this
-    /// device'` and aborts the process the moment API validation is on, which is
-    /// Xcode's Debug default. screenshotVertexShader clamps the proxy's far
-    /// depth before rasterization so zoomed-in scenes still cover the screen
-    /// without this API. Real devices also keep the hardware clamp.
-    private static let supportsDepthClamp: Bool = {
-        #if targetEnvironment(simulator)
-        false
-        #else
-        true
-        #endif
-    }()
     // Manual scroll/pinch zoom ceiling. Raised for infinite-zoom: lets manual zoom
     // dive as deep as the auto driver (RenderSettings.infiniteZoomMaxScale). The
     // fp32-safe band ends ~4096× before the Phase 2 octave-rebase is needed.
@@ -539,7 +516,6 @@ final class ViewportRenderer {
     /// extended-range surface — SDR (8-bit) and benchmark renderers stay
     /// pinned at 1 so captures remain display-independent.
     var displayEDRHeadroom: Float = 1.0
-    private let vertexDescriptor: MTLVertexDescriptor
     private let specializedPipelineCache = ViewportSpecializedPipelineCache()
     private let specializedPipelineBuilder: ViewportSpecializedPipelineBuilder
     /// Holds the active runtime-compiled custom (`.threshfx`) library + hash.
@@ -555,8 +531,6 @@ final class ViewportRenderer {
     private let inputController: ViewportInputAccumulator
     private let uiUpdateCoordinator: UIUpdateCoordinator
     private let sceneFrameCoordinator: SceneFrameCoordinator
-    private let mesh: MTKMesh
-    private let meshBindings: [CachedMeshBinding]
     private let uniformBuffers: [MTLBuffer]
     /// Per-frame GPU atomic counters
     /// [stepSum, hitCount] for live step profiling,
@@ -651,16 +625,6 @@ final class ViewportRenderer {
         guard let commandQueue = device.makeCommandQueue() else { return nil }
         self.commandQueue = commandQueue
 
-        let builtMesh: MTKMesh
-        let builtVertexDescriptor = Self.buildMetalVertexDescriptor()
-        do {
-            builtMesh = try Self.buildMesh(device: device, vertexDescriptor: builtVertexDescriptor)
-        } catch {
-            print("ThresholdMac renderer setup failed: \(error)")
-            return nil
-        }
-        vertexDescriptor = builtVertexDescriptor
-
         // The generic raymarch pipeline is the one unavoidable cold-cache compile
         // at launch. Build it off the main thread; `draw` renders nothing until
         // it is published and the UI stays responsive (onboarding, controls).
@@ -670,8 +634,7 @@ final class ViewportRenderer {
                 let pipeline = try Self.buildRenderPipeline(
                     device: device,
                     colorPixelFormat: colorPixelFormat,
-                    depthPixelFormat: depthPixelFormat,
-                    vertexDescriptor: Self.buildMetalVertexDescriptor()
+                    depthPixelFormat: depthPixelFormat
                 )
                 // These also invoke synchronous Metal compilation. Publishing
                 // them together keeps makeUIView responsive and ensures the
@@ -687,10 +650,8 @@ final class ViewportRenderer {
             device: device,
             colorPixelFormat: colorPixelFormat,
             depthPixelFormat: depthPixelFormat,
-            vertexDescriptor: builtVertexDescriptor,
             cache: specializedPipelineCache
         )
-        mesh = builtMesh
 
         spatialUpscaler = ViewportSpatialUpscaler(device: device,
                                              colorFormat: colorPixelFormat,
@@ -719,12 +680,6 @@ final class ViewportRenderer {
         }
         uniformBuffers = buffers
         benchCounterBuffers = benchBuffers
-
-        meshBindings = builtMesh.vertexDescriptor.layouts.enumerated().compactMap { index, layout in
-            guard let layout = layout as? MDLVertexBufferLayout, layout.stride != 0 else { return nil }
-            let vertexBuffer = builtMesh.vertexBuffers[index]
-            return CachedMeshBinding(bufferIndex: index, buffer: vertexBuffer.buffer, offset: vertexBuffer.offset)
-        }
     }
 
     func drawableSizeDidChange(_ size: CGSize) {
@@ -1307,35 +1262,17 @@ final class ViewportRenderer {
                                 benchBuffer: MTLBuffer) {
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(depthState)
-        // The raymarch proxy is a radius-100 ellipsoid drawn from the inside; the
-        // camera sits at its center and we shade the far wall it points at. "Zoom"
-        // scales that proxy by effectiveScale (detailScale up to 40), so when zoomed
-        // in the far wall recedes past the fixed projection far plane (farZ = 500)
-        // and the rasterizer clips the very center triangles the forward rays need —
-        // punching a background hole that widens as you zoom. Clamp depth instead of
-        // clipping so the proxy always covers the screen; the fragment shader writes
-        // its own per-pixel hit depth anyway, so clamped proxy z is inert.
-        // The mono vertex shader also clamps far depth, preserving proxy coverage
-        // on Simulator, where this API aborts under validation.
-        if Self.supportsDepthClamp {
-            encoder.setDepthClipMode(.clamp)
-        }
-        for binding in meshBindings {
-            encoder.setVertexBuffer(binding.buffer, offset: binding.offset, index: binding.bufferIndex)
-        }
+        // One fullscreen triangle generated from the vertex id (VertexShaders.h):
+        // no vertex buffers, and its z sits inside the clip volume at every zoom,
+        // so neither culling nor a depth clamp is needed (the old proxy ellipsoid
+        // needed .clamp once zoom pushed its far wall past the far plane).
         encoder.setVertexBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
         encoder.setFragmentBuffer(uniformBuffer, offset: 0, index: BufferIndex.uniforms.rawValue)
         // fragmentShaderMono declares benchCounters at this index; bind every
         // frame so the argument is satisfied even when profiling is off.
         encoder.setFragmentBuffer(benchBuffer, offset: 0, index: BufferIndex.benchCounters.rawValue)
 
-        for submesh in mesh.submeshes {
-            encoder.drawIndexedPrimitives(type: submesh.primitiveType,
-                                          indexCount: submesh.indexCount,
-                                          indexType: submesh.indexType,
-                                          indexBuffer: submesh.indexBuffer.buffer,
-                                          indexBufferOffset: submesh.indexBuffer.offset)
-        }
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
     private func makeOffscreenRenderPassDescriptor(color: MTLTexture, depth: MTLTexture, storeDepth: Bool = false) -> MTLRenderPassDescriptor {
@@ -2072,8 +2009,7 @@ final class ViewportRenderer {
 
     private static func buildRenderPipeline(device: MTLDevice,
                                             colorPixelFormat: MTLPixelFormat,
-                                            depthPixelFormat: MTLPixelFormat,
-                                            vertexDescriptor: MTLVertexDescriptor) throws -> MTLRenderPipelineState {
+                                            depthPixelFormat: MTLPixelFormat) throws -> MTLRenderPipelineState {
         guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
               let vertexFunction = library.makeFunction(name: "screenshotVertexShader") else {
                         throw SetupError.metalLibraryUnavailable
@@ -2093,7 +2029,6 @@ final class ViewportRenderer {
         descriptor.label = "ThresholdMac Raymarch Pipeline"
         descriptor.vertexFunction = vertexFunction
         descriptor.fragmentFunction = fragmentFunction
-        descriptor.vertexDescriptor = vertexDescriptor
         descriptor.rasterSampleCount = 1
         descriptor.colorAttachments[0].pixelFormat = colorPixelFormat
         descriptor.depthAttachmentPixelFormat = depthPixelFormat
@@ -2137,49 +2072,6 @@ final class ViewportRenderer {
         descriptor.rasterSampleCount = 1
         descriptor.colorAttachments[0].pixelFormat = ViewportTemporalUpscaler.motionFormat
         return try? device.makeRenderPipelineState(descriptor: descriptor)
-    }
-
-    private static func buildMetalVertexDescriptor() -> MTLVertexDescriptor {
-        let descriptor = MTLVertexDescriptor()
-
-        descriptor.attributes[VertexAttribute.position.rawValue].format = .float3
-        descriptor.attributes[VertexAttribute.position.rawValue].offset = 0
-        descriptor.attributes[VertexAttribute.position.rawValue].bufferIndex = BufferIndex.meshPositions.rawValue
-
-        descriptor.attributes[VertexAttribute.texcoord.rawValue].format = .float2
-        descriptor.attributes[VertexAttribute.texcoord.rawValue].offset = 0
-        descriptor.attributes[VertexAttribute.texcoord.rawValue].bufferIndex = BufferIndex.meshGenerics.rawValue
-
-        descriptor.layouts[BufferIndex.meshPositions.rawValue].stride = 12
-        descriptor.layouts[BufferIndex.meshPositions.rawValue].stepRate = 1
-        descriptor.layouts[BufferIndex.meshPositions.rawValue].stepFunction = .perVertex
-
-        descriptor.layouts[BufferIndex.meshGenerics.rawValue].stride = 8
-        descriptor.layouts[BufferIndex.meshGenerics.rawValue].stepRate = 1
-        descriptor.layouts[BufferIndex.meshGenerics.rawValue].stepFunction = .perVertex
-
-        return descriptor
-    }
-
-    private static func buildMesh(device: MTLDevice, vertexDescriptor: MTLVertexDescriptor) throws -> MTKMesh {
-        let allocator = MTKMeshBufferAllocator(device: device)
-        let mesh = MDLMesh.newEllipsoid(withRadii: SIMD3<Float>(repeating: 100),
-                                        radialSegments: 64,
-                                        verticalSegments: 32,
-                                        geometryType: .triangles,
-                                        inwardNormals: false,
-                                        hemisphere: false,
-                                        allocator: allocator)
-
-        let modelIODescriptor = MTKModelIOVertexDescriptorFromMetal(vertexDescriptor)
-        guard let attributes = modelIODescriptor.attributes as? [MDLVertexAttribute] else {
-            throw SetupError.badVertexDescriptor
-        }
-        attributes[VertexAttribute.position.rawValue].name = MDLVertexAttributePosition
-        attributes[VertexAttribute.texcoord.rawValue].name = MDLVertexAttributeTextureCoordinate
-        mesh.vertexDescriptor = modelIODescriptor
-
-        return try MTKMesh(mesh: mesh, device: device)
     }
 }
 

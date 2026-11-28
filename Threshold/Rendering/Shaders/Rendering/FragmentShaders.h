@@ -18,7 +18,7 @@ fragment FragmentOutput fragmentShader(ColorInOut in [[stage_in]],
     constant MarchGuideEyeParams& eye = guide.eyes[ampId];
     // The same eye ray fragmentMain builds; the guide is indexed by its direction.
     float3 cameraPos = (uniforms.inverseModelViewMatrix * float4(0,0,0,1)).xyz;
-    float3 rd = normalize(in.modelPos - cameraPos);
+    float3 rd = normalize(in.rayDir);
     float3 cell = marchGuideCell(eye, rd);
     // Distance to the neighbouring fragments' rays, in cells and in tangent
     // units; fragCoord is foveated, so it varies across the view.
@@ -65,7 +65,7 @@ fragment FragmentOutput fragmentShaderMono(ColorInOut in [[stage_in]],
 
     // The same eye ray fragmentMain builds; the guide is indexed by its direction.
     float3 cameraPos = (uniforms.inverseModelViewMatrix * float4(0,0,0,1)).xyz;
-    float3 rd = normalize(in.modelPos - cameraPos);
+    float3 rd = normalize(in.rayDir);
     float warmStartT = marchGuideStartDistance(guide, guideRead, cameraPos, rd,
                                                uniforms.precomputedFractal.deStartDistance);
     MarchGuideSample sample;

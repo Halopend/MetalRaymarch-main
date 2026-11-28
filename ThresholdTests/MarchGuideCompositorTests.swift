@@ -43,7 +43,6 @@ struct MarchGuideCompositorTests {
         let queue: MTLCommandQueue
         let pipeline: MTLRenderPipelineState
         let depthState: MTLDepthStencilState
-        let mesh: MTLBuffer
         let rateMap: MTLRasterizationRateMap
         let widestSpacing: Float
         let color: MTLTexture
@@ -83,16 +82,9 @@ struct MarchGuideCompositorTests {
             let constants = identity.makeConstants()
             MarchGuide.bake(into: constants)
 
-            let vertexDescriptor = MTLVertexDescriptor()
-            vertexDescriptor.attributes[0].format = .float3
-            vertexDescriptor.attributes[0].bufferIndex = 0
-            vertexDescriptor.attributes[1].format = .float2
-            vertexDescriptor.attributes[1].bufferIndex = 0
-            vertexDescriptor.layouts[0].stride = MemoryLayout<SIMD4<Float>>.stride
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.vertexFunction = library.makeFunction(name: "vertexShader")
             descriptor.fragmentFunction = try await library.makeFunction(name: "fragmentShader", constantValues: constants)
-            descriptor.vertexDescriptor = vertexDescriptor
             descriptor.colorAttachments[0].pixelFormat = .rgba8Unorm
             descriptor.depthAttachmentPixelFormat = .depth32Float
             descriptor.inputPrimitiveTopology = .triangle
@@ -104,14 +96,6 @@ struct MarchGuideCompositorTests {
             depthDescriptor.isDepthWriteEnabled = true
             guard let depthState = device.makeDepthStencilState(descriptor: depthDescriptor) else { return nil }
             self.depthState = depthState
-
-            // One wall of the proxy, far enough to fill a 60° view from every pose used.
-            let vertices: [SIMD4<Float>] = [
-                SIMD4(-100, -100, -100, 1), SIMD4(100, -100, -100, 1), SIMD4(-100, 100, -100, 1),
-                SIMD4(-100, 100, -100, 1), SIMD4(100, -100, -100, 1), SIMD4(100, 100, -100, 1),
-            ]
-            guard let mesh = device.makeBuffer(bytes: vertices, length: MemoryLayout<SIMD4<Float>>.stride * vertices.count) else { return nil }
-            self.mesh = mesh
 
             // Full rate in the middle, `edgeRate` held across the outer quarters, per axis.
             let rates: [Float] = [edgeRate, edgeRate, (edgeRate + 1) / 2, 1, 1, (edgeRate + 1) / 2, edgeRate, edgeRate]
@@ -212,12 +196,12 @@ struct MarchGuideCompositorTests {
                 MTLVertexAmplificationViewMapping(viewportArrayIndexOffset: UInt32($0), renderTargetArrayIndexOffset: UInt32($0))
             }
             encoder.setVertexAmplificationCount(2, viewMappings: &mappings)
-            encoder.setVertexBuffer(mesh, offset: 0, index: BufferIndex.meshPositions.rawValue)
             encoder.setVertexBuffer(uniforms, offset: 0, index: BufferIndex.uniforms.rawValue)
             encoder.setFragmentBuffer(uniforms, offset: 0, index: BufferIndex.uniforms.rawValue)
             encoder.setFragmentBuffer(counters, offset: 0, index: BufferIndex.benchCounters.rawValue)
             guide.bind(to: encoder, params: params)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+            // The renderer's fullscreen triangle (VertexShaders.h).
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()
             guide.encodeReduce(commandBuffer: command)
             command.commit()

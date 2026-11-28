@@ -180,7 +180,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
     private let device: MTLDevice
     private let colorPixelFormat: MTLPixelFormat
     private let depthPixelFormat: MTLPixelFormat
-    private let vertexDescriptor: MTLVertexDescriptor
     private let cache: ViewportSpecializedPipelineCache
     private let archive: PipelineBinaryArchive?
     private let state = Mutex(State())
@@ -193,13 +192,11 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         device: MTLDevice,
         colorPixelFormat: MTLPixelFormat,
         depthPixelFormat: MTLPixelFormat,
-        vertexDescriptor: MTLVertexDescriptor,
         cache: ViewportSpecializedPipelineCache
     ) {
         self.device = device
         self.colorPixelFormat = colorPixelFormat
         self.depthPixelFormat = depthPixelFormat
-        self.vertexDescriptor = vertexDescriptor.copy() as! MTLVertexDescriptor
         self.cache = cache
         self.archive = PipelineBinaryArchive(device: device, purpose: "viewport-render")
     }
@@ -224,7 +221,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
                     let descriptor = MTLRenderPipelineDescriptor()
                     descriptor.vertexFunction = library.makeFunction(name: "screenshotVertexShader")
                     descriptor.fragmentFunction = try library.makeFunction(name: "fragmentShaderMono", constantValues: constants)
-                    descriptor.vertexDescriptor = vertexDescriptor
                     descriptor.colorAttachments[0].pixelFormat = colorPixelFormat
                     descriptor.depthAttachmentPixelFormat = depthPixelFormat
                     descriptor.rasterSampleCount = 1
@@ -354,7 +350,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         descriptor.label = "Threshold Viewport Specialized [\(request.key)]"
         descriptor.vertexFunction = vertexFunction
         descriptor.fragmentFunction = fragmentFunction
-        descriptor.vertexDescriptor = vertexDescriptor
         descriptor.rasterSampleCount = 1
         descriptor.colorAttachments[0].pixelFormat = colorPixelFormat
         descriptor.depthAttachmentPixelFormat = depthPixelFormat

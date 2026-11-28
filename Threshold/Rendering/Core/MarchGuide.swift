@@ -393,7 +393,7 @@ final class MarchGuide {
     /// `MarchGuideTests` fails when a field is in neither set, so a new uniform
     /// has to be classified before the guide can silently ignore it.
     static let nonGeometryFields: Set<String> = [
-        "projectionMatrix", "modelViewMatrix", "inverseModelViewMatrix", "time", "maxRaySteps",
+        "projectionMatrix", "modelViewMatrix", "inverseModelViewMatrix", "inverseProjectionMatrix", "time", "maxRaySteps",
         "maxViewDistance", "marchEpsilonScale", "colorMix", "glowIntensity", "colorIterations", "limitFlash",
         "lightingSoftness", "stepMultiplier", "smartAdvanceEnabled", "coneMarchScale", "coneCoverageAAEnabled",
         "shadowsEnabled", "benchCollectSteps", "pixelFootprintPerDist",

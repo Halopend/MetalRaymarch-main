@@ -64,11 +64,15 @@ struct FragmentSpecializationTests {
         // grid. Only the newly baked gates differ; existing quality/iteration
         // constants stay identical to the baseline specialized pipeline.
         let source = try CustomShaderCompiler.synthesizeSource(fractal: formula, spaceWarp: nil, profile: .fragment) + """
-        \n vertex ColorInOut parityVertex(uint id [[vertex_id]]) {
+        \n vertex ColorInOut parityVertex(uint id [[vertex_id]],
+                                         constant UniformsArray& u [[buffer(0)]],
+                                         constant uint& eye [[buffer(1)]]) {
             float2 p = id == 0 ? float2(-1, -1) : (id == 1 ? float2(3, -1) : float2(-1, 3));
             ColorInOut value = {};
             value.position = float4(p, 0, 1);
-            value.modelPos = float3(p, 0);
+            // Rays from the eye through the model-space plane z = 0 at (p, 0).
+            float3 cameraPos = (u.uniforms[eye].inverseModelViewMatrix * float4(0, 0, 0, 1)).xyz;
+            value.rayDir = float3(p, 0) - cameraPos;
             return value;
         }
         struct ParityOutput { float4 color [[color(0)]]; float depth [[color(1)]]; };
@@ -147,8 +151,10 @@ struct FragmentSpecializationTests {
                         }
                         let encoder = try #require(command.makeRenderCommandEncoder(descriptor: pass))
                         encoder.setRenderPipelineState(pipeline)
+                        encoder.setVertexBuffer(input, offset: 0, index: 0)
                         encoder.setFragmentBuffer(input, offset: 0, index: 0)
                         var eyeIndex = UInt32(eye)
+                        encoder.setVertexBytes(&eyeIndex, length: 4, index: 1)
                         encoder.setFragmentBytes(&eyeIndex, length: 4, index: 1)
                         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                         encoder.endEncoding()

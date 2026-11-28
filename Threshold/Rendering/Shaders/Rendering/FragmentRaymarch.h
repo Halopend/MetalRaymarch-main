@@ -13,7 +13,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     FragmentOutput output;
 
     float3 cameraPos = (uniforms.inverseModelViewMatrix * float4(0,0,0,1)).xyz;
-    float3 rd = normalize(in.modelPos - cameraPos);
+    float3 rd = normalize(in.rayDir);
 
     // === Get fractal type and parameters ===
     int fractalType = uniforms.fractalType;
@@ -265,11 +265,11 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     col = clampColor(col);
 
     // Screen position of this ray for the vignette and edge flash, 0..1 across
-    // the view and centred on its forward axis. The proxy mesh's own texCoord
-    // is a model-space longitude/latitude: its wrap meridian and poles drew a
-    // dark vignette seam across the scene. The projection's off-centre terms
-    // (per-eye asymmetry, sub-pixel jitter) are left out so both eyes darken
-    // the same directions.
+    // the view and centred on its forward axis. (Not a vertex texCoord: the old
+    // proxy mesh's was a model-space longitude/latitude whose wrap meridian and
+    // poles drew a dark vignette seam across the scene.) The projection's
+    // off-centre terms (per-eye asymmetry, sub-pixel jitter) are left out so
+    // both eyes darken the same directions.
     float3 viewDir = (uniforms.modelViewMatrix * float4(rd, 0.0f)).xyz;
     float viewW = (uniforms.projectionMatrix * float4(viewDir, 0.0f)).w;
     float2 screenTangent = float2(uniforms.projectionMatrix[0][0] * viewDir.x,
