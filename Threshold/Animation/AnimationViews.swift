@@ -90,7 +90,7 @@ struct AnimationEditorWindowView: View {
             .background(.bar)
         }
         #else
-        .frame(minWidth: 920, minHeight: 620)
+        .frame(minWidth: 600, minHeight: 620)
         #endif
 #if os(visionOS)
         .glassBackgroundEffect()
@@ -102,19 +102,13 @@ private struct AnimationEditorWorkspaceView: View {
     @Bindable var animationManager: AnimationManager
     @Bindable var appModel: AppModel
 
+    @State private var showingCreateSheet = false
+    @State private var newSceneName = ""
+
+    // No scene sidebar: the editor fills the window. Scenes are picked from
+    // Explore's Animations library, or from the menu shown when none is open.
     var body: some View {
-        NavigationSplitView {
-            SceneListView(
-                animationManager: animationManager,
-                appModel: appModel,
-                onEditScene: { scene in
-                    animationManager.currentScene = scene
-                },
-                isInline: true
-            )
-            .navigationTitle("Scenes")
-            .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 360)
-        } detail: {
+        Group {
             if let scene = animationManager.currentScene {
                 SceneEditorView(
                     scene: scene,
@@ -129,16 +123,45 @@ private struct AnimationEditorWorkspaceView: View {
                 .frame(minWidth: AnimationEditorLayout.sceneEditorMinWidth, maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, AnimationEditorLayout.workspaceInset)
             } else {
-                ContentUnavailableView(
-                    "No Scene Selected",
-                    systemImage: AppIcons.pencilAndListClipboard,
-                    description: Text("Select a scene in the sidebar, or use the add button to create one from the current fractal.")
-                )
+                ContentUnavailableView {
+                    Label("No Scene Selected", systemImage: AppIcons.pencilAndListClipboard)
+                } description: {
+                    Text("Open a scene, or create one from the current fractal.")
+                } actions: {
+                    HStack(spacing: 10) {
+                        Menu("Open Scene") {
+                            ForEach(animationManager.scenes) { scene in
+                                Button(scene.name) { animationManager.currentScene = scene }
+                            }
+                        }
+                        .fixedSize()
+                        .disabled(animationManager.scenes.isEmpty)
+
+                        Button {
+                            newSceneName = "Scene \(animationManager.scenes.count + 1)"
+                            showingCreateSheet = true
+                        } label: {
+                            Label("New Scene", systemImage: AppIcons.plusCircleFill)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, AnimationEditorLayout.workspaceInset)
             }
         }
-        .navigationSplitViewStyle(.balanced)
+        .sheet(isPresented: $showingCreateSheet) {
+            CreateSceneSheet(
+                sceneName: $newSceneName,
+                onCreate: {
+                    animationManager.currentScene = animationManager.createScene(
+                        name: newSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
+                    showingCreateSheet = false
+                },
+                onCancel: { showingCreateSheet = false }
+            )
+        }
     }
 }
 

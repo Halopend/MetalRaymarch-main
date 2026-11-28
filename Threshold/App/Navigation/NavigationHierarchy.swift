@@ -167,15 +167,9 @@ struct NavigationHierarchy: Sendable {
             )
         }
 
+        // The Animation Editor has no utility button: it opens by editing an
+        // animation scene in Explore.
         var utilities = [
-            Node(
-                id: "utility.animationEditor",
-                title: "Animation Editor",
-                systemImage: AppIcons.pencilAndListClipboard,
-                target: .command(.openAnimationEditor),
-                rootPlacement: .utility,
-                children: []
-            ),
             Node(
                 id: "utility.quickToggles",
                 title: "Quick Toggles",

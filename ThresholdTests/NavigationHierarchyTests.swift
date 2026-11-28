@@ -58,7 +58,6 @@ struct NavigationHierarchyTests {
         ])
         #expect(hierarchy.utilityRoots.map(\.id) == [
             "utility.gestures",
-            "utility.animationEditor",
             "utility.quickToggles",
             "utility.settings"
         ])

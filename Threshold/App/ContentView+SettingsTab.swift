@@ -96,6 +96,17 @@ extension ContentView {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
+                if let animationManager = appModel.animationManager {
+                    // Live session recording moved here from the bottom bar.
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Session").font(.headline)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {
+                            quickRecordSessionTile(animationManager)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                     quickToggleSection(section.name, descriptors: section.descriptors)
                 }
@@ -143,6 +154,46 @@ extension ContentView {
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
+    }
+
+    /// Starts / stops live session recording (saved as an animation scene).
+    private func quickRecordSessionTile(_ animationManager: AnimationManager) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let on = animationManager.isRecording
+            let available = !animationManager.isPlaying
+            VStack(spacing: 6) {
+                Image(systemName: on ? AppIcons.stopFill : AppIcons.recordCircle)
+                    .font(.title3)
+                    .symbolRenderingMode(.hierarchical)
+                Text(on ? "Stop \(DisplayFormat.minutesSeconds(animationManager.recordingElapsed))" : "Record Session")
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 72)
+            .padding(8)
+            .foregroundStyle(on ? Color.white : Color.secondary)
+            .background {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(on ? AnyShapeStyle(Color.red) : AnyShapeStyle(Color.gray.opacity(0.16)))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(on ? Color.white.opacity(0.35) : Color.white.opacity(0.08), lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .opacity(available ? 1 : 0.3)
+            .onTapGesture { animationManager.toggleRecording() }
+            .disabled(!available)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Record Session")
+            .accessibilityValue(on ? "Recording" : "Off")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { animationManager.toggleRecording() }
+            .help(on ? "Stop live session recording" : "Record the live session as an animation scene")
+        }
     }
 
     private func quickToggleTile(_ descriptor: ToggleDescriptor) -> some View {

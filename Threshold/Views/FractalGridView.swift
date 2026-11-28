@@ -88,6 +88,8 @@ struct FractalGridView: View {
     @AppStorage(SceneTagging.customTagsDefaultsKey) private var customTagsRaw = ""
     @State private var isNewTagPromptPresented = false
     @State private var newTagName = ""
+    /// Visible width of the tag area, so the tags wrap at it.
+    @State private var tagAreaWidth: CGFloat = 0
     /// Scene that receives the tag created from a card's Tags ▸ New Tag… item;
     /// nil when the prompt came from the filter bar (the tag only gets selected).
     @State private var newTagTarget: SceneTagTarget?
@@ -200,6 +202,13 @@ struct FractalGridView: View {
         .onChange(of: availableTags) { _, tags in
             if let selectedTag, !tags.contains(where: { $0.caseInsensitiveCompare(selectedTag) == .orderedSame }) {
                 self.selectedTag = nil
+            }
+        }
+        .onChange(of: selectedTag) { _, _ in
+            // A new tag that leaves nothing under the current folder, source
+            // and type falls back to All Types rather than an empty grid.
+            if selectedFractalType != nil, currentKindFilteredResultsAreEmpty {
+                selectedFractalType = nil
             }
         }
         .onChange(of: availableFractalTypes) { _, types in
@@ -537,6 +546,19 @@ struct FractalGridView: View {
         return Array(Set(labels)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    /// Whether every active filter together leaves the current kind's grid empty.
+    private var currentKindFilteredResultsAreEmpty: Bool {
+        switch currentKind {
+        case .scene:
+            return filteredStaticPresets().isEmpty
+        case .animation:
+            guard let animationManager else { return false }
+            return animatedScenes(in: animationManager).isEmpty
+        default:
+            return false
+        }
+    }
+
     private func matchesSelectedFractalType(_ label: String?) -> Bool {
         guard let selectedFractalType else { return true }
         return label == selectedFractalType
@@ -640,11 +662,12 @@ struct FractalGridView: View {
                     libraryScopeMenuButton
                 }
 
-                // Tags scroll on the left; the scene-source toggle stays
-                // pinned to the right of the same row.
-                HStack(spacing: 10) {
+                // Tags wrap onto at most two rows on the left (scrolling
+                // sideways only if two rows can't hold them); the scene-source
+                // toggle stays pinned to the right.
+                HStack(alignment: .top, spacing: 10) {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
+                        TwoRowWrapLayout(wrapWidth: tagAreaWidth, spacing: 6, rowSpacing: 6) {
                             Label("Tags", systemImage: "tag.fill")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -690,6 +713,7 @@ struct FractalGridView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tagAreaWidth = $0 }
 
                     // Source switch on top, fractal-type menu beneath it.
                     VStack(alignment: .trailing, spacing: 6) {
@@ -1571,5 +1595,85 @@ struct FractalCustomFormulaCell: View {
         } else {
             cell
         }
+    }
+}
+
+/// Lays its children out in reading order, wrapping at `wrapWidth` onto at most
+/// `maxRows` rows. When the children need more rows than that, each row grows
+/// past `wrapWidth` (to the narrowest width that fits `maxRows`), so a
+/// surrounding horizontal scroll view can reveal the rest.
+private struct TwoRowWrapLayout: Layout {
+    var wrapWidth: CGFloat
+    var maxRows = 2
+    var spacing: CGFloat = 6
+    var rowSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rows = arrange(sizes)
+        let width = rows.map { rowWidth($0, sizes) }.max() ?? 0
+        let height = rows.map { rowHeight($0, sizes) }.reduce(0, +)
+            + rowSpacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        var y = bounds.minY
+        for row in arrange(sizes) {
+            let height = rowHeight(row, sizes)
+            var x = bounds.minX
+            for index in row {
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y + height / 2),
+                    anchor: .leading,
+                    proposal: ProposedViewSize(sizes[index])
+                )
+                x += sizes[index].width + spacing
+            }
+            y += height + rowSpacing
+        }
+    }
+
+    /// Greedy rows at `wrapWidth`; if that takes more than `maxRows`, the
+    /// narrowest wider limit that fits in `maxRows`.
+    private func arrange(_ sizes: [CGSize]) -> [[Int]] {
+        guard !sizes.isEmpty else { return [] }
+        let rows = greedyRows(sizes, limit: wrapWidth)
+        guard rows.count > maxRows else { return rows }
+        var low = max(wrapWidth, sizes.map(\.width).max() ?? 0)
+        var high = sizes.map(\.width).reduce(0, +) + spacing * CGFloat(sizes.count - 1)
+        while high - low > 1 {
+            let mid = (low + high) / 2
+            if greedyRows(sizes, limit: mid).count > maxRows { low = mid } else { high = mid }
+        }
+        return greedyRows(sizes, limit: high)
+    }
+
+    private func greedyRows(_ sizes: [CGSize], limit: CGFloat) -> [[Int]] {
+        var rows: [[Int]] = []
+        var current: [Int] = []
+        var width: CGFloat = 0
+        for (index, size) in sizes.enumerated() {
+            let needed = current.isEmpty ? size.width : width + spacing + size.width
+            if needed > limit, !current.isEmpty {
+                rows.append(current)
+                current = [index]
+                width = size.width
+            } else {
+                current.append(index)
+                width = needed
+            }
+        }
+        if !current.isEmpty { rows.append(current) }
+        return rows
+    }
+
+    private func rowWidth(_ row: [Int], _ sizes: [CGSize]) -> CGFloat {
+        row.map { sizes[$0].width }.reduce(0, +) + spacing * CGFloat(max(row.count - 1, 0))
+    }
+
+    private func rowHeight(_ row: [Int], _ sizes: [CGSize]) -> CGFloat {
+        row.map { sizes[$0].height }.max() ?? 0
     }
 }

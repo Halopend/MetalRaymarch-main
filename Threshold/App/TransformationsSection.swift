@@ -27,6 +27,9 @@ struct TransformationsSection: View {
     let cache: ControlStateStore
     /// Input shows live values; Shape retains stack management.
     var parametersOnly: Bool = false
+    /// Renders only the Add menu, labelled "Add Transform" (the Parameters
+    /// page header shortcut).
+    var addMenuOnly: Bool = false
 
     // Local redraw token for presentation-only changes such as enable switches and
     // discrete steppers. Stack structure has its own revision in ControlStateStore;
@@ -154,7 +157,9 @@ struct TransformationsSection: View {
     private var sphereProjectionActive: Bool { cache.display.sphereProjectionEnabled }
 
     var body: some View {
-        if parametersOnly {
+        if addMenuOnly {
+            addMenu(title: "Add Transform")
+        } else if parametersOnly {
             parameterControls
         } else {
             managementContent
@@ -319,7 +324,7 @@ struct TransformationsSection: View {
     private var transformationsHeaderActions: some View {
         HStack(spacing: 8) {
             groupCreationControls
-            addMenu
+            addMenu()
         }
     }
 
@@ -379,7 +384,7 @@ struct TransformationsSection: View {
 
     // MARK: - Add menu
 
-    private var addMenu: some View {
+    private func addMenu(title: String = "Add") -> some View {
         Menu {
             if experienceMode == .education && mappedLessons.isEmpty {
                 Section("Transformations") {
@@ -418,7 +423,7 @@ struct TransformationsSection: View {
                 }
             }
         } label: {
-            Label("Add", systemImage: "plus.circle.fill")
+            Label(title, systemImage: "plus.circle.fill")
                 .font(.caption.weight(.semibold))
         }
         .menuStyle(.borderlessButton)

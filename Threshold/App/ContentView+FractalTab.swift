@@ -139,6 +139,9 @@ extension ContentView {
                 Label(cache.fractalType.displayName, systemImage: cache.fractalType.icon)
                     .font(.headline)
                 Spacer()
+                TransformationsSection(renderSettings: appModel.renderSettings,
+                                       cache: cache, addMenuOnly: true)
+                    .help("Add a transformation to the stack")
                 #if os(macOS) || os(iOS)
                 Button {
                     if cache.fractalType == .custom, let active = appModel.activeEmbeddedFormula {

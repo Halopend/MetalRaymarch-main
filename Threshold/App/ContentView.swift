@@ -920,18 +920,6 @@ struct ContentView: View {
         VStack(spacing: 0) {
             contentPanel
 
-            if let animationManager = appModel.animationManager,
-               animationManager.isRecording {
-                Divider()
-                HStack {
-                    LiveSessionRecordingControl(animationManager: animationManager, compact: true)
-                        .disabled(animationManager.isPlaying)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-            }
-
             Divider()
 
             if isPrimaryWorkspaceSelection {
@@ -1160,11 +1148,6 @@ struct ContentView: View {
 
     private var compactBottomBar: some View {
         HStack(spacing: 10) {
-            if let animationManager = appModel.animationManager {
-                LiveSessionRecordingControl(animationManager: animationManager, compact: true)
-                    .disabled(animationManager.isPlaying)
-            }
-
             ResetControl(onReset: resetCurrentFractalSettings)
 
             Spacer(minLength: 8)
@@ -1172,9 +1155,6 @@ struct ContentView: View {
             if !usesPhoneWorkspaceLayout {
                 compactUtilityButton("Find", systemImage: AppIcons.magnifyingglass) {
                     presentControlFinder()
-                }
-                compactUtilityButton("Animate", systemImage: AppIcons.pencilAndListClipboard) {
-                    openAnimationEditor()
                 }
                 compactUtilityButton("Quick Toggles", systemImage: "switch.2", isEmphasized: true) {
                     withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
@@ -1223,10 +1203,18 @@ struct ContentView: View {
                 workspaceRootPill(node)
             }
 
+            #if os(macOS)
+            // Find floats at the window's right edge.
+            Spacer(minLength: 10)
+            #else
             Divider()
                 .frame(height: 24)
+            #endif
 
             findControlsButton
+            #if os(macOS)
+                .padding(.trailing, 6)
+            #endif
         }
     }
 
@@ -1868,11 +1856,6 @@ struct ContentView: View {
     private var bottomBar: some View {
         HStack(spacing: 14) {
             HStack(spacing: 10) {
-                if let animationManager = appModel.animationManager {
-                    LiveSessionRecordingControl(animationManager: animationManager, compact: true)
-                        .disabled(animationManager.isPlaying)
-                }
-
                 ResetControl(onReset: resetCurrentFractalSettings)
             }
             .frame(minWidth: 220, alignment: .leading)

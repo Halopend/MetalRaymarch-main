@@ -156,9 +156,7 @@ private struct FormulaEditorContent: View {
     @State private var inspectorTab: InspectorTab = .parameters
     @State private var reportSubmissionStatus: String?
     @State private var libraryErrorMessage: String?
-    #if os(iOS)
     @State private var isLibraryPresented = false
-    #endif
 
     private enum InspectorTab: String, CaseIterable, Identifiable {
         case parameters = "Params"
@@ -170,15 +168,14 @@ private struct FormulaEditorContent: View {
 
     var body: some View {
         #if os(macOS)
+        // The formula library lives in a toolbar popover, not a sidebar.
         HSplitView {
-            librarySidebar
-                .frame(minWidth: 180, idealWidth: 220, maxWidth: 300)
             editorColumn
                 .frame(minWidth: 460)
             inspectorSidebar
                 .frame(minWidth: 240, idealWidth: 280, maxWidth: 360)
         }
-        .frame(minWidth: 960, minHeight: 560)
+        .frame(minWidth: 740, minHeight: 560)
         #else
         GeometryReader { geometry in
             let inspectorWidth = min(400, max(260, geometry.size.width * 0.38))
@@ -295,6 +292,19 @@ private struct FormulaEditorContent: View {
         VStack(spacing: 8) {
             #if os(macOS)
             HStack(spacing: 10) {
+                Button {
+                    isLibraryPresented.toggle()
+                } label: {
+                    Image(systemName: "books.vertical")
+                }
+                .buttonStyle(.borderless)
+                .help("Formula Library")
+                .accessibilityLabel("Formula Library")
+                .popover(isPresented: $isLibraryPresented, arrowEdge: .bottom) {
+                    librarySidebar
+                        .frame(width: 260, height: 380)
+                }
+
                 Label(model.studioTitle, systemImage: "hammer.fill")
                     .font(.headline)
                     .foregroundStyle(.cyan)
