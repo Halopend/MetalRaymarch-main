@@ -152,12 +152,30 @@ enum ParameterValueText {
     /// Text placed in the field when editing starts: enough precision to
     /// round-trip, without trailing zeros.
     static func entryString(_ value: Double, decimals: Int) -> String {
-        var text = String(format: "%.\(min(6, decimals + 2))f", value)
+        var text = String(format: "%.\(entryDecimals(decimals))f", value)
         if text.contains(".") {
             while text.hasSuffix("0") { text.removeLast() }
             if text.hasSuffix(".") { text.removeLast() }
         }
         return text == "-0" ? "0" : text
+    }
+
+    /// Decimal places offered while typing: two past the readout, within what
+    /// a `Float` parameter can hold.
+    static func entryDecimals(_ decimals: Int) -> Int { min(6, decimals + 2) }
+
+    /// The widest text a value in `range` can take at full entry precision,
+    /// as zeros. Sizes a field to the digits it supports, in whatever font it
+    /// is drawn with. `extraIntegerDigits` leaves room for a range bound that
+    /// is being widened past the built-in one.
+    static func entryTemplate(for range: ClosedRange<Double>, decimals: Int,
+                              extraIntegerDigits: Int = 0) -> String {
+        let places = entryDecimals(decimals)
+        let largest = max(abs(range.lowerBound), abs(range.upperBound))
+        let integerDigits = max(1, String(format: "%.0f", largest.rounded(.down)).count) + extraIntegerDigits
+        let signed = range.lowerBound < 0 || extraIntegerDigits > 0
+        return (signed ? "-" : "") + String(repeating: "0", count: integerDigits)
+            + (places > 0 ? "." + String(repeating: "0", count: places) : "")
     }
 
     /// Reads the first number in `text`, ignoring units ("35%", "1.5s",
@@ -237,10 +255,16 @@ struct ParameterValueField: View {
         entry ?? .inferred(display: display, value: value)
     }
 
-    private var entryDecimals: Int {
+    /// The slider's range in the units that are typed.
+    private var entryRange: ClosedRange<Double> {
         let entry = resolvedEntry
         let lower = entry.toEntry(range.lowerBound), upper = entry.toEntry(range.upperBound)
-        return ParameterValueText.decimals(for: min(lower, upper)...max(lower, upper),
+        return min(lower, upper)...max(lower, upper)
+    }
+
+    private var entryDecimals: Int {
+        let entry = resolvedEntry
+        return ParameterValueText.decimals(for: entryRange,
                                            step: step.map { abs(entry.toEntry($0) - entry.toEntry(0)) })
     }
 
@@ -249,11 +273,26 @@ struct ParameterValueField: View {
     }
 
     var body: some View {
-        ZStack(alignment: .trailing) {
-            // Kept in the layout while editing so the row does not reflow.
-            Text(readout)
-                .opacity(entering ? 0 : 1)
-            if entering {
+        // The readout keeps its place while editing so the row does not reflow.
+        Text(readout)
+            .opacity(entering ? 0 : 1)
+            .overlay(alignment: .trailing) {
+                if entering { editor }
+            }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { setEntering(true) }
+        .contextMenu { toolsMenu }
+        .modifier(MenuHoldWhileActive(isActive: entering))
+        .help("Double-click to type a value")
+        .accessibilityHidden(!entering)
+    }
+
+    /// Sized to the digits this slider accepts rather than to the readout, so
+    /// it may extend left over the end of the track while open.
+    private var editor: some View {
+        Text(ParameterValueText.entryTemplate(for: entryRange, decimals: entryDecimals))
+            .hidden()
+            .overlay {
                 TextField("Value", text: $text)
                     .textFieldStyle(.plain)
                     .multilineTextAlignment(.trailing)
@@ -262,31 +301,24 @@ struct ParameterValueField: View {
                     .keyboardType(.numbersAndPunctuation)
                     #endif
                     .focused($isFocused)
-                    .frame(minWidth: 36)
-                    .padding(.horizontal, 3)
-                    .padding(.vertical, 1)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 4))
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(.tint, lineWidth: 1))
-                    .foregroundStyle(.primary)
-                    .onSubmit { commit() }
-                    #if os(macOS)
-                    .onExitCommand { cancel() }
-                    #endif
-                    .onAppear {
-                        text = ParameterValueText.entryString(resolvedEntry.toEntry(value), decimals: entryDecimals)
-                        isFocused = true
-                    }
-                    .onChange(of: isFocused) { _, focused in
-                        if !focused { commit() }
-                    }
             }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { setEntering(true) }
-        .contextMenu { toolsMenu }
-        .modifier(MenuHoldWhileActive(isActive: entering))
-        .help("Double-click to type a value")
-        .accessibilityHidden(!entering)
+            .fixedSize()
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(.background, in: RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(.tint, lineWidth: 1))
+            .foregroundStyle(.primary)
+            .onSubmit { commit() }
+            #if os(macOS)
+            .onExitCommand { cancel() }
+            #endif
+            .onAppear {
+                text = ParameterValueText.entryString(resolvedEntry.toEntry(value), decimals: entryDecimals)
+                isFocused = true
+            }
+            .onChange(of: isFocused) { _, focused in
+                if !focused { commit() }
+            }
     }
 
     @ViewBuilder
@@ -392,22 +424,37 @@ private struct ParameterRangeBoundField: View {
         return bound == .lower ? range.lowerBound : range.upperBound
     }
 
-    private var currentText: String {
+    private var entryRange: ClosedRange<Double> {
         let lower = entry.toEntry(defaultRange.lowerBound), upper = entry.toEntry(defaultRange.upperBound)
-        let decimals = ParameterValueText.decimals(for: min(lower, upper)...max(lower, upper))
-        return ParameterValueText.entryString(entry.toEntry(current), decimals: decimals)
+        return min(lower, upper)...max(lower, upper)
+    }
+
+    private var decimals: Int { ParameterValueText.decimals(for: entryRange) }
+
+    private var currentText: String {
+        ParameterValueText.entryString(entry.toEntry(current), decimals: decimals)
+    }
+
+    /// Two integer digits and a sign beyond the built-in range: room to widen
+    /// a hundredfold in either direction.
+    private var template: String {
+        ParameterValueText.entryTemplate(for: entryRange, decimals: decimals, extraIntegerDigits: 2)
     }
 
     var body: some View {
-        TextField(bound == .lower ? "Min" : "Max", text: $text)
-            .textFieldStyle(.plain)
-            .multilineTextAlignment(bound == .lower ? .leading : .trailing)
-            .labelsHidden()
-            #if !os(macOS)
-            .keyboardType(.numbersAndPunctuation)
-            #endif
-            .focused($isFocused)
-            .frame(width: 58)
+        Text(template)
+            .hidden()
+            .overlay {
+                TextField(bound == .lower ? "Min" : "Max", text: $text)
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(bound == .lower ? .leading : .trailing)
+                    .labelsHidden()
+                    #if !os(macOS)
+                    .keyboardType(.numbersAndPunctuation)
+                    #endif
+                    .focused($isFocused)
+            }
+            .fixedSize()
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
             .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))

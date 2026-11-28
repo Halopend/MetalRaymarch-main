@@ -123,6 +123,16 @@ struct ParameterSliderToolsTests {
         #expect(centimetres.fromEntry(15) == 0.15)
     }
 
+    @Test("Entry fields are sized to the digits a slider accepts")
+    func entryTemplates() {
+        #expect(ParameterValueText.entryTemplate(for: 0...1, decimals: 2) == "0.0000")
+        #expect(ParameterValueText.entryTemplate(for: -180...180, decimals: 1) == "-000.000")
+        #expect(ParameterValueText.entryTemplate(for: 0...100, decimals: 0) == "000.00")
+        #expect(ParameterValueText.entryTemplate(for: 0...8, decimals: 0) == "0.00")
+        #expect(ParameterValueText.entryTemplate(for: 0...0.01, decimals: 4) == "0.000000")
+        #expect(ParameterValueText.entryTemplate(for: 0...3, decimals: 2, extraIntegerDigits: 2) == "-000.0000")
+    }
+
     @Test("Readout precision follows the range")
     func precision() {
         #expect(ParameterValueText.decimals(for: 0...1) == 2)
