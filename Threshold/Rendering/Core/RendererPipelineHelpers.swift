@@ -1,6 +1,28 @@
 @preconcurrency import CompositorServices
 import Metal
 
+/// The LayerRenderer values that enter a compositor pipeline's identity. A
+/// pipeline built from a predicted target before the immersive space opens
+/// (CompositorPipelinePrewarm) hits the renderer's archive lookup only when
+/// these match the real layer exactly.
+struct CompositorRenderTarget: Equatable, Sendable {
+    var colorFormat: MTLPixelFormat
+    var depthFormat: MTLPixelFormat
+    var viewCount: Int
+
+    init(colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat, viewCount: Int) {
+        self.colorFormat = colorFormat
+        self.depthFormat = depthFormat
+        self.viewCount = viewCount
+    }
+
+    init(layerRenderer: LayerRenderer) {
+        self.init(colorFormat: layerRenderer.configuration.colorFormat,
+                  depthFormat: layerRenderer.configuration.depthFormat,
+                  viewCount: layerRenderer.properties.viewCount)
+    }
+}
+
 extension Renderer {
     static func bundledDefaultLibrary(device: MTLDevice) -> MTLLibrary? {
         MetalLibraryCache.bundledDefaultLibrary(device: device)
@@ -8,6 +30,27 @@ extension Renderer {
 
     static func buildRenderPipelineWithDevice(device: MTLDevice,
                                               layerRenderer: LayerRenderer,
+                                              rasterSampleCount: Int,
+                                              mtlVertexDescriptor: MTLVertexDescriptor,
+                                              colorFormat: MTLPixelFormat? = nil,
+                                              depthFormat: MTLPixelFormat? = nil,
+                                              vertexFunctionName: String = "vertexShader",
+                                              fragmentFunctionName: String = "fragmentShader",
+                                              usesVertexAmplification: Bool = true,
+                                              functionConstants: MTLFunctionConstantValues? = nil,
+                                              library: MTLLibrary? = nil,
+                                              archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
+        try buildRenderPipelineWithDevice(
+            device: device, target: CompositorRenderTarget(layerRenderer: layerRenderer),
+            rasterSampleCount: rasterSampleCount, mtlVertexDescriptor: mtlVertexDescriptor,
+            colorFormat: colorFormat, depthFormat: depthFormat,
+            vertexFunctionName: vertexFunctionName, fragmentFunctionName: fragmentFunctionName,
+            usesVertexAmplification: usesVertexAmplification, functionConstants: functionConstants,
+            library: library, archive: archive)
+    }
+
+    static func buildRenderPipelineWithDevice(device: MTLDevice,
+                                              target: CompositorRenderTarget,
                                               rasterSampleCount: Int,
                                               mtlVertexDescriptor: MTLVertexDescriptor,
                                               colorFormat: MTLPixelFormat? = nil,
@@ -46,10 +89,10 @@ extension Renderer {
         pipelineDescriptor.vertexDescriptor = mtlVertexDescriptor
         pipelineDescriptor.rasterSampleCount = rasterSampleCount
 
-        pipelineDescriptor.colorAttachments[0].pixelFormat = colorFormat ?? layerRenderer.configuration.colorFormat
-        pipelineDescriptor.depthAttachmentPixelFormat = depthFormat ?? layerRenderer.configuration.depthFormat
+        pipelineDescriptor.colorAttachments[0].pixelFormat = colorFormat ?? target.colorFormat
+        pipelineDescriptor.depthAttachmentPixelFormat = depthFormat ?? target.depthFormat
 
-        pipelineDescriptor.maxVertexAmplificationCount = usesVertexAmplification ? layerRenderer.properties.viewCount : 1
+        pipelineDescriptor.maxVertexAmplificationCount = usesVertexAmplification ? target.viewCount : 1
 
         // Route through the binary archive (lookup + capture under one lock) when
         // present, so this PSO's GPU compile is loaded from / saved to disk across
@@ -79,9 +122,24 @@ extension Renderer {
                                          fragmentFunctionName: String = "fragmentShader",
                                          library: MTLLibrary? = nil,
                                          archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
+        try buildSpecializedPipeline(
+            device: device, target: CompositorRenderTarget(layerRenderer: layerRenderer),
+            rasterSampleCount: rasterSampleCount, mtlVertexDescriptor: mtlVertexDescriptor,
+            identity: identity, fragmentFunctionName: fragmentFunctionName,
+            library: library, archive: archive)
+    }
+
+    static func buildSpecializedPipeline(device: MTLDevice,
+                                         target: CompositorRenderTarget,
+                                         rasterSampleCount: Int,
+                                         mtlVertexDescriptor: MTLVertexDescriptor,
+                                         identity: FragmentPipelineIdentity?,
+                                         fragmentFunctionName: String = "fragmentShader",
+                                         library: MTLLibrary? = nil,
+                                         archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
         return try buildRenderPipelineWithDevice(
             device: device,
-            layerRenderer: layerRenderer,
+            target: target,
             rasterSampleCount: rasterSampleCount,
             mtlVertexDescriptor: mtlVertexDescriptor,
             fragmentFunctionName: fragmentFunctionName,

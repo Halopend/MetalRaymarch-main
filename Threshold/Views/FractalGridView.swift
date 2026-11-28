@@ -662,75 +662,27 @@ struct FractalGridView: View {
                     libraryScopeMenuButton
                 }
 
-                // Tags wrap onto at most two rows on the left (scrolling
-                // sideways only if two rows can't hold them); the scene-source
-                // toggle stays pinned to the right.
-                HStack(alignment: .top, spacing: 10) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        TwoRowWrapLayout(wrapWidth: tagAreaWidth, spacing: 6, rowSpacing: 6) {
-                            Label("Tags", systemImage: "tag.fill")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-
-                            Button {
-                                selectedTag = nil
-                            } label: {
-                                Text("All")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(selectedTag == nil ? Color.white : Color.secondary)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
-                                    .background(
-                                        Capsule().fill(selectedTag == nil ? Color.accentColor : Color.secondary.opacity(0.12))
-                                    )
-                            }
-                            .buttonStyle(.plain)
-
-                            ForEach(availableTags, id: \.self) { tag in
-                                Button {
-                                    selectedTag = tag
-                                } label: {
-                                    SceneTagPill(
-                                        tag: tag,
-                                        isSelected: selectedTag?.caseInsensitiveCompare(tag) == .orderedSame
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                            Button {
-                                promptForNewTag(target: nil)
-                            } label: {
-                                Label("New Tag", systemImage: "plus")
-                                    .font(.caption2.weight(.semibold))
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
-                                    .background(Capsule().strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("Create a new tag")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tagAreaWidth = $0 }
-
-                    // Source switch on top, fractal-type menu beneath it.
-                    VStack(alignment: .trailing, spacing: 6) {
-                        if currentKind == .scene {
-                            Picker("Scene Source", selection: $sceneSourceFilter) {
-                                Text("All").tag("all")
-                                Text("Built-in").tag("builtIn")
-                                Text("Custom").tag("custom")
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .controlSize(.small)
-                            .fixedSize()
-                            .accessibilityLabel("Switch between built-in and custom scenes")
-                        }
-
+                if usesStackedFilterLayout {
+                    // iPhone: source switch and type menu share the top row;
+                    // tags take the full width beneath them.
+                    HStack(spacing: 8) {
+                        sceneSourcePicker
+                        Spacer(minLength: 0)
                         fractalTypeFilterMenu
+                    }
+                    tagFilterStrip
+                } else {
+                    // Tags wrap onto at most two rows on the left (scrolling
+                    // sideways only if two rows can't hold them); the scene-source
+                    // toggle stays pinned to the right.
+                    HStack(alignment: .top, spacing: 10) {
+                        tagFilterStrip
+
+                        // Source switch on top, fractal-type menu beneath it.
+                        VStack(alignment: .trailing, spacing: 6) {
+                            sceneSourcePicker
+                            fractalTypeFilterMenu
+                        }
                     }
                 }
             }
@@ -756,6 +708,84 @@ struct FractalGridView: View {
                      : "The new tag is added to this scene.")
             }
         }
+    }
+
+    /// iPhone is too narrow for the tags and the source/type controls side by side.
+    private var usesStackedFilterLayout: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder
+    private var sceneSourcePicker: some View {
+        if currentKind == .scene {
+            Picker("Scene Source", selection: $sceneSourceFilter) {
+                Text("All").tag("all")
+                Text("Built-in").tag("builtIn")
+                Text("Custom").tag("custom")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
+            .accessibilityLabel("Switch between built-in and custom scenes")
+        }
+    }
+
+    /// Tags wrap onto at most two rows, scrolling sideways only if two rows
+    /// can't hold them.
+    private var tagFilterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            TwoRowWrapLayout(wrapWidth: tagAreaWidth, spacing: 6, rowSpacing: 6) {
+                Label("Tags", systemImage: "tag.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Button {
+                    selectedTag = nil
+                } label: {
+                    Text("All")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(selectedTag == nil ? Color.white : Color.secondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule().fill(selectedTag == nil ? Color.accentColor : Color.secondary.opacity(0.12))
+                        )
+                }
+                .buttonStyle(.plain)
+
+                ForEach(availableTags, id: \.self) { tag in
+                    Button {
+                        selectedTag = tag
+                    } label: {
+                        SceneTagPill(
+                            tag: tag,
+                            isSelected: selectedTag?.caseInsensitiveCompare(tag) == .orderedSame
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    promptForNewTag(target: nil)
+                } label: {
+                    Label("New Tag", systemImage: "plus")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Capsule().strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Create a new tag")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tagAreaWidth = $0 }
     }
 
     private var libraryScopeMenuButton: some View {
