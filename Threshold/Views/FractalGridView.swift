@@ -1229,7 +1229,7 @@ private struct StaticSceneSettingsView: View {
                     ))
                     .help("List this scene as a static starting point, even when it has music mappings.")
 
-                    Toggle("Open in Mixed Immersion", isOn: Binding(
+                    Toggle("Open with Passthrough", isOn: Binding(
                         get: { preset.mixedModeScene == true },
                         set: { enabled in
                             preset.mixedModeScene = enabled
@@ -1237,7 +1237,7 @@ private struct StaticSceneSettingsView: View {
                         }
                     ))
 
-                    Text("When off, loading this scene preserves your selected Immersive, Window, or Mixed mode.")
+                    Text("When off, loading this scene uses your own Passthrough setting.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 

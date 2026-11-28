@@ -205,10 +205,12 @@ struct AnimationSceneStateTests {
     func sceneImmersionResolution() {
         let preference = AppModel.ImmersionStylePreference.self
 
-        #expect(preference.resolvedForScene(userPreference: .window, isMixedScene: false) == .window)
         #expect(preference.resolvedForScene(userPreference: .mixed, isMixedScene: false) == .mixed)
         #expect(preference.resolvedForScene(userPreference: .immersive, isMixedScene: false) == .immersive)
-        #expect(preference.resolvedForScene(userPreference: .window, isMixedScene: true) == .mixed)
+        #expect(preference.resolvedForScene(userPreference: .immersive, isMixedScene: true) == .mixed)
+        // The retired Window mode (and any unknown value) restores as Immersive.
+        #expect(preference.fromPersisted("window") == .immersive)
+        #expect(preference.fromPersisted("mixed") == .mixed)
     }
 
     @Test("Explicit Mixed animation setting survives Codable")

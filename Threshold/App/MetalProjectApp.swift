@@ -112,7 +112,6 @@ struct MetalProjectTestApp: App {
     /// progressive-to-Mixed handoff changed alpha/depth semantics mid-animation,
     /// producing a visible pop and a dark seam around the portal.
     static let immersionCrownRange: ClosedRange<Double> = 0.28...1.0
-    static let windowInitialAmount: Double = 0.38
     @AppStorage("hasCompletedIntroOnboarding") private var hasCompletedIntroOnboarding = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) private var openWindow
@@ -133,6 +132,11 @@ struct MetalProjectTestApp: App {
                     Task { @MainActor in
                         await appModel.startMicrophoneAtLaunchIfEnabled()
                     }
+
+                    // Compile the restored scene's compositor pipeline now,
+                    // while the launch window / onboarding is up, instead of
+                    // behind the loading clear once the immersive space opens.
+                    CompositorPipelinePrewarm.start(appModel: appModel)
 
                     // PGO: if this is an instrumented "Generate Optimization
                     // Profile" build, start periodic counter flushing so the
@@ -245,7 +249,24 @@ struct MetalProjectTestApp: App {
                 Renderer.startRenderLoop(layerRenderer, appModel: appModel)
             }
         }
-        // The selection follows the effective Immersive / Window / Mixed preference.
+        #if targetEnvironment(simulator)
+        // The visionOS simulator offers no drawable render-context stencil
+        // format, and a space that declares `.progressive` must present every
+        // frame through a render context (CompositorServices aborts otherwise).
+        // Simulator builds therefore use `.full` in place of progressive; the
+        // Passthrough switch still selects Mixed.
+        .immersionStyle(
+            selection: Binding(
+                get: { () -> any ImmersionStyle in
+                    if appModel.immersionStylePreference == .mixed { return .mixed }
+                    return .full
+                },
+                set: { _ in }
+            ),
+            in: .full, .mixed
+        )
+        #else
+        // The selection follows the effective Passthrough setting (off = Immersive, on = Mixed).
         // Immersive = progressive style starting fully immersed; the Digital
         // Crown dials the portal continuously between full and window size (the compositor's
         // portal mask is encoded by Renderer.encodeDrawableRenderContextPass).
@@ -258,21 +279,20 @@ struct MetalProjectTestApp: App {
                     switch appModel.immersionStylePreference {
                     case .immersive:
                         return .progressive(MetalProjectTestApp.immersionCrownRange, initialAmount: 1.0)
-                    case .window:
-                        return .progressive(MetalProjectTestApp.immersionCrownRange, initialAmount: MetalProjectTestApp.windowInitialAmount)
                     case .mixed:
                         return .mixed
                     }
                 },
                 // SwiftUI writes this binding while constructing or reconciling
                 // the immersive stage. Those writes describe compositor state,
-                // not an explicit user choice; accepting them made Mixed and
-                // Window snap back to Immersive. The in-app picker writes
+                // not an explicit user choice; accepting them made Mixed snap
+                // back to Immersive. The in-app Passthrough switch writes
                 // `immersionStylePreference` directly.
                 set: { _ in }
             ),
             in: .progressive, .mixed
         )
+        #endif
         .upperLimbVisibility(.visible)
         .persistentSystemOverlays(.hidden)
         .onChange(of: appModel.immersiveSpaceState) { oldValue, newValue in

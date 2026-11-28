@@ -806,8 +806,8 @@ struct ContentView: View {
             ToggleImmersiveSpaceButton()
 
 #if os(visionOS)
-            ImmersionStylePicker()
-                .frame(maxWidth: ImmersionSwitcherMetrics.launchWindowPickerWidth)
+            PassthroughToggle()
+                .frame(maxWidth: PassthroughToggleMetrics.launchWindowToggleWidth)
 #endif
 
             VStack(spacing: 8) {
@@ -821,12 +821,10 @@ struct ContentView: View {
             .animation(.easeInOut(duration: 0.2), value: isTransitioning)
         }
         .padding(30)
-        // Wide enough for the three Immersive / Window / Mixed segments to stay
-        // legible before the immersive space opens.
         .frame(
-            minWidth: ImmersionSwitcherMetrics.launchWindowMinimumWidth,
-            idealWidth: ImmersionSwitcherMetrics.launchWindowWidth,
-            maxWidth: ImmersionSwitcherMetrics.launchWindowWidth,
+            minWidth: PassthroughToggleMetrics.launchWindowMinimumWidth,
+            idealWidth: PassthroughToggleMetrics.launchWindowWidth,
+            maxWidth: PassthroughToggleMetrics.launchWindowWidth,
             minHeight: 280
         )
     }
@@ -1866,11 +1864,11 @@ struct ContentView: View {
                     .frame(width: 132, alignment: .center)
 
 #if os(visionOS)
-                ImmersionStylePicker(showsCaption: false)
-                    .frame(width: ImmersionSwitcherMetrics.bottomBarWidth)
+                PassthroughToggle(showsCaption: false)
+                    .frame(width: PassthroughToggleMetrics.bottomBarWidth)
 
-                // Containment is the follow-up to picking an immersion style
-                // (Mixed immersion pre-gates the fractal behind the Bounded
+                // Containment is the follow-up to switching Passthrough
+                // (Passthrough pre-gates the fractal behind the Bounded
                 // default), so the Bounding page that owns those controls gets
                 // a one-tap launch point beside the switcher.
                 BoundingShortcutButton()

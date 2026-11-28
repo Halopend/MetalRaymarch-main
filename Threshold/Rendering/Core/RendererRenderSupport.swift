@@ -47,7 +47,7 @@ extension Renderer {
     var passthroughBackgroundActive: Bool {
         guard drawableRenderContextRequired else { return false }
         switch appModel.immersionStyleForRenderer {
-        case .immersive, .window: return false
+        case .immersive: return false
         case .mixed: return true
         }
     }
@@ -257,10 +257,10 @@ extension Renderer {
         // physical-space pixels a direct render would have produced.
         renderPassDescriptor.colorAttachments[0].texture = colorOverride ?? drawable.colorTextures[0]
         renderPassDescriptor.depthAttachment.texture = drawable.depthTextures[0]
-        if let colorOverride {
-            renderPassDescriptor.renderTargetWidth = colorOverride.width
-            renderPassDescriptor.renderTargetHeight = colorOverride.height
-        }
+        // Leave renderTargetWidth/Height unset. With a rate map attached Metal
+        // reads them in screen space, so the compact (physical-size) override
+        // would clip the scene to the top-left screen region. Unset, the pass
+        // covers the attachments' intersection, which holds every physical pixel.
 
         renderPassDescriptor.colorAttachments[0].storeAction = .store
         renderPassDescriptor.depthAttachment.storeAction = .store

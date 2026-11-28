@@ -222,9 +222,7 @@ extension Renderer {
     }
 
     private func fragmentIdentity(for settings: RenderSettingsSnapshot) -> FragmentPipelineIdentity {
-        let iterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
-        return FragmentPipelineIdentity(settings: settings, iterations: iterations,
-                                        neon: settings.colorSchemeParams.neonIntensity > 0)
+        FragmentPipelineIdentity.mainPass(for: settings)
     }
 
     private func acceptsCompletedCustomPipelineBuild(forKey key: String) -> Bool {

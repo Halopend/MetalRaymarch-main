@@ -102,50 +102,41 @@ struct ToggleImmersiveSpaceButton: View {
     }
 }
 
-/// Widths for the Immersive / Window / Mixed switcher. The segmented control
-/// divides its frame evenly between three labels, so it has to be wide enough
-/// that "Immersive" never truncates — the previous 220 pt bottom-bar frame and
-/// ~300 pt launch-window frame left Vision Pro users squinting at the segments.
-/// These are roughly 40–45% wider than the originals.
-enum ImmersionSwitcherMetrics {
-    /// Bottom-bar presentation inside the immersive workspace (was 220 pt).
-    static let bottomBarWidth: CGFloat = 320
+/// Layout for the Passthrough switch and the launch window that hosts it.
+enum PassthroughToggleMetrics {
+    /// Bottom-bar presentation inside the immersive workspace.
+    static let bottomBarWidth: CGFloat = 200
 
-    /// Launch-window presentation (was effectively capped at 300 pt by the
-    /// 360 pt window minus its 30 pt padding).
-    static let launchWindowPickerWidth: CGFloat = 448
+    /// Launch-window presentation: the switch row plus its caption.
+    static let launchWindowToggleWidth: CGFloat = 320
 
-    /// Launch window width: the picker plus its 30 pt padding on each side.
-    static let launchWindowWidth: CGFloat = launchWindowPickerWidth + 60
+    /// Launch window width: the switch plus its 30 pt padding on each side.
+    static let launchWindowWidth: CGFloat = launchWindowToggleWidth + 60
 
-    /// The launch window never shrinks below this, so the switcher keeps its
-    /// readable width even if something else in the card is narrow.
-    static let launchWindowMinimumWidth: CGFloat = 420
+    /// The launch window never shrinks below this.
+    static let launchWindowMinimumWidth: CGFloat = 360
 }
 
 #if os(visionOS)
-/// Immersion style picker: Immersive (takes over the whole view; the Digital
-/// Crown dials it down to a window), Window (a persistent portal), or Mixed
-/// (no portal — the fractal floats in the real room over
-/// passthrough). Requires visionOS 26 (CompositorServices portal render
-/// context) — renders nothing on earlier systems.
-struct ImmersionStylePicker: View {
+/// Passthrough switch. Off: Immersive — the fractal fills your view and the
+/// Digital Crown dials immersion down. On: Mixed — no portal; the fractal
+/// floats in the real room over passthrough. Requires visionOS 26
+/// (CompositorServices portal render context) — renders nothing earlier.
+struct PassthroughToggle: View {
     @Environment(AppModel.self) private var appModel
     var showsCaption: Bool = true
 
     var body: some View {
         if #available(visionOS 26.0, *) {
-            @Bindable var appModel = appModel
             VStack(spacing: 4) {
-                Picker("Immersion", selection: $appModel.immersionStylePreference) {
-                    Text("Immersive").tag(AppModel.ImmersionStylePreference.immersive)
-                    Text("Window").tag(AppModel.ImmersionStylePreference.window)
-                    Text("Mixed").tag(AppModel.ImmersionStylePreference.mixed)
-                }
-                .pickerStyle(.segmented)
+                Toggle("Passthrough", isOn: Binding(
+                    get: { appModel.immersionStylePreference == .mixed },
+                    set: { appModel.immersionStylePreference = $0 ? .mixed : .immersive }
+                ))
+                .toggleStyle(.switch)
 
                 if showsCaption {
-                    Text(immersionCaption)
+                    Text(caption)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -153,14 +144,12 @@ struct ImmersionStylePicker: View {
         }
     }
 
-    private var immersionCaption: String {
+    private var caption: String {
         switch appModel.immersionStylePreference {
         case .immersive:
             return "Fills your view. Use the Digital Crown to adjust immersion."
-        case .window:
-            return "Keeps Threshold in a movable window. Use the Digital Crown to resize it."
         case .mixed:
-            return "Places the fractal in your room with passthrough."
+            return "Places the fractal in your room."
         }
     }
 }

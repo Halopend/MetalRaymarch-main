@@ -258,25 +258,21 @@ class AppModel {
     }
     @ObservationIgnored nonisolated(unsafe) var runtimeViewModeForRenderer: RuntimeViewMode = .raymarch
 
-    /// Immersive-space presentation style.
+    /// Immersive-space presentation style, shown to the user as the
+    /// Passthrough switch (off = `.immersive`, on = `.mixed`).
     /// - `.immersive`: progressive style that starts fully immersed; the
-    ///   Digital Crown continuously reduces it to the window-sized aperture.
-    /// - `.window`: a persistent, crown-adjustable portal into the fractal.
+    ///   Digital Crown continuously reduces it toward a window-sized aperture.
     /// - `.mixed`: no portal — the fractal floats in the real room and the
     ///   background is fully transparent (passthrough).
     enum ImmersionStylePreference: String, CaseIterable {
         case immersive
-        case window
         case mixed
 
-        /// Decodes persisted values, mapping the legacy "full"/"progressive"
-        /// styles onto `.immersive`.
+        /// Decodes persisted values. Everything but "mixed" — including the
+        /// retired "window" mode and the legacy "full"/"progressive" styles —
+        /// opens immersive.
         static func fromPersisted(_ raw: String?) -> ImmersionStylePreference {
-            switch raw {
-            case ImmersionStylePreference.window.rawValue: return .window
-            case ImmersionStylePreference.mixed.rawValue: return .mixed
-            default: return .immersive
-            }
+            raw == ImmersionStylePreference.mixed.rawValue ? .mixed : .immersive
         }
 
         /// Scenes may opt into Mixed, but may not otherwise replace the user's
@@ -299,7 +295,7 @@ class AppModel {
         .fromPersisted(UserDefaults.standard.string(forKey: immersionStyleDefaultsKey)) {
         didSet {
             // A scene's explicit Mixed opt-in is a temporary presentation
-            // override, not a new user default. Only a picker change updates the
+            // override, not a new user default. Only a Passthrough switch change updates the
             // sticky session/launch preference.
             if !immersionChangeIsSceneDriven {
                 userImmersionStylePreference = immersionStylePreference
@@ -344,7 +340,7 @@ class AppModel {
     @ObservationIgnored private var immersionChangeIsSceneDriven = false
 
     /// Applies the only presentation override a scene is allowed to carry.
-    /// Ordinary scenes preserve/restore the user's last explicit picker choice;
+    /// Ordinary scenes preserve/restore the user's last explicit Passthrough choice;
     /// scenes marked Mixed temporarily request passthrough presentation.
     func applySceneImmersionPreference(isMixedScene: Bool) {
         let resolvedStyle = ImmersionStylePreference.resolvedForScene(

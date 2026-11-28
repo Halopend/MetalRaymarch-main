@@ -7,16 +7,25 @@ enum MetalLibraryCache {
     // render thread and pipeline preparation, and two simultaneous
     // misses could both compile the default library. Formally UB under Swift 6
     // regardless of the double-compile.
-    private static let lock = Mutex<MTLLibrary?>(nil)
+    //
+    // Keyed by device identity: the visionOS launch prewarm loads the library
+    // from `MTLCreateSystemDefaultDevice()` before the compositor hands the
+    // renderer its `LayerRenderer.device`. Functions from one MTLDevice object
+    // cannot build pipelines on another, so a different device never receives
+    // the cached library (it gets an uncached one instead).
+    private static let lock = Mutex<(device: ObjectIdentifier, library: MTLLibrary)?>(nil)
 
     static func bundledDefaultLibrary(device: MTLDevice) -> MTLLibrary? {
-        if let cached = lock.withLock({ $0 }) { return cached }
+        let id = ObjectIdentifier(device)
+        if let cached = lock.withLock({ $0 }) {
+            return cached.device == id ? cached.library : device.makeDefaultLibrary()
+        }
         let library = device.makeDefaultLibrary()
         guard let library else { return nil }
-        lock.withLock { state in
-            if state == nil { state = library }
+        return lock.withLock { state in
+            if state == nil { state = (id, library) }
+            return state!.device == id ? state!.library : library
         }
-        return lock.withLock { $0 } ?? library
     }
 }
 

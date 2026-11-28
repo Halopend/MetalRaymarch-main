@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Cross-platform visibility gate for Vision Pro Mixed-reality scenes.
 ///
-/// Scenes marked `mixedModeScene` (the "Open in Mixed Immersion" opt-in, and
+/// Scenes marked `mixedModeScene` (the "Open with Passthrough" opt-in, and
 /// every bundled Mixed example) are authored for Mixed immersion: on Vision Pro
 /// the fractal composites over the room passthrough. Classification travels
 /// inside the file — the bundled loader no longer infers it from a folder name.

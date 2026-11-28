@@ -784,7 +784,7 @@ struct SceneEditorView: View {
                 Divider()
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Toggle("Open in Mixed Immersion", isOn: Binding(
+                    Toggle("Open with Passthrough", isOn: Binding(
                         get: { scene.mixedModeScene == true },
                         set: { enabled in
                             scene.mixedModeScene = enabled
@@ -793,7 +793,7 @@ struct SceneEditorView: View {
                     ))
                     .font(.subheadline)
 
-                    Text("When off, this scene preserves your selected Immersive, Window, or Mixed mode.")
+                    Text("When off, this scene uses your own Passthrough setting.")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }

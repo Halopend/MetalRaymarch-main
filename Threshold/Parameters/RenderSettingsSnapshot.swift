@@ -166,6 +166,14 @@ extension RenderSettingsSnapshot {
 /// One value owns every fragment specialization decision: cache identity,
 /// fast-path equality, prewarm fallback, and Metal constants cannot drift apart.
 struct FragmentPipelineIdentity: Equatable, Sendable {
+    /// The identity the compositor renderer draws a frame with. Shared with
+    /// the visionOS launch prewarm so both build the same cache key.
+    static func mainPass(for settings: RenderSettingsSnapshot) -> FragmentPipelineIdentity {
+        let iterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
+        return FragmentPipelineIdentity(settings: settings, iterations: iterations,
+                                        neon: settings.colorSchemeParams.neonIntensity > 0)
+    }
+
     var shaderHash: String?
     var fractalType: Int32
     var iterations: Int32

@@ -68,11 +68,15 @@
 import Foundation
 @preconcurrency import Metal
 import os
+import Synchronization
 
 final class PipelineBinaryArchive: @unchecked Sendable {
     private static let log = Logger(subsystem: "Threshold", category: "PipelineArchive")
 
     private let lock = NSLock()
+    /// The device this archive's binaries belong to. Lookups and captures are
+    /// only valid for pipelines built on this exact MTLDevice object.
+    let device: MTLDevice
     private let fileURL: URL
     private let archive: MTLBinaryArchive?
     private var dirty = false
@@ -90,6 +94,7 @@ final class PipelineBinaryArchive: @unchecked Sendable {
         return nil
         #else
         guard let dir = Self.cacheDirectory() else { return nil }
+        self.device = device
         let key = Self.invalidationKey(device: device)
         let url = dir.appendingPathComponent("\(purpose)-\(key).metallib")
         self.fileURL = url
@@ -103,6 +108,41 @@ final class PipelineBinaryArchive: @unchecked Sendable {
             Self.log.debug("Pipeline archive unavailable; falling back to per-launch compile.")
         }
         #endif
+    }
+
+    // MARK: - Process-wide instances
+
+    private static let sharedArchives = Mutex<[String: PipelineBinaryArchive]>([:])
+
+    /// One archive per (purpose, GPU) for the whole process. Every instance
+    /// loads the file once and `serialize(to:)` writes its whole in-memory
+    /// archive, so two instances on one file drop each other's captures (last
+    /// writer wins). Sharing also deduplicates work: a build that waits on
+    /// `lock` behind an identical build hits the freshly captured binary.
+    /// The first call does disk I/O; call it off the main thread.
+    static func shared(device: MTLDevice, purpose: String) -> PipelineBinaryArchive? {
+        let key = "\(purpose)-\(device.registryID)"
+        return sharedArchives.withLock { archives in
+            if let existing = archives[key] { return existing }
+            guard let created = PipelineBinaryArchive(device: device, purpose: purpose) else { return nil }
+            archives[key] = created
+            return created
+        }
+    }
+
+    /// Replace the shared instance with one bound to `device`. For a renderer
+    /// whose device is a different MTLDevice object than the one that opened
+    /// the shared archive: binaries are per device object, so it needs its own
+    /// instance, and replacing (not adding) keeps one live writer per file.
+    /// Call only after the launch prewarm has stopped starting work.
+    static func replaceShared(device: MTLDevice, purpose: String) -> PipelineBinaryArchive? {
+        let key = "\(purpose)-\(device.registryID)"
+        return sharedArchives.withLock { archives in
+            if let existing = archives[key], existing.device === device { return existing }
+            let created = PipelineBinaryArchive(device: device, purpose: purpose)
+            archives[key] = created
+            return created
+        }
     }
 
     // MARK: - Pipeline integration

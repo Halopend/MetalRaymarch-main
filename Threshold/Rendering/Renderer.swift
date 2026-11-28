@@ -120,7 +120,8 @@ actor Renderer {
     /// Frame-to-frame march warm start, one pyramid per eye; see MarchGuide.swift.
     let marchGuide: MarchGuide
 
-    let rasterSampleCount: Int = 1
+    nonisolated static let compositorRasterSampleCount = 1
+    let rasterSampleCount: Int = Renderer.compositorRasterSampleCount
     let mtlVertexDescriptor: MTLVertexDescriptor  // Stored for pipeline building
     var hasLoggedFoveationAvailability = false
     var hasLoggedWorldTrackingWarning = false
@@ -305,6 +306,10 @@ actor Renderer {
         self.renderLoopID = renderLoopID
         self.layerRenderer = layerRenderer
         self.device = layerRenderer.device
+        // Stop the launch prewarm from starting new compiles, and remember the
+        // real layer formats so the next launch's prewarm builds descriptors
+        // that hit this renderer's archive lookups exactly.
+        CompositorPipelinePrewarm.rendererDidStart(layerRenderer: layerRenderer)
         self.displayEDRHeadroom = layerRenderer.configuration.colorFormat == .rgba16Float
             ? QualityConfig.visionEDRHeadroom
             : 1.0
@@ -588,6 +593,7 @@ actor Renderer {
                 await renderer.stopRendering()
                 return
             }
+
 
             // If an embedded formula was already registered (e.g. opening a
             // custom .thresh/.threshfx from Finder, which opens the
@@ -1183,12 +1189,28 @@ actor Renderer {
         return PreparedFrame(frame: frame, pipeline: pipeline, convolution: convolution)
     }
 
+    nonisolated static let pipelineArchivePurpose = "render"
+
     func pipelineArchiveTask() -> Task<PipelineBinaryArchive?, Never> {
         if let renderArchiveTask { return renderArchiveTask }
         let device = device
         let task = Task.detached(priority: .utility) {
             guard !Task.isCancelled else { return nil as PipelineBinaryArchive? }
-            return PipelineBinaryArchive(device: device, purpose: "render")
+            // Shared with the launch prewarm (CompositorPipelinePrewarm) and
+            // any earlier renderer, so their captures land in one archive.
+            guard let archive = PipelineBinaryArchive.shared(device: device, purpose: Self.pipelineArchivePurpose) else {
+                return nil
+            }
+            // The prewarm opens the archive on the system-default device. If
+            // the compositor ever hands us a different MTLDevice object, those
+            // binaries are unusable here: take over the shared slot with an
+            // instance on our device (the prewarm stopped when this renderer
+            // was created, so the file keeps a single writer).
+            guard archive.device === device else {
+                print("⚠️ [PipelineArchive] LayerRenderer.device is not the system-default device object; reopening the shared archive on the layer's device.")
+                return PipelineBinaryArchive.replaceShared(device: device, purpose: Self.pipelineArchivePurpose)
+            }
+            return archive
         }
         renderArchiveTask = task
         return task

@@ -38,8 +38,8 @@ struct StereoConvolutionFilterTests {
         let depth = try texture(.depth32Float, fullSize, storage: .private)
         let output = try texture(.rgba16Float, fullSize, storage: .shared)
         let pass = MTLRenderPassDescriptor()
-        pass.renderTargetWidth = compact.width
-        pass.renderTargetHeight = compact.height
+        // No renderTargetWidth/Height, as in configureDirectRenderTargets: with a
+        // rate map Metal reads them in screen space and would clip the pass.
         pass.renderTargetArrayLength = 2
         pass.rasterizationRateMap = map
         pass.colorAttachments[0].texture = source
