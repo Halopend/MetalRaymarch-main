@@ -405,9 +405,14 @@ struct FractalGridView: View {
             matchesSelectedTag($0.tags)
                 && matchesSelectedFractalType(Self.fractalTypeLabel(for: $0))
                 && matchesSelectedCategory($0)
-                && (sceneSourceFilter == "all"
-                    || (sceneSourceFilter == "builtIn") == (presetManager?.isBundledPreset($0) == true))
+                && matchesSceneSource($0)
         }
+    }
+
+    /// All / Built-in / Custom switch.
+    private func matchesSceneSource(_ preset: FractalPreset) -> Bool {
+        sceneSourceFilter == "all"
+            || (sceneSourceFilter == "builtIn") == (presetManager?.isBundledPreset(preset) == true)
     }
 
 
@@ -515,13 +520,13 @@ struct FractalGridView: View {
         scene.embeddedFormula?.name ?? scene.fractalType?.displayName
     }
 
-    /// Types present in the current kind's scenes, so the menu never offers an
-    /// empty result.
+    /// Types present in the current kind's scenes (for scenes, within the
+    /// selected source), so the menu never offers an empty result.
     private var availableFractalTypes: [String] {
         let labels: [String]
         switch currentKind {
         case .scene:
-            labels = allStaticPresets().map(Self.fractalTypeLabel(for:))
+            labels = allStaticPresets().filter(matchesSceneSource).map(Self.fractalTypeLabel(for:))
         case .animation:
             labels = (animationManager?.scenes ?? [])
                 .filter { $0.keyframes.count >= 2 }
