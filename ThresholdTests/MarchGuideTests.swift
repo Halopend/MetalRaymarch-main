@@ -75,15 +75,17 @@ struct MarchGuideTests {
         #expect(!MarchGuide.bandCovers(recorded: off, reading: on))
     }
 
-    @Test("A frame recorded under the other footprint model is not read")
+    @Test("A frame recorded under another footprint mode is not read")
     func footprintModelBand() {
-        let uniform = Uniforms()
-        var foveated = Uniforms()
-        foveated.foveatedFootprint = 1
-        #expect(MarchGuide.bandCovers(recorded: foveated, reading: foveated))
-        #expect(MarchGuide.bandCovers(recorded: uniform, reading: uniform))
-        #expect(!MarchGuide.bandCovers(recorded: uniform, reading: foveated))
-        #expect(!MarchGuide.bandCovers(recorded: foveated, reading: uniform))
+        let modes = [FoveatedFootprintOff, FoveatedFootprintCoarsenOnly, FoveatedFootprintSharpFovea]
+        for recordedMode in modes {
+            for readingMode in modes {
+                var recorded = Uniforms(), reading = Uniforms()
+                recorded.foveatedFootprint = Int32(recordedMode)
+                reading.foveatedFootprint = Int32(readingMode)
+                #expect(MarchGuide.bandCovers(recorded: recorded, reading: reading) == (recordedMode == readingMode))
+            }
+        }
     }
 
     @Test("The compositor comparison leaves the hand field to the shader")

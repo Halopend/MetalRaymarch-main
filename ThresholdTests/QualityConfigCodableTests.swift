@@ -345,4 +345,31 @@ struct MandelboxRayStepFloorTests {
             #expect(settings.baseMaxRaySteps == 64)
         }
     }
+
+    @Test("The foveated footprint toggles default to coarsen-only and survive encode → decode")
+    func foveatedFootprintTogglesRoundTrip() throws {
+        let absent = try JSONDecoder().decode(QualityConfig.self, from: Data("{}".utf8))
+        #expect(absent.foveatedFootprint == true)
+        #expect(absent.foveatedSharpFovea == false)   // opt-in: costs steps in the fovea
+
+        var config = QualityConfig()
+        config.foveatedFootprint = false
+        config.foveatedSharpFovea = true
+        let decoded = try JSONDecoder().decode(QualityConfig.self, from: JSONEncoder().encode(config))
+        #expect(decoded.foveatedFootprint == false)
+        #expect(decoded.foveatedSharpFovea == true)
+    }
+
+    @Test("The foveated footprint settings map to the uniform mode; the environment overrides both")
+    func foveatedFootprintMode() {
+        func mode(_ enabled: Bool, _ sharp: Bool, _ override: Int32? = nil) -> Int32 {
+            RenderPrecompute.foveatedFootprintMode(enabled: enabled, sharpFovea: sharp, override: override)
+        }
+        #expect(mode(false, false) == Int32(FoveatedFootprintOff))
+        #expect(mode(false, true) == Int32(FoveatedFootprintOff))   // sharp fovea refines an enabled footprint only
+        #expect(mode(true, false) == Int32(FoveatedFootprintCoarsenOnly))
+        #expect(mode(true, true) == Int32(FoveatedFootprintSharpFovea))
+        #expect(mode(true, true, Int32(FoveatedFootprintOff)) == Int32(FoveatedFootprintOff))
+        #expect(mode(false, false, Int32(FoveatedFootprintSharpFovea)) == Int32(FoveatedFootprintSharpFovea))
+    }
 }

@@ -19,7 +19,7 @@ fragment FragmentOutput fragmentShader(ColorInOut in [[stage_in]],
     float3 rd = normalize(in.rayDir);
     const float rayFootprint = eyeRayFootprint(rd);
     // FOVEATED FOOTPRINT in FragmentRaymarch.h; a frame-uniform switch.
-    const MarchFootprint march = uniforms.foveatedFootprint != 0
+    const MarchFootprint march = uniforms.foveatedFootprint != FoveatedFootprintOff
         ? foveatedMarchFootprint(uniforms, eyeUniforms, rayFootprint)
         : uniformMarchFootprint(eyeUniforms);
     if (!FC_MARCH_GUIDE_ON) {

@@ -141,10 +141,10 @@ struct MarchGuideCompositorTests {
         static let screenSize = MarchGuideCompositorTests.screen
 
         /// Both eyes' uniforms for a head at `head` (model space) turned by
-        /// `yaw`. `foveated` sets Uniforms.foveatedFootprint (whatever the
-        /// setting or the environment say).
+        /// `yaw`. `footprintMode` sets Uniforms.foveatedFootprint (whatever the
+        /// settings or the environment say); the default is the shipping one.
         func eyes(head: SIMD3<Float>, yaw: Float, hand: HandFieldParams = .off, startShift: Float = 0,
-                  foveated: Bool = true) -> UniformsArray {
+                  footprintMode: Int32 = Int32(FoveatedFootprintCoarsenOnly)) -> UniformsArray {
             func eye(_ offset: Float) -> Uniforms {
                 let rotation = simd_float4x4(simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0)))
                 var cameraToModel = rotation
@@ -172,7 +172,7 @@ struct MarchGuideCompositorTests {
                     boundToSpaceMode: 0, boundSpaceSize: SIMD3(4, 4, 4), boundAmbientStrength: 0)
                 var uniforms = assembleUniforms(settings: settings, effectiveScale: 1, time: 1, platform: platform)
                 uniforms.precomputedFractal.deStartDistance += startShift
-                uniforms.foveatedFootprint = foveated ? 1 : 0
+                uniforms.foveatedFootprint = footprintMode
                 return uniforms
             }
             return UniformsArray(uniforms: (eye(-0.032), eye(0.032)))
@@ -403,19 +403,23 @@ struct MarchGuideCompositorTests {
         Self.expectNoHoles(guide, floor: floor)
     }
 
-    /// Foveated footprint on vs off, cold (a fresh guide each render, so no
-    /// warm start), at the default cone strength, region by region of the
-    /// synthetic rate map (full rate over the middle of the screen, 0.15 asked
-    /// for over the outer quarters). Off is the frame-uniform footprint:
-    /// strength x 6 logical pixels everywhere (5.04 px). On is strength x 2/0.84
-    /// = 2 PHYSICAL pixels, floored at one logical pixel.
+    /// Foveated footprint modes against off, cold (a fresh guide each render,
+    /// so no warm start), at the default cone strength, region by region of
+    /// the synthetic rate map (full rate over the middle of the screen, 0.15
+    /// asked for over the outer quarters). Off is the frame-uniform footprint:
+    /// strength x 6 logical pixels everywhere (5.04 px). The foveated modes ask
+    /// for strength x 2/0.84 = 2 PHYSICAL pixels; coarsen-only (the default)
+    /// keeps the larger of that and off's threshold, sharp fovea takes it as is.
     ///
-    /// Both renders take the same samples along every ray (the threshold does
+    /// Every render takes the same samples along every ray (the threshold does
     /// not move them), so where one threshold is the larger everywhere the
     /// comparison is exact: that render's hits contain the other's and none of
-    /// them lands farther. Full rate: on is the smaller (2 < 5.04). Where a
-    /// physical pixel spans more than 2.52 logical ones in angle: on is larger.
-    @Test("The foveated footprint sharpens the full-rate centre and coarsens the low-rate periphery")
+    /// them lands farther. Full rate (a physical pixel spans at most one
+    /// logical one): coarsen-only is off exactly, sharp fovea the smaller.
+    /// Where a physical pixel spans over 2.52 logical ones in angle: both
+    /// foveated modes are the same, and larger than off. Coarsen-only is never
+    /// smaller than off anywhere, so over the whole view it never costs steps.
+    @Test("The foveated footprint coarsens the low-rate periphery and only sharpens the fovea when asked")
     func foveatedFootprint() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         guard let fixture = try await Fixture(device: device, edgeRate: 0.15,
@@ -433,8 +437,8 @@ struct MarchGuideCompositorTests {
             return (b.x - a.x) / (1 + tangent * tangent)
         }
         // The periphery strip: from the left edge for as long as every
-        // physical pixel spans over 3 logical ones in angle (on is the larger
-        // threshold there with margin).
+        // physical pixel spans over 3 logical ones in angle (the foveated
+        // threshold is the larger there with margin).
         var stripWidth = 0
         while stripWidth < Self.screen / 2, angularSpacing(atLogicalX: Float(stripWidth) + 0.5) > 3 { stripWidth += 1 }
         try #require(stripWidth >= 64, "The rate map should leave a wide low-rate strip, got \(stripWidth) px")
@@ -442,67 +446,98 @@ struct MarchGuideCompositorTests {
             + "\(String(format: "%.2f", angularSpacing(atLogicalX: 0.5))) px at the edge, "
             + "\(String(format: "%.2f", angularSpacing(atLogicalX: Float(Self.screen) / 2))) at the centre")
 
-        enum Expected { case sharper, coarser, mixed }
-        let regions: [(String, MTLScissorRect, Expected)] = [
-            ("fovea", MTLScissorRect(x: 384, y: 384, width: 256, height: 256), .sharper),
-            ("periphery", MTLScissorRect(x: 0, y: 0, width: stripWidth, height: Self.screen), .coarser),
-            ("whole view", MTLScissorRect(x: 0, y: 0, width: Self.screen, height: Self.screen), .mixed),
+        let coarsenOnly = Int32(FoveatedFootprintCoarsenOnly), sharpFovea = Int32(FoveatedFootprintSharpFovea)
+        let regions: [(String, MTLScissorRect, [(Int32, FootprintExpectation)])] = [
+            ("fovea", MTLScissorRect(x: 384, y: 384, width: 256, height: 256),
+             [(coarsenOnly, .same), (sharpFovea, .sharper)]),
+            ("periphery", MTLScissorRect(x: 0, y: 0, width: stripWidth, height: Self.screen),
+             [(coarsenOnly, .coarser), (sharpFovea, .coarser)]),
+            ("whole view", MTLScissorRect(x: 0, y: 0, width: Self.screen, height: Self.screen),
+             [(coarsenOnly, .coarserOrSame), (sharpFovea, .mixed)]),
         ]
-        for (label, rect, expected) in regions {
-            let off = try await fixture.render(fixture.eyes(head: Self.head, yaw: 0, foveated: false),
+        for (label, rect, modes) in regions {
+            let off = try await fixture.render(fixture.eyes(head: Self.head, yaw: 0, footprintMode: Int32(FoveatedFootprintOff)),
                                                guide: MarchGuide(device: device, eyeCount: 2), scissor: rect)
-            let on = try await fixture.render(fixture.eyes(head: Self.head, yaw: 0, foveated: true),
-                                              guide: MarchGuide(device: device, eyeCount: 2), scissor: rect)
-            #expect(off.covered == on.covered)
-            // The scissor is in logical coordinates: every shaded physical
-            // pixel's centre maps inside it, give or take one physical pixel.
-            var outside = 0
-            for y in 0..<on.height {
-                for x in 0..<on.width where on.covered[0][y * on.width + x] {
-                    let logical = fixture.rateMap.screenCoordinates(
-                        physicalCoordinates: MTLCoordinate2D(x: Float(x) + 0.5, y: Float(y) + 0.5), layer: 0)
-                    let slack = fixture.widestSpacing
-                    if logical.x < Float(rect.x) - slack || logical.x > Float(rect.x + rect.width) + slack
-                        || logical.y < Float(rect.y) - slack || logical.y > Float(rect.y + rect.height) + slack {
-                        outside += 1
-                    }
-                }
+            var rendered: [Int32: Frame] = [:]
+            for (mode, expected) in modes {
+                let on = try await fixture.render(fixture.eyes(head: Self.head, yaw: 0, footprintMode: mode),
+                                                  guide: MarchGuide(device: device, eyeCount: 2), scissor: rect)
+                rendered[mode] = on
+                Self.expectFootprint(on, against: off, expected: expected, label: "\(label), mode \(mode)",
+                                     rect: rect, fixture: fixture)
             }
-            #expect(outside == 0, "\(label): \(outside) shaded pixels outside the logical scissor")
+            // Where the physical pixel is large the uniform floor never binds,
+            // so the two foveated modes are the same render.
+            if label == "periphery", let a = rendered[coarsenOnly], let b = rendered[sharpFovea] {
+                #expect(a.distance == b.distance)
+                #expect(a.stepsPerHit == b.stepsPerHit)
+            }
+        }
+    }
 
-            var hitsOff = 0, hitsOn = 0, onlyOff = 0, onlyOn = 0, both = 0, nearer = 0, farther = 0
-            var relativeChange = 0.0
-            for eye in 0..<2 {
-                for i in 0..<(on.width * on.height) {
-                    let a = off.distance[eye][i], b = on.distance[eye][i]
-                    if a > 0 { hitsOff += 1 }
-                    if b > 0 { hitsOn += 1 }
-                    if a > 0, b == 0 { onlyOff += 1 }
-                    if b > 0, a == 0 { onlyOn += 1 }
-                    if a > 0, b > 0 {
-                        both += 1
-                        relativeChange += Double((b - a) / a)
-                        if b < a * 0.9999 { nearer += 1 }
-                        if b > a * 1.0001 { farther += 1 }
-                    }
+    /// How a foveated render's threshold relates to the uniform one's over a
+    /// region: equal, smaller, larger everywhere, never smaller, or either.
+    private enum FootprintExpectation { case same, sharper, coarser, coarserOrSame, mixed }
+
+    /// One foveated render against the uniform-footprint one, same region:
+    /// prints steps per hit and how the hits moved, and checks `expected`.
+    private static func expectFootprint(_ on: Frame, against off: Frame, expected: FootprintExpectation, label: String,
+                                        rect: MTLScissorRect, fixture: Fixture) {
+        #expect(off.covered == on.covered)
+        // The scissor is in logical coordinates: every shaded physical
+        // pixel's centre maps inside it, give or take one physical pixel.
+        var outside = 0
+        for y in 0..<on.height {
+            for x in 0..<on.width where on.covered[0][y * on.width + x] {
+                let logical = fixture.rateMap.screenCoordinates(
+                    physicalCoordinates: MTLCoordinate2D(x: Float(x) + 0.5, y: Float(y) + 0.5), layer: 0)
+                let slack = fixture.widestSpacing
+                if logical.x < Float(rect.x) - slack || logical.x > Float(rect.x + rect.width) + slack
+                    || logical.y < Float(rect.y) - slack || logical.y > Float(rect.y + rect.height) + slack {
+                    outside += 1
                 }
             }
-            let meanChange = both > 0 ? relativeChange / Double(both) : 0
-            print("Foveated footprint [\(label)]: steps per hit off \(String(format: "%.2f", off.stepsPerHit)) "
-                + "on \(String(format: "%.2f", on.stepsPerHit)) (\(String(format: "%+.1f%%", 100 * (on.stepsPerHit / off.stepsPerHit - 1)))); "
-                + "hits off \(hitsOff) on \(hitsOn) (only off \(onlyOff), only on \(onlyOn)); of \(both) hit by both: "
-                + "on nearer \(nearer), farther \(farther), mean distance change \(String(format: "%+.3f%%", 100 * meanChange))")
-            #expect(hitsOff > 5_000, "\(label) should show surface")
-            switch expected {
-            case .sharper:
-                #expect(onlyOn == 0 && nearer == 0, "A smaller threshold never stops a ray earlier")
-                #expect(on.stepsPerHit > off.stepsPerHit)
-            case .coarser:
-                #expect(onlyOff == 0 && farther == 0, "A larger threshold never stops a ray later")
-                #expect(on.stepsPerHit < off.stepsPerHit)
-            case .mixed:
-                break
+        }
+        #expect(outside == 0, "\(label): \(outside) shaded pixels outside the logical scissor")
+
+        var hitsOff = 0, hitsOn = 0, onlyOff = 0, onlyOn = 0, both = 0, nearer = 0, farther = 0
+        var relativeChange = 0.0
+        for eye in 0..<2 {
+            for i in 0..<(on.width * on.height) {
+                let a = off.distance[eye][i], b = on.distance[eye][i]
+                if a > 0 { hitsOff += 1 }
+                if b > 0 { hitsOn += 1 }
+                if a > 0, b == 0 { onlyOff += 1 }
+                if b > 0, a == 0 { onlyOn += 1 }
+                if a > 0, b > 0 {
+                    both += 1
+                    relativeChange += Double((b - a) / a)
+                    if b < a * 0.9999 { nearer += 1 }
+                    if b > a * 1.0001 { farther += 1 }
+                }
             }
+        }
+        let meanChange = both > 0 ? relativeChange / Double(both) : 0
+        print("Foveated footprint [\(label)]: steps per hit off \(String(format: "%.2f", off.stepsPerHit)) "
+            + "on \(String(format: "%.2f", on.stepsPerHit)) (\(String(format: "%+.1f%%", 100 * (on.stepsPerHit / off.stepsPerHit - 1)))); "
+            + "hits off \(hitsOff) on \(hitsOn) (only off \(onlyOff), only on \(onlyOn)); of \(both) hit by both: "
+            + "on nearer \(nearer), farther \(farther), mean distance change \(String(format: "%+.3f%%", 100 * meanChange))")
+        #expect(hitsOff > 5_000, "\(label) should show surface")
+        switch expected {
+        case .same:
+            #expect(on.distance == off.distance, "\(label): the uniform floor binds everywhere here")
+            #expect(on.stepsPerHit == off.stepsPerHit)
+        case .sharper:
+            #expect(onlyOn == 0 && nearer == 0, "A smaller threshold never stops a ray earlier")
+            #expect(on.stepsPerHit > off.stepsPerHit)
+        case .coarser:
+            #expect(onlyOff == 0 && farther == 0, "A larger threshold never stops a ray later")
+            #expect(on.stepsPerHit < off.stepsPerHit)
+        case .coarserOrSame:
+            #expect(onlyOff == 0 && farther == 0, "A threshold never below off's never stops a ray later")
+            #expect(on.stepsPerHit <= off.stepsPerHit)
+        case .mixed:
+            break
         }
     }
 }

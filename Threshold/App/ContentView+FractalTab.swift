@@ -752,13 +752,21 @@ extension ContentView {
                 }
 
                 #if os(visionOS)
-                // Compositor-only (QualityConfig.foveatedFootprint): the
-                // viewport renderers have no foveation to follow.
+                // Compositor-only (QualityConfig.foveatedFootprint and
+                // .foveatedSharpFovea): the viewport renderers have no
+                // foveation to follow.
                 accelToggleCompact("Foveated Footprint",
                             isOn: cache.quality.foveatedFootprint,
-                            help: "Sizes Cone Marching and Cone Coverage AA by each pixel's real size under foveation and Render Quality: sharper where you look at high quality, fewer steps in the periphery and at low quality.") { v in
+                            help: "Sizes Cone Marching and Cone Coverage AA by each pixel's real size under foveation and Render Quality: fewer steps in the periphery and at low quality, never sharper or slower than with it off.") { v in
                     cache.quality.foveatedFootprint = v; cache.push(\.foveatedFootprint, value: v)
                 }
+
+                accelToggleCompact("Sharp Fovea",
+                            isOn: cache.quality.foveatedSharpFovea,
+                            help: "With Foveated Footprint on, also tightens Cone Marching where you look at high Render Quality: sharper silhouettes there, but more steps and a slower frame.") { v in
+                    cache.quality.foveatedSharpFovea = v; cache.push(\.foveatedSharpFovea, value: v)
+                }
+                .disabled(!cache.quality.foveatedFootprint)
                 #endif
             }
         }

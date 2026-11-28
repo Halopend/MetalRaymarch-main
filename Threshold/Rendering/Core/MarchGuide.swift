@@ -454,8 +454,9 @@ final class MarchGuide {
     ///
     /// The band also carries the recording fragment's hit threshold, whose
     /// cone term the compositor sizes per fragment under the foveated
-    /// footprint. A frame recorded under the other footprint model is not read
-    /// (the toggle flips rarely; one cold frame). Within one model the
+    /// footprint. A frame recorded under another footprint mode
+    /// (`FoveatedFootprint*`) is not read (the toggles flip rarely; one cold
+    /// frame). Within one mode the
     /// threshold at a given direction still moves between frames (gaze moves
     /// the rate map; the cone strength or render quality changes): a reader
     /// whose threshold outgrew the recorded band never skips past a surface,

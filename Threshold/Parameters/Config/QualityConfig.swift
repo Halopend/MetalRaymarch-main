@@ -470,11 +470,19 @@ struct DeviceQualityValues: Equatable, Sendable {
 
     // Vision Pro: size the cone-march threshold, cone-coverage AA radius and
     // march-guide band from each fragment's real (foveated, render-quality
-    // scaled) pixel instead of one frame-uniform logical pixel: sharper fovea
-    // at high render quality, fewer steps in the periphery and at low quality.
-    // Compositor path only; the Mac/iPad viewport has no rate map. A/B lever
-    // (also THRESHOLD_FOVEATED_FOOTPRINT=0/1, see RenderPrecompute).
+    // scaled) pixel instead of one frame-uniform logical pixel. The threshold
+    // never drops below today's, so this only saves steps (periphery, low
+    // render quality) and never costs any. Compositor path only; the Mac/iPad
+    // viewport has no rate map. A/B lever (also THRESHOLD_FOVEATED_FOOTPRINT,
+    // see RenderPrecompute).
     var foveatedFootprint: Bool = true
+
+    // Vision Pro, with foveatedFootprint on: also let the threshold drop below
+    // today's where a physical pixel is small (the full-rate fovea at high
+    // render quality), for a sharper fovea at the cost of more steps there.
+    // Off until a device A/B shows the frame budget affords it
+    // (THRESHOLD_FOVEATED_FOOTPRINT=2 forces it for a launch).
+    var foveatedSharpFovea: Bool = false
 
     // Over-relaxation ceiling (Keinert enhanced sphere tracing): the largest
     // step multiplier the auto-ramp may reach once geometry settles. 1.0 = plain
@@ -499,6 +507,7 @@ struct DeviceQualityValues: Equatable, Sendable {
         ConfigField("coneMarchStrength", \.coneMarchStrength),
         ConfigField("coneCoverageAAEnabled", \.coneCoverageAAEnabled),
         ConfigField("foveatedFootprint", \.foveatedFootprint),
+        ConfigField("foveatedSharpFovea", \.foveatedSharpFovea),
         ConfigField("overRelaxationMax", \.overRelaxationMax),
         ConfigField("distanceLODStrength", \.distanceLODStrength),
     ]

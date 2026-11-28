@@ -22,26 +22,40 @@ FORCE_INLINE MarchFootprint uniformMarchFootprint(constant Uniforms& eye)
 // renderQuality < 1 a fragment covers far more than one logical pixel, by an
 // amount that varies across the view and follows gaze, so the frame-uniform
 // footprint under-sizes the periphery (steps spent resolving detail the
-// physical pixel then averages away) while its strength x 6 px cone over-sizes
-// the fovea at high quality. `rayFootprint` is the angle between this
-// fragment's ray and its neighbours' (screen derivatives of the normalized eye
-// ray, larger axis: physical pixels, so it includes the rate map and the
-// quality scale), per unit distance.
+// physical pixel then averages away). `rayFootprint` is the angle between
+// this fragment's ray and its neighbours' (screen derivatives of the
+// normalized eye ray, larger axis: physical pixels, so it includes the rate
+// map and the quality scale), per unit distance.
 //
-// Lower bound: max with eye.pixelFootprintPerDist, one logical pixel at the
-// view centre. Rates never exceed 1, so the derivative only falls below it by
-// the cos^2 off-axis foreshortening on rate-1 regions; detail finer than a
-// logical pixel cannot be displayed, and the uniform path never resolved it
-// either. A cap at the uniform value instead would forbid exactly the
-// periphery and low-quality savings this exists for. The fovea gets sharper
-// only through K: coneMarchPixels is strength x 2/0.84, so the default
-// strength stops rays within 2 physical pixels instead of 5.04 logical ones.
+// Footprint lower bound: max with eye.pixelFootprintPerDist, one logical
+// pixel at the view centre. Rates never exceed 1, so the derivative only falls
+// below it by the cos^2 off-axis foreshortening on rate-1 regions; detail
+// finer than a logical pixel cannot be displayed, and the uniform path never
+// resolved it either. A cap at the uniform value instead would forbid exactly
+// the periphery and low-quality savings this exists for. pixelFootprintPerDist
+// (the cone-AA radius) is therefore never below today's in either mode.
+//
+// Cone term: coneMarchPixels is strength x 2/0.84, so the default strength
+// asks rays to stop within 2 physical pixels; the uniform path stops them
+// within strength x 6 = 5.04 logical pixels. FoveatedFootprintCoarsenOnly
+// (the default) takes the larger of the two, so the threshold, and with it
+// every ray's step count, is never sharper (dearer) than the uniform path
+// anywhere: it is unchanged wherever a physical pixel spans under 2.52
+// logical ones in angle (the fovea at the default render quality, and every
+// frame drawn without a rate map) and coarsens only beyond that (the
+// periphery, low render quality). FoveatedFootprintSharpFovea drops the
+// uniform floor so the fovea also sharpens to 2 physical pixels, at the cost
+// of more steps there (the full-rate centre of MarchGuideCompositorTests'
+// synthetic map: +51% steps per hit): opt-in until a device A/B prices it.
 FORCE_INLINE MarchFootprint foveatedMarchFootprint(constant Uniforms& uniforms,
                                                    constant Uniforms& eye,
                                                    float rayFootprint)
 {
     const float footprint = max(rayFootprint, eye.pixelFootprintPerDist);
-    return MarchFootprint{ footprint * uniforms.coneMarchPixels, footprint };
+    const float cone = footprint * uniforms.coneMarchPixels;
+    return MarchFootprint{
+        uniforms.foveatedFootprint == FoveatedFootprintSharpFovea ? cone : max(cone, eye.coneMarchScale),
+        footprint };
 }
 
 // Angular spacing of the eye rays at this fragment. Derivatives: call from

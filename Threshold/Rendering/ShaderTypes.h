@@ -106,6 +106,18 @@ typedef NS_ENUM(EnumBackingType, FractalType)
     FractalTypeCustom                  = 1000,
 };
 
+// Uniforms.foveatedFootprint (compositor only).
+enum {
+    // Frame-uniform footprint: one logical pixel at the view centre.
+    FoveatedFootprintOff = 0,
+    // Per-fragment footprint, cone threshold never below the uniform one:
+    // the default, only ever coarser (cheaper) where a physical pixel is large.
+    FoveatedFootprintCoarsenOnly = 1,
+    // Per-fragment footprint, cone threshold free to drop below the uniform
+    // one: also sharper (more steps) where a physical pixel is small. Opt-in.
+    FoveatedFootprintSharpFovea = 2,
+};
+
 // === FORMULA PARAMETERS ===
 // Generic parameter block for non-Mandelbox fractal formulas.
 // 16 float slots + 2 rotation matrices, bridging Swift ↔ GPU.
@@ -412,15 +424,17 @@ typedef struct
     // Lateral pixel footprint for cone silhouette anti-aliasing.
     float pixelFootprintPerDist;
     // Foveated footprint, read by the compositor entry point only (scene
-    // fields: equal in both eyes). 1 = derive the march footprint per fragment
-    // from screen derivatives of the eye ray, i.e. the physical, foveated and
-    // render-quality-scaled pixel, instead of the frame-uniform
-    // pixelFootprintPerDist / coneMarchScale. QualityConfig.foveatedFootprint;
-    // THRESHOLD_FOVEATED_FOOTPRINT overrides it.
+    // fields: equal in both eyes). A FoveatedFootprint* mode: off = the
+    // frame-uniform pixelFootprintPerDist / coneMarchScale; otherwise the
+    // march footprint comes per fragment from screen derivatives of the eye
+    // ray, i.e. the physical, foveated and render-quality-scaled pixel (see
+    // FOVEATED FOOTPRINT in FragmentRaymarch.h). QualityConfig
+    // .foveatedFootprint / .foveatedSharpFovea; THRESHOLD_FOVEATED_FOOTPRINT
+    // overrides both.
     int foveatedFootprint;
     // Cone-march hit threshold in per-fragment footprints (strength x K, see
     // RenderPrecompute.foveatedConeMarchPixels); 0 = cone marching off. Read
-    // only while foveatedFootprint is 1.
+    // only while foveatedFootprint is not FoveatedFootprintOff.
     float coneMarchPixels;
 
     vector_float4 floorPlane; // xyz = model-space normal, w = plane constant

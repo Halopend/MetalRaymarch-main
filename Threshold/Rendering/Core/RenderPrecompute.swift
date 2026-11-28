@@ -87,12 +87,16 @@ enum RenderPrecompute {
     /// Foveated footprint (compositor, `Uniforms.foveatedFootprint`): cone-march
     /// threshold per unit strength, in units of the fragment's own footprint
     /// (one PHYSICAL pixel, from screen derivatives of the eye ray). Chosen so
-    /// the default strength stops rays within 2 physical pixels: 2 / 0.84 ≈ 2.38.
-    /// The uniform path's `coneMarchMaxPixels` (6) counts logical pixels, so its
-    /// default is 5.04 of them everywhere; in physical pixels that is too
-    /// blunt where the rate map runs at full rate and render quality is high
-    /// (a physical pixel there is about one logical pixel) and needlessly sharp
-    /// in the periphery and at low quality (several logical pixels each).
+    /// the default strength asks rays to stop within 2 physical pixels:
+    /// 2 / 0.84 ≈ 2.38. The uniform path's `coneMarchMaxPixels` (6) counts
+    /// logical pixels, so its default is 5.04 of them everywhere: needlessly
+    /// sharp in the periphery and at low render quality, where a physical pixel
+    /// spans several logical ones. The default mode
+    /// (`FoveatedFootprintCoarsenOnly`) keeps the larger of the two thresholds,
+    /// so it only coarsens where a physical pixel spans over 5.04 / 2 = 2.52
+    /// logical ones; `FoveatedFootprintSharpFovea` lets the full-rate fovea at
+    /// high quality drop to the 2 physical pixels too (see FOVEATED FOOTPRINT
+    /// in FragmentRaymarch.h).
     static let foveatedConePixelsPerStrength: Float = 2.0 / QualityConfig.defaultConeMarchStrength
 
     /// `Uniforms.coneMarchPixels`: `strength · foveatedConePixelsPerStrength`
@@ -101,17 +105,29 @@ enum RenderPrecompute {
         strength.clamped(to: 0.0...QualityConfig.maximumConeMarchStrength) * foveatedConePixelsPerStrength
     }
 
-    /// `THRESHOLD_FOVEATED_FOOTPRINT=0` / `=1` forces the foveated footprint
-    /// off / on for the whole launch, over the persisted setting: a device A/B
-    /// from an Xcode scheme that leaves the user's toggle alone. Unset or any
-    /// other value: nil, the setting decides.
-    static let foveatedFootprintOverride: Bool? = {
+    /// `THRESHOLD_FOVEATED_FOOTPRINT=0` / `=1` / `=2` forces the foveated
+    /// footprint off / on (coarsen only) / on with the sharp fovea for the
+    /// whole launch, over the persisted settings: a device A/B from an Xcode
+    /// scheme that leaves the user's toggles alone. Unset or any other value:
+    /// nil, the settings decide.
+    static let foveatedFootprintOverride: Int32? = {
         switch ProcessInfo.processInfo.environment["THRESHOLD_FOVEATED_FOOTPRINT"] {
-        case "0": return false
-        case "1": return true
+        case "0": return Int32(FoveatedFootprintOff)
+        case "1": return Int32(FoveatedFootprintCoarsenOnly)
+        case "2": return Int32(FoveatedFootprintSharpFovea)
         default: return nil
         }
     }()
+
+    /// `Uniforms.foveatedFootprint` from the two device settings (the sharp
+    /// fovea refines the foveated footprint, so it means nothing while that is
+    /// off), unless `THRESHOLD_FOVEATED_FOOTPRINT` overrides them.
+    static func foveatedFootprintMode(enabled: Bool, sharpFovea: Bool,
+                                      override: Int32? = foveatedFootprintOverride) -> Int32 {
+        if let override { return override }
+        guard enabled else { return Int32(FoveatedFootprintOff) }
+        return Int32(sharpFovea ? FoveatedFootprintSharpFovea : FoveatedFootprintCoarsenOnly)
+    }
 
     /// Raw per-pixel lateral footprint at depth 1: `2·tan(fovY/2) / viewportHeight`.
     ///
