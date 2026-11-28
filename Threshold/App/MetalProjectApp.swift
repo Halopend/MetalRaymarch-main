@@ -35,6 +35,14 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
                 configuration.maxRenderQuality = LayerRenderer.RenderQuality(QualityConfig.visionMaxRenderQuality)
                 print("✓ maxRenderQuality = \(QualityConfig.visionMaxRenderQuality) (platform defaultRenderQuality: \(capabilities.defaultRenderQuality))")
             }
+            // Perf log: the device's own starting quality, for reading
+            // renderQuality probe records against.
+            let platformDefault = capabilities.defaultRenderQuality.rawValue
+            let configuredMax = configuration.isFoveationEnabled ? QualityConfig.visionMaxRenderQuality : nil
+            RenderPlatformCapabilities.update {
+                $0.defaultRenderQuality = platformDefault
+                $0.maxRenderQuality = configuredMax
+            }
         }
 
         // === PROGRESSIVE IMMERSION (visionOS 26+) ===

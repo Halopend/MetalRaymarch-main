@@ -203,17 +203,18 @@ struct AdaptiveRenderQualityControllerTests {
         #expect(final >= QualityConfig.visionMinRenderQuality)
     }
 
-    @Test("Quality recovers to the ceiling when the load drops, slower than it shed")
+    @Test("Quality recovers to the ceiling when the load drops, without overshooting")
     func recoversWhenLoadDrops() {
         var controller = AdaptiveRenderQualityController()
         // Heavy for 10 s, then light enough to afford the ceiling (1 + 20 * 0.25 = 6 ms).
         let history = simulate(seconds: 60, controller: &controller) { $0 < 10 ? 60 : 20 }
-        let shedFrames = history.prefix(900).firstIndex(of: history[899])!
         let low = history[899]
         #expect(low < 0.5)
         #expect(abs(history.last! - 0.5) < 0.0001)
+        // Predictive recovery jumps instead of crawling +0.02 every 2 s: the
+        // ceiling is back within a few seconds of the load dropping.
         let fullIndex = history.indices.last(where: { history[$0] < 0.4999 })! + 1
-        #expect(fullIndex - 900 > shedFrames)
+        #expect(fullIndex - 900 < Int(4 / Self.interval90))
         // Recovery never climbs back over the budget and has to shed again.
         #expect(reversals(Array(history.suffix(from: 900))) == 0)
     }
@@ -241,39 +242,57 @@ struct AdaptiveRenderQualityControllerTests {
         }
     }
 
-    @Test("A step up is refused when its predicted cost would break the budget")
+    @Test("Recovery moves to the predicted-safe quality, and refuses a move that would break the budget")
     func recoveryIsPredictive() {
         let tuning = AdaptiveRenderQualityTuning()
         let budget = AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: Self.interval90, tuning: tuning)
-        func next(load: Double, quality: Float, elapsed: Double = 60) -> Float? {
-            AdaptiveRenderQualityLaw.nextQuality(
-                .init(quality: quality, ceiling: 0.5, hardFloor: 0.05, preferredFloor: 0.05,
-                      gpuMs: load * budget, gpuTimingLive: true, frameInterval: Self.interval90,
-                      smoothedFPS: 90, elapsed: elapsed),
-                tuning: tuning)
+        func input(load: Double, quality: Float, elapsed: Double = 60,
+                   points: [AdaptiveRenderQualityLaw.CostPoint] = []) -> AdaptiveRenderQualityLaw.Input {
+            .init(quality: quality, ceiling: 0.5, hardFloor: 0.05, preferredFloor: 0.05,
+                  gpuMs: load * budget, gpuTimingLive: true, frameInterval: Self.interval90,
+                  smoothedFPS: 90, elapsed: elapsed, costPoints: points)
         }
+        func next(load: Double, quality: Float, elapsed: Double = 60) -> Float? {
+            AdaptiveRenderQualityLaw.nextQuality(input(load: load, quality: quality, elapsed: elapsed), tuning: tuning)
+        }
+        // Inside the dead band: hold.
         #expect(next(load: 0.80, quality: 0.33) == nil)
-        #expect(next(load: 0.60, quality: 0.33) == 0.33 + tuning.recoverStep)
+        // Headroom without a measured slope: every ms is taken as per-pixel
+        // (the upper bound on cost growth), so the move lands at a predicted
+        // load of `recoverPredictedLoad` under the quality^2 fallback.
+        let jump = next(load: 0.60, quality: 0.33)!
+        #expect(abs(jump - 0.33 * Float((tuning.recoverPredictedLoad / 0.60).squareRoot())) < 1e-4)
+        #expect(jump - 0.33 > tuning.recoverStep)
         #expect(next(load: 0.60, quality: 0.33, elapsed: tuning.gpuRecoverInterval - 0.1) == nil)
-        // The same load at a low quality is a much larger pixel jump. Once two
-        // measured points show the cost really scales with pixels, it is refused.
-        let perPixel = AdaptiveRenderQualityLaw.Reference(quality: 0.08, gpuMs: 0.60 * budget * (0.08 * 0.08) / (0.06 * 0.06))
-        #expect(AdaptiveRenderQualityLaw.nextQuality(
-            .init(quality: 0.06, ceiling: 0.5, hardFloor: 0.05, preferredFloor: 0.05,
-                  gpuMs: 0.60 * budget, gpuTimingLive: true, frameInterval: Self.interval90,
-                  smoothedFPS: 90, elapsed: 60, reference: perPixel),
-            tuning: tuning) == nil)
+        // ...unless the user just raised the ceiling.
+        var waived = input(load: 0.60, quality: 0.33, elapsed: 0.1)
+        waived.recoverCooldownWaived = true
+        #expect(AdaptiveRenderQualityLaw.nextQuality(waived, tuning: tuning) == jump)
+        // One move never multiplies the pixels by more than the cap.
+        let light = next(load: 0.05, quality: 0.2)!
+        #expect(abs(light - 0.2 * Float(tuning.maxRecoverPixelRatio.squareRoot())) < 1e-4)
+        // Measured points showing the cost really scales with pixels refuse
+        // the probe step at a low quality that the unmeasured cap would allow.
+        let perPixel = AdaptiveRenderQualityLaw.CostPoint(
+            quality: 0.08, pixels: nil, gpuMs: 0.60 * budget * (0.08 * 0.08) / (0.06 * 0.06))
+        #expect(AdaptiveRenderQualityLaw.nextQuality(input(load: 0.60, quality: 0.06, points: [perPixel]),
+                                                     tuning: tuning) == nil)
         // With no slope measured yet, one probe step is allowed (capped ratio)...
-        #expect(next(load: 0.60, quality: 0.06) == 0.06 + tuning.recoverStep)
+        #expect(abs(next(load: 0.60, quality: 0.06)! - (0.06 + tuning.recoverStep)) < 1e-5)
         // ...but not from just under the budget.
         #expect(next(load: 0.80, quality: 0.06) == nil)
-        // Two points showing a flat (fixed) cost predict no increase.
-        let flat = AdaptiveRenderQualityLaw.Reference(quality: 0.08, gpuMs: 0.80 * budget)
-        #expect(AdaptiveRenderQualityLaw.predictedGPUMs(at: 0.08, quality: 0.06, gpuMs: 0.80 * budget,
-                                                        reference: flat, tuning: tuning) == 0.80 * budget)
-        // Sheds are faster and larger than recoveries.
+        // Points showing a flat (fixed) cost fit a zero slope, which predicts
+        // no increase; a recovery does not trust it to size a move (see
+        // recoverySlopeNeedsAWellMeasuredFit).
+        let flat = AdaptiveRenderQualityLaw.CostPoint(quality: 0.08, pixels: nil, gpuMs: 0.80 * budget)
+        let model = QualityPixelModel(quality: 0.06, pixels: nil, map: QualityPixelMap())
+        let slope = AdaptiveRenderQualityLaw.costSlope(model: model, gpuMs: 0.80 * budget, points: [flat], tuning: tuning)
+        #expect(slope == 0)
+        #expect(AdaptiveRenderQualityLaw.predictedGPUMs(atPixels: 0.08 * 0.08, model: model, gpuMs: 0.80 * budget,
+                                                        slope: slope, tuning: tuning) == 0.80 * budget)
+        // Sheds are faster than recoveries.
         let shed = next(load: 1.3, quality: 0.33, elapsed: tuning.adjustInterval)!
-        #expect(0.33 - shed > tuning.recoverStep)
+        #expect(0.33 - shed >= tuning.minShedStep)
         #expect(tuning.adjustInterval < tuning.gpuRecoverInterval)
         // Never below the hard floor.
         #expect(next(load: 5, quality: 0.06)! >= 0.05)
@@ -452,5 +471,442 @@ struct AdaptiveRenderQualityControllerTests {
         #expect(controller.filteredGPUMs == 9)
         // The same cost from the exact pipeline is real and sheds.
         #expect(run(&controller, from: 104, frames: 270, gpuMs: 13) < 0.5)
+    }
+
+    // MARK: - Measured physical pixels (simulated compositor plant)
+
+    /// A stand-in for CompositorServices + the GPU. The drawable's physical
+    /// pixel count is affine in the requested quality (the governor must learn
+    /// that; it is not quality^2), reaches a new quality only after a delay and
+    /// a linear ramp, and may update the size only every few frames. GPU time
+    /// is a fixed overhead plus a cost per physical megapixel.
+    private struct CompositorPlant {
+        var basePixels = 1_200_000.0
+        var pixelsPerQuality = 6_000_000.0
+        var rampDelayFrames = 2
+        var rampFrames = 27
+        var rampUpdateEvery = 1
+        var fixedMs = 1.5
+        var msPerMegapixel: (Double) -> Double
+
+        private var requested: Float?
+        private var from = 0.0
+        private var target = 0.0
+        private var shown = 0.0
+        private var framesSinceRequest = 0
+
+        init(msPerMegapixel: @escaping (Double) -> Double) {
+            self.msPerMegapixel = msPerMegapixel
+        }
+
+        func pixels(at quality: Float) -> Double { basePixels + pixelsPerQuality * Double(quality) }
+
+        /// The physical pixel count of this frame's drawable.
+        mutating func frame(requesting quality: Float) -> Int {
+            if requested == nil {
+                shown = pixels(at: quality)
+                target = shown
+                from = shown
+            }
+            if requested != quality {
+                requested = quality
+                from = shown
+                target = pixels(at: quality)
+                framesSinceRequest = 0
+            } else {
+                framesSinceRequest += 1
+            }
+            let rampFrame = framesSinceRequest - rampDelayFrames
+            if rampFrame >= 0, rampFrame % max(1, rampUpdateEvery) == 0 {
+                let t = min(1, Double(rampFrame) / Double(max(1, rampFrames)))
+                shown = from + (target - from) * t
+            }
+            return Int(shown.rounded())
+        }
+
+        func gpuMs(pixels: Int, time: Double) -> Double {
+            fixedMs + msPerMegapixel(time) * Double(pixels) / 1_000_000
+        }
+    }
+
+    private struct PlantFrame {
+        var time: Double
+        var quality: Float
+        var pixels: Int
+        var gpuMs: Double
+        var sceneGeneration: UInt64 = 0
+    }
+
+    /// Runs the real controller against `plant` at 90 Hz. Each frame: decide,
+    /// acquire the drawable (observed by the governor), and deliver GPU timing
+    /// three frames late, tagged with the frame's quality and physical pixels.
+    private func simulate(plant: inout CompositorPlant, controller: inout AdaptiveRenderQualityController,
+                          seconds: Double, startTime: Double = 0, noise: Double = 0,
+                          sceneGeneration: UInt64 = 0,
+                          ceiling: (Double) -> Float) -> [PlantFrame] {
+        var rng = Noise()
+        var frames: [PlantFrame] = []
+        var pending: [PlantFrame] = []
+        let count = Int(seconds / Self.interval90)
+        for index in 0..<count {
+            let time = startTime + Double(index) * Self.interval90
+            let now = 100 + time
+            if pending.count > 3 {
+                let sample = pending.removeFirst()
+                controller.recordGPUFrame(ms: sample.gpuMs, renderQuality: sample.quality,
+                                          physicalPixels: sample.pixels, now: now,
+                                          sceneGeneration: sample.sceneGeneration)
+            }
+            let quality = controller.update(smoothedFPS: 90, ceiling: ceiling(time),
+                                            sceneFloor: QualityConfig.visionMinRenderQuality,
+                                            now: now, enabled: true, frameInterval: Self.interval90)
+            let pixels = plant.frame(requesting: quality)
+            controller.observeDrawable(physicalPixels: pixels, renderQuality: quality, now: now)
+            let cost = plant.gpuMs(pixels: pixels, time: time) * (1 + noise * rng.next())
+            let frame = PlantFrame(time: time, quality: quality, pixels: pixels, gpuMs: cost,
+                                   sceneGeneration: sceneGeneration)
+            pending.append(frame)
+            frames.append(frame)
+        }
+        return frames
+    }
+
+    private var budget90: Double {
+        AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: Self.interval90, tuning: AdaptiveRenderQualityTuning())
+    }
+
+    @Test("Converges under the budget on measured pixels without oscillating, through a ramped resize")
+    func plantConvergesWithoutOscillation() {
+        // The ramp start delay is undocumented: 2 frames, and 40 frames (0.44 s,
+        // past any short time-guess settle; the tracker must wait for the size
+        // to move rather than settle at the old size).
+        for (updateEvery, delay) in [(1, 2), (4, 2), (1, 40), (4, 40)] {
+            var plant = CompositorPlant { _ in 3.45 }   // 1.5 + 3.45 * 4.2 MP = 16 ms at 0.5
+            plant.rampUpdateEvery = updateEvery
+            plant.rampDelayFrames = delay
+            var controller = AdaptiveRenderQualityController()
+            let frames = simulate(plant: &plant, controller: &controller, seconds: 30, noise: 0.05) { _ in 0.5 }
+            let history = frames.map(\.quality)
+            let final = frames.last!
+            let settledCost = plant.gpuMs(pixels: Int(plant.pixels(at: final.quality)), time: 30)
+            #expect(final.quality < 0.5)
+            #expect(settledCost <= budget90)
+            // Not over-shed: still using most of the budget.
+            #expect(settledCost > budget90 * 0.75)
+            // Settles within ten seconds and never turns back.
+            #expect(Set(history.suffix(from: Int(10 / Self.interval90))).count == 1)
+            #expect(reversals(history) == 0)
+            // The quality -> pixels relation was learned from settled drawables.
+            #expect(controller.pixelMap.isUsable)
+            for point in controller.pixelMap.points {
+                #expect(abs(point.pixels - plant.pixels(at: point.quality)) <= 1)
+            }
+            // The probe's measured ramp includes the start delay.
+            let rampMs = controller.diagnostics(now: 130).lastRampMs ?? 0
+            #expect(rampMs >= Double(delay) * Self.interval90 * 1000)
+        }
+    }
+
+    @Test("Raising the ceiling jumps to the predicted-safe quality instead of crawling")
+    func ceilingRaiseIsFast() {
+        for delay in [2, 40] {
+            var plant = CompositorPlant { _ in 1.0 }   // 1.5 + 5.4 MP = 6.9 ms at 0.7: affordable
+            plant.rampDelayFrames = delay
+            var controller = AdaptiveRenderQualityController()
+            let frames = simulate(plant: &plant, controller: &controller, seconds: 20) { $0 < 10 ? 0.33 : 0.7 }
+            let raise = Int(10 / Self.interval90)
+            #expect(abs(frames[raise - 1].quality - 0.33) < 1e-4)
+            // The old +0.02-per-2-s crawl took ~37 s; now it takes a couple of
+            // predictive moves, each waiting only for the drawable to settle.
+            let reached = frames[raise...].firstIndex { $0.quality >= 0.7 - 1e-4 }
+            #expect(reached != nil)
+            if let reached { #expect(frames[reached].time - 10 < 3) }
+            // Monotonic climb, never over the budget.
+            #expect(reversals(frames[raise...].map(\.quality)) == 0)
+            #expect(frames[raise...].allSatisfy { $0.gpuMs <= budget90 })
+
+            // Cutting the ceiling is honoured on the same frame and restarts the
+            // settle; raising it again returns to the ceiling in one move.
+            let cut = simulate(plant: &plant, controller: &controller, seconds: 4, startTime: 20) { $0 < 22 ? 0.4 : 0.7 }
+            #expect(abs(cut[0].quality - 0.4) < 1e-4)
+            let back = cut.firstIndex { $0.quality >= 0.7 - 1e-4 }
+            #expect(back != nil)
+            if let back { #expect(cut[back].time - 22 < 0.1) }
+            for point in controller.pixelMap.points {
+                #expect(abs(point.pixels - plant.pixels(at: point.quality)) <= 1)
+            }
+        }
+    }
+
+    @Test("A sudden overload is shed safely: back under budget quickly, never below the floor, not over-shed")
+    func overloadIsShedSafely() {
+        // Comfortable at the 0.5 ceiling (1.5 + 1.5 * 4.2 = 7.8 ms), then the
+        // scene becomes 2.5x as expensive per pixel (17.25 ms at 0.5).
+        var plant = CompositorPlant { $0 < 10 ? 1.5 : 3.75 }
+        var controller = AdaptiveRenderQualityController()
+        let frames = simulate(plant: &plant, controller: &controller, seconds: 30, noise: 0.05) { _ in 0.5 }
+        let step = Int(10 / Self.interval90)
+        #expect(abs(frames[step - 1].quality - 0.5) < 1e-4)
+        let after = Array(frames[step...])
+        // Back inside the budget (by the noiseless cost) within three seconds.
+        let recovered = after.firstIndex { plant.gpuMs(pixels: $0.pixels, time: $0.time) <= budget90 }
+        #expect(recovered != nil)
+        if let recovered { #expect(after[recovered].time - 10 < 3) }
+        #expect(after.allSatisfy { $0.quality >= QualityConfig.visionMinRenderQuality })
+        let final = after.last!
+        let settledCost = plant.gpuMs(pixels: Int(plant.pixels(at: final.quality)), time: 30)
+        #expect(settledCost <= budget90)
+        #expect(settledCost > budget90 * 0.75)
+        #expect(reversals(after.map(\.quality)) == 0)
+        #expect(Set(after.suffix(from: Int(10 / Self.interval90)).map(\.quality)).count == 1)
+    }
+
+    @Test("Cost points from a previous scene never size a recovery on the next one")
+    func sceneChangeForgetsCostPoints() {
+        // Scene A: mostly fixed cost (7 ms + 0.3 ms/MP). The user cuts the
+        // ceiling 0.4 -> 0.3 and raises it back, so A leaves cost points at
+        // several qualities between 0.3 and 0.4.
+        var plant = CompositorPlant { _ in 0.3 }
+        plant.fixedMs = 7
+        var controller = AdaptiveRenderQualityController()
+        let a = simulate(plant: &plant, controller: &controller, seconds: 6, sceneGeneration: 0) {
+            $0 < 2 || $0 >= 4 ? 0.4 : 0.3
+        }
+        #expect(abs(a.last!.quality - 0.4) < 1e-4)
+        #expect(controller.diagnostics(now: 106).gpuMsPerMegapixel != nil)
+        // Scene B at the same quality: all per-pixel, 13% cheaper than A here,
+        // inside the arrival-drift tolerance that would otherwise have kept
+        // A's points (which, with B's cost, fit a negative slope).
+        let pixelsAt04 = Double(a.last!.pixels)
+        let costB = 0.87 * plant.gpuMs(pixels: a.last!.pixels, time: 6)
+        plant.fixedMs = 0
+        plant.msPerMegapixel = { _ in costB / pixelsAt04 * 1_000_000 }
+        #expect(plant.gpuMs(pixels: Int(plant.pixels(at: 0.7)), time: 8) > budget90)
+        let b = simulate(plant: &plant, controller: &controller, seconds: 2, startTime: 6, sceneGeneration: 1) { _ in 0.4 }
+        #expect(controller.filteredGPUMs != nil)
+        #expect(controller.diagnostics(now: 108).gpuMsPerMegapixel == nil)
+        // The user raises the ceiling to 0.7, where B is over the budget. The recovery is sized by the all-per-pixel bound, not
+        // by A's flat line (which would jump straight to the ceiling).
+        let raised = simulate(plant: &plant, controller: &controller, seconds: 6, startTime: 8,
+                              sceneGeneration: 1) { _ in 0.7 }
+        #expect(raised.last!.quality > b.last!.quality)
+        #expect(raised.last!.quality < 0.7)
+        #expect(raised.allSatisfy { plant.gpuMs(pixels: $0.pixels, time: $0.time) <= budget90 })
+        #expect(reversals(raised.map(\.quality)) == 0)
+    }
+
+    @Test("A recovery trusts the fitted line only when it is well measured")
+    func recoverySlopeNeedsAWellMeasuredFit() {
+        let tuning = AdaptiveRenderQualityTuning()
+        let budget = AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: Self.interval90, tuning: tuning)
+        func next(gpuMs: Double, quality: Float, points: [AdaptiveRenderQualityLaw.CostPoint]) -> Float? {
+            AdaptiveRenderQualityLaw.nextQuality(
+                .init(quality: quality, ceiling: 0.7, hardFloor: 0.05, preferredFloor: 0.05,
+                      gpuMs: gpuMs, gpuTimingLive: true, frameInterval: Self.interval90,
+                      smoothedFPS: 90, elapsed: 60, costPoints: points),
+                tuning: tuning)
+        }
+        func point(_ quality: Float, _ gpuMs: Double) -> AdaptiveRenderQualityLaw.CostPoint {
+            .init(quality: quality, pixels: nil, gpuMs: gpuMs)
+        }
+        let aim = tuning.recoverPredictedLoad * budget
+        // All-per-pixel bound from 0.2 at half the budget (quality^2 proxy).
+        let bound = 0.2 * Float((aim / (0.5 * budget)).squareRoot())
+        // A flat fit (cost the same at other qualities) and a negative one
+        // (noise, or another scene's point) fall back to the bound instead of
+        // jumping by the full pixel cap, with two points or with three.
+        for points in [[point(0.3, 0.5 * budget)], [point(0.3, 0.45 * budget)],
+                       [point(0.3, 0.5 * budget), point(0.25, 0.5 * budget)],
+                       [point(0.3, 0.45 * budget), point(0.25, 0.47 * budget)]] {
+            let flat = next(gpuMs: 0.5 * budget, quality: 0.2, points: points)!
+            #expect(abs(flat - bound) < 1e-4)
+            #expect(flat < 0.2 * Float(tuning.maxRecoverPixelRatio.squareRoot()) - 0.05)
+        }
+        // A real line (cost = 2 + 100 q^2): two points are not enough to size
+        // a recovery past the bound...
+        func cost(_ q: Double) -> Double { 2 + 100 * q * q }
+        let twoPoints = next(gpuMs: cost(0.2), quality: 0.2, points: [point(0.25, cost(0.25))])!
+        #expect(abs(twoPoints - 0.2 * Float((aim / cost(0.2)).squareRoot())) < 1e-4)
+        // ...three spanning a wide range and lying on the line are, and the
+        // move lands where the line predicts `aim`.
+        let three = next(gpuMs: cost(0.2), quality: 0.2, points: [point(0.25, cost(0.25)), point(0.15, cost(0.15))])!
+        #expect(abs(three - Float(((aim - 2) / 100).squareRoot())) < 1e-4)
+        #expect(three > twoPoints)
+        // The same points with one far off the line are not trusted.
+        let scattered = next(gpuMs: cost(0.2), quality: 0.2,
+                             points: [point(0.25, cost(0.25)), point(0.15, cost(0.15)),
+                                      point(0.22, cost(0.22) * 1.25)])!
+        #expect(abs(scattered - twoPoints) < 1e-4)
+    }
+
+    @Test("GPU samples are accepted only once the physical size has settled after a change")
+    func settleWaitsForStablePhysicalSize() {
+        let tuning = AdaptiveRenderQualityTuning()
+        var tracker = DrawableSettleTracker()
+        var now = 0.0
+        func frame(_ quality: Float, _ pixels: Int) -> DrawableSettleTracker.Settled? {
+            defer { now += Self.interval90 }
+            return tracker.observe(quality: quality, pixels: pixels, now: now, tuning: tuning)
+        }
+        // The first drawable proves nothing on its own (it may predate the
+        // applied quality); a resize that then holds at 0.3 / 3.0 MP settles.
+        var reported: DrawableSettleTracker.Settled?
+        #expect(frame(0.3, 2_900_000) == nil)
+        for _ in 0..<30 { if let point = frame(0.3, 3_000_000) { reported = point } }
+        #expect(reported?.pixels == 3_000_000)
+        #expect(tracker.isSettled(now: now, tuning: tuning))
+        // Quality changes; the compositor has not resized yet. Old-size samples
+        // must not be taken for the new quality.
+        _ = frame(0.4, 3_000_000)
+        #expect(!tracker.isSettled(now: now, tuning: tuning))
+        #expect(!tracker.accepts(samplePixels: 3_000_000, now: now, tuning: tuning))
+        // The ramp: sizes move every frame.
+        for pixels in stride(from: 3_100_000, through: 3_600_000, by: 100_000) {
+            #expect(frame(0.4, pixels) == nil)
+            #expect(!tracker.isSettled(now: now, tuning: tuning))
+        }
+        // Holds still: settled after `settleStableFrames`, at the new size only.
+        for _ in 0..<(tuning.settleStableFrames - 1) {
+            #expect(frame(0.4, 3_600_000) == nil)
+        }
+        #expect(frame(0.4, 3_600_000)?.pixels == 3_600_000)
+        #expect(tracker.accepts(samplePixels: 3_600_000, now: now, tuning: tuning))
+        #expect(!tracker.accepts(samplePixels: 3_300_000, now: now, tuning: tuning))
+        #expect(tracker.lastRampSeconds.map { abs($0 - 6 * Self.interval90) < 1e-9 } == true)
+
+        // A change that maps to the same size (or whose ramp has not started)
+        // is not settled by stability, however long the old size has held:
+        // only the `maxSettleWait` bound accepts it, and it teaches nothing.
+        let measuredRamp = tracker.lastRampSeconds
+        let changed = now
+        while now - changed < tuning.maxSettleWait - 1.5 * Self.interval90 {
+            #expect(frame(0.401, 3_600_000) == nil)
+            #expect(!tracker.isSettled(now: now, tuning: tuning))
+        }
+        // When the bound runs out the pair is reported once, as unmeasured.
+        reported = nil
+        for _ in 0..<3 { if let point = frame(0.401, 3_600_000) { reported = point } }
+        #expect(reported == DrawableSettleTracker.Settled(quality: 0.401, pixels: 3_600_000, measured: false))
+        #expect(tracker.isSettled(now: now, tuning: tuning))
+        #expect(!tracker.settledByStability(tuning: tuning))
+        #expect(tracker.lastRampSeconds == measuredRamp)
+
+        // A size that never holds still is accepted after `maxSettleWait`.
+        let restless = now
+        var size = 4_000_000
+        while now - restless < tuning.maxSettleWait - 1.5 * Self.interval90 {
+            size += 1
+            _ = frame(0.5, size)
+            #expect(!tracker.isSettled(now: now, tuning: tuning))
+        }
+        for _ in 0..<2 {
+            size += 1
+            _ = frame(0.5, size)
+        }
+        #expect(tracker.isSettled(now: now, tuning: tuning))
+        #expect(tracker.accepts(samplePixels: size - 7, now: now, tuning: tuning))
+    }
+
+    @Test("A ramp that starts late is never settled at the old size, and a late resize re-reports")
+    func lateRampIsNotSettledAtTheOldSize() {
+        let tuning = AdaptiveRenderQualityTuning()
+        var tracker = DrawableSettleTracker()
+        var now = 0.0
+        func frame(_ quality: Float, _ pixels: Int) -> DrawableSettleTracker.Settled? {
+            defer { now += Self.interval90 }
+            return tracker.observe(quality: quality, pixels: pixels, now: now, tuning: tuning)
+        }
+        // Steady for seconds at 0.33: a long stable run at the old size.
+        for _ in 0..<30 { _ = frame(0.33, 3_000_000) }
+        for _ in 0..<10 { _ = frame(0.33, 3_100_000) }
+        for _ in 0..<300 { _ = frame(0.33, 3_000_000) }
+        #expect(tracker.stableFrames > 200)
+        // The compositor starts resizing 40 frames (0.44 s) after the change.
+        for _ in 0..<40 {
+            #expect(frame(0.45, 3_000_000) == nil)
+            #expect(!tracker.isSettled(now: now, tuning: tuning))
+        }
+        for pixels in stride(from: 3_100_000, through: 3_700_000, by: 100_000) { #expect(frame(0.45, pixels) == nil) }
+        var reported: DrawableSettleTracker.Settled?
+        for _ in 0..<tuning.settleStableFrames { if let point = frame(0.45, 3_700_000) { reported = point } }
+        #expect(reported?.pixels == 3_700_000)
+        // The measured ramp includes the start delay.
+        #expect((tracker.lastRampSeconds ?? 0) >= 40 * Self.interval90)
+
+        // A ramp that starts even after `maxSettleWait`: samples at the old
+        // size are accepted by the bound, but once the size moves the settle
+        // is withdrawn (the bound restarts) and the real size is reported.
+        let changed = now
+        reported = nil
+        while now - changed < tuning.maxSettleWait + 0.2 { if let point = frame(0.55, 3_700_000) { reported = point } }
+        #expect(reported?.measured == false)
+        #expect(tracker.accepts(samplePixels: 3_700_000, now: now, tuning: tuning))
+        for pixels in stride(from: 3_800_000, through: 4_300_000, by: 100_000) {
+            #expect(frame(0.55, pixels) == nil)
+            #expect(!tracker.isSettled(now: now, tuning: tuning))
+        }
+        reported = nil
+        for _ in 0..<tuning.settleStableFrames { if let point = frame(0.55, 4_300_000) { reported = point } }
+        #expect(reported == DrawableSettleTracker.Settled(quality: 0.55, pixels: 4_300_000, measured: true))
+        #expect(!tracker.accepts(samplePixels: 3_700_000, now: now, tuning: tuning))
+        // A second resize at the same quality after a reported settle
+        // withdraws it and reports the new size.
+        _ = frame(0.55, 4_400_000)
+        #expect(!tracker.isSettled(now: now, tuning: tuning))
+        reported = nil
+        for _ in 0..<tuning.settleStableFrames { if let point = frame(0.55, 4_400_000) { reported = point } }
+        #expect(reported?.pixels == 4_400_000)
+    }
+
+    @Test("Quality -> pixels map: exact inside, conservative outside, quality^2 until two points")
+    func qualityPixelMap() {
+        var map = QualityPixelMap()
+        map.record(quality: 0.3, pixels: 3_000_000)
+        #expect(!map.isUsable)
+        // One point: the model falls back to the quality^2 law.
+        let fallback = QualityPixelModel(quality: 0.3, pixels: 3_000_000, map: map)
+        #expect(abs(fallback.pixels(at: 0.6) - 12_000_000) < 1)
+        #expect(abs(fallback.quality(forPixels: 12_000_000) - 0.6) < 1e-5)
+
+        // Affine device mapping: 1.2 MP + 6 MP x quality.
+        map.record(quality: 0.5, pixels: 4_200_000)
+        map.record(quality: 0.4, pixels: 3_600_000)
+        #expect(map.isUsable)
+        #expect(map.points.map(\.quality) == [0.3, 0.4, 0.5])
+        #expect(abs(map.pixels(at: 0.45) - 3_900_000) < 1)
+        #expect(abs(map.quality(forPixels: 3_900_000) - 0.45) < 1e-5)
+        // Outside the measured range the larger estimate wins (safe in both
+        // directions), and the relation stays invertible.
+        #expect(map.pixels(at: 0.7) >= 1_200_000 + 6_000_000 * 0.7 - 1)
+        #expect(map.pixels(at: 0.1) >= 1_200_000 + 6_000_000 * 0.1 - 1)
+        #expect(abs(map.pixels(at: map.quality(forPixels: 6_000_000)) - 6_000_000) < 10)
+        // Relative to a measured point that disagrees slightly with the map,
+        // the model scales by the map's shape.
+        let model = QualityPixelModel(quality: 0.4, pixels: 3_636_000, map: map)
+        #expect(abs(model.pixels(at: 0.5) - 3_636_000 * 4_200_000 / 3_600_000) < 1)
+        // A measurement that contradicts older points replaces them.
+        map.record(quality: 0.45, pixels: 3_500_000)
+        #expect(map.points.map(\.quality) == [0.3, 0.45, 0.5])
+        // Bounded: the oldest points go.
+        for index in 0..<40 {
+            map.record(quality: 0.05 + Float(index) * 0.016, pixels: 1_000_000 + Double(index) * 90_000)
+        }
+        #expect(map.points.count == QualityPixelMap.capacity)
+        #expect(zip(map.points, map.points.dropFirst()).allSatisfy { $0.quality < $1.quality && $0.pixels < $1.pixels })
+    }
+
+    @Test("The pixel plan is delivered by the ordered levers; render quality is the only lever today")
+    func leverOrder() {
+        #expect(AdaptiveQualityLever.order == [.renderQuality])
+        // An exact (FPS-path) request round-trips through the learned pixel model.
+        let tuning = AdaptiveRenderQualityTuning()
+        var map = QualityPixelMap()
+        map.record(quality: 0.3, pixels: 3_000_000)
+        map.record(quality: 0.5, pixels: 4_200_000)
+        let input = AdaptiveRenderQualityLaw.Input(
+            quality: 0.4, ceiling: 0.5, hardFloor: 0.05, preferredFloor: 0.05, gpuMs: nil,
+            gpuTimingLive: false, frameInterval: Self.interval90, smoothedFPS: 60, elapsed: 60,
+            pixels: 3_600_000, pixelMap: map)
+        #expect(abs((AdaptiveRenderQualityLaw.nextQuality(input, tuning: tuning) ?? 0) - 0.35) < 1e-4)
     }
 }

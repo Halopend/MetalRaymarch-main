@@ -1,6 +1,7 @@
 @preconcurrency import CompositorServices
 import Foundation
 import Metal
+import MetalFX
 
 extension Renderer {
     func applyVertexAmplificationIfNeeded(
@@ -102,7 +103,8 @@ extension Renderer {
     /// A nil handle means the layer has no render context configured.
     func encodeDrawableRenderContextPass(_ handle: DrawableRenderContextHandle?,
                                          commandBuffer: MTLCommandBuffer,
-                                         drawable: LayerRenderer.Drawable) -> Bool {
+                                         drawable: LayerRenderer.Drawable,
+                                         timing: GPUPassTimer.Frame? = nil) -> Bool {
         guard let handle else { return !drawableRenderContextRequired }
         guard #available(visionOS 26.0, *),
               let renderContext = handle.context as? LayerRenderer.Drawable.RenderContext else { return false }
@@ -129,6 +131,7 @@ extension Renderer {
         descriptor.stencilAttachment.storeAction = .dontCare
         descriptor.rasterizationRateMap = drawable.rasterizationRateMaps.first
         descriptor.renderTargetArrayLength = drawable.views.count
+        timing?.attach(to: descriptor, label: "portal")
 
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
             print("❌ Progressive immersion portal pass skipped: could not create render encoder; discarding frame")
@@ -204,12 +207,41 @@ extension Renderer {
         }
     }
 
-    /// Format diagnostics only when the drawable geometry or quality changes.
-    func publishRenderDiagnostics(drawable: LayerRenderer.Drawable) {
+    /// Reads this frame's drawable geometry once and hands it to everything
+    /// that needs it: the frame breakdown (physical size of layer 0 and the
+    /// physical pixel count over every eye), the adaptive governor's settle
+    /// detection / quality->pixels map, the render-quality probe, and the
+    /// in-headset diagnostics readout (formatted only when the geometry or
+    /// quality changes).
+    func publishRenderDiagnostics(drawable: LayerRenderer.Drawable, breakdown: inout FramePhaseBreakdown) {
         let rateMaps = drawable.rasterizationRateMaps
         let physical = rateMaps.first.map { $0.physicalSize(layer: 0) }
         let screen = rateMaps.first?.screenSize
         let viewport = drawable.views.first?.textureMap.viewport
+
+        // Shaded pixels = every layer of every rate map (layered layout: one
+        // map, one layer per eye). Without foveation there is no rate map and
+        // each view's viewport is what gets shaded.
+        var physicalPixels = 0
+        for map in rateMaps {
+            for layer in 0..<map.layerCount {
+                let size = map.physicalSize(layer: layer)
+                physicalPixels += size.width * size.height
+            }
+        }
+        if rateMaps.isEmpty {
+            for view in drawable.views {
+                physicalPixels += Int(view.textureMap.viewport.width) * Int(view.textureMap.viewport.height)
+            }
+        }
+        breakdown.physicalWidth = physical?.width ?? Int(viewport?.width ?? 0)
+        breakdown.physicalHeight = physical?.height ?? Int(viewport?.height ?? 0)
+        breakdown.physicalPixels = physicalPixels
+        let now = CACurrentMediaTime()
+        adaptiveRenderQuality.observeDrawable(physicalPixels: physicalPixels,
+                                              renderQuality: lastAppliedRenderQuality, now: now)
+        recordRenderQualityProbe(drawable: drawable, breakdown: breakdown, now: now)
+
         let diagnostics = DrawableDiagnostics(
             texture: SIMD2(drawable.colorTextures[0].width, drawable.colorTextures[0].height),
             physical: SIMD2(physical?.width ?? 0, physical?.height ?? 0),
@@ -232,6 +264,121 @@ extension Renderer {
             metrics.renderPath = "fragment"
             metrics.foveationDecode = diagnostics.rateMapDescription
         }
+    }
+
+    // MARK: - Render-quality probe
+
+    /// Emits a `RenderQualityProbeRecord` when the requested quality, the
+    /// drawable geometry or the rate-map variation verdict changes, at most
+    /// ~1 Hz (RenderQualityProbeState). Per frame this costs a few property
+    /// reads and a fixed-size comparison; every 30 frames it also maps three
+    /// screen points through each rate-map layer to detect gaze-dependent
+    /// foveation. Records go to the unified log and to the benchmark stream.
+    private func recordRenderQualityProbe(drawable: LayerRenderer.Drawable,
+                                          breakdown: FramePhaseBreakdown, now: CFTimeInterval) {
+        let rateMaps = drawable.rasterizationRateMaps
+        let views = drawable.views
+        let color = drawable.colorTextures[0]
+        func physicalSize(_ layer: Int) -> SIMD2<Int> {
+            guard let map = rateMaps.first, layer < map.layerCount else { return .zero }
+            let size = map.physicalSize(layer: layer)
+            return SIMD2(size.width, size.height)
+        }
+        func viewport(_ index: Int) -> SIMD4<Int> {
+            guard index < views.count else { return .zero }
+            let v = views[index].textureMap.viewport
+            return SIMD4(Int(v.originX.rounded()), Int(v.originY.rounded()),
+                         Int(v.width.rounded()), Int(v.height.rounded()))
+        }
+        let physical01 = SIMD4(lowHalf: physicalSize(0), highHalf: physicalSize(1))
+        let screen = rateMaps.first.map { SIMD2($0.screenSize.width, $0.screenSize.height) } ?? .zero
+        var key = RenderQualityProbeState.Key(
+            requestedQuality: lastAppliedRenderQuality,
+            colorTexture: SIMD3(color.width, color.height, color.arrayLength),
+            physical: physical01,
+            screen: screen,
+            viewports: SIMD8(lowHalf: viewport(0), highHalf: viewport(1)),
+            rateMapVaries: renderQualityProbe.rateMapChanges > 0
+        )
+        renderQualityProbe.noteEmptyFrameQueries(breakdown.emptyFrameQueries)
+        if renderQualityProbe.signatureDue(), !rateMaps.isEmpty {
+            var signature: [Double] = []
+            for map in rateMaps {
+                let size = map.screenSize
+                for layer in 0..<map.layerCount {
+                    let physicalSize = map.physicalSize(layer: layer)
+                    signature.append(Double(physicalSize.width))
+                    signature.append(Double(physicalSize.height))
+                    for fraction in [0.25, 0.5, 0.75] {
+                        let point = map.physicalCoordinates(
+                            screenCoordinates: MTLCoordinate2D(x: Float(Double(size.width) * fraction),
+                                                               y: Float(Double(size.height) * fraction)),
+                            layer: layer)
+                        signature.append(Double(point.x))
+                        signature.append(Double(point.y))
+                    }
+                }
+            }
+            renderQualityProbe.recordSignature(signature, key: key)
+            key.rateMapVaries = renderQualityProbe.rateMapChanges > 0
+        }
+        guard renderQualityProbe.shouldEmit(key, now: now) else { return }
+
+        var layerQuality: Float?
+        if #available(visionOS 26.0, *) { layerQuality = layerRenderer.renderQuality.rawValue }
+        var physical: [[Int]] = []
+        for map in rateMaps {
+            for layer in 0..<map.layerCount {
+                let size = map.physicalSize(layer: layer)
+                physical.append([size.width, size.height])
+            }
+        }
+        let settings = appModel.renderSettings
+        let record = RenderQualityProbeRecord(
+            t: now - renderStartTime,
+            requestedQuality: lastAppliedRenderQuality,
+            layerQuality: layerQuality,
+            governorQuality: breakdown.renderQuality ?? lastAppliedRenderQuality,
+            ceiling: settings.renderQuality,
+            adaptive: settings.adaptiveRenderQualityEnabled,
+            colorTexture: [color.width, color.height, color.arrayLength],
+            physical: physical,
+            screen: rateMaps.map { [$0.screenSize.width, $0.screenSize.height] },
+            viewports: views.map {
+                let v = $0.textureMap.viewport
+                return [Int(v.originX.rounded()), Int(v.originY.rounded()), Int(v.width.rounded()), Int(v.height.rounded())]
+            },
+            physicalPixels: breakdown.physicalPixels ?? 0,
+            rateMapChanges: renderQualityProbe.rateMapChanges,
+            rateMapChecks: renderQualityProbe.rateMapChecks,
+            gpuAllocatedMB: Double(device.currentAllocatedSize) / 1_048_576,
+            emptyFrameQueries: renderQualityProbe.takeEmptyFrameQueries(),
+            governor: adaptiveRenderQuality.diagnostics(now: now)
+        )
+        if RenderPlatformCapabilities.current.spatialScalerSupported == nil {
+            let device = self.device
+            RenderPlatformCapabilities.update {
+                $0.spatialScalerSupported = MTLFXSpatialScalerDescriptor.supportsDevice(device)
+                $0.stageBoundaryCounterSampling = device.supportsCounterSampling(.atStageBoundary)
+                $0.foveationEnabled = layerRenderer.configuration.isFoveationEnabled
+            }
+        }
+        BenchmarkManager.shared.recordProbe(record)
+        RenderTrace.logProbe(record)
+    }
+
+    // MARK: - Per-pass GPU timing
+
+    /// Stage-boundary pass timing for `commandBuffer`, only while a benchmark
+    /// sweep is capturing (nil otherwise, and on devices without support).
+    /// The frame object is kept alive until the command buffer completes, so
+    /// its sample buffer cannot be reused while the GPU may still write it —
+    /// even on a path that never resolves it (a loading frame committed after
+    /// the scene pass was encoded).
+    func beginGPUPassTiming(for commandBuffer: MTLCommandBuffer) -> GPUPassTimer.Frame? {
+        guard BenchmarkManager.shared.isCapturing, let timing = gpuPassTimer?.beginFrame() else { return nil }
+        commandBuffer.addCompletedHandler { _ in withExtendedLifetime(timing) {} }
+        return timing
     }
 
     /// Actor-isolated throttle gate for slow-frame logging.
@@ -308,8 +455,10 @@ extension Renderer {
         adaptiveRenderQuality.recordGPUFrame(
             ms: gpuMs,
             renderQuality: frameBreakdown.renderQuality,
+            physicalPixels: frameBreakdown.physicalPixels,
             now: CACurrentMediaTime(),
-            transient: frameBreakdown.fallbackPipeline
+            transient: frameBreakdown.fallbackPipeline,
+            sceneGeneration: frameBreakdown.sceneGeneration
         )
         Self.recordFramePerf(
             frameTimeSeconds: frameTimeSeconds,
@@ -391,7 +540,10 @@ extension Renderer {
                 iterationCollection: frameBreakdown.iterationCollection,
                 gpuAllocatedBytes: frameBreakdown.gpuAllocatedBytes,
                 fragmentSpecializationKey: frameBreakdown.fragmentSpecializationKey,
-                pipelineVariant: frameBreakdown.pipelineVariant
+                pipelineVariant: frameBreakdown.pipelineVariant,
+                physicalPixels: frameBreakdown.physicalPixels,
+                emptyFrameQueries: frameBreakdown.emptyFrameQueries,
+                passTimings: frameBreakdown.passTimings
             )
         }
 

@@ -43,6 +43,34 @@ Prioritized performance-debt backlog + phased plan. Companion to
 3. A change ships only with a before/after `gpuMsAvg`/`gpuMsP95` pair from the
    same machine + resolution. No estimates. Refuted ideas get logged too.
 
+## Vision Pro sweep fields (added 2026-11-28, no device data yet)
+
+`perf-log.jsonl` (→ `PERF_LOG.jsonl`) gained optional fields; older lines still decode.
+
+- Per scene: `physicalPixels` (shaded pixels over both eyes' rate-map layers),
+  `passGPUMsAvg` / `passGPUMsP95` keyed `scene`, `marchGuideReduce`, `portal`
+  (Metal stage-boundary counters via `GPUPassTimer`; only sampled while the sweep
+  captures, absent if the device cannot sample at stage boundaries),
+  `emptyFrameQueries` (times `queryNextFrame()` found the compositor pool empty;
+  each is a 0.75 ms render-loop back-off), and `renderProbes`.
+- `renderProbes`: `RenderQualityProbeRecord`s (see `PerfLog.swift`): requested vs
+  read-back `layerRenderer.renderQuality`, governor output and ceiling, color
+  texture size, physical size per eye, rate-map `screenSize`, per-view
+  `textureMap.viewport`, `rateMapChanges`/`rateMapChecks` (screen→physical mapping
+  changed while quality and size held: gaze-dependent foveation), allocated MiB,
+  and the governor's state (filtered GPU ms, fitted ms/megapixel, measured ramp
+  `lastRampMs`, learned quality→pixels points). One per change, at most ~1 Hz; the
+  same JSON goes to unified logging (subsystem `com.puppypower.Threshold`, category
+  `RenderProbe`) outside sweeps too.
+- Per run: `platform` (`defaultRenderQuality`, `maxRenderQuality`,
+  `foveationEnabled`, `spatialScalerSupported` for MetalFX, and
+  `stageBoundaryCounterSampling`).
+
+The sweep pins render quality with the governor off, so its probes show one
+quality per run. To map quality → physical pixels → GPU ms on device, run the
+sweep at several Render Quality slider values (or read `RenderProbe` lines while
+moving the slider).
+
 ## Harness caveats (measured 2026-11-27)
 
 - **Compare fastest frames (`gpuMsMin`) for the march guide, not averages.** With
