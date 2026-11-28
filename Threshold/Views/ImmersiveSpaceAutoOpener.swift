@@ -37,9 +37,14 @@ struct ImmersiveSpaceAutoOpener: View {
                 // profile captures the render path with no manual tap. Done
                 // before the `for await` below so it can't race the listener
                 // setup. No-op on a normal Run (flag absent).
-                if AppModel.autoOpenImmersiveOnLaunch,
+                if AppModel.autoOpenImmersiveOnLaunch || AppModel.autoPerfMatrixOnLaunch,
                    appModel.immersiveSpaceState == .closed {
                      await autoOpen()
+                }
+                if AppModel.autoPerfMatrixOnLaunch {
+                    // Detached from this view's task: the listener loop below
+                    // never returns, and the matrix must outlive this window.
+                    Task { @MainActor [appModel] in await Self.runPerfMatrixWhenRendering(appModel) }
                 }
 
                 // Drain a latched request at mount: the notification fires
@@ -67,6 +72,23 @@ struct ImmersiveSpaceAutoOpener: View {
     }
 
 #if os(visionOS)
+    /// Waits for the immersive space to be open (up to two minutes, so a
+    /// headset that is put on late still runs), lets the first scene settle,
+    /// then starts the A/B matrix once.
+    @MainActor
+    private static func runPerfMatrixWhenRendering(_ appModel: AppModel) async {
+        for _ in 0..<1200 where appModel.immersiveSpaceState != .open {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard appModel.immersiveSpaceState == .open else {
+            print("⚠️ -ThresholdAutoPerfMatrix: immersive space never opened; matrix not run")
+            return
+        }
+        try? await Task.sleep(for: .seconds(5))
+        print("▶︎ -ThresholdAutoPerfMatrix: starting device A/B matrix")
+        appModel.perfSweepRunner.startMatrix(appModel: appModel)
+    }
+
     /// Bring the immersive space up (and clear the latched request) unless
     /// the user declines.
     private func autoOpen() async {

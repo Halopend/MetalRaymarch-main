@@ -187,6 +187,14 @@ class AppModel {
     static let autoOpenImmersiveOnLaunch: Bool =
         ProcessInfo.processInfo.arguments.contains("-ThresholdAutoOpenImmersive")
 
+    /// Device A/B automation: `-ThresholdAutoPerfMatrix` opens the immersive
+    /// space on launch (like `-ThresholdAutoOpenImmersive`) and, once it is
+    /// rendering, runs `PerfSweepRunner.startMatrix` (variants from
+    /// `THRESHOLD_PERF_MATRIX`, see `PerfMatrixVariant`). The headset still has
+    /// to be worn; nothing else needs a tap. Results land in Documents/PerfLog.
+    static let autoPerfMatrixOnLaunch: Bool =
+        ProcessInfo.processInfo.arguments.contains("-ThresholdAutoPerfMatrix")
+
     static nonisolated(unsafe) var shared: AppModel?
 
     enum ImmersiveSpaceState {
