@@ -142,12 +142,12 @@ FORCE_INLINE float marchGuideBandAt(float t, float hitThreshold, float glowFloor
 }
 
 // Linear upper bound of the band, .x + .y·t, for code that needs it before
-// the march (quality 1 outside SceneWithCache).
-FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, float epsilonScale,
+// the march.
+FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float epsilonScale,
                                    float coneMarchScale, float footprintPerDist, float glowIntensity)
 {
     return float2(max(marchGuideGlowFloor(glowIntensity),
-                      kMarchGuideThresholdMargin * deHitThresholdScale * fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale)),
+                      kMarchGuideThresholdMargin * deHitThresholdScale * (0.0005f * epsilonScale)),
                   kMarchGuideThresholdMargin * max(0.0008f * deHitThresholdScale, coneMarchScale)
                       + 2.0f * footprintPerDist);
 }
@@ -159,7 +159,7 @@ FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, flo
 // warmStartT > 0 is a distance the march guide vouches is open along this ray.
 // guideFootprintPerDist > 0 replaces pixelFootprintPerDist in the guide band
 // where the rays that record are spaced wider than a pixel (foveated periphery).
-FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, float warmStartT = -1.0f, float guideFootprintPerDist = -1.0f)
+FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = 12.0f, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, float warmStartT = -1.0f, float guideFootprintPerDist = -1.0f)
 {
     SceneResult result;
     result.cache = makeEmptyOrbitCache();
@@ -214,10 +214,10 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
     float glow = 0.0;
 
-    // The step budget is a uniform, scaled by the per-ray quality factor. It
-    // is not a function constant: the bound was never unrollable, and keying
-    // pipelines on it recompiled every variant on each slider tick.
-    int maxSteps = max(int(float(maxStepsParam) * quality), 4);
+    // The step budget is a uniform. It is not a function constant: the bound
+    // was never unrollable, and keying pipelines on it recompiled every
+    // variant on each slider tick.
+    int maxSteps = max(maxStepsParam, 4);
 
     // === RELAXED SPHERE TRACING (Keinert et al., "Enhanced Sphere Tracing") ===
     // Take omega× over-relaxed steps; relaxedStepUpdate() retreats inside the
@@ -252,7 +252,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // first one that came within the guide band of a surface (the next frame may
     // start there). See MARCH GUIDE BAND above.
     const float glowFloor = marchGuideGlowFloor(glowIntensity);
-    const float2 guideBand = marchGuideBand(deHitThresholdScale, quality, epsilonScale, coneMarchScale,
+    const float2 guideBand = marchGuideBand(deHitThresholdScale, epsilonScale, coneMarchScale,
                                             guideFootprint, glowIntensity);
     float openT = t;
     bool inBand = false;
@@ -274,8 +274,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // below ~0.6 and fine detail stops resolving. deHitThresholdScale is
             // the formula-declared floor scale: DEs that report ~4× smaller
             // near-surface values declare 0.25 so their thin detail resolves.
-            float threshold = fma(t, 0.0008f, 0.0005f * epsilonScale)
-                + (1.0f - quality) * 0.003f;
+            float threshold = fma(t, 0.0008f, 0.0005f * epsilonScale);
             threshold *= deHitThresholdScale;
             // Cone marching: accept once the DE is within this ray's projected pixel
             // footprint. coneMarchScale is 0 when off (a no-op floor).
@@ -341,8 +340,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // below ~0.6 and fine detail stops resolving. deHitThresholdScale is
             // the formula-declared floor scale: DEs that report ~4× smaller
             // near-surface values declare 0.25 so their thin detail resolves.
-            float threshold = fma(t, 0.0008f, 0.0005f * epsilonScale)
-                + (1.0f - quality) * 0.003f;
+            float threshold = fma(t, 0.0008f, 0.0005f * epsilonScale);
             threshold *= deHitThresholdScale;
             // Cone marching: accept once the DE is within this ray's projected pixel
             // footprint. coneMarchScale is 0 when off (a no-op floor).

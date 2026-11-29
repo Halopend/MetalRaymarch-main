@@ -25,7 +25,7 @@ fragment FragmentOutput fragmentShader(ColorInOut in [[stage_in]],
     float2 spacing = abs(dfdx(cell.xy)) + abs(dfdy(cell.xy));
     float footprint = max(uniforms.pixelFootprintPerDist,
                           max(spacing.x * eye.tangentPerCell.x, spacing.y * eye.tangentPerCell.y));
-    float2 band = marchGuideBand(uniforms.precomputedFractal.deHitThresholdScale, 1.0f,
+    float2 band = marchGuideBand(uniforms.precomputedFractal.deHitThresholdScale,
                                  uniforms.marchEpsilonScale, uniforms.coneMarchScale, footprint,
                                  uniforms.glowIntensity);
     // .x bounds the warm start, .y what is recorded.

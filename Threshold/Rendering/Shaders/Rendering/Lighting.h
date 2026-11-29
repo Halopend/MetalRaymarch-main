@@ -11,7 +11,7 @@
 // remaining steps cannot change the result: the loop stops there (exact).
 constant float kShadowFloor = 0.2f;
 
-FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams params, int iterations, int fractalType = 0, FormulaParams fp = {}, bool shadowsEnabledRuntime = true)
+FORCE_INLINE float Shadow(float3 ro, float3 rd, FractalParams params, int iterations, int fractalType = 0, FormulaParams fp = {}, bool shadowsEnabledRuntime = true)
 {
     // === COMPILE-TIME SHADOW ELIMINATION (GMT-fractals technique) ===
     // When FC_SHADOWS_ENABLED is defined as false, the compiler eliminates
@@ -25,18 +25,14 @@ FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams par
     const int qualityMode = is_function_constant_defined(FC_QUALITY_MODE) ? FC_QUALITY_MODE : 0;
     // Return higher minimum for softer shadows (0.35 = more fill light in shadows)
     if (qualityMode >= 2) return 0.35f;
-    if (UNLIKELY(quality < kMinQualityForShadows)) return 0.35f;
 
     float res = 1.0f;
     float t = 0.08f;
     float prevH = 1e10f;
 
-    // When FC_SHADOW_ITERATIONS is defined, steps becomes compile-time constant
-    // Compiler unrolls optimally for each quality preset (2-3 steps)
-    // OPTIMIZATION: Medium quality uses 2 steps (was 2-3), reduces shadow Map evals by ~33%
-    const int steps = is_function_constant_defined(FC_SHADOW_ITERATIONS) ?
-        (qualityMode >= 1 ? 2 : 3) :
-        int(fma(quality, 2.0f, 1.0f));
+    // When FC_SHADOW_ITERATIONS is defined, medium quality (qualityMode >= 1)
+    // takes 2 steps instead of 3, reducing shadow Map evals by ~33%.
+    const int steps = (is_function_constant_defined(FC_SHADOW_ITERATIONS) && qualityMode >= 1) ? 2 : 3;
 
     // OPTIMIZATION: Reduce shadow march range for medium quality.
     // Shadows beyond ~2.5 units have minimal visual impact and waste iterations.
