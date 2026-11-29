@@ -79,6 +79,13 @@
 //                                          spatial@ (MetalFX spatial, removed) is
 //                                          logged as unsupported and skipped.
 //                                          Defaults the launch to f16.
+//    THRESHOLD_BENCHMARK_UPSCALE_ANIMATE=live|settled
+//                                          live: advance the scene's colour and
+//                                          light phases 1/60 s per captured frame
+//                                          (and add UPSCALE_MORPH to fractalScale
+//                                          per frame, ending on the scene's value).
+//                                          settled: capture the same final state
+//                                          still; the reference for live.
 //    THRESHOLD_BENCHMARK_SHARPEN=0.5       RCAS sharpen strength (0...1) for the
 //                                          temporal upscale captures (default: the
 //                                          Sharpen control's default, 0.5, so a
@@ -965,6 +972,15 @@ enum MacBenchmarkHarness {
         let frames = max(1, env["THRESHOLD_BENCHMARK_UPSCALE_FRAMES"].flatMap { Int($0) } ?? 32)
         let formatName = benchmarkColorFormat(env) == .rgba16Float ? "f16" : "bgra8"
         let finalRotation = settings.worldRotation
+        // Animated probe: "live" advances the scene's colour/light phases (and
+        // optionally morphs fractalScale) on every captured frame; "settled"
+        // jumps straight to the same final state and captures it still, as the
+        // reference the live captures are compared against.
+        let animate = env["THRESHOLD_BENCHMARK_UPSCALE_ANIMATE"]
+        let morph = env["THRESHOLD_BENCHMARK_UPSCALE_MORPH"].flatMap(Float.init) ?? 0
+        let animationStep: Float = 1.0 / 60.0
+        let finalFractalScale = settings.fractalScale
+        if let animate { log("  upscale animate=\(animate) morph=\(morph)/frame over \(frames) frames") }
         var records: [PerfUpscaleRecord] = []
         for item in spec.split(separator: ",") {
             let parts = item.split(separator: "@")
@@ -995,11 +1011,22 @@ enum MacBenchmarkHarness {
             }
             settings.worldRotation = rotation
             settings.benchFreezeAnimationPhases()
+            if animate == "settled" {
+                for _ in 0..<(frames - 1) { settings.updateColorSchemeTransition(deltaTime: animationStep) }
+            } else if animate == "live" {
+                settings.fractalScale = finalFractalScale - Float(frames - 1) * morph
+            }
+            defer { settings.fractalScale = finalFractalScale }
             guard let cap = renderer.captureUpscaledBenchmarkBytes(
                 appModel: appModel, width: job.width, height: job.height,
                 scale: scale, mode: mode, frames: frames,
                 beforeFrame: { frame in
-                    guard frame > 0, let orbitStep else { return }
+                    guard frame > 0 else { return }
+                    if animate == "live" {
+                        settings.updateColorSchemeTransition(deltaTime: animationStep)
+                        settings.fractalScale = finalFractalScale - Float(frames - 1 - frame) * morph
+                    }
+                    guard let orbitStep else { return }
                     settings.worldRotation = simd_normalize(orbitStep * settings.worldRotation)
                 }) else {
                 log("  upscale \(mode.rawValue)@\(scale) FAILED")
