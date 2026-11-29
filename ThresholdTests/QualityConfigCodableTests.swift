@@ -145,6 +145,26 @@ struct QualityConfigCodableTests {
         #expect(settings.resolutionScale == QualityConfig.maximumResolutionScale)
     }
 
+    @Test("sharpen strength defaults off, round-trips, and clamps to 0...1")
+    func sharpenStrengthCodable() throws {
+        let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data(#"{"resolutionScale":1.0}"#.utf8))
+        #expect(legacy.sharpenStrength == 0)
+        #expect(QualityConfig().sharpenStrength == ControlCatalog.sharpenStrength.defaultValue)
+
+        var config = QualityConfig()
+        config.sharpenStrength = 0.6
+        let decoded = try JSONDecoder().decode(QualityConfig.self, from: JSONEncoder().encode(config))
+        #expect(decoded.sharpenStrength == 0.6)
+
+        config.sharpenStrength = 3
+        config.clamp()
+        #expect(config.sharpenStrength == 1)
+
+        let settings = RenderSettings()
+        settings.sharpenStrength = -1
+        #expect(settings.sharpenStrength == 0)
+    }
+
     @Test("Vision Pro default render quality matches the desktop Low detail budget")
     func visionRenderQualityDefaultsToLow() throws {
         // Vision Pro is the most thermally constrained target, so a fresh

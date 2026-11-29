@@ -297,6 +297,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
         self.distanceLODStrength = self.distanceLODStrength.clamped(
             to: ControlCatalog.distanceLODStrength
         )
+        self.sharpenStrength = self.sharpenStrength.clamped(to: ControlCatalog.sharpenStrength)
     }
 
     // MARK: - Flat compatibility codec
@@ -482,6 +483,10 @@ struct DeviceQualityValues: Equatable, Sendable {
     // without inflating the silhouette the way cone marching does.
     var distanceLODStrength: Float = 0.0
 
+    // RCAS sharpening strength (0...1) for upscaled frames, applied in the
+    // output blit. 0 = off. Missing in old files decodes to the default.
+    var sharpenStrength: Float = 0.0
+
     static let fields: [ConfigField<Self>] = [
         ConfigField("resolutionScale", \.resolutionScale),
         ConfigField("renderQuality", \.renderQuality),
@@ -492,6 +497,7 @@ struct DeviceQualityValues: Equatable, Sendable {
         ConfigField("coneCoverageAAEnabled", \.coneCoverageAAEnabled),
         ConfigField("overRelaxationMax", \.overRelaxationMax),
         ConfigField("distanceLODStrength", \.distanceLODStrength),
+        ConfigField("sharpenStrength", \.sharpenStrength),
     ]
 
 }

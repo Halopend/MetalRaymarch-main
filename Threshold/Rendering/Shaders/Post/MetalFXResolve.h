@@ -97,6 +97,43 @@ inline float3 macBlitCatmullRom(texture2d<float> source, float2 uv, float2 size,
     return clamp(result, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
 }
 
+// RCAS (Robust Contrast Adaptive Sharpening, AMD FSR 1.0), ported from the
+// deleted RCAS.h (6b483dd2) to texture2d. `e` is the already-reconstructed
+// centre; the cross taps sit `offset` UV away. HDR-safe: the noise term is a
+// ratio of luma differences (scale-invariant for linear EDR), and the result
+// is clamped to the neighbourhood, so no value leaves the local [min, max].
+inline float3 macBlitRCAS(texture2d<float> source, float2 uv, float3 e, float2 offset,
+                          float2 rcpSize, bool linearTaps, float strength) {
+    constexpr sampler nearest(mag_filter::nearest, min_filter::nearest, address::clamp_to_edge);
+    constexpr sampler lin(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+    float2 uvB = macBlitInterior(uv + float2(0.0f, -offset.y), rcpSize);
+    float2 uvD = macBlitInterior(uv + float2(-offset.x, 0.0f), rcpSize);
+    float2 uvF = macBlitInterior(uv + float2(offset.x, 0.0f), rcpSize);
+    float2 uvH = macBlitInterior(uv + float2(0.0f, offset.y), rcpSize);
+    float3 b, d, f, h;
+    if (linearTaps) {
+        b = source.sample(lin, uvB).rgb; d = source.sample(lin, uvD).rgb;
+        f = source.sample(lin, uvF).rgb; h = source.sample(lin, uvH).rgb;
+    } else {
+        b = source.sample(nearest, uvB).rgb; d = source.sample(nearest, uvD).rgb;
+        f = source.sample(nearest, uvF).rgb; h = source.sample(nearest, uvH).rgb;
+    }
+    const float3 kLuma = float3(0.5f, 1.0f, 0.5f);
+    float bL = dot(b, kLuma), dL = dot(d, kLuma), eL = dot(e, kLuma);
+    float fL = dot(f, kLuma), hL = dot(h, kLuma);
+    float3 mn4 = min(min(b, d), min(f, h));
+    float3 mx4 = max(max(b, d), max(f, h));
+    float maxL = max(max(bL, dL), max(fL, hL));
+    float minL = min(min(bL, dL), min(fL, hL));
+    // Relative floor instead of 1/255: EDR luma is unbounded, so an absolute
+    // 8-bit floor would over-suppress dark detail and under-suppress highlights.
+    float nz = abs(0.25f * (bL + dL + fL + hL) - eL) / max(maxL - minL, max(maxL, 1e-4f) * (1.0f / 255.0f));
+    float ns = saturate(1.0f - nz);
+    float w = max(-0.125f, -0.125f * strength * ns);
+    float3 result = (b + d + f + h) * w + e * (1.0f + 4.0f * (-w));
+    return clamp(result, min(mn4, e), max(mx4, e));
+}
+
 fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
                                 texture2d<float> source [[texture(0)]],
                                 constant MacBlitParams& params [[buffer(0)]]) {
@@ -114,6 +151,13 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
     float3 color = upsampling
         ? macBlitCatmullRom(source, in.texCoord, size, rcpSize)
         : source.sample(s, in.texCoord).rgb;
+
+    if (params.convolution.w > 0.0f) {
+        // On basic, the cross spans one source texel (the scale of the lost
+        // detail) with bilinear taps; at 1:1 it is the classic nearest cross.
+        color = macBlitRCAS(source, in.texCoord, color, rcpSize, rcpSize,
+                            upsampling, params.convolution.w);
+    }
 
     if (params.convolution.x > 0.0f) {
         int size = clamp(int(params.convolution.z), 1, 5);

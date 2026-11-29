@@ -372,6 +372,22 @@ extension ContentView {
                 onChanged: {},
                 showToggle: false
             )
+            EffectSliderRow(
+                icon: ControlCatalog.sharpenStrength.icon,
+                label: ControlCatalog.sharpenStrength.name,
+                value: Binding(
+                    get: { cache.quality.sharpenStrength },
+                    set: { newValue in
+                        let snapped = (ControlCatalog.sharpenStrength.clamp(newValue) * 20).rounded() / 20
+                        cache.quality.sharpenStrength = snapped
+                        cache.push(\.sharpenStrength, value: snapped)
+                    }
+                ),
+                range: ControlCatalog.sharpenStrength.range,
+                enabled: .constant(true),
+                onChanged: {},
+                showToggle: false
+            )
             #endif
 
             Text("Size changes the visible zoom. Definition trades render sharpness against frame rate.")

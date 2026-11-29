@@ -1976,6 +1976,11 @@ final class ViewportRenderer {
             )
             blitParams.setKernel(parsedKernel.values)
         }
+        // RCAS runs only on upscaled frames (temporal, spatial, basic): the
+        // same frames whose blit defers edge detection to output resolution.
+        if deferEdgeDetection {
+            blitParams.convolution.w = ControlCatalog.sharpenStrength.clamp(snapshot.sharpenStrength)
+        }
         if edgeEnabled {
             // Do not burn the synthetic outline into MetalFX color/history.
             // The existing full-resolution blit pass applies it after upscale.

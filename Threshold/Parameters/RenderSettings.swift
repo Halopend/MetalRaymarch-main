@@ -1520,6 +1520,15 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
+    /// RCAS sharpening strength for upscaled frames (device-level, persisted).
+    var sharpenStrength: Float {
+        get { withLock { device.quality.sharpenStrength } }
+        set {
+            withLock { device.quality.sharpenStrength = ControlCatalog.sharpenStrength.clamp(newValue) }
+            persistQuality()
+        }
+    }
+
     /// Bounding-edge treatment: 0 = off (hard clip), 1 = Ghost Fade (fades RGB and,
     /// under passthrough, alpha too — translucent), 2 = Inner Shadow (fades RGB
     /// only — stays opaque). Only takes effect while `boundingSphereSkipEnabled` is on.

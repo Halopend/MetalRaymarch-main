@@ -7,7 +7,8 @@ struct ViewportBlitParams {
     /// x = enabled window radius (0 means off), y = strength,
     /// z = threshold, w = softness.
     var edge: SIMD4<Float> = .zero
-    /// x = enabled, y = blend amount, z = kernel dimension, w = reserved.
+    /// x = enabled, y = blend amount, z = kernel dimension,
+    /// w = RCAS sharpen strength (0 = off; set only on upscaled frames).
     var convolution: SIMD4<Float> = .zero
     var kernel0: SIMD4<Float> = .zero
     var kernel1: SIMD4<Float> = .zero
