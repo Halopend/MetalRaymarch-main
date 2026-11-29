@@ -75,6 +75,9 @@
 //                                          "upscale" array. Temporal scales the
 //                                          live path would raise are refused.
 //                                          Defaults the launch to f16.
+//    THRESHOLD_BENCHMARK_SHARPEN=0.5       RCAS sharpen strength (0...1) for the
+//                                          upscale captures (default 0 = off, so a
+//                                          persisted user setting never leaks in).
 //    THRESHOLD_BENCHMARK_FORMAT=f16|bgra8  color format (default bgra8, or f16
 //                                          when UPSCALE is set).
 //    THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA
@@ -258,6 +261,12 @@ enum MacBenchmarkHarness {
         log("  applied QC override \(pairs.map { "\($0.0)=\($0.1)" }.joined(separator: ","))")
     }
 
+    /// `THRESHOLD_BENCHMARK_SHARPEN`, clamped to the Sharpen control's range.
+    static var benchmarkSharpenStrength: Float {
+        let raw = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_SHARPEN"].flatMap(Float.init) ?? 0
+        return ControlCatalog.sharpenStrength.clamp(raw)
+    }
+
     private static func log(_ s: String) {
         FileHandle.standardError.write(Data("🏁 [bench] \(s)\n".utf8))
     }
@@ -392,6 +401,7 @@ enum MacBenchmarkHarness {
         let settings = appModel.renderSettings
         settings.resolutionScale = 1.0
         settings.tileSize = 0
+        settings.sharpenStrength = Self.benchmarkSharpenStrength
         // Snap scene loads instead of the user's eased transition: an ease still
         // mid-flight when measurement starts makes both the perf numbers (march
         // steps drift run-to-run) and the PNG capture nondeterministic.
@@ -526,6 +536,7 @@ enum MacBenchmarkHarness {
         applyQCOverride(cfg.qcOverride, to: settings)
         settings.resolutionScale = 1.0
         settings.tileSize = 0
+        settings.sharpenStrength = Self.benchmarkSharpenStrength
 
         // Allocate benchmark targets and compile the active render path without
         // advancing the timeline or completing a cache bake.
@@ -735,6 +746,9 @@ enum MacBenchmarkHarness {
         // Re-pin every config axis after the scene's own values applied.
         if let s = job.shadows { settings.shadowsEnabled = s; log("  forced shadows=\(s)") }
         applyQCOverride(job.qc, to: settings)
+        // Device-level and persisted: a late settings restore during the scene
+        // load can overwrite it, so re-pin after the settle like the QC axes.
+        settings.sharpenStrength = benchmarkSharpenStrength
         if ViewportRenderer.benchDeviceParity {
             // visionOS starts every scene that does not author the bubble with
             // it ON (SafetyBubbleConfig.defaultEnabled); desktop defaults to off.
@@ -775,6 +789,7 @@ enum MacBenchmarkHarness {
         log("  effective iters=\(qcNow.baseFractalIterations) raySteps=\(qcNow.baseMaxRaySteps) "
             + "resScale=\(settings.resolutionScale) shadows=\(settings.shadowsEnabled)"
             + (job.ablate.map { " ablate=\($0)" } ?? ""))
+        if settings.sharpenStrength > 0 { log("  sharpen=\(settings.sharpenStrength)") }
 
         // Start every job from the same animation phase, even when PNG capture
         // is disabled. Otherwise A/B jobs render different geometry and their
