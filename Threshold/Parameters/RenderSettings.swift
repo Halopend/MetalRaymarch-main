@@ -175,7 +175,6 @@ struct FrameDynamics {
     var colorSchemeAutoTimer: Float = 0.0
     var colorSchemeCycleIndex: Int = 0
     var colorAnimTime: Float = 0.0
-    var lightAnimTime: Float = 0.0
     var huePhase: Float = 0.0
     var pulsePhase: Float = 0.0
     var fogHuePhase: Float = 0.0
@@ -2281,11 +2280,10 @@ final class RenderSettings: @unchecked Sendable {
     func updateColorSchemeTransition(deltaTime: Float, mixedImmersionActive: Bool = false) {
         withLock {
             // Update animation time. dynamics.colorAnimTime is the raw clock (position effects);
-            // dynamics.lightAnimTime is scaled by the master variation rate so the user can slow
-            // down flashy hue/pulse/gradient cycling without freezing camera motion.
+            // lightStep is scaled by the master variation rate so the user can slow down flashy
+            // hue/pulse/gradient cycling without freezing camera motion.
             dynamics.colorAnimTime += deltaTime * dynamics.animationActivityFactor
             let lightStep = deltaTime * dynamics.animationActivityFactor * authored.lighting.lightVariationRate
-            dynamics.lightAnimTime += lightStep
 
             // Ease mixed-immersion fog attenuation toward its target every frame.
             // Uses raw deltaTime (not lightStep) so it animates even when colour
@@ -2573,7 +2571,6 @@ final class RenderSettings: @unchecked Sendable {
             gradientLoopSmooth: authored.lighting.gradientCycleEffect.mirrorLoop ? 1 : 0,
             _gradPad: (0.0),
             // === MODULAR LIGHTING EFFECTS ===
-            animTime: dynamics.lightAnimTime,
             hueRotationEnabled: authored.lighting.hueRotationEffect.enabled ? 1 : 0,
             hueCyclePhase: dynamics.huePhase,
             hueRotationIntensity: authored.lighting.hueRotationEffect.intensity * animationActivity,
@@ -3920,7 +3917,6 @@ final class RenderSettings: @unchecked Sendable {
     func benchFreezeAnimationPhases() {
         withLock {
             dynamics.colorAnimTime = 5.0
-            dynamics.lightAnimTime = 5.0
             dynamics.huePhase = 1.0
             dynamics.pulsePhase = 1.0
             dynamics.fogHuePhase = 1.0
@@ -3944,7 +3940,6 @@ final class RenderSettings: @unchecked Sendable {
     func resetSceneAnimationPhases() {
         withLock {
             dynamics.colorAnimTime = 0
-            dynamics.lightAnimTime = 0
             dynamics.huePhase = 0
             dynamics.pulsePhase = 0
             dynamics.fogHuePhase = 0

@@ -172,9 +172,6 @@ typedef struct
     float _gradPad[1];                // Alignment padding for gradient section
     
     // === MODULAR LIGHTING EFFECTS ===
-    // Animation time (shared by all effects)
-    float animTime;                   // Current animation time (seconds)
-    
     // Hue Rotation Effect - rotates colors through YIQ space
     int hueRotationEnabled;           // 0 = off, 1 = on
     float hueCyclePhase;              // Pre-integrated rotation phase in radians (∫ speed·dt on CPU, treble boost baked in) — avoids phase snaps on speed/audio changes
@@ -362,7 +359,6 @@ typedef struct
     matrix_float4x4 inverseModelViewMatrix;
     float time;
     float minDistance;
-    float fractalScale;
     int fractalIterations;
     int maxRaySteps;
     float maxViewDistance;
@@ -373,7 +369,6 @@ typedef struct
     float colorMix;
     float glowIntensity;
     float foldingLimit;      // Box folding limit (default 1.0)
-    float sphereRadius;      // Sphere folding radius (default 0.5)
     float safetyBubbleRadius; // Safety bubble radius (meters)
     int safetyBubbleEnabled;  // Enable safety bubble (0/1)
     float safetyBubbleShape;  // 0 = sphere, 1 = cube, intermediate = morph (no rotation)
@@ -392,7 +387,6 @@ typedef struct
     float colorIterations;   // How many iterations contribute to color
     float limitFlash;        // Edge flash when gesture hits limit (0-1)
     int fractalType;         // 0=Mandelbox, 1-14=formula types (see FractalType enum)
-    float lightingSoftness;  // 0 = current vibrance-driven sharp lighting, 1 = classic soft lighting
     int sphericalInversionMode; // 0=off, 1=outward-in ray inversion
     float sphericalInversionRadius; // Radius for spherical inversion mode
     float sphereProjectionBlend;    // 0 = off; >0 blends a post-fold radial sphere projection (Mandelbox fast path)

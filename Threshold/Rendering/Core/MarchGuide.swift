@@ -379,7 +379,7 @@ final class MarchGuide {
     /// the march runs). Two frames that agree on all of them marched the same
     /// geometry, whatever the camera, time, march tuning, shading or colour did.
     static let geometryFields: Set<String> = [
-        "minDistance", "fractalScale", "fractalIterations", "foldingLimit", "sphereRadius",
+        "minDistance", "fractalIterations", "foldingLimit",
         "safetyBubbleRadius", "safetyBubbleEnabled", "safetyBubbleShape", "safetyBubbleFadeEnabled",
         "safetyBubbleFadeWidth", "safetyBubbleStrength", "handField", "fractalType",
         "sphericalInversionMode", "sphericalInversionRadius", "sphereProjectionBlend", "sphereProjectionRadius",
@@ -395,7 +395,7 @@ final class MarchGuide {
     static let nonGeometryFields: Set<String> = [
         "projectionMatrix", "modelViewMatrix", "inverseModelViewMatrix", "time", "maxRaySteps",
         "maxViewDistance", "marchEpsilonScale", "colorMix", "glowIntensity", "colorIterations", "limitFlash",
-        "lightingSoftness", "stepMultiplier", "smartAdvanceEnabled", "coneMarchScale", "coneCoverageAAEnabled",
+        "stepMultiplier", "smartAdvanceEnabled", "coneMarchScale", "coneCoverageAAEnabled",
         "shadowsEnabled", "benchCollectSteps", "pixelFootprintPerDist",
         "floorPlane", "floorCenterRadius",
         "surfaceEffect", "precomputedLighting", "precomputedAudio", "precomputedFog", "colorScheme",
@@ -409,10 +409,8 @@ final class MarchGuide {
     /// shader bounds the hands' influence per ray instead.
     static func sameGeometry(_ a: Uniforms, _ b: Uniforms, ignoringHands: Bool = false) -> Bool {
         a.minDistance == b.minDistance
-            && a.fractalScale == b.fractalScale
             && a.fractalIterations == b.fractalIterations
             && a.foldingLimit == b.foldingLimit
-            && a.sphereRadius == b.sphereRadius
             && a.safetyBubbleRadius == b.safetyBubbleRadius
             && a.safetyBubbleEnabled == b.safetyBubbleEnabled
             && a.safetyBubbleShape == b.safetyBubbleShape

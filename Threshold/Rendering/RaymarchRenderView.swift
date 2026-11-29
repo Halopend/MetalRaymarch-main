@@ -745,7 +745,6 @@ final class ViewportRenderer {
         var s = scheme
         s.hueCyclePhase = 1.0
         s.pulseCyclePhase = 1.0
-        s.animTime = 5.0
         s.gradientOffset = 0.25
         return s
     }
