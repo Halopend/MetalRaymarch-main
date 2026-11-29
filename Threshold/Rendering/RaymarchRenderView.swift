@@ -687,7 +687,8 @@ final class ViewportRenderer {
 
         temporalUpscaler = ViewportTemporalUpscaler(device: device,
                                                colorFormat: colorPixelFormat,
-                                               depthFormat: depthPixelFormat)
+                                               depthFormat: depthPixelFormat,
+                                               maxInputScale: QualityConfig.maximumResolutionScale)
 
         marchGuide = MarchGuide(device: device)
 
@@ -913,11 +914,15 @@ final class ViewportRenderer {
     /// Low-resolution render target for one upscaled frame: MetalFX temporal
     /// (with motion vectors and a separate output) or the basic exact-size
     /// target, whose color is upscaled directly by the Catmull-Rom blit.
+    /// `content` is the region actually rendered, at the textures' top-left:
+    /// the temporal input textures are allocated for the largest Render
+    /// Quality, the basic target is exactly `content`.
     private struct LowResPass {
         var color: MTLTexture
         var depth: MTLTexture
         var motion: MTLTexture?
         var output: MTLTexture
+        var content: ViewportPixelSize
         var isTemporal: Bool { motion != nil }
     }
 
@@ -1058,7 +1063,7 @@ final class ViewportRenderer {
             bytes: Self.readbackBGRA8(output), bytesPerRow: width * 4,
             gpuMsAvg: gpuTotal / n, gpuMsMin: gpuCount > 0 ? gpuMin : 0,
             measuredFrames: gpuCount,
-            input: ViewportPixelSize(width: lowResPass.color.width, height: lowResPass.color.height),
+            input: lowResPass.content,
             counters: BenchCounterReadout(
                 avgSteps: counterSum.avgSteps / n, allRaySteps: counterSum.allRaySteps / n,
                 missSteps: counterSum.missSteps / n, marchedMisses: counterSum.marchedMisses / n))
@@ -1345,7 +1350,8 @@ final class ViewportRenderer {
               let depth = temporalUpscaler.depthTexture,
               let motion = temporalUpscaler.motionTexture,
               let output = temporalUpscaler.outputTexture else { return nil }
-        return LowResPass(color: color, depth: depth, motion: motion, output: output)
+        return LowResPass(color: color, depth: depth, motion: motion, output: output,
+                          content: temporalUpscaler.inputSize)
     }
 
     /// The exact-size basic pass: its color is upscaled directly by the blit.
@@ -1354,7 +1360,8 @@ final class ViewportRenderer {
                                          colorFormat: colorPixelFormat, depthFormat: depthPixelFormat),
               let color = basicUpscaleTarget.color,
               let depth = basicUpscaleTarget.depth else { return nil }
-        return LowResPass(color: color, depth: depth, motion: nil, output: color)
+        return LowResPass(color: color, depth: depth, motion: nil, output: color,
+                          content: ViewportPixelSize(width: inputWidth, height: inputHeight))
     }
 
     /// Encodes one upscaled frame, shared by `draw` and the harness capture:
@@ -1376,12 +1383,15 @@ final class ViewportRenderer {
         let descriptor = makeOffscreenRenderPassDescriptor(color: lowResPass.color,
                                                            depth: lowResPass.depth,
                                                            storeDepth: lowResPass.isTemporal)
+        Self.restrict(descriptor, to: lowResPass.content)
         guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: descriptor, pipeline: pipeline,
-                                 uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else { return false }
+                                 uniformBuffer: uniformBuffer, benchBuffer: benchBuffer,
+                                 content: lowResPass.content) else { return false }
         if let motion = lowResPass.motion {
             guard let motionPipelineState,
                   encodeMotionPass(commandBuffer: commandBuffer, pipeline: motionPipelineState,
-                                   depth: lowResPass.depth, motion: motion) else { return false }
+                                   depth: lowResPass.depth, motion: motion,
+                                   content: lowResPass.content) else { return false }
             temporalUpscaler.encode(commandBuffer: commandBuffer,
                                     jitterPixels: currentJitterPixels,
                                     forceReset: forceReset)
@@ -1463,14 +1473,17 @@ final class ViewportRenderer {
     private func encodeMotionPass(commandBuffer: MTLCommandBuffer,
                                   pipeline: MTLRenderPipelineState,
                                   depth: MTLTexture,
-                                  motion: MTLTexture) -> Bool {
+                                  motion: MTLTexture,
+                                  content: ViewportPixelSize) -> Bool {
         let descriptor = MTLRenderPassDescriptor()
         descriptor.colorAttachments[0].texture = motion
         descriptor.colorAttachments[0].loadAction = .dontCare
         descriptor.colorAttachments[0].storeAction = .store
+        Self.restrict(descriptor, to: content)
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
             return false
         }
+        Self.setContentViewport(encoder, content)
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(depth, index: 0)
         var params = ViewportMotionParams(currentInvViewProj: motionCurrentInvViewProj,
@@ -1517,21 +1530,25 @@ final class ViewportRenderer {
     /// the pyramid the next frame reads. Shared by every viewport path (direct,
     /// upscaled, filtered, benchmark). Returns false when the render encoder
     /// could not be created; nothing was drawn.
+    /// `content` is the rendered region when it is smaller than the target
+    /// texture (temporal input textures); nil renders the whole target.
     private func encodeRaymarchPass(commandBuffer: MTLCommandBuffer,
                                     descriptor: MTLRenderPassDescriptor,
                                     pipeline: MTLRenderPipelineState,
                                     uniformBuffer: MTLBuffer,
-                                    benchBuffer: MTLBuffer) -> Bool {
+                                    benchBuffer: MTLBuffer,
+                                    content: ViewportPixelSize? = nil) -> Bool {
         let target = descriptor.colorAttachments[0].texture
         let uniforms = uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0
         let guideParams = marchGuide.beginFrame(uniforms: uniforms,
-                                                width: target?.width ?? 1,
-                                                height: target?.height ?? 1)
+                                                width: content?.width ?? target?.width ?? 1,
+                                                height: content?.height ?? target?.height ?? 1)
         marchGuide.encodeClear(commandBuffer: commandBuffer)
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
             marchGuide.invalidate()
             return false
         }
+        if let content { Self.setContentViewport(encoder, content) }
         marchGuide.bind(to: encoder, params: guideParams)
         encodeRaymarch(into: encoder, pipeline: pipeline, uniformBuffer: uniformBuffer, benchBuffer: benchBuffer)
         encoder.endEncoding()
@@ -1575,6 +1592,21 @@ final class ViewportRenderer {
                                           indexBuffer: submesh.indexBuffer.buffer,
                                           indexBufferOffset: submesh.indexBuffer.offset)
         }
+    }
+
+    /// Limits a pass to the content region at the attachments' top-left, so a
+    /// texture allocated for a larger Render Quality is not cleared and stored
+    /// in full every frame.
+    private static func restrict(_ descriptor: MTLRenderPassDescriptor, to content: ViewportPixelSize) {
+        descriptor.renderTargetWidth = content.width
+        descriptor.renderTargetHeight = content.height
+    }
+
+    private static func setContentViewport(_ encoder: MTLRenderCommandEncoder, _ content: ViewportPixelSize) {
+        encoder.setViewport(MTLViewport(originX: 0, originY: 0,
+                                        width: Double(content.width), height: Double(content.height),
+                                        znear: 0, zfar: 1))
+        encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: content.width, height: content.height))
     }
 
     private func makeOffscreenRenderPassDescriptor(color: MTLTexture, depth: MTLTexture, storeDepth: Bool = false) -> MTLRenderPassDescriptor {

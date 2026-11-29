@@ -18,9 +18,10 @@ struct ViewportMotionParams {
 fragment float2 viewportMotionFragment(BlitVertexOut in [[stage_in]],
                                   depth2d<float> depthTex [[texture(0)]],
                                   constant ViewportMotionParams& params [[buffer(0)]]) {
-    constexpr sampler depthSampler(mag_filter::nearest, min_filter::nearest,
-                                   address::clamp_to_edge);
-    float depth = depthTex.sample(depthSampler, in.texCoord);
+    // The pass's viewport is the content region at the depth texture's
+    // top-left (the texture may be allocated larger), so read by pixel;
+    // `texCoord` spans that region 0..1.
+    float depth = depthTex.read(uint2(in.position.xy));
 
     // Standard-depth Mac/iPad misses sit at the far plane. Avoid reconstructing
     // exactly at infinity. But ZERO motion is wrong: under camera rotation the

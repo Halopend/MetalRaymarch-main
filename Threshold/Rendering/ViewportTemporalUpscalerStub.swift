@@ -20,7 +20,8 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     private(set) var motionTexture: MTLTexture?
     private(set) var outputTexture: MTLTexture?
 
-    init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat) {}
+    init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat,
+         maxInputScale: Float) {}
 
     func prepare(inputWidth: Int, inputHeight: Int, outputWidth: Int, outputHeight: Int) -> Bool {
         false

@@ -18,17 +18,18 @@ import os
 /// given driver/format combination is rejected, `prepare` returns `false` and
 /// the caller falls back to the basic Catmull-Rom upscale (or direct render).
 ///
+/// ONE scaler serves every Definition at a given output size. It is created
+/// with MetalFX dynamic resolution (`inputContentPropertiesEnabled`): the input
+/// textures are allocated at the largest input the platform allows
+/// (`maxInputScale` × output) and each frame renders into, and tells MetalFX to
+/// read, only the top-left `inputSize` region of them. A Render Quality drag
+/// therefore never rebuilds the scaler or drops temporal history; only a new
+/// OUTPUT size (window resize) does.
+///
 /// Scaler construction is EXPENSIVE — `makeTemporalScaler` blocks its thread
-/// for a measured 0.2–2 s per size — and this class used to pay it on the
-/// render thread on every pool miss (each step of a Render Quality drag or a
-/// live window resize is a fresh size, so a drag was a hitch storm). Builds
-/// now run on ONE private serial queue, coalesced latest-wins: until the
-/// requested size lands, `prepare` returns `false` so the caller uses an exact-
-/// size basic fallback. Serving a READY temporal pass at a different size
-/// used to violate the user's requested resolution and mask its speed gain.
-/// This mirrors ThresholdKit's TemporalUpscaler, which
-/// was originally ported FROM this file and grew the async build; the fix is
-/// ported back.
+/// for a measured 0.2–2 s — so builds run on ONE private serial queue,
+/// coalesced latest-wins: until the scaler for the current output lands,
+/// `prepare` returns `false` and the caller uses the exact-size basic fallback.
 ///
 /// Builds must NOT run on the Swift cooperative pool: the compile blocks its
 /// thread, sizes arrive faster than builds finish, and under Xcode's Metal
@@ -40,7 +41,7 @@ import os
 ///
 /// Thread shape: `prepare`/`encode`/`requestReset` are render-thread calls;
 /// the exposed texture properties are render-thread-only mirrors of the
-/// active pooled entry. All cross-thread state lives under one Mutex.
+/// built entry. All cross-thread state lives under one Mutex.
 /// AUDIT — @unchecked Sendable: the Mutex guards everything the build queue
 /// touches; the exposed `MTLTexture` vars are written in `prepare` and read
 /// by the render thread within the same frame.
@@ -51,6 +52,8 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     static let motionFormat: MTLPixelFormat = .rg16Float
     /// MetalFX temporal scaling supports at most 3× per dimension. Inputs below
     /// `output / maxScaleFactor` are rejected (caller falls back to basic).
+    /// (`supportedInputContentMaxScale` reports 3.0 on Apple silicon; a device
+    /// reporting less narrows the range in `prepare`.)
     static let maxScaleFactor = 3.0
 
     /// One ready configuration: the scaler plus every texture it owns.
@@ -65,22 +68,24 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         let scaler: MTLFXTemporalScaler
     }
 
+    /// One scaler configuration: the output size plus the allocated (largest)
+    /// input size. The per-frame content size is not part of it.
     private struct Key: Hashable, Sendable {
         let inW: Int, inH: Int, outW: Int, outH: Int
     }
 
     private struct Entry: Sendable {
+        let key: Key
         let pass: Pass
-        var lastUsed: Int
-        /// Set on build and on pool revisit: the entry's accumulated history is
-        /// frames old (different pose/scale) — reset, don't ghost.
+        /// Set on build and when temporal re-engages after frames on another
+        /// path: the accumulated history is stale — reset, don't ghost.
         var needsReset: Bool
     }
 
     private struct State: Sendable {
-        /// LRU pool of built scaler configurations. Bounded: each entry pins
-        /// full-resolution output + MetalFX history textures.
-        var entries: [Key: Entry] = [:]
+        /// The built scaler for the current output size, if any. Only one is
+        /// kept: it pins full-resolution output + MetalFX history textures.
+        var entry: Entry?
         /// Descriptor/allocation failures are negative-cached for this output
         /// size so an unsupported configuration is not rebuilt every frame.
         var failedKeys: Set<Key> = []
@@ -89,13 +94,12 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         /// prewarm, a background spike), so it must not become a permanent
         /// `failedKeys` entry that turns temporal off for the session.
         var headroomRetryAfter: [Key: TimeInterval] = [:]
-        var useCounter = 0
-        /// The key `prepare` last returned — `encode` consumes its reset flag.
-        var activeKey: Key?
+        /// Whether `prepare` returned the entry this frame — `encode` requires it.
+        var isActive = false
         /// The most recent requested output size; a completed build for a
         /// stale output (mid-resize) is discarded on arrival.
         var currentOutput = SIMD2<Int>(0, 0)
-        /// The newest missing key (latest-wins: a drag's intermediate sizes
+        /// The newest missing key (latest-wins: a resize's intermediate sizes
         /// overwrite each other here; only what's still wanted gets built).
         var wanted: Key?
         /// Whether the builder loop is live on `buildQueue`.
@@ -107,8 +111,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         /// flight; past `stalledBuildFrameLimit` it logs once.
         var inFlightAge = 0
         var reportedStall = false
-        /// `requestReset` latches here; `encode` folds it into the active
-        /// entry's reset.
+        /// `requestReset` latches here; `encode` folds it into the entry's reset.
         var resetRequested = true
     }
 
@@ -121,23 +124,22 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     /// so the linear round-trip matches the basic path.
     private let outputFormat: MTLPixelFormat
     private let state = Mutex<State>(State())
-    /// Each pooled entry pins a full-resolution output plus MetalFX's private
-    /// full-resolution history. On iOS that set for an rgba16Float iPad drawable
-    /// is hundreds of MB, and four of them are what made iPads fail MetalFX's
-    /// history allocation (`mach_vm_allocate` 0x4); keep one there.
-    #if os(iOS)
-    private let maxPoolSize = 1
-    #else
-    private let maxPoolSize = 4
-    #endif
+    /// Largest input, as a fraction of the output, the platform's Render
+    /// Quality range can request. Sizes the input textures and sets the
+    /// scaler's smallest upscale factor.
+    private let maxInputScale: Float
+    /// Largest upscale factor this device's scaler accepts.
+    private let deviceMaxScaleFactor: Double
     /// The one thread scaler builds may occupy (see header).
     private let buildQueue = DispatchQueue(
         label: "com.polinate.threshold.mac-mfx-build", qos: .userInitiated)
     /// ~5–10 s at 60–120 fps before an in-flight build is reported stalled.
     private static let stalledBuildFrameLimit = 600
 
-    // Render-thread mirrors of the active pooled entry (what `prepare` chose
-    // this frame). Same surface the caller has always consumed.
+    // Render-thread mirrors of the built entry (what `prepare` chose this
+    // frame). The color/depth/motion textures are allocated at the LARGEST
+    // input size; only their top-left `inputSize` region is this frame's content.
+    /// This frame's content size within the input textures.
     private(set) var inputSize = Size(width: 0, height: 0)
     private(set) var outputSize = Size(width: 0, height: 0)
     /// Low-resolution color target the raymarch renders into.
@@ -149,11 +151,26 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     /// Full-resolution upscaled output, sampled by the blit pass.
     private(set) var outputTexture: MTLTexture?
 
-    init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat) {
+    init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat,
+         maxInputScale: Float) {
         self.device = device
         self.colorFormat = colorFormat
         self.depthFormat = depthFormat
         self.outputFormat = Self.writableTwin(of: colorFormat)
+        self.maxInputScale = min(1, max(maxInputScale, Float(1.0 / Self.maxScaleFactor)))
+        self.deviceMaxScaleFactor = MTLFXTemporalScalerDescriptor.supportsDevice(device)
+            ? min(Self.maxScaleFactor,
+                  Double(MTLFXTemporalScalerDescriptor.supportedInputContentMaxScale(device: device)))
+            : Self.maxScaleFactor
+    }
+
+    /// The input texture size allocated for an output size: the largest content
+    /// the platform can request (never smaller than MetalFX's minimum edge).
+    private func allocatedInputSize(outputWidth: Int, outputHeight: Int) -> (Int, Int) {
+        let scale = Double(maxInputScale)
+        let w = min(outputWidth, Int((Double(outputWidth) * scale).rounded(.up)))
+        let h = min(outputHeight, Int((Double(outputHeight) * scale).rounded(.up)))
+        return (max(w, 1), max(h, 1))
     }
 
     /// Maps an sRGB pixel format to its writable non-sRGB equivalent (same bit
@@ -166,33 +183,33 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         }
     }
 
-    /// Prepares textures and the scaler for the requested sizes. Returns `true`
-    /// when the exact requested scaler is READY. Returns `false` (caller falls
-    /// back to exact-size basic/direct rendering) while a missing temporal
-    /// configuration builds in the background. Never blocks and never returns
-    /// a texture larger or smaller than the requested input.
+    /// Prepares the scaler for the output size and selects `inputWidth` ×
+    /// `inputHeight` as this frame's content region. Returns `true` when the
+    /// scaler is READY and can serve exactly that content size. Returns `false`
+    /// (caller falls back to exact-size basic/direct rendering) while the
+    /// scaler for this output builds in the background, or when the size is
+    /// outside what MetalFX supports. Never blocks.
     func prepare(inputWidth: Int, inputHeight: Int, outputWidth: Int, outputHeight: Int) -> Bool {
+        let (allocW, allocH) = allocatedInputSize(outputWidth: outputWidth, outputHeight: outputHeight)
         guard MTLFXTemporalScalerDescriptor.supportsDevice(device),
               min(inputWidth, inputHeight) >= Self.minimumInputShortEdge,
-              outputWidth >= inputWidth,
-              outputHeight >= inputHeight,
-              Double(outputWidth) <= Double(inputWidth) * Self.maxScaleFactor,
-              Double(outputHeight) <= Double(inputHeight) * Self.maxScaleFactor else {
-            state.withLock { $0.activeKey = nil }
+              inputWidth <= allocW,
+              inputHeight <= allocH,
+              Double(outputWidth) <= Double(inputWidth) * deviceMaxScaleFactor,
+              Double(outputHeight) <= Double(inputHeight) * deviceMaxScaleFactor else {
+            state.withLock { $0.isActive = false }
             clearActiveMirrors()
             return false
         }
 
-        let key = Key(inW: inputWidth, inH: inputHeight,
-                      outW: outputWidth, outH: outputHeight)
+        let key = Key(inW: allocW, inH: allocH, outW: outputWidth, outH: outputHeight)
         let (pass, startDrain, reportStall): (Pass?, Bool, Bool) = state.withLock { s in
-            s.useCounter += 1
-            // A changed output size (window resize) strands every pooled
-            // entry's full-resolution textures — drop them all.
+            // A changed output size (window resize) strands the entry's
+            // full-resolution textures — drop it.
             let out = SIMD2(outputWidth, outputHeight)
             if s.currentOutput != out {
                 s.currentOutput = out
-                s.entries.removeAll()
+                s.entry = nil
                 s.failedKeys.removeAll()
                 s.headroomRetryAfter.removeAll()
             }
@@ -207,34 +224,30 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                 }
             }
 
-            if var entry = s.entries[key] {
-                entry.lastUsed = s.useCounter
-                // Revisited after rendering another size: its history is
-                // frames old (different pose/scale) — reset, don't ghost.
-                entry.needsReset = entry.needsReset || s.activeKey != key
-                s.entries[key] = entry
-                s.activeKey = key
-                // This exact ready entry is the newest request; do not leave an
-                // older queued size behind it.
+            if var entry = s.entry, entry.key == key {
+                // Re-engaged after frames on another path: its history is
+                // frames old — reset, don't ghost.
+                entry.needsReset = entry.needsReset || !s.isActive
+                s.entry = entry
+                s.isActive = true
                 s.wanted = nil
                 return (entry.pass, false, reportStall)
             }
+            s.isActive = false
 
             if s.failedKeys.contains(key) {
                 s.wanted = nil
-                s.activeKey = nil
                 return (nil, false, reportStall)
             }
             if let retryAt = s.headroomRetryAfter[key] {
                 guard ProcessInfo.processInfo.systemUptime >= retryAt else {
                     s.wanted = nil
-                    s.activeKey = nil
                     return (nil, false, reportStall)
                 }
                 s.headroomRetryAfter[key] = nil
             }
 
-            // Miss: latest-wins — overwrite whatever stale size a fast drag
+            // Miss: latest-wins — overwrite whatever stale size a live resize
             // left here. If the builder is ALREADY on this exact key, clear any
             // older queued size; the in-flight result is what is wanted again.
             var startDrain = false
@@ -247,12 +260,6 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                     startDrain = true
                 }
             }
-
-            // Do not substitute a differently-sized temporal pass. In
-            // particular, reusing an older larger input after Definition was
-            // lowered kept raymarch cost high until this async build completed.
-            // The caller's basic upscale can service the exact size now.
-            s.activeKey = nil
             return (nil, startDrain, reportStall)
         }
 
@@ -271,7 +278,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
             clearActiveMirrors()
             return false
         }
-        inputSize = Size(width: pass.colorTexture.width, height: pass.colorTexture.height)
+        inputSize = Size(width: inputWidth, height: inputHeight)
         outputSize = Size(width: pass.outputTexture.width, height: pass.outputTexture.height)
         colorTexture = pass.colorTexture
         depthTexture = pass.depthTexture
@@ -295,9 +302,8 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     }
 
     /// The builder loop (buildQueue only): take the newest wanted key, build
-    /// it, publish, repeat until nothing is wanted. Builds superseded
-    /// mid-compile still publish into the bounded pool so revisiting that exact
-    /// size is instant, but a key whose OUTPUT went stale (resize) is dropped.
+    /// it, publish, repeat until nothing is wanted. A key whose OUTPUT went
+    /// stale mid-compile (resize) is dropped.
     private func drainBuilds() {
         while true {
             let next: Key? = state.withLock { s in
@@ -316,14 +322,6 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                 return key
             }
             guard let key = next else { return }
-
-            #if os(iOS)
-            // Release every pooled configuration except the one on screen
-            // BEFORE allocating the next, keeping the peak at two sets.
-            state.withLock { s in
-                s.entries = s.entries.filter { $0.key == s.activeKey }
-            }
-            #endif
 
             let started = ProcessInfo.processInfo.systemUptime
             let outcome = build(key: key)
@@ -354,13 +352,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                     return
                 }
                 s.failedKeys.remove(key)
-                s.entries[key] = Entry(
-                    pass: built, lastUsed: s.useCounter, needsReset: true)
-                if s.entries.count > maxPoolSize,
-                   let evict = s.entries.filter({ $0.key != s.activeKey })
-                       .min(by: { $0.value.lastUsed < $1.value.lastUsed }) {
-                    s.entries.removeValue(forKey: evict.key)
-                }
+                s.entry = Entry(key: key, pass: built, needsReset: true)
             }
         }
     }
@@ -380,8 +372,8 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
 
     /// iOS only: refuse a build that would leave the process near its memory
     /// limit; the caller then stays on the basic upscale. `os_proc_available_memory`
-    /// is what remains before the jetsam limit; require twice the estimate so
-    /// the transient overlap with the outgoing pooled entry also fits.
+    /// is what remains before the jetsam limit; require twice the estimate as
+    /// margin (Apple does not publish MetalFX's history size).
     private func hasMemoryHeadroom(for key: Key) -> Bool {
         #if os(iOS)
         let needed = Self.estimatedBytes(inputWidth: key.inW, inputHeight: key.inH,
@@ -423,6 +415,13 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         descriptor.depthTextureFormat = depthFormat
         descriptor.motionTextureFormat = Self.motionFormat
         descriptor.outputTextureFormat = outputFormat
+        // Dynamic resolution: the scale factors are output ÷ content. The
+        // smallest is the allocated input itself; the largest is the device cap.
+        descriptor.isInputContentPropertiesEnabled = true
+        descriptor.inputContentMinScale = max(
+            MTLFXTemporalScalerDescriptor.supportedInputContentMinScale(device: device),
+            min(Float(key.outW) / Float(key.inW), Float(key.outH) / Float(key.inH)))
+        descriptor.inputContentMaxScale = Float(deviceMaxScaleFactor)
 
         guard let made = descriptor.makeTemporalScaler(device: device) else {
             print("❌ Mac MetalFX makeTemporalScaler failed: input=\(key.inW)x\(key.inH) output=\(key.outW)x\(key.outH)")
@@ -466,21 +465,19 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                     motionTexture: motion, outputTexture: output, scaler: made)
     }
 
-    /// Encodes the temporal upscale for the pass `prepare` just returned
-    /// (render thread, same frame). `jitterPixels` is the sub-pixel offset that
-    /// was applied to the projection this frame (input-pixel units);
-    /// `forceReset` discards history (camera cut / view reset).
+    /// Encodes the temporal upscale for the content region `prepare` just
+    /// selected (render thread, same frame). `jitterPixels` is the sub-pixel
+    /// offset that was applied to the projection this frame (input-pixel
+    /// units); `forceReset` discards history (camera cut / view reset).
     func encode(commandBuffer: MTLCommandBuffer,
                 jitterPixels: SIMD2<Float>,
                 forceReset: Bool) {
         let ready: (Pass, Bool)? = state.withLock { s in
-            guard let key = s.activeKey, var entry = s.entries[key] else {
-                return nil
-            }
+            guard s.isActive, var entry = s.entry else { return nil }
             let reset = entry.needsReset || s.resetRequested || forceReset
             entry.needsReset = false
             s.resetRequested = false
-            s.entries[key] = entry
+            s.entry = entry
             return (entry.pass, reset)
         }
         guard let (pass, reset) = ready else { return }
@@ -493,15 +490,16 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         pass.scaler.depthTexture = pass.depthTexture
         pass.scaler.motionTexture = pass.motionTexture
         pass.scaler.outputTexture = pass.outputTexture
-        pass.scaler.inputContentWidth = pass.colorTexture.width
-        pass.scaler.inputContentHeight = pass.colorTexture.height
+        pass.scaler.inputContentWidth = inputSize.width
+        pass.scaler.inputContentHeight = inputSize.height
         // MetalFX expects the jitter offset that shifts samples relative to the
         // pixel center, in input pixels.
         pass.scaler.jitterOffsetX = jitterPixels.x
         pass.scaler.jitterOffsetY = jitterPixels.y
-        // Motion vectors are stored as UV-space deltas; scale to input pixels.
-        pass.scaler.motionVectorScaleX = Float(pass.colorTexture.width)
-        pass.scaler.motionVectorScaleY = Float(pass.colorTexture.height)
+        // Motion vectors are stored as UV-space deltas over the content region;
+        // scale to input pixels.
+        pass.scaler.motionVectorScaleX = Float(inputSize.width)
+        pass.scaler.motionVectorScaleY = Float(inputSize.height)
 
         pass.scaler.encode(commandBuffer: commandBuffer)
     }
