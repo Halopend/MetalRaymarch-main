@@ -45,9 +45,9 @@ import os
 /// touches; the exposed `MTLTexture` vars are written in `prepare` and read
 /// by the render thread within the same frame.
 final class ViewportTemporalUpscaler: @unchecked Sendable {
-    typealias Size = MetalFXSize
+    typealias Size = ViewportPixelSize
 
-    static let minimumInputShortEdge = MetalFXTextureSupport.minimumInputShortEdge
+    static let minimumInputShortEdge = ViewportTextureSupport.minimumInputShortEdge
     static let motionFormat: MTLPixelFormat = .rg16Float
     /// MetalFX temporal scaling supports at most 3× per dimension. Inputs below
     /// `output / maxScaleFactor` are rejected (caller falls back to basic).
@@ -511,7 +511,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                              format: MTLPixelFormat,
                              usage: MTLTextureUsage,
                              label: String) -> MTLTexture? {
-        MetalFXTextureSupport.makeTexture(device: device,
+        ViewportTextureSupport.makeTexture(device: device,
                                           width: width,
                                           height: height,
                                           format: format,

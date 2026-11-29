@@ -1,5 +1,5 @@
-// === macOS temporal-upscaling motion vectors (Stage B) ===
-// Separate Mac-only pass that reconstructs each pixel's world position from the
+// === Mac/iOS temporal-upscaling motion vectors ===
+// Separate viewport pass that reconstructs each pixel's world position from the
 // raymarch's offscreen depth (clipPos.z/clipPos.w, standard 0..1) and reprojects
 // it through the previous frame's view-projection to produce a screen-space
 // motion vector for MTLFXTemporalScaler. Deliberately avoids touching the shared
@@ -9,15 +9,15 @@
 // (matching the jittered depth), so the recovered world point is exact. Motion
 // is then computed from the UN-jittered current/previous view-projections so the
 // vector carries pure geometric motion (MetalFX handles jitter separately).
-struct MacMotionParams {
+struct ViewportMotionParams {
     float4x4 currentInvViewProj;        // inverse(jittered P*MV) — depth → world
     float4x4 currentViewProjNoJitter;   // un-jittered current P*MV
     float4x4 previousViewProjNoJitter;  // un-jittered previous P*MV
 };
 
-fragment float2 macMotionFragment(MacBlitVertexOut in [[stage_in]],
+fragment float2 viewportMotionFragment(BlitVertexOut in [[stage_in]],
                                   depth2d<float> depthTex [[texture(0)]],
-                                  constant MacMotionParams& params [[buffer(0)]]) {
+                                  constant ViewportMotionParams& params [[buffer(0)]]) {
     constexpr sampler depthSampler(mag_filter::nearest, min_filter::nearest,
                                    address::clamp_to_edge);
     float depth = depthTex.sample(depthSampler, in.texCoord);

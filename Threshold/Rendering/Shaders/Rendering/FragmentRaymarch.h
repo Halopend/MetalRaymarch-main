@@ -292,7 +292,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     }
 
     // Final-color edge post effect. Mac/iPad MetalFX frames patch this flag off
-    // and apply the same operation after upscale in macBlitFragment, keeping a
+    // and apply the same operation after upscale in viewportBlitFragment, keeping a
     // one-input-pixel outline from expanding into a blocky output line. Placing
     // the native version here keeps ordering consistent across both paths.
     if (uniforms.colorScheme.edgeDetectionEnabled != 0) {

@@ -930,7 +930,7 @@ final class ViewportRenderer {
         var gpuMsAvg: Double
         var gpuMsMin: Double
         var measuredFrames: Int
-        var input: MetalFXSize
+        var input: ViewportPixelSize
         /// Averages of the per-frame counter readouts over the measured frames
         /// (all zero unless step collection is armed).
         var counters: BenchCounterReadout
@@ -986,34 +986,23 @@ final class ViewportRenderer {
         // asynchronous scaler build.
         let inputWidth = max(1, Int((Float(width) * scale).rounded()))
         let inputHeight = max(1, Int((Float(height) * scale).rounded()))
-        var color: MTLTexture?, depth: MTLTexture?, motion: MTLTexture?, upscaled: MTLTexture?
+        var resolved: LowResPass?
         let deadline = CACurrentMediaTime() + 30
-        while color == nil, CACurrentMediaTime() < deadline {
+        while resolved == nil, CACurrentMediaTime() < deadline {
             switch mode {
             case .temporal:
                 let (tw, th) = Self.temporalInputSize(scale: scale, outputWidth: width, outputHeight: height)
-                if temporalUpscaler.prepare(inputWidth: tw, inputHeight: th,
-                                            outputWidth: width, outputHeight: height) {
-                    color = temporalUpscaler.colorTexture
-                    depth = temporalUpscaler.depthTexture
-                    motion = temporalUpscaler.motionTexture
-                    upscaled = temporalUpscaler.outputTexture
-                }
+                resolved = temporalLowResPass(inputWidth: tw, inputHeight: th,
+                                              outputWidth: width, outputHeight: height)
             case .basic:
-                if basicUpscaleTarget.prepare(device: device, width: inputWidth, height: inputHeight,
-                                              colorFormat: colorPixelFormat, depthFormat: depthPixelFormat) {
-                    color = basicUpscaleTarget.color
-                    depth = basicUpscaleTarget.depth
-                    upscaled = basicUpscaleTarget.color
-                }
+                resolved = basicLowResPass(inputWidth: inputWidth, inputHeight: inputHeight)
             }
-            if color == nil { Thread.sleep(forTimeInterval: 0.02) }
+            if resolved == nil { Thread.sleep(forTimeInterval: 0.02) }
         }
-        guard let color, let depth, let upscaled else {
+        guard let lowResPass = resolved else {
             print("Threshold bench: \(mode.rawValue) upscaler not ready for \(width)x\(height) @ \(scale)")
             return nil
         }
-        if mode == .temporal { guard motion != nil, motionPipelineState != nil else { return nil } }
 
         let od = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: colorPixelFormat, width: width, height: height, mipmapped: false)
@@ -1041,24 +1030,11 @@ final class ViewportRenderer {
                                            sharpen: mode == .temporal)
             guard let commandBuffer = commandQueue.makeCommandBuffer(),
                   let pipeline = resolveActivePipeline(appModel: appModel) else { return nil }
-            let descriptor = makeOffscreenRenderPassDescriptor(color: color, depth: depth,
-                                                               storeDepth: mode == .temporal)
-            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: descriptor, pipeline: pipeline,
-                                     uniformBuffer: uniformBuffer,
-                                     benchBuffer: benchBuffer) else { return nil }
-            switch mode {
-            case .temporal:
-                guard let motion, let motionPipelineState,
-                      encodeMotionPass(commandBuffer: commandBuffer, pipeline: motionPipelineState,
-                                       depth: depth, motion: motion) else { return nil }
-                temporalUpscaler.encode(commandBuffer: commandBuffer,
-                                        jitterPixels: currentJitterPixels,
-                                        forceReset: frame == 0)
-            case .basic:
-                break
-            }
-            guard encodeBlitPass(commandBuffer: commandBuffer, pipeline: blitPipelineState,
-                                 source: upscaled, destination: output, params: &blitParams) else { return nil }
+            guard encodeUpscaledFrame(commandBuffer: commandBuffer, lowResPass: lowResPass,
+                                      pipeline: pipeline, blitPipeline: blitPipelineState,
+                                      uniformBuffer: uniformBuffer, benchBuffer: benchBuffer,
+                                      destination: output, blitParams: &blitParams,
+                                      forceReset: frame == 0) else { return nil }
             commandBuffer.commit()
             commandBuffer.waitUntilCompleted()
             // Average the second half: the first frames pay one-time costs.
@@ -1082,7 +1058,7 @@ final class ViewportRenderer {
             bytes: Self.readbackBGRA8(output), bytesPerRow: width * 4,
             gpuMsAvg: gpuTotal / n, gpuMsMin: gpuCount > 0 ? gpuMin : 0,
             measuredFrames: gpuCount,
-            input: MetalFXSize(width: color.width, height: color.height),
+            input: ViewportPixelSize(width: lowResPass.color.width, height: lowResPass.color.height),
             counters: BenchCounterReadout(
                 avgSteps: counterSum.avgSteps / n, allRaySteps: counterSum.allRaySteps / n,
                 missSteps: counterSum.missSteps / n, marchedMisses: counterSum.marchedMisses / n))
@@ -1154,22 +1130,15 @@ final class ViewportRenderer {
             if Self.temporalUpscalingEnabled,
                Self.temporalFitsRequestedScale(effectiveScale,
                                                inputWidth: inputWidth, inputHeight: inputHeight),
-               motionPipelineState != nil,
-               temporalUpscaler.prepare(inputWidth: temporalInputWidth,
-                                        inputHeight: temporalInputHeight,
-                                        outputWidth: drawableWidth,
-                                        outputHeight: drawableHeight),
-               let color = temporalUpscaler.colorTexture,
-               let depth = temporalUpscaler.depthTexture,
-               let motion = temporalUpscaler.motionTexture,
-               let output = temporalUpscaler.outputTexture {
-                lowResPass = LowResPass(color: color, depth: depth, motion: motion, output: output)
-            } else if basicUpscaleTarget.prepare(device: device, width: inputWidth, height: inputHeight,
-                                                 colorFormat: colorPixelFormat, depthFormat: depthPixelFormat),
-                      let color = basicUpscaleTarget.color, let depth = basicUpscaleTarget.depth {
+               let pass = temporalLowResPass(inputWidth: temporalInputWidth,
+                                             inputHeight: temporalInputHeight,
+                                             outputWidth: drawableWidth,
+                                             outputHeight: drawableHeight) {
+                lowResPass = pass
+            } else {
                 // Preserve the requested raymarch budget below MetalFX's size
                 // limits and while a temporal scaler is being built asynchronously.
-                lowResPass = LowResPass(color: color, depth: depth, motion: nil, output: color)
+                lowResPass = basicLowResPass(inputWidth: inputWidth, inputHeight: inputHeight)
             }
         }
         let isTemporal = lowResPass?.isTemporal ?? false
@@ -1319,60 +1288,19 @@ final class ViewportRenderer {
             return
         }
 
-        if let lowResPass, let motion = lowResPass.motion, let blitPipelineState, let motionPipelineState {
-            // 1. Raymarch into the low-resolution offscreen target. Depth is
-            //    stored (not discarded) so the motion pass + scaler can read it.
-            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: lowResPass.color,
-                                                                        depth: lowResPass.depth,
-                                                                        storeDepth: true)
-            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
-                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
+        if let lowResPass, let blitPipelineState {
+            // Low-resolution raymarch, then MetalFX temporal (history reset when
+            // temporal scaling has just (re)engaged) or the Catmull-Rom blit.
+            guard encodeUpscaledFrame(commandBuffer: commandBuffer, lowResPass: lowResPass,
+                                      pipeline: activePipeline, blitPipeline: blitPipelineState,
+                                      uniformBuffer: uniformBuffer, benchBuffer: benchBuffer,
+                                      destination: blitDestination, blitParams: &blitParams,
+                                      forceReset: !wasTemporalActive) else {
                 commandBuffer.commit()
                 return
             }
 
-            // 2. Motion-vector pass: reconstruct world position from depth and
-            //    reproject through the previous frame's view-projection.
-            guard encodeMotionPass(commandBuffer: commandBuffer, pipeline: motionPipelineState,
-                                   depth: lowResPass.depth, motion: motion) else {
-                commandBuffer.commit()
-                return
-            }
-
-            // 3. MetalFX temporal upscale → full-resolution output. Reset history
-            //    when temporal scaling has just (re)engaged.
-            temporalUpscaler.encode(commandBuffer: commandBuffer,
-                                    jitterPixels: currentJitterPixels,
-                                    forceReset: !wasTemporalActive)
-
-            // 4. Blit the upscaled output to the drawable.
-            guard encodeBlitPass(commandBuffer: commandBuffer, pipeline: blitPipelineState,
-                                 source: lowResPass.output, destination: blitDestination,
-                                 params: &blitParams) else {
-                commandBuffer.commit()
-                return
-            }
-
-            wasTemporalActive = true
-        } else if let lowResPass, let blitPipelineState {
-            // 1. Raymarch into the exact-size low-resolution basic target.
-            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: lowResPass.color,
-                                                                        depth: lowResPass.depth)
-            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
-                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
-                commandBuffer.commit()
-                return
-            }
-
-            // 2. Catmull-Rom upscale to the drawable in the blit.
-            guard encodeBlitPass(commandBuffer: commandBuffer, pipeline: blitPipelineState,
-                                 source: lowResPass.output, destination: blitDestination,
-                                 params: &blitParams) else {
-                commandBuffer.commit()
-                return
-            }
-
-            wasTemporalActive = false
+            wasTemporalActive = lowResPass.isTemporal
         } else if needsOutputFilter, let blitPipelineState,
                   let sourceTexture = ensureNativePostProcessTexture(for: drawable),
                   let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height) {
@@ -1404,6 +1332,62 @@ final class ViewportRenderer {
 
         commandBuffer.present(drawable)
         commandBuffer.commit()
+    }
+
+    /// The MetalFX temporal pass for these sizes, or nil when the motion pipeline
+    /// or the scaler is not ready (still building, unsupported, refused).
+    private func temporalLowResPass(inputWidth: Int, inputHeight: Int,
+                                    outputWidth: Int, outputHeight: Int) -> LowResPass? {
+        guard motionPipelineState != nil,
+              temporalUpscaler.prepare(inputWidth: inputWidth, inputHeight: inputHeight,
+                                       outputWidth: outputWidth, outputHeight: outputHeight),
+              let color = temporalUpscaler.colorTexture,
+              let depth = temporalUpscaler.depthTexture,
+              let motion = temporalUpscaler.motionTexture,
+              let output = temporalUpscaler.outputTexture else { return nil }
+        return LowResPass(color: color, depth: depth, motion: motion, output: output)
+    }
+
+    /// The exact-size basic pass: its color is upscaled directly by the blit.
+    private func basicLowResPass(inputWidth: Int, inputHeight: Int) -> LowResPass? {
+        guard basicUpscaleTarget.prepare(device: device, width: inputWidth, height: inputHeight,
+                                         colorFormat: colorPixelFormat, depthFormat: depthPixelFormat),
+              let color = basicUpscaleTarget.color,
+              let depth = basicUpscaleTarget.depth else { return nil }
+        return LowResPass(color: color, depth: depth, motion: nil, output: color)
+    }
+
+    /// Encodes one upscaled frame, shared by `draw` and the harness capture:
+    /// 1. raymarch into the low-resolution target (depth is stored only when the
+    ///    motion pass and scaler read it);
+    /// 2. temporal only: motion vectors from depth, then the MetalFX upscale;
+    /// 3. blit to `destination` (Catmull-Rom on basic, 1:1 after MetalFX).
+    /// Returns false when an encoder could not be made; the caller still owns
+    /// committing the command buffer.
+    private func encodeUpscaledFrame(commandBuffer: MTLCommandBuffer,
+                                     lowResPass: LowResPass,
+                                     pipeline: MTLRenderPipelineState,
+                                     blitPipeline: MTLRenderPipelineState,
+                                     uniformBuffer: MTLBuffer,
+                                     benchBuffer: MTLBuffer,
+                                     destination: MTLTexture,
+                                     blitParams: inout ViewportBlitParams,
+                                     forceReset: Bool) -> Bool {
+        let descriptor = makeOffscreenRenderPassDescriptor(color: lowResPass.color,
+                                                           depth: lowResPass.depth,
+                                                           storeDepth: lowResPass.isTemporal)
+        guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: descriptor, pipeline: pipeline,
+                                 uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else { return false }
+        if let motion = lowResPass.motion {
+            guard let motionPipelineState,
+                  encodeMotionPass(commandBuffer: commandBuffer, pipeline: motionPipelineState,
+                                   depth: lowResPass.depth, motion: motion) else { return false }
+            temporalUpscaler.encode(commandBuffer: commandBuffer,
+                                    jitterPixels: currentJitterPixels,
+                                    forceReset: forceReset)
+        }
+        return encodeBlitPass(commandBuffer: commandBuffer, pipeline: blitPipeline,
+                              source: lowResPass.output, destination: destination, params: &blitParams)
     }
 
     /// MetalFX temporal input size for a requested render scale. MetalFX temporal
@@ -2360,13 +2344,13 @@ final class ViewportRenderer {
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
-    /// Full-screen blit pipeline that copies the MetalFX upscaled output to the
+    /// Full-screen blit pipeline that copies the upscaled or filtered source to the
     /// drawable. Single-view, no vertex/depth attachments — the vertex shader
     /// generates an oversized triangle from `vertex_id`.
     private static func buildBlitPipeline(device: MTLDevice, colorPixelFormat: MTLPixelFormat) -> MTLRenderPipelineState? {
         guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
-              let vertexFunction = library.makeFunction(name: "macBlitVertex"),
-              let fragmentFunction = library.makeFunction(name: "macBlitFragment") else {
+              let vertexFunction = library.makeFunction(name: "viewportBlitVertex"),
+              let fragmentFunction = library.makeFunction(name: "viewportBlitFragment") else {
             return nil
         }
 
@@ -2384,8 +2368,8 @@ final class ViewportRenderer {
     /// temporal scaler. No depth attachment.
     private static func buildMotionPipeline(device: MTLDevice) -> MTLRenderPipelineState? {
         guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
-              let vertexFunction = library.makeFunction(name: "macBlitVertex"),
-              let fragmentFunction = library.makeFunction(name: "macMotionFragment") else {
+              let vertexFunction = library.makeFunction(name: "viewportBlitVertex"),
+              let fragmentFunction = library.makeFunction(name: "viewportMotionFragment") else {
             return nil
         }
 

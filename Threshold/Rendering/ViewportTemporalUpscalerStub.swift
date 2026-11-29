@@ -3,12 +3,13 @@ import Metal
 import simd
 
 /// Temporal-upscaler stub for iPad Simulator SDKs that do not ship
-/// MetalFX. Keeping the same surface as the device implementations lets the
-/// shared renderer compile and automatically take its basic-upscale path whenever `prepare` returns `false`.
+/// MetalFX. Keeping the same surface as the device implementation lets the
+/// shared renderer compile; `prepare` returns `false`, so it always takes the
+/// basic-upscale path.
 final class ViewportTemporalUpscaler: @unchecked Sendable {
-    typealias Size = MetalFXSize
+    typealias Size = ViewportPixelSize
 
-    static let minimumInputShortEdge = MetalFXTextureSupport.minimumInputShortEdge
+    static let minimumInputShortEdge = ViewportTextureSupport.minimumInputShortEdge
     static let motionFormat: MTLPixelFormat = .rg16Float
     static let maxScaleFactor = 3.0
 

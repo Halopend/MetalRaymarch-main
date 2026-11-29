@@ -1,10 +1,13 @@
-struct MacBlitVertexOut {
+// Full-screen presentation passes shared by every platform: the Mac/iOS
+// viewport blit (Catmull-Rom basic upscale, RCAS after MetalFX temporal, user
+// convolution, edge outline) and the Vision Pro stereo convolution.
+struct BlitVertexOut {
     float4 position [[position]];
     float2 texCoord;
 };
 
-vertex MacBlitVertexOut macBlitVertex(uint vertexID [[vertex_id]]) {
-    MacBlitVertexOut out;
+vertex BlitVertexOut viewportBlitVertex(uint vertexID [[vertex_id]]) {
+    BlitVertexOut out;
     float2 p;
     p.x = (vertexID == 1) ? 3.0 : -1.0;
     p.y = (vertexID == 2) ? 3.0 : -1.0;
@@ -13,26 +16,27 @@ vertex MacBlitVertexOut macBlitVertex(uint vertexID [[vertex_id]]) {
     return out;
 }
 
-struct MacBlitParams {
+struct ViewportBlitParams {
     // x = enabled window radius (0 means off), y = strength,
     // z = threshold, w = softness.
     float4 edge;
-    // x = enabled, y = blend amount, z = kernel dimension, w = reserved.
+    // x = enabled, y = blend amount, z = kernel dimension,
+    // w = RCAS sharpen strength (0 = off; set only on MetalFX temporal frames).
     float4 convolution;
     // Row-major coefficients, padded to 28 values for a stable ABI.
     float4 convolutionWeights[7];
 };
 
-inline float macConvolutionWeight(constant MacBlitParams& params, int index) {
+inline float blitConvolutionWeight(constant ViewportBlitParams& params, int index) {
     return params.convolutionWeights[index / 4][index % 4];
 }
 
 // Vision Pro's offscreen source already contains foveated physical pixels.
 // Read those pixels directly; a second rate map or normalized full-texture UV
 // mapping would distort the image or sample the unwritten backing-texture tail.
-fragment float4 stereoConvolutionFragment(MacBlitVertexOut in [[stage_in]],
+fragment float4 stereoConvolutionFragment(BlitVertexOut in [[stage_in]],
                                           texture2d_array<float> source [[texture(0)]],
-                                          constant MacBlitParams& params [[buffer(0)]],
+                                          constant ViewportBlitParams& params [[buffer(0)]],
                                           constant uint4& region [[buffer(1)]],
                                           constant uint& eye [[buffer(2)]]) {
     int2 p = int2(in.position.xy);
@@ -47,7 +51,7 @@ fragment float4 stereoConvolutionFragment(MacBlitVertexOut in [[stage_in]],
         for (int x = -radius; x <= radius; ++x) {
             int index = (y + radius) * size + x + radius;
             filtered += source.read(uint2(clamp(p + int2(x, y), lo, hi)), eye).rgb
-                * macConvolutionWeight(params, index);
+                * blitConvolutionWeight(params, index);
         }
     }
     // Preserve passthrough coverage and linear EDR energy. Render attachments
@@ -59,14 +63,14 @@ fragment float4 stereoConvolutionFragment(MacBlitVertexOut in [[stage_in]],
 // hardware-clamps an out-of-range coordinate (Metal driver bug FB172520325 /
 // 177318505 on some Apple-family-10 GPUs returns ZERO instead of the edge
 // texel). With nearest filtering this equals working clamp-to-edge.
-inline float2 macBlitInterior(float2 uv, float2 rcpSize) {
+inline float2 blitInterior(float2 uv, float2 rcpSize) {
     return clamp(uv, rcpSize * 0.5f, 1.0f - rcpSize * 0.5f);
 }
 
 // Optimized 5-tap Catmull-Rom (bilinear taps, corner taps dropped), clamped
 // to the min/max of the nearest 2x2 source texels so the negative lobes cannot
 // ring on HDR highlights.
-inline float3 macBlitCatmullRom(texture2d<float> source, float2 uv, float2 size, float2 rcpSize) {
+inline float3 blitCatmullRom(texture2d<float> source, float2 uv, float2 size, float2 rcpSize) {
     constexpr sampler lin(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float2 samplePos = uv * size;
     float2 tc1 = floor(samplePos - 0.5f) + 0.5f;
@@ -76,9 +80,9 @@ inline float3 macBlitCatmullRom(texture2d<float> source, float2 uv, float2 size,
     float2 w2 = f * (0.5f + f * (2.0f - 1.5f * f));
     float2 w3 = f * f * (-0.5f + 0.5f * f);
     float2 w12 = w1 + w2;
-    float2 tc0 = macBlitInterior((tc1 - 1.0f) * rcpSize, rcpSize);
-    float2 tc3 = macBlitInterior((tc1 + 2.0f) * rcpSize, rcpSize);
-    float2 tc12 = macBlitInterior((tc1 + w2 / w12) * rcpSize, rcpSize);
+    float2 tc0 = blitInterior((tc1 - 1.0f) * rcpSize, rcpSize);
+    float2 tc3 = blitInterior((tc1 + 2.0f) * rcpSize, rcpSize);
+    float2 tc12 = blitInterior((tc1 + w2 / w12) * rcpSize, rcpSize);
     float3 sum = source.sample(lin, float2(tc12.x, tc0.y)).rgb * (w12.x * w0.y)
                + source.sample(lin, float2(tc0.x, tc12.y)).rgb * (w0.x * w12.y)
                + source.sample(lin, tc12).rgb * (w12.x * w12.y)
@@ -98,26 +102,18 @@ inline float3 macBlitCatmullRom(texture2d<float> source, float2 uv, float2 size,
 }
 
 // RCAS (Robust Contrast Adaptive Sharpening, AMD FSR 1.0), ported from the
-// deleted RCAS.h (6b483dd2) to texture2d. `e` is the already-reconstructed
-// centre; the cross taps sit `offset` UV away. HDR-safe: the noise term is a
+// deleted RCAS.h (6b483dd2) to texture2d. Runs only on 1:1 sources (MetalFX
+// temporal output): `e` is the centre texel and the cross taps are its four
+// nearest neighbours. HDR-safe: the noise term is a
 // ratio of luma differences (scale-invariant for linear EDR), and the result
 // is clamped to the neighbourhood, so no value leaves the local [min, max].
-inline float3 macBlitRCAS(texture2d<float> source, float2 uv, float3 e, float2 offset,
-                          float2 rcpSize, bool linearTaps, float strength) {
+inline float3 blitRCAS(texture2d<float> source, float2 uv, float3 e,
+                       float2 rcpSize, float strength) {
     constexpr sampler nearest(mag_filter::nearest, min_filter::nearest, address::clamp_to_edge);
-    constexpr sampler lin(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
-    float2 uvB = macBlitInterior(uv + float2(0.0f, -offset.y), rcpSize);
-    float2 uvD = macBlitInterior(uv + float2(-offset.x, 0.0f), rcpSize);
-    float2 uvF = macBlitInterior(uv + float2(offset.x, 0.0f), rcpSize);
-    float2 uvH = macBlitInterior(uv + float2(0.0f, offset.y), rcpSize);
-    float3 b, d, f, h;
-    if (linearTaps) {
-        b = source.sample(lin, uvB).rgb; d = source.sample(lin, uvD).rgb;
-        f = source.sample(lin, uvF).rgb; h = source.sample(lin, uvH).rgb;
-    } else {
-        b = source.sample(nearest, uvB).rgb; d = source.sample(nearest, uvD).rgb;
-        f = source.sample(nearest, uvF).rgb; h = source.sample(nearest, uvH).rgb;
-    }
+    float3 b = source.sample(nearest, blitInterior(uv + float2(0.0f, -rcpSize.y), rcpSize)).rgb;
+    float3 d = source.sample(nearest, blitInterior(uv + float2(-rcpSize.x, 0.0f), rcpSize)).rgb;
+    float3 f = source.sample(nearest, blitInterior(uv + float2(rcpSize.x, 0.0f), rcpSize)).rgb;
+    float3 h = source.sample(nearest, blitInterior(uv + float2(0.0f, rcpSize.y), rcpSize)).rgb;
     const float3 kLuma = float3(0.5f, 1.0f, 0.5f);
     float bL = dot(b, kLuma), dL = dot(d, kLuma), eL = dot(e, kLuma);
     float fL = dot(f, kLuma), hL = dot(h, kLuma);
@@ -134,9 +130,9 @@ inline float3 macBlitRCAS(texture2d<float> source, float2 uv, float3 e, float2 o
     return clamp(result, min(mn4, e), max(mx4, e));
 }
 
-fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
+fragment float4 viewportBlitFragment(BlitVertexOut in [[stage_in]],
                                 texture2d<float> source [[texture(0)]],
-                                constant MacBlitParams& params [[buffer(0)]]) {
+                                constant ViewportBlitParams& params [[buffer(0)]]) {
     constexpr sampler s(mag_filter::nearest, min_filter::nearest, address::clamp_to_edge);
     constexpr sampler lin(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float2 size = float2(source.get_width(), source.get_height());
@@ -149,14 +145,13 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
     // nearest path, so those frames stay byte-identical.
     bool upsampling = outTexel.x * size.x < 0.999f || outTexel.y * size.y < 0.999f;
     float3 color = upsampling
-        ? macBlitCatmullRom(source, in.texCoord, size, rcpSize)
+        ? blitCatmullRom(source, in.texCoord, size, rcpSize)
         : source.sample(s, in.texCoord).rgb;
 
-    if (params.convolution.w > 0.0f) {
-        // On basic, the cross spans one source texel (the scale of the lost
-        // detail) with bilinear taps; at 1:1 it is the classic nearest cross.
-        color = macBlitRCAS(source, in.texCoord, color, rcpSize, rcpSize,
-                            upsampling, params.convolution.w);
+    // Sharpen strength is only ever set for MetalFX temporal frames, whose
+    // source is already at output size.
+    if (params.convolution.w > 0.0f && !upsampling) {
+        color = blitRCAS(source, in.texCoord, color, rcpSize, params.convolution.w);
     }
 
     if (params.convolution.x > 0.0f) {
@@ -170,7 +165,7 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
                 int index = (y + radius) * size + (x + radius);
                 float2 uv = in.texCoord + float2(x, y) * outTexel;
                 float3 tap = upsampling ? source.sample(lin, uv).rgb : source.sample(s, uv).rgb;
-                filtered += tap * macConvolutionWeight(params, index);
+                filtered += tap * blitConvolutionWeight(params, index);
             }
         }
         color = mix(color, max(filtered, float3(0.0f)), params.convolution.y);

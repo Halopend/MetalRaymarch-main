@@ -1,17 +1,17 @@
 #if os(macOS) || os(iOS)
 import Metal
 
-/// Pixel dimensions shared by the Mac/iOS MetalFX scalers.
-struct MetalFXSize: Equatable {
+/// Pixel dimensions of a Mac/iOS viewport render target.
+struct ViewportPixelSize: Equatable {
     var width: Int
     var height: Int
 }
 
-/// Shared texture allocation for the Mac/iOS MetalFX temporal scaler
-/// (`ViewportTemporalUpscaler`). Keeping this in one place
+/// Shared texture allocation for the Mac/iOS low-resolution viewport targets
+/// (`ViewportTemporalUpscaler`, `ViewportScaledRenderTarget`). Keeping this in one place
 /// means the platform storage-mode rules (e.g. `.memoryless` depth on iOS tile
 /// GPUs) live in a single source of truth.
-enum MetalFXTextureSupport {
+enum ViewportTextureSupport {
     /// MetalFX rejects very small inputs; floor the shortest edge.
     static let minimumInputShortEdge = 128
 
