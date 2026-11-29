@@ -55,22 +55,78 @@ fragment float4 stereoConvolutionFragment(MacBlitVertexOut in [[stage_in]],
     return float4(mix(center.rgb, max(filtered, float3(0.0f)), params.convolution.y), center.a);
 }
 
+// Pre-clamp off-centre taps to the texel-centre interior so the sampler never
+// hardware-clamps an out-of-range coordinate (Metal driver bug FB172520325 /
+// 177318505 on some Apple-family-10 GPUs returns ZERO instead of the edge
+// texel). With nearest filtering this equals working clamp-to-edge.
+inline float2 macBlitInterior(float2 uv, float2 rcpSize) {
+    return clamp(uv, rcpSize * 0.5f, 1.0f - rcpSize * 0.5f);
+}
+
+// Optimized 5-tap Catmull-Rom (bilinear taps, corner taps dropped), clamped
+// to the min/max of the nearest 2x2 source texels so the negative lobes cannot
+// ring on HDR highlights.
+inline float3 macBlitCatmullRom(texture2d<float> source, float2 uv, float2 size, float2 rcpSize) {
+    constexpr sampler lin(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+    float2 samplePos = uv * size;
+    float2 tc1 = floor(samplePos - 0.5f) + 0.5f;
+    float2 f = samplePos - tc1;
+    float2 w0 = f * (-0.5f + f * (1.0f - 0.5f * f));
+    float2 w1 = 1.0f + f * f * (-2.5f + 1.5f * f);
+    float2 w2 = f * (0.5f + f * (2.0f - 1.5f * f));
+    float2 w3 = f * f * (-0.5f + 0.5f * f);
+    float2 w12 = w1 + w2;
+    float2 tc0 = macBlitInterior((tc1 - 1.0f) * rcpSize, rcpSize);
+    float2 tc3 = macBlitInterior((tc1 + 2.0f) * rcpSize, rcpSize);
+    float2 tc12 = macBlitInterior((tc1 + w2 / w12) * rcpSize, rcpSize);
+    float3 sum = source.sample(lin, float2(tc12.x, tc0.y)).rgb * (w12.x * w0.y)
+               + source.sample(lin, float2(tc0.x, tc12.y)).rgb * (w0.x * w12.y)
+               + source.sample(lin, tc12).rgb * (w12.x * w12.y)
+               + source.sample(lin, float2(tc3.x, tc12.y)).rgb * (w3.x * w12.y)
+               + source.sample(lin, float2(tc12.x, tc3.y)).rgb * (w12.x * w3.y);
+    float weight = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    float3 result = sum / weight;
+
+    int2 maxCoord = int2(size) - 1;
+    int2 i0 = clamp(int2(tc1 - 0.5f), int2(0), maxCoord);
+    int2 i1 = clamp(i0 + 1, int2(0), maxCoord);
+    float3 a = source.read(uint2(i0)).rgb;
+    float3 b = source.read(uint2(i1.x, i0.y)).rgb;
+    float3 c = source.read(uint2(i0.x, i1.y)).rgb;
+    float3 d = source.read(uint2(i1)).rgb;
+    return clamp(result, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
+}
+
 fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
                                 texture2d<float> source [[texture(0)]],
                                 constant MacBlitParams& params [[buffer(0)]]) {
     constexpr sampler s(mag_filter::nearest, min_filter::nearest, address::clamp_to_edge);
-    float3 color = source.sample(s, in.texCoord).rgb;
+    constexpr sampler lin(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+    float2 size = float2(source.get_width(), source.get_height());
+    float2 rcpSize = 1.0f / size;
+    // One output pixel in UV. texCoord is affine in screen space, so its
+    // derivatives are exact constants (1 / destination size).
+    float2 outTexel = abs(float2(dfdx(in.texCoord.x), dfdy(in.texCoord.y)));
+    // Basic upscale: the source is the low-resolution raymarch target.
+    // MetalFX outputs and native post-filtering are 1:1 and keep the exact
+    // nearest path, so those frames stay byte-identical.
+    bool upsampling = outTexel.x * size.x < 0.999f || outTexel.y * size.y < 0.999f;
+    float3 color = upsampling
+        ? macBlitCatmullRom(source, in.texCoord, size, rcpSize)
+        : source.sample(s, in.texCoord).rgb;
 
     if (params.convolution.x > 0.0f) {
         int size = clamp(int(params.convolution.z), 1, 5);
         int radius = (size - 1) / 2;
-        float2 texel = 1.0f / float2(source.get_width(), source.get_height());
+        // Taps are spaced in OUTPUT texels so the kernel looks the same on
+        // every path (at 1:1 outTexel equals the source texel).
         float3 filtered = float3(0.0f);
         for (int y = -radius; y <= radius; ++y) {
             for (int x = -radius; x <= radius; ++x) {
                 int index = (y + radius) * size + (x + radius);
-                filtered += source.sample(s, in.texCoord + float2(x, y) * texel).rgb
-                    * macConvolutionWeight(params, index);
+                float2 uv = in.texCoord + float2(x, y) * outTexel;
+                float3 tap = upsampling ? source.sample(lin, uv).rgb : source.sample(s, uv).rgb;
+                filtered += tap * macConvolutionWeight(params, index);
             }
         }
         color = mix(color, max(filtered, float3(0.0f)), params.convolution.y);
@@ -82,18 +138,28 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
         if (params.edge.x < 1.5f) {
             // Default radius: quad derivatives reuse the one center fetch, so
             // post-upscale edge enhancement adds no texture samples or pass.
+            // On basic the centre is now Catmull-Rom, so gradients are smooth
+            // per output pixel instead of stepping at source-texel boundaries.
             float luma = dot(color, lumaWeights);
             gradient = length(float2(dfdx(luma), dfdy(luma)));
         } else {
-            // Wider user-selected windows opt into four taps. The common radius
-            // 1 path above remains the performant one-fetch implementation.
-            float2 offset = params.edge.x
-                / float2(source.get_width(), source.get_height());
-            float left = dot(source.sample(s, in.texCoord - float2(offset.x, 0.0f)).rgb, lumaWeights);
-            float right = dot(source.sample(s, in.texCoord + float2(offset.x, 0.0f)).rgb, lumaWeights);
-            float top = dot(source.sample(s, in.texCoord - float2(0.0f, offset.y)).rgb, lumaWeights);
-            float bottom = dot(source.sample(s, in.texCoord + float2(0.0f, offset.y)).rgb, lumaWeights);
-            gradient = 0.5f * length(float2(right - left, bottom - top));
+            // Wider user-selected windows opt into four taps, offset in OUTPUT
+            // texels so the outline width matches on every path.
+            float2 offset = params.edge.x * outTexel;
+            float3 l, r, t, b;
+            if (upsampling) {
+                l = source.sample(lin, in.texCoord - float2(offset.x, 0.0f)).rgb;
+                r = source.sample(lin, in.texCoord + float2(offset.x, 0.0f)).rgb;
+                t = source.sample(lin, in.texCoord - float2(0.0f, offset.y)).rgb;
+                b = source.sample(lin, in.texCoord + float2(0.0f, offset.y)).rgb;
+            } else {
+                l = source.sample(s, in.texCoord - float2(offset.x, 0.0f)).rgb;
+                r = source.sample(s, in.texCoord + float2(offset.x, 0.0f)).rgb;
+                t = source.sample(s, in.texCoord - float2(0.0f, offset.y)).rgb;
+                b = source.sample(s, in.texCoord + float2(0.0f, offset.y)).rgb;
+            }
+            gradient = 0.5f * length(float2(dot(r, lumaWeights) - dot(l, lumaWeights),
+                                            dot(b, lumaWeights) - dot(t, lumaWeights)));
         }
         float softness = max(params.edge.w, 0.001f);
         float outline = smoothstep(params.edge.z, params.edge.z + softness, gradient);
