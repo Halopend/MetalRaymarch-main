@@ -165,7 +165,6 @@ struct QualityConfigCodableTests {
         let seeded = controller.update(
             smoothedFPS: 90,
             ceiling: QualityConfig().renderQuality,
-            sceneFloor: QualityConfig.visionMinRenderQuality,
             now: 1.0,
             enabled: true
         )

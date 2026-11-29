@@ -11,21 +11,18 @@ struct AdaptiveRenderQualityControllerTests {
         let first = controller.update(
             smoothedFPS: 40,
             ceiling: 0.5,
-            sceneFloor: 0.45,
             now: 1.0,
             enabled: true
         )
         let duringCooldown = controller.update(
             smoothedFPS: 40,
             ceiling: 0.5,
-            sceneFloor: 0.45,
             now: 1.2,
             enabled: true
         )
         let second = controller.update(
             smoothedFPS: 40,
             ceiling: 0.5,
-            sceneFloor: 0.45,
             now: 1.5,
             enabled: true
         )
@@ -35,28 +32,34 @@ struct AdaptiveRenderQualityControllerTests {
         #expect(abs(second - 0.3) < 0.0001)
     }
 
-    @Test("Authored quality floor is a preference, not a stutter trap")
-    func preferredFloorCanBeOverridden() {
+    @Test("Sustained low FPS steps down to the hard floor and holds there")
+    func downstepAtFloor() {
         var controller = AdaptiveRenderQualityController()
+        var quality: Float = 0.5
+        for frame in 0..<40 {
+            quality = controller.update(
+                smoothedFPS: 60,
+                ceiling: 0.5,
+                now: 1.0 + Double(frame),
+                enabled: true
+            )
+        }
+        #expect(abs(quality - QualityConfig.visionMinRenderQuality) < 0.0001)
 
-        let atPreference = controller.update(
-            smoothedFPS: 60,
-            ceiling: 0.5,
-            sceneFloor: 0.45,
-            now: 1.0,
-            enabled: true
-        )
-        let belowPreference = controller.update(
-            smoothedFPS: 60,
-            ceiling: 0.5,
-            sceneFloor: 0.45,
-            now: 2.0,
-            enabled: true
-        )
-
-        #expect(abs(atPreference - 0.45) < 0.0001)
-        #expect(belowPreference < 0.45)
-        #expect(belowPreference >= QualityConfig.visionMinRenderQuality)
+        // Pure law: a full step is taken just above the floor (no soft-floor
+        // half-speed shed), clamped to the floor, and nothing happens at it.
+        let tuning = AdaptiveRenderQualityTuning()
+        let floor = QualityConfig.visionMinRenderQuality
+        func next(_ q: Float) -> Float? {
+            AdaptiveRenderQualityLaw.nextQuality(
+                .init(quality: q, ceiling: 0.5, hardFloor: floor,
+                      gpuMs: nil, gpuTimingLive: false, frameInterval: 1.0 / 90.0,
+                      smoothedFPS: 60, elapsed: 60),
+                tuning: tuning)
+        }
+        #expect(next(0.3) == 0.3 - tuning.step)
+        #expect(next(floor + 0.01) == floor)
+        #expect(next(floor) == nil)
     }
 
     @Test("Recovery is slower than load shedding")
@@ -65,7 +68,6 @@ struct AdaptiveRenderQualityControllerTests {
         _ = controller.update(
             smoothedFPS: 40,
             ceiling: 0.5,
-            sceneFloor: 0.05,
             now: 1.0,
             enabled: true
         )
@@ -73,14 +75,12 @@ struct AdaptiveRenderQualityControllerTests {
         let early = controller.update(
             smoothedFPS: 90,
             ceiling: 0.5,
-            sceneFloor: 0.05,
             now: 2.0,
             enabled: true
         )
         let recovered = controller.update(
             smoothedFPS: 90,
             ceiling: 0.5,
-            sceneFloor: 0.05,
             now: 2.5,
             enabled: true
         )
@@ -96,14 +96,12 @@ struct AdaptiveRenderQualityControllerTests {
         let invalidCeiling = controller.update(
             smoothedFPS: .nan,
             ceiling: .nan,
-            sceneFloor: .infinity,
             now: .infinity,
             enabled: true
         )
         let disabled = controller.update(
             smoothedFPS: 30,
             ceiling: .infinity,
-            sceneFloor: .nan,
             now: 2,
             enabled: false
         )
@@ -152,7 +150,6 @@ struct AdaptiveRenderQualityControllerTests {
             let quality = controller.update(
                 smoothedFPS: 1.0 / frameInterval,
                 ceiling: ceiling,
-                sceneFloor: QualityConfig.visionMinRenderQuality,
                 now: now,
                 enabled: true,
                 frameInterval: frameInterval
@@ -233,7 +230,7 @@ struct AdaptiveRenderQualityControllerTests {
         for _ in 0..<500 {
             let load = 0.9 + 0.09 * rng.next()
             let next = AdaptiveRenderQualityLaw.nextQuality(
-                .init(quality: 0.33, ceiling: 0.5, hardFloor: 0.05, preferredFloor: 0.05,
+                .init(quality: 0.33, ceiling: 0.5, hardFloor: 0.05,
                       gpuMs: load * budget, gpuTimingLive: true, frameInterval: Self.interval90,
                       smoothedFPS: 90, elapsed: 60),
                 tuning: tuning)
@@ -247,7 +244,7 @@ struct AdaptiveRenderQualityControllerTests {
         let budget = AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: Self.interval90, tuning: tuning)
         func next(load: Double, quality: Float, elapsed: Double = 60) -> Float? {
             AdaptiveRenderQualityLaw.nextQuality(
-                .init(quality: quality, ceiling: 0.5, hardFloor: 0.05, preferredFloor: 0.05,
+                .init(quality: quality, ceiling: 0.5, hardFloor: 0.05,
                       gpuMs: load * budget, gpuTimingLive: true, frameInterval: Self.interval90,
                       smoothedFPS: 90, elapsed: elapsed),
                 tuning: tuning)
@@ -259,7 +256,7 @@ struct AdaptiveRenderQualityControllerTests {
         // measured points show the cost really scales with pixels, it is refused.
         let perPixel = AdaptiveRenderQualityLaw.Reference(quality: 0.08, gpuMs: 0.60 * budget * (0.08 * 0.08) / (0.06 * 0.06))
         #expect(AdaptiveRenderQualityLaw.nextQuality(
-            .init(quality: 0.06, ceiling: 0.5, hardFloor: 0.05, preferredFloor: 0.05,
+            .init(quality: 0.06, ceiling: 0.5, hardFloor: 0.05,
                   gpuMs: 0.60 * budget, gpuTimingLive: true, frameInterval: Self.interval90,
                   smoothedFPS: 90, elapsed: 60, reference: perPixel),
             tuning: tuning) == nil)
@@ -291,8 +288,7 @@ struct AdaptiveRenderQualityControllerTests {
         var blind = AdaptiveRenderQualityController()
         var quality: Float = 0
         for frame in 0..<270 {
-            quality = blind.update(smoothedFPS: 90, ceiling: 0.5, sceneFloor: 0.05,
-                                   now: 100 + Double(frame) / 90, enabled: true,
+            quality = blind.update(smoothedFPS: 90, ceiling: 0.5, now: 100 + Double(frame) / 90, enabled: true,
                                    frameInterval: Self.interval90)
         }
         #expect(abs(quality - 0.5) < 0.0001)
@@ -304,8 +300,7 @@ struct AdaptiveRenderQualityControllerTests {
         for frame in 0..<400 {
             let now = 100 + Double(frame) / 90
             controller.recordGPUFrame(ms: 40, renderQuality: 0.5, now: now)
-            let quality = controller.update(smoothedFPS: 30, ceiling: 0.5, sceneFloor: 0.05,
-                                            now: now, enabled: false, frameInterval: Self.interval90)
+            let quality = controller.update(smoothedFPS: 30, ceiling: 0.5, now: now, enabled: false, frameInterval: Self.interval90)
             #expect(abs(quality - 0.5) < 0.0001)
         }
     }
@@ -316,8 +311,7 @@ struct AdaptiveRenderQualityControllerTests {
         var quality: Float = 0
         for frame in 0..<600 {
             let now = 100 + Double(frame) / 90
-            quality = controller.update(smoothedFPS: 90, ceiling: 0.5, sceneFloor: 0.05,
-                                        now: now, enabled: true, frameInterval: Self.interval90)
+            quality = controller.update(smoothedFPS: 90, ceiling: 0.5, now: now, enabled: true, frameInterval: Self.interval90)
             // One 80 ms hitch every 10 frames on an otherwise in-band 9.5 ms scene.
             controller.recordGPUFrame(ms: frame % 10 == 0 ? 80 : 9.5, renderQuality: quality, now: now)
             // Heavy frames tagged with a quality that is not the applied one.
@@ -398,8 +392,7 @@ struct AdaptiveRenderQualityControllerTests {
         var quality: Float = 0
         for frame in 0..<frames {
             let now = start + Double(frame) * Self.interval90
-            quality = controller.update(smoothedFPS: fps(frame), ceiling: 0.5, sceneFloor: 0.05,
-                                        now: now, enabled: true, frameInterval: Self.interval90)
+            quality = controller.update(smoothedFPS: fps(frame), ceiling: 0.5, now: now, enabled: true, frameInterval: Self.interval90)
             if let gpuMs { controller.recordGPUFrame(ms: gpuMs, renderQuality: quality, now: now, transient: transient) }
         }
         return quality
@@ -429,8 +422,7 @@ struct AdaptiveRenderQualityControllerTests {
         var quality: Float = 0
         for frame in 0..<270 {
             let now = 112 + Double(frame) * Self.interval90
-            quality = controller.update(smoothedFPS: 90, ceiling: 0.5, sceneFloor: 0.05,
-                                        now: now, enabled: true, frameInterval: Self.interval90)
+            quality = controller.update(smoothedFPS: 90, ceiling: 0.5, now: now, enabled: true, frameInterval: Self.interval90)
             controller.holdForNonSceneFrame(now: now)
         }
         #expect(quality == settled)

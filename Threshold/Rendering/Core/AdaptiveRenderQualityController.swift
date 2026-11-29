@@ -130,8 +130,6 @@ enum AdaptiveRenderQualityLaw {
         var quality: Float
         var ceiling: Float
         var hardFloor: Float
-        /// Soft floor: at or below it, ordinary sheds run at half speed.
-        var preferredFloor: Float
         /// Filtered GPU frame time at `quality`, or nil when there is none yet.
         var gpuMs: Double?
         /// True once this device has delivered GPU timing, even if `gpuMs` is
@@ -202,8 +200,7 @@ enum AdaptiveRenderQualityLaw {
                 let critical = load > tuning.criticalLoad
                 if elapsed >= (critical ? tuning.criticalAdjustInterval : tuning.adjustInterval) {
                     let wanted = quality * Float(1.0 - (tuning.shedAimLoad / load).squareRoot())
-                    var down = min(max(wanted, tuning.minShedStep), critical ? tuning.criticalStep : tuning.step)
-                    if !critical, quality <= input.preferredFloor { down *= 0.5 }
+                    let down = min(max(wanted, tuning.minShedStep), critical ? tuning.criticalStep : tuning.step)
                     return max(input.hardFloor, quality - down)
                 }
                 return nil
@@ -217,10 +214,7 @@ enum AdaptiveRenderQualityLaw {
             }
             if let fps, fpsDeficitHeld, fps < tuning.lowFPS * fpsScale {
                 guard elapsed >= tuning.adjustInterval else { return nil }
-                // Below an authored quality preference, continue shedding load at
-                // half speed. Smoothness wins, but the hint still has weight.
-                let down = quality <= input.preferredFloor ? tuning.step * 0.5 : tuning.step
-                return max(input.hardFloor, quality - down)
+                return max(input.hardFloor, quality - tuning.step)
             }
         }
 
@@ -382,9 +376,6 @@ struct AdaptiveRenderQualityController {
     /// - Parameters:
     ///   - smoothedFPS: the renderer's smoothed frame rate (prior-frame value is fine).
     ///   - ceiling: the user's Render Quality slider (the maximum allowed).
-    ///   - sceneFloor: the loaded scene's preferred quality floor (a high/ultra
-    ///     scene lifts this so it resists downscaling). Sustained load may move
-    ///     below it; only the global minimum is hard.
     ///   - now: a monotonic timestamp (`CACurrentMediaTime()`).
     ///   - enabled: the user's auto-adjust toggle.
     ///   - frameInterval: the display's frame interval in seconds; nil uses
@@ -392,20 +383,12 @@ struct AdaptiveRenderQualityController {
     mutating func update(
         smoothedFPS: Double,
         ceiling: Float,
-        sceneFloor: Float,
         now: CFTimeInterval,
         enabled: Bool,
         frameInterval: CFTimeInterval? = nil
     ) -> Float {
         let ceiling = QualityConfig.clampedVisionRenderQuality(ceiling)
         let hardFloor = QualityConfig.visionMinRenderQuality
-        // A scene's authored target is a soft preference. It slows further
-        // downscaling once reached, but must never trap a heavy scene at a
-        // visibly stuttering cadence.
-        let preferredFloor = min(
-            ceiling,
-            QualityConfig.clampedVisionRenderQuality(sceneFloor, fallback: hardFloor)
-        )
 
         // Disabled → pass the ceiling through and re-seed, so re-enabling starts
         // from the user's current setting rather than a stale effective value.
@@ -452,7 +435,6 @@ struct AdaptiveRenderQualityController {
                 quality: quality,
                 ceiling: ceiling,
                 hardFloor: hardFloor,
-                preferredFloor: preferredFloor,
                 gpuMs: measured,
                 gpuTimingLive: gpuTimingLive,
                 frameInterval: frameInterval ?? tuning.fallbackFrameInterval,
