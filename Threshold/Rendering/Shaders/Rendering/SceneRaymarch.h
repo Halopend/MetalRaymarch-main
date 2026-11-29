@@ -152,6 +152,33 @@ FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float epsilonScale
                       + 2.0f * footprintPerDist);
 }
 
+// Hit epilogue shared by both unswitched march loops in SceneWithCache. Kept as
+// an inlined helper called inside each loop's branch rather than one `if (hit)`
+// after both: that hoist is semantically exact but shifts float rounding in the
+// DEVICE_PARITY Twilight Mandelbox pipeline (~48k px, max delta 1/255).
+FORCE_INLINE void finishSceneHit(thread SceneResult &result, float3 rO, float3 rD, float t, float glow,
+                                 int hitStep, bool warmStarted, float2 guideBand, float openT,
+                                 FractalParams params, int iterations, int type, FormulaParams fp,
+                                 int colorIterations)
+{
+    // Re-iterate with full orbit cache + Jacobian for normals/colors.
+    float3 p = fma(rD, float3(t), rO);
+    OrbitCache hitCache;
+    MapWithOrbitCacheUnified(p, params, iterations, type, fp, colorIterations, hitCache);
+    result.cache = hitCache;
+    result.distGlow = float2(t, finalizeGlow(glow));
+    result.steps = hitStep;
+    // A warm start that registers a hit on its first sample opened on a
+    // surface: a ray that grazes within the hit threshold between two
+    // samples of the march that vouched for it, or a guide that is wrong
+    // (the geometry check missed a change, the estimator overestimates).
+    // The hit stands, and the recorded stretch steps back two bands so the
+    // next frame approaches the spot with real samples: a graze settles
+    // there, a wrong guide keeps retreating a frame at a time until it is right.
+    result.clearT = (hitStep == 0 && warmStarted)
+        ? max(t - 2.0f * fma(t, guideBand.y, guideBand.x), 0.0f) : openT;
+}
+
 // Raymarch that caches orbit state on hit for reuse in normals/colors.
 // deOmegaCap / deHitThresholdScale / deStartDistance are the formula-declared
 // march profile (see the DE MARCH PROFILE note) — the march is type-blind.
@@ -307,22 +334,8 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
         if (hit)
         {
-            // Re-iterate with full orbit cache + Jacobian for normals/colors.
-            float3 p = fma(rD, float3(t), rO);
-            OrbitCache hitCache;
-            MapWithOrbitCacheUnified(p, params, iterations, type, fp, colorIterations, hitCache);
-            result.cache = hitCache;
-            result.distGlow = float2(t, finalizeGlow(glow));
-            result.steps = hitStep;
-            // A warm start that registers a hit on its first sample opened on a
-            // surface: a ray that grazes within the hit threshold between two
-            // samples of the march that vouched for it, or a guide that is wrong
-            // (the geometry check missed a change, the estimator overestimates).
-            // The hit stands, and the recorded stretch steps back two bands so the
-            // next frame approaches the spot with real samples: a graze settles
-            // there, a wrong guide keeps retreating a frame at a time until it is right.
-            result.clearT = (hitStep == 0 && warmStarted)
-                ? max(t - 2.0f * fma(t, guideBand.y, guideBand.x), 0.0f) : openT;
+            finishSceneHit(result, rO, rD, t, glow, hitStep, warmStarted, guideBand, openT,
+                           params, iterations, type, fp, colorIterations);
             return result;
         }
     }
@@ -382,22 +395,8 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
         if (hit)
         {
-            // Re-iterate with full orbit cache + Jacobian for normals/colors.
-            float3 p = fma(rD, float3(t), rO);
-            OrbitCache hitCache;
-            MapWithOrbitCacheUnified(p, params, iterations, type, fp, colorIterations, hitCache);
-            result.cache = hitCache;
-            result.distGlow = float2(t, finalizeGlow(glow));
-            result.steps = hitStep;
-            // A warm start that registers a hit on its first sample opened on a
-            // surface: a ray that grazes within the hit threshold between two
-            // samples of the march that vouched for it, or a guide that is wrong
-            // (the geometry check missed a change, the estimator overestimates).
-            // The hit stands, and the recorded stretch steps back two bands so the
-            // next frame approaches the spot with real samples: a graze settles
-            // there, a wrong guide keeps retreating a frame at a time until it is right.
-            result.clearT = (hitStep == 0 && warmStarted)
-                ? max(t - 2.0f * fma(t, guideBand.y, guideBand.x), 0.0f) : openT;
+            finishSceneHit(result, rO, rD, t, glow, hitStep, warmStarted, guideBand, openT,
+                           params, iterations, type, fp, colorIterations);
             return result;
         }
 
