@@ -111,7 +111,7 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 
 **Cached center distance as `d0` for finite-difference normals** — `Shaders.metal:1116-1141` — non-Mandelbox cached path reuses `cache.distance` as center, does 3 offset evals at reduced iters via lean `FractalDE_Dispatch`. — 4-call gradient → 3 reduced-iteration calls. — **STATUS: ✅ active for non-Mandelbox** (Menger/Kleinian/etc.). The Mandelbox sub-branch (1116-1128) is 💀 latent-dead — every Mandelbox cache sets `hasJacobian=true`, so `GetNormal` always takes the Jacobian path first.
 
-**Color from cached orbit trap** — `Shaders.metal:863-914` — when `cache.valid`, reads trap/trapIter/trapPos straight from cache and skips the `FC_COLOR_ITERATIONS` color fold loop. — Eliminates one full color-iteration loop per hit pixel. — **STATUS: ✅ active.**
+**Color from cached orbit trap** — `Shaders.metal:863-914` — when `cache.valid`, reads trap/trapIter/trapPos straight from cache and skips the color fold loop. — Eliminates one full color-iteration loop per hit pixel. — **STATUS: ✅ active.**
 
 **Shared per-tile shadows (1 eval → 64 lanes)** — `Shaders.metal:2151-2213` — thread 0 computes spot+sun `Shadow()` into `tg_shaSpot/tg_shaSun`, broadcast after barrier. — Saves ~63 `Shadow()` evals (~2600+ fold loops) per tile. — **STATUS: 🟡 conditional** — compute 8×8 path only; `FC_SHARE_SHADOWS` is never baked there, so it falls to the runtime `lightingSoftness<0.9` heuristic (default 0.35 → on). Whole path requires `tileSize==8`.
 
@@ -127,7 +127,7 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 
 **FC_NEON_MODE_ENABLED orbit-trap DCE** — `Shaders.metal:90,918-920` — compiles out neon orbit-trap coloring when false; keys neon-on/off pipelines separately. — Removes per-pixel neon bookkeeping for non-neon configs. — **STATUS: ✅ active** on visionOS fragment (baked concrete); 🟡 runtime-gated on Mac (Mac never sets index 8).
 
-**FC_COLOR_ITERATIONS color-loop unroll** — `Shaders.metal:93,873-898` — bakes color iteration count. — Unrolls the color fold loop — but only on the rare cache-**miss** path (cache hits skip the loop). — **STATUS: ✅ active** (baked on Mac + visionOS), benefit realized only on misses.
+**FC_COLOR_ITERATIONS color-loop unroll** — `Shaders.metal:93,873-898` — bakes color iteration count. — **STATUS: ❌ retired** (2026-11, sharpness-cleanup 1e). No shader read the constant (the trap bound is the uniform `colorIterations`), so baking it only split pipeline keys and forced a recompile on every Color Iterations edit. Slot 9 stays declared in ShaderConfig.h for user-formula source compatibility and is never baked.
 
 **FC_QUALITY_MODE feature-degradation bake** — `Shaders.metal:76,1591`; `RendererPipelineHelpers.swift:115-117` — bakes quality tier (0/1/2) driving shadow step count/range and full-skip. — Constant-folds per-quality shadow toggles. — **STATUS: 🟡 conditional** — set only on visionOS fragment presets; **undefined on Mac and compute (→ 0, full shadows)**.
 

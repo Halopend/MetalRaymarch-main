@@ -180,7 +180,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     var shadowIterations: Int32
     var qualityMode: Int32
     var neon: Bool
-    var colorIterations: Int32
     var power: Int32?
     var bubble: Bool
     var spaceWarp: Bool
@@ -210,7 +209,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
             fractalType: settings.fractalType, forShadow: true)
         qualityMode = Self.qualityMode(forIterations: iterations)
         self.neon = neon
-        colorIterations = Int32(settings.colorIterations)
         power = FormulaCatalog.specializedMandelbulbPower(fractalType: settings.fractalType,
                                                          formulaParams: settings.formulaParams)
         bubble = settings.safetyBubbleEnabled
@@ -243,7 +241,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         shadowIterations = fc.shadowIterations
         qualityMode = fc.qualityMode
         neon = fc.neonModeEnabled
-        colorIterations = fc.colorIterations
         power = fc.mandelbulbPower
         bubble = preset.effectiveSafetyBubbleEnabled
         spaceWarp = preset.effectiveHasSpaceWarp
@@ -270,7 +267,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     }
 
     private var suffix: String {
-        "_Q\(qualityMode)_CI\(colorIterations)_SI\(shadowIterations)" + (power.map { "_P\($0)" } ?? "")
+        "_Q\(qualityMode)_SI\(shadowIterations)" + (power.map { "_P\($0)" } ?? "")
             + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
     }
 
@@ -302,7 +299,6 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         integer(shadowIterations, .FCIndexShadowIterations)
         integer(fractalType, .FCIndexFractalType)
         integer(qualityMode, .FCIndexQualityMode)
-        integer(colorIterations, .FCIndexColorIterations)
         if let power { integer(power, .FCIndexMandelbulbPower) }
         if let warpTypeMask { integer(warpTypeMask, .FCIndexWarpTypeMask) }
         boolean(neon, .FCIndexNeonModeEnabled)

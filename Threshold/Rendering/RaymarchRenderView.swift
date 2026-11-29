@@ -1642,7 +1642,6 @@ final class ViewportRenderer {
         let geomIterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
         let iterations = Int32(geomIterations)
         let fractalType = settings.fractalType.rawValue
-        let colorIterations = Int32(settings.colorIterations)
         let power = FormulaCatalog.specializedMandelbulbPower(
             fractalType: settings.fractalType,
             formulaParams: settings.formulaParams
@@ -1701,7 +1700,7 @@ final class ViewportRenderer {
                                                    fractalType: settings.fractalType, forShadow: true),
                FragmentPipelineIdentity.qualityMode(forIterations: geomIterations))
             : nil
-        let key = customPrefix + "FT\(fractalType)_FI\(iterations)_CI\(colorIterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
+        let key = customPrefix + "FT\(fractalType)_FI\(iterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
             + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
             + (hasScenePrimitives.map { "_PR\($0 ? 1 : 0)" } ?? "") + (bubbleSphere ? "_BS1" : "")
             + (smartAdvance.map { "_SA\($0 ? 1 : 0)" } ?? "") + (coneCoverageAA.map { "_CA\($0 ? 1 : 0)" } ?? "")
@@ -1719,7 +1718,6 @@ final class ViewportRenderer {
                 ticket: ticket,
                 iterations: iterations,
                 fractalType: fractalType,
-                colorIterations: colorIterations,
                 power: power,
                 safetyBubbleEnabled: safetyBubbleEnabled,
                 shadowsEnabled: shadowsEnabled,
@@ -1751,7 +1749,6 @@ final class ViewportRenderer {
     private func buildSpecializedPipeline(ticket: PipelineBuildTicket,
                                           iterations: Int32,
                                           fractalType: Int32,
-                                          colorIterations: Int32,
                                           power: Int32?,
                                           safetyBubbleEnabled: Bool,
                                           shadowsEnabled: Bool,
@@ -1769,7 +1766,6 @@ final class ViewportRenderer {
             ticket: ticket,
             iterations: iterations,
             fractalType: fractalType,
-            colorIterations: colorIterations,
             power: power,
             safetyBubbleEnabled: safetyBubbleEnabled,
             shadowsEnabled: shadowsEnabled,

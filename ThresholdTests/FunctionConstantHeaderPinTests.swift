@@ -35,7 +35,6 @@ struct FunctionConstantHeaderPinTests {
         (.qualityMode, "FCIndexQualityMode"),
         (.fractalType, "FCIndexFractalType"),
         (.neonModeEnabled, "FCIndexNeonModeEnabled"),
-        (.colorIterations, "FCIndexColorIterations"),
         (.shadowsEnabled, "FCIndexShadowsEnabled"),
         (.mandelbulbPower, "FCIndexMandelbulbPower"),
         (.sphereProjectionEnabled, "FCIndexSphereProjection"),
@@ -46,6 +45,13 @@ struct FunctionConstantHeaderPinTests {
         (.smartAdvance, "FCIndexSmartAdvance"),
         (.coneCoverageAA, "FCIndexConeCoverageAA"),
         (.marchGuide, "FCIndexMarchGuide"),
+    ]
+
+    /// Header members that stay declared (so user formula source naming the
+    /// matching `FC_*` constant still compiles) but that no pipeline bakes, so
+    /// the Swift side deliberately has no alias. Pinned to their slot.
+    static let retiredDeclared: [(cName: String, index: Int)] = [
+        ("FCIndexColorIterations", 9),
     ]
 
     @Test("FunctionConstantIndex aliases agree with the ShaderTypes.h C enum")
@@ -62,8 +68,13 @@ struct FunctionConstantHeaderPinTests {
             #expect(declared == alias.rawValue,
                     "\(cName) declares \(declared) in ShaderTypes.h but the Swift side resolves to \(alias.rawValue) — cross-language drift (register #21 class).")
         }
-        #expect(map.count == Self.expectedIndices.count,
-                "ShaderTypes.h declares \(map.count) FCIndex* members but the Swift alias table pins \(Self.expectedIndices.count); extend both sides together.")
+        for (cName, index) in Self.retiredDeclared {
+            #expect(map[cName] == index,
+                    "Retired \(cName) must keep slot \(index) in ShaderTypes.h (ShaderConfig.h still declares it).")
+        }
+        let pinned = Self.expectedIndices.count + Self.retiredDeclared.count
+        #expect(map.count == pinned,
+                "ShaderTypes.h declares \(map.count) FCIndex* members but the Swift alias table plus the retired list pin \(pinned); extend both sides together.")
     }
 
     @Test("Every declared index is unique; the DE-tail pair is pinned")

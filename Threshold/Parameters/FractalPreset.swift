@@ -827,7 +827,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     /// - `fractalIterations`: Enables Map() loop unrolling
     /// - `shadowIterations`: The designed reduced secondary (shadow/AO) count
     /// - `neonModeEnabled`: Eliminates neon orbit tracking when false
-    /// - `colorIterations`: Enables color loop unrolling
     /// - `safetyBubbleEnabled`: Eliminates bubble distance check when false
     ///
     /// Usage:
@@ -839,7 +838,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         fractalIterations: Int32,
         shadowIterations: Int32,
         neonModeEnabled: Bool,
-        colorIterations: Int32,
         safetyBubbleEnabled: Bool,
         qualityMode: Int32,
         mandelbulbPower: Int32?
@@ -867,7 +865,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
                 fractalType: fractalType,
                 forShadow: true),
             neonModeEnabled: colorScheme.isNeonMode,
-            colorIterations: Int32(colorIterations),
             safetyBubbleEnabled: safetyBubbleEnabled ?? true,
             qualityMode: qualityMode,
             mandelbulbPower: mandelbulbPower

@@ -67,7 +67,10 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     // 6 was FCIndexMaxRaySteps (removed: the step budget is a uniform); the slot stays unused.
     FCIndexFractalType         = 7,  // int: Devirtualize FractalDE_Dispatch
     FCIndexNeonModeEnabled     = 8,  // bool: Toggle neon orbit traps
-    FCIndexColorIterations     = 9,  // int: Loop unrolling for ColourWithScheme
+    // 9 is retired: no pipeline bakes it (the color-trap bound is the uniform
+    // colorIterations). FC_COLOR_ITERATIONS stays declared in ShaderConfig.h only
+    // so user formula source that names it still compiles; nothing may read it.
+    FCIndexColorIterations     = 9,
     // 10 was FCIndexShareShadows (removed); the slot stays unused.
     FCIndexShadowsEnabled      = 11, // bool: Toggle shadow computation
     FCIndexMandelbulbPower     = 12, // int: Bake Mandelbulb power for fastPowR optimization

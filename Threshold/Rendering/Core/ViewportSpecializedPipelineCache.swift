@@ -154,7 +154,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         var key: String { ticket.key }
         let iterations: Int32
         let fractalType: Int32
-        let colorIterations: Int32
         let power: Int32?
         let safetyBubbleEnabled: Bool
         let shadowsEnabled: Bool
@@ -306,8 +305,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         constants.setConstantValue(&iterations, type: .int, index: FunctionConstantIndex.fractalIterations.rawValue)
         var fractalType = request.fractalType
         constants.setConstantValue(&fractalType, type: .int, index: FunctionConstantIndex.fractalType.rawValue)
-        var colorIterations = request.colorIterations
-        constants.setConstantValue(&colorIterations, type: .int, index: FunctionConstantIndex.colorIterations.rawValue)
         if var power = request.power {
             constants.setConstantValue(&power, type: .int, index: FunctionConstantIndex.mandelbulbPower.rawValue)
         }
