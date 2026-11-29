@@ -532,7 +532,7 @@ struct SpaceWarpStackIntegrityTests {
         }
     }
 
-    @Test("The type mask is part of the pipeline identity and matches the preset prewarm key")
+    @Test("The type mask is part of the pipeline identity")
     func typeMaskKeysThePipeline() {
         let settings = RenderSettings()
         settings.withPersistenceSuppressed {
@@ -541,7 +541,6 @@ struct SpaceWarpStackIntegrityTests {
             #expect(twist.spaceWarpTypeMask == 1 << SpaceWarpKind.twist.rawValue)
             let twistIdentity = FragmentPipelineIdentity(settings: twist, iterations: 10, neon: false)
             #expect(twistIdentity.cacheKey.hasSuffix("_WM1"))
-            #expect(FractalPreset.fromSettings(settings, name: "Twist").pipelineCacheKey.hasSuffix("_WM1"))
 
             // A slider at its identity value empties the packed stack but must
             // not move the mask (the key may not depend on live values).

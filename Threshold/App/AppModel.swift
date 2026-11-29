@@ -527,10 +527,6 @@ class AppModel {
     // Render-loop lifecycle (begin/registration, active-task set/cancel,
     // renderer-handler clearing) lives in AppModel+RendererActivation.swift.
 
-    // Pipeline preparation handler (set by Renderer)
-    // Called when a preset is about to be loaded to ensure the pipeline is ready
-    var preparePipelineHandler: ((FractalPreset) async -> Void)?
-    
     // Pipeline preparation for specific iteration/ray step values (set by Renderer)
     // Called when sliders change to pre-compile the needed pipeline
     var preparePipelineForValuesHandler: ((Int, Int) async -> Void)?

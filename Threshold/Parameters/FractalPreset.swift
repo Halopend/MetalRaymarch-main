@@ -817,85 +817,10 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         // Additional scene state (previously dropped on save)
     }
     
-    // MARK: - Function Constant Derivation
-    
-    /// Derives optimal shader function constants from this preset's settings.
-    /// This enables the Metal compiler to specialize shaders for this preset,
-    /// eliminating unused code paths and enabling loop unrolling.
-    ///
-    /// The derived constants include:
-    /// - `fractalIterations`: Enables Map() loop unrolling
-    /// - `shadowIterations`: The designed reduced secondary (shadow/AO) count
-    /// - `neonModeEnabled`: Eliminates neon orbit tracking when false
-    /// - `safetyBubbleEnabled`: Eliminates bubble distance check when false
-    ///
-    /// Usage:
-    /// ```swift
-    /// let config = preset.deriveFunctionConstants()
-    /// let pipeline = try Renderer.buildSpecializedPipeline(config: config, ...)
-    /// ```
-    func deriveFunctionConstants() -> (
-        fractalIterations: Int32,
-        shadowIterations: Int32,
-        neonModeEnabled: Bool,
-        safetyBubbleEnabled: Bool,
-        qualityMode: Int32,
-        mandelbulbPower: Int32?
-    ) {
-        // Derive quality mode from iteration count
-        let qualityMode: Int32
-        switch fractalIterations {
-        case 0...7: qualityMode = 2   // Low
-        case 8...9: qualityMode = 1   // Medium
-        default: qualityMode = 0      // High
-        }
-
-        let mandelbulbPower: Int32? = {
-            guard let rawPower = formulaParamValues?.first else { return nil }
-            return FormulaCatalog.specializedMandelbulbPower(fractalType: fractalType, rawPower: rawPower)
-        }()
-
-        return (
-            fractalIterations: Int32(fractalIterations),
-            // Shader-equivalent reduced secondary count — the previous
-            // `fractalIterations - 2` bake defeated the reduced-iteration
-            // design (shadows/AO ran ~2.5× the designed cost, M10).
-            shadowIterations: reducedSecondaryIterationsForShader(
-                iterations: Int(fractalIterations),
-                fractalType: fractalType,
-                forShadow: true),
-            neonModeEnabled: colorScheme.isNeonMode,
-            safetyBubbleEnabled: safetyBubbleEnabled ?? true,
-            qualityMode: qualityMode,
-            mandelbulbPower: mandelbulbPower
-        )
-    }
-    
     /// Effective safety-bubble bake for this preset. Mirrors the renderer's
-    /// `effectiveSafetyBubbleEnabled` for every formula so the
-    /// preset-built pipeline and `selectPipeline` agree on the baked FC and key.
+    /// `effectiveSafetyBubbleEnabled` for every formula.
     var effectiveSafetyBubbleEnabled: Bool {
         safetyBubbleEnabled ?? true
-    }
-
-    /// Whether this preset needs the space-warp seam compiled in (FC_HAS_SPACEWARP).
-    /// Conservative: any transform stack OR a custom library (which may carry a
-    /// `.threshfx` warp) keeps it ON. Only a pure built-in with an empty stack bakes
-    /// it OFF, letting the whole warp path dead-code-eliminate. Over-approximation
-    /// only ever costs the optimization, never correctness (mirrors the renderer's
-    /// live derivation in `selectPipeline`, which is authoritative per frame).
-    var effectiveHasSpaceWarp: Bool {
-        !(spaceWarpOps?.isEmpty ?? true) || fractalType == .custom || embeddedFormula != nil
-    }
-
-    /// Returns a unique key for pipeline caching based on function constants.
-    /// Presets with identical function constant values can share pipelines.
-    ///
-    /// Uses the same typed identity as live fragment selection. Device feature
-    /// toggles remain runtime-controlled in the prewarmed variant; selection can
-    /// use it immediately while the exact frame variant compiles.
-    var pipelineCacheKey: String {
-        FragmentPipelineIdentity(preset: self).cacheKey
     }
 
     /// Create a preset from current render settings

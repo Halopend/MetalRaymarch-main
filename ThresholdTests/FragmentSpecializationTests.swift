@@ -6,7 +6,7 @@ import Testing
 
 @Suite("Fragment feature specialization", .serialized)
 struct FragmentSpecializationTests {
-    @Test("Every feature gate changes identity; preset fallbacks leave device gates dynamic")
+    @Test("Every feature gate changes identity")
     func identityAndPrewarm() {
         let settings = RenderSettings()
         settings.withPersistenceSuppressed {
@@ -18,8 +18,6 @@ struct FragmentSpecializationTests {
             let frame = settings.snapshot()
             let identity = FragmentPipelineIdentity(settings: frame, iterations: 10,
                                                     neon: frame.colorSchemeParams.neonIntensity > 0)
-            let preset = FractalPreset.fromSettings(settings, name: "Parity")
-            #expect(identity.prewarmed.cacheKey == preset.pipelineCacheKey)
             // The step budget is a uniform: dragging it must not select (or
             // compile) another pipeline.
             settings.baseMaxRaySteps = 200
@@ -30,8 +28,7 @@ struct FragmentSpecializationTests {
             #expect(identity.bubbleSphere == nil || frame.bakesSphereBubble)
             var sphere = identity
             sphere.bubbleSphere = true
-            #expect(sphere.cacheKey != identity.prewarmed.cacheKey && sphere.cacheKey.contains("_BS1"))
-            #expect(sphere.prewarmed.cacheKey == identity.prewarmed.cacheKey)
+            #expect(sphere.cacheKey != identity.cacheKey && sphere.cacheKey.contains("_BS1"))
             for axis in [\FragmentPipelineIdentity.hands, \.sphereProjection, \.shadows, \.scenePrimitives,
                          \.smartAdvance] {
                 var off = identity, on = identity

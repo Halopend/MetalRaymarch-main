@@ -37,19 +37,11 @@ struct MandelbulbPowerSpecializationTests {
             #expect(baked == (isBulb ? 8 : nil), "\(type)")
             #expect(FormulaCatalog.bakesMandelbulbPower(type) == isBulb)
 
-            // The preset prewarm key must agree with the live identity.
-            var preset = FractalPreset(name: "Power \(type)")
-            preset.fractalType = type
-            preset.formulaParamValues = [8]
-            #expect(preset.deriveFunctionConstants().mandelbulbPower == (isBulb ? 8 : nil), "\(type)")
-
             // Only plain Mandelbulb snaps a near-integer power; the Julia and
             // Box-Fold variants keep rendering the runtime value they always did.
             FormulaCatalog.setParam(&params, index: 0, value: 8.005)
-            preset.formulaParamValues = [8.005]
             let snapped: Int32? = type == .mandelbulb ? 8 : nil
             #expect(FormulaCatalog.specializedMandelbulbPower(fractalType: type, formulaParams: params) == snapped, "\(type)")
-            #expect(preset.deriveFunctionConstants().mandelbulbPower == snapped, "\(type)")
         }
     }
 
