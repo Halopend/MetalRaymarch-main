@@ -118,7 +118,7 @@ struct PerfSceneRecord: Codable, Sendable {
 }
 
 /// One upscaler capture of a benchmark scene: the same pose rendered through
-/// temporal / spatial / basic at a render scale. Timing and counters cover the
+/// temporal / basic at a render scale. Timing and counters cover the
 /// capture's measured frames (second half of the accumulation run).
 struct PerfUpscaleRecord: Codable, Sendable {
     var mode: String

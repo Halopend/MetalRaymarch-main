@@ -481,8 +481,8 @@ final class ViewportRenderer {
     /// fail its private history allocation for a full-resolution HDR drawable
     /// (`mach_vm_allocate` error 0x4) when four pooled configurations each pinned
     /// that history; iOS now pools one, frees stale entries before a build, and
-    /// skips a build without memory headroom (staying on spatial).
-    /// `-ThresholdDisableTemporalUpscaling YES` forces the spatial path.
+    /// skips a build without memory headroom (staying on basic).
+    /// `-ThresholdDisableTemporalUpscaling YES` forces the basic path.
     private static let temporalUpscalingEnabled: Bool =
         !UserDefaults.standard.bool(forKey: "ThresholdDisableTemporalUpscaling")
     /// Depth clamp (`MTLDepthClipMode.clamp`) is unsupported by the Simulator's
@@ -539,7 +539,6 @@ final class ViewportRenderer {
     /// Holds the active runtime-compiled custom (`.threshfx`) library + hash.
     /// Read on the render thread, written by the activation handler; guarded.
     private let customShaderBox = CustomShaderSession()
-    private let spatialUpscaler: ViewportSpatialUpscaler
     private let temporalUpscaler: ViewportTemporalUpscaler
     /// Frame-to-frame march warm start; see MarchGuide.swift.
     private let marchGuide: MarchGuide
@@ -686,9 +685,6 @@ final class ViewportRenderer {
         )
         mesh = builtMesh
 
-        spatialUpscaler = ViewportSpatialUpscaler(device: device,
-                                             colorFormat: colorPixelFormat,
-                                             depthFormat: depthPixelFormat)
         temporalUpscaler = ViewportTemporalUpscaler(device: device,
                                                colorFormat: colorPixelFormat,
                                                depthFormat: depthPixelFormat)
@@ -911,7 +907,18 @@ final class ViewportRenderer {
 
     /// Upscaler path the headless harness can force for a quality capture.
     enum BenchmarkUpscaler: String, CaseIterable {
-        case temporal, spatial, basic
+        case temporal, basic
+    }
+
+    /// Low-resolution render target for one upscaled frame: MetalFX temporal
+    /// (with motion vectors and a separate output) or the basic exact-size
+    /// target, whose color is upscaled directly by the Catmull-Rom blit.
+    private struct LowResPass {
+        var color: MTLTexture
+        var depth: MTLTexture
+        var motion: MTLTexture?
+        var output: MTLTexture
+        var isTemporal: Bool { motion != nil }
     }
 
     /// Result of `captureUpscaledBenchmarkBytes`. GPU times and counter
@@ -932,7 +939,7 @@ final class ViewportRenderer {
     /// True when the harness may capture `mode` at `scale` for a
     /// `width`×`height` output without marching more pixels than requested:
     /// temporal is refused where `temporalInputSize` would raise the scale
-    /// (the live path falls back to spatial/basic there instead).
+    /// (the live path falls back to basic there instead).
     static func benchmarkUpscaleHonorsScale(mode: BenchmarkUpscaler, scale: Float,
                                             width: Int, height: Int) -> Bool {
         guard mode == .temporal else { return true }
@@ -992,13 +999,6 @@ final class ViewportRenderer {
                     motion = temporalUpscaler.motionTexture
                     upscaled = temporalUpscaler.outputTexture
                 }
-            case .spatial:
-                if spatialUpscaler.prepare(inputWidth: inputWidth, inputHeight: inputHeight,
-                                           outputWidth: width, outputHeight: height) {
-                    color = spatialUpscaler.colorTexture
-                    depth = spatialUpscaler.depthTexture
-                    upscaled = spatialUpscaler.outputTexture
-                }
             case .basic:
                 if basicUpscaleTarget.prepare(device: device, width: inputWidth, height: inputHeight,
                                               colorFormat: colorPixelFormat, depthFormat: depthPixelFormat) {
@@ -1054,8 +1054,6 @@ final class ViewportRenderer {
                 temporalUpscaler.encode(commandBuffer: commandBuffer,
                                         jitterPixels: currentJitterPixels,
                                         forceReset: frame == 0)
-            case .spatial:
-                spatialUpscaler.encode(commandBuffer: commandBuffer)
             case .basic:
                 break
             }
@@ -1130,13 +1128,13 @@ final class ViewportRenderer {
         // Decide whether to render at reduced resolution and MetalFX-upscale to
         // the drawable. The offscreen target stays in the drawable's sRGB color
         // format so the raymarch pipeline needs no changes; only sub-native
-        // scales engage a scaler. Temporal upscaling is preferred when supported
-        // (better stability/detail); the spatial scaler is the fallback.
+        // scales engage a scaler. MetalFX temporal is used when it can serve the
+        // exact scale; otherwise (unsupported scale, scaler building or refused,
+        // iOS memory headroom) the basic Catmull-Rom blit upscales an exact-size
+        // low-resolution target.
         let sceneFrame = prepareSceneFrame(appModel: appModel)
         let resolutionScale = sceneFrame.settings.resolutionScale
-        var temporalPass: (color: MTLTexture, depth: MTLTexture, motion: MTLTexture, output: MTLTexture)?
-        var spatialPass: (color: MTLTexture, depth: MTLTexture, output: MTLTexture)?
-        var usesBasicUpscale = false
+        var lowResPass: LowResPass?
         if resolutionScale < 0.985, blitPipelineState != nil {
             // Definition is a manual, exact render scale. It must not silently
             // collapse below the value shown in the UI: doing so made a displayed
@@ -1165,31 +1163,21 @@ final class ViewportRenderer {
                let depth = temporalUpscaler.depthTexture,
                let motion = temporalUpscaler.motionTexture,
                let output = temporalUpscaler.outputTexture {
-                temporalPass = (color, depth, motion, output)
-            } else if spatialUpscaler.prepare(inputWidth: inputWidth,
-                                              inputHeight: inputHeight,
-                                              outputWidth: drawableWidth,
-                                              outputHeight: drawableHeight),
-                      let color = spatialUpscaler.colorTexture,
-                      let depth = spatialUpscaler.depthTexture,
-                      let output = spatialUpscaler.outputTexture {
-                spatialPass = (color, depth, output)
-            }
-            if temporalPass == nil, spatialPass == nil,
-               basicUpscaleTarget.prepare(device: device, width: inputWidth, height: inputHeight,
-                                          colorFormat: colorPixelFormat, depthFormat: depthPixelFormat),
-               let color = basicUpscaleTarget.color, let depth = basicUpscaleTarget.depth {
+                lowResPass = LowResPass(color: color, depth: depth, motion: motion, output: output)
+            } else if basicUpscaleTarget.prepare(device: device, width: inputWidth, height: inputHeight,
+                                                 colorFormat: colorPixelFormat, depthFormat: depthPixelFormat),
+                      let color = basicUpscaleTarget.color, let depth = basicUpscaleTarget.depth {
                 // Preserve the requested raymarch budget below MetalFX's size
-                // limits and while a new scaler is being built asynchronously.
-                spatialPass = (color, depth, color)
-                usesBasicUpscale = true
+                // limits and while a temporal scaler is being built asynchronously.
+                lowResPass = LowResPass(color: color, depth: depth, motion: nil, output: color)
             }
         }
+        let isTemporal = lowResPass?.isTemporal ?? false
 
         // Sub-pixel projection jitter only applies on the temporal path (the
         // scaler needs jittered samples to accumulate detail). Compute it before
         // `writeUniforms` so `makeUniforms` can bake it into the projection.
-        advanceTemporalJitter(active: temporalPass != nil)
+        advanceTemporalJitter(active: isTemporal)
 
         let inFlightWaitTraceState = RenderTrace.begin("InFlight Wait")
         let inFlightWaitResult = inFlightSemaphore.wait(timeout: .now())
@@ -1235,7 +1223,7 @@ final class ViewportRenderer {
         // The direct (native-resolution) path renders straight into the drawable
         // and needs the drawable-sized depth target.
         let directPassDescriptor: MTLRenderPassDescriptor?
-        if temporalPass == nil, spatialPass == nil, !needsOutputFilter {
+        if lowResPass == nil, !needsOutputFilter {
             guard let descriptor = makeRenderPassDescriptor(drawable: drawable) else {
                 inFlightSemaphore.signal()
                 return
@@ -1247,11 +1235,8 @@ final class ViewportRenderer {
 
         // Edge detection is deferred only for frames that actually upscale. The
         // direct path keeps the inline derivative version in fragmentMain.
-        let didUpscale = temporalPass != nil || spatialPass != nil
-        publishUpscalerPath(
-            temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
-            appModel: appModel
-        )
+        let didUpscale = lowResPass != nil
+        publishUpscalerPath(isTemporal ? "Temporal" : (didUpscale ? "Basic" : "Direct"), appModel: appModel)
         commandBuffer.addCompletedHandler { [inFlightSemaphore, gpuFrameMsHolder] buffer in
             inFlightSemaphore.signal()
             let gpuSeconds = buffer.gpuEndTime - buffer.gpuStartTime
@@ -1283,7 +1268,7 @@ final class ViewportRenderer {
             appModel: appModel,
             frame: sceneFrame,
             deferEdgeDetection: didUpscale,
-            sharpen: temporalPass != nil
+            sharpen: isTemporal
         )
 
         // Step profiling: zero this slot's counters before the GPU accumulates
@@ -1334,11 +1319,11 @@ final class ViewportRenderer {
             return
         }
 
-        if let temporalPass, let blitPipelineState, let motionPipelineState {
+        if let lowResPass, let motion = lowResPass.motion, let blitPipelineState, let motionPipelineState {
             // 1. Raymarch into the low-resolution offscreen target. Depth is
             //    stored (not discarded) so the motion pass + scaler can read it.
-            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: temporalPass.color,
-                                                                        depth: temporalPass.depth,
+            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: lowResPass.color,
+                                                                        depth: lowResPass.depth,
                                                                         storeDepth: true)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
                                      uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
@@ -1349,7 +1334,7 @@ final class ViewportRenderer {
             // 2. Motion-vector pass: reconstruct world position from depth and
             //    reproject through the previous frame's view-projection.
             guard encodeMotionPass(commandBuffer: commandBuffer, pipeline: motionPipelineState,
-                                   depth: temporalPass.depth, motion: temporalPass.motion) else {
+                                   depth: lowResPass.depth, motion: motion) else {
                 commandBuffer.commit()
                 return
             }
@@ -1362,31 +1347,26 @@ final class ViewportRenderer {
 
             // 4. Blit the upscaled output to the drawable.
             guard encodeBlitPass(commandBuffer: commandBuffer, pipeline: blitPipelineState,
-                                 source: temporalPass.output, destination: blitDestination,
+                                 source: lowResPass.output, destination: blitDestination,
                                  params: &blitParams) else {
                 commandBuffer.commit()
                 return
             }
 
             wasTemporalActive = true
-        } else if let spatialPass, let blitPipelineState {
-            // 1. Raymarch into the low-resolution offscreen target.
-            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: spatialPass.color,
-                                                                        depth: spatialPass.depth)
+        } else if let lowResPass, let blitPipelineState {
+            // 1. Raymarch into the exact-size low-resolution basic target.
+            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: lowResPass.color,
+                                                                        depth: lowResPass.depth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
                                      uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
                 commandBuffer.commit()
                 return
             }
 
-            // 2. MetalFX spatial upscale → full-resolution output.
-            if !usesBasicUpscale {
-                spatialUpscaler.encode(commandBuffer: commandBuffer)
-            }
-
-            // 3. Blit the upscaled output to the drawable.
+            // 2. Catmull-Rom upscale to the drawable in the blit.
             guard encodeBlitPass(commandBuffer: commandBuffer, pipeline: blitPipelineState,
-                                 source: spatialPass.output, destination: blitDestination,
+                                 source: lowResPass.output, destination: blitDestination,
                                  params: &blitParams) else {
                 commandBuffer.commit()
                 return
@@ -1447,7 +1427,7 @@ final class ViewportRenderer {
     /// minimum) to the nearest supported size; that raise is only acceptable as
     /// rounding (the Mac's 0.33 floor). iOS allows 0.10-0.33, where it would
     /// silently march up to 11× the pixels chosen, so those scales stay on the
-    /// exact-size spatial/basic path.
+    /// exact-size basic path.
     static func temporalFitsRequestedScale(_ scale: Float, inputWidth: Int, inputHeight: Int) -> Bool {
         scale * Float(ViewportTemporalUpscaler.maxScaleFactor) >= 0.985
             && min(inputWidth, inputHeight) >= ViewportTemporalUpscaler.minimumInputShortEdge

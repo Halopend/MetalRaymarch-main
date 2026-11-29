@@ -27,8 +27,9 @@
 - Fragment rendering is the default (`tileSize = 0`). Cone Marching, pipeline
   specialization, orbit caching, and bounding-shape clipping remain available.
   The default Cone Marching strength is 0.84. Mac/iOS default resolution scale
-  is 0.33; visionOS uses compositor Render Quality instead of MetalFX spatial
-  upscaling, which is explicitly disabled on that platform.
+  is 0.33; Mac/iOS upscale with MetalFX temporal where it serves the exact
+  scale and the basic Catmull-Rom blit otherwise (MetalFX spatial was removed).
+  visionOS uses compositor Render Quality instead.
 - The adaptive compute renderer is retired. The Mac occupancy probe compiles
   its diagnostic kernel without depth history, prediction, or packet shading.
 - Legacy ray history settings are ignored when loading old quality JSON and
@@ -177,7 +178,7 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 
 **Per-eye scaler + texture-view caching** — `MetalFXManager.swift:88-89,207-208,286-309` — views/scalers built once, reassigned (not reallocated) each frame. — Per-frame encode cost → pointer assignment. — **STATUS: 🟡 conditional** (MetalFX engaged only).
 
-**MetalFX texture/scaler reuse across frames** — `ViewportTemporalUpscaler.swift:85-98`; `ViewportSpatialUpscaler.swift:61-67` — `prepare()` early-returns when sizes match; only size changes rebuild. — Avoids allocation churn on the steady-state upscale path. — **STATUS: 🟡 conditional** (upscale path only).
+**MetalFX texture/scaler reuse across frames** — `ViewportTemporalUpscaler.swift` — `prepare()` early-returns when sizes match; only size changes rebuild. — Avoids allocation churn on the steady-state upscale path. — **STATUS: 🟡 conditional** (upscale path only).
 
 **Largest-drawable selection (visionOS 26)** — `RendererRenderSupport.swift:299-352` — picks the largest-area candidate from `queryDrawables()` so the app's `resolutionScale`+MetalFX is the single quality lever (no compositor double-downscale). — Avoids stacking two quality reductions. — **STATUS: ✅ active** on visionOS 26+ (call is on the hot path; benefit only when >1 candidate returned).
 

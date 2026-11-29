@@ -253,7 +253,8 @@ enum ControlCatalog {
         range: 1.0...16.0,
         defaultValue: 8.0)
 
-    /// Render input scale; iOS also supports basic upscaling below MetalFX's limits.
+    /// Render input scale; scales MetalFX temporal cannot serve exactly use the
+    /// basic Catmull-Rom upscale.
     static let resolutionScale = ControlSpec(
         id: "quality.resolutionScale",
         name: "Resolution Scale",

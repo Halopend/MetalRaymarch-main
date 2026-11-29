@@ -47,7 +47,7 @@ struct MetalFXJitterConventionTests {
         // Mac floor (0.33) is rounding away from 1/3 and stays temporal.
         #expect(ViewportRenderer.temporalFitsRequestedScale(0.33, inputWidth: 634, inputHeight: 356))
         #expect(ViewportRenderer.temporalFitsRequestedScale(0.5, inputWidth: 960, inputHeight: 540))
-        // iOS default (0.25) and minimum (0.10) go to the exact-size spatial/basic path.
+        // iOS default (0.25) and minimum (0.10) go to the exact-size basic path.
         #expect(!ViewportRenderer.temporalFitsRequestedScale(0.25, inputWidth: 688, inputHeight: 516))
         #expect(!ViewportRenderer.temporalFitsRequestedScale(0.10, inputWidth: 275, inputHeight: 206))
         // A small window whose exact input is under MetalFX's minimum edge.

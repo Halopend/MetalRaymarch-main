@@ -8,16 +8,15 @@ import simd
 import os
 #endif
 
-/// Mac/iOS MetalFX *temporal* upscaler — the Stage B sibling of
-/// `ViewportSpatialUpscaler`. Where the spatial scaler resolves a single frame, the
-/// temporal scaler accumulates sub-pixel-jittered history using a depth buffer
+/// Mac/iOS MetalFX *temporal* upscaler. Rather than resolving a single frame,
+/// the temporal scaler accumulates sub-pixel-jittered history using a depth buffer
 /// and per-pixel motion vectors, giving markedly better stability/detail at low
 /// render scales.
 ///
 /// The color format is the drawable's (`bgra8Unorm_srgb`, or `rgba16Float` on
 /// an EDR drawable), so the raymarch pipelines need no separate variant. If a
 /// given driver/format combination is rejected, `prepare` returns `false` and
-/// the caller falls back to the spatial scaler (or direct render).
+/// the caller falls back to the basic Catmull-Rom upscale (or direct render).
 ///
 /// Scaler construction is EXPENSIVE — `makeTemporalScaler` blocks its thread
 /// for a measured 0.2–2 s per size — and this class used to pay it on the
@@ -25,7 +24,7 @@ import os
 /// live window resize is a fresh size, so a drag was a hitch storm). Builds
 /// now run on ONE private serial queue, coalesced latest-wins: until the
 /// requested size lands, `prepare` returns `false` so the caller uses an exact-
-/// size spatial fallback. Serving a READY temporal pass at a different size
+/// size basic fallback. Serving a READY temporal pass at a different size
 /// used to violate the user's requested resolution and mask its speed gain.
 /// This mirrors ThresholdKit's TemporalUpscaler, which
 /// was originally ported FROM this file and grew the async build; the fix is
@@ -37,7 +36,7 @@ import os
 /// wedge in dispatch_group_wait indefinitely — enough concurrent blocked
 /// builds would strand every cooperative thread in the app. A wedged build on
 /// the private queue strands only that queue; `prepare` keeps using the exact-
-/// size spatial fallback and logs the stall once instead of freezing.
+/// size basic fallback and logs the stall once instead of freezing.
 ///
 /// Thread shape: `prepare`/`encode`/`requestReset` are render-thread calls;
 /// the exposed texture properties are render-thread-only mirrors of the
@@ -51,7 +50,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     static let minimumInputShortEdge = MetalFXTextureSupport.minimumInputShortEdge
     static let motionFormat: MTLPixelFormat = .rg16Float
     /// MetalFX temporal scaling supports at most 3× per dimension. Inputs below
-    /// `output / maxScaleFactor` are rejected (caller falls back to spatial).
+    /// `output / maxScaleFactor` are rejected (caller falls back to basic).
     static let maxScaleFactor = 3.0
 
     /// One ready configuration: the scaler plus every texture it owns.
@@ -119,7 +118,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     /// The MetalFX output is written via compute, which sRGB pixel formats do
     /// not support on Apple Silicon. Use the non-sRGB twin (same bit layout);
     /// the blit samples it without sRGB decode and writes to the sRGB drawable,
-    /// so the linear round-trip matches the spatial path.
+    /// so the linear round-trip matches the basic path.
     private let outputFormat: MTLPixelFormat
     private let state = Mutex<State>(State())
     /// Each pooled entry pins a full-resolution output plus MetalFX's private
@@ -169,7 +168,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
 
     /// Prepares textures and the scaler for the requested sizes. Returns `true`
     /// when the exact requested scaler is READY. Returns `false` (caller falls
-    /// back to exact-size spatial/direct rendering) while a missing temporal
+    /// back to exact-size basic/direct rendering) while a missing temporal
     /// configuration builds in the background. Never blocks and never returns
     /// a texture larger or smaller than the requested input.
     func prepare(inputWidth: Int, inputHeight: Int, outputWidth: Int, outputHeight: Int) -> Bool {
@@ -252,7 +251,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
             // Do not substitute a differently-sized temporal pass. In
             // particular, reusing an older larger input after Definition was
             // lowered kept raymarch cost high until this async build completed.
-            // The caller's spatial scaler can service the exact size now.
+            // The caller's basic upscale can service the exact size now.
             s.activeKey = nil
             return (nil, startDrain, reportStall)
         }
@@ -262,7 +261,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                 ⚠️ Mac temporal scaler build stalled (>\(Self.stalledBuildFrameLimit) \
                 frames in makeTemporalScaler) — Xcode Metal diagnostics (GPU \
                 capture / HUD / API validation) can wedge it; rendering \
-                continues through the spatial/full-resolution fallback
+                continues through the basic/full-resolution fallback
                 """)
         }
         if startDrain {
@@ -380,7 +379,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     }
 
     /// iOS only: refuse a build that would leave the process near its memory
-    /// limit; the caller then stays on the spatial scaler. `os_proc_available_memory`
+    /// limit; the caller then stays on the basic upscale. `os_proc_available_memory`
     /// is what remains before the jetsam limit; require twice the estimate so
     /// the transient overlap with the outgoing pooled entry also fits.
     private func hasMemoryHeadroom(for key: Key) -> Bool {
@@ -391,7 +390,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         let available = Int(os_proc_available_memory())
         guard available >= needed * 2 else {
             print("⚠️ iOS temporal scaler skipped: needs ~\(needed >> 20) MB, "
-                  + "\(available >> 20) MB available; spatial until a retry in \(Int(Self.headroomRetryInterval)) s")
+                  + "\(available >> 20) MB available; basic until a retry in \(Int(Self.headroomRetryInterval)) s")
             return false
         }
         #endif

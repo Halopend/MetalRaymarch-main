@@ -68,12 +68,14 @@
 //                                          that miss, and log steps per ray over all
 //                                          pixels. Adds an atomic per pixel: for
 //                                          comparing step counts, not frame times.
-//    THRESHOLD_BENCHMARK_UPSCALE=temporal@0.34,spatial@0.25,basic@0.25
+//    THRESHOLD_BENCHMARK_UPSCALE=temporal@0.34,basic@0.25
 //                                          with PNG_DIR: also capture each upscaler
 //                                          path; per-mode gpuMsMin/Avg and step
 //                                          counters land in the scene's JSON
 //                                          "upscale" array. Temporal scales the
-//                                          live path would raise are refused.
+//                                          live path would raise are refused;
+//                                          spatial@ (MetalFX spatial, removed) is
+//                                          logged as unsupported and skipped.
 //                                          Defaults the launch to f16.
 //    THRESHOLD_BENCHMARK_SHARPEN=0.5       RCAS sharpen strength (0...1) for the
 //                                          temporal upscale captures (default: the
@@ -922,7 +924,7 @@ enum MacBenchmarkHarness {
             png: pngPath)
     }
 
-    /// `THRESHOLD_BENCHMARK_UPSCALE=temporal@0.5,spatial@0.5,basic@0.5`: after the
+    /// `THRESHOLD_BENCHMARK_UPSCALE=temporal@0.5,basic@0.5`: after the
     /// native PNG, capture the same pose through each upscaler path at the given
     /// render scale (`<job>-<mode>@<scale>.png`), accumulating
     /// `THRESHOLD_BENCHMARK_UPSCALE_FRAMES` (default 32) frames first. With an
@@ -943,6 +945,10 @@ enum MacBenchmarkHarness {
         var records: [PerfUpscaleRecord] = []
         for item in spec.split(separator: ",") {
             let parts = item.split(separator: "@")
+            if parts.first == "spatial" {
+                log("  upscale '\(item)' unsupported: MetalFX spatial was removed (use temporal or basic); skipped")
+                continue
+            }
             guard let mode = ViewportRenderer.BenchmarkUpscaler(rawValue: String(parts[0])),
                   let scale = parts.count > 1 ? Float(parts[1]) : 0.5, scale > 0, scale <= 1 else {
                 log("  WARN bad upscale spec '\(item)'"); continue

@@ -7,8 +7,8 @@ struct MetalFXSize: Equatable {
     var height: Int
 }
 
-/// Shared texture allocation for the Mac/iOS MetalFX scalers
-/// (`ViewportSpatialUpscaler` / `ViewportTemporalUpscaler`). Keeping this in one place
+/// Shared texture allocation for the Mac/iOS MetalFX temporal scaler
+/// (`ViewportTemporalUpscaler`). Keeping this in one place
 /// means the platform storage-mode rules (e.g. `.memoryless` depth on iOS tile
 /// GPUs) live in a single source of truth.
 enum MetalFXTextureSupport {

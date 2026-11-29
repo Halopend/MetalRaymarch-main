@@ -148,8 +148,9 @@ struct QualityConfig: Codable, Equatable, Sendable {
         #endif
     }
 
-    /// iOS can trade more sharpness for a smaller raymarch workload. Below
-    /// MetalFX's supported input sizes, the viewport uses a basic upscale.
+    /// iOS can trade more sharpness for a smaller raymarch workload. At scales
+    /// MetalFX temporal cannot serve exactly, the viewport uses the basic
+    /// Catmull-Rom upscale at the requested size.
     static var minimumResolutionScale: Float {
         #if os(iOS)
         0.10
