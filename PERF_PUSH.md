@@ -1,7 +1,7 @@
 # Threshold Performance Push — 2026-07
 
 Prioritized performance-debt backlog + phased plan. Companion to
-[`PERF_LOG.md`](PERF_LOG.md) (the only citable source of numbers) and
+[`PERF_LOG.jsonl`](PERF_LOG.jsonl) (the only citable source of numbers) and
 [`Context/PERF_TECHNIQUES.md`](Context/PERF_TECHNIQUES.md)
 (idea catalog — claims there are unverified estimates).
 

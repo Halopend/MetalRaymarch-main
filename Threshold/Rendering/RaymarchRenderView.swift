@@ -2299,8 +2299,9 @@ final class ViewportRenderer {
             modelToWorldMatrix: modelMatrix,
             boundSpaceWorldToLocalMatrix: manualBoundSpaceWorldToLocalMatrix(size: settings.boundSpaceSize),
             maxViewDistance: maxViewDistance,
-            // Native drawable height by design (see the long note previously here):
-            // strictly conservative under MetalFX dynamic resolution.
+            // Output drawable height by design, not the reduced render height:
+            // under a render-scale upscale the cone stays at output-pixel width,
+            // the conservative (narrower) choice.
             coneMarchScale: RenderPrecompute.coneMarchScale(
                 strength: settings.coneMarchStrength,
                 projection: projection,

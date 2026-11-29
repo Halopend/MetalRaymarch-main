@@ -4,9 +4,8 @@ import Metal
 import MetalFX
 import Synchronization
 
-/// macOS-only MetalFX spatial upscaler operating on plain single-view 2D
-/// textures (the shared `MetalFXManager` uses `type2DArray`/per-eye views for
-/// the visionOS stereo path, which is awkward to reuse for the Mac renderer).
+/// Mac/iOS MetalFX spatial upscaler operating on plain single-view 2D
+/// textures.
 ///
 /// The Mac renderer draws the raymarch into a reduced-resolution offscreen
 /// color+depth target, then this upscaler resolves it to the full drawable
@@ -14,9 +13,9 @@ import Synchronization
 /// depth + motion vectors; the texture-management shape here is intentionally
 /// close so the two mirror each other.
 ///
-/// Color textures stay in the drawable's `bgra8Unorm_srgb` format so the
-/// raymarch pipeline state needs no changes; MetalFX runs in `.perceptual`
-/// mode (required whenever an sRGB format is involved).
+/// Color textures use the drawable's format so the raymarch pipeline state
+/// needs no changes. MetalFX runs in `.hdr` mode for float/extended formats
+/// and `.perceptual` otherwise (required whenever an sRGB format is involved).
 ///
 /// Scaler construction is EXPENSIVE — `makeSpatialScaler` blocks its thread
 /// (the temporal sibling measured 0.2–2 s per size) and this class used to pay

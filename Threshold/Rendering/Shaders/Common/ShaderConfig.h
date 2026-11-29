@@ -1,5 +1,5 @@
 //
-//  Shaders.metal
+//  ShaderConfig.h
 //
 // === DEPTH BUFFER NOTES (CRITICAL FOR REPROJECTION/ASW) ===
 // Depth encoding is projection-native z/w in [0, 1]. visionOS uses reverse-Z
@@ -136,9 +136,9 @@ constant bool FC_SPHERE_PROJECTION_ON = is_function_constant_defined(FC_SPHERE_P
 // reads, and the DE-divisor threading (deScale collapses to a compile-time 1.0) —
 // is dead-code-eliminated from the hot DE path, freeing registers / raising
 // occupancy for the common no-transform case. DEFAULTS TRUE when unset (generic
-// fallback, visionOS, screenshot, custom-warp pipelines), so those paths run the
-// full stack exactly as before — only the Mac specialized `_SW0` variant bakes it
-// off, and only for scenes provably without any warp.
+// fallback, screenshot, custom-warp pipelines), so those paths run the full
+// stack exactly as before. Specialized `_SW0` scene pipelines (every platform's
+// `FragmentPipelineIdentity`) bake it off, only for scenes without any warp.
 constant bool FC_HAS_SPACEWARP [[function_constant(FCIndexHasSpaceWarp)]];
 constant bool FC_HAS_SPACEWARP_ON = is_function_constant_defined(FC_HAS_SPACEWARP) ? FC_HAS_SPACEWARP : true;
 

@@ -6,7 +6,7 @@
 //  (see PerfSweepRunner) measures the renderer on-device and appends one record
 //  per run to Documents/PerfLog/perf-log.jsonl (+ a human-readable perf-log.md).
 //  Pull those off-device via the Files app / iCloud Drive and append them to the
-//  repo's tracked Threshold/PERF_LOG.jsonl + PERF_LOG.md to track perf across
+//  repo's tracked PERF_LOG.jsonl (repo root) to track perf across
 //  builds. GPU/CPU numbers are only meaningful on a real device, never the
 //  Simulator.
 //
@@ -183,7 +183,7 @@ struct PerfRunRecord: Codable, Sendable {
     var measurementMode: PerfMeasurementMode? = nil
     var buildConfiguration: String? = nil
 
-    /// A compact human-readable block for PERF_LOG.md.
+    /// A compact human-readable block for the on-device perf-log.md.
     var markdownSummary: String {
         let dirtyTag = gitDirty ? "+dirty" : ""
         var lines = [

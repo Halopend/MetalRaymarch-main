@@ -5,7 +5,7 @@
 //  Informational micro-benchmark for the capture-thread ingest path. Prints
 //  wall time for a fixed workload; makes no pass/fail assertion (CI timing is
 //  not stable evidence — see the repo's perf protocol). Run before and after
-//  DSP changes on the same machine and record the pair in PERF_LOG.md.
+//  DSP changes on the same machine and record the pair in PERF_LOG.jsonl.
 //
 
 import AVFoundation

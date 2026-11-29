@@ -19,7 +19,7 @@
 > the current implementation before using an entry.
 >
 > **The only citable perf numbers** come from on-device measurement — see
-> [`PERF_LOG.md`](../../PERF_LOG.md) / `PERF_LOG.jsonl` (Vision Pro benchmark
+> [`PERF_LOG.jsonl`](../PERF_LOG.jsonl) (Vision Pro benchmark
 > sweep). See also CONTRIBUTING.md → "Performance claims".
 
 ## Current acceleration status
@@ -161,7 +161,7 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 
 ### Resolution & Upscaling
 
-**Sub-native render + MetalFX spatial upscale (visionOS stereo)** — `MetalFXManager.swift:196-216`; `RendererRenderSupport.swift:785-786` — fragment renders to reduced `type2DArray`, per-eye `MTLFXSpatialScaler` reconstructs to drawable via cached views. — Raymarch cost ~scale²; the primary GPU saving when engaged. — **STATUS: 🟡 conditional** — gated on `resolutionScale < 0.999` (default 1.0). Wired and functional; not the default.
+**Sub-native render + MetalFX spatial upscale (visionOS stereo)** — `MetalFXManager.swift` was deleted (5f8a2814); visionOS no longer has a MetalFX path and its resolution is the compositor Render Quality. — **STATUS: ⚪ removed.**
 
 **MetalFX temporal upscaling preferred over spatial (Mac/iOS)** — `ViewportTemporalUpscaler.swift:163-192`; `RaymarchRenderView.swift:393-411` — motion-vector pass + `MTLFXTemporalScaler` accumulates Halton-jittered history using depth + per-pixel motion; spatial is fallback. — Better stability/detail than spatial at the same low scale → push render resolution lower. — **STATUS: 🟡 conditional** — `resolutionScale < 0.985` (default 1.0), Mac/iOS only.
 
@@ -169,7 +169,7 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 
 **Temporal input clamped to output/3** — `ViewportTemporalUpscaler.swift:22-24,73-80` — floors temporal input at `ceil(output/3)` so the lowest slider settings stay on the temporal (not spatial) path. — Keeps aggressive downscales on the higher-quality path. — **STATUS: 🟡 conditional** (temporal path only).
 
-**RCAS sharpening fused into the resolve pass + adaptive strength** — `Shaders.metal:2938-2984,3027-3032`; `RendererRenderSupport.swift:671-679` — 5-tap noise-adaptive sharpen inline in the MetalFX resolve; host ramps `rcasStrength = clamp((1-scale)/0.67)*0.95`; shader early-outs to a single nearest tap when 0. — Recovers upscale detail in an existing pass; skips the 5-tap when nothing to sharpen. — **STATUS: 🟡 conditional** — runs only on the MetalFX resolve path (`resolutionScale<0.999`); near native it is skipped (MetalFX off anyway).
+**RCAS sharpening fused into the resolve pass + adaptive strength** — deleted in 6b483dd2 with the old `Shaders.metal` resolve; there is no RCAS pass today (restore is tracked as SHARPNESS_CLEANUP_PLAN 2c). — **STATUS: ⚪ removed.**
 
 **16-px input bucketing + near-native (≥95%) skip** — `RendererRenderSupport.swift:809-838` — snaps MetalFX input to 16-px buckets; drops MetalFX entirely when input ≥95% of native. — Prevents per-slider-tick texture/scaler rebuilds and a no-benefit near-1× copy. — **STATUS: ✅ active as a guard** (runs whenever the upscale subsystem is evaluated).
 
