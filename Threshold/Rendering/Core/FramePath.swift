@@ -3,7 +3,6 @@ struct FramePhaseBreakdown {
     var inFlightWaitMs: Double = 0
     var handTrackingMs: Double = 0
     var settingsUpdateMs: Double = 0
-    var snapshotMs: Double = 0
     var updateGameStateMs: Double = 0
     var renderPathEncodeMs: Double = 0
     var snapshotAgeMs: Double = 0
