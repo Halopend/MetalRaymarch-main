@@ -68,6 +68,15 @@
 //                                          that miss, and log steps per ray over all
 //                                          pixels. Adds an atomic per pixel: for
 //                                          comparing step counts, not frame times.
+//    THRESHOLD_BENCHMARK_UPSCALE=temporal@0.34,spatial@0.25,basic@0.25
+//                                          with PNG_DIR: also capture each upscaler
+//                                          path; per-mode gpuMsMin/Avg and step
+//                                          counters land in the scene's JSON
+//                                          "upscale" array. Temporal scales the
+//                                          live path would raise are refused.
+//                                          Defaults the launch to f16.
+//    THRESHOLD_BENCHMARK_FORMAT=f16|bgra8  color format (default bgra8, or f16
+//                                          when UPSCALE is set).
 //    THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA
 //                                          also bake FC_CONE_COVERAGE_AA (not baked
 //                                          in shipped pipelines: rounding-level
@@ -349,9 +358,14 @@ enum MacBenchmarkHarness {
         // THRESHOLD_BENCHMARK_FORMAT=f16 renders in the shipping Mac/iPad surface
         // format (linear EDR rgba16Float) instead of the gate's historical
         // bgra8 sRGB; captures are clamped to SDR and sRGB-encoded on readback.
-        let colorFormat: MTLPixelFormat =
-            ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_FORMAT"] == "f16"
-                ? .rgba16Float : .bgra8Unorm_srgb
+        // A launch that requests upscale captures (THRESHOLD_BENCHMARK_UPSCALE)
+        // defaults to f16, because the upscalers ship in that format and the
+        // sRGB-era branches would otherwise be what gets measured. The format is
+        // per launch (pipelines are built for it), so that launch's native frames
+        // and PNG are f16 too; launches without UPSCALE (perf-gate) keep bgra8.
+        // THRESHOLD_BENCHMARK_FORMAT=bgra8 forces the historical format.
+        let colorFormat = benchmarkColorFormat(ProcessInfo.processInfo.environment)
+        log("color format \(colorFormat == .rgba16Float ? "f16 (rgba16Float)" : "bgra8 (bgra8Unorm_srgb)")")
         let layer = CAMetalLayer()
         layer.device = device
         layer.pixelFormat = colorFormat
@@ -401,6 +415,16 @@ enum MacBenchmarkHarness {
         }
         try? await Task.sleep(for: .milliseconds(200))
         exit(0)
+    }
+
+    static func benchmarkColorFormat(_ env: [String: String]) -> MTLPixelFormat {
+        switch env["THRESHOLD_BENCHMARK_FORMAT"] {
+        case "f16": return .rgba16Float
+        case "bgra8": return .bgra8Unorm_srgb
+        default:
+            let upscale = env["THRESHOLD_BENCHMARK_UPSCALE"] ?? ""
+            return upscale.isEmpty ? .bgra8Unorm_srgb : .rgba16Float
+        }
     }
 
     // MARK: - Plan mode (one launch, scene × config matrix)
@@ -826,7 +850,7 @@ enum MacBenchmarkHarness {
             log("  WARN \(genericFrames)/\(measured) measured frame(s) used the generic pipeline")
         }
 
-        let rec = makeRecord(preset: preset, gpu: gpu,
+        var rec = makeRecord(preset: preset, gpu: gpu,
                              cpuAvg: cpuSum / Double(max(measured, 1)),
                              iterAvg: stepN > 0 ? stepSum / Double(stepN) : 0,
                              frames: measured, w: job.width, h: job.height,
@@ -860,8 +884,9 @@ enum MacBenchmarkHarness {
                     log("  PNG write FAILED for '\(job.name)'")
                 }
             }
-            captureUpscaleVariants(job: job, dir: dir, appModel: appModel, renderer: renderer,
-                                   settings: settings, orbitStep: orbitStep)
+            let upscale = captureUpscaleVariants(job: job, dir: dir, appModel: appModel, renderer: renderer,
+                                                 settings: settings, orbitStep: orbitStep)
+            if !upscale.isEmpty { rec.upscale = upscale }
         }
 
         return BenchJobResult(
@@ -885,18 +910,37 @@ enum MacBenchmarkHarness {
     /// `THRESHOLD_BENCHMARK_UPSCALE_FRAMES` (default 32) frames first. With an
     /// orbit, the accumulation runs the orbit forward so its LAST frame lands on
     /// the native capture's pose — temporal then shows real motion handling.
+    /// Returns one record per requested variant (gpuMsMin/Avg and step counters
+    /// over the measured frames), written into the job's JSON metrics. A temporal
+    /// scale that `temporalInputSize` would raise is REFUSED (status "refused"),
+    /// not silently marched at the larger size.
     private static func captureUpscaleVariants(job: ResolvedJob, dir: String, appModel: AppModel,
                                                renderer: ViewportRenderer, settings: RenderSettings,
-                                               orbitStep: simd_quatf?) {
+                                               orbitStep: simd_quatf?) -> [PerfUpscaleRecord] {
         let env = ProcessInfo.processInfo.environment
-        guard let spec = env["THRESHOLD_BENCHMARK_UPSCALE"], !spec.isEmpty else { return }
+        guard let spec = env["THRESHOLD_BENCHMARK_UPSCALE"], !spec.isEmpty else { return [] }
         let frames = max(1, env["THRESHOLD_BENCHMARK_UPSCALE_FRAMES"].flatMap { Int($0) } ?? 32)
+        let formatName = benchmarkColorFormat(env) == .rgba16Float ? "f16" : "bgra8"
         let finalRotation = settings.worldRotation
+        var records: [PerfUpscaleRecord] = []
         for item in spec.split(separator: ",") {
             let parts = item.split(separator: "@")
             guard let mode = ViewportRenderer.BenchmarkUpscaler(rawValue: String(parts[0])),
                   let scale = parts.count > 1 ? Float(parts[1]) : 0.5, scale > 0, scale <= 1 else {
                 log("  WARN bad upscale spec '\(item)'"); continue
+            }
+            var record = PerfUpscaleRecord(mode: mode.rawValue, scale: scale, status: "ok",
+                                           colorFormat: formatName)
+            guard ViewportRenderer.benchmarkUpscaleHonorsScale(mode: mode, scale: scale,
+                                                               width: job.width, height: job.height) else {
+                let (tw, th) = ViewportRenderer.temporalInputSize(scale: scale, outputWidth: job.width,
+                                                                  outputHeight: job.height)
+                log(String(format: "  upscale %@@%.2f REFUSED: temporal would march %dx%d (raised from the requested scale; MetalFX max %.0fx, min short edge %d)",
+                           mode.rawValue, scale, tw, th, Double(ViewportTemporalUpscaler.maxScaleFactor),
+                           ViewportTemporalUpscaler.minimumInputShortEdge))
+                record.status = "refused"
+                records.append(record)
+                continue
             }
             var rotation = finalRotation
             if let orbitStep {
@@ -911,16 +955,40 @@ enum MacBenchmarkHarness {
                     guard frame > 0, let orbitStep else { return }
                     settings.worldRotation = simd_normalize(orbitStep * settings.worldRotation)
                 }) else {
-                log("  upscale \(mode.rawValue)@\(scale) FAILED"); continue
+                log("  upscale \(mode.rawValue)@\(scale) FAILED")
+                record.status = "failed"
+                records.append(record)
+                continue
             }
             let safe = job.name.replacingOccurrences(of: "/", with: "_")
             let path = (dir as NSString).appendingPathComponent("\(safe)-\(mode.rawValue)@\(scale).png")
             let wrote = writePNG(bytes: cap.bytes, width: job.width, height: job.height,
                                  bytesPerRow: cap.bytesPerRow, to: path)
-            log(String(format: "  upscale %@@%.2f input %dx%d → gpu %.2fms %@", mode.rawValue, scale,
-                       cap.input.width, cap.input.height, cap.gpuMs, wrote ? path : "PNG write FAILED"))
+            record.status = wrote ? "ok" : "png-failed"
+            record.png = wrote ? path : nil
+            record.inputWidth = cap.input.width
+            record.inputHeight = cap.input.height
+            record.measuredFrames = cap.measuredFrames
+            record.gpuMsAvg = cap.gpuMsAvg
+            record.gpuMsMin = cap.gpuMsMin
+            if cap.counters.avgSteps > 0 { record.iterationsAvg = cap.counters.avgSteps }
+            if cap.counters.allRaySteps > 0 {
+                record.allRayStepsAvg = cap.counters.allRaySteps
+                record.marchedMissesAvg = cap.counters.marchedMisses
+                record.missStepsAvg = cap.counters.missSteps
+            }
+            records.append(record)
+            log(String(format: "  upscale %@@%.2f input %dx%d → gpu min %.3fms avg %.3fms (%d frames) steps %.1f %@",
+                       mode.rawValue, scale, cap.input.width, cap.input.height, cap.gpuMsMin, cap.gpuMsAvg,
+                       cap.measuredFrames, cap.counters.avgSteps, wrote ? path : "PNG write FAILED"))
+            if cap.counters.allRaySteps > 0 {
+                log(String(format: "  upscale %@@%.2f → march evals per ray %.3f; misses that marched: %.0f rays, %.1f evals each",
+                           mode.rawValue, scale, cap.counters.allRaySteps, cap.counters.marchedMisses,
+                           cap.counters.missSteps))
+            }
         }
         settings.worldRotation = finalRotation
+        return records
     }
 
     private static func resolvePreset(named name: String, in all: [FractalPreset]) -> FractalPreset? {

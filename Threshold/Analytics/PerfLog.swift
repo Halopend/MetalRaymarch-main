@@ -112,6 +112,35 @@ struct PerfSceneRecord: Codable, Sendable {
     var gpuAllocatedBytesPeak: UInt64? = nil
     var fragmentSpecializationKey: String? = nil
     var pipelineVariant: String? = nil
+    /// Mac harness `THRESHOLD_BENCHMARK_UPSCALE` captures, one per requested
+    /// mode@scale (nil, and absent from the JSON, when none were requested).
+    var upscale: [PerfUpscaleRecord]? = nil
+}
+
+/// One upscaler capture of a benchmark scene: the same pose rendered through
+/// temporal / spatial / basic at a render scale. Timing and counters cover the
+/// capture's measured frames (second half of the accumulation run).
+struct PerfUpscaleRecord: Codable, Sendable {
+    var mode: String
+    var scale: Float
+    /// "ok", "refused" (temporal would march above the requested scale),
+    /// "failed" (scaler not ready / encode failure) or "png-failed".
+    var status: String
+    var colorFormat: String
+    var inputWidth: Int? = nil
+    var inputHeight: Int? = nil
+    var measuredFrames: Int? = nil
+    /// Whole-frame GPU time: raymarch + motion + upscaler + blit.
+    var gpuMsAvg: Double? = nil
+    var gpuMsMin: Double? = nil
+    /// Primary-march steps per hit ray (input-resolution rays).
+    var iterationsAvg: Double? = nil
+    /// `THRESHOLD_BENCHMARK_ALL_STEPS=1` only: evaluations per ray over every
+    /// input pixel, rays that missed after marching, and evaluations per miss.
+    var allRayStepsAvg: Double? = nil
+    var marchedMissesAvg: Double? = nil
+    var missStepsAvg: Double? = nil
+    var png: String? = nil
 }
 
 /// The raymarch acceleration techniques active during a run, recorded as its own

@@ -783,19 +783,30 @@ final class ViewportRenderer {
         commandBuffer.waitUntilCompleted()
 
         let gpuMs = max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0)
+        let c = collectSteps ? Self.decodeBenchCounters(benchBuffer) : BenchCounterReadout()
+        return (gpuMs, cpuEncodeMs, c.avgSteps, c.allRaySteps, c.missSteps, c.marchedMisses)
+    }
+
+    /// Per-frame readout of the bench counter words (zeros when not collected).
+    struct BenchCounterReadout {
+        /// Primary-march steps per HIT ray.
         var avgSteps = 0.0
+        /// `THRESHOLD_BENCHMARK_ALL_STEPS=1`: primary-march evaluations per ray, hit or not.
         var allRaySteps = 0.0
+        /// Evaluations per marched miss.
         var missSteps = 0.0
+        /// Rays that missed after marching.
         var marchedMisses = 0.0
-        if collectSteps {
-            let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: Self.benchCounterWords)
-            let hit = counters[1]
-            avgSteps = hit > 0 ? Double(counters[0]) / Double(hit) : 0
-            allRaySteps = counters[3] > 0 ? Double(counters[2]) / Double(counters[3]) : 0
-            marchedMisses = Double(counters[5])
-            missSteps = counters[5] > 0 ? Double(counters[4]) / Double(counters[5]) : 0
-        }
-        return (gpuMs, cpuEncodeMs, avgSteps, allRaySteps, missSteps, marchedMisses)
+    }
+
+    private static func decodeBenchCounters(_ benchBuffer: MTLBuffer) -> BenchCounterReadout {
+        let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: benchCounterWords)
+        let hit = counters[1]
+        return BenchCounterReadout(
+            avgSteps: hit > 0 ? Double(counters[0]) / Double(hit) : 0,
+            allRaySteps: counters[3] > 0 ? Double(counters[2]) / Double(counters[3]) : 0,
+            missSteps: counters[5] > 0 ? Double(counters[4]) / Double(counters[5]) : 0,
+            marchedMisses: Double(counters[5]))
     }
 
     /// Perf-measurement path: renders into cached `.private` targets (no CPU
@@ -904,19 +915,52 @@ final class ViewportRenderer {
         case temporal, spatial, basic
     }
 
+    /// Result of `captureUpscaledBenchmarkBytes`. GPU times and counter
+    /// averages cover the measured frames (the second half of the run); GPU
+    /// time spans the whole frame (raymarch + motion + upscaler + blit).
+    struct BenchmarkUpscaleCapture {
+        var bytes: Data
+        var bytesPerRow: Int
+        var gpuMsAvg: Double
+        var gpuMsMin: Double
+        var measuredFrames: Int
+        var input: MetalFXSize
+        /// Averages of the per-frame counter readouts over the measured frames
+        /// (all zero unless step collection is armed).
+        var counters: BenchCounterReadout
+    }
+
+    /// True when the harness may capture `mode` at `scale` for a
+    /// `width`×`height` output without marching more pixels than requested:
+    /// temporal is refused where `temporalInputSize` would raise the scale
+    /// (the live path falls back to spatial/basic there instead).
+    static func benchmarkUpscaleHonorsScale(mode: BenchmarkUpscaler, scale: Float,
+                                            width: Int, height: Int) -> Bool {
+        guard mode == .temporal else { return true }
+        let inputWidth = max(1, Int((Float(width) * scale).rounded()))
+        let inputHeight = max(1, Int((Float(height) * scale).rounded()))
+        return temporalFitsRequestedScale(scale, inputWidth: inputWidth, inputHeight: inputHeight)
+    }
+
     /// Upscaler-quality capture: renders `frames` consecutive frames through the
     /// SAME passes `draw` uses for `mode` (low-resolution raymarch → motion →
     /// MetalFX → blit) into a CPU-readable output at `width`×`height`, and returns
-    /// the last frame's BGRA8 bytes plus the average GPU time of the measured
-    /// frames. Temporal needs several frames to accumulate jittered history; the
-    /// harness compares the result against a native capture of the same pose.
-    /// `beforeFrame` lets the caller move the camera between frames. Blocks until
-    /// the scaler for this size is built (≤ 30 s). Animation time is pinned.
+    /// the last frame's BGRA8 bytes plus GPU time and step counters of the
+    /// measured frames. Temporal needs several frames to accumulate jittered
+    /// history; the harness compares the result against a native capture of the
+    /// same pose. `beforeFrame` lets the caller move the camera between frames.
+    /// Blocks until the scaler for this size is built (≤ 30 s). Animation time is
+    /// pinned. Returns nil for a temporal scale the live path would not serve
+    /// (see `benchmarkUpscaleHonorsScale`).
     func captureUpscaledBenchmarkBytes(appModel: AppModel, width: Int, height: Int,
                                        scale: Float, mode: BenchmarkUpscaler, frames: Int,
                                        beforeFrame: (Int) -> Void = { _ in })
-        -> (bytes: Data, bytesPerRow: Int, gpuMs: Double, input: MetalFXSize)? {
+        -> BenchmarkUpscaleCapture? {
         guard width > 0, height > 0, frames > 0 else { return nil }
+        guard Self.benchmarkUpscaleHonorsScale(mode: mode, scale: scale, width: width, height: height) else {
+            print("Threshold bench: temporal@\(scale) refused for \(width)x\(height) (input would be raised)")
+            return nil
+        }
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil,
               let blitPipelineState else { return nil }
         benchFixedTime = 5.0
@@ -979,14 +1023,19 @@ final class ViewportRenderer {
         guard let output = device.makeTexture(descriptor: od) else { return nil }
 
         hasPreviousMotionMatrices = false
+        let collectSteps = BenchmarkManager.shared.shouldCollectSteps
         var gpuTotal = 0.0
+        var gpuMin = Double.infinity
         var gpuCount = 0
+        var counterSum = BenchCounterReadout()
         for frame in 0..<frames {
             beforeFrame(frame)
             advanceTemporalJitter(active: mode == .temporal)
             let frameSlot = uniformBufferIndex
             let uniformBuffer = uniformBuffers[frameSlot]
             uniformBufferIndex = (uniformBufferIndex + 1) % uniformBuffers.count
+            let benchBuffer = benchCounterBuffers[frameSlot]
+            if collectSteps { memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * Self.benchCounterWords) }
             var blitParams = writeUniforms(to: uniformBuffer, appModel: appModel,
                                            frame: prepareSceneFrame(appModel: appModel, benchmark: true),
                                            deferEdgeDetection: true)
@@ -996,7 +1045,7 @@ final class ViewportRenderer {
                                                                storeDepth: mode == .temporal)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: descriptor, pipeline: pipeline,
                                      uniformBuffer: uniformBuffer,
-                                     benchBuffer: benchCounterBuffers[frameSlot]) else { return nil }
+                                     benchBuffer: benchBuffer) else { return nil }
             switch mode {
             case .temporal:
                 guard let motion, let motionPipelineState,
@@ -1016,13 +1065,29 @@ final class ViewportRenderer {
             commandBuffer.waitUntilCompleted()
             // Average the second half: the first frames pay one-time costs.
             if frame >= frames / 2 {
-                gpuTotal += max(0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000)
+                let gpuMs = max(0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000)
+                gpuTotal += gpuMs
+                gpuMin = min(gpuMin, gpuMs)
                 gpuCount += 1
+                if collectSteps {
+                    let c = Self.decodeBenchCounters(benchBuffer)
+                    counterSum.avgSteps += c.avgSteps
+                    counterSum.allRaySteps += c.allRaySteps
+                    counterSum.missSteps += c.missSteps
+                    counterSum.marchedMisses += c.marchedMisses
+                }
             }
         }
 
-        return (Self.readbackBGRA8(output), width * 4, gpuTotal / Double(max(gpuCount, 1)),
-                MetalFXSize(width: color.width, height: color.height))
+        let n = Double(max(gpuCount, 1))
+        return BenchmarkUpscaleCapture(
+            bytes: Self.readbackBGRA8(output), bytesPerRow: width * 4,
+            gpuMsAvg: gpuTotal / n, gpuMsMin: gpuCount > 0 ? gpuMin : 0,
+            measuredFrames: gpuCount,
+            input: MetalFXSize(width: color.width, height: color.height),
+            counters: BenchCounterReadout(
+                avgSteps: counterSum.avgSteps / n, allRaySteps: counterSum.allRaySteps / n,
+                missSteps: counterSum.missSteps / n, marchedMisses: counterSum.marchedMisses / n))
     }
 
     func draw(appModel: AppModel) {
