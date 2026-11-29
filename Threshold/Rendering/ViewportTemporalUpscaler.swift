@@ -4,8 +4,11 @@ import Metal
 import MetalFX
 import Synchronization
 import simd
+#if os(iOS)
+import os
+#endif
 
-/// macOS-only MetalFX *temporal* upscaler — the Stage B sibling of
+/// Mac/iOS MetalFX *temporal* upscaler — the Stage B sibling of
 /// `ViewportSpatialUpscaler`. Where the spatial scaler resolves a single frame, the
 /// temporal scaler accumulates sub-pixel-jittered history using a depth buffer
 /// and per-pixel motion vectors, giving markedly better stability/detail at low
@@ -83,6 +86,11 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         /// Descriptor/allocation failures are negative-cached for this output
         /// size so an unsupported configuration is not rebuilt every frame.
         var failedKeys: Set<Key> = []
+        /// Keys refused for lack of memory headroom (iOS) and the uptime after
+        /// which they may be tried again. Headroom is transient (launch
+        /// prewarm, a background spike), so it must not become a permanent
+        /// `failedKeys` entry that turns temporal off for the session.
+        var headroomRetryAfter: [Key: TimeInterval] = [:]
         var useCounter = 0
         /// The key `prepare` last returned — `encode` consumes its reset flag.
         var activeKey: Key?
@@ -115,7 +123,15 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     /// so the linear round-trip matches the spatial path.
     private let outputFormat: MTLPixelFormat
     private let state = Mutex<State>(State())
+    /// Each pooled entry pins a full-resolution output plus MetalFX's private
+    /// full-resolution history. On iOS that set for an rgba16Float iPad drawable
+    /// is hundreds of MB, and four of them are what made iPads fail MetalFX's
+    /// history allocation (`mach_vm_allocate` 0x4); keep one there.
+    #if os(iOS)
+    private let maxPoolSize = 1
+    #else
     private let maxPoolSize = 4
+    #endif
     /// The one thread scaler builds may occupy (see header).
     private let buildQueue = DispatchQueue(
         label: "com.polinate.threshold.mac-mfx-build", qos: .userInitiated)
@@ -180,6 +196,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                 s.currentOutput = out
                 s.entries.removeAll()
                 s.failedKeys.removeAll()
+                s.headroomRetryAfter.removeAll()
             }
 
             // Age the in-flight build; report a wedge exactly once per build.
@@ -209,6 +226,14 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                 s.wanted = nil
                 s.activeKey = nil
                 return (nil, false, reportStall)
+            }
+            if let retryAt = s.headroomRetryAfter[key] {
+                guard ProcessInfo.processInfo.systemUptime >= retryAt else {
+                    s.wanted = nil
+                    s.activeKey = nil
+                    return (nil, false, reportStall)
+                }
+                s.headroomRetryAfter[key] = nil
             }
 
             // Miss: latest-wins — overwrite whatever stale size a fast drag
@@ -294,8 +319,16 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
             }
             guard let key = next else { return }
 
+            #if os(iOS)
+            // Release every pooled configuration except the one on screen
+            // BEFORE allocating the next, keeping the peak at two sets.
+            state.withLock { s in
+                s.entries = s.entries.filter { $0.key == s.activeKey }
+            }
+            #endif
+
             let started = ProcessInfo.processInfo.systemUptime
-            let built = build(key: key)
+            let outcome = build(key: key)
             let seconds = ProcessInfo.processInfo.systemUptime - started
             if seconds > 5 {
                 print("""
@@ -310,7 +343,15 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                 s.inFlightAge = 0
                 // Discard a build that raced a resize (stale output).
                 guard s.currentOutput == SIMD2(key.outW, key.outH) else { return }
-                guard let built else {
+                let built: Pass
+                switch outcome {
+                case .built(let pass):
+                    built = pass
+                case .noHeadroom:
+                    s.headroomRetryAfter[key] = ProcessInfo.processInfo.systemUptime
+                        + Self.headroomRetryInterval
+                    return
+                case .unsupported:
                     s.failedKeys.insert(key)
                     return
                 }
@@ -326,7 +367,55 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         }
     }
 
-    private func build(key: Key) -> Pass? {
+    /// Rough upper bound of what one configuration allocates: our four textures
+    /// plus MetalFX's private history (assumed ~3 more output-sized float
+    /// surfaces; Apple does not publish the figure).
+    static func estimatedBytes(inputWidth: Int, inputHeight: Int,
+                               outputWidth: Int, outputHeight: Int,
+                               colorFormat: MTLPixelFormat) -> Int {
+        let colorBytes = colorFormat == .rgba16Float ? 8 : 4
+        let inputPixels = inputWidth * inputHeight
+        let outputPixels = outputWidth * outputHeight
+        // Input color + depth32 + motion rg16F, then output + history.
+        return inputPixels * (colorBytes + 4 + 4) + outputPixels * colorBytes * 4
+    }
+
+    /// iOS only: refuse a build that would leave the process near its memory
+    /// limit; the caller then stays on the spatial scaler. `os_proc_available_memory`
+    /// is what remains before the jetsam limit; require twice the estimate so
+    /// the transient overlap with the outgoing pooled entry also fits.
+    private func hasMemoryHeadroom(for key: Key) -> Bool {
+        #if os(iOS)
+        let needed = Self.estimatedBytes(inputWidth: key.inW, inputHeight: key.inH,
+                                         outputWidth: key.outW, outputHeight: key.outH,
+                                         colorFormat: colorFormat)
+        let available = Int(os_proc_available_memory())
+        guard available >= needed * 2 else {
+            print("⚠️ iOS temporal scaler skipped: needs ~\(needed >> 20) MB, "
+                  + "\(available >> 20) MB available; spatial until a retry in \(Int(Self.headroomRetryInterval)) s")
+            return false
+        }
+        #endif
+        return true
+    }
+
+    private enum BuildOutcome {
+        case built(Pass)
+        /// Transient: retried after `headroomRetryInterval`.
+        case noHeadroom
+        /// Deterministic descriptor/allocation failure: negative-cached.
+        case unsupported
+    }
+
+    private static let headroomRetryInterval: TimeInterval = 3
+
+    private func build(key: Key) -> BuildOutcome {
+        guard hasMemoryHeadroom(for: key) else { return .noHeadroom }
+        guard let pass = makePass(key: key) else { return .unsupported }
+        return .built(pass)
+    }
+
+    private func makePass(key: Key) -> Pass? {
         let descriptor = MTLFXTemporalScalerDescriptor()
         descriptor.inputWidth = key.inW
         descriptor.inputHeight = key.inH

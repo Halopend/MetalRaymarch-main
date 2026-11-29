@@ -346,16 +346,22 @@ enum MacBenchmarkHarness {
 
         guard let device = MTLCreateSystemDefaultDevice() else { log("FATAL no Metal device"); exit(2) }
 
+        // THRESHOLD_BENCHMARK_FORMAT=f16 renders in the shipping Mac/iPad surface
+        // format (linear EDR rgba16Float) instead of the gate's historical
+        // bgra8 sRGB; captures are clamped to SDR and sRGB-encoded on readback.
+        let colorFormat: MTLPixelFormat =
+            ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_FORMAT"] == "f16"
+                ? .rgba16Float : .bgra8Unorm_srgb
         let layer = CAMetalLayer()
         layer.device = device
-        layer.pixelFormat = .bgra8Unorm_srgb
+        layer.pixelFormat = colorFormat
         let inputController = ViewportInputAccumulator()
         guard let renderer = ViewportRenderer(
             device: device,
             appModel: appModel,
             inputController: inputController,
             metalLayer: layer,
-            colorPixelFormat: .bgra8Unorm_srgb,
+            colorPixelFormat: colorFormat,
             depthPixelFormat: .depth32Float,
             clearColor: MTLClearColor(red: 0.005, green: 0.006, blue: 0.008, alpha: 1.0)) else {
             log("FATAL renderer init failed"); exit(3)
@@ -854,6 +860,8 @@ enum MacBenchmarkHarness {
                     log("  PNG write FAILED for '\(job.name)'")
                 }
             }
+            captureUpscaleVariants(job: job, dir: dir, appModel: appModel, renderer: renderer,
+                                   settings: settings, orbitStep: orbitStep)
         }
 
         return BenchJobResult(
@@ -869,6 +877,50 @@ enum MacBenchmarkHarness {
                 ablate: job.ablate),
             metrics: rec,
             png: pngPath)
+    }
+
+    /// `THRESHOLD_BENCHMARK_UPSCALE=temporal@0.5,spatial@0.5,basic@0.5`: after the
+    /// native PNG, capture the same pose through each upscaler path at the given
+    /// render scale (`<job>-<mode>@<scale>.png`), accumulating
+    /// `THRESHOLD_BENCHMARK_UPSCALE_FRAMES` (default 32) frames first. With an
+    /// orbit, the accumulation runs the orbit forward so its LAST frame lands on
+    /// the native capture's pose — temporal then shows real motion handling.
+    private static func captureUpscaleVariants(job: ResolvedJob, dir: String, appModel: AppModel,
+                                               renderer: ViewportRenderer, settings: RenderSettings,
+                                               orbitStep: simd_quatf?) {
+        let env = ProcessInfo.processInfo.environment
+        guard let spec = env["THRESHOLD_BENCHMARK_UPSCALE"], !spec.isEmpty else { return }
+        let frames = max(1, env["THRESHOLD_BENCHMARK_UPSCALE_FRAMES"].flatMap { Int($0) } ?? 32)
+        let finalRotation = settings.worldRotation
+        for item in spec.split(separator: ",") {
+            let parts = item.split(separator: "@")
+            guard let mode = ViewportRenderer.BenchmarkUpscaler(rawValue: String(parts[0])),
+                  let scale = parts.count > 1 ? Float(parts[1]) : 0.5, scale > 0, scale <= 1 else {
+                log("  WARN bad upscale spec '\(item)'"); continue
+            }
+            var rotation = finalRotation
+            if let orbitStep {
+                for _ in 0..<(frames - 1) { rotation = simd_normalize(orbitStep.inverse * rotation) }
+            }
+            settings.worldRotation = rotation
+            settings.benchFreezeAnimationPhases()
+            guard let cap = renderer.captureUpscaledBenchmarkBytes(
+                appModel: appModel, width: job.width, height: job.height,
+                scale: scale, mode: mode, frames: frames,
+                beforeFrame: { frame in
+                    guard frame > 0, let orbitStep else { return }
+                    settings.worldRotation = simd_normalize(orbitStep * settings.worldRotation)
+                }) else {
+                log("  upscale \(mode.rawValue)@\(scale) FAILED"); continue
+            }
+            let safe = job.name.replacingOccurrences(of: "/", with: "_")
+            let path = (dir as NSString).appendingPathComponent("\(safe)-\(mode.rawValue)@\(scale).png")
+            let wrote = writePNG(bytes: cap.bytes, width: job.width, height: job.height,
+                                 bytesPerRow: cap.bytesPerRow, to: path)
+            log(String(format: "  upscale %@@%.2f input %dx%d → gpu %.2fms %@", mode.rawValue, scale,
+                       cap.input.width, cap.input.height, cap.gpuMs, wrote ? path : "PNG write FAILED"))
+        }
+        settings.worldRotation = finalRotation
     }
 
     private static func resolvePreset(named name: String, in all: [FractalPreset]) -> FractalPreset? {
