@@ -438,11 +438,12 @@ struct SceneQualityState: Codable, Equatable, Sendable {
 /// How the Mac/iOS viewport turns a reduced-resolution render into the
 /// displayed image when Definition is below full size.
 enum ViewportUpscalerMode: String, Codable, CaseIterable, Sendable {
-    /// MetalFX temporal where it can serve the exact Definition, otherwise the
-    /// basic single-frame upscale.
+    /// Basic while the fractal's geometry is changing (temporal history is
+    /// useless then), MetalFX temporal once it holds still and the Definition
+    /// is one MetalFX can serve.
     case automatic
-    /// Apple's MetalFX temporal scaler only (same fallback as automatic; kept
-    /// distinct so `automatic` can change its choice later).
+    /// Apple's MetalFX temporal scaler whenever it can serve the Definition,
+    /// even while geometry animates (its history then resets every frame).
     case metalFX
     /// Threshold's own temporal resolve: works at every Definition.
     case threshold
@@ -460,8 +461,8 @@ enum ViewportUpscalerMode: String, Codable, CaseIterable, Sendable {
 
     var summary: String {
         switch self {
-        case .automatic: "Uses MetalFX Temporal when Definition is 33% or higher, otherwise Basic."
-        case .metalFX: "Apple's temporal upscaler. Builds detail over several frames. Needs Definition of 33% or higher."
+        case .automatic: "Basic while the fractal is changing shape, MetalFX Temporal once it holds still (Definition 33% or higher)."
+        case .metalFX: "Apple's temporal upscaler, always. Builds detail over several frames while the shape holds still. Needs Definition of 33% or higher."
         case .threshold: "Threshold's own temporal upscaler. Builds detail over several frames at any Definition. Experimental."
         case .basic: "Sharpened single-frame upscale. No history, so nothing can ghost, but less detail."
         }

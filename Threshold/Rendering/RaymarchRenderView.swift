@@ -614,6 +614,8 @@ final class ViewportRenderer {
     /// frame when the presentation path is unchanged.
     private var publishedUpscalerPath: String?
     private var temporalInvalidationKey: TemporalInvalidationKey?
+    /// Upscaled frames rendered since the geometry last changed.
+    private var geometryQuietFrames = Int.max
 
     // Shared music-reactive engine — same type used by the visionOS `Renderer`,
     // so the response-curve / LFO / dispatch math lives in exactly one place.
@@ -914,9 +916,10 @@ final class ViewportRenderer {
     }
 
     /// Upscaler path the headless harness can force for a quality capture.
-    /// `temporal` is MetalFX, `threshold` is `ViewportTemporalResolver`.
+    /// `temporal` is MetalFX, `threshold` is `ViewportTemporalResolver`,
+    /// `automatic` re-picks per frame exactly as the live Automatic setting.
     enum BenchmarkUpscaler: String, CaseIterable {
-        case temporal, threshold, basic
+        case temporal, threshold, basic, automatic
     }
 
     /// Low-resolution render target for one upscaled frame: MetalFX temporal
@@ -1015,13 +1018,21 @@ final class ViewportRenderer {
                                                outputWidth: width, outputHeight: height)
             case .basic:
                 resolved = basicLowResPass(inputWidth: inputWidth, inputHeight: inputHeight)
+            case .automatic:
+                // Wait for the MetalFX scaler so a still capture is not
+                // silently Basic; the pass itself is re-picked every frame.
+                let (tw, th) = Self.temporalInputSize(scale: scale, outputWidth: width, outputHeight: height)
+                resolved = temporalLowResPass(inputWidth: tw, inputHeight: th,
+                                              outputWidth: width, outputHeight: height)
             }
             if resolved == nil { Thread.sleep(forTimeInterval: 0.02) }
         }
-        guard let lowResPass = resolved else {
+        guard var lowResPass = resolved else {
             print("Threshold bench: \(mode.rawValue) upscaler not ready for \(width)x\(height) @ \(scale)")
             return nil
         }
+        geometryQuietFrames = Int.max
+        var wasTemporal = false
 
         let od = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: colorPixelFormat, width: width, height: height, mipmapped: false)
@@ -1037,6 +1048,12 @@ final class ViewportRenderer {
         var counterSum = BenchCounterReadout()
         for frame in 0..<frames {
             beforeFrame(frame)
+            updateTemporalInvalidationState(settings: appModel.renderSettings.snapshot())
+            if mode == .automatic {
+                guard let pass = upscaledLowResPass(mode: .automatic, scale: scale,
+                                                    outputWidth: width, outputHeight: height) else { return nil }
+                lowResPass = pass
+            }
             advanceTemporalJitter(input: lowResPass.isTemporal ? lowResPass.content : nil)
             let frameSlot = uniformBufferIndex
             let uniformBuffer = uniformBuffers[frameSlot]
@@ -1053,7 +1070,8 @@ final class ViewportRenderer {
                                       pipeline: pipeline, blitPipeline: blitPipelineState,
                                       uniformBuffer: uniformBuffer, benchBuffer: benchBuffer,
                                       destination: output, blitParams: &blitParams,
-                                      forceReset: frame == 0) else { return nil }
+                                      forceReset: frame == 0 || !wasTemporal) else { return nil }
+            wasTemporal = lowResPass.isTemporal
             commandBuffer.commit()
             commandBuffer.waitUntilCompleted()
             // Average the second half: the first frames pay one-time costs.
@@ -1137,34 +1155,10 @@ final class ViewportRenderer {
             // additional speedup because the hidden controller was already at its
             // floor. An automatic governor can return behind an explicit Auto UI
             // that also reports the actual scale.
-            let effectiveScale = resolutionScale
-            let inputWidth = max(1, Int((Float(drawableWidth) * effectiveScale).rounded()))
-            let inputHeight = max(1, Int((Float(drawableHeight) * effectiveScale).rounded()))
-            // MetalFX temporal supports at most 3× and rejects a short edge
-            // below its minimum. Raise one shared scale factor instead of clamping
-            // width/height independently, which distorted the input aspect ratio
-            // for small or unusually wide windows.
-            let (temporalInputWidth, temporalInputHeight) = Self.temporalInputSize(
-                scale: effectiveScale, outputWidth: drawableWidth, outputHeight: drawableHeight)
-            let upscalerMode = sceneFrame.settings.upscalerMode
-            if upscalerMode == .threshold,
-               let pass = thresholdLowResPass(inputWidth: inputWidth, inputHeight: inputHeight,
-                                              outputWidth: drawableWidth, outputHeight: drawableHeight) {
-                lowResPass = pass
-            } else if upscalerMode != .basic, upscalerMode != .threshold,
-               Self.temporalUpscalingEnabled,
-               Self.temporalFitsRequestedScale(effectiveScale,
-                                               inputWidth: inputWidth, inputHeight: inputHeight),
-               let pass = temporalLowResPass(inputWidth: temporalInputWidth,
-                                             inputHeight: temporalInputHeight,
-                                             outputWidth: drawableWidth,
-                                             outputHeight: drawableHeight) {
-                lowResPass = pass
-            } else {
-                // Preserve the requested raymarch budget below MetalFX's size
-                // limits and while a temporal scaler is being built asynchronously.
-                lowResPass = basicLowResPass(inputWidth: inputWidth, inputHeight: inputHeight)
-            }
+            updateTemporalInvalidationState(settings: sceneFrame.settings)
+            lowResPass = upscaledLowResPass(mode: sceneFrame.settings.upscalerMode,
+                                            scale: resolutionScale,
+                                            outputWidth: drawableWidth, outputHeight: drawableHeight)
         }
         let isTemporal = lowResPass?.isTemporal ?? false
 
@@ -1362,6 +1356,53 @@ final class ViewportRenderer {
 
         commandBuffer.present(drawable)
         commandBuffer.commit()
+    }
+
+    /// Frames the geometry must hold still before Automatic returns to temporal
+    /// upscaling (a quarter second at 60 fps): long enough that a slow or
+    /// stepped animation does not flip between the two paths.
+    static let temporalRearmFrames = 15
+
+    /// Picks the low-resolution pass for `mode` at the user's exact `scale`.
+    ///
+    /// Temporal accumulation only pays off while the image is coherent from
+    /// frame to frame. Camera motion is (motion vectors reproject it); a
+    /// changing fractal is not: measured 2026-11-29, both MetalFX and the
+    /// Threshold resolve score at or below the single-frame Basic upscale while
+    /// geometry animates, whether their history is reset or kept, and cost
+    /// more. So Automatic renders Basic while geometry is changing and returns
+    /// to MetalFX once it has held still. An explicit MetalFX or Threshold
+    /// choice is honoured (its history resets on every changed frame).
+    private func upscaledLowResPass(mode: ViewportUpscalerMode, scale: Float,
+                                    outputWidth: Int, outputHeight: Int) -> LowResPass? {
+        let inputWidth = max(1, Int((Float(outputWidth) * scale).rounded()))
+        let inputHeight = max(1, Int((Float(outputHeight) * scale).rounded()))
+        switch mode {
+        case .threshold:
+            if let pass = thresholdLowResPass(inputWidth: inputWidth, inputHeight: inputHeight,
+                                              outputWidth: outputWidth, outputHeight: outputHeight) {
+                return pass
+            }
+        case .automatic where geometryQuietFrames < Self.temporalRearmFrames:
+            break
+        case .automatic, .metalFX:
+            // MetalFX temporal supports at most 3× and rejects a short edge
+            // below its minimum; `temporalInputSize` only rounds (see
+            // `temporalFitsRequestedScale`), it never raises the scale here.
+            let (temporalWidth, temporalHeight) = Self.temporalInputSize(
+                scale: scale, outputWidth: outputWidth, outputHeight: outputHeight)
+            if Self.temporalUpscalingEnabled,
+               Self.temporalFitsRequestedScale(scale, inputWidth: inputWidth, inputHeight: inputHeight),
+               let pass = temporalLowResPass(inputWidth: temporalWidth, inputHeight: temporalHeight,
+                                             outputWidth: outputWidth, outputHeight: outputHeight) {
+                return pass
+            }
+        case .basic:
+            break
+        }
+        // Basic preserves the requested raymarch budget below MetalFX's size
+        // limits, while a scaler builds, and while geometry animates.
+        return basicLowResPass(inputWidth: inputWidth, inputHeight: inputHeight)
     }
 
     /// The MetalFX temporal pass for these sizes, or nil when the motion pipeline
@@ -1997,7 +2038,6 @@ final class ViewportRenderer {
                                              currentTime: now)
 
         let snapshot = frame.settings
-        updateTemporalInvalidationState(settings: snapshot)
         // benchFixedTime pins animation time for the harness's PNG-capture frame so
         // visual-regression diffs are deterministic (color cycles/warps otherwise
         // land at a run-dependent phase). nil in normal use and for perf frames.
@@ -2044,16 +2084,26 @@ final class ViewportRenderer {
         return blitParams
     }
 
+    /// Once per upscaled frame, before the pass is chosen: resets temporal
+    /// history when the geometry changed and counts the frames since it last
+    /// did (`geometryQuietFrames`).
     private func updateTemporalInvalidationState(settings: RenderSettingsSnapshot) {
         let newKey = TemporalInvalidationKey(settings: settings)
+        var changed = false
         if let oldKey = temporalInvalidationKey, oldKey != newKey {
-            temporalUpscaler.requestReset(); temporalResolver.requestReset()
             hasPreviousMotionMatrices = false
+            changed = true
         }
         temporalInvalidationKey = newKey
 
         if settings.geometryState != .stable || settings.isGeometryGestureActive {
+            changed = true
+        }
+        if changed {
             temporalUpscaler.requestReset(); temporalResolver.requestReset()
+            geometryQuietFrames = 0
+        } else if geometryQuietFrames < Int.max {
+            geometryQuietFrames += 1
         }
     }
 
