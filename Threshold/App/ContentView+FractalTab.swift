@@ -1403,7 +1403,8 @@ extension ContentView {
     private var performanceQualityControls: some View {
         // ── Detail/Framerate Budget ──
         // Mac/iOS use this as the MetalFX input scale. visionOS uses compositor
-        // Render Quality instead.
+        // Render Quality instead; the separate MetalFX spatial path is disabled
+        // on headset because it looks worse and has caused crashes.
         #if os(macOS) || os(iOS)
         VStack(alignment: .leading, spacing: 8) {
             HStack {

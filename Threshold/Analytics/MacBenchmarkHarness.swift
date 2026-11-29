@@ -68,35 +68,6 @@
 //                                          that miss, and log steps per ray over all
 //                                          pixels. Adds an atomic per pixel: for
 //                                          comparing step counts, not frame times.
-//    THRESHOLD_BENCHMARK_UPSCALE=temporal@0.34,threshold@0.25,basic@0.25
-//                                          (temporal = MetalFX, threshold =
-//                                          Threshold's own temporal resolve)
-//                                          with PNG_DIR: also capture each upscaler
-//                                          path; per-mode gpuMsMin/Avg and step
-//                                          counters land in the scene's JSON
-//                                          "upscale" array. Temporal scales the
-//                                          live path would raise are refused;
-//                                          spatial@ (MetalFX spatial, removed) is
-//                                          logged as unsupported and skipped.
-//                                          Defaults the launch to f16.
-//    THRESHOLD_BENCHMARK_UPSCALE_ANIMATE=live|settled
-//                                          live: advance the scene's colour and
-//                                          light phases 1/60 s per captured frame
-//                                          (and add UPSCALE_MORPH to fractalScale
-//                                          per frame, ending on the scene's value).
-//                                          settled: capture the same final state
-//                                          still; the reference for live.
-//    THRESHOLD_BENCHMARK_BASIC_FILTER=catmullrom
-//                                          Catmull-Rom on the basic upscale path
-//                                          instead of the default edge-adaptive
-//                                          filter (A/B).
-//    THRESHOLD_BENCHMARK_SHARPEN=0.5       RCAS sharpen strength (0...1) for the
-//                                          temporal upscale captures (default: the
-//                                          Sharpen control's default, 0.5, so a
-//                                          persisted user setting never leaks in).
-//                                          Basic captures are never sharpened.
-//    THRESHOLD_BENCHMARK_FORMAT=f16|bgra8  color format (default bgra8, or f16
-//                                          when UPSCALE is set).
 //    THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA
 //                                          also bake FC_CONE_COVERAGE_AA (not baked
 //                                          in shipped pipelines: rounding-level
@@ -278,13 +249,6 @@ enum MacBenchmarkHarness {
         log("  applied QC override \(pairs.map { "\($0.0)=\($0.1)" }.joined(separator: ","))")
     }
 
-    /// `THRESHOLD_BENCHMARK_SHARPEN`, clamped to the Sharpen control's range.
-    static var benchmarkSharpenStrength: Float {
-        let raw = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_SHARPEN"].flatMap(Float.init)
-            ?? ControlCatalog.sharpenStrength.defaultValue
-        return ControlCatalog.sharpenStrength.clamp(raw)
-    }
-
     private static func log(_ s: String) {
         FileHandle.standardError.write(Data("🏁 [bench] \(s)\n".utf8))
     }
@@ -382,27 +346,16 @@ enum MacBenchmarkHarness {
 
         guard let device = MTLCreateSystemDefaultDevice() else { log("FATAL no Metal device"); exit(2) }
 
-        // THRESHOLD_BENCHMARK_FORMAT=f16 renders in the shipping Mac/iPad surface
-        // format (linear EDR rgba16Float) instead of the gate's historical
-        // bgra8 sRGB; captures are clamped to SDR and sRGB-encoded on readback.
-        // A launch that requests upscale captures (THRESHOLD_BENCHMARK_UPSCALE)
-        // defaults to f16, because the upscalers ship in that format and the
-        // sRGB-era branches would otherwise be what gets measured. The format is
-        // per launch (pipelines are built for it), so that launch's native frames
-        // and PNG are f16 too; launches without UPSCALE (perf-gate) keep bgra8.
-        // THRESHOLD_BENCHMARK_FORMAT=bgra8 forces the historical format.
-        let colorFormat = benchmarkColorFormat(ProcessInfo.processInfo.environment)
-        log("color format \(colorFormat == .rgba16Float ? "f16 (rgba16Float)" : "bgra8 (bgra8Unorm_srgb)")")
         let layer = CAMetalLayer()
         layer.device = device
-        layer.pixelFormat = colorFormat
+        layer.pixelFormat = .bgra8Unorm_srgb
         let inputController = ViewportInputAccumulator()
         guard let renderer = ViewportRenderer(
             device: device,
             appModel: appModel,
             inputController: inputController,
             metalLayer: layer,
-            colorPixelFormat: colorFormat,
+            colorPixelFormat: .bgra8Unorm_srgb,
             depthPixelFormat: .depth32Float,
             clearColor: MTLClearColor(red: 0.005, green: 0.006, blue: 0.008, alpha: 1.0)) else {
             log("FATAL renderer init failed"); exit(3)
@@ -419,7 +372,6 @@ enum MacBenchmarkHarness {
         let settings = appModel.renderSettings
         settings.resolutionScale = 1.0
         settings.tileSize = 0
-        settings.sharpenStrength = Self.benchmarkSharpenStrength
         // Snap scene loads instead of the user's eased transition: an ease still
         // mid-flight when measurement starts makes both the perf numbers (march
         // steps drift run-to-run) and the PNG capture nondeterministic.
@@ -443,16 +395,6 @@ enum MacBenchmarkHarness {
         }
         try? await Task.sleep(for: .milliseconds(200))
         exit(0)
-    }
-
-    static func benchmarkColorFormat(_ env: [String: String]) -> MTLPixelFormat {
-        switch env["THRESHOLD_BENCHMARK_FORMAT"] {
-        case "f16": return .rgba16Float
-        case "bgra8": return .bgra8Unorm_srgb
-        default:
-            let upscale = env["THRESHOLD_BENCHMARK_UPSCALE"] ?? ""
-            return upscale.isEmpty ? .bgra8Unorm_srgb : .rgba16Float
-        }
     }
 
     // MARK: - Plan mode (one launch, scene × config matrix)
@@ -554,7 +496,6 @@ enum MacBenchmarkHarness {
         applyQCOverride(cfg.qcOverride, to: settings)
         settings.resolutionScale = 1.0
         settings.tileSize = 0
-        settings.sharpenStrength = Self.benchmarkSharpenStrength
 
         // Allocate benchmark targets and compile the active render path without
         // advancing the timeline or completing a cache bake.
@@ -756,30 +697,14 @@ enum MacBenchmarkHarness {
             + "frames=\(job.frames) warmup=\(job.warmup)\(reload ? "" : " (scene cached)")")
         if reload {
             appModel.loadStaticScene(preset)
-            // The load is asynchronous: an embedded-DE scene compiles its
-            // formula first, which can take far longer than the settle. Wait
-            // for the load itself, then let the (snapped) apply and the
-            // renderer's exponential camera smoothers settle before warmup.
-            await appModel.staticSceneLoadTask?.value
+            // Let the (snapped) apply + any embedded-DE compile + the renderer's
+            // exponential camera smoothers settle before warmup.
             try? await Task.sleep(for: .seconds(job.settleSeconds))
-            // A failed load leaves the PREVIOUS scene on screen; measuring it
-            // under this scene's name produced mislabeled numbers and PNGs.
-            guard settings.fractalType == preset.fractalType,
-                  appModel.activeEmbeddedFormula?.name == preset.embeddedFormula?.name else {
-                log("FATAL scene '\(preset.name)' did not apply (fractalType "
-                    + "\(settings.fractalType.rawValue), expected \(preset.fractalType.rawValue); "
-                    + "formula \(appModel.activeEmbeddedFormula?.name ?? "none"), expected "
-                    + "\(preset.embeddedFormula?.name ?? "none")) — skipped")
-                return nil
-            }
         }
 
         // Re-pin every config axis after the scene's own values applied.
         if let s = job.shadows { settings.shadowsEnabled = s; log("  forced shadows=\(s)") }
         applyQCOverride(job.qc, to: settings)
-        // Device-level and persisted: a late settings restore during the scene
-        // load can overwrite it, so re-pin after the settle like the QC axes.
-        settings.sharpenStrength = benchmarkSharpenStrength
         if ViewportRenderer.benchDeviceParity {
             // visionOS starts every scene that does not author the bubble with
             // it ON (SafetyBubbleConfig.defaultEnabled); desktop defaults to off.
@@ -820,7 +745,6 @@ enum MacBenchmarkHarness {
         log("  effective iters=\(qcNow.baseFractalIterations) raySteps=\(qcNow.baseMaxRaySteps) "
             + "resScale=\(settings.resolutionScale) shadows=\(settings.shadowsEnabled)"
             + (job.ablate.map { " ablate=\($0)" } ?? ""))
-        if settings.sharpenStrength > 0 { log("  sharpen=\(settings.sharpenStrength)") }
 
         // Start every job from the same animation phase, even when PNG capture
         // is disabled. Otherwise A/B jobs render different geometry and their
@@ -896,7 +820,7 @@ enum MacBenchmarkHarness {
             log("  WARN \(genericFrames)/\(measured) measured frame(s) used the generic pipeline")
         }
 
-        var rec = makeRecord(preset: preset, gpu: gpu,
+        let rec = makeRecord(preset: preset, gpu: gpu,
                              cpuAvg: cpuSum / Double(max(measured, 1)),
                              iterAvg: stepN > 0 ? stepSum / Double(stepN) : 0,
                              frames: measured, w: job.width, h: job.height,
@@ -926,21 +850,10 @@ enum MacBenchmarkHarness {
                             bytesPerRow: cap.bytesPerRow, to: path) {
                     pngPath = path
                     log("  wrote \(path)")
-                    // A scene authored for gesture navigation can be black from
-                    // its start camera; comparisons on it measure nothing.
-                    let brightness = meanBrightness(bytes: cap.bytes, bytesPerRow: cap.bytesPerRow,
-                                                    width: job.width, height: job.height)
-                    if brightness < 12 {
-                        log(String(format: "  WARN '%@' capture is near-black (mean %.1f/255): "
-                                   + "image comparisons on this scene are meaningless", job.name, brightness))
-                    }
                 } else {
                     log("  PNG write FAILED for '\(job.name)'")
                 }
             }
-            let upscale = captureUpscaleVariants(job: job, dir: dir, appModel: appModel, renderer: renderer,
-                                                 settings: settings, orbitStep: orbitStep)
-            if !upscale.isEmpty { rec.upscale = upscale }
         }
 
         return BenchJobResult(
@@ -956,117 +869,6 @@ enum MacBenchmarkHarness {
                 ablate: job.ablate),
             metrics: rec,
             png: pngPath)
-    }
-
-    /// `THRESHOLD_BENCHMARK_UPSCALE=temporal@0.5,basic@0.5`: after the
-    /// native PNG, capture the same pose through each upscaler path at the given
-    /// render scale (`<job>-<mode>@<scale>.png`), accumulating
-    /// `THRESHOLD_BENCHMARK_UPSCALE_FRAMES` (default 32) frames first. With an
-    /// orbit, the accumulation runs the orbit forward so its LAST frame lands on
-    /// the native capture's pose — temporal then shows real motion handling.
-    /// Returns one record per requested variant (gpuMsMin/Avg and step counters
-    /// over the measured frames), written into the job's JSON metrics. A temporal
-    /// scale that `temporalInputSize` would raise is REFUSED (status "refused"),
-    /// not silently marched at the larger size.
-    private static func captureUpscaleVariants(job: ResolvedJob, dir: String, appModel: AppModel,
-                                               renderer: ViewportRenderer, settings: RenderSettings,
-                                               orbitStep: simd_quatf?) -> [PerfUpscaleRecord] {
-        let env = ProcessInfo.processInfo.environment
-        guard let spec = env["THRESHOLD_BENCHMARK_UPSCALE"], !spec.isEmpty else { return [] }
-        let frames = max(1, env["THRESHOLD_BENCHMARK_UPSCALE_FRAMES"].flatMap { Int($0) } ?? 32)
-        let formatName = benchmarkColorFormat(env) == .rgba16Float ? "f16" : "bgra8"
-        let finalRotation = settings.worldRotation
-        // Animated probe: "live" advances the scene's colour/light phases (and
-        // optionally morphs fractalScale) on every captured frame; "settled"
-        // jumps straight to the same final state and captures it still, as the
-        // reference the live captures are compared against.
-        let animate = env["THRESHOLD_BENCHMARK_UPSCALE_ANIMATE"]
-        let morph = env["THRESHOLD_BENCHMARK_UPSCALE_MORPH"].flatMap(Float.init) ?? 0
-        let animationStep: Float = 1.0 / 60.0
-        let finalFractalScale = settings.fractalScale
-        if let animate { log("  upscale animate=\(animate) morph=\(morph)/frame over \(frames) frames") }
-        var records: [PerfUpscaleRecord] = []
-        for item in spec.split(separator: ",") {
-            let parts = item.split(separator: "@")
-            if parts.first == "spatial" {
-                log("  upscale '\(item)' unsupported: MetalFX spatial was removed (use temporal or basic); skipped")
-                continue
-            }
-            guard let mode = ViewportRenderer.BenchmarkUpscaler(rawValue: String(parts[0])),
-                  let scale = parts.count > 1 ? Float(parts[1]) : 0.5, scale > 0, scale <= 1 else {
-                log("  WARN bad upscale spec '\(item)'"); continue
-            }
-            var record = PerfUpscaleRecord(mode: mode.rawValue, scale: scale, status: "ok",
-                                           colorFormat: formatName)
-            guard ViewportRenderer.benchmarkUpscaleHonorsScale(mode: mode, scale: scale,
-                                                               width: job.width, height: job.height) else {
-                let (tw, th) = ViewportRenderer.temporalInputSize(scale: scale, outputWidth: job.width,
-                                                                  outputHeight: job.height)
-                log(String(format: "  upscale %@@%.2f REFUSED: temporal would march %dx%d (raised from the requested scale; MetalFX max %.0fx, min short edge %d)",
-                           mode.rawValue, scale, tw, th, Double(ViewportTemporalUpscaler.maxScaleFactor),
-                           ViewportTemporalUpscaler.minimumInputShortEdge))
-                record.status = "refused"
-                records.append(record)
-                continue
-            }
-            var rotation = finalRotation
-            if let orbitStep {
-                for _ in 0..<(frames - 1) { rotation = simd_normalize(orbitStep.inverse * rotation) }
-            }
-            settings.worldRotation = rotation
-            settings.benchFreezeAnimationPhases()
-            if animate == "settled" {
-                for _ in 0..<(frames - 1) { settings.updateColorSchemeTransition(deltaTime: animationStep) }
-            } else if animate == "live" {
-                settings.fractalScale = finalFractalScale - Float(frames - 1) * morph
-            }
-            defer { settings.fractalScale = finalFractalScale }
-            guard let cap = renderer.captureUpscaledBenchmarkBytes(
-                appModel: appModel, width: job.width, height: job.height,
-                scale: scale, mode: mode, frames: frames,
-                beforeFrame: { frame in
-                    guard frame > 0 else { return }
-                    if animate == "live" {
-                        settings.updateColorSchemeTransition(deltaTime: animationStep)
-                        settings.fractalScale = finalFractalScale - Float(frames - 1 - frame) * morph
-                    }
-                    guard let orbitStep else { return }
-                    settings.worldRotation = simd_normalize(orbitStep * settings.worldRotation)
-                }) else {
-                log("  upscale \(mode.rawValue)@\(scale) FAILED")
-                record.status = "failed"
-                records.append(record)
-                continue
-            }
-            let safe = job.name.replacingOccurrences(of: "/", with: "_")
-            let path = (dir as NSString).appendingPathComponent("\(safe)-\(mode.rawValue)@\(scale).png")
-            let wrote = writePNG(bytes: cap.bytes, width: job.width, height: job.height,
-                                 bytesPerRow: cap.bytesPerRow, to: path)
-            record.status = wrote ? "ok" : "png-failed"
-            record.png = wrote ? path : nil
-            record.inputWidth = cap.input.width
-            record.inputHeight = cap.input.height
-            record.measuredFrames = cap.measuredFrames
-            record.gpuMsAvg = cap.gpuMsAvg
-            record.gpuMsMin = cap.gpuMsMin
-            if cap.counters.avgSteps > 0 { record.iterationsAvg = cap.counters.avgSteps }
-            if cap.counters.allRaySteps > 0 {
-                record.allRayStepsAvg = cap.counters.allRaySteps
-                record.marchedMissesAvg = cap.counters.marchedMisses
-                record.missStepsAvg = cap.counters.missSteps
-            }
-            records.append(record)
-            log(String(format: "  upscale %@@%.2f input %dx%d → gpu min %.3fms avg %.3fms (%d frames) steps %.1f %@",
-                       mode.rawValue, scale, cap.input.width, cap.input.height, cap.gpuMsMin, cap.gpuMsAvg,
-                       cap.measuredFrames, cap.counters.avgSteps, wrote ? path : "PNG write FAILED"))
-            if cap.counters.allRaySteps > 0 {
-                log(String(format: "  upscale %@@%.2f → march evals per ray %.3f; misses that marched: %.0f rays, %.1f evals each",
-                           mode.rawValue, scale, cap.counters.allRaySteps, cap.counters.marchedMisses,
-                           cap.counters.missSteps))
-            }
-        }
-        settings.worldRotation = finalRotation
-        return records
     }
 
     private static func resolvePreset(named name: String, in all: [FractalPreset]) -> FractalPreset? {
@@ -1133,22 +935,6 @@ enum MacBenchmarkHarness {
     }
 
     // MARK: - Helpers
-
-    /// Mean of the brightest channel (0-255) over a sparse grid of BGRA8 pixels.
-    private static func meanBrightness(bytes: Data, bytesPerRow: Int, width: Int, height: Int) -> Double {
-        var sum = 0, count = 0
-        bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            for y in stride(from: 0, to: height, by: 8) {
-                for x in stride(from: 0, to: width, by: 8) {
-                    let i = y * bytesPerRow + x * 4
-                    guard i + 2 < raw.count else { continue }
-                    sum += Int(max(raw[i], raw[i + 1], raw[i + 2]))
-                    count += 1
-                }
-            }
-        }
-        return count > 0 ? Double(sum) / Double(count) : 0
-    }
 
     /// Encode BGRA8 (sRGB) bytes to a PNG file. Returns true on success.
     private static func writePNG(bytes: Data, width: Int, height: Int, bytesPerRow: Int, to path: String) -> Bool {

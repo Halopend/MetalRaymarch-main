@@ -171,6 +171,11 @@ final class AnimationManager {
         }
     }
 
+    /// Shared encoder config for scene persistence and (off-main) export.
+    nonisolated static func makePrettySceneEncoder() -> JSONEncoder {
+        SceneDocumentStore<AnimationScene>.makeEncoder()
+    }
+    
     // ═══════════════════════════════════════════════════════════════════════════
     // SCENE STORAGE
     // ═══════════════════════════════════════════════════════════════════════════

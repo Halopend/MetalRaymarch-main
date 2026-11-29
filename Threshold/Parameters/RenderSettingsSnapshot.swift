@@ -180,6 +180,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     var shadowIterations: Int32
     var qualityMode: Int32
     var neon: Bool
+    var colorIterations: Int32
     var power: Int32?
     var bubble: Bool
     var spaceWarp: Bool
@@ -209,6 +210,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
             fractalType: settings.fractalType, forShadow: true)
         qualityMode = Self.qualityMode(forIterations: iterations)
         self.neon = neon
+        colorIterations = Int32(settings.colorIterations)
         power = FormulaCatalog.specializedMandelbulbPower(fractalType: settings.fractalType,
                                                          formulaParams: settings.formulaParams)
         bubble = settings.safetyBubbleEnabled
@@ -234,8 +236,41 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         iterations <= 7 ? 2 : (iterations <= 9 ? 1 : 0)
     }
 
+    init(preset: FractalPreset) {
+        let fc = preset.deriveFunctionConstants()
+        fractalType = preset.fractalType.rawValue
+        iterations = fc.fractalIterations
+        shadowIterations = fc.shadowIterations
+        qualityMode = fc.qualityMode
+        neon = fc.neonModeEnabled
+        colorIterations = fc.colorIterations
+        power = fc.mandelbulbPower
+        bubble = preset.effectiveSafetyBubbleEnabled
+        spaceWarp = preset.effectiveHasSpaceWarp
+        warpTypeMask = preset.fractalType == .custom || preset.embeddedFormula != nil
+            ? nil : spaceWarpTypeMask(preset.spaceWarpOps ?? [])
+        #if os(macOS)
+        hands = false
+        #endif
+        // Presets do not own all device toggles. Prewarm a runtime-controlled
+        // feature variant, also probed by live selection while the exact one builds.
+    }
+
+    var prewarmed: Self {
+        var copy = self
+        #if !os(macOS)
+        copy.hands = nil
+        #endif
+        copy.sphereProjection = nil
+        copy.shadows = nil
+        copy.scenePrimitives = nil
+        copy.bubbleSphere = nil
+        copy.smartAdvance = nil
+        return copy
+    }
+
     private var suffix: String {
-        "_Q\(qualityMode)_SI\(shadowIterations)" + (power.map { "_P\($0)" } ?? "")
+        "_Q\(qualityMode)_CI\(colorIterations)_SI\(shadowIterations)" + (power.map { "_P\($0)" } ?? "")
             + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
     }
 
@@ -267,6 +302,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         integer(shadowIterations, .FCIndexShadowIterations)
         integer(fractalType, .FCIndexFractalType)
         integer(qualityMode, .FCIndexQualityMode)
+        integer(colorIterations, .FCIndexColorIterations)
         if let power { integer(power, .FCIndexMandelbulbPower) }
         if let warpTypeMask { integer(warpTypeMask, .FCIndexWarpTypeMask) }
         boolean(neon, .FCIndexNeonModeEnabled)

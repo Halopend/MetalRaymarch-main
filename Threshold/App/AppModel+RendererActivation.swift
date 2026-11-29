@@ -87,6 +87,7 @@ extension AppModel {
         // whose handlers are about to be removed.
         spatialMenuPresentationGeneration &+= 1
         captureScreenshotHandler = nil
+        preparePipelineHandler = nil
         preparePipelineForValuesHandler = nil
         forceShaderRecompileHandler = nil
         prepareSurfaceEffectHandler = nil

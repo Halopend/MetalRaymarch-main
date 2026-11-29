@@ -19,7 +19,7 @@
 > the current implementation before using an entry.
 >
 > **The only citable perf numbers** come from on-device measurement — see
-> [`PERF_LOG.jsonl`](../PERF_LOG.jsonl) (Vision Pro benchmark
+> [`PERF_LOG.md`](../../PERF_LOG.md) / `PERF_LOG.jsonl` (Vision Pro benchmark
 > sweep). See also CONTRIBUTING.md → "Performance claims".
 
 ## Current acceleration status
@@ -27,9 +27,8 @@
 - Fragment rendering is the default (`tileSize = 0`). Cone Marching, pipeline
   specialization, orbit caching, and bounding-shape clipping remain available.
   The default Cone Marching strength is 0.84. Mac/iOS default resolution scale
-  is 0.33; Mac/iOS upscale with MetalFX temporal where it serves the exact
-  scale and the basic Catmull-Rom blit otherwise (MetalFX spatial was removed).
-  visionOS uses compositor Render Quality instead.
+  is 0.33; visionOS uses compositor Render Quality instead of MetalFX spatial
+  upscaling, which is explicitly disabled on that platform.
 - The adaptive compute renderer is retired. The Mac occupancy probe compiles
   its diagnostic kernel without depth history, prediction, or packet shading.
 - Legacy ray history settings are ignored when loading old quality JSON and
@@ -112,7 +111,7 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 
 **Cached center distance as `d0` for finite-difference normals** — `Shaders.metal:1116-1141` — non-Mandelbox cached path reuses `cache.distance` as center, does 3 offset evals at reduced iters via lean `FractalDE_Dispatch`. — 4-call gradient → 3 reduced-iteration calls. — **STATUS: ✅ active for non-Mandelbox** (Menger/Kleinian/etc.). The Mandelbox sub-branch (1116-1128) is 💀 latent-dead — every Mandelbox cache sets `hasJacobian=true`, so `GetNormal` always takes the Jacobian path first.
 
-**Color from cached orbit trap** — `Shaders.metal:863-914` — when `cache.valid`, reads trap/trapIter/trapPos straight from cache and skips the color fold loop. — Eliminates one full color-iteration loop per hit pixel. — **STATUS: ✅ active.**
+**Color from cached orbit trap** — `Shaders.metal:863-914` — when `cache.valid`, reads trap/trapIter/trapPos straight from cache and skips the `FC_COLOR_ITERATIONS` color fold loop. — Eliminates one full color-iteration loop per hit pixel. — **STATUS: ✅ active.**
 
 **Shared per-tile shadows (1 eval → 64 lanes)** — `Shaders.metal:2151-2213` — thread 0 computes spot+sun `Shadow()` into `tg_shaSpot/tg_shaSun`, broadcast after barrier. — Saves ~63 `Shadow()` evals (~2600+ fold loops) per tile. — **STATUS: 🟡 conditional** — compute 8×8 path only; `FC_SHARE_SHADOWS` is never baked there, so it falls to the runtime `lightingSoftness<0.9` heuristic (default 0.35 → on). Whole path requires `tileSize==8`.
 
@@ -128,7 +127,7 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 
 **FC_NEON_MODE_ENABLED orbit-trap DCE** — `Shaders.metal:90,918-920` — compiles out neon orbit-trap coloring when false; keys neon-on/off pipelines separately. — Removes per-pixel neon bookkeeping for non-neon configs. — **STATUS: ✅ active** on visionOS fragment (baked concrete); 🟡 runtime-gated on Mac (Mac never sets index 8).
 
-**FC_COLOR_ITERATIONS color-loop unroll** — `Shaders.metal:93,873-898` — bakes color iteration count. — **STATUS: ❌ retired** (2026-11, sharpness-cleanup 1e). No shader read the constant (the trap bound is the uniform `colorIterations`), so baking it only split pipeline keys and forced a recompile on every Color Iterations edit. Slot 9 stays declared in ShaderConfig.h for user-formula source compatibility and is never baked.
+**FC_COLOR_ITERATIONS color-loop unroll** — `Shaders.metal:93,873-898` — bakes color iteration count. — Unrolls the color fold loop — but only on the rare cache-**miss** path (cache hits skip the loop). — **STATUS: ✅ active** (baked on Mac + visionOS), benefit realized only on misses.
 
 **FC_QUALITY_MODE feature-degradation bake** — `Shaders.metal:76,1591`; `RendererPipelineHelpers.swift:115-117` — bakes quality tier (0/1/2) driving shadow step count/range and full-skip. — Constant-folds per-quality shadow toggles. — **STATUS: 🟡 conditional** — set only on visionOS fragment presets; **undefined on Mac and compute (→ 0, full shadows)**.
 
@@ -162,7 +161,7 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 
 ### Resolution & Upscaling
 
-**Sub-native render + MetalFX spatial upscale (visionOS stereo)** — `MetalFXManager.swift` was deleted (5f8a2814); visionOS no longer has a MetalFX path and its resolution is the compositor Render Quality. — **STATUS: ⚪ removed.**
+**Sub-native render + MetalFX spatial upscale (visionOS stereo)** — `MetalFXManager.swift:196-216`; `RendererRenderSupport.swift:785-786` — fragment renders to reduced `type2DArray`, per-eye `MTLFXSpatialScaler` reconstructs to drawable via cached views. — Raymarch cost ~scale²; the primary GPU saving when engaged. — **STATUS: 🟡 conditional** — gated on `resolutionScale < 0.999` (default 1.0). Wired and functional; not the default.
 
 **MetalFX temporal upscaling preferred over spatial (Mac/iOS)** — `ViewportTemporalUpscaler.swift:163-192`; `RaymarchRenderView.swift:393-411` — motion-vector pass + `MTLFXTemporalScaler` accumulates Halton-jittered history using depth + per-pixel motion; spatial is fallback. — Better stability/detail than spatial at the same low scale → push render resolution lower. — **STATUS: 🟡 conditional** — `resolutionScale < 0.985` (default 1.0), Mac/iOS only.
 
@@ -170,7 +169,7 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 
 **Temporal input clamped to output/3** — `ViewportTemporalUpscaler.swift:22-24,73-80` — floors temporal input at `ceil(output/3)` so the lowest slider settings stay on the temporal (not spatial) path. — Keeps aggressive downscales on the higher-quality path. — **STATUS: 🟡 conditional** (temporal path only).
 
-**RCAS sharpening fused into the resolve pass + adaptive strength** — deleted in 6b483dd2 with the old `Shaders.metal` resolve; there is no RCAS pass today (restore is tracked as SHARPNESS_CLEANUP_PLAN 2c). — **STATUS: ⚪ removed.**
+**RCAS sharpening fused into the resolve pass + adaptive strength** — `Shaders.metal:2938-2984,3027-3032`; `RendererRenderSupport.swift:671-679` — 5-tap noise-adaptive sharpen inline in the MetalFX resolve; host ramps `rcasStrength = clamp((1-scale)/0.67)*0.95`; shader early-outs to a single nearest tap when 0. — Recovers upscale detail in an existing pass; skips the 5-tap when nothing to sharpen. — **STATUS: 🟡 conditional** — runs only on the MetalFX resolve path (`resolutionScale<0.999`); near native it is skipped (MetalFX off anyway).
 
 **16-px input bucketing + near-native (≥95%) skip** — `RendererRenderSupport.swift:809-838` — snaps MetalFX input to 16-px buckets; drops MetalFX entirely when input ≥95% of native. — Prevents per-slider-tick texture/scaler rebuilds and a no-benefit near-1× copy. — **STATUS: ✅ active as a guard** (runs whenever the upscale subsystem is evaluated).
 
@@ -178,7 +177,7 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 
 **Per-eye scaler + texture-view caching** — `MetalFXManager.swift:88-89,207-208,286-309` — views/scalers built once, reassigned (not reallocated) each frame. — Per-frame encode cost → pointer assignment. — **STATUS: 🟡 conditional** (MetalFX engaged only).
 
-**MetalFX texture/scaler reuse across frames** — `ViewportTemporalUpscaler.swift` — `prepare()` early-returns when sizes match; only size changes rebuild. — Avoids allocation churn on the steady-state upscale path. — **STATUS: 🟡 conditional** (upscale path only).
+**MetalFX texture/scaler reuse across frames** — `ViewportTemporalUpscaler.swift:85-98`; `ViewportSpatialUpscaler.swift:61-67` — `prepare()` early-returns when sizes match; only size changes rebuild. — Avoids allocation churn on the steady-state upscale path. — **STATUS: 🟡 conditional** (upscale path only).
 
 **Largest-drawable selection (visionOS 26)** — `RendererRenderSupport.swift:299-352` — picks the largest-area candidate from `queryDrawables()` so the app's `resolutionScale`+MetalFX is the single quality lever (no compositor double-downscale). — Avoids stacking two quality reductions. — **STATUS: ✅ active** on visionOS 26+ (call is on the hot path; benefit only when >1 candidate returned).
 

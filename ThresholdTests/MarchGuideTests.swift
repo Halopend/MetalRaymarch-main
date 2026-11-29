@@ -20,7 +20,7 @@ struct MarchGuideTests {
     @Test("Camera, time and colour changes keep the geometry; shape changes do not")
     func geometryComparison() {
         var base = Uniforms()
-        base.foldingLimit = 2.8
+        base.fractalScale = 2.8
         base.formulaParams.params.3 = 0.5
         base.spaceWarpStack.count = 1
         base.spaceWarpStack.ops.0.strength = 0.25
@@ -34,7 +34,7 @@ struct MarchGuideTests {
         #expect(MarchGuide.sameGeometry(base, moved))
 
         var scaled = base
-        scaled.foldingLimit = 2.81
+        scaled.fractalScale = 2.81
         #expect(!MarchGuide.sameGeometry(base, scaled))
 
         var formula = base
@@ -78,7 +78,7 @@ struct MarchGuideTests {
     @Test("The compositor comparison leaves the hand field to the shader")
     func handsIgnoredForCompositor() {
         var base = Uniforms()
-        base.foldingLimit = 2.8
+        base.fractalScale = 2.8
         var handMoved = base
         handMoved.handField.enabled = 1
         handMoved.handField.leftHand = SIMD4<Float>(0.1, 0.2, 0.3, 1)
@@ -86,7 +86,7 @@ struct MarchGuideTests {
         #expect(MarchGuide.sameGeometry(base, handMoved, ignoringHands: true))
 
         var scaled = handMoved
-        scaled.foldingLimit = 2.81
+        scaled.fractalScale = 2.81
         #expect(!MarchGuide.sameGeometry(base, scaled, ignoringHands: true))
     }
 

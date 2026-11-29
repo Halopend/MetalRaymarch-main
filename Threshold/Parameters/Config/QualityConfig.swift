@@ -148,9 +148,8 @@ struct QualityConfig: Codable, Equatable, Sendable {
         #endif
     }
 
-    /// iOS can trade more sharpness for a smaller raymarch workload. At scales
-    /// MetalFX temporal cannot serve exactly, the viewport uses the basic
-    /// edge-adaptive upscale at the requested size.
+    /// iOS can trade more sharpness for a smaller raymarch workload. Below
+    /// MetalFX's supported input sizes, the viewport uses a basic upscale.
     static var minimumResolutionScale: Float {
         #if os(iOS)
         0.10
@@ -298,7 +297,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
         self.distanceLODStrength = self.distanceLODStrength.clamped(
             to: ControlCatalog.distanceLODStrength
         )
-        self.sharpenStrength = self.sharpenStrength.clamped(to: ControlCatalog.sharpenStrength)
     }
 
     // MARK: - Flat compatibility codec
@@ -435,46 +433,6 @@ struct SceneQualityState: Codable, Equatable, Sendable {
     }
 }
 
-/// How the Mac/iOS viewport turns a reduced-resolution render into the
-/// displayed image when Definition is below full size.
-enum ViewportUpscalerMode: String, Codable, CaseIterable, Sendable {
-    /// Basic while the fractal's geometry is changing (temporal history is
-    /// useless then), MetalFX temporal once it holds still and the Definition
-    /// is one MetalFX can serve.
-    case automatic
-    /// Apple's MetalFX temporal scaler whenever it can serve the Definition,
-    /// even while geometry animates (its history then resets every frame).
-    case metalFX
-    /// Threshold's own temporal resolve: works at every Definition.
-    case threshold
-    /// Single-frame edge-adaptive upscale, no history.
-    case basic
-
-    var displayName: String {
-        switch self {
-        case .automatic: "Automatic"
-        case .metalFX: "MetalFX Temporal"
-        case .threshold: "Threshold Temporal"
-        case .basic: "Basic"
-        }
-    }
-
-    var summary: String {
-        switch self {
-        case .automatic: "Basic while the fractal is changing shape, MetalFX Temporal once it holds still (Definition 33% or higher)."
-        case .metalFX: "Apple's temporal upscaler, always. Builds detail over several frames while the shape holds still. Needs Definition of 33% or higher."
-        case .threshold: "Threshold's own temporal upscaler. Builds detail over several frames at any Definition. Experimental."
-        case .basic: "Edge-adaptive single-frame upscale. No history, so it looks the same moving or still."
-        }
-    }
-
-    /// Unknown values (a newer build's file) fall back to automatic.
-    init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = Self(rawValue: raw) ?? .automatic
-    }
-}
-
 /// Destination-device acceleration and resolution preferences. Scene files
 /// carry only the explicitly supported compatibility hints, never this value.
 struct DeviceQualityValues: Equatable, Sendable {
@@ -524,15 +482,6 @@ struct DeviceQualityValues: Equatable, Sendable {
     // without inflating the silhouette the way cone marching does.
     var distanceLODStrength: Float = 0.0
 
-    // RCAS sharpening strength (0...1) for MetalFX temporal-upscaled frames,
-    // applied in the output blit. 0 = off. Missing in old files decodes to the
-    // default (0.5).
-    var sharpenStrength: Float = 0.5
-
-    // Which upscaler the Mac/iOS viewport uses below full Definition. Missing
-    // in old files decodes to automatic.
-    var upscalerMode: ViewportUpscalerMode = .automatic
-
     static let fields: [ConfigField<Self>] = [
         ConfigField("resolutionScale", \.resolutionScale),
         ConfigField("renderQuality", \.renderQuality),
@@ -543,8 +492,6 @@ struct DeviceQualityValues: Equatable, Sendable {
         ConfigField("coneCoverageAAEnabled", \.coneCoverageAAEnabled),
         ConfigField("overRelaxationMax", \.overRelaxationMax),
         ConfigField("distanceLODStrength", \.distanceLODStrength),
-        ConfigField("sharpenStrength", \.sharpenStrength),
-        ConfigField("upscalerMode", \.upscalerMode),
     ]
 
 }

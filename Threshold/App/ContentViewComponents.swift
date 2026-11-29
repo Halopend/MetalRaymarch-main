@@ -410,7 +410,7 @@ struct FPSIndicatorView: View {
                       : "arrow.up.left.and.arrow.down.right")
                 .font(.caption.bold())
                 .foregroundStyle(appModel.renderMetrics.upscalerPath == "Temporal" ? .mint : .secondary)
-                .help("Active presentation path: Temporal uses MetalFX frame history, Threshold Temporal uses our own frame history, Basic scales the current frame with an edge-adaptive filter, and Direct renders into the display texture without MetalFX.")
+                .help("Active presentation path: Temporal uses frame history, Spatial scales the current frame, and Direct renders into the display texture without MetalFX.")
             // GPU ms is the signal that actually moves when you tune the
             // acceleration settings — FPS is quantized by the display refresh.
             if gpuMs > 0 {

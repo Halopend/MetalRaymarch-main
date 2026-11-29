@@ -3,7 +3,7 @@
 #
 # Runs the headless benchmark harness (THRESHOLD_BENCHMARK=1, hermetic — it
 # ignores and never touches the user's persisted settings) on the canonical
-# "Twilight Mandelbox" scene at 1080p in three configs:
+# "Bulatov Limit Set" scene at 1080p in three configs:
 #
 #   accel-on        the acceleration levers a real install runs with (cone
 #                   march, distance LOD, over-relaxation, bounding-sphere skip),
@@ -17,9 +17,7 @@
 # march itself; otherwise the guide would hide a regression in it.
 #
 # The gate deliberately does NOT run the "Stress test" scene (owner's rule);
-# only the Twilight Mandelbox scene file is staged into the benchmark store.
-# (Retargeted from "Bulatov Limit Set", which left the catalog: numbers from
-# before the retarget are not comparable.)
+# only the Bulatov scene file is staged into the benchmark store.
 #
 # It fails if a config's GPU time regresses more than TOLERANCE_PCT vs the
 # checked-in baseline, if the measured steps-to-converge drift (behavior
@@ -45,9 +43,9 @@ cd "$REPO"
 
 TOLERANCE_PCT="${PERF_GATE_TOLERANCE_PCT:-5}"
 STEPS_TOLERANCE_PCT="${PERF_GATE_STEPS_TOLERANCE_PCT:-2}"
-SCENE="Twilight Mandelbox"
-SCENE_FILE="Mandelbox_Twillight.thresh"
-BASELINE_PREFIX="mac-twilight-mandelbox-1080p"
+SCENE="Bulatov Limit Set"
+SCENE_FILE="Bulatov_Limit_Set.thresh"
+BASELINE_PREFIX="mac-bulatov-1080p"
 SIZE="1920x1080"
 ACCEL_QC="coneMarchStrength=1,distanceLODStrength=0.98,overRelaxationMax=1.6,boundingSphereSkipEnabled=1"
 BASE="$REPO/Baselines"
@@ -81,14 +79,12 @@ echo "==> app: $APP"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# Hermetic preset store: the user's live store may be iCloud-mode, which an
-# unsigned debug build cannot resolve. Stage the canonical scene (a bundled
-# example scene) into a temp store root and point the app there via
-# THRESHOLD_BENCHMARK_STORE_ROOT.
-SCENE_SRC="$REPO/Threshold/Examples/Scenes/$SCENE_FILE"
-[[ -f "$SCENE_SRC" ]] || { echo "FATAL: canonical scene file missing: $SCENE_SRC" >&2; exit 2; }
+# Hermetic preset store: the canonical scene lives in Baselines/scenes/ (it is
+# NOT a bundled preset, and the user's live store may be iCloud-mode, which an
+# unsigned debug build cannot resolve). Stage it into a temp store root and
+# point the app there via THRESHOLD_BENCHMARK_STORE_ROOT.
 mkdir -p "$WORK/store/Scenes"
-cp "$SCENE_SRC" "$WORK/store/Scenes/"
+cp "$REPO/Baselines/scenes/$SCENE_FILE" "$WORK/store/Scenes/"
 
 run_config() { # $1=name  $2=qc-override ("" for none)  $3=march guide ("0" = never read, "" = normal)
     local name="$1" qc="$2" guide="$3"
@@ -103,12 +99,7 @@ run_config() { # $1=name  $2=qc-override ("" for none)  $3=march guide ("0" = ne
         ${guide:+THRESHOLD_BENCHMARK_MARCH_GUIDE="$guide"} \
         THRESHOLD_BENCHMARK_OUT="$WORK/$name.json" \
         THRESHOLD_BENCHMARK_PNG_DIR="$WORK/png-$name" \
-        "$APP/Contents/MacOS/Threshold" >"$WORK/$name.log" 2>&1 || true
-    grep "🏁" "$WORK/$name.log" | sed 's/^/    /' || true
-    # A missing scene used to be a WARN that still produced (empty) output.
-    if grep -q "WARN scene not found" "$WORK/$name.log"; then
-        echo "FATAL: $name: scene '$SCENE' not found in the benchmark store" >&2; exit 2
-    fi
+        "$APP/Contents/MacOS/Threshold" 2>&1 | grep "🏁" | sed 's/^/    /' || true
     [[ -f "$WORK/$name.json" ]] || { echo "FATAL: $name produced no JSON" >&2; exit 2; }
     [[ -f "$WORK/png-$name/$SCENE.png" ]] || { echo "FATAL: $name produced no PNG" >&2; exit 2; }
 }

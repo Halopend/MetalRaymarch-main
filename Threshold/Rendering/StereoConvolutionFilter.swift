@@ -37,7 +37,7 @@ final class StereoConvolutionFilter {
     static func buildPipeline(device: MTLDevice, format: MTLPixelFormat,
                               archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
         guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
-              let vertex = library.makeFunction(name: "viewportBlitVertex"),
+              let vertex = library.makeFunction(name: "macBlitVertex"),
               let fragment = library.makeFunction(name: "stereoConvolutionFragment") else {
             throw NSError(domain: "Threshold.Convolution", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Convolution shader unavailable"])

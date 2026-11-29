@@ -20,8 +20,7 @@
 #include "Shaders/Temporal/MarchGuide.h"
 #include "Shaders/Rendering/FragmentShaders.h"
 #ifndef THRESHOLD_FRAGMENT_ONLY
-#include "Shaders/Post/ViewportBlit.h"
+#include "Shaders/Post/MetalFXResolve.h"
 #include "Shaders/Temporal/MotionVectors.h"
-#include "Shaders/Temporal/TemporalResolve.h"
 #include "Shaders/Overlays/SpatialRadialMenu.h"
 #endif

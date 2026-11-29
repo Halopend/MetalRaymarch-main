@@ -7,10 +7,15 @@ constant half kPowEpsilonHalf = 1e-4h;
 // === NAMED CONSTANTS FOR OPTIMIZATION ===
 // Raymarching thresholds
 constant float kRayMissThreshold = 900.0f;      // Distance indicating ray miss
+#define kMaxRayDistanceDefault 12.0f  // Fallback trace distance (macro to silence unused-variable warning)
 
     // Shading constants (tuned for softer, less harsh lighting)
+    constant float kSpecularPower = 50.0f;          // Specular highlight power
     constant float kSpecularIntensity = 2.0f;       // Specular intensity multiplier
     constant float kAttenPower = 1.5f;              // Light attenuation power
+
+// Quality threshold
+constant float kMinQualityForShadows = 0.25f;   // Skip shadows below this quality
 
 // Always-on inner glow tint (per-step accumulation contribution).
 // Kept cool to avoid muddy yellow shifts when post glow is enabled.

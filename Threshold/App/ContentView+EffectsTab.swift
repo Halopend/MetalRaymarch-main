@@ -372,67 +372,15 @@ extension ContentView {
                 onChanged: {},
                 showToggle: false
             )
-            EffectSliderRow(
-                icon: ControlCatalog.sharpenStrength.icon,
-                label: ControlCatalog.sharpenStrength.name,
-                value: Binding(
-                    get: { cache.quality.sharpenStrength },
-                    set: { newValue in
-                        let snapped = (ControlCatalog.sharpenStrength.clamp(newValue) * 20).rounded() / 20
-                        cache.quality.sharpenStrength = snapped
-                        cache.push(\.sharpenStrength, value: snapped)
-                    }
-                ),
-                range: ControlCatalog.sharpenStrength.range,
-                enabled: .constant(true),
-                onChanged: {},
-                showToggle: false
-            )
-            upscalerPicker
             #endif
 
-            Text("Size changes the visible zoom. Definition trades render sharpness against frame rate. Sharpen applies only to temporal upscaling.")
+            Text("Size changes the visible zoom. Definition trades render sharpness against frame rate.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .moduleCard(.purple)
     }
-
-    #if !os(visionOS)
-    /// Which upscaler fills the window when Definition is below full size,
-    /// with a plain description and the path actually in use this frame
-    /// (it can differ: MetalFX falls back to Basic below 33% or while it builds).
-    private var upscalerPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Label("Upscaler", systemImage: "arrow.up.left.and.arrow.down.right")
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Picker("", selection: Binding(
-                    get: { cache.quality.upscalerMode },
-                    set: { mode in
-                        cache.quality.upscalerMode = mode
-                        cache.push(\.upscalerMode, value: mode)
-                    }
-                )) {
-                    ForEach(ViewportUpscalerMode.allCases, id: \.self) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-            }
-            Text(cache.quality.upscalerMode.summary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Now using: \(appModel.renderMetrics.upscalerPath)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-    #endif
 
     private var linearRailControls: some View {
         VStack(spacing: 8) {

@@ -145,50 +145,6 @@ struct QualityConfigCodableTests {
         #expect(settings.resolutionScale == QualityConfig.maximumResolutionScale)
     }
 
-    @Test("sharpen strength defaults to 0.5, keeps saved values, round-trips, and clamps to 0...1")
-    func sharpenStrengthCodable() throws {
-        let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data(#"{"resolutionScale":1.0}"#.utf8))
-        #expect(legacy.sharpenStrength == 0.5)
-        #expect(ControlCatalog.sharpenStrength.defaultValue == 0.5)
-        #expect(QualityConfig().sharpenStrength == ControlCatalog.sharpenStrength.defaultValue)
-        let savedOff = try JSONDecoder().decode(QualityConfig.self,
-                                                from: Data(#"{"resolutionScale":1.0,"sharpenStrength":0}"#.utf8))
-        #expect(savedOff.sharpenStrength == 0)
-
-        var config = QualityConfig()
-        config.sharpenStrength = 0.6
-        let decoded = try JSONDecoder().decode(QualityConfig.self, from: JSONEncoder().encode(config))
-        #expect(decoded.sharpenStrength == 0.6)
-
-        config.sharpenStrength = 3
-        config.clamp()
-        #expect(config.sharpenStrength == 1)
-
-        let settings = RenderSettings()
-        settings.sharpenStrength = -1
-        #expect(settings.sharpenStrength == 0)
-    }
-
-    @Test("upscaler mode defaults to automatic, round-trips, and tolerates unknown values")
-    func upscalerModeCodable() throws {
-        let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data(#"{"resolutionScale":1.0}"#.utf8))
-        #expect(legacy.upscalerMode == .automatic)
-
-        var config = QualityConfig()
-        config.upscalerMode = .threshold
-        let decoded = try JSONDecoder().decode(QualityConfig.self, from: JSONEncoder().encode(config))
-        #expect(decoded.upscalerMode == .threshold)
-
-        let future = try JSONDecoder().decode(QualityConfig.self,
-                                              from: Data(#"{"resolutionScale":1.0,"upscalerMode":"someFutureMode"}"#.utf8))
-        #expect(future.upscalerMode == .automatic)
-
-        let settings = RenderSettings()
-        settings.upscalerMode = .basic
-        #expect(settings.upscalerMode == .basic)
-        #expect(settings.snapshot().upscalerMode == .basic)
-    }
-
     @Test("Vision Pro default render quality matches the desktop Low detail budget")
     func visionRenderQualityDefaultsToLow() throws {
         // Vision Pro is the most thermally constrained target, so a fresh
@@ -209,6 +165,7 @@ struct QualityConfigCodableTests {
         let seeded = controller.update(
             smoothedFPS: 90,
             ceiling: QualityConfig().renderQuality,
+            sceneFloor: QualityConfig.visionMinRenderQuality,
             now: 1.0,
             enabled: true
         )

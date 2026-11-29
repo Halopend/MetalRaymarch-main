@@ -253,8 +253,7 @@ enum ControlCatalog {
         range: 1.0...16.0,
         defaultValue: 8.0)
 
-    /// Render input scale; scales MetalFX temporal cannot serve exactly use the
-    /// basic edge-adaptive upscale.
+    /// Render input scale; iOS also supports basic upscaling below MetalFX's limits.
     static let resolutionScale = ControlSpec(
         id: "quality.resolutionScale",
         name: "Resolution Scale",
@@ -386,12 +385,6 @@ enum ControlCatalog {
     static let distanceLODStrength = ControlSpec(
         id: "quality.distanceLODStrength", name: "Distance Falloff", icon: "mountain.2",
         range: 0.0...1.0, defaultValue: 0.0)
-
-    /// RCAS sharpening applied in the output blit on MetalFX temporal-upscaled
-    /// frames only (basic and native frames are never sharpened). 0 = off.
-    static let sharpenStrength = ControlSpec(
-        id: "quality.sharpenStrength", name: "Sharpen", icon: "wand.and.rays",
-        range: 0.0...1.0, defaultValue: 0.5)
 
     static let boundSpaceWidth = ControlSpec(
         id: "space.boundWidth", name: "Fallback Width", icon: "arrow.left.and.right",
@@ -551,7 +544,7 @@ enum ControlCatalog {
         linearRailSpeed, linearRailAmplitude, linearRailMultiplier,
         linearRailOrbitAmount, linearRailOrbitSpeed,
         maxRaySteps,
-        overRelaxationMax, coneMarchStrength, distanceLODStrength, sharpenStrength,
+        overRelaxationMax, coneMarchStrength, distanceLODStrength,
         boundSpaceWidth, boundSpaceDepth,
         boundSpaceHeight, boundAmbientStrength, boundingShapeRadius,
         boundingShapeShadowDepth,

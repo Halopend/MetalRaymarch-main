@@ -16,11 +16,11 @@ final class ViewportScaledRenderTarget {
            color.pixelFormat == colorFormat, depth.pixelFormat == depthFormat {
             return true
         }
-        guard let newColor = ViewportTextureSupport.makeTexture(
+        guard let newColor = MetalFXTextureSupport.makeTexture(
             device: device, width: width, height: height,
             format: colorFormat, usage: [.renderTarget, .shaderRead],
             depthFormat: depthFormat, label: "Viewport Basic Upscale Color"
-        ), let newDepth = ViewportTextureSupport.makeTexture(
+        ), let newDepth = MetalFXTextureSupport.makeTexture(
             device: device, width: width, height: height,
             format: depthFormat, usage: [.renderTarget],
             depthFormat: depthFormat, label: "Viewport Basic Upscale Depth"

@@ -498,6 +498,13 @@ actor Renderer {
                     await renderer.captureScreenshot()
                 }
                 
+                // Setup pipeline preparation handler. Queue specialization
+                // off-actor so an on-demand Metal compile can never starve the
+                // serial executor that also submits compositor frames.
+                appModel.preparePipelineHandler = { preset in
+                    _ = await renderer.getPipeline(forPreset: preset)
+                }
+                
                 // Setup pipeline preparation for specific iteration/ray step values
                 // Called when sliders change to pre-compile the needed pipeline
                 appModel.preparePipelineForValuesHandler = { iterations, _ in
@@ -770,6 +777,9 @@ actor Renderer {
         let effectiveRenderQuality = adaptiveRenderQuality.update(
             smoothedFPS: smoothedFPS,
             ceiling: renderQualityCeiling,
+            // No per-scene floor: every scene renders under the same adaptive
+            // policy, so the governor floor is the constant global minimum.
+            sceneFloor: QualityConfig.visionMinRenderQuality,
             now: CACurrentMediaTime(),
             enabled: appModel.renderSettings.adaptiveRenderQualityEnabled,
             frameInterval: displayFrameInterval.interval

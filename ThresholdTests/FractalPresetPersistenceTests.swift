@@ -1153,38 +1153,51 @@ struct SpaceWarpMusicFieldTests {
 struct SpaceWarpPipelineKeyTests {
 
     // The renderer bakes FC_HAS_SPACEWARP into a distinct pipeline variant and folds
-    // its state into the cache key as `_SW0/_SW1` (in the `_B..._SW...` scene slot).
+    // its state into the cache key as `_SW0/_SW1`. `FractalPreset.pipelineCacheKey`
+    // must carry the SAME segment (in the `_B..._SW..._N` scene slot) or a
+    // prewarmed/preset pipeline is stored under a key `selectPipeline` never looks up.
     // These lock the key ⇄ FC pairing so a warped scene can never collide with the
     // `_SW0` (seam-compiled-out) variant.
 
-    private func key(_ configure: (RenderSettings) -> Void) -> String {
+    private func preset(_ configure: (RenderSettings) -> Void) -> FractalPreset {
         let s = RenderSettings()
-        var result = ""
-        s.withPersistenceSuppressed {
-            s.fractalType = .mandelbox
-            configure(s)
-            result = FragmentPipelineIdentity(settings: s.snapshot(), iterations: 10, neon: false).cacheKey
-        }
-        return result
+        s.fractalType = .mandelbox
+        configure(s)
+        return FractalPreset.fromSettings(s, name: "k")
     }
 
     @Test("Empty stack bakes _SW0; any transform bakes _SW1; keys are distinct")
     func keyReflectsSpaceWarpPresence() {
-        let noWarp = key { $0.spaceWarpStack = [] }
-        #expect(noWarp.contains("_SW0"))
-        #expect(!noWarp.contains("_SW1"))
+        let noWarp = preset { $0.spaceWarpStack = [] }
+        #expect(noWarp.pipelineCacheKey.contains("_SW0"))
+        #expect(!noWarp.pipelineCacheKey.contains("_SW1"))
 
-        let warped = key { $0.spaceWarpStack = [SpaceWarpOpValue(kind: .mirror)] }
-        #expect(warped.contains("_SW1"))
+        let warped = preset { $0.spaceWarpStack = [SpaceWarpOpValue(kind: .mirror)] }
+        #expect(warped.pipelineCacheKey.contains("_SW1"))
 
         // Distinct keys ⇒ distinct pipeline variants ⇒ no collision.
-        #expect(noWarp != warped)
+        #expect(noWarp.pipelineCacheKey != warped.pipelineCacheKey)
     }
 
-    @Test("The _SW segment sits in the scene slot right after _B")
+    @Test("The _SW segment sits in the scene slot, matching RenderPipelineKeyContext")
     func keySegmentPosition() {
-        let warped = key { $0.spaceWarpStack = [SpaceWarpOpValue(kind: .boxFold)] }
-        #expect(warped.contains("_B1_SW1") || warped.contains("_B0_SW1"),
-                "expected `_SW1` immediately after the bubble segment: \(warped)")
+        // RenderPipelineKeyContext builds `..._FI{n}{sceneKey}_N{neon}...` with
+        // sceneKey = "_B{bubble}_SW{sw}{deTail}"; the preset key must mirror it
+        // exactly. macOS presets prewarm the DE-tail-OFF variant, appending
+        // "_HF0" after _SW; other platforms leave the de-tail segment empty.
+        let warped = preset { $0.spaceWarpStack = [SpaceWarpOpValue(kind: .boxFold)] }
+        #if os(macOS)
+        #expect(warped.pipelineCacheKey.contains("_SW1_HF0_N"),
+                "expected `_SW1_HF0` immediately before `_N` (the scene-segment slot): \(warped.pipelineCacheKey)")
+        #else
+        #expect(warped.pipelineCacheKey.contains("_SW1_N"),
+                "expected `_SW1` immediately before `_N` (the scene-segment slot): \(warped.pipelineCacheKey)")
+        #endif
+    }
+
+    @Test("Custom fractals conservatively keep the seam ON (_SW1)")
+    func customKeepsSeamOn() {
+        let custom = preset { $0.fractalType = .custom; $0.spaceWarpStack = [] }
+        #expect(custom.pipelineCacheKey.contains("_SW1"))
     }
 }

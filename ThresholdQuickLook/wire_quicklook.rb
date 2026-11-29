@@ -60,7 +60,6 @@ SHARED_SOURCES = [
   "Threshold/Parameters/SurfaceEffectConfig.swift",
   "Threshold/Parameters/SpaceWarpStackModel.swift",
   "Threshold/Parameters/ControlSpec.swift",
-  "Threshold/Parameters/ParameterRangeOverrides.swift",
   "Threshold/Parameters/SpaceWarpStackSimplifier.swift",
   "Threshold/Parameters/ModuleRegistry.swift",
   "Threshold/Parameters/Module.swift",

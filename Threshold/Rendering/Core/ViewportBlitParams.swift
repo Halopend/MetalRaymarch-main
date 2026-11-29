@@ -1,14 +1,13 @@
 import simd
 
-/// Mirrors `ViewportBlitParams` in Shaders/Post/ViewportBlit.h. Edge detection
-/// is deferred to the full-resolution blit so its outline is measured in output
+/// Mirrors the blit parameters in Shaders.metal. Edge detection is deferred to
+/// the full-resolution MetalFX resolve so its outline is measured in output
 /// pixels instead of being enlarged with the low-resolution source image.
 struct ViewportBlitParams {
     /// x = enabled window radius (0 means off), y = strength,
     /// z = threshold, w = softness.
     var edge: SIMD4<Float> = .zero
-    /// x = enabled, y = blend amount, z = kernel dimension,
-    /// w = RCAS sharpen strength (0 = off; set only on MetalFX temporal frames).
+    /// x = enabled, y = blend amount, z = kernel dimension, w = reserved.
     var convolution: SIMD4<Float> = .zero
     var kernel0: SIMD4<Float> = .zero
     var kernel1: SIMD4<Float> = .zero
@@ -16,8 +15,6 @@ struct ViewportBlitParams {
     var kernel3: SIMD4<Float> = .zero
     var kernel4: SIMD4<Float> = .zero
     var kernel5: SIMD4<Float> = .zero
-    /// x = kernel value 24, y = basic upscale filter (1 = edge-adaptive,
-    /// 0 = Catmull-Rom), zw unused.
     var kernel6: SIMD4<Float> = .zero
 
     mutating func setKernel(_ values: [Float]) {

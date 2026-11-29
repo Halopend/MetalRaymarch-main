@@ -17,6 +17,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
 
     // === Get fractal type and parameters ===
     int fractalType = uniforms.fractalType;
+    float quality = 1.0;
     int lodIterations = max(int(uniforms.fractalIterations), 2);
     int maxSteps = uniforms.maxRaySteps;
     // Frame-uniform march toggles, baked per scene pipeline when defined.
@@ -66,7 +67,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         } else {
             // Live fragment rendering keeps the authored iteration count at all
             // distances. A literal zero folds out the legacy LOD in this inline march.
-            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist, warmStartT, guideFootprintPerDist);
+            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist, warmStartT, guideFootprintPerDist);
         }
     }
     if (guideSample != nullptr) {
@@ -175,8 +176,8 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             // spatially coherent, so whole waves drop the 2×3-step march.
             bool needSpotShadow = needsLightShadow(spot, nor, uniforms.precomputedLighting.lightIntensity);
             bool needSunShadow = needsLightShadow(sunDir, nor, uniforms.precomputedLighting.sunDiffuseScale);
-            half shaSpot = (benchAblate == 12 || !needSpotShadow) ? half(1.0h) : half(Shadow(p, spot, fractalParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0));
-            half shaSun = (benchAblate == 12 || !needSunShadow) ? half(1.0h) : half(Shadow(p, sunDir, fractalParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0));
+            half shaSpot = (benchAblate == 12 || !needSpotShadow) ? half(1.0h) : half(Shadow(p, spot, quality, fractalParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0));
+            half shaSun = (benchAblate == 12 || !needSunShadow) ? half(1.0h) : half(Shadow(p, sunDir, quality, fractalParams, shadowIterations, fractalType, uniforms.formulaParams, uniforms.shadowsEnabled != 0));
 
             col = (benchAblate == 11) ? half3(0.6h, 0.6h, 0.6h) : baseColor;
 
@@ -292,7 +293,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     }
 
     // Final-color edge post effect. Mac/iPad MetalFX frames patch this flag off
-    // and apply the same operation after upscale in viewportBlitFragment, keeping a
+    // and apply the same operation after upscale in macBlitFragment, keeping a
     // one-input-pixel outline from expanding into a blocky output line. Placing
     // the native version here keeps ordering consistent across both paths.
     if (uniforms.colorScheme.edgeDetectionEnabled != 0) {

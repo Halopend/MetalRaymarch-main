@@ -39,9 +39,9 @@ struct RenderCheck {
     // (11.9) — both render near-black today and belong off the list (checked
     // non-nil like the rest) unless re-framed.
     static let wellFramed: Set<String> = [
-        "The lovely bones", "Pulsing", "ave",
-        "Kettle", "Pseudo_Knightyan_F2F53E77", "Box_9B057CAE",
-        "Vampire", "Blooming blue", "Mandelbox_Twillight",
+        "The lovely bones", "Pulsing", "Inverted Kleinian", "Orbit Density", "ave",
+        "Kettle", "Pseudo_Knightyan_F2F53E77", "Box", "Metallic Pink", "Pseudo_Kleinian_880ABBF6",
+        "Vampire", "Bright Preset", "Wave_Rail_B4234FA7", "Blooming blue", "Twilight Mandelbox",
     ]
     static let blackThreshold = 12.0   // mean luminance (0-255)
 
