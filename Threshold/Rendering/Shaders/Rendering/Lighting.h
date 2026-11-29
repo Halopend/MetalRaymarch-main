@@ -5,6 +5,12 @@
 // (0.35) — zero Map() evaluations, zero ALU cost.
 // Also uses MapDistOnly instead of the full distance estimator — removes all
 // fold/trap tracking from shadow rays, saving ~6 ops per iteration per step.
+
+// Ambient-fill floor of the soft shadow. res only ever decreases along the
+// march and the result is clamped up to this floor, so once res reaches it the
+// remaining steps cannot change the result: the loop stops there (exact).
+constant float kShadowFloor = 0.2f;
+
 FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams params, int iterations, int fractalType = 0, FormulaParams fp = {}, bool shadowsEnabledRuntime = true)
 {
     // === COMPILE-TIME SHADOW ELIMINATION (GMT-fractals technique) ===
@@ -36,7 +42,7 @@ FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams par
     // Shadows beyond ~2.5 units have minimal visual impact and waste iterations.
     const float shadowRange = (qualityMode >= 1) ? 2.5f : 4.0f;
 
-    for (int i = 0; i < steps && t <= shadowRange && res >= 0.02f; i++)
+    for (int i = 0; i < steps && t <= shadowRange && res > kShadowFloor; i++)
     {
         float3 p = fma(rd, float3(t), ro);
         // GEOMETRY-ONLY DE (GMT-fractals technique): MapDistOnly strips all
@@ -54,8 +60,8 @@ FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams par
         prevH = h;
     }
 
-    // Clamp to minimum 0.2 for ambient fill - prevents harsh black shadows
-    return max(saturate(res), 0.2f);
+    // Clamp to the ambient-fill floor - prevents harsh black shadows
+    return max(saturate(res), kShadowFloor);
 }
 
 // === Cheap SDF ambient occlusion (iq-style 5-tap march along the normal) ===
