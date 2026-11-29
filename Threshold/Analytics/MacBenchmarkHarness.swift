@@ -743,9 +743,22 @@ enum MacBenchmarkHarness {
             + "frames=\(job.frames) warmup=\(job.warmup)\(reload ? "" : " (scene cached)")")
         if reload {
             appModel.loadStaticScene(preset)
-            // Let the (snapped) apply + any embedded-DE compile + the renderer's
-            // exponential camera smoothers settle before warmup.
+            // The load is asynchronous: an embedded-DE scene compiles its
+            // formula first, which can take far longer than the settle. Wait
+            // for the load itself, then let the (snapped) apply and the
+            // renderer's exponential camera smoothers settle before warmup.
+            await appModel.staticSceneLoadTask?.value
             try? await Task.sleep(for: .seconds(job.settleSeconds))
+            // A failed load leaves the PREVIOUS scene on screen; measuring it
+            // under this scene's name produced mislabeled numbers and PNGs.
+            guard settings.fractalType == preset.fractalType,
+                  appModel.activeEmbeddedFormula?.name == preset.embeddedFormula?.name else {
+                log("FATAL scene '\(preset.name)' did not apply (fractalType "
+                    + "\(settings.fractalType.rawValue), expected \(preset.fractalType.rawValue); "
+                    + "formula \(appModel.activeEmbeddedFormula?.name ?? "none"), expected "
+                    + "\(preset.embeddedFormula?.name ?? "none")) — skipped")
+                return nil
+            }
         }
 
         // Re-pin every config axis after the scene's own values applied.
@@ -900,6 +913,14 @@ enum MacBenchmarkHarness {
                             bytesPerRow: cap.bytesPerRow, to: path) {
                     pngPath = path
                     log("  wrote \(path)")
+                    // A scene authored for gesture navigation can be black from
+                    // its start camera; comparisons on it measure nothing.
+                    let brightness = meanBrightness(bytes: cap.bytes, bytesPerRow: cap.bytesPerRow,
+                                                    width: job.width, height: job.height)
+                    if brightness < 12 {
+                        log(String(format: "  WARN '%@' capture is near-black (mean %.1f/255): "
+                                   + "image comparisons on this scene are meaningless", job.name, brightness))
+                    }
                 } else {
                     log("  PNG write FAILED for '\(job.name)'")
                 }
@@ -1079,6 +1100,22 @@ enum MacBenchmarkHarness {
     }
 
     // MARK: - Helpers
+
+    /// Mean of the brightest channel (0-255) over a sparse grid of BGRA8 pixels.
+    private static func meanBrightness(bytes: Data, bytesPerRow: Int, width: Int, height: Int) -> Double {
+        var sum = 0, count = 0
+        bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            for y in stride(from: 0, to: height, by: 8) {
+                for x in stride(from: 0, to: width, by: 8) {
+                    let i = y * bytesPerRow + x * 4
+                    guard i + 2 < raw.count else { continue }
+                    sum += Int(max(raw[i], raw[i + 1], raw[i + 2]))
+                    count += 1
+                }
+            }
+        }
+        return count > 0 ? Double(sum) / Double(count) : 0
+    }
 
     /// Encode BGRA8 (sRGB) bytes to a PNG file. Returns true on success.
     private static func writePNG(bytes: Data, width: Int, height: Int, bytesPerRow: Int, to path: String) -> Bool {

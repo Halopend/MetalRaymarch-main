@@ -15,7 +15,7 @@ Spot-checks I ran myself:
 
 **Scenes** (not Stress test, not Bulatov):
 - **A** "Twilight Mandelbox" (`Mandelbox_Twillight.thresh`): Mandelbox with the Jacobian normal path. Use it as the byte-identity control.
-- **B** `Embedded_Mandelbulb_3F4AF708.thresh`: exercises the finite-difference normals and fine strands.
+- **B** "Pseudo Knightyan" (`Pseudo_Knightyan_F2F53E77.thresh`): custom formula, finite-difference normals. Not `Embedded_Mandelbulb_3F4AF708.thresh`: it renders black from its start camera (mean 1/255), and before the 2026-11-29 harness fix it was never applied at all, so its captures were the previous scene's.
 - **C** a scene with `aoStrength > 0` (needed for P3b). Find it by decoding the scenes and checking `colorScheme.aoStrength`.
 - **D** a Custom formula scene (for normals and GetNormal).
 
