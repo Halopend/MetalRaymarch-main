@@ -86,6 +86,10 @@
 //                                          per frame, ending on the scene's value).
 //                                          settled: capture the same final state
 //                                          still; the reference for live.
+//    THRESHOLD_BENCHMARK_BASIC_FILTER=catmullrom
+//                                          Catmull-Rom on the basic upscale path
+//                                          instead of the default edge-adaptive
+//                                          filter (A/B).
 //    THRESHOLD_BENCHMARK_SHARPEN=0.5       RCAS sharpen strength (0...1) for the
 //                                          temporal upscale captures (default: the
 //                                          Sharpen control's default, 0.5, so a

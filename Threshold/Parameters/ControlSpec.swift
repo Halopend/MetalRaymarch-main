@@ -254,7 +254,7 @@ enum ControlCatalog {
         defaultValue: 8.0)
 
     /// Render input scale; scales MetalFX temporal cannot serve exactly use the
-    /// basic Catmull-Rom upscale.
+    /// basic edge-adaptive upscale.
     static let resolutionScale = ControlSpec(
         id: "quality.resolutionScale",
         name: "Resolution Scale",

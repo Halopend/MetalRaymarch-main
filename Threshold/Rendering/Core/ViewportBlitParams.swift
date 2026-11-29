@@ -16,6 +16,8 @@ struct ViewportBlitParams {
     var kernel3: SIMD4<Float> = .zero
     var kernel4: SIMD4<Float> = .zero
     var kernel5: SIMD4<Float> = .zero
+    /// x = kernel value 24, y = basic upscale filter (1 = edge-adaptive,
+    /// 0 = Catmull-Rom), zw unused.
     var kernel6: SIMD4<Float> = .zero
 
     mutating func setKernel(_ values: [Float]) {

@@ -924,7 +924,7 @@ final class ViewportRenderer {
 
     /// Low-resolution render target for one upscaled frame: MetalFX temporal
     /// (with motion vectors and a separate output) or the basic exact-size
-    /// target, whose color is upscaled directly by the Catmull-Rom blit.
+    /// target, whose color is upscaled directly by the edge-adaptive blit.
     /// `content` is the region actually rendered, at the textures' top-left:
     /// the temporal input textures are allocated for the largest Render
     /// Quality, the basic target is exactly `content`.
@@ -1143,7 +1143,7 @@ final class ViewportRenderer {
         // format so the raymarch pipeline needs no changes; only sub-native
         // scales engage a scaler. MetalFX temporal is used when it can serve the
         // exact scale; otherwise (unsupported scale, scaler building or refused,
-        // iOS memory headroom) the basic Catmull-Rom blit upscales an exact-size
+        // iOS memory headroom) the basic edge-adaptive blit upscales an exact-size
         // low-resolution target.
         let sceneFrame = prepareSceneFrame(appModel: appModel)
         let resolutionScale = sceneFrame.settings.resolutionScale
@@ -1312,7 +1312,7 @@ final class ViewportRenderer {
 
         if let lowResPass, let blitPipelineState {
             // Low-resolution raymarch, then MetalFX temporal (history reset when
-            // temporal scaling has just (re)engaged) or the Catmull-Rom blit.
+            // temporal scaling has just (re)engaged) or the edge-adaptive blit.
             guard encodeUpscaledFrame(commandBuffer: commandBuffer, lowResPass: lowResPass,
                                       pipeline: activePipeline, blitPipeline: blitPipelineState,
                                       uniformBuffer: uniformBuffer, benchBuffer: benchBuffer,
@@ -1357,6 +1357,14 @@ final class ViewportRenderer {
         commandBuffer.present(drawable)
         commandBuffer.commit()
     }
+
+    /// Basic upscale filter selector for the blit: 1 = edge-adaptive (default),
+    /// 0 = Catmull-Rom. Measured 2026-11-29 at 1080p f16 on three scenes at
+    /// 0.25-0.5: edge-adaptive is +0.4 to +0.8 dB against a MetalFX temporal@1.0
+    /// reference for about +0.4 ms. `THRESHOLD_BENCHMARK_BASIC_FILTER=catmullrom`
+    /// restores Catmull-Rom for an A/B.
+    static let basicUpscaleFilter: Float =
+        ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_BASIC_FILTER"] == "catmullrom" ? 0 : 1
 
     /// Frames the geometry must hold still before Automatic returns to temporal
     /// upscaling (a quarter second at 60 fps): long enough that a slow or
@@ -1450,7 +1458,7 @@ final class ViewportRenderer {
     /// 1. raymarch into the low-resolution target (depth is stored only when the
     ///    motion pass and scaler read it);
     /// 2. temporal only: motion vectors from depth, then the MetalFX upscale;
-    /// 3. blit to `destination` (Catmull-Rom on basic, 1:1 after MetalFX).
+    /// 3. blit to `destination` (edge-adaptive on basic, 1:1 after MetalFX).
     /// Returns false when an encoder could not be made; the caller still owns
     /// committing the command buffer.
     private func encodeUpscaledFrame(commandBuffer: MTLCommandBuffer,
@@ -2073,6 +2081,9 @@ final class ViewportRenderer {
         if sharpen {
             blitParams.convolution.w = ControlCatalog.sharpenStrength.clamp(snapshot.sharpenStrength)
         }
+        // After setKernel, which rewrites kernel6: its spare .y slot carries
+        // the basic upscale filter (1 = edge-adaptive, 0 = Catmull-Rom).
+        blitParams.kernel6.y = Self.basicUpscaleFilter
         if edgeEnabled {
             // Do not burn the synthetic outline into MetalFX color/history.
             // The existing full-resolution blit pass applies it after upscale.

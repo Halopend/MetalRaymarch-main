@@ -150,7 +150,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
 
     /// iOS can trade more sharpness for a smaller raymarch workload. At scales
     /// MetalFX temporal cannot serve exactly, the viewport uses the basic
-    /// Catmull-Rom upscale at the requested size.
+    /// edge-adaptive upscale at the requested size.
     static var minimumResolutionScale: Float {
         #if os(iOS)
         0.10
@@ -447,7 +447,7 @@ enum ViewportUpscalerMode: String, Codable, CaseIterable, Sendable {
     case metalFX
     /// Threshold's own temporal resolve: works at every Definition.
     case threshold
-    /// Single-frame Catmull-Rom upscale, no history.
+    /// Single-frame edge-adaptive upscale, no history.
     case basic
 
     var displayName: String {
@@ -464,7 +464,7 @@ enum ViewportUpscalerMode: String, Codable, CaseIterable, Sendable {
         case .automatic: "Basic while the fractal is changing shape, MetalFX Temporal once it holds still (Definition 33% or higher)."
         case .metalFX: "Apple's temporal upscaler, always. Builds detail over several frames while the shape holds still. Needs Definition of 33% or higher."
         case .threshold: "Threshold's own temporal upscaler. Builds detail over several frames at any Definition. Experimental."
-        case .basic: "Sharpened single-frame upscale. No history, so nothing can ghost, but less detail."
+        case .basic: "Edge-adaptive single-frame upscale. No history, so it looks the same moving or still."
         }
     }
 
