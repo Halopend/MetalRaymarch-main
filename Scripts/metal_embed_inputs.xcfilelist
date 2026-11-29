@@ -28,4 +28,5 @@ $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/SceneRaymarch.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/VertexShaders.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Temporal/MarchGuide.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Temporal/MotionVectors.h
+$(SRCROOT)/Threshold/Rendering/Shaders/Temporal/TemporalResolve.h
 $(SRCROOT)/Threshold/Formulas/Mandelbox/Mandelbox.h

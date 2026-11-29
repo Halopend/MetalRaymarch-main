@@ -1529,6 +1529,16 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
+    /// Upscaler used by the Mac/iOS viewport below full Definition
+    /// (device-level, persisted).
+    var upscalerMode: ViewportUpscalerMode {
+        get { withLock { device.quality.upscalerMode } }
+        set {
+            withLock { device.quality.upscalerMode = newValue }
+            persistQuality()
+        }
+    }
+
     /// Bounding-edge treatment: 0 = off (hard clip), 1 = Ghost Fade (fades RGB and,
     /// under passthrough, alpha too — translucent), 2 = Inner Shadow (fades RGB
     /// only — stays opaque). Only takes effect while `boundingSphereSkipEnabled` is on.

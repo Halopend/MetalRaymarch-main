@@ -68,7 +68,9 @@
 //                                          that miss, and log steps per ray over all
 //                                          pixels. Adds an atomic per pixel: for
 //                                          comparing step counts, not frame times.
-//    THRESHOLD_BENCHMARK_UPSCALE=temporal@0.34,basic@0.25
+//    THRESHOLD_BENCHMARK_UPSCALE=temporal@0.34,threshold@0.25,basic@0.25
+//                                          (temporal = MetalFX, threshold =
+//                                          Threshold's own temporal resolve)
 //                                          with PNG_DIR: also capture each upscaler
 //                                          path; per-mode gpuMsMin/Avg and step
 //                                          counters land in the scene's JSON

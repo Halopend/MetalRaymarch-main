@@ -169,6 +169,26 @@ struct QualityConfigCodableTests {
         #expect(settings.sharpenStrength == 0)
     }
 
+    @Test("upscaler mode defaults to automatic, round-trips, and tolerates unknown values")
+    func upscalerModeCodable() throws {
+        let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data(#"{"resolutionScale":1.0}"#.utf8))
+        #expect(legacy.upscalerMode == .automatic)
+
+        var config = QualityConfig()
+        config.upscalerMode = .threshold
+        let decoded = try JSONDecoder().decode(QualityConfig.self, from: JSONEncoder().encode(config))
+        #expect(decoded.upscalerMode == .threshold)
+
+        let future = try JSONDecoder().decode(QualityConfig.self,
+                                              from: Data(#"{"resolutionScale":1.0,"upscalerMode":"someFutureMode"}"#.utf8))
+        #expect(future.upscalerMode == .automatic)
+
+        let settings = RenderSettings()
+        settings.upscalerMode = .basic
+        #expect(settings.upscalerMode == .basic)
+        #expect(settings.snapshot().upscalerMode == .basic)
+    }
+
     @Test("Vision Pro default render quality matches the desktop Low detail budget")
     func visionRenderQualityDefaultsToLow() throws {
         // Vision Pro is the most thermally constrained target, so a fresh

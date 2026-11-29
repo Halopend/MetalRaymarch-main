@@ -435,6 +435,45 @@ struct SceneQualityState: Codable, Equatable, Sendable {
     }
 }
 
+/// How the Mac/iOS viewport turns a reduced-resolution render into the
+/// displayed image when Definition is below full size.
+enum ViewportUpscalerMode: String, Codable, CaseIterable, Sendable {
+    /// MetalFX temporal where it can serve the exact Definition, otherwise the
+    /// basic single-frame upscale.
+    case automatic
+    /// Apple's MetalFX temporal scaler only (same fallback as automatic; kept
+    /// distinct so `automatic` can change its choice later).
+    case metalFX
+    /// Threshold's own temporal resolve: works at every Definition.
+    case threshold
+    /// Single-frame Catmull-Rom upscale, no history.
+    case basic
+
+    var displayName: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .metalFX: "MetalFX Temporal"
+        case .threshold: "Threshold Temporal"
+        case .basic: "Basic"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .automatic: "Uses MetalFX Temporal when Definition is 33% or higher, otherwise Basic."
+        case .metalFX: "Apple's temporal upscaler. Builds detail over several frames. Needs Definition of 33% or higher."
+        case .threshold: "Threshold's own temporal upscaler. Builds detail over several frames at any Definition. Experimental."
+        case .basic: "Sharpened single-frame upscale. No history, so nothing can ghost, but less detail."
+        }
+    }
+
+    /// Unknown values (a newer build's file) fall back to automatic.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: raw) ?? .automatic
+    }
+}
+
 /// Destination-device acceleration and resolution preferences. Scene files
 /// carry only the explicitly supported compatibility hints, never this value.
 struct DeviceQualityValues: Equatable, Sendable {
@@ -489,6 +528,10 @@ struct DeviceQualityValues: Equatable, Sendable {
     // default (0.5).
     var sharpenStrength: Float = 0.5
 
+    // Which upscaler the Mac/iOS viewport uses below full Definition. Missing
+    // in old files decodes to automatic.
+    var upscalerMode: ViewportUpscalerMode = .automatic
+
     static let fields: [ConfigField<Self>] = [
         ConfigField("resolutionScale", \.resolutionScale),
         ConfigField("renderQuality", \.renderQuality),
@@ -500,6 +543,7 @@ struct DeviceQualityValues: Equatable, Sendable {
         ConfigField("overRelaxationMax", \.overRelaxationMax),
         ConfigField("distanceLODStrength", \.distanceLODStrength),
         ConfigField("sharpenStrength", \.sharpenStrength),
+        ConfigField("upscalerMode", \.upscalerMode),
     ]
 
 }

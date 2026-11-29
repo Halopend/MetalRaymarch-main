@@ -22,5 +22,6 @@
 #ifndef THRESHOLD_FRAGMENT_ONLY
 #include "Shaders/Post/ViewportBlit.h"
 #include "Shaders/Temporal/MotionVectors.h"
+#include "Shaders/Temporal/TemporalResolve.h"
 #include "Shaders/Overlays/SpatialRadialMenu.h"
 #endif

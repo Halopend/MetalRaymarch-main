@@ -540,6 +540,7 @@ final class ViewportRenderer {
     /// Read on the render thread, written by the activation handler; guarded.
     private let customShaderBox = CustomShaderSession()
     private let temporalUpscaler: ViewportTemporalUpscaler
+    private let temporalResolver: ViewportTemporalResolver
     /// Frame-to-frame march warm start; see MarchGuide.swift.
     private let marchGuide: MarchGuide
     private var blitPipelineState: MTLRenderPipelineState? { genericPipelineSlot.blit }
@@ -606,6 +607,9 @@ final class ViewportRenderer {
     private var currentJitterPixels = SIMD2<Float>.zero
     private var haltonIndex: UInt32 = 0
     private var wasTemporalActive = false
+    /// Which temporal upscaler the last temporal frame used; a switch between
+    /// them resets the incoming one's history.
+    private var wasThresholdResolve = false
     /// Last value published to the UI; avoids scheduling a MainActor task every
     /// frame when the presentation path is unchanged.
     private var publishedUpscalerPath: String?
@@ -689,6 +693,9 @@ final class ViewportRenderer {
                                                colorFormat: colorPixelFormat,
                                                depthFormat: depthPixelFormat,
                                                maxInputScale: QualityConfig.maximumResolutionScale)
+        temporalResolver = ViewportTemporalResolver(device: device,
+                                                    colorFormat: colorPixelFormat,
+                                                    depthFormat: depthPixelFormat)
 
         marchGuide = MarchGuide(device: device)
 
@@ -907,8 +914,9 @@ final class ViewportRenderer {
     }
 
     /// Upscaler path the headless harness can force for a quality capture.
+    /// `temporal` is MetalFX, `threshold` is `ViewportTemporalResolver`.
     enum BenchmarkUpscaler: String, CaseIterable {
-        case temporal, basic
+        case temporal, threshold, basic
     }
 
     /// Low-resolution render target for one upscaled frame: MetalFX temporal
@@ -923,6 +931,9 @@ final class ViewportRenderer {
         var motion: MTLTexture?
         var output: MTLTexture
         var content: ViewportPixelSize
+        /// Temporal passes only: resolved by `ViewportTemporalResolver`
+        /// instead of MetalFX.
+        var usesThresholdResolve = false
         var isTemporal: Bool { motion != nil }
     }
 
@@ -980,7 +991,7 @@ final class ViewportRenderer {
         // projection, and the live path keys history resets off these.
         defer {
             benchFixedTime = nil
-            advanceTemporalJitter(active: false)
+            advanceTemporalJitter(input: nil)
             hasPreviousMotionMatrices = false
             wasTemporalActive = false
         }
@@ -999,6 +1010,9 @@ final class ViewportRenderer {
                 let (tw, th) = Self.temporalInputSize(scale: scale, outputWidth: width, outputHeight: height)
                 resolved = temporalLowResPass(inputWidth: tw, inputHeight: th,
                                               outputWidth: width, outputHeight: height)
+            case .threshold:
+                resolved = thresholdLowResPass(inputWidth: inputWidth, inputHeight: inputHeight,
+                                               outputWidth: width, outputHeight: height)
             case .basic:
                 resolved = basicLowResPass(inputWidth: inputWidth, inputHeight: inputHeight)
             }
@@ -1023,7 +1037,7 @@ final class ViewportRenderer {
         var counterSum = BenchCounterReadout()
         for frame in 0..<frames {
             beforeFrame(frame)
-            advanceTemporalJitter(active: mode == .temporal)
+            advanceTemporalJitter(input: lowResPass.isTemporal ? lowResPass.content : nil)
             let frameSlot = uniformBufferIndex
             let uniformBuffer = uniformBuffers[frameSlot]
             uniformBufferIndex = (uniformBufferIndex + 1) % uniformBuffers.count
@@ -1032,7 +1046,7 @@ final class ViewportRenderer {
             var blitParams = writeUniforms(to: uniformBuffer, appModel: appModel,
                                            frame: prepareSceneFrame(appModel: appModel, benchmark: true),
                                            deferEdgeDetection: true,
-                                           sharpen: mode == .temporal)
+                                           sharpen: lowResPass.isTemporal)
             guard let commandBuffer = commandQueue.makeCommandBuffer(),
                   let pipeline = resolveActivePipeline(appModel: appModel) else { return nil }
             guard encodeUpscaledFrame(commandBuffer: commandBuffer, lowResPass: lowResPass,
@@ -1132,7 +1146,13 @@ final class ViewportRenderer {
             // for small or unusually wide windows.
             let (temporalInputWidth, temporalInputHeight) = Self.temporalInputSize(
                 scale: effectiveScale, outputWidth: drawableWidth, outputHeight: drawableHeight)
-            if Self.temporalUpscalingEnabled,
+            let upscalerMode = sceneFrame.settings.upscalerMode
+            if upscalerMode == .threshold,
+               let pass = thresholdLowResPass(inputWidth: inputWidth, inputHeight: inputHeight,
+                                              outputWidth: drawableWidth, outputHeight: drawableHeight) {
+                lowResPass = pass
+            } else if upscalerMode != .basic, upscalerMode != .threshold,
+               Self.temporalUpscalingEnabled,
                Self.temporalFitsRequestedScale(effectiveScale,
                                                inputWidth: inputWidth, inputHeight: inputHeight),
                let pass = temporalLowResPass(inputWidth: temporalInputWidth,
@@ -1151,7 +1171,7 @@ final class ViewportRenderer {
         // Sub-pixel projection jitter only applies on the temporal path (the
         // scaler needs jittered samples to accumulate detail). Compute it before
         // `writeUniforms` so `makeUniforms` can bake it into the projection.
-        advanceTemporalJitter(active: isTemporal)
+        advanceTemporalJitter(input: isTemporal ? lowResPass?.content : nil)
 
         let inFlightWaitTraceState = RenderTrace.begin("InFlight Wait")
         let inFlightWaitResult = inFlightSemaphore.wait(timeout: .now())
@@ -1210,7 +1230,10 @@ final class ViewportRenderer {
         // Edge detection is deferred only for frames that actually upscale. The
         // direct path keeps the inline derivative version in fragmentMain.
         let didUpscale = lowResPass != nil
-        publishUpscalerPath(isTemporal ? "Temporal" : (didUpscale ? "Basic" : "Direct"), appModel: appModel)
+        publishUpscalerPath(isTemporal
+                                ? (lowResPass?.usesThresholdResolve == true ? "Threshold Temporal" : "Temporal")
+                                : (didUpscale ? "Basic" : "Direct"),
+                            appModel: appModel)
         commandBuffer.addCompletedHandler { [inFlightSemaphore, gpuFrameMsHolder] buffer in
             inFlightSemaphore.signal()
             let gpuSeconds = buffer.gpuEndTime - buffer.gpuStartTime
@@ -1300,12 +1323,14 @@ final class ViewportRenderer {
                                       pipeline: activePipeline, blitPipeline: blitPipelineState,
                                       uniformBuffer: uniformBuffer, benchBuffer: benchBuffer,
                                       destination: blitDestination, blitParams: &blitParams,
-                                      forceReset: !wasTemporalActive) else {
+                                      forceReset: !wasTemporalActive
+                                          || wasThresholdResolve != lowResPass.usesThresholdResolve) else {
                 commandBuffer.commit()
                 return
             }
 
             wasTemporalActive = lowResPass.isTemporal
+            wasThresholdResolve = lowResPass.usesThresholdResolve
         } else if needsOutputFilter, let blitPipelineState,
                   let sourceTexture = ensureNativePostProcessTexture(for: drawable),
                   let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height) {
@@ -1354,6 +1379,22 @@ final class ViewportRenderer {
                           content: temporalUpscaler.inputSize)
     }
 
+    /// Threshold's own temporal resolve at exactly these sizes, or nil when the
+    /// motion pipeline or its targets are unavailable.
+    private func thresholdLowResPass(inputWidth: Int, inputHeight: Int,
+                                     outputWidth: Int, outputHeight: Int) -> LowResPass? {
+        guard motionPipelineState != nil,
+              temporalResolver.prepare(inputWidth: inputWidth, inputHeight: inputHeight,
+                                       outputWidth: outputWidth, outputHeight: outputHeight),
+              let color = temporalResolver.colorTexture,
+              let depth = temporalResolver.depthTexture,
+              let motion = temporalResolver.motionTexture,
+              let output = temporalResolver.outputTexture else { return nil }
+        return LowResPass(color: color, depth: depth, motion: motion, output: output,
+                          content: ViewportPixelSize(width: inputWidth, height: inputHeight),
+                          usesThresholdResolve: true)
+    }
+
     /// The exact-size basic pass: its color is upscaled directly by the blit.
     private func basicLowResPass(inputWidth: Int, inputHeight: Int) -> LowResPass? {
         guard basicUpscaleTarget.prepare(device: device, width: inputWidth, height: inputHeight,
@@ -1387,17 +1428,28 @@ final class ViewportRenderer {
         guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: descriptor, pipeline: pipeline,
                                  uniformBuffer: uniformBuffer, benchBuffer: benchBuffer,
                                  content: lowResPass.content) else { return false }
+        var blitSource = lowResPass.output
         if let motion = lowResPass.motion {
             guard let motionPipelineState,
                   encodeMotionPass(commandBuffer: commandBuffer, pipeline: motionPipelineState,
                                    depth: lowResPass.depth, motion: motion,
                                    content: lowResPass.content) else { return false }
-            temporalUpscaler.encode(commandBuffer: commandBuffer,
-                                    jitterPixels: currentJitterPixels,
-                                    forceReset: forceReset)
+            if lowResPass.usesThresholdResolve {
+                // The resolver ping-pongs its history: present what THIS frame
+                // wrote, which is not `lowResPass.output` when one pass is
+                // reused across frames (harness capture).
+                guard let resolved = temporalResolver.encode(commandBuffer: commandBuffer,
+                                                             jitterPixels: currentJitterPixels,
+                                                             forceReset: forceReset) else { return false }
+                blitSource = resolved
+            } else {
+                temporalUpscaler.encode(commandBuffer: commandBuffer,
+                                        jitterPixels: currentJitterPixels,
+                                        forceReset: forceReset)
+            }
         }
         return encodeBlitPass(commandBuffer: commandBuffer, pipeline: blitPipeline,
-                              source: lowResPass.output, destination: destination, params: &blitParams)
+                              source: blitSource, destination: destination, params: &blitParams)
     }
 
     /// MetalFX temporal input size for a requested render scale. MetalFX temporal
@@ -1427,11 +1479,11 @@ final class ViewportRenderer {
             && min(inputWidth, inputHeight) >= ViewportTemporalUpscaler.minimumInputShortEdge
     }
 
-    /// Advances the Halton(2,3) sub-pixel jitter for a temporal frame (or zeroes
-    /// it). Must run before `writeUniforms`, which bakes `currentJitterNDC` into
+    /// Advances the Halton(2,3) sub-pixel jitter for a temporal frame rendering
+    /// `input` pixels (or zeroes it for nil). Must run before `writeUniforms`, which bakes `currentJitterNDC` into
     /// the projection.
-    private func advanceTemporalJitter(active: Bool) {
-        guard active else {
+    private func advanceTemporalJitter(input: ViewportPixelSize?) {
+        guard let input else {
             currentJitterPixels = .zero
             currentJitterNDC = .zero
             return
@@ -1452,8 +1504,8 @@ final class ViewportRenderer {
         currentJitterPixels = SIMD2<Float>(jx, jy)
         currentJitterNDC = Self.projectionJitter(
             forTexturePixels: currentJitterPixels,
-            inputWidth: temporalUpscaler.inputSize.width,
-            inputHeight: temporalUpscaler.inputSize.height)
+            inputWidth: input.width,
+            inputHeight: input.height)
     }
 
     /// The amount to add to projection column 2 (x, y) so the rendered content
@@ -1995,13 +2047,13 @@ final class ViewportRenderer {
     private func updateTemporalInvalidationState(settings: RenderSettingsSnapshot) {
         let newKey = TemporalInvalidationKey(settings: settings)
         if let oldKey = temporalInvalidationKey, oldKey != newKey {
-            temporalUpscaler.requestReset()
+            temporalUpscaler.requestReset(); temporalResolver.requestReset()
             hasPreviousMotionMatrices = false
         }
         temporalInvalidationKey = newKey
 
         if settings.geometryState != .stable || settings.isGeometryGestureActive {
-            temporalUpscaler.requestReset()
+            temporalUpscaler.requestReset(); temporalResolver.requestReset()
         }
     }
 
@@ -2176,7 +2228,7 @@ final class ViewportRenderer {
         }
         settings.resetDetailTransform()
         // Discard temporal history so the camera jump doesn't smear.
-        temporalUpscaler.requestReset()
+        temporalUpscaler.requestReset(); temporalResolver.requestReset()
     }
 
     private func makeUniforms(settings: RenderSettingsSnapshot,
