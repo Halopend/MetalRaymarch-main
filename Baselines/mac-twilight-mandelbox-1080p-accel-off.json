@@ -1,0 +1,44 @@
+{
+  "buildNumber" : "37",
+  "capturedAt" : "2026-11-29T01:48:23Z",
+  "deviceModel" : "arm64",
+  "gitDirty" : false,
+  "gitSHA" : "e5bcee9e0e4d",
+  "marketingVersion" : "1.0.2",
+  "osVersion" : "27.0.1",
+  "raymarch" : {
+    "baseFractalIterations" : 15,
+    "baseMaxRaySteps" : 192,
+    "boundingSphereSkipEnabled" : false,
+    "coneMarchStrength" : 1.2728937864303589,
+    "distanceLODStrength" : 0,
+    "overRelaxationMax" : 1.399999976158142,
+    "shadowsEnabled" : true,
+    "smartAdvanceEnabled" : false,
+    "tileSize" : 0
+  },
+  "scenes" : [
+    {
+      "cpuEncodeMsAvg" : 0.23406944528687745,
+      "drawableHeight" : 1080,
+      "drawableWidth" : 1920,
+      "fpsAvg" : 111.81201982256415,
+      "fpsMin" : 96.6685598993793,
+      "fractalType" : 0,
+      "frames" : 240,
+      "gpuMsAvg" : 8.943582287368676,
+      "gpuMsMax" : 10.344624985009432,
+      "gpuMsMin" : 8.242999901995063,
+      "gpuMsP95" : 10.12862497009337,
+      "holdSeconds" : 0,
+      "iterationsAvg" : 4.860983222161891,
+      "iters" : 15,
+      "name" : "Twilight Mandelbox",
+      "raySteps" : 192,
+      "renderPath" : "mac-offscreen",
+      "tileSize" : 0,
+      "views" : 1
+    }
+  ],
+  "schemaVersion" : 1
+}

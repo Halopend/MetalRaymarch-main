@@ -7,10 +7,13 @@ Prioritized performance-debt backlog + phased plan. Companion to
 
 ## Ground truth (measured 2026-07-01, Mac harness + GPU counters)
 
-- **2026-11-27: `Scripts/perf-gate.sh` now gates on "Bulatov Limit Set"**
-  (`Baselines/mac-bulatov-1080p-accel-{on,off}.json` + `Baselines/png-accel-*/Bulatov Limit Set.png`);
-  the Stress test baselines were removed and the gate no longer stages or runs that scene.
-  The Stress test notes below are historical.
+- **2026-11-28: `Scripts/perf-gate.sh` now gates on "Twilight Mandelbox"**
+  (`Baselines/mac-twilight-mandelbox-1080p-accel-{on,off,on-guide}.json` +
+  `Baselines/png-accel-*/Twilight Mandelbox.png`), staged from
+  `Threshold/Examples/Scenes/Mandelbox_Twillight.thresh`. "Bulatov Limit Set" left the
+  bundled catalog, so its baselines were removed; numbers from before are not comparable.
+  (2026-11-27: the gate had moved from "Stress test" to Bulatov; the Stress test notes
+  below are historical.)
 - Canonical scene = the named benchmark scene **"Stress test"** (driven by
   `Scripts/perf-gate.sh` via `THRESHOLD_BENCHMARK_SCENES="Stress test"`; baselined
   in `Baselines/mac-stress-1080p-accel-{on,off}.json` + `Baselines/png-accel-*/Stress test.png`).
