@@ -390,7 +390,7 @@ extension ContentView {
             )
             #endif
 
-            Text("Size changes the visible zoom. Definition trades render sharpness against frame rate.")
+            Text("Size changes the visible zoom. Definition trades render sharpness against frame rate. Sharpen applies only to temporal upscaling.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

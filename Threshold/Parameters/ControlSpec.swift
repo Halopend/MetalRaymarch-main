@@ -386,11 +386,11 @@ enum ControlCatalog {
         id: "quality.distanceLODStrength", name: "Distance Falloff", icon: "mountain.2",
         range: 0.0...1.0, defaultValue: 0.0)
 
-    /// RCAS sharpening applied in the output blit on upscaled frames
-    /// (MetalFX temporal/spatial and basic). 0 = off.
+    /// RCAS sharpening applied in the output blit on MetalFX temporal-upscaled
+    /// frames only (basic and native frames are never sharpened). 0 = off.
     static let sharpenStrength = ControlSpec(
         id: "quality.sharpenStrength", name: "Sharpen", icon: "wand.and.rays",
-        range: 0.0...1.0, defaultValue: 0.0)
+        range: 0.0...1.0, defaultValue: 0.5)
 
     static let boundSpaceWidth = ControlSpec(
         id: "space.boundWidth", name: "Fallback Width", icon: "arrow.left.and.right",

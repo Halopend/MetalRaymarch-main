@@ -145,11 +145,15 @@ struct QualityConfigCodableTests {
         #expect(settings.resolutionScale == QualityConfig.maximumResolutionScale)
     }
 
-    @Test("sharpen strength defaults off, round-trips, and clamps to 0...1")
+    @Test("sharpen strength defaults to 0.5, keeps saved values, round-trips, and clamps to 0...1")
     func sharpenStrengthCodable() throws {
         let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data(#"{"resolutionScale":1.0}"#.utf8))
-        #expect(legacy.sharpenStrength == 0)
+        #expect(legacy.sharpenStrength == 0.5)
+        #expect(ControlCatalog.sharpenStrength.defaultValue == 0.5)
         #expect(QualityConfig().sharpenStrength == ControlCatalog.sharpenStrength.defaultValue)
+        let savedOff = try JSONDecoder().decode(QualityConfig.self,
+                                                from: Data(#"{"resolutionScale":1.0,"sharpenStrength":0}"#.utf8))
+        #expect(savedOff.sharpenStrength == 0)
 
         var config = QualityConfig()
         config.sharpenStrength = 0.6

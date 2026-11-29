@@ -483,9 +483,10 @@ struct DeviceQualityValues: Equatable, Sendable {
     // without inflating the silhouette the way cone marching does.
     var distanceLODStrength: Float = 0.0
 
-    // RCAS sharpening strength (0...1) for upscaled frames, applied in the
-    // output blit. 0 = off. Missing in old files decodes to the default.
-    var sharpenStrength: Float = 0.0
+    // RCAS sharpening strength (0...1) for MetalFX temporal-upscaled frames,
+    // applied in the output blit. 0 = off. Missing in old files decodes to the
+    // default (0.5).
+    var sharpenStrength: Float = 0.5
 
     static let fields: [ConfigField<Self>] = [
         ConfigField("resolutionScale", \.resolutionScale),

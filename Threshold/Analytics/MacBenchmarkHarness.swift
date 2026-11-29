@@ -76,8 +76,10 @@
 //                                          live path would raise are refused.
 //                                          Defaults the launch to f16.
 //    THRESHOLD_BENCHMARK_SHARPEN=0.5       RCAS sharpen strength (0...1) for the
-//                                          upscale captures (default 0 = off, so a
+//                                          temporal upscale captures (default: the
+//                                          Sharpen control's default, 0.5, so a
 //                                          persisted user setting never leaks in).
+//                                          Basic captures are never sharpened.
 //    THRESHOLD_BENCHMARK_FORMAT=f16|bgra8  color format (default bgra8, or f16
 //                                          when UPSCALE is set).
 //    THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA
@@ -263,7 +265,8 @@ enum MacBenchmarkHarness {
 
     /// `THRESHOLD_BENCHMARK_SHARPEN`, clamped to the Sharpen control's range.
     static var benchmarkSharpenStrength: Float {
-        let raw = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_SHARPEN"].flatMap(Float.init) ?? 0
+        let raw = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_SHARPEN"].flatMap(Float.init)
+            ?? ControlCatalog.sharpenStrength.defaultValue
         return ControlCatalog.sharpenStrength.clamp(raw)
     }
 

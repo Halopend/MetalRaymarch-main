@@ -1520,7 +1520,7 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
-    /// RCAS sharpening strength for upscaled frames (device-level, persisted).
+    /// RCAS sharpening strength for temporal-upscaled frames (device-level, persisted).
     var sharpenStrength: Float {
         get { withLock { device.quality.sharpenStrength } }
         set {

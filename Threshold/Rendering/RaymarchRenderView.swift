@@ -1037,7 +1037,8 @@ final class ViewportRenderer {
             if collectSteps { memset(benchBuffer.contents(), 0, MemoryLayout<UInt32>.stride * Self.benchCounterWords) }
             var blitParams = writeUniforms(to: uniformBuffer, appModel: appModel,
                                            frame: prepareSceneFrame(appModel: appModel, benchmark: true),
-                                           deferEdgeDetection: true)
+                                           deferEdgeDetection: true,
+                                           sharpen: mode == .temporal)
             guard let commandBuffer = commandQueue.makeCommandBuffer(),
                   let pipeline = resolveActivePipeline(appModel: appModel) else { return nil }
             let descriptor = makeOffscreenRenderPassDescriptor(color: color, depth: depth,
@@ -1281,7 +1282,8 @@ final class ViewportRenderer {
             to: uniformBuffer,
             appModel: appModel,
             frame: sceneFrame,
-            deferEdgeDetection: didUpscale
+            deferEdgeDetection: didUpscale,
+            sharpen: temporalPass != nil
         )
 
         // Step profiling: zero this slot's counters before the GPU accumulates
@@ -1933,7 +1935,8 @@ final class ViewportRenderer {
     private func writeUniforms(to buffer: MTLBuffer,
                                appModel: AppModel,
                                frame: EvaluatedSceneFrame,
-                               deferEdgeDetection: Bool = false) -> ViewportBlitParams {
+                               deferEdgeDetection: Bool = false,
+                               sharpen: Bool = false) -> ViewportBlitParams {
         let now = CACurrentMediaTime()
         let framePacing = framePacingTracker.withLock { $0.snapshot() }
         uiUpdateCoordinator.scheduleUIUpdate(fps: framePacing.fps,
@@ -1976,9 +1979,10 @@ final class ViewportRenderer {
             )
             blitParams.setKernel(parsedKernel.values)
         }
-        // RCAS runs only on upscaled frames (temporal, spatial, basic): the
-        // same frames whose blit defers edge detection to output resolution.
-        if deferEdgeDetection {
+        // RCAS runs only on MetalFX temporal frames: it measurably recovers
+        // detail there, while the basic Catmull-Rom path gains nothing from it
+        // and native frames are never sharpened.
+        if sharpen {
             blitParams.convolution.w = ControlCatalog.sharpenStrength.clamp(snapshot.sharpenStrength)
         }
         if edgeEnabled {
