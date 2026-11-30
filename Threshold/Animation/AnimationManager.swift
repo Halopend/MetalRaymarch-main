@@ -103,7 +103,7 @@ final class AnimationManager {
             loadingStatus = .init(title: "Loading animations…")
         }
 
-        userSceneReloadTask = Task { [weak self] in
+        userSceneReloadTask = Task(priority: .utility) { [weak self] in
             if !immediate {
                 do {
                     try await Task.sleep(for: Self.sceneReloadDebounce)
@@ -712,7 +712,7 @@ final class AnimationManager {
     }
 
     var canStepMusicCueSceneGroup: Bool {
-        musicCueEligibleTargets.count > 1 && !isRecording
+        !isRecording && musicCueEligibleTargets.count > 1
     }
 
     var canStepMusicCueSceneGroupBackward: Bool {
@@ -731,7 +731,9 @@ final class AnimationManager {
     /// applies the selected source and traversal mechanisms for automatic and
     /// manual scene changes alike.
     func consumeMusicCue(_ snapshot: AudioFeatureSnapshot) {
-        guard canStepMusicCueSceneGroup else {
+        // Runs every rendered frame. Test the cheap conditions first: the
+        // eligible-target list below filters and sorts the whole scene catalog.
+        guard musicCueSceneSwitchEnabled, snapshot.isActive, canStepMusicCueSceneGroup else {
             musicCueSceneSwitchGate.reset()
             return
         }
@@ -1675,7 +1677,8 @@ final class AnimationManager {
         let overridesRevision = defaultOverridesRevision
         let hadPendingHiddenSave = pendingSaveHidden
         let hadPendingOverridesSave = pendingSaveOverrides
-        libraryLoadTask = Task { [weak self] in
+        // Utility: see PresetManager.schedulePresetReload on priority escalation.
+        libraryLoadTask = Task(priority: .utility) { [weak self] in
             let bundled = await loader()
             let stored = await Task.detached(priority: .utility) {
                 let decoder = JSONDecoder()

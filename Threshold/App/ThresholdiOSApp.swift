@@ -11,9 +11,6 @@ struct ThresholdiOSApp: App {
         WindowGroup {
             ThresholdiOSRootView()
                 .environment(appModel)
-                .onOpenURL { url in
-                    appModel.openExternalFile(url)
-                }
         }
         .onChange(of: scenePhase) { _, newPhase in
             AppLifecycle.transition(to: newPhase, appModel: appModel)
@@ -36,12 +33,58 @@ private struct ThresholdiOSRootView: View {
     @State private var isStartupCoverVisible = true
     private let controlsAnimation = MenuChrome.panelSpring
 
-    @State private var startupClock = ContinuousClock.now
-    private static let startupLibraryWaitCap: Duration = .seconds(8)
+    /// True once the startup work is done; the viewport may draw.
+    @State private var isStartupWorkDone = false
+    /// Failsafe: a build that never lands must not trap the user.
+    private static let startupWaitCap: Duration = .seconds(60)
 
-    /// Re-evaluates cover dismissal when either startup dependency settles.
-    private var startupCoverKey: Int {
-        (appModel.rendererStartupWarmupComplete ? 1 : 0) | (appModel.libraryLoadingStatus == nil ? 2 : 0)
+    /// Shader builds and the first library load make scrolling and taps lag, so
+    /// control is handed over only after they finish. Done means settled across
+    /// several polls: loading a scene can change which pipeline is needed.
+    private func waitForStartupWork() async {
+        var waited: Duration = .zero
+        var settledPolls = 0
+        while settledPolls < 4, waited < Self.startupWaitCap {
+            let pollStart = ContinuousClock.now
+            let isDone = appModel.rendererStartupWarmupComplete
+                && appModel.libraryLoadingStatus == nil
+                && appModel.customFormulaCompileStatus == nil
+                && appModel.isUsingSpecializedPipeline
+            settledPolls = isDone ? settledPolls + 1 : 0
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            // The cap counts foreground time only: nothing builds while the
+            // app is suspended, and the clock keeps running.
+            if appModel.isAppActive {
+                waited += min(pollStart.duration(to: .now), .milliseconds(250))
+            }
+        }
+    }
+
+    /// A file opened during startup or setup waits: its import sheet would
+    /// appear above the loading screen and before the safety acknowledgement.
+    @State private var heldExternalURL: (url: URL, isAccessing: Bool)?
+
+    private var canOpenExternalFiles: Bool {
+        !isStartupCoverVisible && hasCompletedIntroOnboarding
+    }
+
+    private func openOrHoldExternalFile(_ url: URL) {
+        guard !canOpenExternalFiles else { return appModel.openExternalFile(url) }
+        releaseHeldAccess()
+        heldExternalURL = (url, url.startAccessingSecurityScopedResource())
+    }
+
+    private func releaseHeldAccess() {
+        if let held = heldExternalURL, held.isAccessing {
+            held.url.stopAccessingSecurityScopedResource()
+        }
+        heldExternalURL = nil
+    }
+
+    private func openHeldExternalFile() {
+        guard canOpenExternalFiles, let held = heldExternalURL else { return }
+        appModel.openExternalFile(held.url)
+        releaseHeldAccess()
     }
 
     private var isPhone: Bool {
@@ -50,6 +93,9 @@ private struct ThresholdiOSRootView: View {
 
     var body: some View {
         rootViewport
+            .accessibilityHidden(isStartupCoverVisible)
+            .onOpenURL(perform: openOrHoldExternalFile)
+            .onChange(of: canOpenExternalFiles) { openHeldExternalFile() }
             .overlay {
                 if isFormulaEditorPresented {
                     FormulaEditorWindowView(onClose: dismissFormulaEditor)
@@ -64,23 +110,11 @@ private struct ThresholdiOSRootView: View {
                         .zIndex(100)
                 }
             }
-            .task(id: startupCoverKey) {
-                guard appModel.rendererStartupWarmupComplete else {
-                    isStartupCoverVisible = true
-                    return
-                }
-                // On a cold launch the scene library is still decoding after the
-                // pipeline is ready. Dropping the cover then left a static render
-                // with only a small corner banner, which read as a frozen app.
-                // Hold the cover (with progress) until the library's first load
-                // finishes, capped so a slow iCloud store never traps the user.
-                if appModel.libraryLoadingStatus != nil {
-                    let remaining = Self.startupLibraryWaitCap - startupClock.duration(to: .now)
-                    if remaining > .zero {
-                        try? await Task.sleep(for: remaining)
-                        guard !Task.isCancelled else { return }
-                    }
-                }
+            .task {
+                guard isStartupCoverVisible else { return }
+                await waitForStartupWork()
+                guard !Task.isCancelled else { return }
+                isStartupWorkDone = true
 
                 // Pipeline readiness precedes the first visible Metal frame. Keep
                 // the cover through that handoff so startup never flashes the
@@ -95,7 +129,7 @@ private struct ThresholdiOSRootView: View {
             // analytics, storage). Mirrors the macOS/visionOS gate; the cover cannot
             // be swiped away and only `FirstLaunchWindowView` completes it.
             .fullScreenCover(isPresented: Binding(
-                get: { !hasCompletedIntroOnboarding },
+                get: { !hasCompletedIntroOnboarding && !isStartupCoverVisible },
                 set: { _ in }
             )) {
                 FirstLaunchWindowView()
@@ -140,6 +174,8 @@ private struct ThresholdiOSRootView: View {
 
             ThresholdiOSRenderView(
                 appModel: appModel,
+                isViewportCovered: !isStartupWorkDone || !hasCompletedIntroOnboarding,
+                isLoadingScreenVisible: !isStartupWorkDone,
                 prioritizesControlUpdates: isShowingControls
                     || radialMenu.isPresented
                     || isFormulaEditorPresented
@@ -152,21 +188,18 @@ private struct ThresholdiOSRootView: View {
                 .ignoresSafeArea()
                 .background(Color.black)
                 .overlay(alignment: .bottom) {
-                    if !appModel.rendererStartupWarmupComplete && !isPhone {
+                    if !appModel.rendererStartupWarmupComplete {
                         shaderCompileBanner
                             .transition(.opacity)
                             .padding(.bottom, max(24, safeAreaInsets.bottom + 12))
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    if let status = appModel.libraryLoadingStatus {
-                        LibraryLoadingBanner(status: status)
-                            .padding(.leading, max(12, safeAreaInsets.leading + 12))
-                            .padding(.bottom, max(12, safeAreaInsets.bottom + 8))
-                    }
+                    LibraryLoadingOverlay(insets: EdgeInsets(
+                        top: 0, leading: max(12, safeAreaInsets.leading + 12),
+                        bottom: max(12, safeAreaInsets.bottom + 8), trailing: 0))
                 }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: appModel.rendererStartupWarmupComplete)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: appModel.libraryLoadingStatus != nil)
                 .modifier(ThresholdiOSControlsPresentation(
                     isShowingControls: $isShowingControls,
                     isPhone: isPhone,
@@ -389,12 +422,15 @@ private struct ThresholdiOSRootView: View {
             ProgressView()
             Text("Compiling shaders — first launch may take a moment…")
                 .font(.footnote.weight(.medium))
+                .multilineTextAlignment(.center)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
-        .foregroundStyle(.primary)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, 16)
         .accessibilityElement(children: .combine)
     }
 
@@ -425,13 +461,14 @@ private struct ThresholdiOSRootView: View {
                         .tint(.white.opacity(0.82))
                 }
 
-                Text(appModel.libraryLoadingStatus?.title ?? "Preparing your first frame…")
+                Text(appModel.libraryLoadingStatus?.title ?? "Preparing shaders…\nThe first launch can take a moment.")
                     .font(.callout)
                     .foregroundStyle(.white.opacity(0.82))
                     .multilineTextAlignment(.center)
             }
         }
-        .allowsHitTesting(false)
+        // Opaque to touches: the controls beneath are not ready yet.
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Threshold is starting")
     }

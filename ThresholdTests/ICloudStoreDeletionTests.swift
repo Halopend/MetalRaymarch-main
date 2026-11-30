@@ -309,7 +309,7 @@ struct ICloudStoreDeletionTests {
         #expect(!manager.presets.contains { $0.name == "Cannot Persist" })
     }
 
-    @Test("PresetManager.replaceAll drops only known ids, never an unknown store file")
+    @Test("PresetManager.replaceAllIncrementally drops only known ids, never an unknown store file")
     func presetReplaceAllAttributedDeletion() async throws {
         let root = makeStoreRoot()
         // Mark the store already-seeded so init doesn't write bundled defaults —
@@ -327,7 +327,7 @@ struct ICloudStoreDeletionTests {
 
         // Replace with the set minus `drop`; `foreign` was never in memory.
         let remaining = mgr.presets.filter { $0.id != drop.id }
-        mgr.replaceAll(with: remaining)
+        await mgr.replaceAllIncrementally(with: remaining)
 
         // File removal runs on a detached utility task. Keep the temporary
         // store alive and await the observable result before asserting it.
@@ -338,6 +338,29 @@ struct ICloudStoreDeletionTests {
         #expect(presetFileExists(id: keep.id, in: root))
         #expect(!presetFileExists(id: drop.id, in: root), "an explicitly dropped preset's file is removed")
         #expect(presetFileExists(id: foreign.id, in: root), "an unknown store file is never removed by replaceAll")
+    }
+
+    @Test("An incremental replace survives a concurrent reload and delete")
+    func incrementalReplaceConcurrentMutations() async throws {
+        let root = makeStoreRoot()
+        try markPresetStoreAsSeeded(root)
+        defer { teardown(root) }
+        let manager = PresetManager()
+        await manager.loadPresetsNow()
+        let incoming = (0..<20).map { FractalPreset(name: "Merge \($0)") }
+        let replace = Task { await manager.replaceAllIncrementally(with: incoming) }
+        while !presetFileExists(id: incoming[0].id, in: root) { await Task.yield() }
+
+        let deleted = incoming[19]
+        manager.loadPresets(immediate: true)
+        manager.deletePreset(deleted)
+        await replace.value
+        await manager.waitForPendingFileOperations()
+        await manager.loadPresetsNow()
+
+        #expect(!presetFileExists(id: deleted.id, in: root))
+        #expect(incoming.dropLast().allSatisfy { presetFileExists(id: $0.id, in: root) })
+        #expect(Set(incoming.dropLast().map(\.id)).isSubset(of: Set(manager.presets.map(\.id))))
     }
 
     @Test("Overlapping rename cleanups keep the newest file, including a reused name")

@@ -937,17 +937,18 @@ class AppModel {
 
             let mergedPresets = BackupMerge.newestWins(
                 local: oldPresets, cloud: self.presetManager.presets, timestamp: { $0.updatedAt })
-            self.presetManager.replaceAll(with: mergedPresets)
-
+            // Merge animations in this same turn, before the preset batch
+            // suspends: a later merge would resurrect one deleted meanwhile.
             let mergedScenes = BackupMerge.newestWins(
                 local: oldScenes, cloud: self.animationManager?.userScenes ?? [], timestamp: { $0.modifiedAt })
             self.animationManager?.replaceUserScenes(with: mergedScenes)
+            await self.presetManager.replaceAllIncrementally(with: mergedPresets)
 
             print("🔀 Storage → \(StorageLocation.shared.mode.displayName): merged \(mergedPresets.count) presets, \(mergedScenes.count) user scenes")
         }
 
         if StorageLocation.shared.activeRoot != nil {
-            Task { @MainActor in await doMerge() }
+            Task(priority: .utility) { @MainActor in await doMerge() }
         } else {
             // iCloud not resolved yet — merge once its root becomes available (one-shot).
             final class OneShotObserverBox: @unchecked Sendable {
@@ -961,7 +962,7 @@ class AppModel {
                     NotificationCenter.default.removeObserver(token)
                     observerBox.token = nil
                 }
-                Task { @MainActor in await doMerge() }
+                Task(priority: .utility) { @MainActor in await doMerge() }
             }
         }
     }

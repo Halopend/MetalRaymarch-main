@@ -344,10 +344,7 @@ struct ContentView: View {
             .padding(.top, 8)
         }
         .overlay(alignment: .bottomLeading) {
-            if let status = appModel.libraryLoadingStatus {
-                LibraryLoadingBanner(status: status)
-                    .padding(16)
-            }
+            LibraryLoadingOverlay()
         }
         .overlay {
             if let fileName = appModel.externalImportLoadingFileName {

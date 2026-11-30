@@ -201,6 +201,7 @@ struct ThresholdMacRenderView: NSViewRepresentable {
             renderer?.displayEDRHeadroom = Float(
                 (view.window?.screen ?? NSScreen.main)?
                     .maximumExtendedDynamicRangeColorComponentValue ?? 1.0)
+            renderer?.isLiveResizing = view.inLiveResize
             renderer?.draw(appModel: appModel)
         }
 
@@ -209,10 +210,10 @@ struct ThresholdMacRenderView: NSViewRepresentable {
 #endif
 
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 /// Keeps `CAMetalLayer.nextDrawable()` off the UI thread.
 ///
-/// MetalKit invokes the iPad view delegate from the main run loop. Even with an
+/// MetalKit invokes the view delegate from the main run loop. Even with an
 /// in-flight command-buffer gate, `nextDrawable()` can wait for the compositor
 /// to recycle a presented surface. Doing that wait inline prevents SwiftUI from
 /// processing control touches. This provider keeps at most one drawable ready
@@ -222,7 +223,8 @@ private final class NonBlockingDrawableProvider: @unchecked Sendable {
     private weak var layer: CAMetalLayer?
     private let requestQueue = DispatchQueue(
         label: "com.puppypower.Threshold.drawable-provider",
-        qos: .userInteractive
+        qos: .userInteractive,
+        autoreleaseFrequency: .workItem
     )
     private let lock = NSLock()
     private var readyDrawable: CAMetalDrawable?
@@ -232,9 +234,22 @@ private final class NonBlockingDrawableProvider: @unchecked Sendable {
         self.layer = layer
     }
 
-    func takeOrRequest() -> CAMetalDrawable? {
+    /// Drop a prefetched drawable, returning it to the layer's pool.
+    func discardReady() {
         lock.lock()
-        let drawable = readyDrawable
+        readyDrawable = nil
+        lock.unlock()
+    }
+
+    /// A prefetched drawable of another size (the layer was resized after it
+    /// was acquired) is dropped, and its replacement requested at once.
+    func takeOrRequest(width: Int, height: Int) -> CAMetalDrawable? {
+        lock.lock()
+        var drawable = readyDrawable
+        if let held = drawable,
+           held.texture.width != width || held.texture.height != height {
+            drawable = nil
+        }
         readyDrawable = nil
         let shouldRequest = !requestInFlight
         if shouldRequest {
@@ -518,6 +533,17 @@ final class ViewportRenderer {
     private let device: MTLDevice
     private let metalLayer: CAMetalLayer
     #if os(iOS)
+    var isViewportCovered = false
+    private var startupThrottleEnded = false
+    private var startupThrottleStart: CFTimeInterval?
+    /// Latest frame's completion time and unsmoothed GPU duration.
+    private let startupGPU = OSAllocatedUnfairLock<(completed: CFTimeInterval, seconds: Double)>(initialState: (0, 0))
+    #endif
+    /// True while the window is being drag-resized; set by the Mac view.
+    var isLiveResizing = false
+    /// The loading screen is waiting for pipelines.
+    var isLoadingScreenVisible = false
+    #if os(iOS) || os(macOS)
     private let drawableProvider: NonBlockingDrawableProvider
     #endif
     private let commandQueue: MTLCommandQueue
@@ -638,7 +664,7 @@ final class ViewportRenderer {
           clearColor: MTLClearColor) {
         self.device = device
         self.metalLayer = metalLayer
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         self.drawableProvider = NonBlockingDrawableProvider(layer: metalLayer)
         #endif
         self.depthPixelFormat = depthPixelFormat
@@ -873,6 +899,39 @@ final class ViewportRenderer {
             return
         }
 
+        #if os(iOS)
+        // The loading screen or setup covers the viewport: request the scene's
+        // specialized pipeline, but submit nothing. One slow generic frame
+        // cannot be preempted and would stall the UI above.
+        if isViewportCovered {
+            // Evaluate the frame so the pipeline key matches what will be drawn.
+            evaluatedFrame = prepareSceneFrame(appModel: appModel)
+            _ = resolveActivePipeline(appModel: appModel)
+            return
+        }
+        // The unspecialized pipeline can saturate a phone GPU, and the system
+        // compositor needs that GPU to show UI changes. Until the first
+        // specialized pipeline lands, idle the GPU at least as long as each
+        // frame took. Bounded in time so a failing build cannot throttle a session.
+        if !startupThrottleEnded {
+            let now = CACurrentMediaTime()
+            let started = startupThrottleStart ?? now
+            startupThrottleStart = started
+            if appModel.isUsingSpecializedPipeline || now - started > 30 {
+                startupThrottleEnded = true
+            } else {
+                // One frame in flight: proceed only when every slot is free.
+                var freeSlots = 0
+                while freeSlots < Self.maxBuffersInFlight,
+                      inFlightSemaphore.wait(timeout: .now()) == .success { freeSlots += 1 }
+                for _ in 0..<freeSlots { inFlightSemaphore.signal() }
+                let last = startupGPU.withLock { $0 }
+                guard freeSlots == Self.maxBuffersInFlight,
+                      now - last.completed >= max(1.0 / 30.0, last.seconds) else { return }
+            }
+        }
+        #endif
+
         // Skip rendering while recovering from a GPU command buffer error to
         // prevent `kIOGPUCommandBufferCallbackErrorSubmissionsIgnored` cascades.
         let recovering = gpuErrorRecovery.withLock { count -> Bool in
@@ -991,14 +1050,21 @@ final class ViewportRenderer {
         guard inFlightWaitResult == .success else { return }
 
         let nextDrawable: CAMetalDrawable?
-        #if os(iOS)
-        // MetalKit calls the iPad delegate on the main run loop, so perform the
-        // potentially blocking CAMetalLayer wait away from the UI thread.
-        nextDrawable = drawableProvider.takeOrRequest()
+        #if os(iOS) || os(macOS)
+        // MetalKit calls the delegate on the main run loop, so perform the
+        // potentially blocking CAMetalLayer wait away from the UI thread. A
+        // prefetched drawable is always a size behind during a window drag, so
+        // acquire inline there to keep content tracking the window.
+        if isLiveResizing {
+            drawableProvider.discardReady()
+            nextDrawable = metalLayer.nextDrawable()
+        } else {
+            nextDrawable = drawableProvider.takeOrRequest(width: drawableWidth, height: drawableHeight)
+        }
         #else
         nextDrawable = metalLayer.nextDrawable()
         #endif
-        // If no iPad drawable is prefetched yet, skip this display-link tick
+        // If no drawable is prefetched yet, skip this display-link tick
         // instead of blocking touch delivery.
         guard let drawable = nextDrawable else {
             inFlightSemaphore.signal()
@@ -1046,6 +1112,15 @@ final class ViewportRenderer {
             temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
             appModel: appModel
         )
+        #if os(iOS)
+        if !startupThrottleEnded {
+            commandBuffer.addCompletedHandler { [startupGPU] buffer in
+                let seconds = max(0, buffer.gpuEndTime - buffer.gpuStartTime)
+                startupGPU.withLock { $0 = (CACurrentMediaTime(), seconds) }
+            }
+        }
+        #endif
+
         commandBuffer.addCompletedHandler { [inFlightSemaphore, gpuFrameMsHolder] buffer in
             inFlightSemaphore.signal()
             let gpuSeconds = buffer.gpuEndTime - buffer.gpuStartTime
@@ -1511,7 +1586,7 @@ final class ViewportRenderer {
             deviceShadowIterations: deviceTier?.shadowIterations,
             deviceQualityMode: deviceTier?.qualityMode,
             customLibrary: customLibrary
-        ))
+        ), urgent: isLoadingScreenVisible)
     }
 
     /// A `@Sendable` activation closure for `AppModel.activateEmbeddedFormulaHandler`,
@@ -2240,6 +2315,10 @@ private final class LowMovementTapGestureRecognizer: UITapGestureRecognizer {
 /// handlers — the renderer math is unchanged.
 struct ThresholdiOSRenderView: UIViewRepresentable {
     let appModel: AppModel
+    /// Loading or setup hides the viewport, so nothing is drawn. Slow ticks
+    /// only request the scene's specialized pipeline.
+    let isViewportCovered: Bool
+    let isLoadingScreenVisible: Bool
     /// MetalKit drives iPad delegate callbacks on the main run loop. While a
     /// control surface is visible, 60 Hz leaves alternating ProMotion ticks for
     /// SwiftUI state publication and layout instead of letting 120 Hz command
@@ -2278,6 +2357,8 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
         }
         view.onRadialMenuRequest = onRadialMenuRequest
         view.delegate = context.coordinator
+        context.coordinator.isViewportCovered = isViewportCovered
+        context.coordinator.isLoadingScreenVisible = isLoadingScreenVisible
         context.coordinator.attachGestures(to: view)
         context.coordinator.configure(view)
         return view
@@ -2285,6 +2366,8 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
 
     func updateUIView(_ uiView: MTKView, context: Context) {
         context.coordinator.appModel = appModel
+        context.coordinator.isViewportCovered = isViewportCovered
+        context.coordinator.isLoadingScreenVisible = isLoadingScreenVisible
         guard let view = uiView as? TouchVisualizingMTKView else { return }
         updatePreferredFrameRate(of: view)
         view.inputSink = context.coordinator.inputController
@@ -2306,12 +2389,18 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
 
     private func updatePreferredFrameRate(of view: MTKView) {
         let isIPad = UIDevice.current.userInterfaceIdiom == .pad
+        guard !isViewportCovered else {
+            view.preferredFramesPerSecond = 10
+            return
+        }
         view.preferredFramesPerSecond = isIPad && prioritizesControlUpdates ? 60 : 120
     }
 
     final class Coordinator: NSObject, MTKViewDelegate, UIGestureRecognizerDelegate {
         var appModel: AppModel
         let inputController = ViewportInputAccumulator()
+        var isViewportCovered = false
+        var isLoadingScreenVisible = false
         private var renderer: ViewportRenderer?
 
         // Incremental gesture tracking. UIPanGestureRecognizer reports cumulative
@@ -2461,6 +2550,8 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
             // brightness) — sample it every frame so the shader's display
             // mapping tracks what the panel can currently show.
             renderer?.displayEDRHeadroom = Float(view.window?.screen.currentEDRHeadroom ?? 1.0)
+            renderer?.isViewportCovered = isViewportCovered
+            renderer?.isLoadingScreenVisible = isLoadingScreenVisible
             renderer?.draw(appModel: appModel)
         }
 

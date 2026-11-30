@@ -245,7 +245,8 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         }
     }
 
-    func request(_ request: Request) {
+    /// `urgent`: the user is waiting on this build behind a loading screen.
+    func request(_ request: Request, urgent: Bool = false) {
         let (supersededTicket, shouldStart): (PipelineBuildTicket?, Bool) = state.withLock { current in
             let supersededTicket = current.wanted?.ticket == request.ticket
                 ? nil
@@ -264,7 +265,9 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         }
 
         if shouldStart {
-            buildQueue.async { [self] in
+            // Without enforceQoS the queue's own utility QoS wins.
+            buildQueue.async(qos: urgent ? .userInitiated : .unspecified,
+                             flags: urgent ? .enforceQoS : []) { [self] in
                 drainBuilds()
             }
         }

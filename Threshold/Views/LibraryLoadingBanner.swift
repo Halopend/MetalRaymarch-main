@@ -43,3 +43,18 @@ struct LibraryLoadingBanner: View {
         .allowsHitTesting(false)
     }
 }
+
+/// Reads the status here so each progress update invalidates only the banner,
+/// not the window that hosts it.
+struct LibraryLoadingOverlay: View {
+    @Environment(AppModel.self) private var appModel
+    var insets = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
+
+    var body: some View {
+        if let status = appModel.libraryLoadingStatus {
+            LibraryLoadingBanner(status: status)
+                .padding(insets)
+                .transition(.opacity)
+        }
+    }
+}

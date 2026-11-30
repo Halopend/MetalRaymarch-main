@@ -164,7 +164,7 @@ final class SceneDocumentStore<Document: StoredSceneDocument> {
         "\(LibraryFileNames.stem(name))_\(id.uuidString.prefix(8)).\(ext)"
     }
 
-    private func directory(for id: UUID, root: URL) -> URL? {
+    func directory(for id: UUID, root: URL) -> URL? {
         cache.first { $0.value.record.id == id && StorageLocation.contains($0.key, in: root) }?
             .key.deletingLastPathComponent()
     }
@@ -236,7 +236,8 @@ final class SceneDocumentStore<Document: StoredSceneDocument> {
         }
         let token = UUID()
         for id in ids { mutations[Mutation(root: root, id: id)] = token }
-        cleanups[token] = Task { [weak self] in
+        // Utility: awaiting the worker raises it to this task's priority.
+        cleanups[token] = Task(priority: .utility) { [weak self] in
             let candidates = await Task.detached(priority: .utility) {
                 var found: [UUID: [URL]] = [:]
                 Self.findDeletionCandidates(ids: ids, root: root, excluding: excluded) { id, url in

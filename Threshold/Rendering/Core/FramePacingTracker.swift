@@ -50,7 +50,7 @@ struct FramePacingTracker: Sendable {
             )
         }
 
-        let previousMedian = percentile(frameGapsMs, 0.5)
+        let previousMedian = percentile(frameGapsMs.sorted(), 0.5)
         let relativeThreshold = previousMedian > 0 ? previousMedian * 2.0 : 0
         let didRecordHitch = gapMs > max(Self.absoluteHitchThresholdMs, relativeThreshold)
         if didRecordHitch {
@@ -86,12 +86,13 @@ struct FramePacingTracker: Sendable {
             )
         }
 
+        let sortedGaps = frameGapsMs.sorted()
         let meanGap = frameGapsMs.reduce(0, +) / Double(frameGapsMs.count)
         return FramePacingSnapshot(
             fps: meanGap > 0 ? 1_000.0 / meanGap : 0,
-            frameGapP95Ms: percentile(frameGapsMs, 0.95),
-            frameGapP99Ms: percentile(frameGapsMs, 0.99),
-            maximumFrameGapMs: max(maximumOverride ?? 0, frameGapsMs.max() ?? 0),
+            frameGapP95Ms: percentile(sortedGaps, 0.95),
+            frameGapP99Ms: percentile(sortedGaps, 0.99),
+            maximumFrameGapMs: max(maximumOverride ?? 0, sortedGaps.last ?? 0),
             hitchCount: cumulativeHitchCount,
             sampleCount: frameGapsMs.count,
             lastFrameGapMs: lastFrameGapMs,
@@ -99,9 +100,8 @@ struct FramePacingTracker: Sendable {
         )
     }
 
-    private func percentile(_ values: [Double], _ percentile: Double) -> Double {
-        guard !values.isEmpty else { return 0 }
-        let sorted = values.sorted()
+    private func percentile(_ sorted: [Double], _ percentile: Double) -> Double {
+        guard !sorted.isEmpty else { return 0 }
         guard sorted.count > 1 else { return sorted[0] }
         let position = Double(sorted.count - 1) * percentile
         let lower = Int(position.rounded(.down))

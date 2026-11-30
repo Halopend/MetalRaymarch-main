@@ -201,6 +201,9 @@ class PresetManager {
     /// or cross-store merge decisions.
     private var bundledPlaceholderFallbacks: [FractalPreset] = []
     @ObservationIgnored private var presetReloadTask: Task<Void, Never>?
+    /// In-flight `replaceAllIncrementally` batch; scans wait for it.
+    @ObservationIgnored private var replaceTask: Task<Void, Never>?
+    @ObservationIgnored private var activeReplaceCount = 0
     @ObservationIgnored private var presetReloadGeneration: UInt64 = 0
     @ObservationIgnored private var activeScheduledScan: (root: URL, generation: UInt64)?
     @ObservationIgnored private var needsFollowupPresetScan = false
@@ -252,7 +255,7 @@ class PresetManager {
             // An explicit reload can then cancel it before either scan starts.
             loadPresets(immediate: true)
         } else {
-            Task { @MainActor [weak self] in
+            Task(priority: .utility) { @MainActor [weak self] in
                 guard let self else { return }
                 await self.ensureBundledPresetsLoaded()
                 if self.storeRoot == nil { self.loadingStatus = nil }
@@ -630,6 +633,7 @@ class PresetManager {
     func loadPresetsNow(forceRefreshBundled: Bool = false) async {
         if forceRefreshBundled { Self.bundledPresetsCache = nil; bundledLoadTask = nil }
         await ensureBundledPresetsLoaded()
+        await replaceTask?.value
         await waitForPendingFileOperations()
         presetReloadGeneration &+= 1
         let generation = presetReloadGeneration
@@ -695,7 +699,9 @@ class PresetManager {
         let generation = presetReloadGeneration
         reportLoadingStatus(.init(title: "Opening scene library…"), root: root)
         presetReloadTask?.cancel()
-        presetReloadTask = Task { [weak self] in
+        // Awaiting a detached worker raises it to the waiter's priority, so the
+        // waiter must be utility too or the scan competes with touch handling.
+        presetReloadTask = Task(priority: .utility) { [weak self] in
             if !immediate {
                 do {
                     try await Task.sleep(for: Self.presetReloadDebounce)
@@ -705,6 +711,7 @@ class PresetManager {
             }
             guard !Task.isCancelled, let self else { return }
             await self.ensureBundledPresetsLoaded()
+            await self.replaceTask?.value
             await self.waitForPendingFileOperations()
             guard !Task.isCancelled, generation == self.presetReloadGeneration,
                   self.storeRoot == root else { return }
@@ -898,16 +905,55 @@ class PresetManager {
     /// scan. A not-yet-downloaded iCloud preset from another device is absent from
     /// the scan yet must not be deleted, or the delete propagates to every device.
     /// Mirrors `AnimationManager.replaceUserScenes`.
-    func replaceAll(with newPresets: [FractalPreset]) {
+    ///
+    /// Writes one file per main-actor turn
+    /// so a whole library does not freeze the UI. Records already current in
+    /// the store are not rewritten. Scans wait until every record is on disk,
+    /// otherwise a half-written folder would replace `presets`.
+    func replaceAllIncrementally(with newPresets: [FractalPreset]) async {
         let droppedIDs = Set(presets.map(\.id)).subtracting(newPresets.map(\.id))
         invalidatePresetReloadForLocalMutation()
         presets = newPresets
-        if let root = storeRoot {
-            documents.remove(ids: droppedIDs, root: root)
-            for preset in newPresets { documents.save(preset, root: root) }
-            documents.cache = [:]
-        }
         scheduleBackup()
+        guard let root = storeRoot else { return }
+        documents.remove(ids: droppedIDs, root: root)
+
+        let rootPrefix = root.standardizedFileURL.path + "/"
+        let storedDates = Dictionary(documents.cache.compactMap { url, entry in
+            url.standardizedFileURL.path.hasPrefix(rootPrefix) ? (entry.record.id, entry.record.updatedAt) : nil
+        }, uniquingKeysWith: { first, _ in first })
+        let outdated = newPresets.filter { storedDates[$0.id] != $0.updatedAt }
+
+        let previous = replaceTask
+        let task = Task(priority: .utility) { [weak self] in
+            await previous?.value
+            var saved: [UUID: URL] = [:]
+            for preset in outdated {
+                // Stop if the store switched again; skip a record the user
+                // deleted or re-saved while this batch was running.
+                guard let self, self.storeRoot == root else { return }
+                guard self.presets.contains(where: { $0.id == preset.id && $0.updatedAt == preset.updatedAt }) else { continue }
+                saved[preset.id] = self.documents.writeNew(
+                    preset, root: root, directory: self.documents.directory(for: preset.id, root: root))
+                await Task.yield()
+            }
+            // One sweep for superseded files: each sweep decodes the whole
+            // library. A record changed since its write has its own sweep,
+            // which this older one must not override.
+            guard let self, self.storeRoot == root else { return }
+            let unchanged = Set(outdated.filter { preset in
+                saved[preset.id] != nil
+                    && self.presets.contains { $0.id == preset.id && $0.updatedAt == preset.updatedAt }
+            }.map(\.id))
+            self.documents.remove(ids: unchanged, root: root, excluding: Set(saved.values))
+        }
+        replaceTask = task
+        activeReplaceCount += 1
+        await task.value
+        activeReplaceCount -= 1
+        guard activeReplaceCount == 0 else { return }
+        replaceTask = nil
+        loadPresets()
     }
 
     /// Save current settings as a new preset.

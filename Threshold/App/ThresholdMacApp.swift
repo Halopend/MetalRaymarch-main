@@ -629,11 +629,8 @@ private struct ThresholdMacRootView: View {
                 bottomPadding: panelPadding
             )
             .overlay(alignment: .bottomLeading) {
-                if let status = appModel.libraryLoadingStatus {
-                    LibraryLoadingBanner(status: status)
-                        .padding(.leading, panelPadding)
-                        .padding(.bottom, panelPadding)
-                }
+                LibraryLoadingOverlay(insets: EdgeInsets(
+                    top: 0, leading: panelPadding, bottom: panelPadding, trailing: 0))
             }
             .frame(minWidth: minimumWindowSize.width, minHeight: minimumWindowSize.height)
             .onReceive(
