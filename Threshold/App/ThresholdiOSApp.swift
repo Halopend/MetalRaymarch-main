@@ -299,10 +299,13 @@ private struct ThresholdiOSRootView: View {
     }
 
     private var radialProjection: RadialNavigationProjection {
-        RadialMenuProjectionFactory.make(appModel: appModel) { target in
+        radialProjectionMemo.projection(appModel: appModel) { target in
             activateRadialTarget(target)
         }
     }
+
+    /// See RadialProjectionMemo: rebuilding per body pass re-walked the whole hierarchy.
+    @State private var radialProjectionMemo = RadialProjectionMemo()
 
     private func toggleRadialMenu(at location: CGPoint, viewportSize: CGSize) {
         guard radialMenuEnabled else { return }

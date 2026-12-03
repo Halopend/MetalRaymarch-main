@@ -1079,8 +1079,10 @@ struct FractalGridView: View {
     @ViewBuilder
     private func sceneTagsMenu(tags: [String], target: SceneTagTarget) -> some View {
         let isFull = SceneTagging.normalized(tags).count >= SceneTagging.maximumTagCount
+        // One pass over every preset and animation per card menu, not two.
+        let knownTags = availableTags
         Menu {
-            ForEach(availableTags, id: \.self) { tag in
+            ForEach(knownTags, id: \.self) { tag in
                 let isOn = SceneTagging.contains(tags, tag: tag)
                 Toggle(tag, isOn: Binding(
                     get: { isOn },
@@ -1088,7 +1090,7 @@ struct FractalGridView: View {
                 ))
                 .disabled(!isOn && isFull)
             }
-            if !availableTags.isEmpty { Divider() }
+            if !knownTags.isEmpty { Divider() }
             Button("New Tag…", systemImage: "plus") {
                 promptForNewTag(target: target)
             }

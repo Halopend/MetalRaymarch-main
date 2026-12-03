@@ -566,6 +566,7 @@ final class ViewportRenderer {
     private var previousViewportPipeline: MTLRenderPipelineState?
     private var haltonIndex: UInt32 = 0
     private var wasTemporalActive = false
+    private var convolutionKernelCache = ConvolutionKernelCache()
     private var publishedUpscalerPath: String?
 
     // Shared music-reactive engine — same type used by the visionOS `Renderer`,
@@ -1087,7 +1088,8 @@ final class ViewportRenderer {
                 resolvedColor = color
             }
         }
-        if path == .direct, frame.settings.convolutionEffect.isActive, blitPipelineState != nil {
+        if path == .direct, convolutionKernelCache.activeKernel(for: frame.settings.convolutionEffect) != nil,
+           blitPipelineState != nil {
             guard let filtered = ensureNativePostProcessTexture(for: destination) else { return nil }
             source = filtered
             resolvedColor = filtered
@@ -1602,8 +1604,7 @@ final class ViewportRenderer {
             uniforms.colorScheme.edgeDetectionSoftness
         )
         let convolution = snapshot.convolutionEffect
-        let parsedKernel = convolution.parsedKernel
-        if convolution.isActive {
+        if let parsedKernel = convolutionKernelCache.activeKernel(for: convolution) {
             blitParams.convolution = SIMD4<Float>(
                 1.0,
                 convolution.strength,
