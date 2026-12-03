@@ -19,7 +19,9 @@ struct MarchGuideCompositorTests {
     private static let screen = 1024
 
     private struct Frame {
-        var readEnabled: Bool
+        var readingEyes: [Bool]
+        var recordingEyes: [Bool]
+        var readEnabled: Bool { readingEyes == [true, true] }
         /// Per eye, linear view distance per physical pixel; 0 = miss.
         var distance: [[Float]]
         var width: Int
@@ -55,7 +57,7 @@ struct MarchGuideCompositorTests {
         /// makes the cells smaller than 4 × 4 pixels.
         var gridSize = MarchGuideCompositorTests.screen
 
-        init?(device: MTLDevice, edgeRate: Float) async throws {
+        init?(device: MTLDevice, edgeRate: Float, bakedIterations: Int = 10) async throws {
             guard device.supportsVertexAmplificationCount(2),
                   device.supportsRasterizationRateMap(layerCount: 2),
                   let queue = device.makeCommandQueue(),
@@ -78,7 +80,7 @@ struct MarchGuideCompositorTests {
 
             // The scene's specialized shader, hands left dynamic, guide baked:
             // what Renderer.mainPassConstants builds.
-            var identity = FragmentPipelineIdentity(settings: settings, iterations: 10, neon: false)
+            var identity = FragmentPipelineIdentity(settings: settings, iterations: bakedIterations, neon: false)
             identity.hands = nil
             let constants = identity.makeConstants()
             MarchGuide.bake(into: constants)
@@ -187,7 +189,7 @@ struct MarchGuideCompositorTests {
                                                           options: .storageModeShared))
             memset(counters.contents(), 0, 8)
             let command = try #require(queue.makeCommandBuffer())
-            let params = guide.beginStereoFrame(eyes: eyes, eyeCount: 2,
+            let params = guide.beginStereoFrame(eyes: eyes, pipeline: pipeline, eyeCount: 2,
                                                 viewportWidth: gridSize, viewportHeight: gridSize)
             guide.encodeClear(commandBuffer: command)
 
@@ -237,26 +239,28 @@ struct MarchGuideCompositorTests {
                 distance.append(raw.map { $0 < 1e-5 ? 0 : wzScale / ($0 + zScale) })
             }
             let counts = counters.contents().bindMemory(to: UInt32.self, capacity: 2)
-            return Frame(readEnabled: params.eyes.0.guide.readEnabled != 0 && params.eyes.1.guide.readEnabled != 0,
+            return Frame(readingEyes: [params.eyes.0.guide.readEnabled != 0, params.eyes.1.guide.readEnabled != 0],
+                         recordingEyes: [params.eyes.0.guide.levelCount > 0, params.eyes.1.guide.levelCount > 0],
                          distance: distance, width: width, height: height,
                          stepsPerHit: counts[1] > 0 ? Double(counts[0]) / Double(counts[1]) : 0)
         }
 
-        /// Renders `first` until the guide can be read (its reduce pipeline
-        /// compiles in the background), then `second` warm, and `second` again
-        /// on a fresh guide for the cold reference. `shifted` is `second` with
-        /// every ray started a little farther along, cold: its difference from
-        /// `cold` is what moving a ray's first sample through open space does
-        /// to this scene with no guide involved.
-        func warmAndCold(first: UniformsArray, second: UniformsArray,
-                         shifted: UniformsArray) async throws -> (warm: Frame, cold: Frame, shifted: Frame) {
-            let guide = MarchGuide(device: device, eyeCount: 2)
+        /// The reduction pipeline compiles in the background.
+        func prime(_ first: UniformsArray, guide: MarchGuide) async throws {
             var primed = false
             for _ in 0..<400 where !primed {
                 primed = try await render(first, guide: guide).readEnabled
                 if !primed { try await Task.sleep(for: .milliseconds(25)) }
             }
             try #require(primed, "The guide never became readable")
+        }
+
+        /// Renders `second` warm and cold. The shifted cold frame measures the
+        /// effect of moving the first ray sample through open space.
+        func warmAndCold(first: UniformsArray, second: UniformsArray,
+                         shifted: UniformsArray) async throws -> (warm: Frame, cold: Frame, shifted: Frame) {
+            let guide = MarchGuide(device: device, eyeCount: 2)
+            try await prime(first, guide: guide)
             let warm = try await render(second, guide: guide)
             let cold = try await render(second, guide: MarchGuide(device: device, eyeCount: 2))
             let other = try await render(shifted, guide: MarchGuide(device: device, eyeCount: 2))
@@ -332,6 +336,52 @@ struct MarchGuideCompositorTests {
     private static let head = SIMD3<Float>(0.2, 0.3, 7)
     private static let movedHead = SIMD3<Float>(0.212, 0.305, 6.985)
     private static let movedYaw: Float = 0.004
+
+    @Test("A pipeline with a different baked fold count starts cold at identical uniforms")
+    func bakedGeometryChange() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        guard let first = try await Fixture(device: device, edgeRate: 0.15),
+              let replacement = try await Fixture(device: device, edgeRate: 0.15, bakedIterations: 6) else { return }
+        let guide = MarchGuide(device: device, eyeCount: 2)
+        let eyes = first.eyes(head: Self.head, yaw: 0)
+        try await first.prime(eyes, guide: guide)
+
+        let changed = try await replacement.render(eyes, guide: guide)
+        let cold = try await replacement.render(eyes, guide: MarchGuide(device: device, eyeCount: 2))
+        #expect(changed.readingEyes == [false, false])
+        #expect(changed.distance == cold.distance)
+        let warm = try await replacement.render(eyes, guide: guide)
+        #expect(warm.readEnabled)
+    }
+
+    @Test("A morph in the second eye suspends both guides and reseeds from the settled frame")
+    func stereoRecordingDuringMorph() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        guard let fixture = try await Fixture(device: device, edgeRate: 0.15) else { return }
+        let guide = MarchGuide(device: device, eyeCount: 2)
+        var eyes = fixture.eyes(head: Self.head, yaw: 0)
+        try await fixture.prime(eyes, guide: guide)
+
+        eyes.uniforms.1.precomputedFractal.foldingLimit += 0.1
+        let isolatedChange = try await fixture.render(eyes, guide: guide)
+        #expect(isolatedChange.recordingEyes == [true, true])
+        #expect(isolatedChange.readingEyes == [false, false])
+
+        eyes.uniforms.1.precomputedFractal.foldingLimit += 0.1
+        let suspended = try await fixture.render(eyes, guide: guide)
+        #expect(suspended.recordingEyes == [false, false])
+        #expect(suspended.readingEyes == [false, false])
+        let cold = try await fixture.render(eyes, guide: MarchGuide(device: device, eyeCount: 2))
+        #expect(suspended.distance == cold.distance)
+        #expect(suspended.stepsPerHit == cold.stepsPerHit)
+
+        let resumed = try await fixture.render(eyes, guide: guide)
+        #expect(resumed.recordingEyes == [true, true])
+        #expect(resumed.readingEyes == [false, false])
+        #expect(resumed.distance == cold.distance)
+        let warm = try await fixture.render(eyes, guide: guide)
+        #expect(warm.readEnabled)
+    }
 
     @Test("A moving head reads the guide through a foveated rate map without opening holes")
     func foveatedHeadMotion() async throws {

@@ -11,11 +11,8 @@ import simd
 /// and per-pixel motion vectors, giving markedly better stability/detail at low
 /// render scales.
 ///
-/// To stay low-risk this reuses the same color format the raymarch already
-/// renders (`bgra8Unorm_srgb`) instead of forcing the raymarch pipelines to a
-/// linear HDR variant. `MTLFXTemporalScaler` accepts the format; if a given
-/// driver/format combination rejects it, `prepare` returns `false` and the
-/// caller falls back to the spatial scaler (or direct render).
+/// The live Mac viewport uses linear HDR (`rgba16Float`). The scaler also accepts
+/// an sRGB raymarch input with a writable linear output for SDR callers.
 ///
 /// Scaler construction is EXPENSIVE — `makeTemporalScaler` blocks its thread
 /// for a measured 0.2–2 s per size — and this class used to pay it on the

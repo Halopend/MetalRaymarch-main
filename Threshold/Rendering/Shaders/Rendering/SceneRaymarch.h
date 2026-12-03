@@ -159,7 +159,7 @@ FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, flo
 // warmStartT > 0 is a distance the march guide vouches is open along this ray.
 // guideFootprintPerDist > 0 replaces pixelFootprintPerDist in the guide band
 // where the rays that record are spaced wider than a pixel (foveated periphery).
-FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, float warmStartT = -1.0f, float guideFootprintPerDist = -1.0f)
+FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, float warmStartT = -1.0f, float guideFootprintPerDist = -1.0f, bool recordGuide = false)
 {
     SceneResult result;
     result.cache = makeEmptyOrbitCache();
@@ -188,10 +188,12 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // March guide: the ray is open along its whole length, but it only
             // vouches for its neighbours up to where it comes within the guide
             // band of the sphere (the band a marched ray would have kept clear).
-            float reach = length(rO - boundingCenter) + boundingSphereRadius;
-            float band = max(marchGuideGlowFloor(glowIntensity), 2.0f * guideFootprint * reach);
-            float bandT = rayIntersectBoundingSphere(rO, rD, boundingCenter, boundingSphereRadius + band);
-            result.clearT = bandT < 0.0f ? kMarchGuideOpen : bandT;
+            if (recordGuide) {
+                float reach = length(rO - boundingCenter) + boundingSphereRadius;
+                float band = max(marchGuideGlowFloor(glowIntensity), 2.0f * guideFootprint * reach);
+                float bandT = rayIntersectBoundingSphere(rO, rD, boundingCenter, boundingSphereRadius + band);
+                result.clearT = bandT < 0.0f ? kMarchGuideOpen : bandT;
+            }
             return result;
         }
         t = max(t, sphereT);
@@ -286,8 +288,10 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             float h = MapUnified(p, params, iterations, type, fp);
 
             // March guide: openT follows the samples until the first one in the band.
-            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
-            openT = inBand ? openT : t;
+            if (recordGuide) {
+                inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
+                openT = inBand ? openT : t;
+            }
 
             bool sorFail = smartAdvance
                 ? smartStepUpdate(h, smartCap, gaveUp, prevH, stepLen)
@@ -353,8 +357,10 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             float h = MapUnified(p, params, iterations, type, fp);
 
             // March guide: openT follows the samples until the first one in the band.
-            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
-            openT = inBand ? openT : t;
+            if (recordGuide) {
+                inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
+                openT = inBand ? openT : t;
+            }
 
             bool sorFail = smartAdvance
                 ? smartStepUpdate(h, smartCap, gaveUp, prevH, stepLen)

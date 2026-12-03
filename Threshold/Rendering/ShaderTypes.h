@@ -501,7 +501,7 @@ typedef struct
     uint32_t readEnabled;       // 0 = no usable previous frame; rays start cold
     uint32_t sideX;             // level-0 pyramid size in cells (powers of two), same for read and write
     uint32_t sideY;
-    uint32_t levelCount;        // pyramid levels (level L is sideX >> L by sideY >> L)
+    uint32_t levelCount;        // 0 suspends the guide for this draw; otherwise level L is sideX >> L by sideY >> L
     uint32_t cameraClearanceOffset; // word after the last level: distance field at the camera (min of the sparse samples)
 } MarchGuideParams;
 

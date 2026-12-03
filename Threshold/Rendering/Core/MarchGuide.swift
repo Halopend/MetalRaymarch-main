@@ -22,7 +22,8 @@ final class MarchGuide {
     /// Benchmark switch, `THRESHOLD_BENCHMARK_MARCH_GUIDE` (on a headset, set
     /// it in the Xcode scheme's environment):
     /// unset = normal; `0` = keep recording but never read (every ray starts
-    /// cold); `capture` = normal, and PNG captures are warm too (they are cold
+    /// cold); `always` = keep recording through morphs, with normal reads;
+    /// `capture` = normal, and PNG captures are warm too (they are cold
     /// by default so the perf gate's image does not depend on frame history);
     /// `off` = compositor pipelines are built without the guide at all (the
     /// shader of before the guide existed; the viewport ignores this value).
@@ -30,17 +31,22 @@ final class MarchGuide {
     static let readsAllowed = benchmarkMode != "0"
     static let warmCaptures = benchmarkMode == "capture"
     static let compositorEnabled = benchmarkMode != "off"
+    private static let alwaysRecord = benchmarkMode == "0" || benchmarkMode == "always"
 
     /// Words after each pyramid: the camera clearance, then the overflow flag.
     private static let trailingWords = 2
 
     private struct WrittenEye {
-        let viewProjection: simd_float4x4
-        let cameraPosition: SIMD3<Float>
         let uniforms: Uniforms
+        var viewProjection: simd_float4x4 { uniforms.projectionMatrix * uniforms.modelViewMatrix }
+        var cameraPosition: SIMD3<Float> { uniforms.inverseModelViewMatrix.columns.3.xyz }
     }
 
     private struct WrittenFrame {
+        // Custom shader code and baked iteration counts can change the distance
+        // field without changing Uniforms. Keep the actual draw pipeline alive
+        // until the next comparison so its identity cannot be recycled.
+        let pipeline: MTLRenderPipelineState?
         let left: WrittenEye
         /// Second eye of a stereo frame.
         let right: WrittenEye?
@@ -64,9 +70,11 @@ final class MarchGuide {
     /// reduction (compositor) or are ignored (viewport padding).
     private var activeEyes = 1
     private var holesPoison = false
-    /// The frame whose pyramid sits in the read buffer; nil = nothing usable.
-    private var written: WrittenFrame?
-    private var pending: WrittenFrame?
+    /// Most recent observation, including frames that never wrote a pyramid.
+    private var lastFrame: WrittenFrame?
+    private var geometryChangedLastFrame = false
+    private var historyAvailable = false
+    private(set) var isRecording = false
 
     /// `eyeCount`: 1 for the viewport, 2 for the compositor.
     init(device: MTLDevice, eyeCount: Int = 1) {
@@ -100,32 +108,22 @@ final class MarchGuide {
     /// Chooses this frame's read/write pyramids. Call once per raymarch pass,
     /// before the render encoder is created; follow with `encodeClear`, `bind`,
     /// the draw, then `encodeReduce`.
-    func beginFrame(uniforms: Uniforms, width: Int, height: Int) -> MarchGuideParams {
+    func beginFrame(uniforms: Uniforms, pipeline: MTLRenderPipelineState?, width: Int, height: Int) -> MarchGuideParams {
         ensureBuffers(width: width, height: height)
         activeEyes = 1
         holesPoison = false
 
-        let viewProjection = uniforms.projectionMatrix * uniforms.modelViewMatrix
-        let cameraPosition = (uniforms.inverseModelViewMatrix * SIMD4<Float>(0, 0, 0, 1)).xyz
         let cellSize = Float(1 << Int(kMarchGuideCellShift))
         let extentCells = SIMD2<Float>(Float(width), Float(height)) / cellSize
-        pending = WrittenFrame(left: WrittenEye(viewProjection: viewProjection,
-                                                cameraPosition: cameraPosition,
-                                                uniforms: uniforms),
-                               right: nil,
-                               extentCells: extentCells)
+        let frame = WrittenFrame(pipeline: pipeline, left: WrittenEye(uniforms: uniforms),
+                                 right: nil,
+                                 extentCells: extentCells)
+        let previous = beginRecording(frame, ignoringHands: false)
+        guard isRecording else { return MarchGuideParams() }
 
         var params = baseParams(extentCells: extentCells)
 
-        // Spherical inversion bends the eye rays per pixel, so a ray's direction
-        // no longer identifies the cell it wrote.
-        guard Self.readsAllowed, !buffers.isEmpty,
-              uniforms.sphericalInversionMode == 0,
-              let written, written.right == nil,
-              Self.sameGeometry(written.left.uniforms, uniforms),
-              Self.bandCovers(recorded: written.left.uniforms, reading: uniforms) else {
-            return params
-        }
+        guard let written = previous else { return params }
 
         // Level-0 cells crossed per radian of ray direction. On screen a
         // direction change of dθ moves a point by sec²θ·dθ in tangent units, so
@@ -186,7 +184,7 @@ final class MarchGuide {
     /// Compositor form of `beginFrame`: `eyes` holds the frame's per-eye
     /// uniforms (`eyeCount` of them), the viewport is one eye's logical size.
     /// Follow with `encodeClear`, `bind`, the draw, then `encodeReduce`.
-    func beginStereoFrame(eyes: UniformsArray, eyeCount: Int,
+    func beginStereoFrame(eyes: UniformsArray, pipeline: MTLRenderPipelineState, eyeCount: Int,
                           viewportWidth: Int, viewportHeight: Int) -> MarchGuideStereoParams {
         let side = Self.stereoGridSide(viewportWidth: viewportWidth, viewportHeight: viewportHeight)
         ensureGrid(sideX: side.x, sideY: side.y)
@@ -194,31 +192,12 @@ final class MarchGuide {
         holesPoison = true
 
         let extentCells = SIMD2<Float>(Float(sideX), Float(sideY))
-        func eye(_ uniforms: Uniforms) -> WrittenEye {
-            WrittenEye(viewProjection: uniforms.projectionMatrix * uniforms.modelViewMatrix,
-                       cameraPosition: (uniforms.inverseModelViewMatrix * SIMD4<Float>(0, 0, 0, 1)).xyz,
-                       uniforms: uniforms)
-        }
-        let frame = WrittenFrame(left: eye(eyes.uniforms.0),
-                                 right: activeEyes > 1 ? eye(eyes.uniforms.1) : nil,
+        let frame = WrittenFrame(pipeline: pipeline, left: WrittenEye(uniforms: eyes.uniforms.0),
+                                 right: activeEyes > 1 ? WrittenEye(uniforms: eyes.uniforms.1) : nil,
                                  extentCells: extentCells)
-        pending = frame
-
-        // The hand field is not compared: the shader bounds, per ray, what may
-        // be read and recorded around the hands (marchGuideHandLimits).
-        let previous: WrittenFrame? = {
-            guard Self.readsAllowed, !buffers.isEmpty, let written,
-                  (written.right == nil) == (frame.right == nil) else { return nil }
-            func readable(_ then: WrittenEye, _ now: WrittenEye) -> Bool {
-                // Spherical inversion bends the eye rays per pixel (see beginFrame).
-                now.uniforms.sphericalInversionMode == 0
-                    && Self.sameGeometry(then.uniforms, now.uniforms, ignoringHands: true)
-                    && Self.bandCovers(recorded: then.uniforms, reading: now.uniforms)
-            }
-            guard readable(written.left, frame.left) else { return nil }
-            if let then = written.right, let now = frame.right, !readable(then, now) { return nil }
-            return written
-        }()
+        // The compositor shader bounds hand influence independently on each ray.
+        let previous = beginRecording(frame, ignoringHands: true)
+        guard isRecording else { return MarchGuideStereoParams() }
 
         func params(index: Int, now: WrittenEye, then: WrittenEye?) -> MarchGuideEyeParams {
             var eye = MarchGuideEyeParams()
@@ -258,10 +237,48 @@ final class MarchGuide {
 
     // MARK: - Shared encoding
 
+    /// Record isolated edits immediately. When geometry changes on consecutive
+    /// frames, stop building pyramids until two observations agree. That first
+    /// stable frame starts cold and primes the next frame's read buffer.
+    private func beginRecording(_ frame: WrittenFrame, ignoringHands: Bool) -> WrittenFrame? {
+        let previous = lastFrame
+        let hadHistory = historyAvailable
+        lastFrame = frame
+        historyAvailable = false
+
+        guard let previous, (previous.right == nil) == (frame.right == nil) else {
+            geometryChangedLastFrame = false
+            isRecording = !buffers.isEmpty
+            return nil
+        }
+        var same = previous.pipeline === frame.pipeline
+            && Self.sameGeometry(previous.left.uniforms, frame.left.uniforms, ignoringHands: ignoringHands)
+        if same, let then = previous.right, let now = frame.right {
+            same = Self.sameGeometry(then.uniforms, now.uniforms, ignoringHands: ignoringHands)
+        }
+        isRecording = !buffers.isEmpty && (Self.alwaysRecord || same || !geometryChangedLastFrame)
+        geometryChangedLastFrame = !same
+        guard isRecording, same, hadHistory, Self.readsAllowed else { return nil }
+
+        // Spherical inversion bends eye rays per pixel, so a ray's direction
+        // no longer identifies the cell it wrote.
+        func canRead(_ then: WrittenEye, _ now: WrittenEye) -> Bool {
+            now.uniforms.sphericalInversionMode == 0
+                && Self.bandCovers(recorded: then.uniforms, reading: now.uniforms)
+        }
+        guard canRead(previous.left, frame.left) else { return nil }
+        if let then = previous.right, let now = frame.right, !canRead(then, now) { return nil }
+        return previous
+    }
+
     /// Resets level 0, the camera clearance and the overflow flag of every
     /// pyramid this frame writes to "no data".
     func encodeClear(commandBuffer: MTLCommandBuffer) {
-        guard !buffers.isEmpty, let blit = commandBuffer.makeBlitCommandEncoder() else { return }
+        guard isRecording else { return }
+        guard let blit = commandBuffer.makeBlitCommandEncoder() else {
+            isRecording = false
+            return
+        }
         blit.label = "March Guide Clear"
         let word = MemoryLayout<UInt32>.stride
         for eye in 0..<activeEyes {
@@ -282,12 +299,8 @@ final class MarchGuide {
     /// it the next frame's read pyramid. If the command buffer is then dropped
     /// instead of committed, call `invalidate`.
     func encodeReduce(commandBuffer: MTLCommandBuffer) {
-        guard let reducePipeline = reducePipelineSlot.withLockUnchecked({ $0 }),
-              !buffers.isEmpty, let pending,
-              let compute = commandBuffer.makeComputeCommandEncoder() else {
-            written = nil
-            return
-        }
+        guard isRecording, !historyAvailable, let reducePipeline = reducePipelineSlot.withLockUnchecked({ $0 }),
+              let compute = commandBuffer.makeComputeCommandEncoder() else { return }
         compute.label = "March Guide Reduce"
         compute.setComputePipelineState(reducePipeline)
         compute.setBuffer(buffers[writeIndex], offset: 0, index: 0)
@@ -308,14 +321,16 @@ final class MarchGuide {
             }
         }
         compute.endEncoding()
-        written = pending
-        self.pending = nil
+        historyAvailable = true
         writeIndex = 1 - writeIndex
     }
 
     /// Forget the previous frame (the next frame starts every ray cold).
     func invalidate() {
-        written = nil
+        lastFrame = nil
+        historyAvailable = false
+        geometryChangedLastFrame = false
+        isRecording = false
     }
 
     private func baseParams(extentCells: SIMD2<Float>) -> MarchGuideParams {
@@ -333,7 +348,7 @@ final class MarchGuide {
         guard width != targetWidth || height != targetHeight || buffers.isEmpty else { return }
         targetWidth = width
         targetHeight = height
-        written = nil
+        invalidate()
         let shift = Int(kMarchGuideCellShift)
         let cellsX = max(1, (width + (1 << shift) - 1) >> shift)
         let cellsY = max(1, (height + (1 << shift) - 1) >> shift)
@@ -342,7 +357,7 @@ final class MarchGuide {
 
     private func ensureGrid(sideX newSideX: Int, sideY newSideY: Int) {
         guard newSideX != sideX || newSideY != sideY || buffers.isEmpty else { return }
-        written = nil
+        invalidate()
         // Pipelines that bake the guide need both buffers bound, so an
         // allocation failure falls back to a one-cell pyramid (which only ever
         // carries the camera clearance) instead of leaving them unbound.
@@ -413,12 +428,14 @@ final class MarchGuide {
             && a.fractalIterations == b.fractalIterations
             && a.foldingLimit == b.foldingLimit
             && a.sphereRadius == b.sphereRadius
-            && a.safetyBubbleRadius == b.safetyBubbleRadius
             && a.safetyBubbleEnabled == b.safetyBubbleEnabled
-            && a.safetyBubbleShape == b.safetyBubbleShape
-            && a.safetyBubbleFadeEnabled == b.safetyBubbleFadeEnabled
-            && a.safetyBubbleFadeWidth == b.safetyBubbleFadeWidth
-            && a.safetyBubbleStrength == b.safetyBubbleStrength
+            // The packed bubble radius follows model scale even when the carve is off.
+            && (a.safetyBubbleEnabled == 0
+                || (a.safetyBubbleRadius == b.safetyBubbleRadius
+                    && a.safetyBubbleShape == b.safetyBubbleShape
+                    && a.safetyBubbleFadeEnabled == b.safetyBubbleFadeEnabled
+                    && a.safetyBubbleFadeWidth == b.safetyBubbleFadeWidth
+                    && a.safetyBubbleStrength == b.safetyBubbleStrength))
             && (ignoringHands || sameBytes(a.handField, b.handField))
             && a.fractalType == b.fractalType
             && a.sphericalInversionMode == b.sphericalInversionMode
@@ -432,12 +449,14 @@ final class MarchGuide {
             && a.spaceWarpAxis == b.spaceWarpAxis
             && sameBytes(a.spaceWarpStack, b.spaceWarpStack)
             && a.boundingSphereRadius == b.boundingSphereRadius
+            // All three bounds consumers skip the shape when its radius is zero.
+            && (a.boundingSphereRadius <= 0
+                || (a.boundingShapeCenter == b.boundingShapeCenter && a.boundingShapeType == b.boundingShapeType))
             && sameBytes(a.formulaParams.params, b.formulaParams.params)
             && a.formulaParams.rotMatrix1 == b.formulaParams.rotMatrix1
             && a.formulaParams.rotMatrix2 == b.formulaParams.rotMatrix2
             && a.formulaParams.rotationFlags == b.formulaParams.rotationFlags
             && sameBytes(a.precomputedFractal, b.precomputedFractal)
-            && a.boundingShapeType == b.boundingShapeType
             && a.boundToSpaceMode == b.boundToSpaceMode
             // The room is fixed in the world, so its model-space matrix follows
             // every camera move; it only clips anything while the mode is on.
@@ -445,7 +464,6 @@ final class MarchGuide {
                 || (a.boundSpaceSize == b.boundSpaceSize && a.modelToBoundSpaceMatrix == b.modelToBoundSpaceMatrix))
             && sameBytes(a.sceneFields.scenePrimitives, b.sceneFields.scenePrimitives)
             && a.sceneFields.scenePrimitiveCount == b.sceneFields.scenePrimitiveCount
-            && a.boundingShapeCenter == b.boundingShapeCenter
     }
 
     /// The guide band only keeps its glow floor while glow is on (see MARCH
