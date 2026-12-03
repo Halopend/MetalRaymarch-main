@@ -11,7 +11,7 @@ fragment FragmentOutput fragmentShader(ColorInOut in [[stage_in]],
 {
     constant Uniforms& uniforms = uniformsArray.uniforms[ampId];
     float2 fragCoord = in.position.xy;
-    if (!FC_MARCH_GUIDE_ON) {
+    if (!FC_MARCH_GUIDE_ON || guide.eyes[ampId].guide.levelCount == 0u) {
         return fragmentMain(in, uniforms, fragCoord, uniforms.time, benchCounters, true);
     }
 
@@ -59,7 +59,7 @@ fragment FragmentOutput fragmentShaderMono(ColorInOut in [[stage_in]],
 {
     constant Uniforms& uniforms = uniformsArray.uniforms[0];
     float2 fragCoord = in.position.xy;
-    if (!FC_MARCH_GUIDE_ON) {
+    if (!FC_MARCH_GUIDE_ON || guide.levelCount == 0u) {
         return fragmentMain(in, uniforms, fragCoord, uniforms.time, benchCounters, false);
     }
 

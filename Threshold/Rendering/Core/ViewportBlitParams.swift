@@ -17,14 +17,36 @@ struct ViewportBlitParams {
     var kernel5: SIMD4<Float> = .zero
     var kernel6: SIMD4<Float> = .zero
 
+    /// Packs up to 25 row-major weights; missing entries are zero. No allocation:
+    /// this runs every frame while a convolution is active.
     mutating func setKernel(_ values: [Float]) {
-        let padded = Array(values.prefix(25)) + Array(repeating: 0, count: max(0, 25 - values.count))
-        kernel0 = SIMD4(padded[0], padded[1], padded[2], padded[3])
-        kernel1 = SIMD4(padded[4], padded[5], padded[6], padded[7])
-        kernel2 = SIMD4(padded[8], padded[9], padded[10], padded[11])
-        kernel3 = SIMD4(padded[12], padded[13], padded[14], padded[15])
-        kernel4 = SIMD4(padded[16], padded[17], padded[18], padded[19])
-        kernel5 = SIMD4(padded[20], padded[21], padded[22], padded[23])
-        kernel6 = SIMD4(padded[24], 0, 0, 0)
+        func w(_ i: Int) -> Float { i < values.count ? values[i] : 0 }
+        kernel0 = SIMD4(w(0), w(1), w(2), w(3))
+        kernel1 = SIMD4(w(4), w(5), w(6), w(7))
+        kernel2 = SIMD4(w(8), w(9), w(10), w(11))
+        kernel3 = SIMD4(w(12), w(13), w(14), w(15))
+        kernel4 = SIMD4(w(16), w(17), w(18), w(19))
+        kernel5 = SIMD4(w(20), w(21), w(22), w(23))
+        kernel6 = SIMD4(w(24), 0, 0, 0)
+    }
+}
+
+/// Remembers the last parsed convolution kernel. `ConvolutionEffect.parsedKernel`
+/// parses the kernel text on every access, and the viewport reads it several
+/// times a frame; the text only changes when the user edits it.
+struct ConvolutionKernelCache {
+    private var text: String?
+    private var size = 0
+    private var parsed = ConvolutionEffect.ParsedKernel()
+
+    /// The parsed kernel when `effect` is active (same rule as `isActive`), else nil.
+    mutating func activeKernel(for effect: ConvolutionEffect) -> ConvolutionEffect.ParsedKernel? {
+        guard effect.enabled, effect.strength > ConvolutionEffect.activationEpsilon else { return nil }
+        if text != effect.kernelText || size != effect.kernelSize {
+            text = effect.kernelText
+            size = effect.kernelSize
+            parsed = effect.parsedKernel
+        }
+        return parsed.isValid ? parsed : nil
     }
 }

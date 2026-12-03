@@ -67,7 +67,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         } else {
             // Live fragment rendering keeps the authored iteration count at all
             // distances. A literal zero folds out the legacy LOD in this inline march.
-            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist, warmStartT, guideFootprintPerDist);
+            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, uniforms.glowIntensity, fractalParams, lodIterations, time, fractalType, uniforms.formulaParams, int(uniforms.colorIterations), boundingCullSphereRadius(uniforms.boundingSphereRadius, uniforms.boundingShapeType), uniforms.boundingShapeCenter, uniforms.stepMultiplier, marchEndT, smartAdvance, uniforms.marchEpsilonScale, uniforms.precomputedFractal.deOmegaCap, uniforms.precomputedFractal.deHitThresholdScale, uniforms.precomputedFractal.deStartDistance, uniforms.coneMarchScale, marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist, warmStartT, guideFootprintPerDist, guideSample != nullptr);
         }
     }
     if (guideSample != nullptr) {
@@ -124,7 +124,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     {
         // Compute hit position and clip-space depth once (used for depth output and debug visualization)
         float3 p = edgeAA ? sceneResult.edgePos : (marchOrigin + ret.x * marchDir);
-        float4 clipPos = uniforms.projectionMatrix * uniforms.modelViewMatrix * float4(p, 1.0);
+        float4 clipPos = uniforms.projectionMatrix * (uniforms.modelViewMatrix * float4(p, 1.0));
         float depth = encodeDepthFromClip(clipPos);
         output.depth = depth;
 
@@ -288,7 +288,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     col = compositeFloorCircle(col, floorHit);
     if (floorHit.alpha > 0.0f) {
         float3 floorPoint = cameraPos + rd * floorHit.distance;
-        float4 floorClipPos = uniforms.projectionMatrix * uniforms.modelViewMatrix * float4(floorPoint, 1.0);
+        float4 floorClipPos = uniforms.projectionMatrix * (uniforms.modelViewMatrix * float4(floorPoint, 1.0));
         output.depth = encodeDepthFromClip(floorClipPos);
     }
 

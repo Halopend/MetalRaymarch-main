@@ -107,15 +107,24 @@ private struct LossyScenePrimitive: Decodable {
 }
 
 struct GeometryConfig: Codable, Sendable {
+    /// Default core shape values. The single source for property defaults,
+    /// decode fallbacks, preset defaults and NaN recovery.
+    enum Defaults {
+        static let minDistance: Float = 0.8
+        static let fractalScale: Float = 2.8
+        static let foldingLimit: Float = 1.0
+        static let sphereRadius: Float = 0.5
+    }
+
     // Fractal type and formula
     var fractalType: FractalModelType = .mandelbox
     var formulaParams: FormulaParams = FractalModelType.mandelbox.defaultFormulaParams()
 
     // Core shape parameters
-    var minDistance: Float = 0.8
-    var fractalScale: Float = 2.8
-    var foldingLimit: Float = 1.0
-    var sphereRadius: Float = 0.5
+    var minDistance: Float = Defaults.minDistance
+    var fractalScale: Float = Defaults.fractalScale
+    var foldingLimit: Float = Defaults.foldingLimit
+    var sphereRadius: Float = Defaults.sphereRadius
 
     // Position & scale
     var position: SIMD3<Float> = .zero
@@ -177,10 +186,10 @@ struct GeometryConfig: Codable, Sendable {
             formulaParams = fractalType.defaultFormulaParams()
         }
 
-        minDistance = try c.decodeIfPresent(Float.self, forKey: .minDistance) ?? 0.8
-        fractalScale = try c.decodeIfPresent(Float.self, forKey: .fractalScale) ?? 2.8
-        foldingLimit = try c.decodeIfPresent(Float.self, forKey: .foldingLimit) ?? 1.0
-        sphereRadius = try c.decodeIfPresent(Float.self, forKey: .sphereRadius) ?? 0.5
+        minDistance = try c.decodeIfPresent(Float.self, forKey: .minDistance) ?? Defaults.minDistance
+        fractalScale = try c.decodeIfPresent(Float.self, forKey: .fractalScale) ?? Defaults.fractalScale
+        foldingLimit = try c.decodeIfPresent(Float.self, forKey: .foldingLimit) ?? Defaults.foldingLimit
+        sphereRadius = try c.decodeIfPresent(Float.self, forKey: .sphereRadius) ?? Defaults.sphereRadius
         position = try c.decodeIfPresent(SIMD3<Float>.self, forKey: .position) ?? .zero
         scale = try c.decodeIfPresent(Float.self, forKey: .scale) ?? 1.0
         scenePrimitives = Array(

@@ -61,7 +61,7 @@ final class ErrorReporter {
 
         // Log to console (replaces scattered print() calls)
         #if DEBUG
-        print("⚠️ [ErrorReporter] \(error.severity): \(error.description)")
+        AppLog.error("⚠️ [ErrorReporter] \(error.severity): \(error.description)")
         #endif
 
         // Add to history

@@ -684,7 +684,7 @@ extension ContentView {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
-            Link("Privacy Policy", destination: URL(string: "https://github.com/Halopend/MetalRaymarch-main/blob/main/PRIVACY_POLICY.md")!)
+            Link("Privacy Policy", destination: AppLinks.privacyPolicy)
                 .font(.caption)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

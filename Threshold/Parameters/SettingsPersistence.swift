@@ -204,7 +204,7 @@ enum SettingsPersistence {
                 // Encode now — a lifecycle flush must persist the edit NOW,
                 // even though the debounced path defers the encode (M25).
                 guard let data = pending.encode() else {
-                    print("⚠️ SettingsPersistence.flushPendingSaves: failed to encode domain \(domain.rawValue); keeping the last-good persisted blob.")
+                    AppLog.error("⚠️ SettingsPersistence.flushPendingSaves: failed to encode domain \(domain.rawValue); keeping the last-good persisted blob.")
                     return nil
                 }
                 state.latestReadyWrites[domain] = (pending.generation, data)

@@ -42,6 +42,8 @@
 //                                          forward on a fixed-rate loop.
 //    THRESHOLD_BENCHMARK_LOOPS=2           complete animation loops to measure.
 //    THRESHOLD_BENCHMARK_ANIMATION_FPS=60  fixed timeline updates per second.
+//    THRESHOLD_BENCHMARK_PNG_DIR=path      also capture eight points in the first
+//                                          animation loop, preserving guide history.
 //    THRESHOLD_BENCHMARK_FREEZE_INTRINSICS=1
 //                                          hold the first keyframe's fractal
 //                                          geometry while other lanes animate.
@@ -61,6 +63,8 @@
 //                                          still camera.
 //    THRESHOLD_BENCHMARK_MARCH_GUIDE=0     keep the march guide recording but
 //                                          never read it: every ray starts cold.
+//                                          =always: record during deformation
+//                                          and reuse history when compatible.
 //                                          =capture: also warm-start the PNG capture
 //                                          (cold by default, so the image does not
 //                                          depend on the frames before it).
@@ -188,6 +192,7 @@ enum MacBenchmarkHarness {
         var gpuMsMax: Double
         var cpuEncodeMsAvg: Double
         var iterationsAvg: Double
+        var guideRecordingFrames: Int
     }
 
     struct AnimationLoopRun: Codable {
@@ -428,6 +433,7 @@ enum MacBenchmarkHarness {
             log("FATAL animation manager unavailable")
             return
         }
+        await manager.waitForLibraryLoad()
         guard var scene = manager.scenes.first(where: {
             $0.name.caseInsensitiveCompare(name) == .orderedSame
         }) else {
@@ -479,6 +485,11 @@ enum MacBenchmarkHarness {
             loopDuration += authored > 0 ? authored : 2.0
         }
         let framesPerLoop = max(1, Int(ceil(loopDuration * timelineFPS)))
+        let captureFrames = Set((0..<8).map { $0 * framesPerLoop / 8 })
+        if let dir = cfg.pngDir {
+            do { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
+            catch { log("FATAL animation capture directory: \(error)"); return }
+        }
 
         scene.isLooping = true
         scene.playbackMode = .forward
@@ -499,6 +510,9 @@ enum MacBenchmarkHarness {
 
         // Allocate benchmark targets and compile the active render path without
         // advancing the timeline or completing a cache bake.
+        let step = 1.0 / timelineFPS
+        renderer.benchmarkAnimationClock = (0, step)
+        defer { renderer.benchmarkAnimationClock = nil }
         _ = renderer.renderBenchmarkFrame(
             appModel: appModel, width: cfg.width, height: cfg.height
         )
@@ -514,13 +528,32 @@ enum MacBenchmarkHarness {
             var stepSum = 0.0
             var stepCount = 0
             var measured = 0
+            var guideRecordingFrames = 0
 
-            for _ in 0..<framesPerLoop {
-                manager.update(deltaTime: 1.0 / timelineFPS)
-                guard let metric = renderer.renderBenchmarkFrame(
-                    appModel: appModel, width: cfg.width, height: cfg.height
-                ) else { continue }
+            for frame in 0..<framesPerLoop {
+                let tick = (loopIndex - 1) * framesPerLoop + frame + 1
+                renderer.benchmarkAnimationClock = (Double(tick) * step, step)
+                manager.update(deltaTime: step)
+                let metric: ViewportRenderer.BenchmarkFrameMetrics?
+                if let dir = cfg.pngDir, loopIndex == 1, captureFrames.contains(frame) {
+                    let path = URL(fileURLWithPath: dir).appendingPathComponent("frame-\(frame).png").path
+                    guard let capture = renderer.captureBenchmarkBytes(
+                        appModel: appModel, width: cfg.width, height: cfg.height, preserveGuideHistory: true
+                    ), writePNG(bytes: capture.bytes, width: cfg.width, height: cfg.height,
+                                bytesPerRow: capture.bytesPerRow, to: path) else {
+                        log("FATAL animation frame capture failed at \(frame)")
+                        return
+                    }
+                    metric = capture.metrics
+                } else {
+                    metric = renderer.renderBenchmarkFrame(appModel: appModel, width: cfg.width, height: cfg.height)
+                }
+                guard let metric else {
+                    log("FATAL animation frame failed at loop \(loopIndex), frame \(frame)")
+                    return
+                }
                 measured += 1
+                if renderer.benchmarkGuideRecording { guideRecordingFrames += 1 }
                 if metric.gpuMs > 0 {
                     gpu.append(metric.gpuMs)
                 }
@@ -541,7 +574,8 @@ enum MacBenchmarkHarness {
                 cpuEncodeMsAvg: cpuSum / Double(max(measured, 1)),
                 iterationsAvg: stepCount > 0
                     ? stepSum / Double(stepCount)
-                    : 0
+                    : 0,
+                guideRecordingFrames: guideRecordingFrames
             )
             records.append(record)
             log(String(

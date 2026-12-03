@@ -1,4 +1,5 @@
 #if os(macOS) || os(iOS)
+import Metal
 import Testing
 import simd
 @testable import Threshold
@@ -46,8 +47,24 @@ struct MarchGuideTests {
         #expect(!MarchGuide.sameGeometry(base, warp))
 
         var bubble = base
+        bubble.safetyBubbleRadius = 2
         bubble.safetyBubbleStrength = 0.5
+        #expect(MarchGuide.sameGeometry(base, bubble))
+        bubble.safetyBubbleEnabled = 1
         #expect(!MarchGuide.sameGeometry(base, bubble))
+        var largerBubble = bubble
+        largerBubble.safetyBubbleRadius += 1
+        #expect(!MarchGuide.sameGeometry(bubble, largerBubble))
+
+        var bounds = base
+        bounds.boundingShapeCenter = SIMD3<Float>(1, 2, 3)
+        bounds.boundingShapeType = 1
+        #expect(MarchGuide.sameGeometry(base, bounds))
+        bounds.boundingSphereRadius = 2
+        #expect(!MarchGuide.sameGeometry(base, bounds))
+        var movedBounds = bounds
+        movedBounds.boundingShapeCenter.x += 1
+        #expect(!MarchGuide.sameGeometry(bounds, movedBounds))
 
         // The room matrix tracks the camera; it only matters while the room clips.
         var room = base
@@ -73,6 +90,43 @@ struct MarchGuideTests {
         #expect(MarchGuide.bandCovers(recorded: off, reading: off))
         #expect(MarchGuide.bandCovers(recorded: on, reading: off))
         #expect(!MarchGuide.bandCovers(recorded: off, reading: on))
+    }
+
+    @Test("Viewport recording pauses during a morph and starts cold when it settles")
+    func viewportRecordingDuringMorph() throws {
+        let guide = MarchGuide(device: try #require(MTLCreateSystemDefaultDevice()))
+        var uniforms = Uniforms()
+        func begin() -> MarchGuideParams {
+            guide.beginFrame(uniforms: uniforms, pipeline: nil, width: 32, height: 32)
+        }
+
+        #expect(begin().levelCount > 0)
+        uniforms.minDistance = 1
+        #expect(begin().levelCount > 0)
+        // Moving the camera while the shape holds interrupts the sequence of changes.
+        uniforms.modelViewMatrix = matrix_identity_float4x4
+        uniforms.colorScheme.saturation = 0.5
+        #expect(begin().levelCount > 0)
+        uniforms.minDistance = 2
+        #expect(begin().levelCount > 0)
+        uniforms.minDistance = 3
+        #expect(begin().levelCount == 0)
+        uniforms.minDistance = 4
+        #expect(begin().levelCount == 0)
+        let resumed = begin()
+        #expect(resumed.levelCount > 0)
+        #expect(resumed.readEnabled == 0)
+        #expect(begin().readEnabled == 0, "Beginning a frame alone cannot publish a guide")
+
+        uniforms.minDistance = 5
+        #expect(begin().levelCount > 0)
+        uniforms.minDistance = 6
+        #expect(begin().levelCount == 0)
+        guide.invalidate()
+        uniforms.minDistance = 7
+        let fresh = begin()
+        #expect(fresh.levelCount > 0)
+        #expect(fresh.readEnabled == 0)
     }
 
     @Test("The compositor comparison leaves the hand field to the shader")

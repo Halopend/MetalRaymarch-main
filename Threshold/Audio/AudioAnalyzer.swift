@@ -764,8 +764,10 @@ final class AudioAnalysisCore: @unchecked Sendable {
         computeBandIndices()
         // Pre-size the capture-thread buffers so steady-state ingestion never
         // allocates while holding the lock.
-        pending.reserveCapacity(Self.windowSize * 8)
-        monoScratch = [Float](repeating: 0, count: 4096)
+        pending.reserveCapacity(Self.windowSize * 9) // < one window left over + a full delivery
+        // An ingest copies at most windowSize * 8 frames (larger deliveries are
+        // trimmed), so this size never has to grow on the tap queue.
+        monoScratch = [Float](repeating: 0, count: max(4096, Self.windowSize * 8))
     }
 
     deinit {

@@ -33,7 +33,7 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
         if #available(visionOS 26.0, *) {
             if configuration.isFoveationEnabled {
                 configuration.maxRenderQuality = LayerRenderer.RenderQuality(QualityConfig.visionMaxRenderQuality)
-                print("✓ maxRenderQuality = \(QualityConfig.visionMaxRenderQuality) (platform defaultRenderQuality: \(capabilities.defaultRenderQuality))")
+                AppLog.info("✓ maxRenderQuality = \(QualityConfig.visionMaxRenderQuality) (platform defaultRenderQuality: \(capabilities.defaultRenderQuality))")
             }
         }
 
@@ -60,9 +60,9 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
                 if stencilFormats.contains(.stencil8) {
                     configuration.drawableRenderContextStencilFormat = .stencil8
                     progressiveImmersionEnabled = true
-                    print("✓ progressive immersion enabled (render-context stencil format: \(MTLPixelFormat.stencil8.rawValue))")
+                    AppLog.info("✓ progressive immersion enabled (render-context stencil format: \(MTLPixelFormat.stencil8.rawValue))")
                 } else {
-                    print("⚠️ progressive immersion unavailable: separate stencil8 render context is unsupported")
+                    AppLog.error("⚠️ progressive immersion unavailable: separate stencil8 render context is unsupported")
                 }
             }
         }
@@ -92,9 +92,9 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
             }
             if hdrSupported {
                 configuration.colorFormat = .rgba16Float
-                print("✓ HDR color output enabled (rgba16Float, EDR headroom \(QualityConfig.visionEDRHeadroom)x SDR)")
+                AppLog.info("✓ HDR color output enabled (rgba16Float, EDR headroom \(QualityConfig.visionEDRHeadroom)x SDR)")
             } else {
-                print("⚠️ HDR color output unavailable: rgba16Float unsupported for current layer options")
+                AppLog.error("⚠️ HDR color output unavailable: rgba16Float unsupported for current layer options")
             }
         }
     }

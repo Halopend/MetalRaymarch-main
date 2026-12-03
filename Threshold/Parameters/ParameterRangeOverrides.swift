@@ -38,8 +38,7 @@ enum ParameterRangeOverrides {
     )
 
     static func load(from defaults: UserDefaults) -> [String: ParameterRangeOverride] {
-        guard let data = defaults.data(forKey: defaultsKey),
-              let decoded = try? JSONDecoder().decode([String: ParameterRangeOverride].self, from: data)
+        guard let decoded = defaults.codable([String: ParameterRangeOverride].self, forKey: defaultsKey)
         else { return [:] }
         return decoded.filter { !$0.value.isEmpty }
     }

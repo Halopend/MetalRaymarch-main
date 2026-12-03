@@ -46,3 +46,6 @@ __pycache__/
 
 # xcodebuild result bundles (retained locally for diagnosis; CI uploads failure bundles as artifacts)
 *.xcresult
+
+# Local scene backups (not source)
+/Backup/

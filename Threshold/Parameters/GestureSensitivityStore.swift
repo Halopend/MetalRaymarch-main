@@ -31,8 +31,7 @@ final class GestureSensitivityStore: Sendable {
     private init() {
         // Load persisted data during init
         let initial: [String: Float]
-        if let data = UserDefaults.standard.data(forKey: "parameterGestureSensitivities"),
-           let decoded = try? JSONDecoder().decode([String: Float].self, from: data) {
+        if let decoded = UserDefaults.standard.codable([String: Float].self, forKey: "parameterGestureSensitivities") {
             initial = decoded
         } else {
             initial = [:]

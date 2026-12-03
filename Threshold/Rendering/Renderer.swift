@@ -1000,7 +1000,7 @@ actor Renderer {
         // after it. Every main-pass pipeline bakes the guide (mainPassConstants).
         let guideViewport = drawable.views[0].textureMap.viewport
         let guideParams = MarchGuide.compositorEnabled
-            ? marchGuide.beginStereoFrame(eyes: uniforms[0], eyeCount: drawable.views.count,
+            ? marchGuide.beginStereoFrame(eyes: uniforms[0], pipeline: prepared.pipeline, eyeCount: drawable.views.count,
                                           viewportWidth: Int(guideViewport.width),
                                           viewportHeight: Int(guideViewport.height))
             : nil

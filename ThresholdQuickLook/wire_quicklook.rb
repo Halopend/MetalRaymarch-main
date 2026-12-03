@@ -27,6 +27,8 @@ SHARED_SOURCES = [
   # --- render closure: existing app source files (reused, not duplicated) ---
   "Threshold/Parameters/FractalPreset.swift",
   "Threshold/Parameters/RenderSettings.swift",
+  "Threshold/Parameters/RenderSettingsSupportTypes.swift",
+  "Threshold/App/AppLog.swift",
   "Threshold/Parameters/RenderParameterCatalog.swift",
   "Threshold/Parameters/RenderSettingsSnapshot.swift",
   "Threshold/Rendering/Core/RendererMath.swift",
@@ -48,6 +50,7 @@ SHARED_SOURCES = [
   "Threshold/Parameters/Config/GestureDefaults.swift",
   "Threshold/Parameters/Config/LightingConfig.swift",
   "Threshold/Parameters/Config/PerFractalGestureStore.swift",
+  "Threshold/Parameters/ParameterRangeOverrides.swift",
   "Threshold/Parameters/Config/QualityConfig.swift",
   "Threshold/Parameters/Config/ConfigField.swift",
   "Threshold/Parameters/Config/SafetyBubbleConfig.swift",

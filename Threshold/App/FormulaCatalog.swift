@@ -90,7 +90,7 @@ final class FormulaCatalog: Sendable {
             bundled = Dictionary((root?.formulas ?? []).map { ($0.fractalType, $0) },
                                  uniquingKeysWith: { _, latest in latest })
         } catch {
-            print("[FormulaCatalog] Failed to decode catalog.json: \(error)")
+            AppLog.error("[FormulaCatalog] Failed to decode catalog.json: \(error)")
             bundled = [:]
         }
         assert(FractalTypeDescriptor.builtins.count == FractalModelType.allCases.count)
