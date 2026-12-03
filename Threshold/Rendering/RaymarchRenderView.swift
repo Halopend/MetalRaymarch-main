@@ -743,7 +743,11 @@ final class ViewportRenderer {
 
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
-        guard commandBuffer.status == .completed else { return nil }
+        guard commandBuffer.status == .completed else {
+            // encodeReduce already marked the guide's history valid; it was never written.
+            marchGuide.invalidate()
+            return nil
+        }
 
         let gpuMs = max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0)
         var avgSteps = 0.0
@@ -809,6 +813,10 @@ final class ViewportRenderer {
               let depth = device.makeTexture(descriptor: dd),
               let metrics = encodeBenchmarkPass(color: color, depth: depth, appModel: appModel) else { return nil }
 
+        // Callers write these bytes as 8-bit BGRA PNGs. The live Mac view's rgba16Float
+        // surface would need a conversion pass first, so reject it rather than emit garbage.
+        precondition([.bgra8Unorm, .bgra8Unorm_srgb].contains(colorPixelFormat),
+                      "captureBenchmarkBytes needs an 8-bit BGRA renderer, got \(colorPixelFormat)")
         let bytesPerRow = width * 4
         var data = Data(count: bytesPerRow * height)
         data.withUnsafeMutableBytes { raw in
@@ -881,11 +889,10 @@ final class ViewportRenderer {
         defer { RenderTrace.end("Frame", frameTraceState) }
 
         // The drawable is acquired later (after the in-flight gate) so a busy
-        // drawable pool can't block the render thread during CPU prep. The
-        // resolution math uses the view's known drawable size instead; this
-        // equals the drawable's texture dimensions except for a brief window
-        // during a live resize, which the post-acquisition size guard below
-        // catches (that frame is skipped rather than blit at the wrong scale).
+        // drawable pool can't block the render thread during CPU prep. A
+        // prefetched drawable can lag the view's known size during a live
+        // resize; the post-acquisition size guard below skips that frame
+        // rather than render with a projection for the wrong aspect.
         let drawableWidth = Int(drawableSize.width)
         let drawableHeight = Int(drawableSize.height)
 
@@ -927,9 +934,7 @@ final class ViewportRenderer {
             inFlightSemaphore.signal()
             return
         }
-        // Traces this command buffer's commit→completion latency regardless of
-        // which of the frame's several `commandBuffer.commit()` call sites ends
-        // up firing.
+        // Traces this command buffer's commit→completion latency.
         RenderTrace.traceGPU("GPU Frame", commandBuffer: commandBuffer)
 
         #if os(iOS)
@@ -1016,12 +1021,17 @@ final class ViewportRenderer {
         commandBuffer.commit()
     }
 
-    /// Both a presented drawable and an offscreen capture go through the same scaler, jitter,
-    /// motion-vector generation and output filters. The caller owns the frame slot until completion.
+    /// Encodes one viewport frame (scaler, jitter, motion vectors, output filters) into
+    /// `destination`. Used by `draw()` and by the MetalFX viewport tests; benchmark captures
+    /// still render natively through `encodeBenchmarkPass`. The caller owns the frame slot
+    /// until completion.
     func encodeViewportFrame(commandBuffer: MTLCommandBuffer, destination: MTLTexture,
                              frame: EvaluatedSceneFrame, appModel: AppModel, frameSlot: Int)
         -> (path: UpscalePath, inputSize: SIMD2<Int>)? {
         evaluatedFrame = frame
+        // Any early return leaves no valid temporal history for the next frame.
+        var encoded = false
+        defer { if !encoded { wasTemporalActive = false } }
         guard let pipeline = resolveActivePipeline(appModel: appModel) else { return nil }
         var uniforms = frameUniforms(frame)
         let width = destination.width, height = destination.height
@@ -1142,10 +1152,7 @@ final class ViewportRenderer {
             descriptor.colorAttachments[0].texture = destination
             descriptor.colorAttachments[0].loadAction = .dontCare
             descriptor.colorAttachments[0].storeAction = .store
-            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
-                wasTemporalActive = false
-                return nil
-            }
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return nil }
             encoder.setRenderPipelineState(blitPipelineState)
             encoder.setFragmentTexture(resolvedColor, index: 0)
             encoder.setFragmentBytes(&blitParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
@@ -1157,6 +1164,7 @@ final class ViewportRenderer {
         previousSceneGeneration = frame.sceneGeneration
         previousViewportPipeline = path == .temporal ? pipeline : nil
         wasTemporalActive = path == .temporal
+        encoded = true
         return (path, SIMD2(source.width, source.height))
     }
 

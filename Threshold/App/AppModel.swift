@@ -359,9 +359,14 @@ class AppModel {
     @ObservationIgnored nonisolated(unsafe) var immersionStyleForRenderer: ImmersionStylePreference =
         .fromPersisted(UserDefaults.standard.string(forKey: immersionStyleDefaultsKey))
 
-    // App activity state (used to avoid submitting GPU work while backgrounded)
-    // @ObservationIgnored + nonisolated(unsafe) allows cross-thread access without @Observable macro interference
-    @ObservationIgnored nonisolated(unsafe) var isAppActive: Bool = true
+    // App activity state (used to avoid submitting GPU work while backgrounded).
+    // Written on the MainActor, read by render threads: atomic backing, same
+    // pattern as `handTrackingEnabledForRenderer`.
+    @ObservationIgnored private let isAppActiveValue = Atomic<Bool>(true)
+    nonisolated var isAppActive: Bool {
+        get { isAppActiveValue.load(ordering: .relaxed) }
+        set { isAppActiveValue.store(newValue, ordering: .relaxed) }
+    }
 
     /// Isolated container for high-frequency render metrics.
     /// Reading renderMetrics.fps only invalidates views that subscribe to RenderMetrics,
@@ -720,7 +725,8 @@ class AppModel {
     var parameterOperationDebugTrace: Bool = false {
         didSet {
             parameterPipeline.setDebugTraceEnabled(parameterOperationDebugTrace)
-            Task { await gestureProcessor.setDebugTraceEnabled(parameterOperationDebugTrace) }
+            let enabled = parameterOperationDebugTrace
+            enqueueGestureProcessor { await $0.setDebugTraceEnabled(enabled) }
         }
     }
     
@@ -749,7 +755,8 @@ class AppModel {
         // Serial off-main gesture processor. ARKit anchors never cross into it;
         // the Renderer supplies one Sendable pose snapshot per accepted frame.
         parameterPipeline.setDebugTraceEnabled(parameterOperationDebugTrace)
-        Task { await gestureProcessor.setDebugTraceEnabled(parameterOperationDebugTrace) }
+        let traceEnabled = parameterOperationDebugTrace
+        enqueueGestureProcessor { await $0.setDebugTraceEnabled(traceEnabled) }
         
         // Initialize animation manager
         animationManager = AnimationManager(renderSettings: renderSettings, transport: animationTransport)
@@ -1342,11 +1349,25 @@ class AppModel {
         #endif
         isMenuInteractionActive = interacting
         renderSettings.isMenuInteractionActive = interacting
-        Task { await gestureProcessor.setParameterGesturesSuppressed(interacting) }
+        enqueueGestureProcessor { await $0.setParameterGesturesSuppressed(interacting) }
     }
 
     func syncGestureProcessor() {
-        Task { await gestureProcessor.syncWithSettings() }
+        enqueueGestureProcessor { await $0.syncWithSettings() }
+    }
+
+    /// Last queued gesture-processor update. Unstructured `Task`s carry no ordering
+    /// guarantee, so a quick open/close of the menu could land its two suppression
+    /// updates out of order. Each update awaits the previous one instead.
+    @ObservationIgnored private var gestureProcessorTail: Task<Void, Never>?
+
+    private func enqueueGestureProcessor(_ operation: @escaping @Sendable (GestureProcessor) async -> Void) {
+        let previous = gestureProcessorTail
+        let processor = gestureProcessor
+        gestureProcessorTail = Task {
+            await previous?.value
+            await operation(processor)
+        }
     }
 
     func applyFractalDefaults() {

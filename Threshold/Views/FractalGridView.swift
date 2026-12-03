@@ -1291,7 +1291,9 @@ private struct StaticSceneSettingsView: View {
     private func refreshParameterDraft() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        var document = try JSONSerialization.jsonObject(with: encoder.encode(preset)) as! [String: Any]
+        guard var document = try JSONSerialization.jsonObject(with: encoder.encode(preset)) as? [String: Any] else {
+            throw CocoaError(.coderReadCorrupt)
+        }
         // Make typed state authoritative, so legacy compatibility fields
         // cannot undo edits to sceneState.
         if preset.sceneState != nil {
