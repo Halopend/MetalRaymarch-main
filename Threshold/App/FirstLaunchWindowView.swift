@@ -304,7 +304,7 @@ struct FirstLaunchWindowView: View {
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Link("Privacy Policy", destination: URL(string: "https://github.com/Halopend/MetalRaymarch-main/blob/main/PRIVACY_POLICY.md")!)
+                    Link("Privacy Policy", destination: AppLinks.privacyPolicy)
                         .font(.caption)
                 }
             }

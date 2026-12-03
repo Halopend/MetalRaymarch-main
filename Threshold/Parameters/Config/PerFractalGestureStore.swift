@@ -27,9 +27,20 @@ extension UserDefaults {
 
     /// Decode a JSON-encoded value; nil when the key is absent or stale data
     /// no longer decodes — callers supply their own fallback.
+    ///
+    /// A decode failure is logged, and the undecodable bytes are copied to
+    /// `<key>.undecodable` (once) before the caller's fallback can be saved over
+    /// them, so a schema regression doesn't silently destroy user settings.
     func codable<T: Decodable>(_ type: T.Type, forKey key: String) -> T? {
         guard let data = data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(type, from: data)
+        do {
+            return try JSONDecoder().decode(type, from: data)
+        } catch {
+            let backupKey = key + ".undecodable"
+            if object(forKey: backupKey) == nil { set(data, forKey: backupKey) }
+            AppLog.error("UserDefaults[\(key)] no longer decodes as \(T.self); raw data kept at \(backupKey): \(error)")
+            return nil
+        }
     }
 }
 

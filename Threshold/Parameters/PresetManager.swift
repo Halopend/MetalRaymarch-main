@@ -277,7 +277,7 @@ class PresetManager {
     func startWatchingiCloudPresets(scenesDir: URL, musicDir: URL) {
         if documents.watch(directories: [scenesDir, musicDir], initial: { loadPresets() },
                            reload: { [weak self] in self?.loadPresets() }) {
-            print("☁️ Watching iCloud preset folders for changes")
+            AppLog.info("☁️ Watching iCloud preset folders for changes")
         }
     }
 
@@ -482,7 +482,7 @@ class PresetManager {
             for url in catalogMarkerURLs {
                 try? FileManager.default.startDownloadingUbiquitousItem(at: url)
             }
-            print("☁️ Bundled preset manifest is not readable yet; deferring catalog update")
+            AppLog.info("☁️ Bundled preset manifest is not readable yet; deferring catalog update")
             return wroteFiles
         }
 
@@ -506,7 +506,7 @@ class PresetManager {
             return wroteFiles
         }
         if !additions.isEmpty {
-            print("🌱 Discovered \(additions.count) new bundled preset(s)")
+            AppLog.info("🌱 Discovered \(additions.count) new bundled preset(s)")
         }
         return wroteFiles
     }
@@ -544,7 +544,7 @@ class PresetManager {
             try data.write(to: marker, options: .atomic)
             return true
         } catch {
-            print("❌ Failed to write bundled-preset manifest: \(error)")
+            AppLog.error("❌ Failed to write bundled-preset manifest: \(error)")
             return false
         }
     }
@@ -765,7 +765,7 @@ class PresetManager {
                                              root: request.root)
                 }
             }
-            print("📂 Preset filesystem scan: files=\(result.fileCount), decoded=\(result.decodedCount), reused=\(result.reusedCount), elapsed=\(started.duration(to: .now)), cancelled=\(result.cancelled)")
+            AppLog.info("📂 Preset filesystem scan: files=\(result.fileCount), decoded=\(result.decodedCount), reused=\(result.reusedCount), elapsed=\(started.duration(to: .now)), cancelled=\(result.cancelled)")
             return result
         }
         return await withTaskCancellationHandler {
@@ -795,7 +795,7 @@ class PresetManager {
         if cacheChanged || presets.map(\.id) != result.records.map(\.id) {
             presets = result.records
         }
-        print(
+        AppLog.info(
             "📂 Preset scan [\(reason)]: files=\(result.fileCount), " +
             "decoded=\(result.decodedCount), reused=\(result.reusedCount), " +
             "pending=\(result.pendingDownloadCount), " +
@@ -1112,7 +1112,7 @@ class PresetManager {
             guard case .failed = importPreset(preset) else { return preset }
             return nil
         } catch {
-            print("Failed to import preset from \(url.lastPathComponent): \(error)")
+            AppLog.error("Failed to import preset from \(url.lastPathComponent): \(error)")
             return nil
         }
     }
@@ -1156,10 +1156,10 @@ extension PresetManager {
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 
         guard !allURLs.isEmpty else {
-            print("⚠️ DefaultPresets: no bundled preset files found in the bundle")
+            AppLog.error("⚠️ DefaultPresets: no bundled preset files found in the bundle")
             return []
         }
-        print("ℹ️ DefaultPresets: found \(allURLs.count) bundled preset file(s)")
+        AppLog.info("ℹ️ DefaultPresets: found \(allURLs.count) bundled preset file(s)")
 
         var presets: [FractalPreset] = []
         for url in allURLs {
@@ -1167,7 +1167,7 @@ extension PresetManager {
                 let data = try Data(contentsOf: url)
                 presets.append(try SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder))
             } catch {
-                print("⚠️ DefaultPresets: failed to decode \(url.lastPathComponent) — \(error)")
+                AppLog.error("⚠️ DefaultPresets: failed to decode \(url.lastPathComponent) — \(error)")
             }
         }
 
@@ -1175,7 +1175,7 @@ extension PresetManager {
         // flattened duplicate). First in sorted order wins.
         var seenIDs = Set<UUID>()
         let uniquePresets = presets.filter { seenIDs.insert($0.id).inserted }
-        print("ℹ️ DefaultPresets: successfully decoded \(uniquePresets.count) unique preset(s)")
+        AppLog.info("ℹ️ DefaultPresets: successfully decoded \(uniquePresets.count) unique preset(s)")
         return uniquePresets
     }
     
@@ -1220,9 +1220,9 @@ extension PresetManager {
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(preset)
             try data.write(to: lastStateFileURL, options: .atomic)
-            print("💾 Last state saved")
+            AppLog.info("💾 Last state saved")
         } catch {
-            print("Failed to save last state: \(error)")
+            AppLog.error("Failed to save last state: \(error)")
         }
     }
     
@@ -1233,7 +1233,7 @@ extension PresetManager {
     @discardableResult
     func restoreLastState(to settings: RenderSettings) -> FractalPreset? {
         guard FileManager.default.fileExists(atPath: lastStateFileURL.path) else {
-            print("ℹ️ No last state found - loading Mandelbox default")
+            AppLog.info("ℹ️ No last state found - loading Mandelbox default")
             let defaultPreset = PresetManager.mandelboxDefaultPreset()
             defaultPreset.apply(to: settings, scope: .session)
             return defaultPreset
@@ -1245,10 +1245,10 @@ extension PresetManager {
             decoder.dateDecodingStrategy = .iso8601
             let preset = try SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder)
             preset.apply(to: settings, scope: .session)
-            print("✅ Last state restored")
+            AppLog.info("✅ Last state restored")
             return preset
         } catch {
-            print("Failed to restore last state: \(error)")
+            AppLog.error("Failed to restore last state: \(error)")
             return nil
         }
     }

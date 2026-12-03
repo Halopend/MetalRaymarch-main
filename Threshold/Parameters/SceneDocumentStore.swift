@@ -194,7 +194,7 @@ final class SceneDocumentStore<Document: StoredSceneDocument> {
         do { return try Self.write(document, root: root, directory: directory, encoder: encoder) }
         catch {
             lastWriteError = error.localizedDescription
-            print("Failed to write \(Document.storeFormat.ext): \(error.localizedDescription)")
+            AppLog.error("Failed to write \(Document.storeFormat.ext): \(error.localizedDescription)")
             return nil
         }
     }
@@ -299,7 +299,7 @@ final class SceneDocumentStore<Document: StoredSceneDocument> {
             exported.prepareForExport()
             try SceneFileCodec.encode(exported, encoder: makeEncoder()).write(to: url)
             return url
-        } catch { print("Failed to export \(Document.storeFormat.ext): \(error)"); return nil }
+        } catch { AppLog.error("Failed to export \(Document.storeFormat.ext): \(error)"); return nil }
     }
 
     func backup(data: Data) {
@@ -320,7 +320,7 @@ final class SceneDocumentStore<Document: StoredSceneDocument> {
                     > ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
             }
             for url in sorted.dropFirst(Self.isPreset ? 24 : 20) { try? FileManager.default.removeItem(at: url) }
-        } catch { print("Failed to write/prune \(Document.storeFormat.ext) backup: \(error)") }
+        } catch { AppLog.error("Failed to write/prune \(Document.storeFormat.ext) backup: \(error)") }
     }
 }
 

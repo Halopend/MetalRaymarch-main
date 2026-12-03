@@ -264,10 +264,10 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var colorSchemeCurve: Float? = 0.0
     var colorSchemeShadows: Float? = -0.018
     var colorSchemeHighlights: Float? = 0.02 // Mandelbox parameters
-    var minDistance: Float = 0.8
-    var fractalScale: Float = 2.8
-    var foldingLimit: Float = 1.0
-    var sphereRadius: Float = 0.5 // Formula parameters (non-Mandelbox fractal types)
+    var minDistance: Float = GeometryConfig.Defaults.minDistance
+    var fractalScale: Float = GeometryConfig.Defaults.fractalScale
+    var foldingLimit: Float = GeometryConfig.Defaults.foldingLimit
+    var sphereRadius: Float = GeometryConfig.Defaults.sphereRadius // Formula parameters (non-Mandelbox fractal types)
     // Stored as raw float array [0..15] to avoid C-struct Codable issues.
     var formulaParamValues: [Float]?
     

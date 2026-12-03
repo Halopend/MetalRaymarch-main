@@ -941,7 +941,7 @@ func spaceWarpOpsFittingGPUCap(_ ops: [SpaceWarpOpValue]) -> [SpaceWarpOpValue] 
         }
     }
     let fit = min(index, cap)
-    print("⚠️ Space-warp stack exceeds GPU capacity (\(ops.count) ops > \(cap)); dropped \(ops.count - fit) trailing op(s), keeping repeat groups intact.")
+    AppLog.error("⚠️ Space-warp stack exceeds GPU capacity (\(ops.count) ops > \(cap)); dropped \(ops.count - fit) trailing op(s), keeping repeat groups intact.")
     return Array(ops.prefix(fit))
 }
 
