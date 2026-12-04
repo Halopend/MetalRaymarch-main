@@ -830,7 +830,14 @@ class AppModel {
 
         // Restore last scene/session state if available. If it carries an
         // embedded formula, install it so custom scenes survive app relaunch.
-        if let restoredPreset = presetManager.restoreLastState(to: renderSettings),
+        // Vision Pro always opens on the Traditional "Start" scene instead.
+        #if os(visionOS)
+        let launchPreset = presetManager.applyVisionStartupScene(to: renderSettings)
+            ?? presetManager.restoreLastState(to: renderSettings)
+        #else
+        let launchPreset = presetManager.restoreLastState(to: renderSettings)
+        #endif
+        if let restoredPreset = launchPreset,
            let formula = restoredPreset.embeddedFormula {
             if formula.effectKind == .spaceWarp {
                 installSpaceWarp(formula)

@@ -64,7 +64,11 @@ enum SceneTagging {
 
     /// Library categories the app always offers, even before any scene
     /// carries them. The bundled examples are tagged with these.
-    static let builtInTags = ["Blackout", "Experimental", "Pure Math", "Traditional"]
+    static let builtInTags = ["Blackout", "Experimental", "Pure Math", traditionalTag]
+
+    /// Built-in formula, no transforms or filters. The Vision Pro library opens
+    /// filtered to it (see FractalGridView).
+    static let traditionalTag = "Traditional"
 
     /// Built-in categories plus the user's own vocabulary, deduplicated.
     static func knownTags(customRaw: String) -> [String] {

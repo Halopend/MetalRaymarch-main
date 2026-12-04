@@ -99,6 +99,9 @@ struct FractalGridView: View {
     @AppStorage(MixedRealitySceneCatalogSettings.defaultsKey)
     private var includesMixedRealityScenes = false
     @SceneStorage("FractalGridView.selectedTag") private var selectedTag: String?
+    /// Set once the platform's default tag filter has been applied, so a later
+    /// choice (including All) sticks.
+    @SceneStorage("FractalGridView.appliedDefaultTag") private var appliedDefaultTag = false
     /// Folder-derived category filter (e.g. "Caverns" or "Caverns/Ice Caves"),
     /// "/"-joined for `@SceneStorage`. nil means every category. Any folder
     /// created under Scenes/ (or the legacy Music Presets/) becomes a category
@@ -194,6 +197,7 @@ struct FractalGridView: View {
         }
         .padding(.bottom, 8)
         .onAppear {
+            applyPlatformDefaultTagIfNeeded()
             presetManager?.refreshBundledPresets()
             // Refresh the folder tree so a category added in Finder/Files while
             // the app was elsewhere shows up on the next visit.
@@ -400,6 +404,15 @@ struct FractalGridView: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.purple.opacity(0.08)))
+    }
+
+    /// Vision Pro opens the library on Traditional scenes the first time.
+    private func applyPlatformDefaultTagIfNeeded() {
+        guard !appliedDefaultTag else { return }
+        appliedDefaultTag = true
+        #if os(visionOS)
+        if selectedTag == nil { selectedTag = SceneTagging.traditionalTag }
+        #endif
     }
 
     private func allStaticPresets() -> [FractalPreset] {
