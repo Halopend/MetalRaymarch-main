@@ -1179,6 +1179,38 @@ extension PresetManager {
         return uniquePresets
     }
     
+    /// The bundled "Start" scene (tagged Traditional). Vision Pro opens with it
+    /// on every launch instead of the last state.
+    static let visionStartupSceneID = UUID(uuidString: "E8203424-753A-4D17-9D1D-359653B0C5EC")!
+
+    /// Applies the Vision Pro startup scene. Decodes only that one bundled file
+    /// (launch path). Returns nil, applying nothing, if it is missing or its id
+    /// changed, so the caller can fall back to the last state.
+    @discardableResult
+    func applyVisionStartupScene(to settings: RenderSettings) -> FractalPreset? {
+        let url = Bundle.main.url(forResource: "Start", withExtension: "thresh")
+            ?? Bundle.main.url(forResource: "Start", withExtension: "thresh", subdirectory: "Examples/Scenes")
+        guard let url else {
+            print("⚠️ Vision Pro startup scene Start.thresh is not in the bundle")
+            return nil
+        }
+        do {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)
+            guard preset.id == Self.visionStartupSceneID else {
+                print("⚠️ Start.thresh has id \(preset.id), expected \(Self.visionStartupSceneID)")
+                return nil
+            }
+            preset.apply(to: settings, scope: .session)
+            print("✅ Opened Vision Pro startup scene '\(preset.name)'")
+            return preset
+        } catch {
+            print("⚠️ Failed to load Vision Pro startup scene: \(error)")
+            return nil
+        }
+    }
+
     /// Clean Mandelbox at the default/reset position, used as the first-launch
     /// default when no `__lastState__` has been saved yet.
     static func mandelboxDefaultPreset() -> FractalPreset {
