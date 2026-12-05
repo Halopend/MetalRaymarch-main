@@ -11,6 +11,7 @@ struct BenchmarkSweepTests {
             settings.tileSize = 8
             settings.resolutionScale = 0.75
             settings.renderQuality = 0.5
+            settings.visionUpscaleScale = 0.67
             settings.adaptiveRenderQualityEnabled = true
             // Some platforms intentionally normalize the dormant compute mode
             // to fragment. Restore the effective value, not a rejected request.
@@ -20,16 +21,20 @@ struct BenchmarkSweepTests {
             #expect(settings.tileSize == 0)
             #expect(settings.resolutionScale == 1)
             #expect(settings.renderQuality == 0.5)
+            #expect(settings.visionUpscaleScale == 1)
             #expect(!settings.adaptiveRenderQualityEnabled)
             settings.renderQuality = 0.3
+            settings.visionUpscaleScale = 0.5
             settings.adaptiveRenderQualityEnabled = true
             policy.apply(to: settings)
             #expect(settings.renderQuality == 0.5)
+            #expect(settings.visionUpscaleScale == 1)
             #expect(!settings.adaptiveRenderQualityEnabled)
             policy.restore(to: settings)
             #expect(settings.tileSize == originalTileSize)
             #expect(settings.resolutionScale == 0.75)
             #expect(settings.renderQuality == 0.5)
+            #expect(settings.visionUpscaleScale == 0.67)
             #expect(settings.adaptiveRenderQualityEnabled)
         }
     }

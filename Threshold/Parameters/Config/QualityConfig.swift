@@ -248,6 +248,48 @@ struct QualityConfig: Codable, Equatable, Sendable {
         return min(visionMaxRenderQuality, max(visionMinRenderQuality, value))
     }
 
+    /// visionOS foveated spatial upscale: the scene is raymarched at this
+    /// fraction of the foveated drawable region per axis and reconstructed to
+    /// full size. 1.0 = off (the direct path).
+    static let visionUpscaleScaleOff: Float = 1.0
+    static let visionUpscaleScale75: Float = 0.75
+    static let visionUpscaleScale67: Float = 0.67
+    static let visionUpscaleScale50: Float = 0.5
+    /// The choices the Upscaling picker offers, sharpest first.
+    static let visionUpscaleScaleOptions: [Float] = [
+        visionUpscaleScaleOff, visionUpscaleScale75, visionUpscaleScale67, visionUpscaleScale50,
+    ]
+    static let visionMinUpscaleScale: Float = visionUpscaleScale50
+
+    /// Non-finite values turn the upscale off rather than reaching the size
+    /// maths, where rounding a NaN to an integer traps.
+    static func clampedVisionUpscaleScale(_ value: Float) -> Float {
+        guard value.isFinite else { return visionUpscaleScaleOff }
+        return min(visionUpscaleScaleOff, max(visionMinUpscaleScale, value))
+    }
+
+    /// The option closest to `value`, so a picker always shows a selection for
+    /// a stored or overridden value that is not bit-equal to one of its tags.
+    static func nearestVisionUpscaleScaleOption(_ value: Float) -> Float {
+        let scale = clampedVisionUpscaleScale(value)
+        return visionUpscaleScaleOptions.min { abs($0 - scale) < abs($1 - scale) } ?? visionUpscaleScaleOff
+    }
+
+    /// `THRESHOLD_VISION_UPSCALE=<float|off>` (on a headset, set it in the Xcode
+    /// scheme's environment): replaces the stored scale for this run.
+    private static let visionUpscaleOverride = ProcessInfo.processInfo.environment["THRESHOLD_VISION_UPSCALE"]
+
+    /// The upscale scale the renderer uses: the stored setting unless the
+    /// environment override is set. `off` forces 1.0; a number is clamped like
+    /// the setting; anything else (including `nan`/`inf`) is ignored. The
+    /// override is only ever read here and never written back to the setting.
+    static func resolvedVisionUpscaleScale(_ stored: Float, override: String? = visionUpscaleOverride) -> Float {
+        let trimmed = override?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if trimmed == "off" { return visionUpscaleScaleOff }
+        if let value = Float(trimmed), value.isFinite { return clampedVisionUpscaleScale(value) }
+        return clampedVisionUpscaleScale(stored)
+    }
+
     var scene = SceneQualityValues()
 
     subscript<Value>(dynamicMember path: WritableKeyPath<SceneQualityValues, Value> & Sendable) -> Value {
@@ -292,6 +334,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
         )
         self.resolutionScale = self.resolutionScale.clamped(to: ControlCatalog.resolutionScale)
         self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)
+        self.visionUpscaleScale = Self.clampedVisionUpscaleScale(self.visionUpscaleScale)
         self.coneMarchStrength = self.coneMarchStrength.clamped(to: ControlCatalog.coneMarchStrength)
         self.overRelaxationMax = self.overRelaxationMax.clamped(to: ControlCatalog.overRelaxationMax)
         self.distanceLODStrength = self.distanceLODStrength.clamped(
@@ -316,6 +359,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
         self.resolutionScale = 1
         try ConfigField.decode(DeviceQualityValues.fields, into: &device, from: decoder)
         self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)
+        self.visionUpscaleScale = Self.clampedVisionUpscaleScale(self.visionUpscaleScale)
         if self.tileSize == 2 { self.tileSize = 0 } // Removed Quad Shared mode.
     }
 
@@ -441,6 +485,13 @@ struct DeviceQualityValues: Equatable, Sendable {
     var renderQuality: Float = QualityConfig.visionDefaultRenderQuality // visionMinRenderQuality...visionMaxRenderQuality (visionOS compositor drawable scale). Default matches the desktop Low detail budget; the floor is for probing max framerate / the adaptive governor.
     var tileSize: Int = 0              // 0=disabled (fragment), 8=adaptive hierarchical compute
 
+    // Vision Pro foveated spatial upscale: per-axis fraction of the foveated
+    // drawable region the scene is raymarched at before reconstruction.
+    // 1.0 = off. Separate from `resolutionScale` (the Mac/iOS MetalFX input
+    // scale) so a value left there by another platform's settings never
+    // engages it.
+    var visionUpscaleScale: Float = QualityConfig.visionUpscaleScaleOff
+
     // Vision Pro: auto-lower Render Quality to hold the frame rate, recovering
     // toward the slider (treated as a ceiling) when FPS has headroom. The slider
     // value is the maximum; the governor only renders at or below it. See
@@ -488,6 +539,7 @@ struct DeviceQualityValues: Equatable, Sendable {
         ConfigField("resolutionScale", \.resolutionScale),
         ConfigField("renderQuality", \.renderQuality),
         ConfigField("tileSize", \.tileSize),
+        ConfigField("visionUpscaleScale", \.visionUpscaleScale),
         ConfigField("adaptiveRenderQualityEnabled", \.adaptiveRenderQualityEnabled),
         ConfigField("bakeStableShaderParameters", \.bakeStableShaderParameters),
         ConfigField("smartAdvanceEnabled", \.smartAdvanceEnabled),

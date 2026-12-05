@@ -453,4 +453,32 @@ struct AdaptiveRenderQualityControllerTests {
         // The same cost from the exact pipeline is real and sheds.
         #expect(run(&controller, from: 104, frames: 270, gpuMs: 13) < 0.5)
     }
+
+    @Test("Resetting the cost model drops the samples and the slope reference, not the applied quality")
+    func resetCostModel() {
+        // A frame that costs 8 ms whatever the quality, shed once by a lasting FPS stall.
+        func settledBelowCeiling() -> AdaptiveRenderQualityController {
+            var controller = AdaptiveRenderQualityController()
+            #expect(run(&controller, from: 100, frames: 180, gpuMs: 8) == 0.5)
+            #expect(abs(run(&controller, from: 102, frames: 60, gpuMs: 8) { _ in 40 } - 0.4) < 0.0001)
+            #expect(abs(run(&controller, from: 103, frames: 60, gpuMs: 8) - 0.4) < 0.0001)
+            #expect(controller.filteredGPUMs == 8)
+            return controller
+        }
+
+        // Kept: 8 ms at 0.5 and at 0.4 measures a fixed cost, so +0.02 is
+        // predicted to cost the same and the governor recovers.
+        var kept = settledBelowCeiling()
+        #expect(run(&kept, from: 103 + 60 * Self.interval90, frames: 270, gpuMs: 8) > 0.4)
+
+        // Reset (the frame now takes another path): the 0.5 point no longer
+        // describes it. Without a slope the step is predicted per-pixel,
+        // 8 x (0.42 / 0.4)^2 = 8.8 ms, above the recovery threshold: hold.
+        var reset = settledBelowCeiling()
+        reset.resetCostModel()
+        #expect(reset.filteredGPUMs == nil)
+        let held = run(&reset, from: 103 + 60 * Self.interval90, frames: 270, gpuMs: 8)
+        #expect(abs(held - 0.4) < 0.0001)
+        #expect(reset.filteredGPUMs == 8)
+    }
 }

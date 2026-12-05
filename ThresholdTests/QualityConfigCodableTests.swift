@@ -335,6 +335,142 @@ struct QualityConfigCodableTests {
         let decoded = try JSONDecoder().decode(QualityConfig.self, from: json)
         #expect(decoded.coneCoverageAAEnabled == false)
     }
+
+    @Test("Vision upscale scale: old blobs decode to off, resolutionScale never engages it, values round-trip")
+    func visionUpscaleScaleCodable() throws {
+        #expect(QualityConfig().visionUpscaleScale == 1)
+        #expect(DeviceQualityValues().visionUpscaleScale == 1)
+
+        // A blob from before the field existed.
+        let old = try JSONDecoder().decode(
+            QualityConfig.self,
+            from: Data(#"{"renderQuality":0.5,"coneMarchStrength":0.4,"adaptiveRenderQualityEnabled":false}"#.utf8))
+        #expect(old.visionUpscaleScale == 1)
+        #expect(old.renderQuality == 0.5)
+
+        // The Mac/iOS input scale is a different setting.
+        let halfResolution = try JSONDecoder().decode(
+            QualityConfig.self, from: Data(#"{"resolutionScale":0.5,"renderQuality":0.4}"#.utf8))
+        #expect(halfResolution.resolutionScale == 0.5)
+        #expect(halfResolution.visionUpscaleScale == 1)
+        let restoredSettings = RenderSettings()
+        restoredSettings.withPersistenceSuppressed {
+            restoredSettings.qualityConfig = halfResolution
+            #expect(restoredSettings.visionUpscaleScale == 1)
+        }
+
+        for scale in QualityConfig.visionUpscaleScaleOptions {
+            var config = QualityConfig()
+            config.visionUpscaleScale = scale
+            let data = try JSONEncoder().encode(config)
+            let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect((object["visionUpscaleScale"] as? NSNumber)?.floatValue == scale)
+            let restored = try JSONDecoder().decode(QualityConfig.self, from: data)
+            #expect(restored.visionUpscaleScale == scale)
+            #expect(restored == config)
+        }
+
+        // Out-of-range stored values are brought into range on decode.
+        let tooSmall = try JSONDecoder().decode(QualityConfig.self, from: Data(#"{"visionUpscaleScale":0.1}"#.utf8))
+        #expect(tooSmall.visionUpscaleScale == 0.5)
+        let tooLarge = try JSONDecoder().decode(QualityConfig.self, from: Data(#"{"visionUpscaleScale":3}"#.utf8))
+        #expect(tooLarge.visionUpscaleScale == 1)
+
+        // Device preference: never written into a scene.
+        var config = QualityConfig()
+        config.visionUpscaleScale = 0.5
+        let scene = try JSONEncoder().encode(SceneQualityState(config))
+        let sceneObject = try #require(JSONSerialization.jsonObject(with: scene) as? [String: Any])
+        #expect(sceneObject["visionUpscaleScale"] == nil)
+    }
+
+    @Test("Vision upscale scale: clamp, options, live setting and the control-store key path")
+    func visionUpscaleScaleClamp() {
+        #expect(QualityConfig.visionUpscaleScaleOptions == [1.0, 0.75, 0.67, 0.5])
+        #expect(QualityConfig.visionUpscaleScaleOff == 1)
+        #expect(QualityConfig.clampedVisionUpscaleScale(0.75) == 0.75)
+        #expect(QualityConfig.clampedVisionUpscaleScale(0.2) == 0.5)
+        #expect(QualityConfig.clampedVisionUpscaleScale(-1) == 0.5)
+        #expect(QualityConfig.clampedVisionUpscaleScale(1.5) == 1)
+        for value in [Float.nan, .infinity, -.infinity] {
+            #expect(QualityConfig.clampedVisionUpscaleScale(value) == 1)
+        }
+        // A picker always has a selection, whatever is stored.
+        #expect(QualityConfig.nearestVisionUpscaleScaleOption(2.0 / 3.0) == 0.67)
+        #expect(QualityConfig.nearestVisionUpscaleScaleOption(0.7) == 0.67)
+        #expect(QualityConfig.nearestVisionUpscaleScaleOption(0.72) == 0.75)
+        #expect(QualityConfig.nearestVisionUpscaleScaleOption(0.9) == 1)
+        #expect(QualityConfig.nearestVisionUpscaleScaleOption(0.3) == 0.5)
+        #expect(QualityConfig.nearestVisionUpscaleScaleOption(.nan) == 1)
+        for option in QualityConfig.visionUpscaleScaleOptions {
+            #expect(QualityConfig.nearestVisionUpscaleScaleOption(option) == option)
+        }
+
+        var config = QualityConfig()
+        config.visionUpscaleScale = .nan
+        config.clamp()
+        #expect(config.visionUpscaleScale == 1)
+        config.visionUpscaleScale = 0.25
+        config.clamp()
+        #expect(config.visionUpscaleScale == 0.5)
+
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            #expect(settings.visionUpscaleScale == 1)
+            settings.visionUpscaleScale = 0.67
+            #expect(settings.visionUpscaleScale == 0.67)
+            #expect(settings.qualityConfig.visionUpscaleScale == 0.67)
+            settings.visionUpscaleScale = 0.1
+            #expect(settings.visionUpscaleScale == 0.5)
+            settings.visionUpscaleScale = .nan
+            #expect(settings.visionUpscaleScale == 1)
+            // The form `ControlStateStore.push` writes through.
+            let keyPath: ReferenceWritableKeyPath<RenderSettings, Float> = \.visionUpscaleScale
+            settings[keyPath: keyPath] = 0.75
+            #expect(settings.visionUpscaleScale == 0.75)
+            var restored = settings.qualityConfig
+            restored.visionUpscaleScale = 7
+            settings.qualityConfig = restored
+            #expect(settings.visionUpscaleScale == 1)
+            // The Mac/iOS scale is untouched by it and does not touch it.
+            let resolution = settings.resolutionScale
+            settings.visionUpscaleScale = 0.5
+            #expect(settings.resolutionScale == resolution)
+            settings.resolutionScale = QualityConfig.minimumResolutionScale
+            #expect(settings.visionUpscaleScale == 0.5)
+        }
+    }
+
+    @Test("THRESHOLD_VISION_UPSCALE overrides the stored scale for the run and never trips on bad input")
+    func visionUpscaleScaleOverride() {
+        func resolved(_ stored: Float, _ override: String?) -> Float {
+            QualityConfig.resolvedVisionUpscaleScale(stored, override: override)
+        }
+        #expect(resolved(0.75, nil) == 0.75)
+        #expect(resolved(0.75, "") == 0.75)
+        #expect(resolved(0.75, "off") == 1)
+        #expect(resolved(0.75, " OFF\n") == 1)
+        #expect(resolved(1, "0.5") == 0.5)
+        #expect(resolved(1, " 0.67 ") == 0.67)
+        #expect(resolved(0.5, "1") == 1)
+        #expect(resolved(1, "0.1") == 0.5)
+        #expect(resolved(0.75, "4") == 1)
+        // Not a usable number: the stored value stands.
+        for junk in ["nan", "inf", "-inf", "half", "0,5", "on"] {
+            #expect(resolved(0.75, junk) == 0.75, "override \(junk)")
+        }
+        // The stored value is sanitised too.
+        #expect(resolved(.nan, nil) == 1)
+        #expect(resolved(0.2, "junk") == 0.5)
+
+        // Resolving reads the setting; it never writes it.
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.visionUpscaleScale = 0.75
+            #expect(QualityConfig.resolvedVisionUpscaleScale(settings.visionUpscaleScale, override: "0.5") == 0.5)
+            #expect(settings.visionUpscaleScale == 0.75)
+        }
+    }
 }
 
 @Suite("Mandelbox and Kleinian scene ray-step floors")

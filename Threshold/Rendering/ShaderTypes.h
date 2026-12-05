@@ -44,7 +44,10 @@ typedef NS_ENUM(EnumBackingType, BufferIndex)
     // March guide (the arguments exist when FCIndexMarchGuide is baked true).
     BufferIndexMarchGuideParams = 4, // constant MarchGuideParams (viewport) / MarchGuideStereoParams (compositor)
     BufferIndexMarchGuideRead   = 5, // previous frame's pyramid (uint bit patterns of float distances)
-    BufferIndexMarchGuideWrite  = 6  // this frame's level 0, filled with atomic min
+    BufferIndexMarchGuideWrite  = 6, // this frame's level 0, filled with atomic min
+    // Foveated upscale (compositor entry points only; always bound, see FoveatedUpscaleParams).
+    BufferIndexFoveatedUpscaleParams = 7, // constant FoveatedUpscaleParams, vertex and fragment
+    BufferIndexFoveatedUpscaleLUT    = 8  // const device float[]: per-eye physical → screen tables
 };
 
 typedef NS_ENUM(EnumBackingType, VertexAttribute)
@@ -533,7 +536,77 @@ typedef struct
     MarchGuideEyeParams eyes[2];    // indexed by amplification id
 } MarchGuideStereoParams;
 
+// === FOVEATED UPSCALE (visionOS low-resolution scene pass) ===
+// With `enabled` set, the compositor entry points draw a fullscreen triangle
+// into a low-resolution target that has NO rasterization rate map, and each
+// fragment rebuilds the eye ray a direct render would have had at the same
+// PHYSICAL pixel of the system map. See Rendering/FoveatedUpscale.swift, which
+// fills this and holds the CPU reference of the decode.
+// Every user of `vertexShader` / `fragmentShader` binds both buffers; zeroed
+// parameters (enabled = 0) leave the shaders on their usual path.
+typedef struct
+{
+    matrix_float3x3 basis;          // ray direction (model space, not normalised) = basis * (ndc.x, ndc.y, 1)
+    vector_float2 factor;           // physical pixels per low-res texel, per axis
+    vector_float2 physicalSize;     // the eye's physical region of the system map
+    vector_float2 viewportOrigin;   // the view's screen-space viewport (logical pixels of the map)
+    vector_float2 viewportSize;
+    vector_float2 lutStep;          // physical pixels between table knots
+    vector_uint2 lutOffset;         // first knot of the X table, of the Y table (floats from the binding)
+    vector_uint2 lutCount;          // knots per table
+    uint32_t enabled;
+    uint32_t colorEncoding;         // kFoveatedUpscaleEncoding*: how the pass stores rgb (alpha is never encoded)
+} FoveatedUpscaleEyeParams;
+
+typedef struct
+{
+    FoveatedUpscaleEyeParams eyes[2];   // indexed by amplification id
+} FoveatedUpscaleParams;
+
+// FoveatedUpscaleEyeParams.colorEncoding / FoveatedUpscaleLandingParams.colorEncoding.
+#define kFoveatedUpscaleEncodingNone 0          // stored as shaded (the format itself is perceptual)
+#define kFoveatedUpscaleEncodingSquareRoot 1    // sign(c) * sqrt(|c|); see foveatedUpscaleEncodeColor
+
+// Landing pass (Shaders/Post/MetalFXResolve.h): one eye of the low-resolution
+// image written back to the physical pixels it stands for.
+typedef struct
+{
+    vector_float2 factor;       // physical pixels per low-res texel
+    vector_float2 contentSize;  // low-res texels that stand for the eye's physical region
+    uint32_t eye;               // slice of the low-res and reconstructed arrays
+    uint32_t spatial;           // 1 = colour from the reconstructed array, 0 = bilinear from low-res
+    uint32_t colorEncoding;     // kFoveatedUpscaleEncoding* of both arrays
+} FoveatedUpscaleLandingParams;
+
 #ifdef __METAL_VERSION__
+static_assert(sizeof(FoveatedUpscaleParams) == 224,
+              "FoveatedUpscaleParams layout changed: FoveatedUpscale.swift fills it field for field");
+static_assert(sizeof(FoveatedUpscaleLandingParams) == 32,
+              "FoveatedUpscaleLandingParams layout changed");
+
+// How the low-resolution pass stores colour (FoveatedUpscale.ColorEncoding).
+// The spatial scaler reconstructs edges well only on perceptually spaced
+// values: run on linear light it barely differs from a bilinear filter, and
+// its HDR mode overshoots and compresses highlights (16 comes back as 15.5,
+// 100 as 84). Formats that hold linear light therefore store the square root,
+// which costs nothing to invert, has no upper limit (so values above 1 come
+// back as they went in) and keeps the sign, so nothing turns into NaN.
+// The scene fragment encodes, the landing fragment decodes each texel it reads
+// before using it: filtering, the range clamp and the silhouette blend all
+// work on linear values, as they do for formats that need no encoding.
+// FoveatedUpscale.encoded / decoded are the same arithmetic on the CPU.
+static inline float3 foveatedUpscaleEncodeColor(float3 color, uint encoding)
+{
+    if (encoding != kFoveatedUpscaleEncodingSquareRoot) { return color; }
+    return metal::sign(color) * metal::sqrt(metal::abs(color));
+}
+
+static inline float3 foveatedUpscaleDecodeColor(float3 stored, uint encoding)
+{
+    if (encoding != kFoveatedUpscaleEncodingSquareRoot) { return stored; }
+    return stored * metal::abs(stored);
+}
+
 // Size gates (TECH_DEBT.md #8d): these structs live in the constant address
 // space (not by-value), so the concern is growth awareness + keeping the
 // Swift/Metal layout in lockstep — growing one is fine, but must be a

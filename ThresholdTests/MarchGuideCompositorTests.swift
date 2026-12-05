@@ -39,194 +39,90 @@ struct MarchGuideCompositorTests {
     }
 
     private final class Fixture {
-        let device: MTLDevice
-        let queue: MTLCommandQueue
-        let pipeline: MTLRenderPipelineState
+        let scene: StereoSceneFixture
         let depthState: MTLDepthStencilState
-        let mesh: MTLBuffer
         let rateMap: MTLRasterizationRateMap
         let widestSpacing: Float
         let color: MTLTexture
         let depth: MTLTexture
-        let counters: MTLBuffer
-        let projection: simd_float4x4
-        let settings: RenderSettingsSnapshot
         /// Logical size the guide's grid is laid over; larger than the screen
         /// makes the cells smaller than 4 × 4 pixels.
         var gridSize = MarchGuideCompositorTests.screen
 
-        init?(device: MTLDevice, edgeRate: Float) async throws {
-            guard device.supportsVertexAmplificationCount(2),
-                  device.supportsRasterizationRateMap(layerCount: 2),
-                  let queue = device.makeCommandQueue(),
-                  let library = MetalLibraryCache.bundledDefaultLibrary(device: device) else { return nil }
-            self.device = device
-            self.queue = queue
+        var device: MTLDevice { scene.device }
 
-            let live = RenderSettings()
-            live.withPersistenceSuppressed {
-                live.fractalType = .mandelbox
-                live.baseFractalIterations = 10
-                live.fractalIterations = 10
-                live.baseMaxRaySteps = 160
-                live.maxRaySteps = 160
-                live.fractalScale = 2.8
-                live.safetyBubbleEnabled = true
+        init?(edgeRate: Float) async throws {
+            guard let scene = try await StereoSceneFixture.make(colorFormat: .rgba8Unorm,
+                                                                screenSize: MarchGuideCompositorTests.screen) else {
+                return nil
             }
-            settings = live.snapshot()
-            projection = RenderPrecompute.makePerspectiveProjection(fovyRadians: .pi / 3, aspect: 1, nearZ: 0.01, farZ: 500)
-
-            // The scene's specialized shader, hands left dynamic, guide baked:
-            // what Renderer.mainPassConstants builds.
-            var identity = FragmentPipelineIdentity(settings: settings, iterations: 10, neon: false)
-            identity.hands = nil
-            let constants = identity.makeConstants()
-            MarchGuide.bake(into: constants)
-
-            let vertexDescriptor = MTLVertexDescriptor()
-            vertexDescriptor.attributes[0].format = .float3
-            vertexDescriptor.attributes[0].bufferIndex = 0
-            vertexDescriptor.attributes[1].format = .float2
-            vertexDescriptor.attributes[1].bufferIndex = 0
-            vertexDescriptor.layouts[0].stride = MemoryLayout<SIMD4<Float>>.stride
-            let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.vertexFunction = library.makeFunction(name: "vertexShader")
-            descriptor.fragmentFunction = try await library.makeFunction(name: "fragmentShader", constantValues: constants)
-            descriptor.vertexDescriptor = vertexDescriptor
-            descriptor.colorAttachments[0].pixelFormat = .rgba8Unorm
-            descriptor.depthAttachmentPixelFormat = .depth32Float
-            descriptor.inputPrimitiveTopology = .triangle
-            descriptor.maxVertexAmplificationCount = 2
-            pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
-
-            let depthDescriptor = MTLDepthStencilDescriptor()
-            depthDescriptor.depthCompareFunction = .always
-            depthDescriptor.isDepthWriteEnabled = true
-            guard let depthState = device.makeDepthStencilState(descriptor: depthDescriptor) else { return nil }
-            self.depthState = depthState
-
-            // One wall of the proxy, far enough to fill a 60° view from every pose used.
-            let vertices: [SIMD4<Float>] = [
-                SIMD4(-100, -100, -100, 1), SIMD4(100, -100, -100, 1), SIMD4(-100, 100, -100, 1),
-                SIMD4(-100, 100, -100, 1), SIMD4(100, -100, -100, 1), SIMD4(100, 100, -100, 1),
-            ]
-            guard let mesh = device.makeBuffer(bytes: vertices, length: MemoryLayout<SIMD4<Float>>.stride * vertices.count) else { return nil }
-            self.mesh = mesh
+            self.scene = scene
+            depthState = try scene.depthState(.always)
 
             // Full rate in the middle, `edgeRate` held across the outer quarters, per axis.
             let rates: [Float] = [edgeRate, edgeRate, (edgeRate + 1) / 2, 1, 1, (edgeRate + 1) / 2, edgeRate, edgeRate]
-            let layer = MTLRasterizationRateLayerDescriptor(horizontal: rates, vertical: rates)
-            let mapDescriptor = MTLRasterizationRateMapDescriptor(
-                screenSize: MTLSize(width: Self.screenSize, height: Self.screenSize, depth: 0),
-                layers: [layer, layer])
-            guard let rateMap = device.makeRasterizationRateMap(descriptor: mapDescriptor) else { return nil }
+            let rateMap = try scene.rateMap(layers: [(rates, rates), (rates, rates)])
             self.rateMap = rateMap
             // Widest spacing the map really produces, in logical pixels per physical pixel.
             var widest: Float = 0
-            let size = rateMap.physicalSize(layer: 0)
-            for x in 0..<(size.width - 1) {
+            let physical = rateMap.physicalSize(layer: 0)
+            for x in 0..<(physical.width - 1) {
                 let a = rateMap.screenCoordinates(physicalCoordinates: MTLCoordinate2D(x: Float(x) + 0.5, y: 0.5), layer: 0)
                 let b = rateMap.screenCoordinates(physicalCoordinates: MTLCoordinate2D(x: Float(x) + 1.5, y: 0.5), layer: 0)
                 widest = max(widest, b.x - a.x)
             }
             widestSpacing = widest
-            let physical = rateMap.physicalSize(layer: 0)
 
-            func target(_ format: MTLPixelFormat) -> MTLTexture? {
-                let texture = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: physical.width,
-                                                                       height: physical.height, mipmapped: false)
-                texture.textureType = .type2DArray
-                texture.arrayLength = 2
-                texture.storageMode = .shared
-                texture.usage = .renderTarget
-                return device.makeTexture(descriptor: texture)
-            }
-            guard let color = target(.rgba8Unorm), let depth = target(.depth32Float),
-                  let counters = device.makeBuffer(length: 8, options: .storageModeShared) else { return nil }
-            self.color = color
-            self.depth = depth
-            self.counters = counters
+            color = try scene.arrayTexture(.rgba8Unorm, width: physical.width, height: physical.height,
+                                           storage: .shared, usage: .renderTarget)
+            depth = try scene.arrayTexture(.depth32Float, width: physical.width, height: physical.height,
+                                           storage: .shared, usage: .renderTarget)
         }
 
-        static let screenSize = MarchGuideCompositorTests.screen
-
-        /// Both eyes' uniforms for a head at `head` (model space) turned by `yaw`.
         func eyes(head: SIMD3<Float>, yaw: Float, hand: HandFieldParams = .off, startShift: Float = 0) -> UniformsArray {
-            func eye(_ offset: Float) -> Uniforms {
-                let rotation = simd_float4x4(simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0)))
-                var cameraToModel = rotation
-                cameraToModel.columns.3 = SIMD4<Float>(head, 1) + rotation * SIMD4<Float>(offset, 0, 0, 0)
-                let view = cameraToModel.inverse
-                let platform = UniformsPlatformInputs(
-                    projectionMatrix: projection, modelViewMatrix: view, inverseModelViewMatrix: cameraToModel,
-                    modelToWorldMatrix: matrix_identity_float4x4, boundSpaceWorldToLocalMatrix: matrix_identity_float4x4,
-                    maxViewDistance: 40, coneMarchScale: 0,
-                    pixelFootprintPerDist: RenderPrecompute.pixelFootprintPerDist(projection: projection,
-                                                                                 viewportHeight: Float(Self.screenSize)),
-                    safetyBubbleRadiusMeters: settings.safetyBubbleRadius, handField: hand,
-                    precomputedFractal: RenderPrecompute.makePrecomputedFractal(from: settings),
-                    precomputedLighting: RenderPrecompute.makePrecomputedLighting(time: 1, lightingMode: settings.lightingMode,
-                        audioLevel: 0, bassLevel: 0, midLevel: 0, trebleLevel: 0, beatIntensity: 0,
-                        vibrance: settings.colorSchemeParams.vibrance, lightingSoftness: settings.lightingSoftness),
-                    precomputedAudio: RenderPrecompute.makePrecomputedAudio(from: settings),
-                    precomputedFog: RenderPrecompute.makePrecomputedFog(from: settings), colorScheme: settings.colorSchemeParams,
-                    floorPlane: SIMD4(0, 1, 0, 0), floorCenterRadius: .zero,
-                    benchCollectSteps: 1, benchAblate: 0, passthroughBackground: 0,
-                    boundingFogEnabled: 0, boundingShadowDepth: 0, boundingShapeType: 0, boundingShapeCenter: .zero,
-                    boundToSpaceMode: 0, boundSpaceSize: SIMD3(4, 4, 4), boundAmbientStrength: 0)
-                var uniforms = assembleUniforms(settings: settings, effectiveScale: 1, time: 1, platform: platform)
-                uniforms.precomputedFractal.deStartDistance += startShift
-                return uniforms
-            }
-            return UniformsArray(uniforms: (eye(-0.032), eye(0.032)))
+            scene.eyes(head: head, yaw: yaw, hand: hand, startShift: startShift)
         }
 
         func render(_ eyes: UniformsArray, guide: MarchGuide) async throws -> Frame {
-            var eyes = eyes
-            let uniforms = try #require(device.makeBuffer(bytes: &eyes, length: MemoryLayout<UniformsArray>.stride,
-                                                          options: .storageModeShared))
+            let uniforms = try scene.uniformsBuffer(eyes)
+            let counters = scene.counters
             memset(counters.contents(), 0, 8)
-            let command = try #require(queue.makeCommandBuffer())
-            let params = guide.beginStereoFrame(eyes: eyes, eyeCount: 2,
+            var params = MarchGuideStereoParams()
+            try await scene.run { command in
+                params = guide.beginStereoFrame(eyes: eyes, eyeCount: 2,
                                                 viewportWidth: gridSize, viewportHeight: gridSize)
-            guide.encodeClear(commandBuffer: command)
+                guide.encodeClear(commandBuffer: command)
 
-            let pass = MTLRenderPassDescriptor()
-            pass.colorAttachments[0].texture = color
-            pass.colorAttachments[0].loadAction = .clear
-            pass.colorAttachments[0].storeAction = .store
-            pass.depthAttachment.texture = depth
-            pass.depthAttachment.loadAction = .clear
-            pass.depthAttachment.clearDepth = 0
-            pass.depthAttachment.storeAction = .store
-            pass.rasterizationRateMap = rateMap
-            pass.renderTargetArrayLength = 2
-            let encoder = try #require(command.makeRenderCommandEncoder(descriptor: pass))
-            encoder.setRenderPipelineState(pipeline)
-            encoder.setDepthStencilState(depthState)
-            encoder.setCullMode(.none)
-            let viewport = MTLViewport(originX: 0, originY: 0, width: Double(Self.screenSize),
-                                       height: Double(Self.screenSize), znear: 0, zfar: 1)
-            encoder.setViewports([viewport, viewport])
-            var mappings = (0..<2).map {
-                MTLVertexAmplificationViewMapping(viewportArrayIndexOffset: UInt32($0), renderTargetArrayIndexOffset: UInt32($0))
+                let pass = MTLRenderPassDescriptor()
+                pass.colorAttachments[0].texture = color
+                pass.colorAttachments[0].loadAction = .clear
+                pass.colorAttachments[0].storeAction = .store
+                pass.depthAttachment.texture = depth
+                pass.depthAttachment.loadAction = .clear
+                pass.depthAttachment.clearDepth = 0
+                pass.depthAttachment.storeAction = .store
+                pass.rasterizationRateMap = rateMap
+                pass.renderTargetArrayLength = 2
+                let encoder = try #require(command.makeRenderCommandEncoder(descriptor: pass))
+                scene.bindScene(to: encoder, uniforms: uniforms, guide: guide, guideParams: params)
+                // A direct draw: the upscale buffers are declared by the
+                // shaders regardless and must be bound.
+                FoveatedUpscale.bindDisabled(to: encoder)
+                encoder.setDepthStencilState(depthState)
+                encoder.setCullMode(.none)
+                encoder.setViewports([scene.screenViewport, scene.screenViewport])
+                var mappings = (0..<2).map {
+                    MTLVertexAmplificationViewMapping(viewportArrayIndexOffset: UInt32($0), renderTargetArrayIndexOffset: UInt32($0))
+                }
+                encoder.setVertexAmplificationCount(2, viewMappings: &mappings)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: StereoSceneFixture.wallVertexCount)
+                encoder.endEncoding()
+                guide.encodeReduce(commandBuffer: command)
             }
-            encoder.setVertexAmplificationCount(2, viewMappings: &mappings)
-            encoder.setVertexBuffer(mesh, offset: 0, index: BufferIndex.meshPositions.rawValue)
-            encoder.setVertexBuffer(uniforms, offset: 0, index: BufferIndex.uniforms.rawValue)
-            encoder.setFragmentBuffer(uniforms, offset: 0, index: BufferIndex.uniforms.rawValue)
-            encoder.setFragmentBuffer(counters, offset: 0, index: BufferIndex.benchCounters.rawValue)
-            guide.bind(to: encoder, params: params)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
-            encoder.endEncoding()
-            guide.encodeReduce(commandBuffer: command)
-            command.commit()
-            await command.completed()
-            try #require(command.status == .completed)
 
             let width = depth.width, height = depth.height
             // depth = wzScale / D - zScale for a hit at view distance D; a miss writes ~0.
-            let zScale = projection.columns.2.z, wzScale = projection.columns.3.z
+            let zScale = scene.projection.columns.2.z, wzScale = scene.projection.columns.3.z
             var distance: [[Float]] = []
             for eye in 0..<2 {
                 var raw = [Float](repeating: 0, count: width * height)
@@ -335,8 +231,7 @@ struct MarchGuideCompositorTests {
 
     @Test("A moving head reads the guide through a foveated rate map without opening holes")
     func foveatedHeadMotion() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice())
-        guard let fixture = try await Fixture(device: device, edgeRate: 0.15) else { return }
+        guard let fixture = try await Fixture(edgeRate: 0.15) else { return }
         let frames = try await frames(fixture)
         let (guide, floor) = Self.measure("head motion, edge rate 0.15, widest spacing \(fixture.widestSpacing) px", frames)
         #expect(frames.warm.readEnabled)
@@ -349,8 +244,7 @@ struct MarchGuideCompositorTests {
 
     @Test("A still head reads the finest level where peripheral fragments are wider than a cell")
     func foveatedStillHead() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice())
-        guard let fixture = try await Fixture(device: device, edgeRate: 0.15) else { return }
+        guard let fixture = try await Fixture(edgeRate: 0.15) else { return }
         // 2-pixel cells: an edge fragment spans two to three of them, so a
         // fragment that wrote only its own cell would leave the rest unwritten.
         fixture.gridSize = Self.screen * 2
@@ -363,8 +257,7 @@ struct MarchGuideCompositorTests {
 
     @Test("Fragments too wide to write their cells turn the guide off for the next frame")
     func overflowDisablesReads() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice())
-        guard let fixture = try await Fixture(device: device, edgeRate: 0.15) else { return }
+        guard let fixture = try await Fixture(edgeRate: 0.15) else { return }
         // Metal on this GPU does not thin a rate map past about 6 logical
         // pixels per physical pixel, which 4-pixel cells absorb. Cells of one
         // pixel put the edge fragments over kMarchGuideMaxSplat instead.
@@ -380,8 +273,7 @@ struct MarchGuideCompositorTests {
     @Test("Hands that move between frames keep the guide readable and open no holes",
           arguments: [Float(0.7), Float(-0.7)])
     func movingHands(strength: Float) async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice())
-        guard let fixture = try await Fixture(device: device, edgeRate: 0.15) else { return }
+        guard let fixture = try await Fixture(edgeRate: 0.15) else { return }
         func hand(_ palm: SIMD3<Float>) -> HandFieldParams {
             var hand = HandFieldParams.off
             hand.enabled = 1

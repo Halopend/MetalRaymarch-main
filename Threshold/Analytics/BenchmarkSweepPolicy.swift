@@ -6,6 +6,7 @@ struct BenchmarkSweepPolicy {
     let tileSize: Int
     let resolutionScale: Float
     let renderQuality: Float
+    let visionUpscaleScale: Float
     let adaptiveRenderQualityEnabled: Bool
 
     init(settings: RenderSettings) {
@@ -13,6 +14,7 @@ struct BenchmarkSweepPolicy {
         tileSize = quality.tileSize
         resolutionScale = quality.resolutionScale
         renderQuality = quality.renderQuality
+        visionUpscaleScale = quality.visionUpscaleScale
         adaptiveRenderQualityEnabled = quality.adaptiveRenderQualityEnabled
     }
 
@@ -21,6 +23,8 @@ struct BenchmarkSweepPolicy {
             settings.tileSize = 0
             settings.resolutionScale = 1
             settings.renderQuality = renderQuality
+            // A sweep measures the direct path at a fixed quality.
+            settings.visionUpscaleScale = QualityConfig.visionUpscaleScaleOff
             settings.adaptiveRenderQualityEnabled = false
         }
     }
@@ -30,6 +34,7 @@ struct BenchmarkSweepPolicy {
             settings.tileSize = tileSize
             settings.resolutionScale = resolutionScale
             settings.renderQuality = renderQuality
+            settings.visionUpscaleScale = visionUpscaleScale
             settings.adaptiveRenderQualityEnabled = adaptiveRenderQualityEnabled
         }
     }

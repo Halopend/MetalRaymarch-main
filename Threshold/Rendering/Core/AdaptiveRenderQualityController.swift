@@ -369,6 +369,17 @@ struct AdaptiveRenderQualityController {
         gpuSampleCursor = 0
     }
 
+    /// Forget everything measured about what a frame costs: the samples, the
+    /// slope reference from the previous quality and the arrival cost. For a
+    /// change of what the frame does at a given quality (upscale scale or
+    /// path), after which the old cost points describe a different renderer.
+    /// The applied quality and the cooldowns are kept.
+    mutating func resetCostModel() {
+        resetGPUSamples()
+        reference = nil
+        arrivalGPUMs = nil
+    }
+
     /// Call for frames that present no scene (loading frames): drops the
     /// samples and restarts the cooldowns, so nothing is decided from a
     /// smoothed FPS that is not being updated.

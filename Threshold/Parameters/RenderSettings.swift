@@ -1285,6 +1285,17 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
+    /// visionOS-only: per-axis fraction of the foveated drawable region the
+    /// scene is raymarched at before the spatial upscale; 1.0 = off. The
+    /// renderer reads it through `QualityConfig.resolvedVisionUpscaleScale`.
+    var visionUpscaleScale: Float {
+        get { withLock { device.quality.visionUpscaleScale } }
+        set {
+            withLock { device.quality.visionUpscaleScale = QualityConfig.clampedVisionUpscaleScale(newValue) }
+            persistQuality()
+        }
+    }
+
     var fractalType: FractalModelType {
         get { withLock { authored.geometry.fractalType } }
         set {
@@ -4146,6 +4157,7 @@ final class RenderSettings: @unchecked Sendable {
             value.clamp()
             value.resolutionScale = ControlCatalog.resolutionScale.clamp(value.resolutionScale)
             value.renderQuality = QualityConfig.clampedVisionRenderQuality(value.renderQuality)
+            value.visionUpscaleScale = QualityConfig.clampedVisionUpscaleScale(value.visionUpscaleScale)
             // Restoring legacy config must not resurrect retired rendering paths.
             value.tileSize = 0
             value.distanceLODStrength = 0

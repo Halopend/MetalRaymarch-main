@@ -1,0 +1,990 @@
+{
+  "schemaVersion": 1,
+  "result": {
+    "comparison": "Original compiled shader with guide recording versus the updated renderer on identical timeline samples. Draw order alternates every frame.",
+    "warmLoopMeanGpuMs": {
+      "original": 11.272015,
+      "updated": 10.688703
+    },
+    "warmLoopP95GpuMs": {
+      "original": 19.16975,
+      "updated": 18.509708
+    },
+    "warmLoopMeanGpuChangePct": -5.174868,
+    "pairedOneSecondBlocksFaster": 118,
+    "pairedOneSecondBlocksMeasured": 120,
+    "separateLaunchTiming": "Individual app launches showed substantial between-run variation. The same-frame comparison measures both arms under the same conditions.",
+    "staticWarmGuide": "The candidate exceeded the 5% fastest-frame gate in both launch orders. On the reverse-order repeat average GPU time was 6.97 ms for both builds. All three static captures match the original build, and both builds differ from the historical visual references."
+  },
+  "environment": {
+    "device": "Apple M1 Pro",
+    "platform": "macOS",
+    "scheme": "ThresholdMac",
+    "configuration": "Debug",
+    "macOSVersion": "27.0.1",
+    "controlRevision": "151ad3ec22a68b44245f881299690e29816dfbd8",
+    "originalMetallibSHA256": "43845f0c7d0c8eb21b95b6988c4f4742bf5bcf48722b5e1f57182cb306bd7b97",
+    "controlInstrumentation": "Same animation benchmark clock, capture points and recording counters backported to the control renderer."
+  },
+  "workload": {
+    "animation": "Resolution",
+    "asset": "Threshold/Examples/Animations/Resolution.threshanim",
+    "nativeOutput": [
+      1920,
+      1080
+    ],
+    "fixedTimelineHz": 60,
+    "loopSeconds": 60,
+    "loops": 2,
+    "framesPerLoop": 3600,
+    "timing": "Metal command-buffer GPU duration. Each headless draw waits for completion. Timings exclude presentation and MetalFX.",
+    "iterationsAvg": "Mean primary march steps per hit ray as reported by the existing harness."
+  },
+  "replay": {
+    "nativeEnvironment": {
+      "THRESHOLD_BENCHMARK": "1",
+      "THRESHOLD_BENCHMARK_ANIMATION": "Resolution",
+      "THRESHOLD_BENCHMARK_ANIMATION_FPS": "60",
+      "THRESHOLD_BENCHMARK_LOOPS": "2",
+      "THRESHOLD_BENCHMARK_SIZE": "1920x1080",
+      "THRESHOLD_BENCHMARK_STORE_ROOT": "<isolated store>",
+      "THRESHOLD_BENCHMARK_OUT": "<output.json>"
+    },
+    "captureEnvironment": {
+      "before1,skip1": {
+        "THRESHOLD_BENCHMARK_PNG_DIR": "<capture directory>"
+      }
+    },
+    "nativeProcedure": "Start with other THRESHOLD_BENCHMARK_* variables unset. Launch the selected Debug app executable once per run in the recorded order.",
+    "staticGate": "Run Scripts/perf-gate.sh on the original and candidate Debug builds with the same checked-in Bulatov fixture. Preserve each gate work directory for pixel and metric comparisons.",
+    "verifiedTests": "TEST_RUNNER_THRESHOLD_VIEWPORT_RESOLUTION_SMOKE=1 Scripts/build.sh test",
+    "alwaysRecordEnvironment": {
+      "THRESHOLD_BENCHMARK_MARCH_GUIDE": "always"
+    }
+  },
+  "diagnosticHarness": {
+    "build": "The paired controls use a temporary instrumented Debug build of the candidate with two independent ViewportRenderer instances.",
+    "policyOverrides": {
+      "sameShaderAlwaysVsProduction": {
+        "THRESHOLD_BENCHMARK_PAIRED_GUIDE": "1"
+      },
+      "originalShaderVsProduction": {
+        "THRESHOLD_BENCHMARK_PAIRED_GUIDE": "1",
+        "THRESHOLD_BENCHMARK_PAIRED_ORIGINAL_LIBRARY": "<original Debug app default.metallib>"
+      }
+    },
+    "procedure": "Both policies receive the same packed uniforms from one animation transport tick. A always records. B applies production eligibility. A draws first on even frames and B first on odd frames. The original-shader control loads the original default.metallib into the specialized pipeline builder for A only. Blocks cover 60 consecutive pairs. Percent changes are 100 × (B/A − 1)."
+  },
+  "nativeSeparateLaunches": [
+    {
+      "run": "before1",
+      "policy": "original",
+      "capturedAt": "2026-12-02T12:24:53Z",
+      "loops": [
+        {
+          "cpuEncodeMsAvg": 0.394615,
+          "frames": 3600,
+          "gpuMsAvg": 16.006472,
+          "gpuMsMax": 99.961417,
+          "gpuMsP95": 33.420708,
+          "guideRecordingFrames": 3600,
+          "iterationsAvg": 21.157951,
+          "loop": 1
+        },
+        {
+          "cpuEncodeMsAvg": 0.143694,
+          "frames": 3600,
+          "gpuMsAvg": 11.32256,
+          "gpuMsMax": 29.705833,
+          "gpuMsP95": 18.318208,
+          "guideRecordingFrames": 3600,
+          "iterationsAvg": 21.157951,
+          "loop": 2
+        }
+      ]
+    },
+    {
+      "run": "skip1",
+      "policy": "candidate/production",
+      "capturedAt": "2026-12-02T12:26:44Z",
+      "loops": [
+        {
+          "cpuEncodeMsAvg": 0.115136,
+          "frames": 3600,
+          "gpuMsAvg": 11.165463,
+          "gpuMsMax": 30.169125,
+          "gpuMsP95": 19.32875,
+          "guideRecordingFrames": 1,
+          "iterationsAvg": 21.157951,
+          "loop": 1
+        },
+        {
+          "cpuEncodeMsAvg": 0.170416,
+          "frames": 3600,
+          "gpuMsAvg": 13.533028,
+          "gpuMsMax": 123.329,
+          "gpuMsP95": 23.048042,
+          "guideRecordingFrames": 0,
+          "iterationsAvg": 21.157951,
+          "loop": 2
+        }
+      ]
+    },
+    {
+      "run": "always",
+      "policy": "candidate/always",
+      "capturedAt": "2026-12-02T12:28:22Z",
+      "loops": [
+        {
+          "cpuEncodeMsAvg": 0.197999,
+          "frames": 3600,
+          "gpuMsAvg": 13.063746,
+          "gpuMsMax": 33.069708,
+          "gpuMsP95": 21.214333,
+          "guideRecordingFrames": 3600,
+          "iterationsAvg": 21.157951,
+          "loop": 1
+        },
+        {
+          "cpuEncodeMsAvg": 0.185096,
+          "frames": 3600,
+          "gpuMsAvg": 12.670012,
+          "gpuMsMax": 40.364875,
+          "gpuMsP95": 21.109625,
+          "guideRecordingFrames": 3600,
+          "iterationsAvg": 21.157951,
+          "loop": 2
+        }
+      ]
+    },
+    {
+      "run": "skip2",
+      "policy": "candidate/production",
+      "capturedAt": "2026-12-02T12:32:11Z",
+      "loops": [
+        {
+          "cpuEncodeMsAvg": 0.353636,
+          "frames": 3600,
+          "gpuMsAvg": 30.604845,
+          "gpuMsMax": 237.88975,
+          "gpuMsP95": 64.654917,
+          "guideRecordingFrames": 1,
+          "iterationsAvg": 21.157951,
+          "loop": 1
+        },
+        {
+          "cpuEncodeMsAvg": 0.41083,
+          "frames": 3600,
+          "gpuMsAvg": 29.496211,
+          "gpuMsMax": 98.266625,
+          "gpuMsP95": 55.607292,
+          "guideRecordingFrames": 0,
+          "iterationsAvg": 21.157951,
+          "loop": 2
+        }
+      ]
+    },
+    {
+      "run": "before2",
+      "policy": "original",
+      "capturedAt": "2026-12-02T12:50:16Z",
+      "loops": [
+        {
+          "cpuEncodeMsAvg": 0.487131,
+          "frames": 3600,
+          "gpuMsAvg": 13.686634,
+          "gpuMsMax": 49.446083,
+          "gpuMsP95": 27.897542,
+          "guideRecordingFrames": 3600,
+          "iterationsAvg": 21.157951,
+          "loop": 1
+        },
+        {
+          "cpuEncodeMsAvg": 0.557252,
+          "frames": 3600,
+          "gpuMsAvg": 11.950797,
+          "gpuMsMax": 29.88775,
+          "gpuMsP95": 21.91625,
+          "guideRecordingFrames": 3600,
+          "iterationsAvg": 21.157951,
+          "loop": 2
+        }
+      ]
+    }
+  ],
+  "nativePaired": {
+    "sameShaderAlwaysVsProduction": {
+      "animation": "Resolution",
+      "date": "2026-12-02T13:00:32Z",
+      "exactSpecializationVerifiedEveryFrame": true,
+      "fps": 60,
+      "height": 1080,
+      "loops": [
+        {
+          "alwaysRecordA": {
+            "gpuMsAvg": 12.862265,
+            "gpuMsP95": 21.80525,
+            "guideRecordingFrames": 3600,
+            "stepsPerHitAvg": 21.157951
+          },
+          "blockChangePercentBvsA": [
+            -10.645879,
+            -12.589829,
+            -8.97624,
+            -3.859301,
+            -12.640911,
+            -6.458248,
+            -11.985928,
+            -7.538154,
+            -8.706745,
+            -7.226744,
+            -9.906624,
+            -7.825501,
+            -10.628406,
+            -12.284374,
+            -13.634468,
+            -14.410436,
+            -12.93996,
+            -14.141312,
+            -10.789638,
+            -12.146782,
+            -13.408858,
+            -11.612245,
+            -18.600811,
+            -11.111528,
+            -11.382385,
+            -10.39401,
+            -10.104756,
+            -13.954419,
+            -9.734048,
+            -9.355457,
+            -8.569729,
+            -13.63955,
+            -12.80721,
+            -22.877174,
+            -19.609947,
+            -23.573033,
+            -14.963049,
+            -12.220403,
+            -16.327152,
+            -13.189947,
+            -14.017071,
+            -16.094915,
+            -17.120763,
+            -19.41627,
+            -13.632986,
+            -11.558481,
+            -13.954285,
+            -10.662562,
+            -7.899528,
+            -8.070304,
+            -6.008865,
+            -8.23271,
+            -7.677214,
+            -8.542368,
+            -10.212911,
+            -8.947893,
+            -7.159537,
+            -6.848432,
+            -7.963847,
+            -8.565047
+          ],
+          "blockFrames": 60,
+          "blocksFasterB": 60,
+          "changePercentBvsA": -11.078613,
+          "framesPerPolicy": 3600,
+          "framesWithDifferentStepCounts": 0,
+          "gpuDeltaMsMeanAFirst": -1.130702,
+          "gpuDeltaMsMeanBFirst": -1.719219,
+          "gpuDeltaMsMeanBminusA": -1.424961,
+          "gpuDeltaMsMedianBminusA": -1.368042,
+          "gpuDeltaMsP05BminusA": -5.5165,
+          "gpuDeltaMsP95BminusA": 2.415042,
+          "loop": 1,
+          "pairsFasterB": 2613,
+          "productionB": {
+            "gpuMsAvg": 11.437304,
+            "gpuMsP95": 20.089583,
+            "guideRecordingFrames": 0,
+            "stepsPerHitAvg": 21.157951
+          }
+        },
+        {
+          "alwaysRecordA": {
+            "gpuMsAvg": 11.821092,
+            "gpuMsP95": 20.381917,
+            "guideRecordingFrames": 3600,
+            "stepsPerHitAvg": 21.157951
+          },
+          "blockChangePercentBvsA": [
+            -9.617006,
+            -6.547244,
+            -8.493458,
+            -6.164747,
+            -9.509842,
+            -11.731734,
+            -11.086412,
+            -12.017904,
+            -8.182995,
+            -7.768179,
+            -9.685665,
+            -6.421891,
+            -10.286001,
+            -13.056594,
+            -10.278556,
+            -9.148873,
+            -9.275805,
+            -10.382578,
+            -13.745599,
+            -12.759478,
+            -10.269101,
+            -14.015483,
+            -18.78743,
+            -11.315871,
+            -14.070917,
+            -9.550139,
+            -10.471302,
+            -8.657889,
+            -12.629082,
+            -10.600794,
+            -9.369608,
+            -15.355322,
+            -15.336286,
+            -12.641652,
+            -12.318421,
+            -14.025832,
+            -12.365635,
+            -14.512619,
+            -9.778908,
+            -11.261802,
+            -14.990843,
+            -12.035642,
+            -14.042077,
+            -10.143496,
+            -12.660226,
+            -13.599609,
+            -13.864126,
+            -10.773515,
+            -7.495739,
+            -7.98093,
+            -7.991007,
+            -8.787278,
+            -9.539221,
+            -13.428501,
+            -10.346557,
+            -12.627407,
+            -6.441684,
+            -4.939076,
+            -8.286689,
+            -9.771932
+          ],
+          "blockFrames": 60,
+          "blocksFasterB": 60,
+          "changePercentBvsA": -10.293632,
+          "framesPerPolicy": 3600,
+          "framesWithDifferentStepCounts": 0,
+          "gpuDeltaMsMeanAFirst": -1.051211,
+          "gpuDeltaMsMeanBFirst": -1.382428,
+          "gpuDeltaMsMeanBminusA": -1.21682,
+          "gpuDeltaMsMedianBminusA": -1.2185,
+          "gpuDeltaMsP05BminusA": -4.5385,
+          "gpuDeltaMsP95BminusA": 2.057833,
+          "loop": 2,
+          "pairsFasterB": 2653,
+          "productionB": {
+            "gpuMsAvg": 10.604272,
+            "gpuMsP95": 18.966708,
+            "guideRecordingFrames": 0,
+            "stepsPerHitAvg": 21.157951
+          }
+        }
+      ],
+      "pairing": "one transport tick and one packed Uniforms value per pair; A first on even frames",
+      "policyALabel": "candidate-metallib-always-record",
+      "policyBLabel": "candidate-metallib-production",
+      "width": 1920
+    },
+    "originalShaderVsProduction": {
+      "animation": "Resolution",
+      "date": "2026-12-02T13:03:55Z",
+      "exactSpecializationVerifiedEveryFrame": true,
+      "fps": 60,
+      "height": 1080,
+      "loops": [
+        {
+          "alwaysRecordA": {
+            "gpuMsAvg": 11.343334,
+            "gpuMsP95": 19.307833,
+            "guideRecordingFrames": 3600,
+            "stepsPerHitAvg": 21.157951
+          },
+          "blockChangePercentBvsA": [
+            -4.316563,
+            -4.375135,
+            -5.170881,
+            -3.954797,
+            -5.008924,
+            -4.595406,
+            -5.615313,
+            -5.838092,
+            -5.058533,
+            -4.101479,
+            -4.464481,
+            -4.176081,
+            -1.836106,
+            -1.24037,
+            -6.47783,
+            -2.142086,
+            -3.095462,
+            -3.616757,
+            -6.144987,
+            -3.83023,
+            -4.017666,
+            -4.787039,
+            -1.663963,
+            -7.0377,
+            -6.834293,
+            -14.10271,
+            -8.949298,
+            -6.644909,
+            -7.038108,
+            -7.611811,
+            -5.482652,
+            -6.661091,
+            -11.64268,
+            -6.21411,
+            -1.321529,
+            -3.688718,
+            -6.735159,
+            -4.36214,
+            -6.716757,
+            -7.51551,
+            -2.142073,
+            -8.427821,
+            -9.346753,
+            -4.194609,
+            -9.203217,
+            -6.566107,
+            -6.388792,
+            -6.42489,
+            -2.088111,
+            -8.417006,
+            -4.028159,
+            -6.747244,
+            -4.241091,
+            -5.335436,
+            -7.257491,
+            -4.387568,
+            -3.729655,
+            -2.521736,
+            -3.876586,
+            -5.375139
+          ],
+          "blockFrames": 60,
+          "blocksFasterB": 60,
+          "changePercentBvsA": -5.198945,
+          "framesPerPolicy": 3600,
+          "framesWithDifferentStepCounts": 0,
+          "gpuDeltaMsMeanAFirst": -0.377512,
+          "gpuDeltaMsMeanBFirst": -0.801955,
+          "gpuDeltaMsMeanBminusA": -0.589734,
+          "gpuDeltaMsMedianBminusA": -0.530458,
+          "gpuDeltaMsP05BminusA": -4.010583,
+          "gpuDeltaMsP95BminusA": 2.783,
+          "loop": 1,
+          "pairsFasterB": 2259,
+          "productionB": {
+            "gpuMsAvg": 10.7536,
+            "gpuMsP95": 18.6895,
+            "guideRecordingFrames": 0,
+            "stepsPerHitAvg": 21.157951
+          }
+        },
+        {
+          "alwaysRecordA": {
+            "gpuMsAvg": 11.272015,
+            "gpuMsP95": 19.16975,
+            "guideRecordingFrames": 3600,
+            "stepsPerHitAvg": 21.157951
+          },
+          "blockChangePercentBvsA": [
+            -6.491707,
+            -6.30893,
+            -6.003369,
+            -1.531733,
+            -3.68066,
+            -4.026298,
+            -5.315471,
+            -3.902917,
+            -5.565904,
+            -2.723966,
+            -6.422662,
+            -5.939621,
+            -3.868149,
+            -1.231806,
+            -2.558603,
+            -0.814856,
+            -1.943534,
+            -10.262002,
+            -6.675326,
+            -9.946449,
+            -6.801632,
+            -2.745658,
+            0.87663,
+            -4.759417,
+            -14.258352,
+            -10.752206,
+            -10.172635,
+            -6.272922,
+            -7.993152,
+            -9.747624,
+            -4.731112,
+            -7.680036,
+            -8.369021,
+            -8.125816,
+            2.316895,
+            -8.415766,
+            -7.00792,
+            -5.907342,
+            -6.486781,
+            -5.553737,
+            -6.431864,
+            -7.575265,
+            -6.493087,
+            -4.216097,
+            -7.205572,
+            -9.108427,
+            -5.59891,
+            -5.251611,
+            -5.243445,
+            -3.338796,
+            -3.458377,
+            -2.363488,
+            -5.041705,
+            -7.405587,
+            -2.762206,
+            -5.157335,
+            -3.364141,
+            -4.565721,
+            -3.122927,
+            -2.997087
+          ],
+          "blockFrames": 60,
+          "blocksFasterB": 58,
+          "changePercentBvsA": -5.174868,
+          "framesPerPolicy": 3600,
+          "framesWithDifferentStepCounts": 0,
+          "gpuDeltaMsMeanAFirst": -0.352927,
+          "gpuDeltaMsMeanBFirst": -0.813697,
+          "gpuDeltaMsMeanBminusA": -0.583312,
+          "gpuDeltaMsMedianBminusA": -0.545583,
+          "gpuDeltaMsP05BminusA": -4.110125,
+          "gpuDeltaMsP95BminusA": 2.820958,
+          "loop": 2,
+          "pairsFasterB": 2267,
+          "productionB": {
+            "gpuMsAvg": 10.688703,
+            "gpuMsP95": 18.509708,
+            "guideRecordingFrames": 0,
+            "stepsPerHitAvg": 21.157951
+          }
+        }
+      ],
+      "pairing": "one transport tick and one packed Uniforms value per pair; A first on even frames",
+      "policyALabel": "original-metallib-always-record",
+      "policyBLabel": "candidate-metallib-production",
+      "width": 1920
+    }
+  },
+  "nativeCaptures": {
+    "loopsSampled": [
+      1
+    ],
+    "originalRun": "before1",
+    "candidateRun": "skip1",
+    "samples": [
+      {
+        "frameIndex": 0,
+        "identical": true,
+        "sha256": "572620ba6f92e6b4358c5f6bd4f0e1c9f075833a63842c54fcf50cc30d3962d8"
+      },
+      {
+        "frameIndex": 450,
+        "identical": true,
+        "sha256": "f0405a6ed3ea5589b6153c2ca753c82a6ed1df44db04460c3eb11165be135104"
+      },
+      {
+        "frameIndex": 900,
+        "identical": true,
+        "sha256": "163c2a9de267fae7246002905d0820be5f4143aa12a73a2f793e5bccf0457886"
+      },
+      {
+        "frameIndex": 1350,
+        "identical": true,
+        "sha256": "8a90b603b503c2c6354d7dff82595f342c5c7df2918b0e8a0d7873d5c9b721db"
+      },
+      {
+        "frameIndex": 1800,
+        "identical": true,
+        "sha256": "572620ba6f92e6b4358c5f6bd4f0e1c9f075833a63842c54fcf50cc30d3962d8"
+      },
+      {
+        "frameIndex": 2250,
+        "identical": true,
+        "sha256": "eff79b470125c31c9e2523871767d26745ea99b8a864859f71adcaffdf9bce90"
+      },
+      {
+        "frameIndex": 2700,
+        "identical": true,
+        "sha256": "ebb7a93d957cc1f020e430a5863c47a6d01ff23b043c175bfe0e333b9767c26d"
+      },
+      {
+        "frameIndex": 3150,
+        "identical": true,
+        "sha256": "87bdf703bbbbaa870ad0f06b5c1e72ab2dce797cc67ab99973a38d12dda376eb"
+      }
+    ]
+  },
+  "staticBulatov": {
+    "scene": "Bulatov Limit Set",
+    "gpuTolerancePct": 5,
+    "stepsTolerancePct": 2,
+    "checks": "Scripts/perf-gate.sh. The first two configurations gate on average GPU time. The warm guide uses minimum GPU time.",
+    "matchedGatePassed": false,
+    "historicalGatePassedOriginal": false,
+    "historicalGatePassedCandidate": false,
+    "configs": [
+      {
+        "config": "accel-on",
+        "original": {
+          "frames": 240,
+          "cpuEncodeMsAvg": 0.511399,
+          "gpuMsAvg": 18.502578,
+          "gpuMsP95": 26.049125,
+          "gpuMsMin": 11.663,
+          "gpuMsMax": 30.08325,
+          "iterationsAvg": 13.545499,
+          "capturedAt": "2026-12-02T12:50:29Z"
+        },
+        "candidate": {
+          "frames": 240,
+          "cpuEncodeMsAvg": 0.653465,
+          "gpuMsAvg": 16.775567,
+          "gpuMsP95": 21.082042,
+          "gpuMsMin": 10.94975,
+          "gpuMsMax": 25.01975,
+          "iterationsAvg": 13.545499,
+          "capturedAt": "2026-12-02T12:51:00Z"
+        },
+        "matched": {
+          "metric": "gpuMsAvg",
+          "gpuChangePct": -9.333895,
+          "stepsChangePct": 0.0,
+          "checks": {
+            "instrumentationPresent": true,
+            "gpuWithinTolerance": true,
+            "stepsWithinTolerance": true,
+            "pngByteIdentical": true
+          },
+          "passed": true,
+          "png": {
+            "identical": true,
+            "sha256": "05209a754545aca42bbc6c98f7e0466ce3104719c6dd15a4a1c9bdd7e04226ca"
+          }
+        },
+        "historical": {
+          "capturedAt": "2026-11-27T13:23:27Z",
+          "gitSHA": "7c8c5a8bc315",
+          "metricValue": 10.469605,
+          "iterationsAvg": 21.914561,
+          "againstOriginal": {
+            "metric": "gpuMsAvg",
+            "gpuChangePct": 76.726618,
+            "stepsChangePct": -38.189504,
+            "checks": {
+              "instrumentationPresent": true,
+              "gpuWithinTolerance": false,
+              "stepsWithinTolerance": false,
+              "pngByteIdentical": false
+            },
+            "passed": false,
+            "png": {
+              "identical": false,
+              "originalSHA256": "78ada49884d226d75e10325dff6dc83a40390441bfcb6f902b8d0f4005765744",
+              "candidateSHA256": "05209a754545aca42bbc6c98f7e0466ce3104719c6dd15a4a1c9bdd7e04226ca"
+            }
+          },
+          "againstCandidate": {
+            "metric": "gpuMsAvg",
+            "gpuChangePct": 60.231141,
+            "stepsChangePct": -38.189504,
+            "checks": {
+              "instrumentationPresent": true,
+              "gpuWithinTolerance": false,
+              "stepsWithinTolerance": false,
+              "pngByteIdentical": false
+            },
+            "passed": false,
+            "png": {
+              "identical": false,
+              "originalSHA256": "78ada49884d226d75e10325dff6dc83a40390441bfcb6f902b8d0f4005765744",
+              "candidateSHA256": "05209a754545aca42bbc6c98f7e0466ce3104719c6dd15a4a1c9bdd7e04226ca"
+            }
+          }
+        }
+      },
+      {
+        "config": "accel-off",
+        "original": {
+          "frames": 240,
+          "cpuEncodeMsAvg": 0.670682,
+          "gpuMsAvg": 33.279221,
+          "gpuMsP95": 41.234083,
+          "gpuMsMin": 21.224083,
+          "gpuMsMax": 48.166458,
+          "iterationsAvg": 20.79369,
+          "capturedAt": "2026-12-02T12:50:43Z"
+        },
+        "candidate": {
+          "frames": 240,
+          "cpuEncodeMsAvg": 0.833963,
+          "gpuMsAvg": 25.170942,
+          "gpuMsP95": 29.398417,
+          "gpuMsMin": 19.403125,
+          "gpuMsMax": 30.5245,
+          "iterationsAvg": 20.793574,
+          "capturedAt": "2026-12-02T12:51:12Z"
+        },
+        "matched": {
+          "metric": "gpuMsAvg",
+          "gpuChangePct": -24.364389,
+          "stepsChangePct": -0.000557,
+          "checks": {
+            "instrumentationPresent": true,
+            "gpuWithinTolerance": true,
+            "stepsWithinTolerance": true,
+            "pngByteIdentical": true
+          },
+          "passed": true,
+          "png": {
+            "identical": true,
+            "sha256": "2e698c0a5c2f2cf1532e0542ea978f7648bf751d41807d5301aa32085f0c47aa"
+          }
+        },
+        "historical": {
+          "capturedAt": "2026-11-27T13:23:35Z",
+          "gitSHA": "7c8c5a8bc315",
+          "metricValue": 13.15545,
+          "iterationsAvg": 27.428305,
+          "againstOriginal": {
+            "metric": "gpuMsAvg",
+            "gpuChangePct": 152.969077,
+            "stepsChangePct": -24.188934,
+            "checks": {
+              "instrumentationPresent": true,
+              "gpuWithinTolerance": false,
+              "stepsWithinTolerance": false,
+              "pngByteIdentical": false
+            },
+            "passed": false,
+            "png": {
+              "identical": false,
+              "originalSHA256": "871c86d39957f66a10434c0a45ad8170a05fad80c267ed7a6c689d36e9473229",
+              "candidateSHA256": "2e698c0a5c2f2cf1532e0542ea978f7648bf751d41807d5301aa32085f0c47aa"
+            }
+          },
+          "againstCandidate": {
+            "metric": "gpuMsAvg",
+            "gpuChangePct": 91.334707,
+            "stepsChangePct": -24.189357,
+            "checks": {
+              "instrumentationPresent": true,
+              "gpuWithinTolerance": false,
+              "stepsWithinTolerance": false,
+              "pngByteIdentical": false
+            },
+            "passed": false,
+            "png": {
+              "identical": false,
+              "originalSHA256": "871c86d39957f66a10434c0a45ad8170a05fad80c267ed7a6c689d36e9473229",
+              "candidateSHA256": "2e698c0a5c2f2cf1532e0542ea978f7648bf751d41807d5301aa32085f0c47aa"
+            }
+          }
+        }
+      },
+      {
+        "config": "accel-on-guide",
+        "original": {
+          "frames": 240,
+          "cpuEncodeMsAvg": 0.516641,
+          "gpuMsAvg": 8.123281,
+          "gpuMsP95": 11.54075,
+          "gpuMsMin": 5.691625,
+          "gpuMsMax": 14.869833,
+          "iterationsAvg": 7.885544,
+          "capturedAt": "2026-12-02T12:50:49Z"
+        },
+        "candidate": {
+          "frames": 240,
+          "cpuEncodeMsAvg": 0.653624,
+          "gpuMsAvg": 7.714173,
+          "gpuMsP95": 10.787,
+          "gpuMsMin": 6.019125,
+          "gpuMsMax": 12.22,
+          "iterationsAvg": 7.885544,
+          "capturedAt": "2026-12-02T12:51:18Z"
+        },
+        "matched": {
+          "metric": "gpuMsMin",
+          "gpuChangePct": 5.754069,
+          "stepsChangePct": 0.0,
+          "checks": {
+            "instrumentationPresent": true,
+            "gpuWithinTolerance": false,
+            "stepsWithinTolerance": true,
+            "pngByteIdentical": true
+          },
+          "passed": false,
+          "png": {
+            "identical": true,
+            "sha256": "05209a754545aca42bbc6c98f7e0466ce3104719c6dd15a4a1c9bdd7e04226ca"
+          }
+        },
+        "historical": {
+          "capturedAt": "2026-11-28T00:54:51Z",
+          "gitSHA": "838c8da1c004",
+          "metricValue": 4.300042,
+          "iterationsAvg": 13.72886,
+          "againstOriginal": {
+            "metric": "gpuMsMin",
+            "gpuChangePct": 32.362091,
+            "stepsChangePct": -42.562282,
+            "checks": {
+              "instrumentationPresent": true,
+              "gpuWithinTolerance": false,
+              "stepsWithinTolerance": false,
+              "pngByteIdentical": false
+            },
+            "passed": false,
+            "png": {
+              "identical": false,
+              "originalSHA256": "78ada49884d226d75e10325dff6dc83a40390441bfcb6f902b8d0f4005765744",
+              "candidateSHA256": "05209a754545aca42bbc6c98f7e0466ce3104719c6dd15a4a1c9bdd7e04226ca"
+            }
+          },
+          "againstCandidate": {
+            "metric": "gpuMsMin",
+            "gpuChangePct": 39.978297,
+            "stepsChangePct": -42.562282,
+            "checks": {
+              "instrumentationPresent": true,
+              "gpuWithinTolerance": false,
+              "stepsWithinTolerance": false,
+              "pngByteIdentical": false
+            },
+            "passed": false,
+            "png": {
+              "identical": false,
+              "originalSHA256": "78ada49884d226d75e10325dff6dc83a40390441bfcb6f902b8d0f4005765744",
+              "candidateSHA256": "05209a754545aca42bbc6c98f7e0466ce3104719c6dd15a4a1c9bdd7e04226ca"
+            }
+          }
+        }
+      }
+    ],
+    "warmGuideReverseOrderRepeat": {
+      "config": "accel-on-guide",
+      "order": [
+        "candidate",
+        "original"
+      ],
+      "original": {
+        "capturedAt": "2026-12-02T13:04:44Z",
+        "frames": 240,
+        "gpuMsAvg": 6.965029,
+        "gpuMsP95": 9.0075,
+        "gpuMsMin": 5.690875,
+        "iterationsAvg": 7.885544
+      },
+      "candidate": {
+        "capturedAt": "2026-12-02T13:04:38Z",
+        "frames": 240,
+        "gpuMsAvg": 6.965213,
+        "gpuMsP95": 8.607,
+        "gpuMsMin": 5.986,
+        "iterationsAvg": 7.885544
+      },
+      "gpuMinChangePct": 5.1859,
+      "gpuAvgChangePct": 0.0026
+    }
+  },
+  "metalFX": {
+    "launchEnvironment": {
+      "TEST_RUNNER_THRESHOLD_VIEWPORT_RESOLUTION_SMOKE": "1"
+    },
+    "runnerEnvironment": {
+      "THRESHOLD_VIEWPORT_RESOLUTION_SMOKE": "1"
+    },
+    "selectors": [],
+    "measurementTests": [
+      "ViewportMetalFXTests.sRGBTransfer()",
+      "ViewportMetalFXTests.animatedViewport()",
+      "ViewportMetalFXTests.bundledResolutionViewport()"
+    ],
+    "verifiedTestRun": "SUCCEEDED",
+    "measurements": {
+      "METALFX_SRGB": {
+        "linearRGB": [
+          0.05098,
+          0.25098,
+          0.596078
+        ]
+      },
+      "METALFX_VIEWPORT": {
+        "format": "rgba16Float",
+        "scale": 0.5,
+        "shape": "Spatial",
+        "movedPixels": 169616,
+        "maxRepeatedRGBError": 0.0
+      },
+      "METALFX_RESOLUTION": {
+        "device": "Apple M1 Pro",
+        "output": "1920x1080",
+        "input": "1440x810",
+        "format": "rgba16Float",
+        "paths": {
+          "Spatial": 60
+        },
+        "varyingGeometrySamples": 60,
+        "gpuAvgMs": 10.917588,
+        "gpuP95Ms": 16.234125
+      }
+    },
+    "measuredResolutionInterval": {
+      "timelineHz": 60,
+      "warmupFrames": 48,
+      "measuredFrames": 60,
+      "nominalScale": 0.75,
+      "geometryHoldBeforeTemporalSeconds": 0.075
+    },
+    "macTestsPassed": 670
+  },
+  "verification": {
+    "macOSTests": {
+      "passed": 670,
+      "suites": 103
+    },
+    "buildsPassed": [
+      "macOS",
+      "iOS",
+      "visionOS"
+    ],
+    "embeddedMetalSourceGenerated": true,
+    "quickLook": {
+      "seedTransformFixturesPassed": 19,
+      "seedTransformFixturesFailed": 0,
+      "defaultSceneGatePassed": false,
+      "defaultSceneGateDetail": "Eight expected fixture names are absent from the bundled scenes. The standalone script also needs the Metal compiler location selected by Xcode and ParameterRangeOverrides.swift from the extension target to build on this machine. These adjustments were local to the test run."
+    }
+  }
+}

@@ -25,9 +25,24 @@ FORCE_INLINE ColorInOut makeVertexOutput(Vertex in, constant Uniforms& uniforms)
     return out;
 }
 
+// Compositor entry point. With the foveated upscale on, the pass targets a
+// low-resolution texture without a rate map and the fragment stage derives
+// every eye ray itself, so the proxy is replaced by one fullscreen triangle
+// (the proxy's own vertices are still fetched, hence still bound, by stage_in).
 vertex ColorInOut vertexShader(Vertex in [[stage_in]],
                                ushort ampId [[amplification_id]],
-                               constant UniformsArray& uniformsArray [[buffer(BufferIndexUniforms)]]) {
+                               uint vertexID [[vertex_id]],
+                               constant UniformsArray& uniformsArray [[buffer(BufferIndexUniforms)]],
+                               constant FoveatedUpscaleParams& upscale [[buffer(BufferIndexFoveatedUpscaleParams)]]) {
+    if (upscale.eyes[ampId].enabled != 0) {
+        ColorInOut out;
+        float2 corner = float2(vertexID == 1 ? 3.0f : -1.0f, vertexID == 2 ? 3.0f : -1.0f);
+        // Any depth inside the clip volume: the fragment stage writes its own.
+        out.position = float4(corner, 0.5f, 1.0f);
+        out.texCoord = float2(0.0f);
+        out.modelPos = float3(0.0f);
+        return out;
+    }
     return makeVertexOutput(in, uniformsArray.uniforms[ampId]);
 }
 
