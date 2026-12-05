@@ -99,6 +99,7 @@ callers through `FormulaCatalog.buildParams`. A silent mismatch here changes a p
   geometry → fold the inset into the row component.
 - `MetalFXManager.minimumInputShortEdge = 128` (`MetalFXManager.swift:47`) duplicates
   `MetalFXTextureSupport.minimumInputShortEdge` → reference the shared constant.
+  *(Note 2026-12-05: `MetalFXManager` was since removed and replaced by `StereoSpatialUpscaler`.)*
 - reduceMotion animation helper ×2 (`ContentView.swift:411`, `ThresholdMacApp.swift:337`).
 - Euler↔quaternion math living in a view file (`ContentView+FractalTab.swift:1310-1341`)
   → move beside `GeometryConfig`'s quaternion handling; becomes testable.

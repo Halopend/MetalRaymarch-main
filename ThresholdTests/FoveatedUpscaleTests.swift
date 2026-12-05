@@ -3,6 +3,7 @@ import Foundation
 import Metal
 import MetalFX
 import simd
+import Synchronization
 import Testing
 @testable import Threshold
 
@@ -1971,6 +1972,69 @@ struct FoveatedUpscaleTests {
                                              state: &state)
         #expect(plan.ineligibility == .scaleOff)
         return plan
+    }
+
+    @Test("A key whose build failed is refused for the retry delay, then built again; it is not refused for the session")
+    func failedBuildIsRetried() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let queue = DispatchQueue(label: "com.polinate.threshold.tests.upscale-retry")
+        let clock = Mutex<UInt64>(1_000_000_000)
+        let upscaler = StereoSpatialUpscaler(device: device, buildQueue: queue, failureRetrySeconds: 5,
+                                             uptimeNanoseconds: { clock.withLock { $0 } })
+        // A key no texture can be made for stands in for an allocation that
+        // fails: both leave `build` by throwing.
+        var failing = Self.poolKey
+        failing.colorFormat = .invalid
+        func plan(_ key: FoveatedUpscale.EntryKey) -> FoveatedUpscale.FramePlan {
+            .init(path: .direct, ineligibility: nil, entry: nil, factorNumerator: key.outputSize,
+                  factorDenominator: key.contentSize, eyes: [], transient: true, pathChanged: false,
+                  wantedEntry: key, buildRequest: key, evictions: [])
+        }
+        func settle() async throws {
+            let deadline = ContinuousClock.now + .seconds(20)
+            while upscaler.building != nil {
+                try #require(ContinuousClock.now < deadline, "the build did not end within 20 s")
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            queue.sync {}
+        }
+        // The first request is taken and fails.
+        #expect(!upscaler.apply(plan(failing)).buildRefused)
+        try await settle()
+        #expect(upscaler.readyEntries.isEmpty)
+        // Asked again every frame, as the planner does: refused, nothing queued.
+        for _ in 0..<3 {
+            #expect(upscaler.apply(plan(failing)).buildRefused)
+            #expect(upscaler.building == nil)
+        }
+        #expect(!upscaler.request(failing))
+        clock.withLock { $0 += 4_999_999_999 }
+        #expect(upscaler.apply(plan(failing)).buildRefused, "one nanosecond short of the delay")
+        // The delay has passed: the same request is taken again...
+        clock.withLock { $0 += 1 }
+        #expect(!upscaler.apply(plan(failing)).buildRefused)
+        try await settle()
+        // ...and, failing again, is refused for a full delay from that failure.
+        #expect(upscaler.apply(plan(failing)).buildRefused)
+        clock.withLock { $0 += 4_999_999_999 }
+        #expect(upscaler.apply(plan(failing)).buildRefused)
+        // A clock that steps backwards never reads as time passed.
+        clock.withLock { $0 = 0 }
+        #expect(upscaler.apply(plan(failing)).buildRefused)
+
+        // A failed key holds no other key back, and stays remembered beside
+        // the entry that was built; `removeAll` forgets it.
+        let key = Self.poolKey
+        #expect(!upscaler.apply(plan(key)).buildRefused)
+        let deadline = ContinuousClock.now + .seconds(20)
+        while upscaler.entry(for: key) == nil {
+            try #require(ContinuousClock.now < deadline, "the entry was not built within 20 s")
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(!upscaler.request(failing))
+        upscaler.removeAll()
+        #expect(upscaler.request(failing))
+        try await settle()
     }
 
     @Test("Turning the setting off calls off the build on its way; nothing is published into the emptied pool")

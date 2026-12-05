@@ -27,8 +27,11 @@
 - Fragment rendering is the default (`tileSize = 0`). Cone Marching, pipeline
   specialization, orbit caching, and bounding-shape clipping remain available.
   The default Cone Marching strength is 0.84. Mac/iOS default resolution scale
-  is 0.33; visionOS uses compositor Render Quality instead of MetalFX spatial
-  upscaling, which is explicitly disabled on that platform.
+  is 0.33; visionOS uses compositor Render Quality by default. Its optional
+  foveated spatial upscale (`visionUpscaleScale`, off by default; 2026-12-05)
+  raymarches a low-resolution target without a rate map and reconstructs it
+  with a per-eye `MTLFXSpatialScaler` (`FoveatedUpscale`,
+  `StereoSpatialUpscaler`, `FoveatedUpscaleLanding`).
 - The adaptive compute renderer is retired. The Mac occupancy probe compiles
   its diagnostic kernel without depth history, prediction, or packet shading.
 - Legacy ray history settings are ignored when loading old quality JSON and
@@ -160,6 +163,8 @@ Critically, the verification pass reveals that **the most-advertised "exotic" op
 **Hash-namespaced custom-shader cache (MRU 4) + stale-build rejection** — `RendererCustomShader.swift:79-82,150-185`; `RendererPipelineCache.swift:919-947` — keys custom pipelines `CX{hash}_`, retains 4 most-recent, drops builds whose hash no longer matches active. — A/B-ing two custom formulas becomes a cache hit, not a recompile. — **STATUS: ✅ active.**
 
 ### Resolution & Upscaling
+
+> (2026-12-05: `MetalFXManager` has since been removed. The visionOS upscale is now `FoveatedUpscale` + `StereoSpatialUpscaler` + `FoveatedUpscaleLanding`, setting `visionUpscaleScale`, off by default; Mac/iOS use `ViewportSpatialUpscaler` / `ViewportTemporalUpscaler`. `MetalFXManager.swift` line references in this document are historical.) The `MetalFXManager` entries below describe the old, removed path.
 
 **Sub-native render + MetalFX spatial upscale (visionOS stereo)** — `MetalFXManager.swift:196-216`; `RendererRenderSupport.swift:785-786` — fragment renders to reduced `type2DArray`, per-eye `MTLFXSpatialScaler` reconstructs to drawable via cached views. — Raymarch cost ~scale²; the primary GPU saving when engaged. — **STATUS: 🟡 conditional** — gated on `resolutionScale < 0.999` (default 1.0). Wired and functional; not the default.
 
@@ -369,7 +374,7 @@ These exist in code but are **not buying performance** in the current/default st
 
 - **`completedSplatCount` completion handler** — `BuddhabrotRenderer.swift:965-973`. **💀 latent-dead/vestigial** — written but never read; the direct shared-counter read supersedes it.
 
-- **MetalFX / TAA / fragment warm-start stack** — `MetalFXManager`, `VisionOSTAAManager`, `Shaders.metal:2566-2580`. **⛔ disabled by default.** All gated on `resolutionScale<0.999` (default 1.0). **Activate:** lower the resolution slider / load a preset with sub-native scale. (Fully wired and functional — just not the default.)
+- **MetalFX / TAA / fragment warm-start stack** — `MetalFXManager`, `VisionOSTAAManager`, `Shaders.metal:2566-2580`. **⛔ disabled by default.** All gated on `resolutionScale<0.999` (default 1.0). **Activate:** lower the resolution slider / load a preset with sub-native scale. (Fully wired and functional — just not the default.) *(Note 2026-12-05: `MetalFXManager` was since removed; the visionOS upscale is now `FoveatedUpscale` + `StereoSpatialUpscaler`, gated on `visionUpscaleScale` < 1, off by default.)*
 
 - **Entire adaptive 8×8 hierarchical compute path** — `Shaders.metal:1688-2097`; `RendererRenderSupport.swift:214-226`. **⛔ disabled by default.** Selected only when `tileSize==8`; default `_tileSize=0` (`RenderSettings.swift:124`). All of its sub-techniques (per-pixel reprojection, tile/supertile seeds, tile-empty 5-ray skip, shared tile shadows, in-kernel foveation, coherent packet) ride this gate. **Activate:** set `tileSize=8` in a preset/quality config.
 

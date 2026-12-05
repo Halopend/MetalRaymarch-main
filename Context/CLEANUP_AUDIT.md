@@ -162,3 +162,6 @@ The verification pass refuted these; each looked dead locally but has live cross
 `buildMetalVertexDescriptor` (both render paths) · `runtimeViewModeForRenderer` · `PinnedRailControl.title/icon` ·
 `debugHierarchical` (kept as kill-switch) · `GestureArbitrationInput` · `EasingFunction.apply(.bezier)` ·
 `MetalFXManager.minimumInputShortEdge`.
+
+> Note (2026-12-05): `MetalFXManager` was since removed; the visionOS upscale is now
+> `FoveatedUpscale` + `StereoSpatialUpscaler` (which has its own `minimumInputShortEdge`).

@@ -60,6 +60,38 @@ enum FoveatedUpscaleLanding {
         return device.makeDepthStencilState(descriptor: descriptor)
     }
 
+    /// The scalers' output when the plan lands spatial. An entry without
+    /// scalers has no output to read; a plan never calls one spatial, and
+    /// bilinear at the same factor is the same geometry.
+    private static func spatialOutput(plan: FoveatedUpscale.FramePlan,
+                                      entry: StereoSpatialUpscaler.Entry) -> MTLTexture? {
+        plan.path == .spatial && entry.hasScalers ? entry.output : nil
+    }
+
+    /// Whether `encode` would accept these arguments. The renderer asks for
+    /// every eye BEFORE it encodes the low-resolution scene pass, so a frame
+    /// that cannot land is drawn direct instead of being found out after the
+    /// scene has already gone into the entry.
+    static func canEncode(plan: FoveatedUpscale.FramePlan, entry: StereoSpatialUpscaler.Entry, eye: Int,
+                          destination: Destination) -> Bool {
+        guard plan.path != .direct, plan.entry == entry.key, plan.eyes.indices.contains(eye),
+              eye < entry.lowColor.arrayLength, eye < entry.lowDepth.arrayLength,
+              destination.colorSlice >= 0, destination.colorSlice < destination.color.arrayLength,
+              destination.depthSlice >= 0, destination.depthSlice < destination.depth.arrayLength else {
+            return false
+        }
+        let eyePlan = plan.eyes[eye]
+        let region = eyePlan.landingRegion
+        if let output = spatialOutput(plan: plan, entry: entry) {
+            guard region.width <= output.width, region.height <= output.height,
+                  eye < output.arrayLength else { return false }
+        }
+        return region.width > 0 && region.height > 0
+            && region.width <= min(destination.color.width, destination.depth.width)
+            && region.height <= min(destination.color.height, destination.depth.height)
+            && eyePlan.contentSize.fits(in: entry.key.lowResolutionSize)
+    }
+
     /// Lands eye `eye` of an upscale frame.
     ///
     /// Both attachments are cleared over the whole slice first, as the direct
@@ -91,20 +123,10 @@ enum FoveatedUpscaleLanding {
                        depthState: MTLDepthStencilState, plan: FoveatedUpscale.FramePlan,
                        entry: StereoSpatialUpscaler.Entry, eye: Int, destination: Destination,
                        clearColor: MTLClearColor, clearDepth: Double = 1.0) -> Bool {
-        guard plan.path != .direct, plan.entry == entry.key, plan.eyes.indices.contains(eye),
-              eye < entry.lowColor.arrayLength else { return false }
+        guard canEncode(plan: plan, entry: entry, eye: eye, destination: destination) else { return false }
         let eyePlan = plan.eyes[eye]
         let region = eyePlan.landingRegion
-        // An entry without scalers has no output to read; a plan never calls
-        // one spatial, and bilinear at the same factor is the same geometry.
-        let output = plan.path == .spatial && entry.hasScalers ? entry.output : nil
-        if let output {
-            guard region.width <= output.width, region.height <= output.height else { return false }
-        }
-        guard region.width > 0, region.height > 0,
-              region.width <= min(destination.color.width, destination.depth.width),
-              region.height <= min(destination.color.height, destination.depth.height),
-              eyePlan.contentSize.fits(in: entry.key.lowResolutionSize) else { return false }
+        let output = spatialOutput(plan: plan, entry: entry)
 
         let factor = plan.factor
         var params = FoveatedUpscaleLandingParams(

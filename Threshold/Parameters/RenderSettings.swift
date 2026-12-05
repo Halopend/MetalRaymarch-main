@@ -1287,13 +1287,29 @@ final class RenderSettings: @unchecked Sendable {
 
     /// visionOS-only: per-axis fraction of the foveated drawable region the
     /// scene is raymarched at before the spatial upscale; 1.0 = off. The
-    /// renderer reads it through `QualityConfig.resolvedVisionUpscaleScale`.
+    /// renderer reads it through `resolvedVisionUpscaleScale()`. Always one of
+    /// `QualityConfig.visionUpscaleScaleOptions`.
     var visionUpscaleScale: Float {
         get { withLock { device.quality.visionUpscaleScale } }
         set {
-            withLock { device.quality.visionUpscaleScale = QualityConfig.clampedVisionUpscaleScale(newValue) }
+            withLock { device.quality.visionUpscaleScale = QualityConfig.nearestVisionUpscaleScaleOption(newValue) }
             persistQuality()
         }
+    }
+
+    /// A benchmark sweep is measuring the direct path: the upscale stays off
+    /// whatever the stored scale or THRESHOLD_VISION_UPSCALE say. Run state,
+    /// never persisted; `BenchmarkSweepPolicy` sets and clears it.
+    var visionUpscaleForcedOff: Bool {
+        get { withLock { _visionUpscaleForcedOff } }
+        set { withLock { _visionUpscaleForcedOff = newValue } }
+    }
+    private var _visionUpscaleForcedOff = false
+
+    /// The upscale scale the renderer uses this frame.
+    func resolvedVisionUpscaleScale(override: String? = QualityConfig.visionUpscaleOverride) -> Float {
+        let (stored, forcedOff) = withLock { (device.quality.visionUpscaleScale, _visionUpscaleForcedOff) }
+        return QualityConfig.resolvedVisionUpscaleScale(stored, override: override, forcedOff: forcedOff)
     }
 
     var fractalType: FractalModelType {
@@ -4157,7 +4173,7 @@ final class RenderSettings: @unchecked Sendable {
             value.clamp()
             value.resolutionScale = ControlCatalog.resolutionScale.clamp(value.resolutionScale)
             value.renderQuality = QualityConfig.clampedVisionRenderQuality(value.renderQuality)
-            value.visionUpscaleScale = QualityConfig.clampedVisionUpscaleScale(value.visionUpscaleScale)
+            value.visionUpscaleScale = QualityConfig.nearestVisionUpscaleScaleOption(value.visionUpscaleScale)
             // Restoring legacy config must not resurrect retired rendering paths.
             value.tileSize = 0
             value.distanceLODStrength = 0

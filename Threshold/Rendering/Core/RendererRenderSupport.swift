@@ -289,6 +289,60 @@ extension Renderer {
         }
     }
 
+    // MARK: - Foveated upscale
+
+    /// Translates the drawable into the upscale's inputs and plans the frame.
+    ///
+    /// Nil means the frame is drawn by the direct pass. With the setting off
+    /// (the default) nothing but the scale is looked at. Otherwise sizes come
+    /// from each eye's rate map layer, never from the texture, and colour
+    /// lands in `colorOverride` (the convolution source, indexed by eye) when
+    /// an output filter is active, depth always in the drawable.
+    func prepareUpscaleFrame(drawable: LayerRenderer.Drawable, slot: Int,
+                             colorOverride: MTLTexture?) -> FoveatedUpscaleDriver.Frame? {
+        // The stored setting, or THRESHOLD_VISION_UPSCALE when it is set;
+        // off, whatever either says, while a benchmark sweep runs.
+        let scale = appModel.renderSettings.resolvedVisionUpscaleScale()
+        guard FoveatedUpscale.engages(scale),
+              let color = drawable.colorTextures.first, let depth = drawable.depthTextures.first else {
+            foveatedUpscale.turnOff()
+            return nil
+        }
+        let views = drawable.views.map { view in
+            FoveatedUpscale.ViewTarget(viewport: view.textureMap.viewport,
+                                       textureIndex: view.textureMap.textureIndex,
+                                       sliceIndex: view.textureMap.sliceIndex)
+        }
+        let inputs = FoveatedUpscale.inputs(
+            textureSize: .init(width: color.width, height: color.height),
+            colorFormat: color.pixelFormat, depthFormat: depth.pixelFormat,
+            layered: layerRenderer.configuration.layout == .layered,
+            views: views, rateMaps: drawable.rasterizationRateMaps, scale: scale)
+        if FoveatedUpscale.ineligibility(inputs) == nil {
+            prepareUpscaleLandingIfNeeded(colorFormat: inputs.colorFormat, depthFormat: inputs.depthFormat)
+        }
+        let destinations = FoveatedUpscale.landingDestinations(
+            inputs: inputs, colorTextures: drawable.colorTextures, depthTextures: drawable.depthTextures,
+            colorOverride: colorOverride)
+        // The same per-eye matrices the scene uniforms carry this frame.
+        let eyes = uniforms[0].uniforms
+        let matrices = [(projection: eyes.0.projectionMatrix, modelView: eyes.0.modelViewMatrix),
+                        (projection: eyes.1.projectionMatrix, modelView: eyes.1.modelViewMatrix)]
+        return foveatedUpscale.prepare(inputs: inputs, slot: slot,
+                                       matrices: Array(matrices.prefix(inputs.viewCount)),
+                                       destinations: destinations)
+    }
+
+    /// "Spatial", "Basic" or "Direct" in the render diagnostics, as the Mac
+    /// viewport publishes its own path; only hops to the main actor on a change.
+    func publishUpscalerPath(_ path: String) {
+        guard publishedUpscalerPath != path else { return }
+        publishedUpscalerPath = path
+        Task { @MainActor [weak appModel] in
+            appModel?.renderMetrics.upscalerPath = path
+        }
+    }
+
     func recordFramePerf(
         nowTime: TimeInterval,
         frameTimeSeconds: Double,
@@ -302,11 +356,15 @@ extension Renderer {
         drawableHeight: Int
     ) {
         let shouldLogSlowFrame = consumeSlowFrameLogPermit(nowTime: nowTime, frameTimeSeconds: frameTimeSeconds)
+        // Frames complete in order: everything recorded before this one was
+        // drawn by the previous upscale path or scale, so it goes with the
+        // model that was reset when this frame was encoded.
+        if frameBreakdown.upscaleCostModelReset { adaptiveRenderQuality.resetCostModel() }
         adaptiveRenderQuality.recordGPUFrame(
             ms: gpuMs,
             renderQuality: frameBreakdown.renderQuality,
             now: CACurrentMediaTime(),
-            transient: frameBreakdown.fallbackPipeline
+            transient: frameBreakdown.governorTransient
         )
         Self.recordFramePerf(
             frameTimeSeconds: frameTimeSeconds,
@@ -404,7 +462,7 @@ extension Renderer {
         let renderEncodeText = String(format: "%.2f", frameBreakdown.renderPathEncodeMs)
 
         let fps = frameTimeSeconds > 0 ? (1.0 / frameTimeSeconds) : 0
-        print("⚠️ Slow frame: ft=\(String(format: "%.2f", frameMs))ms fps=\(String(format: "%.1f", fps)) gpu=\(gpuText)ms cpu=\(String(format: "%.2f", cpuEncodeMs))ms wait=\(clockWaitText)ms inflight=\(inFlightWaitText)ms hand=\(handTrackingText)ms settings=\(settingsUpdateText)ms snap=\(snapshotText)ms game=\(gameStateText)ms encode=\(renderEncodeText)ms path=fragment rt=\(drawableWidth)x\(drawableHeight) tile=\(settingsSnapshot.tileSize) iters=\(settingsSnapshot.fractalIterations) steps=\(settingsSnapshot.maxRaySteps) views=\(viewCount)")
+        print("⚠️ Slow frame: ft=\(String(format: "%.2f", frameMs))ms fps=\(String(format: "%.1f", fps)) gpu=\(gpuText)ms cpu=\(String(format: "%.2f", cpuEncodeMs))ms wait=\(clockWaitText)ms inflight=\(inFlightWaitText)ms hand=\(handTrackingText)ms settings=\(settingsUpdateText)ms snap=\(snapshotText)ms game=\(gameStateText)ms encode=\(renderEncodeText)ms path=fragment upscale=\(frameBreakdown.upscaleDescription) rt=\(drawableWidth)x\(drawableHeight) tile=\(settingsSnapshot.tileSize) iters=\(settingsSnapshot.fractalIterations) steps=\(settingsSnapshot.maxRaySteps) views=\(viewCount)")
     }
 }
 

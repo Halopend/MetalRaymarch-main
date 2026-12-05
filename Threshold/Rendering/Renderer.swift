@@ -79,6 +79,13 @@ actor Renderer {
     private weak var retiringConvolutionSource: MTLTexture?
     private var convolutionAllocationRetryAfter: TimeInterval = 0
     nonisolated(unsafe) private var convolutionAllocationTask: Task<Void, Never>?
+    // Foveated spatial upscale (off unless the Upscaling setting is below
+    // 100%): the entry pool, planner memory and per-slot parameter buffers.
+    // See FoveatedUpscaleFrame.swift; the frame itself is in renderFrame.
+    let foveatedUpscale: FoveatedUpscaleDriver
+    nonisolated(unsafe) private var upscaleLandingTask: Task<Void, Never>?
+    private var upscaleLandingRetryAfter: TimeInterval = 0
+    var publishedUpscalerPath: String?
     // Custom-formula self-heal bookkeeping (see scheduleCustomLibrarySelfHeal
     // in RendererCustomShader.swift): set while a recovery activation is in
     // flight, with a minimum spacing between attempts so a formula that fails
@@ -345,6 +352,8 @@ actor Renderer {
 
         self.dynamicUniformBuffer.label = "UniformBuffer"
         self.marchGuide = MarchGuide(device: device, eyeCount: 2)
+        // One parameter buffer per in-flight frame slot, like the uniforms.
+        self.foveatedUpscale = FoveatedUpscaleDriver(device: device, slotCount: maxBuffersInFlight)
 
         for slot in 0..<maxBuffersInFlight {
             guard let buffer = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 2,
@@ -422,6 +431,10 @@ actor Renderer {
         setupTask?.cancel()
         postProcessPreparationTask?.cancel()
         convolutionAllocationTask?.cancel()
+        upscaleLandingTask?.cancel()
+        // Frames in flight keep their entry; everything else is freed now
+        // rather than when ARC gets round to the renderer.
+        foveatedUpscale.reset()
         genericFragmentTask?.cancel()
         renderArchiveTask?.cancel()
         archiveSerializeTask?.cancel()
@@ -441,6 +454,7 @@ actor Renderer {
         setupTask?.cancel()
         postProcessPreparationTask?.cancel()
         convolutionAllocationTask?.cancel()
+        upscaleLandingTask?.cancel()
         genericFragmentTask?.cancel()
         renderArchiveTask?.cancel()
         archiveSerializeTask?.cancel()
@@ -990,38 +1004,11 @@ actor Renderer {
         configureDirectRenderTargets(renderPassDescriptor: renderPass, drawable: drawable,
                                      colorOverride: convolutionSource)
 
-        if let source = convolutionSource, renderPass.rasterizationRateMap != nil {
-            let color = renderPass.colorAttachments[0].clearColor
-            guard StereoConvolutionFilter.initializeSource(commandBuffer: commandBuffer, source: source, color: color) else {
-                presentLoadingFrame()
-                return
-            }
-            renderPass.colorAttachments[0].loadAction = .load
-        }
-        // March guide: clear this frame's cells before the pass, reduce them
-        // after it. Every main-pass pipeline bakes the guide (mainPassConstants).
-        let guideViewport = drawable.views[0].textureMap.viewport
-        let guideParams = MarchGuide.compositorEnabled
-            ? marchGuide.beginStereoFrame(eyes: uniforms[0], eyeCount: drawable.views.count,
-                                          viewportWidth: Int(guideViewport.width),
-                                          viewportHeight: Int(guideViewport.height))
-            : nil
-        if guideParams != nil { marchGuide.encodeClear(commandBuffer: commandBuffer) }
-        guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass) else {
-            presentLoadingFrame()
-            return
-        }
-        renderEncoder.label = "Primary Render Encoder"
-        if let guideParams { marchGuide.bind(to: renderEncoder, params: guideParams) }
-
-        renderEncoder.pushDebugGroup("Draw Box")
-
-        renderEncoder.setCullMode(.front)
-
-        renderEncoder.setFrontFacing(.counterClockwise)
-
+        // What the scene draw binds whichever target it renders into: the
+        // direct pass below and the upscale's low-resolution pass share the
+        // pipeline, uniforms, bench counters and proxy mesh.
         let bakedPipeline = literalFragmentPipeline(settings: settingsSnapshot, eyeCount: drawable.views.count)
-        renderEncoder.setRenderPipelineState(bakedPipeline ?? prepared.pipeline)
+        let scenePipeline = bakedPipeline ?? prepared.pipeline
         // Fallback-pipeline frames are not steady-state cost for the governor.
         // Bounded, so a build that keeps failing does not blind it for good.
         frameBreakdown.fallbackPipeline = fallbackPipelineSince.map {
@@ -1031,14 +1018,6 @@ actor Renderer {
             frameBreakdown.fragmentSpecializationKey = lastSelectedIdentity?.cacheKey
             frameBreakdown.pipelineVariant = bakedPipeline == nil ? lastSelectedVariant : "parameter-literals"
         }
-
-        renderEncoder.setDepthStencilState(depthState)
-
-        renderEncoder.setVertexBuffer(dynamicUniformBuffer, offset:uniformBufferOffset, index: BufferIndex.uniforms.rawValue)
-        
-        // Also bind uniforms buffer for fragment shader since it now needs access to uniforms
-        renderEncoder.setFragmentBuffer(dynamicUniformBuffer, offset:uniformBufferOffset, index: BufferIndex.uniforms.rawValue)
-
         // Benchmark iteration counter (BufferIndexBenchCounters). Always bound —
         // the fragmentShader pipeline declares the buffer; it's only zeroed (and
         // later read) while a sweep is collecting. The selected buffer is read in
@@ -1051,35 +1030,114 @@ actor Renderer {
             frameBreakdown.gpuAllocatedBytes = UInt64(device.currentAllocatedSize)
         }
         let benchBuf: MTLBuffer? = benchCounterBuffers[uniformBufferIndex]
-        if let benchBuf {
-            if benchCollecting { memset(benchBuf.contents(), 0, MemoryLayout<UInt32>.stride * 2) }
-            renderEncoder.setFragmentBuffer(benchBuf, offset: 0, index: BufferIndex.benchCounters.rawValue)
-        }
+        if let benchBuf, benchCollecting { memset(benchBuf.contents(), 0, MemoryLayout<UInt32>.stride * 2) }
         // Retain the Metal buffer through GPU completion. Avoid carrying a raw
         // pointer across the @Sendable completion callback; deriving it only after
         // completion also makes the resource lifetime explicit to Swift's checker.
         let completedBenchBuffer: MTLBuffer? = benchCollecting ? benchBuf : nil
-
-        let viewports = drawable.views.map { $0.textureMap.viewport }
-        renderEncoder.setViewports(viewports)
-        applyVertexAmplificationIfNeeded(to: renderEncoder, viewCount: viewports.count)
-
-        for binding in cachedMeshBindings {
-            renderEncoder.setVertexBuffer(binding.buffer, offset: binding.offset, index: binding.bufferIndex)
+        let sceneUniformBuffer = dynamicUniformBuffer
+        let sceneUniformOffset = uniformBufferOffset
+        let meshBindings = cachedMeshBindings
+        func bindSceneResources(_ encoder: MTLRenderCommandEncoder) {
+            encoder.setRenderPipelineState(scenePipeline)
+            encoder.setVertexBuffer(sceneUniformBuffer, offset: sceneUniformOffset, index: BufferIndex.uniforms.rawValue)
+            // Also bind uniforms buffer for fragment shader since it now needs access to uniforms
+            encoder.setFragmentBuffer(sceneUniformBuffer, offset: sceneUniformOffset, index: BufferIndex.uniforms.rawValue)
+            if let benchBuf {
+                encoder.setFragmentBuffer(benchBuf, offset: 0, index: BufferIndex.benchCounters.rawValue)
+            }
+            for binding in meshBindings {
+                encoder.setVertexBuffer(binding.buffer, offset: binding.offset, index: binding.bufferIndex)
+            }
         }
 
-        for submesh in mesh.submeshes {
-            renderEncoder.drawIndexedPrimitives(type: submesh.primitiveType,
-                                                indexCount: submesh.indexCount,
-                                                indexType: submesh.indexType,
-                                                indexBuffer: submesh.indexBuffer.buffer,
-                                                indexBufferOffset: submesh.indexBuffer.offset)
+        let guideViewport = drawable.views[0].textureMap.viewport
+
+        // Foveated upscale (Upscaling setting below 100%): raymarch into a
+        // low-resolution entry with no rate map, reconstruct, and land colour
+        // and depth on the physical pixels the direct pass would have filled.
+        // With the setting off this is one comparison and `upscaleFrame` is
+        // nil. Whenever the upscale cannot be drawn in full, the direct pass
+        // below draws the frame in this same command buffer instead.
+        var drawnPath = FoveatedUpscale.Path.direct
+        if let upscaleFrame = prepareUpscaleFrame(drawable: drawable, slot: frameSlot,
+                                                  colorOverride: convolutionSource) {
+            let encoded = foveatedUpscale.encode(
+                upscaleFrame, commandBuffer: commandBuffer,
+                clearColor: renderPass.colorAttachments[0].clearColor, sceneDepthState: depthState,
+                marchGuide: MarchGuide.compositorEnabled ? marchGuide : nil, eyeUniforms: uniforms[0],
+                guideWidth: Int(guideViewport.width), guideHeight: Int(guideViewport.height),
+                bindScene: bindSceneResources)
+            if encoded == .landed { drawnPath = upscaleFrame.plan.path }
         }
 
-        renderEncoder.popDebugGroup()
+        if drawnPath == .direct {
+            if let source = convolutionSource, renderPass.rasterizationRateMap != nil {
+                let color = renderPass.colorAttachments[0].clearColor
+                guard StereoConvolutionFilter.initializeSource(commandBuffer: commandBuffer, source: source, color: color) else {
+                    presentLoadingFrame()
+                    return
+                }
+                renderPass.colorAttachments[0].loadAction = .load
+            }
+            // March guide: clear this frame's cells before the pass, reduce them
+            // after it. Every main-pass pipeline bakes the guide (mainPassConstants).
+            let guideParams = MarchGuide.compositorEnabled
+                ? marchGuide.beginStereoFrame(eyes: uniforms[0], eyeCount: drawable.views.count,
+                                              viewportWidth: Int(guideViewport.width),
+                                              viewportHeight: Int(guideViewport.height))
+                : nil
+            if guideParams != nil { marchGuide.encodeClear(commandBuffer: commandBuffer) }
+            guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass) else {
+                presentLoadingFrame()
+                return
+            }
+            renderEncoder.label = "Primary Render Encoder"
+            if let guideParams { marchGuide.bind(to: renderEncoder, params: guideParams) }
 
-        renderEncoder.endEncoding()
-        if guideParams != nil { marchGuide.encodeReduce(commandBuffer: commandBuffer) }
+            renderEncoder.pushDebugGroup("Draw Box")
+
+            renderEncoder.setCullMode(.front)
+
+            renderEncoder.setFrontFacing(.counterClockwise)
+
+            renderEncoder.setDepthStencilState(depthState)
+
+            bindSceneResources(renderEncoder)
+            // The stereo shaders declare the upscale's parameter and table
+            // buffers unconditionally; a direct draw takes their usual route.
+            FoveatedUpscale.bindDisabled(to: renderEncoder)
+
+            let viewports = drawable.views.map { $0.textureMap.viewport }
+            renderEncoder.setViewports(viewports)
+            applyVertexAmplificationIfNeeded(to: renderEncoder, viewCount: viewports.count)
+
+            for submesh in mesh.submeshes {
+                renderEncoder.drawIndexedPrimitives(type: submesh.primitiveType,
+                                                    indexCount: submesh.indexCount,
+                                                    indexType: submesh.indexType,
+                                                    indexBuffer: submesh.indexBuffer.buffer,
+                                                    indexBufferOffset: submesh.indexBuffer.offset)
+            }
+
+            renderEncoder.popDebugGroup()
+
+            renderEncoder.endEncoding()
+            if guideParams != nil { marchGuide.encodeReduce(commandBuffer: commandBuffer) }
+        }
+
+        // Tell the governor and the diagnostics which path drew the frame.
+        // The cost model is reset here, so nothing is decided from the old
+        // path's costs, and again when this frame's GPU time arrives (see
+        // recordFramePerf), which drops the old path's frames still in flight.
+        let upscaleReport = foveatedUpscale.finishFrame(drawn: drawnPath)
+        frameBreakdown.upscalePath = upscaleReport.path.rawValue
+        frameBreakdown.upscaleInputWidth = upscaleReport.inputSize?.width
+        frameBreakdown.upscaleInputHeight = upscaleReport.inputSize?.height
+        frameBreakdown.upscaleTransient = upscaleReport.transient
+        frameBreakdown.upscaleCostModelReset = upscaleReport.resetCostModel
+        if upscaleReport.resetCostModel { adaptiveRenderQuality.resetCostModel() }
+        publishUpscalerPath(upscaleReport.path.rawValue)
 
         if let convolution = prepared.convolution,
            !encodeConvolutionToDrawable(commandBuffer: commandBuffer, drawable: drawable,
@@ -1275,6 +1333,51 @@ actor Renderer {
         postProcessPreparationTask = nil
         postProcessRetryAfter = 0
         scheduleArchiveSerialize()
+    }
+
+    // MARK: - Foveated upscale landing pipeline
+
+    /// Builds the pass that lands an upscale frame in the drawable, off the
+    /// render actor and through the render archive, like the convolution
+    /// pipeline. Frames are drawn direct until it is installed.
+    func prepareUpscaleLandingIfNeeded(colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat) {
+        guard !hasStopped, !foveatedUpscale.hasLanding(colorFormat: colorFormat, depthFormat: depthFormat),
+              upscaleLandingTask == nil, CACurrentMediaTime() >= upscaleLandingRetryAfter else { return }
+        let device = device
+        let archive = pipelineArchiveTask()
+        upscaleLandingTask = Task.detached(priority: .utility) { [weak self] in
+            do {
+                let pipeline = try FoveatedUpscaleLanding.buildPipeline(
+                    device: device, colorFormat: colorFormat, depthFormat: depthFormat, archive: await archive.value)
+                guard !Task.isCancelled else { return }
+                await self?.installUpscaleLanding(pipeline, colorFormat: colorFormat, depthFormat: depthFormat)
+            } catch {
+                await self?.upscaleLandingFailed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func installUpscaleLanding(_ pipeline: MTLRenderPipelineState, colorFormat: MTLPixelFormat,
+                                       depthFormat: MTLPixelFormat) {
+        upscaleLandingTask = nil
+        guard !hasStopped else { return }
+        guard let depthState = FoveatedUpscaleLanding.makeDepthState(device: device) else {
+            upscaleLandingFailed("no depth state")
+            return
+        }
+        foveatedUpscale.installLanding(.init(pipeline: pipeline, depthState: depthState,
+                                             colorFormat: colorFormat, depthFormat: depthFormat))
+        upscaleLandingRetryAfter = 0
+        scheduleArchiveSerialize()
+    }
+
+    private func upscaleLandingFailed(_ detail: String) {
+        upscaleLandingTask = nil
+        guard !hasStopped else { return }
+        // Nothing can land until a later attempt succeeds: free the entries.
+        foveatedUpscale.landingFailed()
+        upscaleLandingRetryAfter = CACurrentMediaTime() + 4
+        print("⚠️ Foveated upscale landing pipeline failed; frames stay direct: \(detail)")
     }
 
     private func postProcessingPreparationFailed(_ detail: String) {

@@ -102,9 +102,12 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
         /// still remembered.
         var buildingCancelled = false
         var draining = false
-        /// Keys whose textures could not be allocated; not retried until
-        /// `removeAll`, so an allocation failure is not repeated every frame.
-        var failedKeys: Set<EntryKey> = []
+        /// Keys whose build failed (in practice: a texture could not be
+        /// allocated), with the uptime of the failure. A key here is refused
+        /// until `failureRetryNanoseconds` have passed, so a failure is not
+        /// repeated every frame, and then tried again, so one failure under
+        /// passing memory pressure does not end the upscale for the session.
+        var failedKeys: [EntryKey: UInt64] = [:]
         /// Keys whose scaler could not be created; rebuilt without one.
         var scalerFailures: Set<EntryKey> = []
         /// Bumped by `removeAll`; a build that started before it is dropped.
@@ -117,19 +120,31 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
     private let state = Mutex<State>(State())
     private let buildQueue: DispatchQueue
     private let memoryBudgetBytes: Int
+    private let failureRetryNanoseconds: UInt64
+    private let uptimeNanoseconds: @Sendable () -> UInt64
+
+    /// How long a key whose build failed is refused before it is built again.
+    static let defaultFailureRetrySeconds: Double = 5
 
     /// - Parameters:
     ///   - buildQueue: the serial queue entries are built on. Tests pass
     ///     their own to hold builds back while they line requests up.
     ///   - memoryBudgetBytes: what the entries kept between frames may add up
     ///     to; the same figure the planner is given.
+    ///   - failureRetrySeconds: how long a key whose build failed is refused.
+    ///   - uptimeNanoseconds: the clock failures are timed by; tests pass
+    ///     their own.
     init(device: MTLDevice,
          buildQueue: DispatchQueue = DispatchQueue(label: "com.polinate.threshold.stereo-mfx-spatial-build",
                                                    qos: .userInitiated),
-         memoryBudgetBytes: Int = FoveatedUpscale.memoryBudgetBytes) {
+         memoryBudgetBytes: Int = FoveatedUpscale.memoryBudgetBytes,
+         failureRetrySeconds: Double = StereoSpatialUpscaler.defaultFailureRetrySeconds,
+         uptimeNanoseconds: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }) {
         self.device = device
         self.buildQueue = buildQueue
         self.memoryBudgetBytes = memoryBudgetBytes
+        failureRetryNanoseconds = UInt64(max(0, min(failureRetrySeconds, 86_400)) * 1e9)
+        self.uptimeNanoseconds = uptimeNanoseconds
     }
 
     /// Whether this device can build spatial scalers at all.
@@ -159,9 +174,9 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
         /// The entry the plan renders through. The caller holds it for the
         /// frame; evicting it later does not free it under the frame.
         var entry: Entry?
-        /// The plan asked for a build that will not happen (its textures
-        /// could not be allocated earlier). The frame is then not a stand-in
-        /// for anything and its cost is steady state.
+        /// The plan asked for a build that is not being made (it failed a
+        /// moment ago and is not retried yet). The frame is then not a
+        /// stand-in for anything and its cost is steady state.
         var buildRefused: Bool
     }
 
@@ -176,6 +191,7 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
     /// `removeAll`) when it turns off. An entry published between the read of
     /// `readyEntries` and this call is only evicted by the next plan.
     func apply(_ plan: FoveatedUpscale.FramePlan) -> Applied {
+        let now = uptimeNanoseconds(), retryAfter = failureRetryNanoseconds
         let (applied, startDrain) = state.withLock { state -> (Applied, Bool) in
             let entry = plan.entry.flatMap { key in state.entries.first { $0.key == key } }
             state.serving = entry?.key
@@ -189,7 +205,7 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
                 state.buildingCancelled = state.building != nil
             }
             guard let key = plan.buildRequest else { return (Applied(entry: entry, buildRefused: false), false) }
-            let (accepted, startDrain) = Self.request(key, in: &state)
+            let (accepted, startDrain) = Self.request(key, in: &state, now: now, retryAfter: retryAfter)
             return (Applied(entry: entry, buildRefused: !accepted), startDrain)
         }
         if startDrain {
@@ -199,18 +215,26 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
     }
 
     /// Queues `key` for building, replacing any key queued before it.
-    /// False when the key failed earlier and is not retried.
+    /// False when the key's build failed less than the retry delay ago.
     @discardableResult
     func request(_ key: EntryKey) -> Bool {
-        let (accepted, startDrain) = state.withLock { Self.request(key, in: &$0) }
+        let now = uptimeNanoseconds(), retryAfter = failureRetryNanoseconds
+        let (accepted, startDrain) = state.withLock {
+            Self.request(key, in: &$0, now: now, retryAfter: retryAfter)
+        }
         if startDrain {
             buildQueue.async { [self] in drainBuilds() }
         }
         return accepted
     }
 
-    private static func request(_ key: EntryKey, in state: inout State) -> (accepted: Bool, startDrain: Bool) {
-        guard !state.failedKeys.contains(key) else { return (false, false) }
+    private static func request(_ key: EntryKey, in state: inout State, now: UInt64,
+                                retryAfter: UInt64) -> (accepted: Bool, startDrain: Bool) {
+        if let failedAt = state.failedKeys[key] {
+            // A clock that went backwards counts as no time passed.
+            guard now >= failedAt, now - failedAt >= retryAfter else { return (false, false) }
+            state.failedKeys[key] = nil
+        }
         if state.entries.contains(where: { $0.key == key }) || state.building == key {
             // Already here or on its way: nothing older should follow it, and
             // a build called off earlier is wanted again.
@@ -302,7 +326,7 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
                     state.building = nil
                     state.buildingCancelled = false
                     guard state.generation == next.generation else { return }
-                    state.failedKeys.insert(key)
+                    state.failedKeys[key] = uptimeNanoseconds()
                 }
                 Self.log.error("""
                     Upscale entry \(description, privacy: .public) failed after \

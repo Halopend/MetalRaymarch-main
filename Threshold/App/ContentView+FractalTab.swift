@@ -1414,9 +1414,13 @@ extension ContentView {
     @ViewBuilder
     private var performanceQualityControls: some View {
         // ── Detail/Framerate Budget ──
-        // Mac/iOS use this as the MetalFX input scale. visionOS uses compositor
-        // Render Quality instead; the separate MetalFX spatial path is disabled
-        // on headset because it looks worse and has caused crashes.
+        // Mac/iOS use this as the MetalFX input scale. visionOS has two
+        // separate levers below: compositor Render Quality (the foveated
+        // drawable's resolution) and Upscaling, which raymarches that drawable
+        // region at a fraction of its resolution and reconstructs it with the
+        // MetalFX spatial scaler (FoveatedUpscale). Upscaling has its own
+        // setting, `visionUpscaleScale`, and ships off; `resolutionScale` is
+        // not read on the headset.
         #if os(macOS) || os(iOS)
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -1532,6 +1536,40 @@ extension ContentView {
             ))
             .tint(.cyan)
             .help("When FPS sags, render quality steps down to recover headroom, then climbs back toward your slider setting (the ceiling).")
+
+            // ── Upscaling (foveated MetalFX spatial reconstruction) ──
+            // The simulator has neither MetalFX nor a foveation map, so the
+            // renderer always draws direct there and the control is left out.
+            #if !targetEnvironment(simulator)
+            Picker("Upscaling", selection: Binding(
+                // The stored value is always an option; nearest is only a
+                // guard for the cache holding something else.
+                get: { QualityConfig.nearestVisionUpscaleScaleOption(cache.quality.visionUpscaleScale) },
+                set: { scale in
+                    cache.quality.visionUpscaleScale = scale
+                    cache.push(\.visionUpscaleScale, value: scale)
+                }
+            )) {
+                Text("Off").tag(QualityConfig.visionUpscaleScaleOff)
+                Text("75%").tag(QualityConfig.visionUpscaleScale75)
+                Text("67%").tag(QualityConfig.visionUpscaleScale67)
+                Text("50%").tag(QualityConfig.visionUpscaleScale50)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel(Text("Upscaling"))
+            Text("Renders the fractal at a fraction of Render Quality and reconstructs it. Faster, slightly softer; Off renders every pixel.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            // The picker shows the stored setting; say so when the renderer
+            // is using the developer override instead.
+            if let override = QualityConfig.visionUpscaleOverrideScale() {
+                Text("Overridden for this run by THRESHOLD_VISION_UPSCALE: \(Int((override * 100).rounded()))%\(override >= QualityConfig.visionUpscaleScaleOff ? " (off)" : "").")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            #endif
         }
         #endif
     }

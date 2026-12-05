@@ -152,6 +152,8 @@ The exact integer-power gate (`round`, `abs(raw-rounded)<0.01`, member of `[2,3,
 
 ### 3.5 Dual MetalFX managers — do NOT merge (verified non-opportunity)
 
+> (2026-12-05: `MetalFXManager` has since been removed. The visionOS upscale is now `FoveatedUpscale` + `StereoSpatialUpscaler` + `FoveatedUpscaleLanding`, setting `visionUpscaleScale`, off by default; Mac/iOS use `ViewportSpatialUpscaler` / `ViewportTemporalUpscaler`. `MetalFXManager.swift`, `MacSpatialUpscaler.swift` and `MacTemporalUpscaler.swift` references in this document are historical.)
+
 Three scaler managers exist: visionOS `MetalFXManager` (type2DArray / per-eye views + ping-pong depth for temporal warm-start) and Mac/iOS `MacSpatialUpscaler` + `MacTemporalUpscaler` (plain 2D). `MacSpatialUpscaler.swift:5–7` documents *why* it does not reuse the visionOS manager. The genuinely shared piece — texture allocation with the iOS `.memoryless` depth rule — is already extracted into `MetalFXTextureSupport`. The stereo-array-vs-2D split is a real API-shape difference; merging would add conditional branches for a handful of saved lines. **No action.** The only flag: `MetalFXManager.swift:47` redeclares `minimumInputShortEdge=128` independently of `MetalFXTextureSupport.minimumInputShortEdge`, but that file is `#if os(macOS) || os(iOS)` and compiled *out* on visionOS, so sourcing the constant from it would first require widening the availability guard — not free. Treat as completeness flag, not an action item.
 
 ---

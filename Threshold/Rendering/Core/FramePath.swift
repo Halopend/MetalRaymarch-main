@@ -17,6 +17,28 @@ struct FramePhaseBreakdown {
     var pipelineVariant: String?
     /// Drawn by a fallback pipeline while the exact specialization compiles.
     var fallbackPipeline = false
+    /// visionOS foveated upscale: the path that drew the frame ("Spatial",
+    /// "Basic" or "Direct") and, off the direct path, eye 0's low-resolution
+    /// content size.
+    var upscalePath: String?
+    var upscaleInputWidth: Int?
+    var upscaleInputHeight: Int?
+    /// The frame stands in for the steady upscale path, or is the first of a
+    /// new one: not steady-state cost.
+    var upscaleTransient = false
+    /// The upscale path or scale changed with this frame: what frames cost
+    /// at a given Render Quality is no longer what the governor measured.
+    var upscaleCostModelReset = false
+
+    /// What the frame-budget governor's `transient:` takes.
+    var governorTransient: Bool { fallbackPipeline || upscaleTransient }
+
+    /// For the slow-frame log: "Direct", or the path and its input size.
+    var upscaleDescription: String {
+        guard let upscalePath else { return "n/a" }
+        guard let upscaleInputWidth, let upscaleInputHeight else { return upscalePath }
+        return "\(upscalePath)(\(upscaleInputWidth)x\(upscaleInputHeight))"
+    }
 
     static let zero = FramePhaseBreakdown()
 }

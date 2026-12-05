@@ -441,6 +441,42 @@ struct QualityConfigCodableTests {
         }
     }
 
+    @Test("A stored scale between options is snapped to one, so the picker and the renderer agree on whether the upscale is on")
+    func visionUpscaleScaleSnapsToAnOption() throws {
+        // 0.9 used to be kept: the picker showed Off (nearest option) while the
+        // renderer, whose threshold is 0.985, upscaled every frame.
+        #expect(FoveatedUpscale.engages(0.9))
+        let settings = RenderSettings()
+        try settings.withPersistenceSuppressed {
+            var value: Float = 0.3
+            while value <= 1.2 {
+                let option = QualityConfig.nearestVisionUpscaleScaleOption(value)
+                #expect(QualityConfig.visionUpscaleScaleOptions.contains(option))
+                // Every way a value reaches the stored setting.
+                settings.visionUpscaleScale = value
+                #expect(settings.visionUpscaleScale == option, "setter, \(value)")
+                var config = settings.qualityConfig
+                config.visionUpscaleScale = value
+                settings.qualityConfig = config
+                #expect(settings.visionUpscaleScale == option, "config, \(value)")
+                var clamped = QualityConfig()
+                clamped.visionUpscaleScale = value
+                clamped.clamp()
+                #expect(clamped.visionUpscaleScale == option, "clamp, \(value)")
+                let decoded = try JSONDecoder().decode(QualityConfig.self,
+                                                       from: Data("{\"visionUpscaleScale\":\(value)}".utf8))
+                #expect(decoded.visionUpscaleScale == option, "decode, \(value)")
+                // What the picker shows as Off is what the renderer leaves off.
+                let rendered = settings.resolvedVisionUpscaleScale(override: nil)
+                #expect(rendered == option)
+                #expect(FoveatedUpscale.engages(rendered) == (option != QualityConfig.visionUpscaleScaleOff),
+                        "stored \(value) shows \(option) but engages \(FoveatedUpscale.engages(rendered))")
+                #expect(QualityConfig.resolvedVisionUpscaleScale(value, override: nil) == option)
+                value += 0.004
+            }
+        }
+    }
+
     @Test("THRESHOLD_VISION_UPSCALE overrides the stored scale for the run and never trips on bad input")
     func visionUpscaleScaleOverride() {
         func resolved(_ stored: Float, _ override: String?) -> Float {
@@ -462,6 +498,17 @@ struct QualityConfigCodableTests {
         // The stored value is sanitised too.
         #expect(resolved(.nan, nil) == 1)
         #expect(resolved(0.2, "junk") == 0.5)
+
+        // A benchmark sweep's forced-off wins over the override and the setting.
+        #expect(QualityConfig.resolvedVisionUpscaleScale(0.5, override: "0.67", forcedOff: true) == 1)
+        #expect(QualityConfig.resolvedVisionUpscaleScale(0.5, override: nil, forcedOff: true) == 1)
+        #expect(QualityConfig.resolvedVisionUpscaleScale(0.5, override: "0.67", forcedOff: false) == 0.67)
+        // The override is clamped, not snapped: any scale can be tried.
+        #expect(resolved(1, "0.6") == 0.6)
+        #expect(QualityConfig.visionUpscaleOverrideScale("0.6") == 0.6)
+        #expect(QualityConfig.visionUpscaleOverrideScale("off") == 1)
+        #expect(QualityConfig.visionUpscaleOverrideScale(nil) == nil)
+        #expect(QualityConfig.visionUpscaleOverrideScale("junk") == nil)
 
         // Resolving reads the setting; it never writes it.
         let settings = RenderSettings()

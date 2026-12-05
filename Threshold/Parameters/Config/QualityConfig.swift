@@ -268,8 +268,11 @@ struct QualityConfig: Codable, Equatable, Sendable {
         return min(visionUpscaleScaleOff, max(visionMinUpscaleScale, value))
     }
 
-    /// The option closest to `value`, so a picker always shows a selection for
-    /// a stored or overridden value that is not bit-equal to one of its tags.
+    /// The option closest to `value`. The stored setting is always one of the
+    /// options: every write and decode goes through here, so the picker (which
+    /// shows options) and the renderer (which compares the number against its
+    /// own engage threshold) cannot disagree about whether a hand-edited or
+    /// older value such as 0.9 is on.
     static func nearestVisionUpscaleScaleOption(_ value: Float) -> Float {
         let scale = clampedVisionUpscaleScale(value)
         return visionUpscaleScaleOptions.min { abs($0 - scale) < abs($1 - scale) } ?? visionUpscaleScaleOff
@@ -277,17 +280,30 @@ struct QualityConfig: Codable, Equatable, Sendable {
 
     /// `THRESHOLD_VISION_UPSCALE=<float|off>` (on a headset, set it in the Xcode
     /// scheme's environment): replaces the stored scale for this run.
-    private static let visionUpscaleOverride = ProcessInfo.processInfo.environment["THRESHOLD_VISION_UPSCALE"]
+    static let visionUpscaleOverride = ProcessInfo.processInfo.environment["THRESHOLD_VISION_UPSCALE"]
 
-    /// The upscale scale the renderer uses: the stored setting unless the
-    /// environment override is set. `off` forces 1.0; a number is clamped like
-    /// the setting; anything else (including `nan`/`inf`) is ignored. The
-    /// override is only ever read here and never written back to the setting.
-    static func resolvedVisionUpscaleScale(_ stored: Float, override: String? = visionUpscaleOverride) -> Float {
+    /// The scale the override asks for; nil when it is unset or unusable.
+    /// `off` is 1.0; a number is clamped but, unlike the setting, not snapped
+    /// to an option, so any scale can be tried on a device.
+    static func visionUpscaleOverrideScale(_ override: String? = visionUpscaleOverride) -> Float? {
         let trimmed = override?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         if trimmed == "off" { return visionUpscaleScaleOff }
         if let value = Float(trimmed), value.isFinite { return clampedVisionUpscaleScale(value) }
-        return clampedVisionUpscaleScale(stored)
+        return nil
+    }
+
+    /// The upscale scale the renderer uses: the stored setting unless the
+    /// environment override is set; anything unusable in the override
+    /// (including `nan`/`inf`) is ignored. The override is only ever read
+    /// here and never written back to the setting.
+    ///
+    /// `forcedOff` (a benchmark sweep, see `RenderSettings.visionUpscaleForcedOff`)
+    /// wins over both: a sweep measures the direct path whatever the scheme's
+    /// environment says.
+    static func resolvedVisionUpscaleScale(_ stored: Float, override: String? = visionUpscaleOverride,
+                                           forcedOff: Bool = false) -> Float {
+        if forcedOff { return visionUpscaleScaleOff }
+        return visionUpscaleOverrideScale(override) ?? nearestVisionUpscaleScaleOption(stored)
     }
 
     var scene = SceneQualityValues()
@@ -334,7 +350,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
         )
         self.resolutionScale = self.resolutionScale.clamped(to: ControlCatalog.resolutionScale)
         self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)
-        self.visionUpscaleScale = Self.clampedVisionUpscaleScale(self.visionUpscaleScale)
+        self.visionUpscaleScale = Self.nearestVisionUpscaleScaleOption(self.visionUpscaleScale)
         self.coneMarchStrength = self.coneMarchStrength.clamped(to: ControlCatalog.coneMarchStrength)
         self.overRelaxationMax = self.overRelaxationMax.clamped(to: ControlCatalog.overRelaxationMax)
         self.distanceLODStrength = self.distanceLODStrength.clamped(
@@ -359,7 +375,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
         self.resolutionScale = 1
         try ConfigField.decode(DeviceQualityValues.fields, into: &device, from: decoder)
         self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)
-        self.visionUpscaleScale = Self.clampedVisionUpscaleScale(self.visionUpscaleScale)
+        self.visionUpscaleScale = Self.nearestVisionUpscaleScaleOption(self.visionUpscaleScale)
         if self.tileSize == 2 { self.tileSize = 0 } // Removed Quad Shared mode.
     }
 

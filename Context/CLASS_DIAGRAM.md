@@ -631,7 +631,6 @@ classDiagram
         +temporalDepthTextures : MTLTextureOpt[]
         +warmStartGate : WarmStartGate
         +buddhabrotRenderer : BuddhabrotRenderer?
-        +metalFXManager : MetalFXManager?
         +screenshotTexture : MTLTexture?
         +layerRenderer : LayerRenderer
         +appModel : AppModel
@@ -666,34 +665,76 @@ classDiagram
         +viewportDidZoom(delta) void
         +viewportDidTogglePlayback() void
     }
-    class MetalFXManager {
-        -device : MTLDevice
-        -scalers : MTLFXSpatialScaler[]
-        -inputTexture : MTLTexture?
-        -outputTexture : MTLTexture?
-        -depthTextures : MTLTexture[]
-        +depthHistoryValid : Bool
-        +update(configuration, viewCount) void
-        +encodeSpatialUpscale(commandBuffer, fence) void
-        +advanceDepthHistory() void
+    class FoveatedUpscale {
+        <<enum>>
+        +pad : Int
+        +memoryBudgetBytes : Int
+        +maximumPooledEntries : Int
+        +ineligibility(inputs) Ineligibility?
+        +entryKey(outputSize, scale, colorFormat) EntryKey
+        +planFrame(inputs, ready, building) FramePlan
+        +lutLayout(map, physicalSize) LUTLayout
+        +fillLUT(map, layer, physicalSize, layout) void
+        +eyeParams(plan, inputs, eye, lut) EyeParams
+        +bindDisabled(encoder) void
+        +encodeScenePass(commandBuffer, plan, targets, bindings) Bool
     }
-    class MacSpatialUpscaler {
+    class FoveatedUpscaleDriver {
+        +upscaler : StereoSpatialUpscaler
+        -planner : PlannerState
+        -tracker : PathTracker
+        -landing : Landing?
+        +hasLanding(colorFormat, depthFormat) Bool
+        +installLanding(landing) void
+        +landingFailed() void
+        +prepare(inputs, slot, matrices, destinations) Frame?
+        +encode(frame, commandBuffer, ...) Encoded
+        +finishFrame(drawn) Report
+        +turnOff() void
+        +reset() void
+    }
+    class StereoSpatialUpscaler {
         -device : MTLDevice
+        -state : Mutex~State~
+        -buildQueue : DispatchQueue
+        -memoryBudgetBytes : Int
+        +readyEntries : ReadyEntry[]
+        +building : EntryKey?
+        +supportsSpatialScaling(device) Bool
+        +entry(key) Entry?
+        +apply(plan) Applied
+        +request(key) Bool
+        +removeAll() void
+        +encode(commandBuffer, entry) Bool
+        +retain(entry, commandBuffer) void
+    }
+    class FoveatedUpscaleLanding {
+        <<enum>>
+        +buildPipeline(device, colorFormat, depthFormat) MTLRenderPipelineState
+        +makeDepthState(device) MTLDepthStencilState?
+        +encode(commandBuffer, pipeline, depthState, plan, entry, eye, destination) Bool
+    }
+    class ViewportSpatialUpscaler {
+        -device : MTLDevice
+        -state : Mutex~State~
         +inputSize : Size
         +outputSize : Size
         +colorTexture : MTLTexture?
+        +depthTexture : MTLTexture?
         +outputTexture : MTLTexture?
-        -scaler : MTLFXSpatialScaler?
         +prepare(inW, inH, outW, outH) Bool
         +encode(commandBuffer) void
     }
-    class MacTemporalUpscaler {
+    class ViewportTemporalUpscaler {
         -device : MTLDevice
+        -state : Mutex~State~
+        +colorTexture : MTLTexture?
+        +depthTexture : MTLTexture?
         +motionTexture : MTLTexture?
         +outputTexture : MTLTexture?
-        -scaler : MTLFXTemporalScaler?
-        -scalerPool : PoolEntry[]
         +prepare(inW, inH, outW, outH) Bool
+        +requestReset() void
+        +encode(commandBuffer, jitterPixels, forceReset) void
     }
     class BenchmarkManager {
         +isBenchmarking : Bool
@@ -723,13 +764,20 @@ classDiagram
     RaymarchRenderView *-- Coordinator
     Coordinator ..> Renderer
     Coordinator ..> AppModel
-    Renderer *-- MetalFXManager
+    Renderer *-- FoveatedUpscaleDriver : visionOS
+    Renderer ..> FoveatedUpscale : inputs / eligibility / bindDisabled
+    Renderer ..> FoveatedUpscaleLanding : buildPipeline / makeDepthState
+    FoveatedUpscaleDriver *-- StereoSpatialUpscaler
+    FoveatedUpscaleDriver ..> FoveatedUpscale : planFrame + encodeScenePass
+    FoveatedUpscaleDriver ..> FoveatedUpscaleLanding : encode
+    StereoSpatialUpscaler ..> FoveatedUpscale : carries out FramePlan
+    FoveatedUpscaleLanding ..> StereoSpatialUpscaler : reads Entry
     Renderer *-- UIUpdateCoordinator
     Renderer *-- ParameterUpdateCoordinator
     Renderer ..> BenchmarkManager
     Renderer ..> RendererTaskExecutor : runs on
-    MetalFXManager ..> MacSpatialUpscaler
-    MetalFXManager ..> MacTemporalUpscaler
+    Coordinator ..> ViewportSpatialUpscaler : Mac/iOS renderer
+    Coordinator ..> ViewportTemporalUpscaler : Mac/iOS renderer
     UIUpdateCoordinator ..> AppModel
     ParameterUpdateCoordinator ..> AppModel
 ```

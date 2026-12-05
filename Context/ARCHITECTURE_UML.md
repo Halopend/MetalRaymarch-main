@@ -99,8 +99,35 @@ classDiagram
 ## 2. Rendering subsystem
 
 `Renderer` is an `actor` split across many `Renderer*.swift` extensions in `Rendering/Core/`. It runs
-on a dedicated thread (`RendererTaskExecutor`) and offloads upscaling to MetalFX. The SwiftUI bridge
-(`RaymarchRenderView` + `Coordinator`) connects it to the view hierarchy.
+on a dedicated thread (`RendererTaskExecutor`). The SwiftUI bridge
+(`RaymarchRenderView` + `Coordinator`) connects the Mac/iOS viewport renderer to the view hierarchy.
+
+Upscaling is split by platform:
+
+- **Mac/iOS viewport** — `RaymarchRenderView`'s renderer owns a `ViewportSpatialUpscaler` and a
+  `ViewportTemporalUpscaler` (plain 2D MetalFX scalers with a small pool of built passes).
+- **visionOS** — the foveated spatial upscale, controlled by the `visionUpscaleScale` setting
+  (1.0 = off, the default; options 0.75 / 0.67 / 0.5). `FoveatedUpscale` is the GPU-free planner
+  (eligibility, entry sizes, per-frame `FramePlan`, the per-eye physical→screen table).
+  `StereoSpatialUpscaler` owns a pool of entries (low-resolution colour/depth arrays, a
+  reconstruction output, one `MTLFXSpatialScaler` per eye), built off the render thread.
+  `FoveatedUpscale.encodeScenePass` raymarches into the low-resolution target with no rasterization
+  rate map attached; the shader decodes each pixel's physical position to a screen position through
+  the per-eye table. `FoveatedUpscaleLanding` writes colour and depth into the drawable's physical
+  region. Where MetalFX is unavailable (simulators) entries are built without scalers and the
+  landing filters bilinearly.
+  `FoveatedUpscaleDriver` (`FoveatedUpscaleFrame.swift`) strings one frame together and is what
+  `Renderer` owns: it holds the `StereoSpatialUpscaler` pool, the planner state, the per-slot
+  parameter buffers and the landing pipeline, and runs `prepare` → `encode` → `finishFrame`.
+  `Renderer` only translates its `LayerRenderer.Drawable` into `FoveatedUpscale.Inputs`, builds the
+  landing pipeline, and draws its ordinary direct pass whenever the driver returns no frame.
+  `finishFrame` returns a `Report` whose `transient` and `resetCostModel` flags come from the
+  driver's `PathTracker`; `Renderer` forwards them to the frame-budget governor, so stand-in frames
+  stay out of its cost model and a change of drawn path or scale resets it.
+  Failure handling: a failed entry build is refused for 5 s and then retried
+  (`StereoSpatialUpscaler`); a failed landing pipeline build empties the pool until a retry
+  installs one (`FoveatedUpscaleDriver.landingFailed`). A benchmark sweep forces the upscale off
+  through `RenderSettings.visionUpscaleForcedOff`, which also overrides `THRESHOLD_VISION_UPSCALE`.
 
 ```mermaid
 classDiagram
@@ -121,12 +148,24 @@ classDiagram
     }
     class UIUpdateCoordinator { <<Sendable>> }
     class ParameterUpdateCoordinator { <<Sendable>> }
-    class MetalFXManager {
-        scalers[] (per eye)
-        depthTextures[]
+    class FoveatedUpscale {
+        <<enum>>
+        planFrame() FramePlan
+        encodeScenePass()
     }
-    class MacSpatialUpscaler
-    class MacTemporalUpscaler
+    class FoveatedUpscaleDriver {
+        prepare() Frame?
+        encode() Encoded
+        finishFrame() Report
+        PathTracker (governor signals)
+    }
+    class StereoSpatialUpscaler {
+        entries[] (pooled)
+        MTLFXSpatialScaler per eye
+    }
+    class FoveatedUpscaleLanding { <<enum>> }
+    class ViewportSpatialUpscaler
+    class ViewportTemporalUpscaler
     class BuddhabrotRenderer
     class TiltMotionSensor { <<protocol>> }
     class MacMotionSensor
@@ -140,11 +179,18 @@ classDiagram
     Renderer *-- UIUpdateCoordinator
     Renderer *-- ParameterUpdateCoordinator
     Renderer ..> RendererTaskExecutor : runs on
-    Renderer ..> MetalFXManager
+    Renderer *-- FoveatedUpscaleDriver : visionOS
+    Renderer ..> FoveatedUpscale : inputs / eligibility / bindDisabled
+    Renderer ..> FoveatedUpscaleLanding : buildPipeline / makeDepthState
+    FoveatedUpscaleDriver *-- StereoSpatialUpscaler
+    FoveatedUpscaleDriver ..> FoveatedUpscale : planFrame + encodeScenePass
+    FoveatedUpscaleDriver ..> FoveatedUpscaleLanding : encode
+    StereoSpatialUpscaler ..> FoveatedUpscale : carries out FramePlan
+    FoveatedUpscaleLanding ..> StereoSpatialUpscaler : reads Entry
     Renderer ..> BuddhabrotRenderer : optional volume path
 
-    MetalFXManager ..> MacSpatialUpscaler
-    MetalFXManager ..> MacTemporalUpscaler
+    Coordinator ..> ViewportSpatialUpscaler : Mac/iOS renderer
+    Coordinator ..> ViewportTemporalUpscaler : Mac/iOS renderer
     UIUpdateCoordinator ..> AppModel : batched FPS/metrics
     ParameterUpdateCoordinator ..> AppModel : batched anim/audio
 

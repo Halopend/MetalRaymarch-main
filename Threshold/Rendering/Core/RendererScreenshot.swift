@@ -157,6 +157,10 @@ extension Renderer {
         // fragmentShader declares the benchmark counter buffer; bind a dummy so
         // the screenshot pipeline validates (screenshots never benchmark).
         renderEncoder.setFragmentBuffer(captureCounters, offset: 0, index: BufferIndex.benchCounters.rawValue)
+        // fragmentShader also declares the foveated upscale's buffers. The
+        // capture is always a direct, mono, full-resolution render into its
+        // own texture, whatever the Upscaling setting.
+        FoveatedUpscale.bindDisabled(to: renderEncoder)
 
         let viewport = MTLViewport(originX: 0, originY: 0,
                                    width: Double(screenshotTexture.width),

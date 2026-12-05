@@ -23,8 +23,12 @@ struct BenchmarkSweepPolicy {
             settings.tileSize = 0
             settings.resolutionScale = 1
             settings.renderQuality = renderQuality
-            // A sweep measures the direct path at a fixed quality.
+            // A sweep measures the direct path at a fixed quality. The flag
+            // is what holds that against THRESHOLD_VISION_UPSCALE, which
+            // replaces the stored scale and would otherwise file upscaled
+            // frames as direct-path results.
             settings.visionUpscaleScale = QualityConfig.visionUpscaleScaleOff
+            settings.visionUpscaleForcedOff = true
             settings.adaptiveRenderQualityEnabled = false
         }
     }
@@ -35,6 +39,7 @@ struct BenchmarkSweepPolicy {
             settings.resolutionScale = resolutionScale
             settings.renderQuality = renderQuality
             settings.visionUpscaleScale = visionUpscaleScale
+            settings.visionUpscaleForcedOff = false
             settings.adaptiveRenderQualityEnabled = adaptiveRenderQualityEnabled
         }
     }

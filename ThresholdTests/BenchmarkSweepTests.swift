@@ -17,7 +17,17 @@ struct BenchmarkSweepTests {
             // to fragment. Restore the effective value, not a rejected request.
             let originalTileSize = settings.tileSize
             let policy = BenchmarkSweepPolicy(settings: settings)
+            // Before the sweep the developer override is what the renderer uses.
+            #expect(settings.resolvedVisionUpscaleScale(override: nil) == 0.67)
+            #expect(settings.resolvedVisionUpscaleScale(override: "0.5") == 0.5)
             policy.apply(to: settings)
+            // The sweep measures the direct path: THRESHOLD_VISION_UPSCALE must
+            // not put the upscale back under it.
+            #expect(settings.visionUpscaleForcedOff)
+            for override in [nil, "0.5", "0.67", "off", "junk"] as [String?] {
+                let resolved = settings.resolvedVisionUpscaleScale(override: override)
+                #expect(resolved == 1 && !FoveatedUpscale.engages(resolved), "override \(override ?? "nil")")
+            }
             #expect(settings.tileSize == 0)
             #expect(settings.resolutionScale == 1)
             #expect(settings.renderQuality == 0.5)
@@ -26,11 +36,18 @@ struct BenchmarkSweepTests {
             settings.renderQuality = 0.3
             settings.visionUpscaleScale = 0.5
             settings.adaptiveRenderQualityEnabled = true
+            // A scene load (or anything else) writing the scale mid-sweep
+            // does not engage the upscale either, before the policy is reapplied.
+            #expect(settings.resolvedVisionUpscaleScale(override: "0.5") == 1)
+            #expect(settings.resolvedVisionUpscaleScale(override: nil) == 1)
             policy.apply(to: settings)
             #expect(settings.renderQuality == 0.5)
             #expect(settings.visionUpscaleScale == 1)
             #expect(!settings.adaptiveRenderQualityEnabled)
             policy.restore(to: settings)
+            #expect(!settings.visionUpscaleForcedOff)
+            #expect(settings.resolvedVisionUpscaleScale(override: nil) == 0.67)
+            #expect(settings.resolvedVisionUpscaleScale(override: "0.5") == 0.5)
             #expect(settings.tileSize == originalTileSize)
             #expect(settings.resolutionScale == 0.75)
             #expect(settings.renderQuality == 0.5)

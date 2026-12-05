@@ -4,9 +4,11 @@ import Metal
 import MetalFX
 import Synchronization
 
-/// macOS-only MetalFX spatial upscaler operating on plain single-view 2D
-/// textures (the shared `MetalFXManager` uses `type2DArray`/per-eye views for
-/// the visionOS stereo path, which is awkward to reuse for the Mac renderer).
+/// Mac/iOS MetalFX spatial upscaler operating on plain single-view 2D
+/// textures. The visionOS stereo path has its own class,
+/// `StereoSpatialUpscaler`, built around `type2DArray` targets with per-eye
+/// slice views and a per-frame content region; the two share no code because
+/// the texture shapes differ.
 ///
 /// The Mac renderer draws the raymarch into a reduced-resolution offscreen
 /// color+depth target, then this upscaler resolves it to the full drawable
@@ -242,11 +244,12 @@ final class ViewportSpatialUpscaler: @unchecked Sendable {
         descriptor.outputHeight = key.outH
         descriptor.colorTextureFormat = colorFormat
         descriptor.outputTextureFormat = colorFormat
-        // sRGB formats require perceptual processing (same constraint the
-        // visionOS `MetalFXManager` documents). Float formats carry LINEAR
-        // extended-range (EDR) data — `.hdr` makes the scaler apply its own
-        // reversible tonemap internally instead of misreading >1 energy as
-        // perceptual values.
+        // sRGB formats require perceptual processing. Float formats carry
+        // LINEAR extended-range (EDR) data here — `.hdr` makes the scaler
+        // apply its own reversible tonemap internally instead of misreading
+        // >1 energy as perceptual values. (The visionOS
+        // `StereoSpatialUpscaler` differs on purpose: its float inputs are
+        // written perceptually encoded, so it always runs `.perceptual`.)
         switch colorFormat {
         case .rgba16Float, .bgra10_xr, .bgra10_xr_srgb, .rg11b10Float:
             descriptor.colorProcessingMode = .hdr
