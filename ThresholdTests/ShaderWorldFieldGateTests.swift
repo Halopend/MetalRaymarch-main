@@ -156,7 +156,7 @@ struct ShaderWorldFieldGateTests {
         let helper = String(shader[helperStart.lowerBound..<gateStart.lowerBound])
         #expect(helper.contains("FC_HAS_HANDFIELD_ON"))
         // Same reach factors as the culls in applyHandAttractionOne / applyForearmOne.
-        #expect(helper.contains("hf->radius * 4.0f"))
+        #expect(helper.contains("hand.radius * 4.0f"))
         #expect(shader.contains("float cullReach = radius * 4.0f;"))
         #expect(helper.components(separatedBy: "* 1.5f").count == 3)
         #expect(shader.contains("float cullReach = (radius + k) * 1.5f;"))

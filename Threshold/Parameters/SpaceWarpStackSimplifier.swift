@@ -43,55 +43,31 @@ enum SpaceWarpStackSimplifier {
     /// Collapse a stack into an equivalent, never-longer stack using only exact,
     /// behaviour-preserving rewrites. Pure, deterministic, idempotent.
     static func simplify(_ ops: [SpaceWarpOpValue]) -> [SpaceWarpOpValue] {
-        // R1 — drop identities according to the shader's point AND DE semantics.
-        // Scale uses a signed factor (identity at 1, collapse at 0); a Mandelbox
-        // Step always includes origin feedback, including at zero signed scale.
-        let live = ops.filter { op in
-            // In a +p₀ recurrence the complete group is affine: even an identity
-            // child participates in a pass whose final feedback is not identity.
-            // Preserve those editable slots so the recurrence marker and exact
-            // child sequence survive live strength edits (including zero).
-            if op.groupID != nil && op.effectiveGroupMode == .mandelboxRecurrence {
-                return true
-            }
-            return !isIdentity(op)
-        }
-        guard live.count > 1 else { return live }
-
-        // R2 — left-to-right adjacent fusion. A successful fuse leaves the merged
-        // op as the new `last`, so a run of N identical ops collapses to one.
-        var result: [SpaceWarpOpValue] = []
-        result.reserveCapacity(live.count)
-        for op in live {
-            if let prev = result.last, let merged = fuse(prev, op) {
-                result[result.count - 1] = merged
-            } else {
-                result.append(op)
-            }
-        }
-        return result
+        var indices: [Int] = []
+        collectIndices(in: ops, enabledOnly: false, into: &indices)
+        return indices.map { ops[$0] }
     }
 
-    /// If applying `a` then `b` is EXACTLY a single op, return it; else `nil`.
-    /// Extension point: add a `case` only with a closed-form proof of exactness.
-    private static func fuse(_ a: SpaceWarpOpValue, _ b: SpaceWarpOpValue) -> SpaceWarpOpValue? {
-        // A group boundary changes execution (the left/right side may repeat), so
-        // algebraic fusion is legal only inside the same group or between two
-        // ordinary ungrouped neighbours.
-        guard a.type == b.type, a.groupID == b.groupID else { return nil }
-
-        switch SpaceWarpKind(rawValue: a.type) {
-        // ── R2: a full-strength mirror is idempotent (f∘f = f) ────────────────
-        // mirror:      abs(abs(p)) == abs(p).
-        // No parameters or axis affect this operation, and its DE divisor is 1.
-        // The shader clamps strength to 1; do not round a nearby live value up.
-        case .mirror:
-            guard a.strength >= 1, b.strength >= 1 else { return nil }
-            return a   // keep exactly one
-
-        default:
-            return nil
+    /// Keep authored indices so modulation of one slot can reuse its neighbours'
+    /// baked operands even when an identity disappears from the packed stack.
+    static func collectIndices(in ops: [SpaceWarpOpValue], enabledOnly: Bool, into indices: inout [Int]) {
+        indices.removeAll(keepingCapacity: true)
+        for index in ops.indices {
+            let op = ops[index]
+            if enabledOnly && !op.isEnabled { continue }
+            // In a +p₀ recurrence an identity child still carries the group's feedback.
+            let recurrence = op.groupID != nil && op.effectiveGroupMode == .mandelboxRecurrence
+            if !recurrence && isIdentity(op) { continue }
+            if let last = indices.last, canDropAfter(ops[last], op) { continue }
+            indices.append(index)
         }
+    }
+
+    /// A full mirror fold is idempotent, abs(abs(p)) == abs(p), with unit DE.
+    /// Only adjacent folds in the same group (or both ungrouped) can coalesce.
+    private static func canDropAfter(_ a: SpaceWarpOpValue, _ b: SpaceWarpOpValue) -> Bool {
+        a.type == SpaceWarpKind.mirror.rawValue && a.type == b.type
+            && a.groupID == b.groupID && a.strength >= 1 && b.strength >= 1
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

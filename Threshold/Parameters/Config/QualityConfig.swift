@@ -447,6 +447,8 @@ struct DeviceQualityValues: Equatable, Sendable {
     // `AdaptiveRenderQualityController`.
     var adaptiveRenderQualityEnabled: Bool = true
 
+    var bakeStableShaderParameters: Bool = true
+
     // Smart advance: grazing-aware lead-ahead sphere tracing. It replaces fixed
     // over-relaxation, and measured wins vary with the scene's ray mix, so opt in.
     var smartAdvanceEnabled: Bool = false
@@ -487,6 +489,7 @@ struct DeviceQualityValues: Equatable, Sendable {
         ConfigField("renderQuality", \.renderQuality),
         ConfigField("tileSize", \.tileSize),
         ConfigField("adaptiveRenderQualityEnabled", \.adaptiveRenderQualityEnabled),
+        ConfigField("bakeStableShaderParameters", \.bakeStableShaderParameters),
         ConfigField("smartAdvanceEnabled", \.smartAdvanceEnabled),
         ConfigField("coneMarchStrength", \.coneMarchStrength),
         ConfigField("coneCoverageAAEnabled", \.coneCoverageAAEnabled),

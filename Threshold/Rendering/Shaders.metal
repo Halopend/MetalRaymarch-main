@@ -3,6 +3,7 @@
 // Keep the formula include marker here: CustomShaderCompiler inserts user formulas
 // between the configuration/ABI preamble and the rendering implementation.
 #include "Shaders/Common/ShaderConfig.h"
+#include "Shaders/Common/BakedUniformFields.h"
 
 // Must follow function constants: formula headers reference FC_* declarations.
 #include "../Formulas/FractalFormulas.h"

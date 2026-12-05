@@ -298,7 +298,7 @@ typedef struct
     int   type;       // SpaceWarpKind raw; 0...19 (19 = multi-scale compression shells)
     float strength;   // Fold blend or warp magnitude; signed factor for Scale/Mandelbox Step (zero is meaningful for those two).
     float p1;         // PRECOMPUTED: boxFold L · sphere/circle minR² · inversion R² · kaleido seg(π/N) · ripple freq · shell/base spacing · scaleRepeat log(scale)
-    float p2;         // PRECOMPUTED: sphere/circle maxR²
+    float p2;         // Sphere/circle maxR², Twist handedness (+1 or -1), Ripple phase (radians)
     float axisX;      // PRE-NORMALIZED axis (Twist/Bend/Ripple)
     float axisY;
     float axisZ;      // Coxeter: user-authored vertical source angle (radians)

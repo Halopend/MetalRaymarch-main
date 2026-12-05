@@ -151,6 +151,8 @@ struct RenderPlaybackState: Sendable {
     var sceneDrivesFog: Bool = false
     var sceneDrivesSaturation: Bool = false
     var sceneDrivesHueSpeed: Bool = false
+    var animatedFormulaCount = 0
+    var shaderKeyframeChannels: ShaderKeyframeChannels = []
     var manualRotationOffset: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)  // identity = none
     var animationBaseFormulaParams: [Float] = {
         let defaults = FractalModelType.mandelbox.defaultFormulaParams()
@@ -538,12 +540,12 @@ final class RenderSettings: @unchecked Sendable {
     // whenever mode or mapped progress changes.
     private var _spaceWarpAllowsUnmappedInteraction = true
     private var _spaceWarpMappedKindIDs: Set<Int32> = []
-    // Cached GPU-packed stack (simplify + transcendental precompute + pack). It is a
-    // pure function of `authored.space.warpStack` + `_spaceWarpAudioOffsets`, so it only needs
-    // rebuilding when one of those changes — nil = dirty. Rebuilding it every frame
-    // in snapshot() re-ran the simplifier + sin/cos/log/sqrt precompute (plus 2–3 heap
-    // array allocs) for a STATIC stack; this caches the result across frames.
+    // Unchanged snapshots reuse the whole buffer. After a slider or audio update
+    // the packer can still reuse each slot's unchanged derived operands.
     private var _cachedPackedSpaceWarpStack: SpaceWarpStack?
+    private var _spaceWarpPacker = SpaceWarpStackPacker()
+    // Specialization follows the authored kinds and groups across audio frames.
+    private var _authoredWarpTypeMask: Int32 = 0
     private static func initialAudioReactiveConfig() -> AudioReactiveConfig {
         var value = AudioReactiveConfig()
         value.fractalAudioReactiveEnabled = loadBool("fractalAudioReactiveEnabled", default: true)
@@ -867,6 +869,7 @@ final class RenderSettings: @unchecked Sendable {
         set {
             withLock {
                 authored.space.warpStack = spaceWarpOpsFittingGPUCap(newValue)
+                _authoredWarpTypeMask = spaceWarpTypeMask(authored.space.warpStack)
                 _spaceWarpAudioOffsets = allowedSpaceWarpAudioOffsetsLocked(
                     _spaceWarpAudioOffsets
                 )
@@ -940,13 +943,12 @@ final class RenderSettings: @unchecked Sendable {
         return ops
     }
 
-    /// The GPU-packed stack, rebuilt only when the model or the audio offsets changed
-    /// (`_cachedPackedSpaceWarpStack == nil`). Lock-free — call only from inside
-    /// `withLock`. This is what snapshot() reads each frame; the expensive
-    /// simplify+precompute+pack (`cSpaceWarpStack`) now runs once per edit, not per frame.
+    /// Rebuild on the first snapshot after a stack edit or an audio offset change.
+    /// Call only while holding the render-settings lock.
     private func packedSpaceWarpStackLocked() -> SpaceWarpStack {
         if let cached = _cachedPackedSpaceWarpStack { return cached }
-        let packed = cSpaceWarpStack(from: spaceWarpStackWithAudioOffsetsLocked())
+        let effective = spaceWarpStackWithAudioOffsetsLocked()
+        let packed = _spaceWarpPacker.pack(effective)
         _cachedPackedSpaceWarpStack = packed
         return packed
     }
@@ -2650,7 +2652,36 @@ final class RenderSettings: @unchecked Sendable {
             var frameGeometry = authored.geometry
             frameGeometry.position = railPosition
             frameGeometry.formulaParams = fp
+            let packedWarps = packedSpaceWarpStackLocked()
             return RenderSettingsSnapshot(
+                shaderParameterDrivers: ShaderParameterDrivers(
+                    mappings: authored.audioReactive.fractalAudioReactiveEnabled
+                        ? authored.audioReactive.musicReactiveMappings : [],
+                    isolatedMapping: _isolatedMusicReactiveMappingID,
+                    gestures: shaderGestureBindingsLocked,
+                    playing: playback.isAnimationPlaying,
+                    animatedFormulaCount: playback.isAnimationPlaying ? playback.animatedFormulaCount : 0,
+                    keyframeChannels: playback.isAnimationPlaying ? playback.shaderKeyframeChannels : [],
+                    packedWarpSlots: _spaceWarpPacker.packedSlotMap,
+                    animatesGlow: playback.isAnimationPlaying && playback.sceneDrivesGlow,
+                    animatesBloom: playback.isAnimationPlaying && playback.sceneDrivesBloom,
+                    animatesFog: playback.isAnimationPlaying && playback.sceneDrivesFog,
+                    animatesSaturation: playback.isAnimationPlaying && playback.sceneDrivesSaturation,
+                    animatesHue: authored.lighting.hueRotationEffect.enabled || (playback.isAnimationPlaying && playback.sceneDrivesHueSpeed),
+                    animatesPulse: authored.lighting.pulseEffect.enabled,
+                    animatesGradient: authored.lighting.gradientCycleEffect.enabled,
+                    animatesFogColor: authored.lighting.fogEffect.hueRotateEnabled,
+                    animatesPalette: authored.color.colorSchemeAutoTransition || dynamics.colorSchemeTransitionProgress < 1,
+                    animatesSpotlight: authored.display.lightingMode != .staticLight && authored.display.lightingMode != .simple,
+                    animatesZoom: authored.motion.infiniteZoomEnabled || playback.isAnimationPlaying,
+                    animatesRail: authored.lighting.linearRailEffect.enabled,
+                    polarRotation: authored.lighting.polarRotationEffect.enabled ? frameDescriptor.polarRotation : nil,
+                    juliaDrift: authored.lighting.juliaDriftEffect.enabled && frameDescriptor.supportedEffectTags.contains(.juliaDrift),
+                    lightingPlay: authored.display.lightingPlay,
+                    fractalType: authored.geometry.fractalType,
+                    formulaBinding: selectedShader?.id,
+                    geometryBindings: frameDescriptor.geometryBindings
+                ),
                 geometry: frameGeometry,
                 color: authored.color,
                 display: authored.display,
@@ -2666,8 +2697,8 @@ final class RenderSettings: @unchecked Sendable {
                 fractalIterations: _fractalIterations,
                 maxRaySteps: _maxRaySteps,
                 convolutionEffect: authored.lighting.convolutionEffect,
-                spaceWarpStack: packedSpaceWarpStackLocked(),
-                spaceWarpTypeMask: spaceWarpTypeMask(authored.space.warpStack),
+                spaceWarpStack: packedWarps,
+                spaceWarpTypeMask: _authoredWarpTypeMask,
                 audioLevel: dynamics.audioLevel,
                 bassLevel: dynamics.bassLevel,
                 midLevel: dynamics.midLevel,
@@ -2687,6 +2718,14 @@ final class RenderSettings: @unchecked Sendable {
                 leftHandedMode: device.leftHandedMode
             )
         }
+    }
+
+    private var shaderGestureBindingsLocked: [String: GestureActionBinding] {
+        #if os(visionOS)
+        device.gestures.gestureBindings
+        #else
+        [:]
+        #endif
     }
 
     @inline(__always)
@@ -3214,6 +3253,13 @@ final class RenderSettings: @unchecked Sendable {
         // Statement order mirrors the pre-batch applyKeyframeWithoutPersistence
         // exactly; later writes must not observe reordered earlier ones.
         var batch = batch
+        playback.animatedFormulaCount = min(16, batch.formulaParamValues?.count ?? 0)
+        playback.shaderKeyframeChannels = []
+        if batch.baseFractalIterations != nil { playback.shaderKeyframeChannels.insert(.iterations) }
+        if batch.baseMaxRaySteps != nil { playback.shaderKeyframeChannels.insert(.maxRaySteps) }
+        if batch.legacyProjectionBlend != nil && batch.legacyProjectionRadius != nil {
+            playback.shaderKeyframeChannels.insert(.projection)
+        }
         if let values = batch.formulaParamValues, let bindings = geometryBindingsLocked {
             if let index = bindings.minDistance, values.indices.contains(index) { batch.minDistance = _clampFormulaParamValue_locked(values[index], index: index) }
             if let index = bindings.foldingLimit, values.indices.contains(index) { batch.foldingLimit = _clampFormulaParamValue_locked(values[index], index: index) }
@@ -3769,6 +3815,8 @@ final class RenderSettings: @unchecked Sendable {
             playback.sceneDrivesSaturation = false
             playback.sceneDrivesHueSpeed = false
             _syncAnimationBaseFormulaParamsFromCurrent_locked()
+            playback.animatedFormulaCount = 0
+            playback.shaderKeyframeChannels = []
             // Zero spring velocities so interpolation doesn't overshoot
             dynamics.velocityMinDistance = 0.0
             dynamics.velocityFoldingLimit = 0.0

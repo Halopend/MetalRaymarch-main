@@ -42,13 +42,15 @@ actor Renderer {
     
     /// Unified pipeline cache - all specialized pipelines keyed by function constant signature
     var pipelineCache = BoundedPipelineCache<MTLRenderPipelineState>()
+    var parameterBakeTracker = ShaderParameterBakeTracker()
+    var literalPipelineCache = BoundedPipelineCache<MTLRenderPipelineState>(capacity: 2)
 
     /// Cache keys currently being built asynchronously by `enqueueBackgroundPipelineBuild`.
     /// Used to suppress duplicate background builds while a cache miss is being served
     /// by a quality-preset fallback on-frame. Actor-isolated — only touched from the
     /// Renderer actor.
     var pendingPipelineBuildKeys = PipelineBuildRegistry()
-    var renderPipelineBuildRetryStates: [String: PipelineBuildRetryState] = [:]
+    var renderPipelineBuildRetryStates = BoundedPipelineCache<PipelineBuildRetryState>()
 
     // === UI UPDATE COORDINATION ===
     /// Coordinates UI updates without blocking MainActor during heavy rendering
@@ -1018,7 +1020,8 @@ actor Renderer {
 
         renderEncoder.setFrontFacing(.counterClockwise)
 
-        renderEncoder.setRenderPipelineState(prepared.pipeline)
+        let bakedPipeline = literalFragmentPipeline(settings: settingsSnapshot, eyeCount: drawable.views.count)
+        renderEncoder.setRenderPipelineState(bakedPipeline ?? prepared.pipeline)
         // Fallback-pipeline frames are not steady-state cost for the governor.
         // Bounded, so a build that keeps failing does not blind it for good.
         frameBreakdown.fallbackPipeline = fallbackPipelineSince.map {
@@ -1026,7 +1029,7 @@ actor Renderer {
         } ?? false
         if BenchmarkManager.shared.isCapturing {
             frameBreakdown.fragmentSpecializationKey = lastSelectedIdentity?.cacheKey
-            frameBreakdown.pipelineVariant = lastSelectedVariant
+            frameBreakdown.pipelineVariant = bakedPipeline == nil ? lastSelectedVariant : "parameter-literals"
         }
 
         renderEncoder.setDepthStencilState(depthState)
@@ -1151,6 +1154,7 @@ actor Renderer {
     private struct PreparedConvolution {
         let effect: StereoConvolutionFilter.PreparedEffect
         let pipeline: MTLRenderPipelineState
+        let readsParameters: Bool
         let source: MTLTexture
     }
 
@@ -1176,12 +1180,14 @@ actor Renderer {
         let convolution: PreparedConvolution?
         if let effect = convolutionFilter.prepare(frame.settings.convolutionEffect) {
             let format = drawable.colorTextures[0].pixelFormat
-            guard let effectPipeline = convolutionFilter.preparedPipeline(for: format) else {
+            guard let effectPipeline = convolutionFilter.selection(for: effect, format: format,
+                bakingEnabled: frame.settings.bakeStableShaderParameters) else {
                 preparePostProcessing(format: format)
                 return nil
             }
             guard let source = prepareConvolutionSource(for: drawable) else { return nil }
-            convolution = PreparedConvolution(effect: effect, pipeline: effectPipeline, source: source)
+            convolution = PreparedConvolution(effect: effect, pipeline: effectPipeline.pipeline,
+                                              readsParameters: effectPipeline.readsParameters, source: source)
         } else {
             retireConvolutionSource()
             convolution = nil
@@ -1388,7 +1394,7 @@ actor Renderer {
                 destinationSlice: mapping.sliceIndex,
                 region: MTLRegionMake2D(originX, originY, width, height),
                 effect: convolution.effect,
-                pipeline: convolution.pipeline,
+                pipeline: convolution.pipeline, readsParameters: convolution.readsParameters,
                 clearAlpha: clearAlpha
             ) else { return false }
         }

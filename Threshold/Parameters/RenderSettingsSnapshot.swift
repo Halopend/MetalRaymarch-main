@@ -2,6 +2,44 @@ import Foundation
 import simd
 @preconcurrency import Metal
 
+/// Optional quality/projection channels carried by the most recent keyframe.
+struct ShaderKeyframeChannels: OptionSet, Sendable {
+    let rawValue: UInt8
+    static let iterations = Self(rawValue: 1)
+    static let maxRaySteps = Self(rawValue: 2)
+    static let projection = Self(rawValue: 4)
+}
+
+/// Driver assignments captured in the same settings transaction as the values.
+/// The collections share their backing storage with the authored configuration.
+struct ShaderParameterDrivers: Equatable, Sendable {
+    var mappings: [MusicReactiveMapping] = []
+    var isolatedMapping: UUID?
+    var gestures: [String: GestureActionBinding] = [:]
+    var playing = false
+    var animatedFormulaCount = 0
+    var keyframeChannels: ShaderKeyframeChannels = []
+    var packedWarpSlots = PackedWarpSlots()
+    var animatesGlow = false
+    var animatesBloom = false
+    var animatesFog = false
+    var animatesSaturation = false
+    var animatesHue = false
+    var animatesPulse = false
+    var animatesGradient = false
+    var animatesFogColor = false
+    var animatesPalette = false
+    var animatesSpotlight = false
+    var animatesZoom = false
+    var animatesRail = false
+    var polarRotation: FormulaPolarRotation?
+    var juliaDrift = false
+    var lightingPlay = false
+    var fractalType = FractalModelType.mandelbox
+    var formulaBinding: UUID?
+    var geometryBindings: FormulaGeometryBindings?
+}
+
 /// Immutable GPU resources retained by the scene snapshot that selected them.
 final class SceneShaderBinding: @unchecked Sendable {
     let id = UUID()
@@ -23,6 +61,7 @@ final class SceneShaderBinding: @unchecked Sendable {
 /// Immutable render input captured at a completed scene transaction.
 @dynamicMemberLookup
 struct RenderSettingsSnapshot: Sendable {
+    var shaderParameterDrivers = ShaderParameterDrivers()
     let geometry: GeometryConfig
     let color: ColorConfig
     let display: SceneDisplayState
@@ -101,6 +140,8 @@ struct RenderSettingsSnapshot: Sendable {
     /// `spaceWarpTypeMask` of the authored stack (FC_WARP_TYPE_MASK); always a
     /// superset of the types in the packed `spaceWarpStack` of the same snapshot.
     let spaceWarpTypeMask: Int32
+    /// A slider or audio offset can bring an enabled transform out of identity on the next frame.
+    var hasSpaceWarp: Bool { spaceWarpTypeMask != 0 || shaderBinding != nil }
     let audioLevel: Float
     let bassLevel: Float
     let midLevel: Float
@@ -214,7 +255,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         power = FormulaCatalog.specializedMandelbulbPower(fractalType: settings.fractalType,
                                                          formulaParams: settings.formulaParams)
         bubble = settings.safetyBubbleEnabled
-        spaceWarp = settings.spaceWarpStack.count > 0 || settings.shaderBinding != nil
+        spaceWarp = settings.hasSpaceWarp
         warpTypeMask = settings.shaderBinding == nil ? settings.spaceWarpTypeMask : nil
         scenePrimitives = settings.hasScenePrimitives
         bubbleSphere = settings.bakesSphereBubble ? true : nil
@@ -246,9 +287,10 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         colorIterations = fc.colorIterations
         power = fc.mandelbulbPower
         bubble = preset.effectiveSafetyBubbleEnabled
-        spaceWarp = preset.effectiveHasSpaceWarp
-        warpTypeMask = preset.fractalType == .custom || preset.embeddedFormula != nil
-            ? nil : spaceWarpTypeMask(preset.spaceWarpOps ?? [])
+        let custom = preset.fractalType == .custom || preset.embeddedFormula != nil
+        let mask = spaceWarpTypeMask(preset.sceneState?.space.warpStack ?? preset.spaceWarpOps ?? [])
+        spaceWarp = custom || mask != 0
+        warpTypeMask = custom ? nil : mask
         #if os(macOS)
         hands = false
         #endif

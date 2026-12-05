@@ -1,0 +1,317 @@
+import CryptoKit
+import Foundation
+
+/// One immutable set of Metal function constants. Nil entries read the original
+/// uniform. Values and indices both participate in pipeline cache identity.
+struct ShaderParameterBakePlan: Sendable {
+    let words: [UInt32?]
+    let cacheKey: String
+    fileprivate let bakedCount: Int
+    private let expected: [UInt32]
+    private let ranges: [Range<Int>]
+
+    fileprivate init(words: [UInt32?]) {
+        self.words = words
+        var pairs: [UInt32] = [UInt32(words.count).littleEndian]
+        var ranges: [Range<Int>] = []
+        var start: Int?
+        for (index, value) in words.enumerated() {
+            if let value {
+                if start == nil { start = index }
+                pairs.append(UInt32(index).littleEndian)
+                pairs.append(value.littleEndian)
+            } else if let first = start {
+                ranges.append(first..<index)
+                start = nil
+            }
+        }
+        if let start { ranges.append(start..<words.count) }
+        self.ranges = ranges
+        bakedCount = ranges.reduce(0) { $0 + $1.count }
+        expected = words.map { $0 ?? 0 }
+        cacheKey = pairs.withUnsafeBytes {
+            Data(SHA256.hash(data: $0)).base64EncodedString()
+        }
+    }
+
+    func matches(_ current: [UInt32?]) -> Bool {
+        guard words.count == current.count else { return false }
+        return words.indices.allSatisfy { words[$0] == nil || words[$0] == current[$0] }
+    }
+
+    /// Compare contiguous runs of baked bytes directly to the draw buffer.
+    /// Any mismatch falls through to a full observation on this draw.
+    fileprivate func matchesUniforms(_ uniforms: UnsafePointer<Uniforms>) -> Bool {
+        guard words.count == MemoryLayout<Uniforms>.stride / 4 else { return false }
+        let actual = UnsafeRawPointer(uniforms)
+        return expected.withUnsafeBytes { bytes in
+            for range in ranges {
+                let offset = range.lowerBound * 4
+                if memcmp(bytes.baseAddress! + offset, actual + offset, range.count * 4) != 0 {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+}
+
+/// Owned by one rendering session. Every draw checks the actual GPU words,
+/// including changes from custom parameters or sources without driver metadata.
+struct ShaderParameterBakeTracker {
+    private let settleTime: TimeInterval
+    private let rebuildInterval: TimeInterval
+    private var lastTime: TimeInterval?
+    private var nextBuild: TimeInterval = 0
+    private var nextObservation: TimeInterval = 0
+    private var eligibleCount = 0
+    private var previous: [UInt32?] = []
+    private var unchangedSince: [TimeInterval] = []
+    private var plan: ShaderParameterBakePlan?
+    private var capture: [UInt32?] = []
+    private var drivers: ShaderParameterDrivers?
+    private var dynamicWords = IndexSet()
+
+    init(settleTime: TimeInterval = 0.75, rebuildInterval: TimeInterval = 1) {
+        self.settleTime = settleTime
+        self.rebuildInterval = rebuildInterval
+    }
+
+    mutating func observe(_ first: Uniforms, second: Uniforms? = nil,
+                          settings: RenderSettingsSnapshot, at time: TimeInterval) -> ShaderParameterBakePlan? {
+        if drivers != settings.shaderParameterDrivers {
+            drivers = settings.shaderParameterDrivers
+            dynamicWords = settings.shaderParameterDrivers.excludedWords()
+        } else if let plan, let lastTime, time >= lastTime, time < nextObservation,
+                  withUnsafePointer(to: first, { plan.matchesUniforms($0) }),
+                  second.map({ eye in withUnsafePointer(to: eye) { plan.matchesUniforms($0) } }) ?? true {
+            self.lastTime = time
+            return plan
+        }
+        ShaderParameterLayout.capture(first, second: second, into: &capture)
+        for index in dynamicWords { capture[index] = nil }
+        let result = update(capture, at: time)
+        // Live operands may become static, so periodically reconsider them even
+        // when every existing literal matched. Reads of baked operands are exact on every draw.
+        nextObservation = second == nil && result?.bakedCount == eligibleCount
+            ? .infinity : time + min(0.125, settleTime)
+        return result
+    }
+
+    mutating func update(_ words: [UInt32?], at time: TimeInterval) -> ShaderParameterBakePlan? {
+        guard time.isFinite else { return nil }
+        if previous.count != words.count || time < (lastTime ?? .infinity) {
+            // Own a separate buffer so the render loop can refill its capture in place.
+            previous = words.map { $0 }
+            unchangedSince = Array(repeating: time, count: words.count)
+            plan = nil
+            nextBuild = time + settleTime
+            lastTime = time
+            return nil
+        }
+        lastTime = time
+
+        let mayBuild = time >= nextBuild
+        var invalid = false
+        var hasNewConstants = false
+        eligibleCount = 0
+        for index in words.indices {
+            let current = words[index]
+            if current != nil { eligibleCount += 1 }
+            if current != previous[index] {
+                previous[index] = current
+                unchangedSince[index] = time
+            }
+            let baked = plan?.words[index]
+            if baked != nil && baked != current { invalid = true }
+            if mayBuild && current != nil && current != baked && time - unchangedSince[index] >= settleTime {
+                hasNewConstants = true
+            }
+        }
+        // Invalidate on the very first differing frame, even during the compile cooldown.
+        if invalid { plan = nil }
+        if mayBuild && (invalid || hasNewConstants) {
+            let eligible = words.indices.map { time - unchangedSince[$0] >= settleTime ? words[$0] : nil }
+            if eligible.contains(where: { $0 != nil }) {
+                plan = ShaderParameterBakePlan(words: eligible)
+                nextBuild = time + rebuildInterval
+            }
+        }
+        return plan
+    }
+}
+
+private extension ShaderParameterDrivers {
+    /// Rebuilt on assignment changes. Per-frame validation also covers a
+    /// formula's derived values and direct slider edits outside the catalog.
+    func excludedWords() -> IndexSet {
+        var excluded = IndexSet()
+        func exclude<T>(_ field: KeyPath<Uniforms, T>) {
+            let start = MemoryLayout<Uniforms>.offset(of: field)! / 4
+            excluded.insert(integersIn: start..<(start + MemoryLayout<T>.size / 4))
+        }
+        let params = MemoryLayout<Uniforms>.offset(of: \.formulaParams)! / 4
+        func formulaSlot(_ index: Int?) {
+            if let index, (0..<16).contains(index) { excluded.insert(params + index) }
+        }
+        func geometry(_ action: FingerGestureAction) {
+            formulaSlot(geometryBindings?.index(for: action))
+            switch action {
+            case .minDistance:
+                exclude(\.minDistance)
+                exclude(\.precomputedFractal.scale)
+            case .fractalScale:
+                exclude(\.fractalScale)
+                exclude(\.precomputedFractal.scale)
+                exclude(\.precomputedFractal.absScalem1)
+                exclude(\.precomputedFractal.absScalePow)
+            case .sphereRadius:
+                exclude(\.sphereRadius)
+                exclude(\.precomputedFractal.sphereRadiusSq)
+                exclude(\.precomputedFractal.invSphereRadiusSq)
+            case .foldingLimit:
+                exclude(\.foldingLimit)
+                exclude(\.precomputedFractal.foldingLimit)
+            case .grab, .translate, .none: break
+            }
+        }
+        func formulaTarget(_ index: Int) {
+            formulaSlot(index)
+            if geometryBindings?.fractalScale == index { geometry(.fractalScale) }
+            if geometryBindings?.minDistance == index { geometry(.minDistance) }
+            if geometryBindings?.sphereRadius == index { geometry(.sphereRadius) }
+            if geometryBindings?.foldingLimit == index { geometry(.foldingLimit) }
+        }
+        func target(_ id: String) {
+            if let parsed = ParameterTargetID.parseFormulaID(id), parsed.fractalType == fractalType {
+                formulaTarget(parsed.formulaIndex)
+                return
+            }
+            switch id {
+            case ParameterTargetID.Core.fractalScale: geometry(.fractalScale)
+            case ParameterTargetID.Core.colorMix: exclude(\.colorMix)
+            case ParameterTargetID.Core.iterations:
+                exclude(\.fractalIterations)
+                exclude(\.precomputedFractal.absScalePow)
+            case ParameterTargetID.Effect.glow:
+                exclude(\.glowIntensity)
+                exclude(\.colorScheme.glowIntensity)
+            case ParameterTargetID.Effect.bloom: exclude(\.colorScheme.bloomStrength)
+            case ParameterTargetID.Effect.fog: exclude(\.precomputedFog.fog)
+            case ParameterTargetID.Effect.saturation: exclude(\.colorScheme.saturation)
+            case ParameterTargetID.Effect.hueSpeed: exclude(\.colorScheme.hueCyclePhase)
+            case ParameterTargetID.Effect.safetyBubbleRadius: exclude(\.safetyBubbleRadius)
+            case ParameterTargetID.Effect.gradientOffset: exclude(\.colorScheme.gradientOffset)
+            case ParameterTargetID.Space.sphereProjectionBlend: exclude(\.sphereProjectionBlend)
+            case ParameterTargetID.Space.sphereProjectionRadius: exclude(\.sphereProjectionRadius)
+            case ParameterTargetID.Space.spaceWarpStrength: exclude(\.spaceWarpStrength)
+            case ParameterTargetID.Space.spaceWarpOriginX: exclude(\.spaceWarpParam1)
+            case ParameterTargetID.Space.spaceWarpOriginY: exclude(\.spaceWarpParam2)
+            case ParameterTargetID.Space.spaceWarpOriginZ: exclude(\.spaceWarpParam3)
+            default: break
+            }
+        }
+        func warpTarget(_ slot: Int, field: SpaceWarpField) {
+            if field == .strength { exclude(\.spaceWarpStack.count) }
+            guard let packed = packedWarpSlots[slot] else { return }
+            let base = MemoryLayout<Uniforms>.offset(of: \.spaceWarpStack.ops)! / 4
+                + packed.index * MemoryLayout<SpaceWarpOp>.stride / 4
+            func operand(_ keyPath: KeyPath<SpaceWarpOp, Float>) {
+                excluded.insert(base + MemoryLayout<SpaceWarpOp>.offset(of: keyPath)! / 4)
+            }
+            switch field {
+            case .strength:
+                operand(\.strength)
+            case .param1, .param2:
+                // These derivatives mirror precomputedGPUOp. A mapped ripple
+                // phase, for example, leaves its frequency and axis eligible.
+                if packed.kind == .coxeter || packed.kind == .icosahedralCut {
+                    if field == .param1 { operand(\.p1); operand(\.p2) }
+                    operand(\.axisX)
+                    operand(\.axisY)
+                } else if field == .param1 {
+                    operand(\.p1)
+                    if packed.kind == .sphereFold || packed.kind == .circle { operand(\.p2) }
+                } else {
+                    operand(\.p2)
+                }
+            case .axisX, .axisY, .axisZ:
+                if packed.kind == .offsetFold || packed.kind == .coxeter {
+                    if field == .axisX { operand(\.axisX) }
+                    if field == .axisY { operand(\.axisY) }
+                    if field == .axisZ { operand(\.axisZ) }
+                } else {
+                    operand(\.axisX)
+                    operand(\.axisY)
+                    operand(\.axisZ)
+                }
+            }
+        }
+        for mapping in mappings where isolatedMapping.map({ $0 == mapping.id }) ?? mapping.isEnabled {
+            if let slot = mapping.target.spaceWarpSlot {
+                warpTarget(slot, field: mapping.spaceWarpField)
+            } else if let id = mapping.target.parameterTargetID(for: fractalType) {
+                target(id)
+            }
+        }
+        for binding in gestures.values {
+            switch binding {
+            case .core(let action): geometry(action)
+            case .parameter(let parameter): target(parameter.parameterNodeID)
+            case .parameterTriplet(let triplet) where triplet.fractalType == fractalType:
+                formulaTarget(triplet.xFormulaIndex)
+                formulaTarget(triplet.yFormulaIndex)
+                formulaTarget(triplet.zFormulaIndex)
+            case .parameterTriplet: break
+            }
+        }
+        if playing {
+            for action in [FingerGestureAction.minDistance, .foldingLimit, .sphereRadius, .fractalScale] {
+                geometry(action)
+            }
+            for index in 0..<animatedFormulaCount { formulaSlot(index) }
+            if keyframeChannels.contains(.iterations) { target(ParameterTargetID.Core.iterations) }
+            if keyframeChannels.contains(.maxRaySteps) { exclude(\.maxRaySteps) }
+            if keyframeChannels.contains(.projection) {
+                exclude(\.sphereProjectionBlend)
+                exclude(\.sphereProjectionRadius)
+            }
+        }
+        if lightingPlay { exclude(\.colorMix) }
+        if animatesGlow || lightingPlay { target(ParameterTargetID.Effect.glow) }
+        if animatesBloom { target(ParameterTargetID.Effect.bloom) }
+        if animatesFog { target(ParameterTargetID.Effect.fog) }
+        if animatesSaturation { target(ParameterTargetID.Effect.saturation) }
+        if animatesHue { target(ParameterTargetID.Effect.hueSpeed) }
+        if animatesPulse { exclude(\.colorScheme.pulseCyclePhase) }
+        if animatesGradient { exclude(\.colorScheme.gradientOffset) }
+        if animatesFogColor { exclude(\.precomputedFog.color) }
+        if animatesPalette {
+            exclude(\.colorScheme.neonIntensity)
+            exclude(\.colorScheme.hueFrequency)
+            exclude(\.colorScheme.hueOffset)
+            exclude(\.colorScheme.bandFrequency)
+            exclude(\.colorScheme.glowSharpness)
+            exclude(\.colorScheme.saturationPower)
+        }
+        if animatesSpotlight {
+            exclude(\.precomputedLighting.spotLightPosition)
+            exclude(\.precomputedLighting.lightIntensity)
+        }
+        if animatesZoom {
+            exclude(\.marchEpsilonScale)
+            exclude(\.maxViewDistance)
+            exclude(\.safetyBubbleRadius)
+            exclude(\.safetyBubbleFadeWidth)
+            exclude(\.handField.radius)
+            exclude(\.floorCenterRadius)
+            exclude(\.precomputedFog.fog)
+        }
+        if animatesRail { exclude(\.boundingShapeCenter) }
+        if let polarRotation {
+            for index in polarRotation.indices { formulaSlot(index) }
+        }
+        if juliaDrift { for index in 9...11 { formulaSlot(index) } }
+        return excluded
+    }
+}

@@ -162,6 +162,7 @@ extension Renderer {
 
         // Drop all cached pipeline states; next frames rebuild lazily.
         pipelineCache.removeAll()
+        literalPipelineCache.removeAll()
         pendingPipelineBuildKeys.invalidate()
         renderPipelineBuildRetryStates.removeAll()
         recentCustomFormulaHashes.removeAll()
@@ -221,6 +222,10 @@ extension Renderer {
 
         for key in pipelineCache.keys.filter({ $0.hasPrefix(prefix) }) {
             pipelineCache.removeValue(forKey: key)
+            renderEvicted += 1
+        }
+        for key in literalPipelineCache.keys.filter({ $0.hasPrefix(prefix) }) {
+            literalPipelineCache.removeValue(forKey: key)
             renderEvicted += 1
         }
         if RENDERER_DEBUG && renderEvicted > 0 {

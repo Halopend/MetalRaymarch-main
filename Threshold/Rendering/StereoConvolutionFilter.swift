@@ -6,9 +6,10 @@ import Metal
 /// dedicated destinations while leaving compositor depth untouched.
 final class StereoConvolutionFilter {
     struct PreparedEffect {
-        fileprivate let params: ViewportBlitParams
+        let params: ViewportBlitParams
     }
 
+    private let specializer = BlitParameterSpecializer(.stereo)
     private var lastEffect: ConvolutionEffect?
     private var lastPreparedEffect: PreparedEffect?
     private var pipelines: [MTLPixelFormat: MTLRenderPipelineState] = [:]
@@ -36,19 +37,14 @@ final class StereoConvolutionFilter {
 
     static func buildPipeline(device: MTLDevice, format: MTLPixelFormat,
                               archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
-        guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
-              let vertex = library.makeFunction(name: "macBlitVertex"),
-              let fragment = library.makeFunction(name: "stereoConvolutionFragment") else {
-            throw NSError(domain: "Threshold.Convolution", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "Convolution shader unavailable"])
-        }
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.label = "Stereo Convolution"
-        descriptor.vertexFunction = vertex
-        descriptor.fragmentFunction = fragment
-        descriptor.colorAttachments[0].pixelFormat = format
-        if let archive { return try archive.makeRenderPipeline(device: device, descriptor: descriptor) }
-        return try device.makeRenderPipelineState(descriptor: descriptor)
+        try BlitParameterSpecializer.build(device: device, format: format, pass: .stereo, archive: archive)
+    }
+
+    func selection(for effect: PreparedEffect, format: MTLPixelFormat,
+                   bakingEnabled: Bool = true) -> BlitParameterSpecializer.Selection? {
+        guard let generic = preparedPipeline(for: format) else { return nil }
+        return specializer.select(params: effect.params, fallback: generic,
+                                  format: format, now: ProcessInfo.processInfo.systemUptime, bakingEnabled: bakingEnabled)
     }
 
     /// A foveated pass can leave alignment padding within physicalSize unwritten.
@@ -76,6 +72,7 @@ final class StereoConvolutionFilter {
         region: MTLRegion,
         effect: PreparedEffect,
         pipeline: MTLRenderPipelineState,
+        readsParameters: Bool = true,
         clearAlpha: Double?
     ) -> Bool {
         guard region.size.width > 0, region.size.height > 0 else { return false }
@@ -102,7 +99,9 @@ final class StereoConvolutionFilter {
         encoder.setScissorRect(MTLScissorRect(x: region.origin.x, y: region.origin.y,
                                              width: region.size.width, height: region.size.height))
         encoder.setFragmentTexture(source, index: 0)
-        encoder.setFragmentBytes(&params, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
+        if readsParameters {
+            encoder.setFragmentBytes(&params, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
+        }
         encoder.setFragmentBytes(&bounds, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 1)
         encoder.setFragmentBytes(&eye, length: MemoryLayout<UInt32>.stride, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)

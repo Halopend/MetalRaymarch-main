@@ -881,16 +881,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         safetyBubbleEnabled ?? true
     }
 
-    /// Whether this preset needs the space-warp seam compiled in (FC_HAS_SPACEWARP).
-    /// Conservative: any transform stack OR a custom library (which may carry a
-    /// `.threshfx` warp) keeps it ON. Only a pure built-in with an empty stack bakes
-    /// it OFF, letting the whole warp path dead-code-eliminate. Over-approximation
-    /// only ever costs the optimization, never correctness (mirrors the renderer's
-    /// live derivation in `selectPipeline`, which is authoritative per frame).
-    var effectiveHasSpaceWarp: Bool {
-        !(spaceWarpOps?.isEmpty ?? true) || fractalType == .custom || embeddedFormula != nil
-    }
-
     /// Returns a unique key for pipeline caching based on function constants.
     /// Presets with identical function constant values can share pipelines.
     ///

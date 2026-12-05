@@ -69,6 +69,15 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     /// source angle therefore automatically adds the matching audio assignment
     /// control — there is no second per-transform list to keep in sync.
     var musicFieldDescriptors: [SpaceWarpMusicFieldDescriptor] {
+        Self.musicDescriptorsByKind[self]!
+    }
+
+    // Both access checks and range clamping read these descriptors on audio frames.
+    private static let musicDescriptorsByKind = Dictionary(
+        uniqueKeysWithValues: allCases.map { ($0, $0.makeMusicFieldDescriptors()) }
+    )
+
+    private func makeMusicFieldDescriptors() -> [SpaceWarpMusicFieldDescriptor] {
         var fields = [
             SpaceWarpMusicFieldDescriptor(
                 field: .strength,
@@ -150,14 +159,14 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     /// computes for this transform (p = sample point, op fields as labelled in the UI).
     var formula: String {
         switch self {
-        case .twist:        return "p ↦ rotate p about axis by θ = strength · (p·axis) · 1.5"
+        case .twist:        return "p ↦ rotate p about axis by θ = ±1.5 · strength · (p·axis)"
         case .bend:         return "p ↦ bow p around axis by angle ∝ strength · |p⊥|"
         case .mirror:       return "p ↦ mix(p, |p|, strength)   — fold into the positive octant"
         case .boxFold:      return "p ↦ clamp(p, −L, L)·2 − p   — Mandelbox box fold (Hall of Mirrors → triangle-wave mirror tiling, cells 2L wide)"
         case .sphereFold:   return "if |p|<min: p·(max/min);  elif |p|<max: p·(max/|p|²)   — inflate the inner region"
         case .inversion:    return "p ↦ p · clamp(R² / |p|², 0.05, 20)   — turn space inside-out through a sphere"
         case .kaleidoscope: return "fold the polar angle of p.xz into one wedge of π / segments"
-        case .ripple:       return "p ↦ p + axis · strength · sin((p·axis) · frequency)"
+        case .ripple:       return "p ↦ p + axis · strength · sin((p·axis) · frequency + phase)"
         case .circle:       return "sphere fold confined to the XZ plane (inner/outer radius)"
         case .shells:       return "r = |p|;  p ↦ p · (|r − d·round(r/d)| / r)   — fold radius to nearest shell"
         case .scaleRepeat:  return "p ↦ p · s^(−⌊log_s|p|⌋)   — map |p| into the base octave [1, s) (log-radial Droste)"
@@ -408,8 +417,9 @@ enum WarpCatalog {
         WarpDescriptor(.twist, "Twist", icon: "tornado",
                        family: .distortion, tagline: "Screw space around an axis",
                        amountLabel: "Twist", usesAxis: true, defaultStrength: 0.6,
+                       toggle: WarpToggleSpec(label: "Reverse Twist", icon: "arrow.uturn.backward"),
                        gpuApplyFn: "warpTwist",
-                       blurb: "Rotates space progressively along an axis — the further along the axis, the more rotation — for a screw / vortex shear. Contrast: Bend curves around an axis; Twist spins around it."),
+                       blurb: "Rotates space progressively along an axis. Reverse Twist changes the handedness of the spiral."),
         WarpDescriptor(.bend, "Bend", icon: "wind",
                        family: .distortion, tagline: "Bow space around an axis",
                        amountLabel: "Bend", usesAxis: true, defaultStrength: 0.6,
@@ -418,9 +428,10 @@ enum WarpCatalog {
         WarpDescriptor(.ripple, "Ripple", icon: "waveform.path",
                        family: .distortion, tagline: "Wavy displacement along an axis",
                        amountLabel: "Ripple", usesAxis: true, defaultStrength: 0.6,
-                       params: [WarpParamSpec(slot: 1, label: "Frequency", icon: "waveform.path", range: 0.1...8.0, defaultValue: 2.0)],
+                       params: [WarpParamSpec(slot: 1, label: "Frequency", icon: "waveform.path", range: 0.1...8.0, defaultValue: 2.0),
+                                WarpParamSpec(slot: 2, label: "Phase (°)", icon: "angle", range: -180...180, defaultValue: 0)],
                        gpuApplyFn: "warpRipple",
-                       blurb: "Displaces space back and forth along an axis in a sine wave — a corrugated / accordion ripple at the given Frequency."),
+                       blurb: "Displaces space along an axis in a sine wave. Phase slides the crests along the axis while keeping their spacing and height."),
     ]
 
     private static let byKind: [SpaceWarpKind: WarpDescriptor] =
@@ -731,7 +742,9 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     var type: Int32
     var strength: Float
     var p1: Float
-    var p2: Float
+    private var scalar2: Float = 0
+    private var reverseTwist: Bool?
+    private var ripplePhaseDegrees: Float?
     var axis: SIMD3<Float>
     var isEnabled: Bool
     /// Contiguous ops sharing an id execute as one repeat group. Optional fields
@@ -742,6 +755,31 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
 
     var kind: SpaceWarpKind { SpaceWarpKind(rawValue: type) ?? .twist }
 
+    // These two controls occupy a formerly unused GPU slot. Their named scene
+    // keys distinguish an authored value from arbitrary p2 data in older files.
+    private enum CodingKeys: String, CodingKey {
+        case id, type, strength, p1, axis, isEnabled, groupID, groupIterations, groupMode
+        case scalar2 = "p2"
+        case reverseTwist, ripplePhaseDegrees
+    }
+
+    var p2: Float {
+        get {
+            switch SpaceWarpKind(rawValue: type) {
+            case .twist: return reverseTwist == true ? 1 : 0
+            case .ripple: return ripplePhaseDegrees ?? 0
+            default: return scalar2
+            }
+        }
+        set {
+            switch SpaceWarpKind(rawValue: type) {
+            case .twist: reverseTwist = newValue > 0.5 ? true : nil
+            case .ripple: ripplePhaseDegrees = newValue == 0 ? nil : newValue
+            default: scalar2 = newValue
+            }
+        }
+    }
+
     /// A fresh op seeded with sensible defaults for `kind` (from its descriptor).
     init(kind: SpaceWarpKind) {
         let d = kind.descriptor
@@ -749,7 +787,6 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
         self.type = kind.rawValue
         self.strength = d.defaultStrength
         self.p1 = d.params.first(where: { $0.slot == 1 })?.defaultValue ?? 0
-        self.p2 = d.params.first(where: { $0.slot == 2 })?.defaultValue ?? 0
         self.axis = d.defaultAxis
         if let sourceAngle = d.sourceAngle {
             self.axis.z = sourceAngle.defaultValue
@@ -758,15 +795,17 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
         self.groupID = nil
         self.groupIterations = nil
         self.groupMode = nil
+        self.p2 = d.params.first(where: { $0.slot == 2 })?.defaultValue ?? 0
     }
 
     init(id: UUID = UUID(), type: Int32, strength: Float, p1: Float, p2: Float,
          axis: SIMD3<Float>, isEnabled: Bool, groupID: UUID? = nil,
          groupIterations: Int? = nil, groupMode: SpaceWarpGroupMode? = nil) {
         self.id = id; self.type = type; self.strength = strength
-        self.p1 = p1; self.p2 = p2; self.axis = axis; self.isEnabled = isEnabled
+        self.p1 = p1; self.axis = axis; self.isEnabled = isEnabled
         self.groupID = groupID; self.groupIterations = groupIterations
         self.groupMode = groupMode
+        self.p2 = p2
     }
 
     var effectiveGroupIterations: Int {
@@ -843,10 +882,53 @@ extension Array where Element == SpaceWarpOpValue {
 // freeze (and the per-edit recompile hitch). If a specialized variant is ever
 // reintroduced for speed, its op count must NOT depend on live-edited values.
 
+/// Inputs to the per-operator GPU math. Strength, group markers and Coxeter's
+/// source angle are copied independently of the operands they leave unchanged.
+private struct WarpBakeInputs: Equatable {
+    let type: Int32
+    let p1: Float
+    let p2: Float
+    let axis: SIMD3<Float>
+
+    init(_ op: SpaceWarpOpValue) {
+        type = op.type
+        switch op.type {
+        case SpaceWarpKind.coxeter.rawValue:
+            // Mirror normals depend only on the integer symmetry orders.
+            p1 = max(op.p1.rounded(), 2)
+            p2 = max(op.p2.rounded(), 2)
+            axis = .zero
+        case SpaceWarpKind.icosahedralCut.rawValue:
+            p1 = 5
+            p2 = 3
+            axis = .zero
+        default:
+            p1 = op.p1
+            p2 = op.p2
+            axis = op.axis
+        }
+    }
+
+    var kind: SpaceWarpKind { SpaceWarpKind(rawValue: type) ?? .twist }
+
+    var ripplePhaseRadians: Float { p2 * (.pi / 180) }
+
+    func matchesExceptP2(_ other: Self) -> Bool {
+        type == other.type && p1.bitPattern == other.p1.bitPattern
+            && axis.x.bitPattern == other.axis.x.bitPattern
+            && axis.y.bitPattern == other.axis.y.bitPattern
+            && axis.z.bitPattern == other.axis.z.bitPattern
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.p2.bitPattern == rhs.p2.bitPattern && lhs.matchesExceptP2(rhs)
+    }
+}
+
 /// Convert a model op into a GPU-READY op. All frame-uniform math that the Metal
 /// warp functions used to redo every march step — axis normalization, the `max()`
-/// floor clamps, squared radii, `π/N`, `log(scale)` — is done HERE when an edit or
-/// audio-offset change invalidates the packed stack cache.
+/// floor clamps, squared radii, `π/N`, `log(scale)` — runs when that slot's
+/// inputs change or when the slot is first used.
 /// The GPU functions then just read the precomputed scalars (see `SpaceWarpOp` in
 /// ShaderTypes.h). Field meanings become precomputed/type-specific:
 ///   • axisX/Y/Z = normalized axis (twist/bend/ripple)
@@ -855,13 +937,15 @@ extension Array where Element == SpaceWarpOpValue {
 ///          · ripple freq · shells spacing · scaleRepeat log(scale)
 ///   • p2 = sphereFold/circle maxR²
 /// The clamps MUST stay byte-for-byte identical to the (now-removed) GPU clamps.
-private func precomputedGPUOp(from v: SpaceWarpOpValue) -> SpaceWarpOp {
+private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
     let aLen = simd_length(v.axis)
     let n = aLen > 1e-6 ? v.axis / aLen : SIMD3<Float>(0, 1, 0)   // pre-normalized axis
     var p1 = v.p1
     var p2 = v.p2
     switch v.kind {
-    case .twist, .bend, .mirror, .planeFold, .mengerFold, .scale:
+    case .twist:
+        p2 = v.p2 > 0.5 ? -1 : 1                                // handedness of the rotation
+    case .bend, .mirror, .planeFold, .mengerFold, .scale:
         break                  // axis pre-normalized at top; planeFold p1 = plane distance;
                                // mengerFold uses no fields; scale reads strength as the factor
     case .tiling:
@@ -869,7 +953,7 @@ private func precomputedGPUOp(from v: SpaceWarpOpValue) -> SpaceWarpOp {
     case .offsetFold:
         // Offset fold uses the axis as a RAW translation (crease centre), NOT a
         // normalized direction — return it unchanged, bypassing the normalize below.
-        return SpaceWarpOp(type: v.type, strength: v.strength, p1: v.p1, p2: v.p2,
+        return SpaceWarpOp(type: v.type, strength: 0, p1: v.p1, p2: v.p2,
                            axisX: v.axis.x, axisY: v.axis.y, axisZ: v.axis.z, groupControl: 0)
     case .mandelboxStep:
         p1 = max(v.p1, 0.01)                                    // box-fold limit
@@ -877,18 +961,19 @@ private func precomputedGPUOp(from v: SpaceWarpOpValue) -> SpaceWarpOp {
         p2 = minR * minR                                        // min radius squared; fixed radius² = 1
     case .ripple:
         p1 = max(v.p1, 0.01)                                     // freq
+        p2 = v.ripplePhaseRadians
     case .boxFold:
         p1 = max(v.p1, 0.01)                                     // fold limit L
-    case .sphereFold:
-        let minR = max(v.p1, 0.01); let maxR = max(v.p2, minR + 0.01)
-        p1 = minR * minR; p2 = maxR * maxR
+    case .sphereFold, .circle:
+        let minimum: Float = v.kind == .sphereFold ? 0.01 : 0.05
+        let minR = max(v.p1, minimum)
+        let maxR = max(v.p2, minR + minimum)
+        p1 = minR * minR
+        p2 = maxR * maxR
     case .inversion:
         let r = max(v.p1, 0.05); p1 = r * r                      // R²
     case .kaleidoscope:
         let segments = max(v.p1.rounded(), 2); p1 = Float.pi / segments   // seg
-    case .circle:
-        let minR = max(v.p1, 0.05); let maxR = max(v.p2, minR + 0.05)
-        p1 = minR * minR; p2 = maxR * maxR
     case .shells:
         p1 = max(v.p1, 0.1)                                      // spacing d
     case .compressionShells:
@@ -905,19 +990,16 @@ private func precomputedGPUOp(from v: SpaceWarpOpValue) -> SpaceWarpOp {
         // Their Gram inner products encode the dihedral orders (n0·n1→p, n1·n2→q,
         // n0·n2 = 0). Real n2.z needs 1/p+1/q ≥ 1/2 (finite/Euclidean); the hyperbolic
         // case clamps to 0 and still folds gracefully (just no convergence).
-        let pp: Float = v.kind == .icosahedralCut ? 5 : max(v.p1.rounded(), 2)
-        let qq: Float = v.kind == .icosahedralCut ? 3 : max(v.p2.rounded(), 2)
-        let sp = sinf(Float.pi / pp)
-        let cp = cosf(Float.pi / pp)
-        let cq = cosf(Float.pi / qq)
+        let sp = sinf(Float.pi / v.p1)
+        let cp = cosf(Float.pi / v.p1)
+        let cq = cosf(Float.pi / v.p2)
         let a = -cq / sp
         let b = (1 - a * a > 0) ? sqrtf(1 - a * a) : 0
-        let sourceAngle = v.kind == .coxeter ? v.axis.z : 0
-        return SpaceWarpOp(type: v.type, strength: v.strength,
+        return SpaceWarpOp(type: v.type, strength: 0,
                            p1: -cp, p2: sp, axisX: a, axisY: b,
-                           axisZ: sourceAngle, groupControl: 0)
+                           axisZ: 0, groupControl: 0)
     }
-    return SpaceWarpOp(type: v.type, strength: v.strength, p1: p1, p2: p2,
+    return SpaceWarpOp(type: v.type, strength: 0, p1: p1, p2: p2,
                        axisX: n.x, axisY: n.y, axisZ: n.z, groupControl: 0)
 }
 
@@ -980,45 +1062,112 @@ func spaceWarpTypeMask(packed stack: SpaceWarpStack) -> Int32 {
     return mask
 }
 
-/// Pack the enabled ops (in order) into the GPU `SpaceWarpStack`, precomputing each
-/// (`precomputedGPUOp`). Disabled ops are dropped; the list is capped at `kMaxSpaceWarpOps`.
-func cSpaceWarpStack(from ops: [SpaceWarpOpValue]) -> SpaceWarpStack {
-    var stack = SpaceWarpStack()
-    let maxN = Int(kMaxSpaceWarpOps)
-    // The runtime shader reads this live count and ordering on every evaluation;
-    // no compiled slot mapping can become stale when simplification changes it.
-    // Group-aware cap: never slice a repeat group across the boundary.
-    let active = spaceWarpOpsFittingGPUCap(SpaceWarpStackSimplifier.simplify(ops.filter { $0.isEnabled }))
-    withUnsafeMutablePointer(to: &stack.ops) { tuplePtr in
-        tuplePtr.withMemoryRebound(to: SpaceWarpOp.self, capacity: maxN) { base in
-            for (i, v) in active.enumerated() {
-                base[i] = precomputedGPUOp(from: v)
-            }
-            // Encode each contiguous repeat group on its first packed operator.
-            // Disabled/identity operators have already been removed, so the encoded
-            // length describes exactly the operators the GPU will execute.
-            var start = 0
-            while start < active.count {
-                guard let groupID = active[start].groupID else { start += 1; continue }
-                var end = start + 1
-                while end < active.count && active[end].groupID == groupID { end += 1 }
-                let length = min(end - start, 0xff)
-                let iterations = active[start].effectiveGroupIterations
-                // Layout stays inside the former 32-bit padding slot:
-                // low byte = group length, next byte = passes, bit 16 = +p₀ feedback.
-                let feedback = active[start].effectiveGroupMode == .mandelboxRecurrence
-                    ? (1 << 16) : 0
-                base[start].groupControl = Int32(feedback | (iterations << 8) | length)
-                start = end
+/// Locates an authored modulation target after simplifying the GPU stack.
+struct PackedWarpSlots: Equatable, Sendable {
+    // One byte per authored slot. Zero means omitted. The low three bits
+    // hold the GPU index and the remaining bits encode the operation kind.
+    private var entries: UInt64 = 0
+
+    mutating func record(_ kind: SpaceWarpKind, source: Int, packed: Int) {
+        let entry = (UInt64(kind.rawValue + 1) << 3) | UInt64(packed)
+        entries |= entry << (8 * source)
+    }
+
+    subscript(source: Int) -> (index: Int, kind: SpaceWarpKind)? {
+        let entry = (entries >> (8 * source)) & 0xff
+        guard let kind = SpaceWarpKind(rawValue: Int32(entry >> 3) - 1) else { return nil }
+        return (Int(entry & 7), kind)
+    }
+}
+
+/// Reuses each authored slot's derived operands across slider and audio edits.
+/// The retained indices and group headers always follow the effective values of
+/// the current frame. Baked slots are bounded by the GPU capacity.
+struct SpaceWarpStackPacker {
+    private struct BakedSlot {
+        let inputs: WarpBakeInputs
+        let op: SpaceWarpOp
+
+        init(_ inputs: WarpBakeInputs, previous: Self?) {
+            self.inputs = inputs
+            if inputs.type == SpaceWarpKind.ripple.rawValue, let previous,
+               inputs.matchesExceptP2(previous.inputs) {
+                // Scrubbing phase leaves the normalized axis and frequency intact.
+                var ripple = previous.op
+                ripple.p2 = inputs.ripplePhaseRadians
+                op = ripple
+            } else {
+                op = precomputedGPUOp(from: inputs)
             }
         }
     }
-    stack.count = Int32(active.count)
-    // A scene pipeline compiles out every warp kernel missing from the authored
-    // mask; a packed op outside it would silently render as identity.
-    assert(spaceWarpTypeMask(packed: stack) & ~spaceWarpTypeMask(ops) == 0,
-           "packed space-warp stack uses an op type or group missing from the authored FC_WARP_TYPE_MASK")
-    return stack
+
+    private var bakedSlots: [BakedSlot?] = []
+    private var retained: [Int] = []
+    private(set) var packedSlotMap = PackedWarpSlots()
+
+    mutating func pack(_ ops: [SpaceWarpOpValue]) -> SpaceWarpStack {
+        let maxN = Int(kMaxSpaceWarpOps)
+        packedSlotMap = PackedWarpSlots()
+        var stack = SpaceWarpStack()
+        SpaceWarpStackSimplifier.collectIndices(in: ops, enabledOnly: true, into: &retained)
+        if retained.count > maxN {
+            let fitting = spaceWarpOpsFittingGPUCap(retained.map { ops[$0] })
+            retained.removeLast(retained.count - fitting.count)
+        }
+        guard !retained.isEmpty else { return stack }
+        if bakedSlots.isEmpty {
+            bakedSlots = Array(repeating: nil, count: maxN)
+        }
+
+        withUnsafeMutablePointer(to: &stack.ops) { tuple in
+            tuple.withMemoryRebound(to: SpaceWarpOp.self, capacity: maxN) { base in
+                var groupStart = 0
+                var previousGroup: UUID?
+                for (i, source) in retained.enumerated() {
+                    let value = ops[source]
+                    if source < maxN { packedSlotMap.record(value.kind, source: source, packed: i) }
+                    let inputs = WarpBakeInputs(value)
+                    let previous = source < maxN ? bakedSlots[source] : nil
+                    if let slot = previous, slot.inputs == inputs {
+                        base[i] = slot.op
+                    } else {
+                        let baked = BakedSlot(inputs, previous: previous)
+                        if source < maxN {
+                            bakedSlots[source] = baked
+                        }
+                        base[i] = baked.op
+                    }
+                    base[i].strength = value.strength
+                    if value.type == SpaceWarpKind.coxeter.rawValue {
+                        base[i].axisZ = value.axis.z
+                    }
+                    if let id = value.groupID {
+                        if id == previousGroup {
+                            base[groupStart].groupControl += 1
+                        } else {
+                            groupStart = i
+                            let feedback = value.effectiveGroupMode == .mandelboxRecurrence
+                                ? Int(kSpaceWarpGroupMandelboxFeedback) : 0
+                            let passes = value.effectiveGroupIterations << Int(kSpaceWarpGroupIterationShift)
+                            base[i].groupControl = Int32(feedback | passes | 1)
+                        }
+                    }
+                    previousGroup = value.groupID
+                }
+            }
+        }
+        stack.count = Int32(retained.count)
+        assert(spaceWarpTypeMask(packed: stack) & ~spaceWarpTypeMask(ops) == 0,
+               "packed space-warp stack uses an op type or group missing from the authored FC_WARP_TYPE_MASK")
+        return stack
+    }
+}
+
+/// One-shot packing for callers without a persistent render-settings cache.
+func cSpaceWarpStack(from ops: [SpaceWarpOpValue]) -> SpaceWarpStack {
+    var packer = SpaceWarpStackPacker()
+    return packer.pack(ops)
 }
 
 /// Traditional name for the rank-3 Coxeter group [p,q] (Schläfli {p,q}). Spherical

@@ -1,4 +1,6 @@
 $(SRCROOT)/Scripts/generate_metal_embeds.sh
+$(SRCROOT)/Scripts/generate_baked_uniforms.py
+$(SRCROOT)/Scripts/shader_parameter_layout.py
 $(SRCROOT)/Threshold/Rendering/ShaderTypes.h
 $(SRCROOT)/Threshold/Formulas/FractalFormulaCommon.h
 $(SRCROOT)/Threshold/Formulas/FractalFormulas.h
@@ -13,6 +15,7 @@ $(SRCROOT)/Threshold/Formulas/BoxFoldMandelbulb/BoxFoldMandelbulb.h
 $(SRCROOT)/Threshold/Rendering/Shaders.metal
 $(SRCROOT)/Scripts/expand_metal_source.py
 $(SRCROOT)/Threshold/Rendering/Shaders/Common/Color.h
+$(SRCROOT)/Threshold/Rendering/Shaders/Common/BakedUniformFields.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Common/FractalCommon.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Common/ShaderConfig.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Common/ShaderIO.h

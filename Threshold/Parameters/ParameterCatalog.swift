@@ -808,7 +808,21 @@ enum ParameterCatalog {
 
     static let allDescriptors: [ParameterDescriptor] = routedDescriptors + presentationDescriptors + internalDescriptors
 
+    static let bakeStableShaderParameters = ToggleDescriptor(
+        controlID: ControlID("toggle.quality.bakeStableShaderParameters"),
+        name: "Bake Stable Shader Parameters", icon: "cpu",
+        placement: .presented(route: .quality(.tuning), section: "Acceleration", order: 0,
+                              presentations: [.fullControls, .controlFinder]),
+        requiredPlatformCapabilities: [],
+        read: { $0.quality.bakeStableShaderParameters },
+        write: { cache, enabled in
+            cache.quality.bakeStableShaderParameters = enabled
+            cache.push(\.bakeStableShaderParameters, value: enabled)
+        }
+    )
+
     static let toggleDescriptors: [ToggleDescriptor] = [
+        bakeStableShaderParameters,
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.glow"), name: "Glow", icon: "sun.max",
             placement: .presented(route: .look(.atmosphere), section: "Lighting & Color", order: 0, presentations: [.fullControls, .quickToggles, .radial2D]),

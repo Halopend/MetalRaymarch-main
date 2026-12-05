@@ -25,14 +25,14 @@ fragment FragmentOutput fragmentShader(ColorInOut in [[stage_in]],
     float2 spacing = abs(dfdx(cell.xy)) + abs(dfdy(cell.xy));
     float footprint = max(uniforms.pixelFootprintPerDist,
                           max(spacing.x * eye.tangentPerCell.x, spacing.y * eye.tangentPerCell.y));
-    float2 band = marchGuideBand(uniforms.precomputedFractal.deHitThresholdScale, 1.0f,
-                                 uniforms.marchEpsilonScale, uniforms.coneMarchScale, footprint,
-                                 uniforms.glowIntensity);
+    float2 band = marchGuideBand(SCENE_PARAM(uniforms, precomputedFractal).deHitThresholdScale, 1.0f,
+                                 SCENE_PARAM(uniforms, marchEpsilonScale), SCENE_PARAM(uniforms, coneMarchScale), footprint,
+                                 SCENE_PARAM(uniforms, glowIntensity));
     // .x bounds the warm start, .y what is recorded.
     float2 handLimits = marchGuideHandLimits(cameraPos, rd, uniforms.handField, band);
 
     float warmStartT = marchGuideEyeStartDistance(eye, guideRead + eye.cellsOffset, cameraPos, rd,
-                                                  uniforms.precomputedFractal.deStartDistance);
+                                                  SCENE_PARAM(uniforms, precomputedFractal).deStartDistance);
     warmStartT = min(warmStartT, handLimits.x);
     MarchGuideSample sample;
     sample.clearT = 0.0f;
@@ -67,7 +67,7 @@ fragment FragmentOutput fragmentShaderMono(ColorInOut in [[stage_in]],
     float3 cameraPos = (uniforms.inverseModelViewMatrix * float4(0,0,0,1)).xyz;
     float3 rd = normalize(in.modelPos - cameraPos);
     float warmStartT = marchGuideStartDistance(guide, guideRead, cameraPos, rd,
-                                               uniforms.precomputedFractal.deStartDistance);
+                                               SCENE_PARAM(uniforms, precomputedFractal).deStartDistance);
     MarchGuideSample sample;
     sample.clearT = 0.0f;
     sample.cameraClearance = 0.0f;

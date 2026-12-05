@@ -170,6 +170,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         var deviceShadowIterations: Int32? = nil
         var deviceQualityMode: Int32? = nil
         let customLibrary: MTLLibrary?
+        var bakePlan: ShaderParameterBakePlan? = nil
     }
 
     private struct State: @unchecked Sendable {
@@ -182,6 +183,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
     private let depthPixelFormat: MTLPixelFormat
     private let vertexDescriptor: MTLVertexDescriptor
     private let cache: ViewportSpecializedPipelineCache
+    let literalCache = ViewportSpecializedPipelineCache(capacity: 2)
     private let archive: PipelineBinaryArchive?
     private let state = Mutex(State())
     private let buildQueue = DispatchQueue(
@@ -247,21 +249,19 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
 
     /// `urgent`: the user is waiting on this build behind a loading screen.
     func request(_ request: Request, urgent: Bool = false) {
-        let (supersededTicket, shouldStart): (PipelineBuildTicket?, Bool) = state.withLock { current in
-            let supersededTicket = current.wanted?.ticket == request.ticket
-                ? nil
-                : current.wanted?.ticket
+        let (superseded, shouldStart): (Request?, Bool) = state.withLock { current in
+            let superseded = current.wanted?.ticket == request.ticket ? nil : current.wanted
             current.wanted = request
-            guard !current.draining else { return (supersededTicket, false) }
+            guard !current.draining else { return (superseded, false) }
             current.draining = true
-            return (supersededTicket, true)
+            return (superseded, true)
         }
 
         // The renderer marked this key pending before handing it to us. If a
         // newer request replaced it before work began, release that pending mark
         // so revisiting the configuration can schedule it again.
-        if let supersededTicket {
-            cache.cancelBuild(supersededTicket)
+        if let superseded {
+            (superseded.bakePlan == nil ? cache : literalCache).cancelBuild(superseded.ticket)
         }
 
         if shouldStart {
@@ -290,10 +290,11 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
                 return
             }
 
+            let destination = request.bakePlan == nil ? cache : literalCache
             if let pipeline = autoreleasepool(invoking: { build(request) }) {
-                cache.store(pipeline, ticket: request.ticket)
+                destination.store(pipeline, ticket: request.ticket)
             } else {
-                cache.failBuild(request.ticket)
+                destination.failBuild(request.ticket)
             }
         }
     }
@@ -305,6 +306,9 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         else { return nil }
 
         let constants = MTLFunctionConstantValues()
+        if let plan = request.bakePlan {
+            ShaderParameterLayout.apply(plan.words, to: constants)
+        }
         var iterations = request.iterations
         constants.setConstantValue(&iterations, type: .int, index: FunctionConstantIndex.fractalIterations.rawValue)
         var fractalType = request.fractalType
@@ -365,7 +369,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         // Intentionally synchronous on this private serial queue: this keeps
         // Metal from compiling several stale variants concurrently while the
         // generic pipeline continues rendering frames.
-        if let archive {
+        if request.bakePlan == nil, let archive {
             return try? archive.makeRenderPipeline(device: device, descriptor: descriptor)
         }
         return try? device.makeRenderPipelineState(descriptor: descriptor)

@@ -66,6 +66,7 @@ FORCE_INLINE float3 warpTwist(float3 p, SpaceWarpOp op) {       // 0
     float3 axis = warpAxisNorm(op);
     float angle = strength * dot(p, axis) * 1.5f;
     float c; float s = sincos(angle, c);   // one transcendental for both
+    if (op.p2 < 0.0f) s = -s;   // reverse rotation while preserving forward-angle evaluation
     return p * c + cross(axis, p) * s + axis * dot(axis, p) * (1.0f - c);
 }
 // Max singular value of the twist Jacobian (exact). A twist by θ = k·(p·axis)
@@ -190,7 +191,7 @@ FORCE_INLINE float3 warpRipple(float3 p, SpaceWarpOp op) {      // 7
     float strength = op.strength; if (strength <= 0.0f) return p;
     float3 axis = warpAxisNorm(op);
     float freq = op.p1;   // precomputed max(freq, 0.01)
-    return p + axis * (strength * sin(dot(p, axis) * freq));
+    return p + axis * (strength * sin(dot(p, axis) * freq + op.p2));
 }
 
 // ── Radial / nested / self-similar family ───────────────────────────────────
@@ -518,6 +519,7 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             float lever = length(p - axis * along);
             float angle = op.strength * along * 1.5f;
             float c; float s = sincos(angle, c);
+            if (op.p2 < 0.0f) s = -s;
             r.point = p * c + cross(axis, p) * s + axis * along * (1.0f - c);
             float x = 1.5f * op.strength * lever;
             float x2 = x * x;
@@ -591,18 +593,18 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
 FORCE_INLINE bool isBoxSphereScaleGroup(constant SpaceWarpOp* ops,
                                         int start, int groupLength) {
     return groupLength == 3
-        && ops[start].type == 3
-        && ops[start + 1].type == 4
-        && ops[start + 2].type == 15;
+        && bakedWarpOp(ops, start).type == 3
+        && bakedWarpOp(ops, start + 1).type == 4
+        && bakedWarpOp(ops, start + 2).type == 15;
 }
 
 FORCE_INLINE float3 applyBoxSphereScaleGroupFast(float3 point, float3 origin,
                                                   constant SpaceWarpOp* ops,
                                                   int start, int passes,
                                                   bool addOriginFeedback) {
-    SpaceWarpOp boxOp = ops[start];
-    SpaceWarpOp sphereOp = ops[start + 1];
-    SpaceWarpOp scaleOp = ops[start + 2];
+    SpaceWarpOp boxOp = bakedWarpOp(ops, start);
+    SpaceWarpOp sphereOp = bakedWarpOp(ops, start + 1);
+    SpaceWarpOp scaleOp = bakedWarpOp(ops, start + 2);
     for (int pass = 0; pass < passes; ++pass) {
         point = warpBoxFold(point, boxOp);
         point = warpSphereFold(point, sphereOp);
@@ -620,9 +622,9 @@ FORCE_INLINE SpaceTransform transformBoxSphereScaleGroupFast(
     SpaceTransform r;
     r.point = point;
     r.deScale = deScale;
-    SpaceWarpOp boxOp = ops[start];
-    SpaceWarpOp sphereOp = ops[start + 1];
-    SpaceWarpOp scaleOp = ops[start + 2];
+    SpaceWarpOp boxOp = bakedWarpOp(ops, start);
+    SpaceWarpOp sphereOp = bakedWarpOp(ops, start + 1);
+    SpaceWarpOp scaleOp = bakedWarpOp(ops, start + 2);
     float scaleStretch = warpScaleDEScale(point, scaleOp);
     for (int pass = 0; pass < passes; ++pass) {
         r.point = warpBoxFold(r.point, boxOp);
@@ -649,7 +651,7 @@ FORCE_INLINE float3 spaceWarpStackApply(float3 p, FractalParams params) {
     float3 stackOrigin = p;
     int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
     for (int i = 0; i < n; ) {
-        SpaceWarpOp first = params.spaceWarpOps[i];
+        SpaceWarpOp first = bakedWarpOp(params.spaceWarpOps, i);
         int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
         int iterations = min(
             (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask,
@@ -666,7 +668,7 @@ FORCE_INLINE float3 spaceWarpStackApply(float3 p, FractalParams params) {
             } else {
                 for (int iteration = 0; iteration < iterations; ++iteration) {
                     for (int j = 0; j < groupLength; ++j) {
-                        p = applyWarpOp(p, groupOrigin, params.spaceWarpOps[i + j]);
+                        p = applyWarpOp(p, groupOrigin, bakedWarpOp(params.spaceWarpOps, i + j));
                     }
                     if (addOriginFeedback) p += groupOrigin;
                 }
@@ -685,7 +687,7 @@ FORCE_INLINE float spaceWarpStackDEScale(float3 p, FractalParams params) {
     float3 pt = p;
     int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
     for (int i = 0; i < n; ) {
-        SpaceWarpOp first = params.spaceWarpOps[i];
+        SpaceWarpOp first = bakedWarpOp(params.spaceWarpOps, i);
         int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
         int iterations = min(
             (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask,
@@ -705,7 +707,7 @@ FORCE_INLINE float spaceWarpStackDEScale(float3 p, FractalParams params) {
             } else {
                 for (int iteration = 0; iteration < iterations; ++iteration) {
                     for (int j = 0; j < groupLength; ++j) {
-                        SpaceWarpOp op = params.spaceWarpOps[i + j];
+                        SpaceWarpOp op = bakedWarpOp(params.spaceWarpOps, i + j);
                         SpaceTransform sample = { pt, scale };
                         sample = transformWarpOp(sample, groupOrigin, groupOriginScale, op);
                         pt = sample.point;
@@ -738,7 +740,7 @@ FORCE_INLINE SpaceTransform spaceWarpStackTransform(float3 p, FractalParams para
     float3 stackOrigin = p;
     int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
     for (int i = 0; i < n; ) {
-        SpaceWarpOp first = params.spaceWarpOps[i];
+        SpaceWarpOp first = bakedWarpOp(params.spaceWarpOps, i);
         int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
         int iterations = min(
             (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask,
@@ -756,7 +758,7 @@ FORCE_INLINE SpaceTransform spaceWarpStackTransform(float3 p, FractalParams para
             } else {
                 for (int iteration = 0; iteration < iterations; ++iteration) {
                     for (int j = 0; j < groupLength; ++j) {
-                        SpaceWarpOp op = params.spaceWarpOps[i + j];
+                        SpaceWarpOp op = bakedWarpOp(params.spaceWarpOps, i + j);
                         r = transformWarpOp(r, groupOrigin, groupOriginScale, op);
                     }
                     if (addOriginFeedback) {
@@ -1054,13 +1056,13 @@ FORCE_INLINE float scenePrimitiveLocalDistance(
 
 FORCE_INLINE float scenePrimitivesDistance(float3 pos, FractalParams params) {
     constant SceneFieldParams* fields = params.sceneFields;
-    if (fields == nullptr || fields->scenePrimitiveCount <= 0) {
+    if (fields == nullptr || bakedPrimitiveCount(fields->scenePrimitiveCount) <= 0) {
         return kRayMissThreshold;
     }
     float distance = kRayMissThreshold;
-    int count = min(fields->scenePrimitiveCount, kMaxScenePrimitives);
+    int count = min(bakedPrimitiveCount(fields->scenePrimitiveCount), kMaxScenePrimitives);
     for (int index = 0; index < count; ++index) {
-        ScenePrimitiveGPU object = fields->scenePrimitives[index];
+        ScenePrimitiveGPU object = bakedScenePrimitive(fields->scenePrimitives, index);
         float scale = max(object.positionScale.w, 0.01f);
         float3 local = (pos - object.positionScale.xyz) / scale;
         int kind = int(round(object.dimensionsKind.w));
@@ -1235,22 +1237,23 @@ FORCE_INLINE float applyHandAttraction(float d, float3 pos, FractalParams params
     if (!FC_HAS_HANDFIELD_ON) { return d; }   // no-hands variant: tail compiled out
     // Hand block lives behind a constant pointer (TECH_DEBT.md #8d) — nullptr
     // or disabled is the common case and returns before any field loads.
-    constant HandFieldParams* hf = params.handField;
-    if (hf == nullptr || hf->enabled == 0) return d;
+    if (params.handField == nullptr) return d;
+    HandFieldParams hand = bakedUniform_handField(*params.handField);
+    if (hand.enabled == 0) return d;
     // The hand ball needs a non-zero signed strength; the forearm carve below
     // is strength-independent (it exists for limb visibility, not sculpting).
-    const bool ballActive = fabs(hf->strength) >= 0.001f;
-    if (ballActive && hf->leftHand.w > 0.5f) {
-        d = applyHandAttractionOne(d, pos, hf->leftHand.xyz, hf->radius, hf->strength, hf->pocketEnabled, hf->shape);
+    const bool ballActive = fabs(hand.strength) >= 0.001f;
+    if (ballActive && hand.leftHand.w > 0.5f) {
+        d = applyHandAttractionOne(d, pos, hand.leftHand.xyz, hand.radius, hand.strength, hand.pocketEnabled, hand.shape);
     }
-    if (ballActive && hf->rightHand.w > 0.5f) {
-        d = applyHandAttractionOne(d, pos, hf->rightHand.xyz, hf->radius, hf->strength, hf->pocketEnabled, hf->shape);
+    if (ballActive && hand.rightHand.w > 0.5f) {
+        d = applyHandAttractionOne(d, pos, hand.rightHand.xyz, hand.radius, hand.strength, hand.pocketEnabled, hand.shape);
     }
-    if (hf->leftForearmA.w > 0.5f && hf->leftForearmB.w > 0.0f) {
-        d = applyForearmOne(d, pos, hf->leftForearmA, hf->leftForearmB, hf->shape.y);
+    if (hand.leftForearmA.w > 0.5f && hand.leftForearmB.w > 0.0f) {
+        d = applyForearmOne(d, pos, hand.leftForearmA, hand.leftForearmB, hand.shape.y);
     }
-    if (hf->rightForearmA.w > 0.5f && hf->rightForearmB.w > 0.0f) {
-        d = applyForearmOne(d, pos, hf->rightForearmA, hf->rightForearmB, hf->shape.y);
+    if (hand.rightForearmA.w > 0.5f && hand.rightForearmB.w > 0.0f) {
+        d = applyForearmOne(d, pos, hand.rightForearmA, hand.rightForearmB, hand.shape.y);
     }
     return d;
 }
@@ -1268,31 +1271,32 @@ FORCE_INLINE float applyHandAttraction(float d, float3 pos, FractalParams params
 // hand forced the finite-difference path onto every hit pixel of the frame.
 FORCE_INLINE bool handFieldMayAlterDistance(float3 pos, FractalParams params) {
     if (!FC_HAS_HANDFIELD_ON) { return false; }
-    constant HandFieldParams* hf = params.handField;
-    if (hf == nullptr || hf->enabled == 0) return false;
+    if (params.handField == nullptr) return false;
+    HandFieldParams hand = bakedUniform_handField(*params.handField);
+    if (hand.enabled == 0) return false;
     bool active = false;
-    if (fabs(hf->strength) >= 0.001f) {
-        float reach = hf->radius * 4.0f + max(hf->radius * 0.5f, 2e-3f);
+    if (fabs(hand.strength) >= 0.001f) {
+        float reach = hand.radius * 4.0f + max(hand.radius * 0.5f, 2e-3f);
         float reachSq = reach * reach;
-        float3 toLeft = pos - hf->leftHand.xyz;
-        float3 toRight = pos - hf->rightHand.xyz;
-        active = (hf->leftHand.w > 0.5f && dot(toLeft, toLeft) <= reachSq)
-              || (hf->rightHand.w > 0.5f && dot(toRight, toRight) <= reachSq);
+        float3 toLeft = pos - hand.leftHand.xyz;
+        float3 toRight = pos - hand.rightHand.xyz;
+        active = (hand.leftHand.w > 0.5f && dot(toLeft, toLeft) <= reachSq)
+              || (hand.rightHand.w > 0.5f && dot(toRight, toRight) <= reachSq);
     }
-    if (hf->leftForearmA.w > 0.5f && hf->leftForearmB.w > 0.0f) {
-        float radius = hf->leftForearmB.w;
-        float3 pa = pos - hf->leftForearmA.xyz;
-        float3 ba = hf->leftForearmB.xyz - hf->leftForearmA.xyz;
+    if (hand.leftForearmA.w > 0.5f && hand.leftForearmB.w > 0.0f) {
+        float radius = hand.leftForearmB.w;
+        float3 pa = pos - hand.leftForearmA.xyz;
+        float3 ba = hand.leftForearmB.xyz - hand.leftForearmA.xyz;
         float3 closest = pa - ba * saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6f));
-        float reach = (radius + max(radius * hf->shape.y, 1e-4f)) * 1.5f + max(radius * 0.5f, 2e-3f);
+        float reach = (radius + max(radius * hand.shape.y, 1e-4f)) * 1.5f + max(radius * 0.5f, 2e-3f);
         active = active || dot(closest, closest) <= reach * reach;
     }
-    if (hf->rightForearmA.w > 0.5f && hf->rightForearmB.w > 0.0f) {
-        float radius = hf->rightForearmB.w;
-        float3 pa = pos - hf->rightForearmA.xyz;
-        float3 ba = hf->rightForearmB.xyz - hf->rightForearmA.xyz;
+    if (hand.rightForearmA.w > 0.5f && hand.rightForearmB.w > 0.0f) {
+        float radius = hand.rightForearmB.w;
+        float3 pa = pos - hand.rightForearmA.xyz;
+        float3 ba = hand.rightForearmB.xyz - hand.rightForearmA.xyz;
         float3 closest = pa - ba * saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6f));
-        float reach = (radius + max(radius * hf->shape.y, 1e-4f)) * 1.5f + max(radius * 0.5f, 2e-3f);
+        float reach = (radius + max(radius * hand.shape.y, 1e-4f)) * 1.5f + max(radius * 0.5f, 2e-3f);
         active = active || dot(closest, closest) <= reach * reach;
     }
     return active;
@@ -1338,7 +1342,7 @@ FORCE_INLINE bool worldFieldsMayAlterDistance(float3 pos, FractalParams params) 
         bubbleActive = safetyBubbleFieldDistance(pos, params) < band;
     }
     bool scenePrimitiveActive = FC_HAS_SCENE_PRIMITIVES_ON && params.sceneFields != nullptr
-        && params.sceneFields->scenePrimitiveCount > 0
+        && bakedPrimitiveCount(params.sceneFields->scenePrimitiveCount) > 0
         && scenePrimitivesDistance(pos, params) < kSafetyBubbleNormalBandMargin;
     bool handActive = handFieldMayAlterDistance(pos, params);
     return bubbleActive || scenePrimitiveActive || handActive;

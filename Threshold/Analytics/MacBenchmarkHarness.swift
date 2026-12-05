@@ -53,7 +53,9 @@
 //                                          palm near the camera (hand-field tail).
 //    THRESHOLD_BENCHMARK_FC_SKIP=a,b       leave function constants undefined for an
 //                                          A/B: warpMask, scenePrimitives, bubbleSphere,
-//                                          smartAdvance.
+//                                          smartAdvance, parameterLiterals.
+//    THRESHOLD_BENCHMARK_WAIT_LITERALS=1   wait for parameter-literal compilation
+//                                          before timing a steady scene.
 //    THRESHOLD_BENCHMARK_ORBIT_DEG=0.1     rotate the model by this many degrees
 //                                          before every warmup, measured and
 //                                          capture frame (camera motion for the
@@ -225,6 +227,7 @@ enum MacBenchmarkHarness {
             case "distanceLODStrength":          qc.distanceLODStrength = v
             case "overRelaxationMax":            qc.overRelaxationMax = v
             case "smartAdvanceEnabled":          qc.smartAdvanceEnabled = v != 0
+            case "bakeStableShaderParameters":   qc.bakeStableShaderParameters = v != 0
             case "boundingSphereSkipEnabled":    qc.boundingSphereSkipEnabled = v != 0
             case "zoomFogCompensationEnabled":   qc.zoomFogCompensationEnabled = v != 0
             case "baseFractalIterations":        qc.baseFractalIterations = Int(v)
@@ -766,16 +769,22 @@ enum MacBenchmarkHarness {
         // captured) whichever pipeline happened to be live, so identical builds
         // reported two different step counts, GPU times and PNGs.
         let specializedDeadline = CACurrentMediaTime() + 120
+        let waitForLiterals = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_WAIT_LITERALS"] == "1"
+            && !ViewportRenderer.benchSkipsConstant("parameterLiterals")
+            && settings.qualityConfig.bakeStableShaderParameters
         var specializationFrames = 0
         repeat {
             _ = renderer.renderBenchmarkFrame(appModel: appModel, width: job.width, height: job.height)
             specializationFrames += 1
-            if appModel.isUsingSpecializedPipeline { break }
+            if appModel.isUsingSpecializedPipeline && (!waitForLiterals || renderer.usingParameterLiterals) { break }
             try? await Task.sleep(for: .milliseconds(50))
         } while CACurrentMediaTime() < specializedDeadline
         log("  specialized pipeline \(appModel.isUsingSpecializedPipeline ? "ready" : "NOT READY (measuring the generic pipeline)") "
             + "after \(specializationFrames) frame(s)"
             + (ViewportRenderer.benchDeviceParity ? " [device parity]" : ""))
+        if waitForLiterals && !renderer.usingParameterLiterals {
+            log("  parameter-literal pipeline missed the warmup deadline")
+        }
 
         // Optional camera motion: a fixed model rotation per frame, so the pose
         // of every frame (and of the capture) is the same in every launch.
@@ -802,12 +811,14 @@ enum MacBenchmarkHarness {
         var marchedMissSum = 0.0
         var measured = 0
         var genericFrames = 0
+        var literalFrames = 0
         for _ in 0..<job.frames {
             advanceOrbit()
             guard let m = renderer.renderBenchmarkFrame(appModel: appModel,
                                                         width: job.width, height: job.height) else { continue }
             measured += 1
             if !appModel.isUsingSpecializedPipeline { genericFrames += 1 }
+            if renderer.usingParameterLiterals { literalFrames += 1 }
             if m.gpuMs > 0 { gpu.append(m.gpuMs) }
             cpuSum += m.cpuEncodeMs
             if m.avgSteps > 0 { stepSum += m.avgSteps; stepN += 1 }
@@ -816,6 +827,9 @@ enum MacBenchmarkHarness {
                 missStepSum += m.missSteps; marchedMissSum += m.marchedMisses
             }
         }
+        let literalStats = renderer.parameterLiteralStatistics
+        log("  parameter literals active on \(literalFrames)/\(measured) measured frames "
+            + "(\(literalStats.builds) build requests, \(literalStats.failures) failures this session)")
         if genericFrames > 0 {
             log("  WARN \(genericFrames)/\(measured) measured frame(s) used the generic pipeline")
         }
@@ -841,19 +855,19 @@ enum MacBenchmarkHarness {
             // integrating during the measurement frames).
             settings.benchFreezeAnimationPhases()
             advanceOrbit()
-            if let cap = renderer.captureBenchmarkBytes(appModel: appModel,
-                                                        width: job.width, height: job.height) {
+            if let cap = await renderer.captureBenchmarkBytes(appModel: appModel, width: job.width,
+                                                              height: job.height, waitForLiterals: waitForLiterals) {
                 let safe = job.name.replacingOccurrences(of: "/", with: "_")
                 let path = (dir as NSString).appendingPathComponent("\(safe).png")
                 try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
                 if writePNG(bytes: cap.bytes, width: job.width, height: job.height,
                             bytesPerRow: cap.bytesPerRow, to: path) {
                     pngPath = path
-                    log("  wrote \(path)")
+                    log("  wrote \(path) (parameter literals \(renderer.usingParameterLiterals ? "on" : "off"))")
                 } else {
                     log("  PNG write FAILED for '\(job.name)'")
                 }
-            }
+            } else { log("  PNG capture FAILED for '\(job.name)'") }
         }
 
         return BenchJobResult(

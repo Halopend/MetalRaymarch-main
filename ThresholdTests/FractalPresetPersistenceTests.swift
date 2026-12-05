@@ -772,6 +772,13 @@ struct FractalPresetPersistenceTests {
         var tw = SpaceWarpOpValue(kind: .twist); tw.axis = SIMD3<Float>(0, 3, 0)
         let pa = packed(tw)
         #expect(abs(pa.axisX) < 1e-5 && abs(pa.axisY - 1.0) < 1e-5 && abs(pa.axisZ) < 1e-5)
+        #expect(pa.p2 == 1)
+        tw.p2 = 1
+        #expect(packed(tw).p2 == -1)
+        var ripple = SpaceWarpOpValue(kind: .ripple)
+        #expect(packed(ripple).p2 == 0)
+        ripple.applyAudioDelta(90, field: .param2)
+        #expect(abs(packed(ripple).p2 - .pi / 2) < 1e-5)
         // Coxeter {4,3} (octahedral): mirror normals packed as n1=(p1,p2), n2=(axisX,axisY).
         // π/4 → cos=sin=1/√2;  n2.y = −cos(π/3)/sin(π/4) = −0.5/(1/√2) = −1/√2;  n2.z = √(1−½) = 1/√2.
         var cox = SpaceWarpOpValue(kind: .coxeter)
@@ -803,6 +810,21 @@ struct FractalPresetPersistenceTests {
         #expect(abs(pbf.p1 - 1.0) < 1e-5)   // fold limit precomputed (max(1,0.01))
         #expect(abs(pbf.p2 - 1.0) < 1e-5)   // toggle flag passes through
         #expect(SpaceWarpKind.boxFold.toggle != nil)
+    }
+
+    @Test("Old unused scalar slots leave distortion controls neutral and new edits survive a round trip")
+    func distortionControlCompatibility() throws {
+        for kind in [SpaceWarpKind.twist, .ripple] {
+            let data = try JSONEncoder().encode(SpaceWarpOpValue(kind: kind))
+            var legacy = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            legacy["p2"] = 35
+            var op = try JSONDecoder().decode(SpaceWarpOpValue.self, from: JSONSerialization.data(withJSONObject: legacy))
+            #expect(op.p2 == 0)
+            op.p2 = kind == .twist ? 1 : -90
+            let saved = try JSONEncoder().encode(op)
+            let restored = try JSONDecoder().decode(SpaceWarpOpValue.self, from: saved)
+            #expect(restored.p2 == op.p2)
+        }
     }
 
     @Test("SpaceWarpStackSimplifier collapses only EXACT-equivalent adjacent ops")
@@ -1135,7 +1157,7 @@ struct SpaceWarpMusicFieldTests {
     func musicFieldsMatchTransform() {
         #expect(SpaceWarpKind.mirror.musicFields == [.strength])                       // no params, no axis
         #expect(SpaceWarpKind.sphereFold.musicFields == [.strength, .param1, .param2]) // two slots, no axis
-        #expect(SpaceWarpKind.ripple.musicFields == [.strength, .param1, .axisX, .axisY, .axisZ]) // slot1 + axis
+        #expect(!SpaceWarpKind.twist.musicFields.contains(.param2)) // discrete handedness
         #expect(SpaceWarpKind.coxeter.musicFields == [.strength, .param1, .param2, .axisZ])
         #expect(SpaceWarpKind.coxeter.musicFieldLabel(.axisZ) == "Source Angle")
         #expect(SpaceWarpKind.coxeter.range(for: .axisZ) == (-Float.pi...Float.pi))
@@ -1143,9 +1165,10 @@ struct SpaceWarpMusicFieldTests {
         // The UI projects this descriptor list directly, so field labels/ranges
         // cannot drift from a transform's authored WarpDescriptor.
         let rippleFields = SpaceWarpKind.ripple.musicFieldDescriptors
-        #expect(rippleFields.map(\.field) == [.strength, .param1, .axisX, .axisY, .axisZ])
+        #expect(rippleFields.map(\.field) == [.strength, .param1, .param2, .axisX, .axisY, .axisZ])
         #expect(rippleFields.first(where: { $0.field == .param1 })?.label == "Frequency")
         #expect(rippleFields.first(where: { $0.field == .param1 })?.range == 0.1...8.0)
+        #expect(rippleFields.first(where: { $0.field == .param2 })?.range == -180...180)
     }
 }
 

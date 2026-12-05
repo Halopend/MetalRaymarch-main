@@ -262,10 +262,12 @@ FORCE_INLINE float marchGuideBallEntry(float3 ro, float3 rd, float3 center, floa
 //    puts surface where the fractal alone is open: a warm start stops where
 //    the ray enters r + 2k, grown until the blend is at least a guide band
 //    clear (outside r + 2k + m the result is d itself or at least 0.75k + m).
-FORCE_INLINE float2 marchGuideHandLimits(float3 ro, float3 rd, constant HandFieldParams& hand, float2 band)
+FORCE_INLINE float2 marchGuideHandLimits(float3 ro, float3 rd, constant HandFieldParams& liveHand, float2 band)
 {
     float2 limits = float2(kMarchGuideOpen);
-    if (!FC_HAS_HANDFIELD_ON || hand.enabled == 0) return limits;
+    if (!FC_HAS_HANDFIELD_ON) return limits;
+    HandFieldParams hand = bakedUniform_handField(liveHand);
+    if (hand.enabled == 0) return limits;
     if (fabs(hand.strength) >= 0.001f) {
         float ballRadius = max(hand.radius * hand.shape.x, 1e-3f);
         float effectRadius = ballRadius * saturate(fabs(hand.strength));

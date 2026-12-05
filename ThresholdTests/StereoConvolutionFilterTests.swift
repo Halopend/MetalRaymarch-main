@@ -119,15 +119,17 @@ struct StereoConvolutionFilterTests {
         }
     }
 
-    @Test(arguments: [1, 3, 5])
-    func filtersEachEyeWithinTheWrittenRegion(kernelSize: Int) async throws {
+    enum BakeMode: CaseIterable { case live, partial, complete }
+
+    @Test(arguments: [1, 3, 5], BakeMode.allCases)
+    func filtersEachEyeWithinTheWrittenRegion(kernelSize: Int, mode: BakeMode) async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let queue = try #require(device.makeCommandQueue())
         let command = try #require(queue.makeCommandBuffer())
         let filter = StereoConvolutionFilter()
         let compiled = try StereoConvolutionFilter.buildPipeline(device: device, format: .rgba16Float)
         filter.installPipeline(compiled, for: .rgba16Float)
-        let pipeline = try #require(filter.preparedPipeline(for: .rgba16Float))
+        var pipeline = try #require(filter.preparedPipeline(for: .rgba16Float))
         let width = 7, height = 6
         let descriptor = MTLTextureDescriptor()
         descriptor.textureType = .type2DArray
@@ -174,10 +176,31 @@ struct StereoConvolutionFilterTests {
         let effect = ConvolutionEffect(enabled: true, strength: 0.5,
                                        kernelSize: kernelSize, kernelText: weights.joined(separator: " "))
         let prepared = try #require(filter.prepare(effect))
+        if mode != .live {
+            var words = [UInt32?](repeating: nil, count: BlitParameterSpecializer.wordCount)
+            prepared.params.capture(for: .stereo, into: &words)
+            if mode == .partial { words[8 + weights.count - 1] = nil }
+            var tracker = ShaderParameterBakeTracker()
+            _ = tracker.update(words, at: 0)
+            let settled = tracker.update(words, at: 2)
+            let plan = try #require(settled)
+            pipeline = try BlitParameterSpecializer.build(device: device, format: .rgba16Float,
+                                                           pass: .stereo, plan: plan)
+        }
         for eye in 0..<2 {
+            var drawEffect = prepared
+            if mode == .partial && eye == 1 {
+                // Reuse exactly the same PSO with a new value in its sole live slot.
+                var params = prepared.params
+                var updatedWeights = Array(repeating: Float.zero, count: weights.count)
+                updatedWeights[weights.count - 1] = 3
+                params.setKernel(updatedWeights)
+                drawEffect = .init(params: params)
+            }
             #expect(StereoConvolutionFilter.encode(commandBuffer: command, source: source, sourceSlice: eye,
                                   destination: output, destinationSlice: 1 - eye,
-                                  region: active, effect: prepared, pipeline: pipeline, clearAlpha: nil))
+                                  region: active, effect: drawEffect, pipeline: pipeline,
+                                  readsParameters: mode != .complete, clearAlpha: nil))
         }
         command.commit()
         await command.completed()
@@ -198,8 +221,9 @@ struct StereoConvolutionFilterTests {
                             let center = Float(inputs[eye][offset + channel])
                             let radius = (kernelSize - 1) / 2
                             let neighbor = (min(y + radius, 3) * width + min(x + radius, 3)) * 4
+                            let gain: Float = mode == .partial && eye == 1 ? 1.5 : 1
                             expected = channel == 3 ? center
-                                : center * 0.5 + Float(inputs[eye][neighbor + channel])
+                                : center * 0.5 + gain * Float(inputs[eye][neighbor + channel])
                         }
                         #expect(abs(Float(actual[offset + channel]) - expected) < 0.002)
                     }

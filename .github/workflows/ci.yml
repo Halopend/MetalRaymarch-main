@@ -32,6 +32,8 @@ jobs:
         run: Scripts/check_no_large_files.sh --all
       - name: Validate mixed-scene metadata
         run: python3 Scripts/mark_mixed_scenes.py --check
+      - name: Validate generated Metal parameter layout
+        run: python3 -B Scripts/generate_baked_uniforms.py --check
       - name: Validate version sync
         run: Scripts/version.sh check
 

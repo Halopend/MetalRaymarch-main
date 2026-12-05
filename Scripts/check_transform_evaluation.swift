@@ -19,6 +19,16 @@ let baselineShader = try baselineIndex.map { try String(contentsOfFile: CommandL
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let shader = try String(contentsOf: root.appendingPathComponent("Threshold/Rendering/Shaders/Common/FractalCommon.h"), encoding: .utf8)
 let header = try String(contentsOf: root.appendingPathComponent("Threshold/Rendering/ShaderTypes.h"), encoding: .utf8)
+let config = try String(contentsOf: root.appendingPathComponent("Threshold/Rendering/Shaders/Common/ShaderConfig.h"), encoding: .utf8)
+let maskStart = config.range(of: "constant int FC_WARP_TYPE_MASK ")!.lowerBound
+let maskEnd = config.range(of: "#define WARP_HAS_GROUPS WARP_HAS(kWarpTypeMaskGroupBit)")!.upperBound
+// This standalone library has a single function constant. An empty specialization
+// exercises the production fallback with all transform kinds and groups available.
+let warpMaskConfig = """
+#define FCIndexWarpTypeMask 0
+// The standalone parity kernels exercise the generic, uniform-driven stack.
+#define bakedWarpOp(table, index) ((table)[(index)])
+""" + "\n" + config[maskStart..<maskEnd]
 let opEnd = header.range(of: "} SpaceWarpOp;")!.upperBound
 let opStart = header[..<opEnd].range(of: "typedef struct", options: .backwards)!.lowerBound
 let start = shader.range(of: "FORCE_INLINE float3 warpAxisNorm")!.lowerBound
@@ -27,6 +37,7 @@ let source = """
 #include <metal_stdlib>
 using namespace metal;
 #define FORCE_INLINE inline __attribute__((always_inline))
+\(warpMaskConfig)
 \(header[opStart..<opEnd])
 \(shader[start..<end])
 kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position_in_grid]]) {
@@ -35,6 +46,8 @@ kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position
     uint sample = id / 22;
     op.strength = float(sample % 9) * 0.31f - 0.31f;
     op.p1 = 0.25f; op.p2 = 1.0f;
+    if (op.type == 0) op.p2 = (sample % 2 == 0) ? 1.0f : -1.0f;
+    if (op.type == 7) op.p2 = float(int(sample % 5) - 2) * M_PI_F / 2.0f;
     float3 axis = normalize(float3(0.3f, 0.8f, -0.4f));
     op.axisX = axis.x; op.axisY = axis.y; op.axisZ = axis.z;
     float3 p = float3(sin(float(sample)*0.71f), cos(float(sample)*0.37f),
@@ -69,12 +82,28 @@ kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position
         }
         pointError = max(pointError, pe); scaleError = max(scaleError, se);
     }
+    // At height one, the Y twist rotates (1,1,0) with opposite handedness.
+    // At height zero, the ripple displacement directly exposes its phase.
+    if ((op.type == 0 || op.type == 7) && op.strength > 0.0f) {
+        op.axisX = 0; op.axisY = 1; op.axisZ = 0;
+        float3 probe = float3(1, op.type == 0 ? 1 : 0, 0);
+        float angle = (sample % 2 == 0 ? 1.5f : -1.5f) * op.strength;
+        float3 expected = op.type == 0
+            ? float3(cos(angle), 1, -sin(angle))
+            : float3(1, op.strength * sin(op.p2), 0);
+        SpaceTransform result = transformWarpOp({probe, 1.0f}, probe, 1.0f, op);
+        pointError = max(pointError, length(result.point - expected));
+    }
     errors[id] = float4(pointError, scaleError, float(op.type), float(sample));
 }
 """
 guard let device = MTLCreateSystemDefaultDevice() else { fatalError("A Metal GPU is required") }
 let library = try device.makeLibrary(source: source, options: nil)
-let pipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "check")!)
+func warpPipeline(_ library: MTLLibrary, name: String) throws -> MTLComputePipelineState {
+    let function = try library.makeFunction(name: name, constantValues: MTLFunctionConstantValues())
+    return try device.makeComputePipelineState(function: function)
+}
+let pipeline = try warpPipeline(library, name: "check")
 let count = 22 * 4096
 let buffer = device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared)!
 let queue = device.makeCommandQueue()!
@@ -152,6 +181,7 @@ let runtimeSource = """
 using namespace metal;
 #define FORCE_INLINE inline __attribute__((always_inline))
 #define FC_HAS_SPACEWARP_ON true
+\(warpMaskConfig)
 \(header[definitionsStart..<opEnd])
 struct FractalParams {
     constant SpaceWarpOp* spaceWarpOps;
@@ -269,7 +299,7 @@ let parityOptions = MTLCompileOptions()
 if #available(macOS 15.0, *) { parityOptions.mathMode = .safe }
 else { parityOptions.fastMathEnabled = false }
 let runtimeLibrary = try device.makeLibrary(source: runtimeSource, options: parityOptions)
-let runtimePipeline = try device.makeComputePipelineState(function: runtimeLibrary.makeFunction(name: "stackCheck")!)
+let runtimePipeline = try warpPipeline(runtimeLibrary, name: "stackCheck")
 
 struct WarpUniform {
     var type: Int32
@@ -285,8 +315,10 @@ try require(MemoryLayout<WarpUniform>.stride == 32, "SpaceWarpOp host ABI must r
 func makeOp(_ type: Int32, _ strength: Float = 0.7) -> WarpUniform {
     var op = WarpUniform(type: type, strength: strength, p1: 0.25, p2: 1)
     switch type {
+    case 0: op.p2 = 1
     case 3: op.p1 = 1; op.p2 = 0
     case 6: op.p1 = .pi / 6
+    case 7: op.p2 = 0
     case 9: op.p1 = 0.8
     case 10: op.p1 = log(2)
     case 11, 18: op.p1 = -0.5; op.p2 = 0.8660254; op.axisX = -0.5773503; op.axisY = 0.8164966; op.axisZ = 0.2
@@ -361,6 +393,9 @@ var hall = mandelbox
 hall[0].p1 = 0.8; hall[0].p2 = 1
 hall[1].p1 = 0.09; hall[1].p2 = 0.81
 stackCases.append(StackCase("group live fold/radius sliders", group(hall, passes: 8, feedback: true)))
+var tube = makeOp(8, 0.65)
+tube.p1 = 0.16; tube.p2 = 0.81
+stackCases.append(StackCase("tube with edited radii", [tube]))
 for passes in [1, 4, 16] {
     // Similar-looking sequences must leave the recognized Mandelbox fast path.
     let circleGroup = group([makeOp(3, 1), makeOp(8, 0.65), makeOp(15, -1.2)], passes: passes, feedback: true)
@@ -436,7 +471,7 @@ if let baselineSource = baselineRuntimeSource {
     var capturePipelines = [MTLComputePipelineState]()
     for capturedSource in [baselineSource, runtimeSource] {
         let library = try device.makeLibrary(source: capturedSource + captureKernel, options: nil)
-        capturePipelines.append(try device.makeComputePipelineState(function: library.makeFunction(name: "stackCapture")!))
+        capturePipelines.append(try warpPipeline(library, name: "stackCapture"))
     }
     var maximum = SIMD4<Float>(repeating: 0)
     var exact = [Int](repeating: 0, count: 4)
@@ -515,11 +550,13 @@ if CommandLine.arguments.contains("--benchmark") {
         }
         """
         let lib = try device.makeLibrary(source: benchmarkSource, options: nil)
-        pipelines.append(try device.makeComputePipelineState(function: lib.makeFunction(name: "stackBench")!))
+        pipelines.append(try warpPipeline(lib, name: "stackBench"))
     }
     let workloads = [
         StackCase("twist", [makeOp(0, 0.8)]),
         StackCase("bend", [makeOp(1, 0.8)]),
+        StackCase("sphere fold", [hall[1]]),
+        StackCase("tube fold", [tube]),
         StackCase("scale-repeat", [makeOp(10, 0.8)]),
         StackCase("mixed 8-op stack", mixed),
         StackCase("box/sphere/scale ×8", group(mandelbox, passes: 8, feedback: true)),

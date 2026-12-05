@@ -10,6 +10,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
+python3 -B Scripts/generate_baked_uniforms.py --check
 
 DEFAULT_OUT_DIR="${DERIVED_FILE_DIR:-$REPO_ROOT/.build/Generated}"
 OUT_FILE="$DEFAULT_OUT_DIR/EmbeddedMetalSources.swift"
@@ -76,6 +77,7 @@ for path in paths:
 print('    static let shaderBuildFingerprint = "' + digest.hexdigest() + '"\n')
 PYHASH
 
+    python3 "$REPO_ROOT/Scripts/shader_parameter_layout.py"
     emit_block "shaderTypesH"               "Threshold/Rendering/ShaderTypes.h"
     emit_block "fractalFormulaCommonH"      "Threshold/Formulas/FractalFormulaCommon.h"
     emit_block "fractalFormulasH"           "Threshold/Formulas/FractalFormulas.h"

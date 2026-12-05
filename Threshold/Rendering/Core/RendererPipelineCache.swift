@@ -225,6 +225,22 @@ extension Renderer {
         FragmentPipelineIdentity.mainPass(for: settings)
     }
 
+    /// Selection runs after updateGameState has written the acquired ring slot.
+    /// Both eyes must agree on every literal in a vertex-amplified draw.
+    func literalFragmentPipeline(settings: RenderSettingsSnapshot, eyeCount: Int) -> MTLRenderPipelineState? {
+        guard settings.bakeStableShaderParameters else { return nil }
+        let plan = parameterBakeTracker.observe(uniforms.pointee.uniforms.0,
+                                                second: eyeCount > 1 ? uniforms.pointee.uniforms.1 : nil,
+                                                settings: settings, at: CACurrentMediaTime())
+        guard lastSelectedVariant == "exact", let identity = lastSelectedIdentity, let plan else { return nil }
+        let key = identity.cacheKey + "_LB" + plan.cacheKey
+        if let ready = literalPipelineCache[key] { return ready }
+        if pendingPipelineBuildKeys.count == 0 {
+            enqueueBackgroundPipelineBuild(cacheKey: key, identity: identity, bakePlan: plan)
+        }
+        return nil
+    }
+
     private func acceptsCompletedCustomPipelineBuild(forKey key: String) -> Bool {
         guard key.hasPrefix("CX") else { return true }
         guard let activeHash = frameShaderBinding?.hash else { return false }
@@ -241,7 +257,8 @@ extension Renderer {
     /// Inserts a built render pipeline into the cache. Callable from the
     /// Renderer actor only; the background-build helper hops back here once
     /// compilation finishes.
-    func insertBuiltRenderPipeline(_ pipeline: MTLRenderPipelineState, ticket: PipelineBuildRegistry.Ticket) {
+    func insertBuiltRenderPipeline(_ pipeline: MTLRenderPipelineState, ticket: PipelineBuildRegistry.Ticket,
+                                   parameterLiterals: Bool = false) {
         let key = ticket.key
         let completion = pendingPipelineBuildKeys.complete(ticket)
         guard completion != .unknown else { return }
@@ -250,6 +267,10 @@ extension Renderer {
         renderPipelineBuildRetryStates.removeValue(forKey: key)
         guard acceptsCompletedCustomPipelineBuild(forKey: key) else {
             if RENDERER_DEBUG { print("⏭️ [Pipeline] Dropped stale async custom render pipeline: \(key)") }
+            return
+        }
+        if parameterLiterals {
+            literalPipelineCache[key] = pipeline
             return
         }
         pipelineCache[key] = pipeline
@@ -336,7 +357,8 @@ extension Renderer {
     @discardableResult
     fileprivate func enqueueBackgroundPipelineBuild(
         cacheKey: String,
-        identity: FragmentPipelineIdentity
+        identity: FragmentPipelineIdentity,
+        bakePlan: ShaderParameterBakePlan? = nil
     ) -> Task<Void, Never>? {
         guard !hasStopped else { return nil }
         if pendingPipelineBuildKeys.contains(cacheKey) {
@@ -361,7 +383,7 @@ extension Renderer {
             cacheKey.hasPrefix("CX") ? frameShaderBinding?.library : nil
         // PipelineBinaryArchive is Sendable + internally locked, so it crosses
         // safely into the detached build.
-        let archiveTask = pipelineArchiveTask()
+        let archiveTask = bakePlan == nil ? pipelineArchiveTask() : nil
 
         let buildTask = Task.detached(priority: .utility) { [weak self] in
             guard !Task.isCancelled else { return }
@@ -374,9 +396,10 @@ extension Renderer {
                     identity: identity,
                     fragmentFunctionName: fragmentName,
                     library: customLibrary,
-                    archive: await archiveTask.value
+                    archive: await archiveTask?.value,
+                    bakePlan: bakePlan
                 )
-                await self?.insertBuiltRenderPipeline(pipeline, ticket: ticket)
+                await self?.insertBuiltRenderPipeline(pipeline, ticket: ticket, parameterLiterals: bakePlan != nil)
             } catch {
                 if RENDERER_DEBUG {
                     print("❌ [Pipeline] Background build failed for \(cacheKey): \(error)")

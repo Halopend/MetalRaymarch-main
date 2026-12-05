@@ -14,7 +14,7 @@
 FORCE_INLINE half3 sampleGradient(float t, constant float4 *stops, int stopCount, float smoothing, bool loopSmooth = false)
 {
     if (stopCount <= 0) return half3(1.0h);
-    if (stopCount == 1) return half3(stops[0].xyz);
+    if (stopCount == 1) return half3(bakedGradientStop(stops, 0).xyz);
 
     // Clamp t to valid range
     t = saturate(t);
@@ -26,8 +26,8 @@ FORCE_INLINE half3 sampleGradient(float t, constant float4 *stops, int stopCount
 
         // Map t into the ring: each stop occupies a segment, plus one extra
         // wrap-around segment from the last stop back to the first.
-        float firstPos = stops[0].w;
-        float lastPos = stops[stopCount - 1].w;
+        float firstPos = bakedGradientStop(stops, 0).w;
+        float lastPos = bakedGradientStop(stops, stopCount - 1).w;
 
         // Compute total span including wrap-around gap
         // The wrap segment goes from lastPos to (1.0 + firstPos) in unwrapped space
@@ -39,21 +39,21 @@ FORCE_INLINE half3 sampleGradient(float t, constant float4 *stops, int stopCount
             float d = (t >= lastPos) ? (t - lastPos) : (t + 1.0f - lastPos);
             float localT = (wrapGap > 0.0f) ? (d / wrapGap) : 0.0f;
             float smoothT = mix(localT, localT * localT * (3.0f - 2.0f * localT), smoothing);
-            return mix(half3(stops[stopCount - 1].xyz), half3(stops[0].xyz), half(smoothT));
+            return mix(half3(bakedGradientStop(stops, stopCount - 1).xyz), half3(bakedGradientStop(stops, 0).xyz), half(smoothT));
         }
 
         // Otherwise, find surrounding stops normally (between first and last)
         for (int i = 0; i < stopCount - 1; i++) {
-            if (t >= stops[i].w && t <= stops[i + 1].w) {
-                float range = stops[i + 1].w - stops[i].w;
-                float localT = (range > 0.0f) ? (t - stops[i].w) / range : 0.0f;
+            if (t >= bakedGradientStop(stops, i).w && t <= bakedGradientStop(stops, i + 1).w) {
+                float range = bakedGradientStop(stops, i + 1).w - bakedGradientStop(stops, i).w;
+                float localT = (range > 0.0f) ? (t - bakedGradientStop(stops, i).w) / range : 0.0f;
                 float smoothT = mix(localT, localT * localT * (3.0f - 2.0f * localT), smoothing);
-                return mix(half3(stops[i].xyz), half3(stops[i + 1].xyz), half(smoothT));
+                return mix(half3(bakedGradientStop(stops, i).xyz), half3(bakedGradientStop(stops, i + 1).xyz), half(smoothT));
             }
         }
 
         // Fallback: return last stop
-        return half3(stops[stopCount - 1].xyz);
+        return half3(bakedGradientStop(stops, stopCount - 1).xyz);
     }
 
     // Non-looping: original behavior
@@ -62,7 +62,7 @@ FORCE_INLINE half3 sampleGradient(float t, constant float4 *stops, int stopCount
     int upper = stopCount - 1;
 
     for (int i = 0; i < stopCount - 1; i++) {
-        if (t >= stops[i].w && t <= stops[i + 1].w) {
+        if (t >= bakedGradientStop(stops, i).w && t <= bakedGradientStop(stops, i + 1).w) {
             lower = i;
             upper = i + 1;
             break;
@@ -70,17 +70,17 @@ FORCE_INLINE half3 sampleGradient(float t, constant float4 *stops, int stopCount
     }
 
     // Handle edge cases
-    if (t <= stops[0].w) return half3(stops[0].xyz);
-    if (t >= stops[stopCount - 1].w) return half3(stops[stopCount - 1].xyz);
+    if (t <= bakedGradientStop(stops, 0).w) return half3(bakedGradientStop(stops, 0).xyz);
+    if (t >= bakedGradientStop(stops, stopCount - 1).w) return half3(bakedGradientStop(stops, stopCount - 1).xyz);
 
     // Interpolate between surrounding stops
-    float range = stops[upper].w - stops[lower].w;
-    float localT = (range > 0.0f) ? (t - stops[lower].w) / range : 0.0f;
+    float range = bakedGradientStop(stops, upper).w - bakedGradientStop(stops, lower).w;
+    float localT = (range > 0.0f) ? (t - bakedGradientStop(stops, lower).w) / range : 0.0f;
 
     // Apply smoothstep for smooth transitions when smoothing > 0
     float smoothT = mix(localT, localT * localT * (3.0f - 2.0f * localT), smoothing);
 
-    return mix(half3(stops[lower].xyz), half3(stops[upper].xyz), half(smoothT));
+    return mix(half3(bakedGradientStop(stops, lower).xyz), half3(bakedGradientStop(stops, upper).xyz), half(smoothT));
 }
 
 // Compute the mapping value based on the selected color mapping mode
@@ -234,9 +234,10 @@ FORCE_INLINE OrbitCache makeEmptyOrbitCache() {
 // edge-AA sample, both of which fill the cache.
 // Supports all color modes including neon
 __attribute__((noinline))
-half3 ColourWithScheme(float3 pos, float colorMix, constant ColorSchemeParams& scheme,
+half3 ColourWithScheme(float3 pos, float colorMix, constant ColorSchemeParams& liveScheme,
                        float trap, int trapIter, float3 trapPos, int steps)
 {
+    ColorSchemeParams scheme = bakedUniform_colorScheme(liveScheme);
     // === NEON MODE CHECK ===
     // Use function constant when defined to eliminate neon code path entirely
     const bool neonEnabled = is_function_constant_defined(FC_NEON_MODE_ENABLED)
@@ -258,7 +259,7 @@ half3 ColourWithScheme(float3 pos, float colorMix, constant ColorSchemeParams& s
             colorMix
         );
 
-        half3 gradColor = sampleGradient(mappingT, scheme.gradientStops, scheme.gradientStopCount, scheme.gradientSmoothing, scheme.gradientLoopSmooth != 0);
+        half3 gradColor = sampleGradient(mappingT, liveScheme.gradientStops, scheme.gradientStopCount, scheme.gradientSmoothing, scheme.gradientLoopSmooth != 0);
 
         // If neon mode is also active, blend gradient with neon
         if (neonEnabled && scheme.neonIntensity > 0.01f) {

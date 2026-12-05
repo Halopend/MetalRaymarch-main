@@ -168,6 +168,44 @@ struct SpaceWarpStackIntegrityTests {
         #expect(settings.spaceWarpStack == [first, second, trailingScale])
     }
 
+    @Test("Cached operand baking matches a fresh pack across modulation and layout changes")
+    func bakedOperandsFollowLiveFields() {
+        let settings = RenderSettings()
+        var authored = warpGroup([warpOp(.coxeter), warpOp(.ripple)], iterations: 3)
+        authored.append(warpOp(.scaleRepeat))
+        settings.spaceWarpStack = authored
+
+        func check(_ offsets: [SpaceWarpFieldKey: Float]) {
+            settings.setSpaceWarpAudioOffsets(offsets)
+            var effective = authored
+            for (key, delta) in offsets { effective[key.slot].applyAudioDelta(delta, field: key.field) }
+            var fresh = cSpaceWarpStack(from: effective)
+            var cached = settings.snapshot().spaceWarpStack
+            let exact = withUnsafeBytes(of: &fresh) { expected in
+                withUnsafeBytes(of: &cached) { expected.elementsEqual($0) }
+            }
+            #expect(exact)
+        }
+
+        check([:])
+        for field in [SpaceWarpField.strength, .param1, .param2, .axisZ] {
+            check([SpaceWarpFieldKey(slot: 0, field: field): -0.7])
+        }
+        check([SpaceWarpFieldKey(slot: 1, field: .param2): 90])
+        check([SpaceWarpFieldKey(slot: 1, field: .param2): -45])
+        check([SpaceWarpFieldKey(slot: 0, field: .strength): -1,
+               SpaceWarpFieldKey(slot: 1, field: .axisX): 0.6,
+               SpaceWarpFieldKey(slot: 2, field: .param1): 0.2])
+        check([:])
+        authored.reverse()
+        authored[2] = warpOp(.offsetFold, axis: SIMD3(-0.0, 0.3, -0.5))
+        settings.spaceWarpStack = authored
+        check([:])
+        authored[2].axis.x = 0
+        settings.spaceWarpStack = authored
+        check([:])
+    }
+
     @Test("A recurrence retains zero-strength children and its feedback marker")
     func recurrenceSliderAtZeroKeepsFeedback() {
         let settings = RenderSettings()
@@ -551,6 +589,11 @@ struct SpaceWarpStackIntegrityTests {
             let silentFrame = settings.snapshot()
             #expect(silentFrame.spaceWarpStack.count == 0)
             #expect(silentFrame.spaceWarpTypeMask == twist.spaceWarpTypeMask)
+            #expect(FragmentPipelineIdentity(settings: silentFrame, iterations: 10, neon: false).cacheKey == twistIdentity.cacheKey)
+            var silentPreset = FractalPreset.fromSettings(settings, name: "Silent twist")
+            silentPreset.spaceWarpOps = nil // only the canonical scene supplies the stack
+            #expect(FragmentPipelineIdentity(preset: silentPreset).spaceWarp)
+            #expect(FragmentPipelineIdentity(preset: silentPreset).warpTypeMask == twist.spaceWarpTypeMask)
 
             settings.spaceWarpStack = warpGroup([SpaceWarpOpValue(kind: .boxFold),
                                                  SpaceWarpOpValue(kind: .sphereFold),

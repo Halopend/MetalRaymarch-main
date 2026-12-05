@@ -711,11 +711,23 @@ extension ContentView {
     private var fractalAccelerationSection: some View {
         // Keep the toggle controls in two equal columns.
         let twoCol = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
+        let baking = ParameterCatalog.bakeStableShaderParameters
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: AppIcons.boltFill).foregroundStyle(.cyan)
                 Text("Acceleration").font(.headline)
             }
+
+            Toggle(isOn: Binding(get: { baking.read(cache) }, set: { baking.write(cache, $0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(baking.name)
+                    Text("Compile settled values directly into the shader. Turn off for the original uniform reads and floating-point rounding.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+            .tint(.cyan)
 
             CompactValueSlider(
                 title: "Cone Marching",

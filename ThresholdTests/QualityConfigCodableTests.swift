@@ -17,6 +17,24 @@ import Foundation
 @Suite("QualityConfig — raymarch accelerator persistence")
 struct QualityConfigCodableTests {
 
+    @Test("Stable shader baking defaults on and the device's choice survives restoration")
+    func shaderBakingPreference() throws {
+        let decoder = JSONDecoder()
+        let legacy = try decoder.decode(QualityConfig.self, from: Data("{}".utf8))
+        #expect(legacy.bakeStableShaderParameters)
+        let settings = RenderSettings()
+        let saved = try settings.withPersistenceSuppressed {
+            settings.bakeStableShaderParameters = false
+            return try JSONEncoder().encode(settings.qualityConfig)
+        }
+        let restored = try decoder.decode(QualityConfig.self, from: saved)
+        settings.qualityConfig = restored
+        #expect(!settings.snapshot().deviceQuality.bakeStableShaderParameters)
+        let scene = try JSONEncoder().encode(SceneQualityState(restored))
+        let object = try #require(JSONSerialization.jsonObject(with: scene) as? [String: Any])
+        #expect(object["bakeStableShaderParameters"] == nil)
+    }
+
     @Test("The platform minimum survives quality persistence and live restoration")
     func minimumResolutionRoundTrip() throws {
         #if os(iOS)

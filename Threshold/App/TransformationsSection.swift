@@ -3,15 +3,10 @@
 //  Threshold
 //
 //  Editor for the composable domain-transform STACK (`RenderSettings.spaceWarpStack`).
-//  Open the direct-use catalog, then group a contiguous series into an iterated
-//  loop, reorder them (order =
-//  order of application), enable/disable,
-//  and tune each instance's own parameters. Multiple of the SAME kind can be stacked. EVERY edit — structural
-//  or slider —
-//  is a live uniform write: the GPU renders the stack via a count-driven runtime
-//  loop (`spaceWarpStackTransform` in Shaders.metal) repacked each frame by
-//  `cSpaceWarpStack`, so nothing ever recompiles a shader. The GPU early-outs to
-//  zero cost when the stack is empty. Catalog + model live in SpaceWarpStackModel.swift.
+//  Order determines the sequence of application. A group can repeat that
+//  sequence and optionally add its input point back after each pass.
+//  Slider and music edits flow through uniforms. RenderSettings caches the
+//  packed stack between edits. Catalog and model live in SpaceWarpStackModel.swift.
 //
 
 import SwiftUI
@@ -835,7 +830,6 @@ struct TransformationsSection: View {
     private func groupCardBody(groupID: UUID, range: Range<Int>,
                                snapshot: [SpaceWarpOpValue]) -> some View {
         let first = snapshot[range.lowerBound]
-        let fallbackIterations = first.effectiveGroupIterations
         let passes = first.effectiveGroupIterations
         let mode = first.effectiveGroupMode
         let children = range.map { snapshot[$0] }
@@ -894,11 +888,13 @@ struct TransformationsSection: View {
                     Stepper(value: Binding(
                         get: {
                             cache.spaceWarpStack.first(where: { $0.groupID == groupID })?
-                                .effectiveGroupIterations ?? fallbackIterations
+                                .effectiveGroupIterations ?? passes
                         },
-                        set: { updateGroupIterations(groupID, iterations: $0) }),
+                        set: { count in
+                            updateGroup(groupID) { $0.groupIterations = count }
+                        }),
                         in: 1...Int(kMaxSpaceWarpGroupIterations)) {
-                        Text("\(cache.spaceWarpStack.first(where: { $0.groupID == groupID })?.effectiveGroupIterations ?? fallbackIterations)")
+                        Text("\(passes)")
                             .font(.caption.monospacedDigit().weight(.semibold))
                     }
                     .fixedSize()
@@ -908,6 +904,20 @@ struct TransformationsSection: View {
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(transformWork > 32 ? .orange : .secondary)
                 }
+                Toggle("Add group input after each pass", isOn: Binding(
+                    get: {
+                        let live = cache.spaceWarpStack.first { $0.groupID == groupID }
+                        return (live?.effectiveGroupMode ?? mode) == .mandelboxRecurrence
+                    },
+                    set: { addInput in
+                        updateGroup(groupID) {
+                            $0.groupMode = addInput ? .mandelboxRecurrence : .repeatOutput
+                        }
+                    }
+                ))
+                .font(.caption)
+                .toggleStyle(.switch)
+                .controlSize(.small)
             } else {
                 Label("Map every unknown step to edit this group", systemImage: "lock")
                     .font(.caption2)
@@ -1496,14 +1506,13 @@ struct TransformationsSection: View {
         refresh &+= 1
     }
 
-    private func updateGroupIterations(_ groupID: UUID, iterations: Int) {
+    private func updateGroup(_ groupID: UUID, _ mutate: (inout SpaceWarpOpValue) -> Void) {
         var arr = cache.spaceWarpStack
         let members = arr.filter { $0.groupID == groupID }
         guard !members.isEmpty,
               members.allSatisfy(isOpRevealed) else { return }
-        let clamped = min(max(iterations, 1), Int(kMaxSpaceWarpGroupIterations))
         for index in arr.indices where arr[index].groupID == groupID {
-            arr[index].groupIterations = clamped
+            mutate(&arr[index])
         }
         cache.replaceSpaceWarpStack(arr)
         refresh &+= 1

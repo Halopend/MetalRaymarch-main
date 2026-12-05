@@ -6,6 +6,86 @@ import Testing
 
 @Suite("Fragment feature specialization", .serialized)
 struct FragmentSpecializationTests {
+    @Test("Shader literals override poisoned uniform bytes while adjacent live values still update")
+    func sceneParameterLiteralReads() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let queue = try #require(device.makeCommandQueue())
+        let probe = """
+        kernel void readParameterBake(constant Uniforms& u [[buffer(0)]],
+                                      device float* output [[buffer(1)]],
+                                      uint index [[thread_position_in_grid]]) {
+            FormulaParams formula = SCENE_PARAM(u, formulaParams);
+            float4 stop = bakedGradientStop(u.colorScheme.gradientStops, index);
+            SpaceWarpOp warp = bakedWarpOp(u.spaceWarpStack.ops, index);
+            ScenePrimitiveGPU shape = bakedScenePrimitive(u.sceneFields.scenePrimitives, index);
+            HandFieldParams hand = bakedUniform_handField(u.handField);
+            output += index * 10;
+            output[0] = SCENE_PARAM(u, fractalScale);
+            output[1] = formula.params[index];
+            output[2] = formula.rotMatrix1[0][index];
+            output[3] = stop.x;
+            output[4] = stop.y;
+            output[5] = warp.strength;
+            output[6] = warp.p1;
+            output[7] = shape.positionScale.x;
+            output[8] = hand.strength;
+            output[9] = hand.leftHand.x;
+        }
+        """
+        let source = try CustomShaderCompiler.synthesizeSource(fractal: nil, spaceWarp: nil, profile: .fragment)
+        // This compute test needs the production ABI and parameter accessors only.
+        // Compiling every bundled formula and fragment entry point adds substantial
+        // Metal compiler work; the render parity test below exercises those paths.
+        let formulas = try #require(source.range(of: "namespace BundledFormulas {"))
+        let library = try await device.makeLibrary(source: String(source[..<formulas.lowerBound]) + "\n" + probe, options: nil)
+        var original = Uniforms()
+        original.fractalScale = 3
+        original.formulaParams.params.0 = 4
+        original.formulaParams.rotMatrix1.columns.0.x = 5
+        original.colorScheme.gradientStops.0.x = 6
+        original.spaceWarpStack.ops.0.strength = 7
+        original.sceneFields.scenePrimitives.0.positionScale.x = 8
+        original.handField.strength = 9
+        let words = ShaderParameterLayout.capture(original)
+        let constants = MTLFunctionConstantValues()
+        // The seven distinctive values above are baked; every other word remains live.
+        ShaderParameterLayout.apply(words.map { bits in
+            guard let bits, (3...9).contains(Float(bitPattern: bits)) else { return nil }
+            return bits
+        }, to: constants)
+        let function = try await library.makeFunction(name: "readParameterBake", constantValues: constants)
+        let pipeline = try await device.makeComputePipelineState(function: function)
+        let output = try #require(device.makeBuffer(length: 20 * MemoryLayout<Float>.stride, options: .storageModeShared))
+
+        for driving: Float in [11, 17] {
+            var live = Uniforms() // every baked word now contains zero in the bound buffer
+            live.formulaParams.params.1 = driving
+            live.formulaParams.rotMatrix1.columns.0.y = driving
+            live.colorScheme.gradientStops.0.y = driving
+            live.colorScheme.gradientStops.1.x = driving
+            live.spaceWarpStack.ops.0.p1 = driving
+            live.spaceWarpStack.ops.1.strength = driving
+            live.sceneFields.scenePrimitives.1.positionScale.x = driving
+            live.handField.leftHand.x = driving
+            let command = try #require(queue.makeCommandBuffer())
+            let encoder = try #require(command.makeComputeCommandEncoder())
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBytes(&live, length: MemoryLayout<Uniforms>.stride, index: 0)
+            encoder.setBuffer(output, offset: 0, index: 1)
+            encoder.dispatchThreads(MTLSize(width: 2, height: 1, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: 2, height: 1, depth: 1))
+            encoder.endEncoding()
+            await withCheckedContinuation { done in
+                command.addCompletedHandler { _ in done.resume() }
+                command.commit()
+            }
+            try #require(command.status == .completed)
+            let values = UnsafeBufferPointer(start: output.contents().assumingMemoryBound(to: Float.self), count: 20)
+            #expect(Array(values.prefix(10)) == [3, 4, 5, 6, driving, 7, driving, 8, 9, driving])
+            #expect(Array(values.suffix(10)) == [3, driving, driving, driving, 0, driving, 0, driving, 9, driving])
+        }
+    }
+
     @Test("Every feature gate changes identity; preset fallbacks leave device gates dynamic")
     func identityAndPrewarm() {
         let settings = RenderSettings()
@@ -119,8 +199,14 @@ struct FragmentSpecializationTests {
                 var pair = UniformsArray(uniforms: (uniforms, right))
                 let input = try #require(device.makeBuffer(bytes: &pair, length: MemoryLayout<UniformsArray>.stride, options: .storageModeShared))
                 var results: [[SIMD4<Float>]] = []
-                for identity in [baseline, exact] {
-                    let function = try await library.makeFunction(name: "featureParity", constantValues: identity.makeConstants())
+                var variants = [baseline.makeConstants(), exact.makeConstants()]
+                if mask == 0 || mask == 14 {
+                    let literals = exact.makeConstants()
+                    ShaderParameterLayout.apply(ShaderParameterLayout.capture(uniforms, second: right), to: literals)
+                    variants.append(literals)
+                }
+                for constants in variants {
+                    let function = try await library.makeFunction(name: "featureParity", constantValues: constants)
                     let descriptor = MTLRenderPipelineDescriptor()
                     descriptor.vertexFunction = library.makeFunction(name: "parityVertex")
                     descriptor.fragmentFunction = function
@@ -174,12 +260,14 @@ struct FragmentSpecializationTests {
                 }
 
                 var maxColor: Float = 0, maxDepth: Float = 0
-                for i in 0..<1024 {
-                    for lane in 0..<4 {
-                        try #require(results[0][i][lane].isFinite && results[1][i][lane].isFinite)
-                        let delta = abs(results[0][i][lane] - results[1][i][lane])
-                        if i.isMultiple(of: 2) { maxColor = max(maxColor, delta) }
-                        else { maxDepth = max(maxDepth, delta) }
+                for variant in results.dropFirst() {
+                    for i in results[0].indices {
+                        for lane in 0..<4 {
+                            try #require(results[0][i][lane].isFinite && variant[i][lane].isFinite)
+                            let delta = abs(results[0][i][lane] - variant[i][lane])
+                            if i.isMultiple(of: 2) { maxColor = max(maxColor, delta) }
+                            else { maxDepth = max(maxDepth, delta) }
+                        }
                     }
                 }
                 baselineImages[mask] = results[0]

@@ -121,12 +121,13 @@ extension Renderer {
                                          identity: FragmentPipelineIdentity?,
                                          fragmentFunctionName: String = "fragmentShader",
                                          library: MTLLibrary? = nil,
-                                         archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
+                                         archive: PipelineBinaryArchive? = nil,
+                                         bakePlan: ShaderParameterBakePlan? = nil) throws -> MTLRenderPipelineState {
         try buildSpecializedPipeline(
             device: device, target: CompositorRenderTarget(layerRenderer: layerRenderer),
             rasterSampleCount: rasterSampleCount, mtlVertexDescriptor: mtlVertexDescriptor,
             identity: identity, fragmentFunctionName: fragmentFunctionName,
-            library: library, archive: archive)
+            library: library, archive: archive, bakePlan: bakePlan)
     }
 
     static func buildSpecializedPipeline(device: MTLDevice,
@@ -136,14 +137,19 @@ extension Renderer {
                                          identity: FragmentPipelineIdentity?,
                                          fragmentFunctionName: String = "fragmentShader",
                                          library: MTLLibrary? = nil,
-                                         archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
+                                         archive: PipelineBinaryArchive? = nil,
+                                         bakePlan: ShaderParameterBakePlan? = nil) throws -> MTLRenderPipelineState {
+        let constants = mainPassConstants(identity: identity)
+        if let bakePlan {
+            ShaderParameterLayout.apply(bakePlan.words, to: constants)
+        }
         return try buildRenderPipelineWithDevice(
             device: device,
             target: target,
             rasterSampleCount: rasterSampleCount,
             mtlVertexDescriptor: mtlVertexDescriptor,
             fragmentFunctionName: fragmentFunctionName,
-            functionConstants: mainPassConstants(identity: identity),
+            functionConstants: constants,
             library: library,
             archive: archive
         )

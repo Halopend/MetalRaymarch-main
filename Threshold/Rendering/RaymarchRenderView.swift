@@ -95,6 +95,7 @@ extension CustomShaderSession {
                         builder: ViewportSpecializedPipelineBuilder,
                         renderSettings: RenderSettings) async -> String {
         cache.evict(prefix: "")                       // drop ALL specialized pipelines
+        builder.literalCache.evict(prefix: "")
         await compiler(for: device).evictAll()  // force a true source recompile
 
         guard formula != nil || renderSettings.surfaceEffect.customEffect != nil else {
@@ -584,6 +585,12 @@ final class ViewportRenderer {
     private let mesh: MTKMesh
     private let meshBindings: [CachedMeshBinding]
     private let uniformBuffers: [MTLBuffer]
+    private let blitSpecializer = BlitParameterSpecializer(.mono)
+    private var parameterBakeTracker = ShaderParameterBakeTracker()
+    private(set) var usingParameterLiterals = false
+    var parameterLiteralStatistics: ViewportSpecializedPipelineCache.Statistics {
+        specializedPipelineBuilder.literalCache.statistics
+    }
     /// Per-frame GPU atomic counters
     /// [stepSum, hitCount] for live step profiling,
     /// ringed alongside `uniformBuffers` so the completion handler can read a slot
@@ -805,7 +812,7 @@ final class ViewportRenderer {
         // background generic-pipeline build a chance to land first.
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil else { return nil }
         guard let commandBuffer = commandQueue.makeCommandBuffer() else { return nil }
-        guard let pipeline = resolveActivePipeline(appModel: appModel) else { return nil }
+        guard let pipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else { return nil }
         let descriptor = makeOffscreenRenderPassDescriptor(color: color, depth: depth)
         guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: descriptor, pipeline: pipeline,
                                  uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else { return nil }
@@ -859,14 +866,12 @@ final class ViewportRenderer {
     /// pinned to a fixed value for this frame so captures are phase-deterministic
     /// (color cycling otherwise lands at a run-dependent phase → bogus diffs). Not
     /// on the perf hot path — allocates per call.
-    func captureBenchmarkBytes(appModel: AppModel, width: Int, height: Int)
-        -> (bytes: Data, bytesPerRow: Int)? {
+    @MainActor
+    func captureBenchmarkBytes(appModel: AppModel, width: Int, height: Int, waitForLiterals: Bool)
+        async -> (bytes: Data, bytesPerRow: Int)? {
         guard width > 0, height > 0 else { return nil }
         benchFixedTime = 5.0
         defer { benchFixedTime = nil }
-        // A warm-started frame depends on the frames before it; the capture is
-        // the perf gate's reference image, so it starts every ray cold.
-        if !MarchGuide.warmCaptures { marchGuide.invalidate() }
         drawableSize = CGSize(width: width, height: height)
         let cd = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: colorPixelFormat, width: width, height: height, mipmapped: false)
@@ -877,8 +882,17 @@ final class ViewportRenderer {
         dd.usage = [.renderTarget]
         dd.storageMode = .private
         guard let color = device.makeTexture(descriptor: cd),
-              let depth = device.makeTexture(descriptor: dd),
-              encodeBenchmarkPass(color: color, depth: depth, appModel: appModel) != nil else { return nil }
+              let depth = device.makeTexture(descriptor: dd) else { return nil }
+        // Pinning the capture phases can invalidate the timed run's literals.
+        // Only return a baked reference image once its own values are compiled.
+        let deadline = CACurrentMediaTime() + 120
+        while true {
+            if !MarchGuide.warmCaptures { marchGuide.invalidate() }
+            guard encodeBenchmarkPass(color: color, depth: depth, appModel: appModel) != nil else { return nil }
+            if !waitForLiterals || usingParameterLiterals { break }
+            guard CACurrentMediaTime() < deadline, !Task.isCancelled else { return nil }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
 
         let bytesPerRow = width * 4
         var data = Data(count: bytesPerRow * height)
@@ -1154,6 +1168,14 @@ final class ViewportRenderer {
             deferEdgeDetection: didUpscale
         )
 
+        let selectedBlit = (temporalPass != nil || spatialPass != nil || needsOutputFilter)
+            ? blitPipelineState.map {
+                blitSpecializer.select(params: blitParams, fallback: $0,
+                                       format: blitDestination.pixelFormat,
+                                       now: ProcessInfo.processInfo.systemUptime,
+                                       bakingEnabled: sceneFrame.settings.bakeStableShaderParameters)
+            } : nil
+
         // Step profiling: zero this slot's counters before the GPU accumulates
         // into them, then read back the converged-ray average once the frame
         // completes. When off we still bind the buffer (the shader argument is
@@ -1195,14 +1217,14 @@ final class ViewportRenderer {
         }
         #endif
 
-        guard let activePipeline = resolveActivePipeline(appModel: appModel) else {
+        guard let activePipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
             // Cannot happen after the top-of-frame guard, but keep the in-flight
             // gate balanced: the completed handler above signals on commit.
             commandBuffer.commit()
             return
         }
 
-        if let temporalPass, let blitPipelineState, let motionPipelineState {
+        if let temporalPass, let selectedBlit, let motionPipelineState {
             // 1. Raymarch into the low-resolution offscreen target. Depth is
             //    stored (not discarded) so the motion pass + scaler can read it.
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: temporalPass.color,
@@ -1250,18 +1272,16 @@ final class ViewportRenderer {
                 commandBuffer.commit()
                 return
             }
-            blitEncoder.setRenderPipelineState(blitPipelineState)
+            blitEncoder.setRenderPipelineState(selectedBlit.pipeline)
             blitEncoder.setFragmentTexture(temporalPass.output, index: 0)
-            blitEncoder.setFragmentBytes(
-                &blitParams,
-                length: MemoryLayout<ViewportBlitParams>.stride,
-                index: 0
-            )
+            if selectedBlit.readsParameters {
+                blitEncoder.setFragmentBytes(&blitParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
+            }
             blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             blitEncoder.endEncoding()
 
             wasTemporalActive = true
-        } else if let spatialPass, let blitPipelineState {
+        } else if let spatialPass, let selectedBlit {
             // 1. Raymarch into the low-resolution offscreen target.
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: spatialPass.color,
                                                                         depth: spatialPass.depth)
@@ -1285,18 +1305,16 @@ final class ViewportRenderer {
                 commandBuffer.commit()
                 return
             }
-            blitEncoder.setRenderPipelineState(blitPipelineState)
+            blitEncoder.setRenderPipelineState(selectedBlit.pipeline)
             blitEncoder.setFragmentTexture(spatialPass.output, index: 0)
-            blitEncoder.setFragmentBytes(
-                &blitParams,
-                length: MemoryLayout<ViewportBlitParams>.stride,
-                index: 0
-            )
+            if selectedBlit.readsParameters {
+                blitEncoder.setFragmentBytes(&blitParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
+            }
             blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             blitEncoder.endEncoding()
 
             wasTemporalActive = false
-        } else if needsOutputFilter, let blitPipelineState,
+        } else if needsOutputFilter, let selectedBlit,
                   let sourceTexture = ensureNativePostProcessTexture(for: drawable),
                   let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height) {
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: sourceTexture, depth: depth)
@@ -1315,13 +1333,11 @@ final class ViewportRenderer {
                 commandBuffer.commit()
                 return
             }
-            blitEncoder.setRenderPipelineState(blitPipelineState)
+            blitEncoder.setRenderPipelineState(selectedBlit.pipeline)
             blitEncoder.setFragmentTexture(sourceTexture, index: 0)
-            blitEncoder.setFragmentBytes(
-                &blitParams,
-                length: MemoryLayout<ViewportBlitParams>.stride,
-                index: 0
-            )
+            if selectedBlit.readsParameters {
+                blitEncoder.setFragmentBytes(&blitParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
+            }
             blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             blitEncoder.endEncoding()
 
@@ -1431,7 +1447,8 @@ final class ViewportRenderer {
     /// Kicks off an async build the first time a configuration is seen so future
     /// frames get the fully-unrolled fast path without hitching the render thread.
     /// Updates `appModel.isUsingSpecializedPipeline` (drives the bolt indicator).
-    private func resolveActivePipeline(appModel: AppModel) -> MTLRenderPipelineState? {
+    private func resolveActivePipeline(appModel: AppModel, uniformBuffer: MTLBuffer? = nil) -> MTLRenderPipelineState? {
+        usingParameterLiterals = false
         // No generic pipeline yet: don't queue specialized builds either, so the
         // first-launch compile isn't competing with itself for the GPU compiler.
         guard let genericPipeline = genericPipelineSlot.current else { return nil }
@@ -1478,7 +1495,7 @@ final class ViewportRenderer {
         // desync (no stale-pipeline "transforms silently vanish" bug). Toggling the
         // first transform flips the key → cache miss → the generic pipeline (FC unset
         // → defaults ON) renders correctly while the new variant compiles.
-        let hasSpaceWarp = settings.spaceWarpStack.count > 0 || custom.hash != nil
+        let hasSpaceWarp = settings.hasSpaceWarp
         // The hand field adds a tail to EVERY DE. Hand tracking is a
         // visionOS-only renderer input, so the desktop variants always compile
         // the tail out.
@@ -1509,14 +1526,33 @@ final class ViewportRenderer {
             + (smartAdvance.map { "_SA\($0 ? 1 : 0)" } ?? "") + (coneCoverageAA.map { "_CA\($0 ? 1 : 0)" } ?? "")
             + (deviceTier.map { "_Q\($0.qualityMode)_SI\($0.shadowIterations)" } ?? "")
 
-        if let specialized = specializedPipelineCache.pipeline(for: key) {
+        // Compare the final bytes this draw binds, including platform overrides.
+        // A prewarm call has no buffer and only prepares the structural pipeline.
+        let shouldBake = settings.bakeStableShaderParameters && !Self.benchSkipsConstant("parameterLiterals")
+        let plan = shouldBake ? uniformBuffer.flatMap { buffer in
+            let uniforms = buffer.contents().assumingMemoryBound(to: UniformsArray.self)
+            return parameterBakeTracker.observe(uniforms.pointee.uniforms.0, settings: settings,
+                                                at: CACurrentMediaTime())
+        } : nil
+        let structural = specializedPipelineCache.pipeline(for: key)
+        var buildKey = key
+        var buildCache = specializedPipelineCache
+        var buildPlan: ShaderParameterBakePlan?
+        if let structural {
             appModel.isUsingSpecializedPipeline = true
-            return specialized
+            guard let plan else { return structural }
+            buildPlan = plan
+            buildKey += "_LB" + plan.cacheKey
+            buildCache = specializedPipelineBuilder.literalCache
+            if let baked = buildCache.pipeline(for: buildKey) {
+                usingParameterLiterals = true
+                return baked
+            }
         }
 
         // Not ready yet — schedule a background build and use the generic
         // pipeline for this frame.
-        if let ticket = specializedPipelineCache.beginBuildIfNeeded(key) {
+        if let ticket = buildCache.beginBuildIfNeeded(buildKey) {
             buildSpecializedPipeline(
                 ticket: ticket,
                 iterations: iterations,
@@ -1534,9 +1570,11 @@ final class ViewportRenderer {
                 smartAdvance: smartAdvance,
                 coneCoverageAA: coneCoverageAA,
                 deviceTier: deviceTier,
-                customLibrary: custom.library
+                customLibrary: custom.library,
+                bakePlan: buildPlan
             )
         }
+        if let structural { return structural }
         // Same shader with extra warp kernels compiled in: draws identically
         // and far faster than generic while the exact mask variant compiles.
         if custom.hash == nil, let standIn = specializedPipelineCache.warpMaskSuperset(for: key) {
@@ -1566,7 +1604,8 @@ final class ViewportRenderer {
                                           smartAdvance: Bool?,
                                           coneCoverageAA: Bool?,
                                           deviceTier: (shadowIterations: Int32, qualityMode: Int32)?,
-                                          customLibrary: MTLLibrary?) {
+                                          customLibrary: MTLLibrary?,
+                                          bakePlan: ShaderParameterBakePlan?) {
         specializedPipelineBuilder.request(.init(
             ticket: ticket,
             iterations: iterations,
@@ -1585,7 +1624,8 @@ final class ViewportRenderer {
             coneCoverageAA: coneCoverageAA,
             deviceShadowIterations: deviceTier?.shadowIterations,
             deviceQualityMode: deviceTier?.qualityMode,
-            customLibrary: customLibrary
+            customLibrary: customLibrary,
+            bakePlan: bakePlan
         ), urgent: isLoadingScreenVisible)
     }
 
@@ -2180,19 +2220,7 @@ final class ViewportRenderer {
     /// drawable. Single-view, no vertex/depth attachments — the vertex shader
     /// generates an oversized triangle from `vertex_id`.
     private static func buildBlitPipeline(device: MTLDevice, colorPixelFormat: MTLPixelFormat) -> MTLRenderPipelineState? {
-        guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
-              let vertexFunction = library.makeFunction(name: "macBlitVertex"),
-              let fragmentFunction = library.makeFunction(name: "macBlitFragment") else {
-            return nil
-        }
-
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.label = "ThresholdMac Blit Pipeline"
-        descriptor.vertexFunction = vertexFunction
-        descriptor.fragmentFunction = fragmentFunction
-        descriptor.rasterSampleCount = 1
-        descriptor.colorAttachments[0].pixelFormat = colorPixelFormat
-        return try? device.makeRenderPipelineState(descriptor: descriptor)
+        try? BlitParameterSpecializer.build(device: device, format: colorPixelFormat, pass: .mono)
     }
 
     /// Full-screen motion-vector pipeline (Stage B). Reads the offscreen depth
