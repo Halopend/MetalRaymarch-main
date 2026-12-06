@@ -1226,6 +1226,35 @@ extension PresetManager {
         }
     }
     
+    /// URL for the Reset target that goes with the last state.
+    private var lastResetTargetFileURL: URL {
+        presetsDirectory.appendingPathComponent("lastResetTarget.json")
+    }
+
+    /// Save what the Reset button returns to, so a relaunch into an edited
+    /// scene can still reset to the scene as it was loaded.
+    func saveLastResetTarget(_ preset: FractalPreset?) {
+        guard let preset else {
+            try? FileManager.default.removeItem(at: lastResetTargetFileURL)
+            return
+        }
+        do {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(preset).write(to: lastResetTargetFileURL, options: .atomic)
+        } catch {
+            print("Failed to save reset target: \(error)")
+        }
+    }
+
+    /// The Reset target saved with the last state, if one was saved.
+    func restoreLastResetTarget() -> FractalPreset? {
+        guard let data = try? Data(contentsOf: lastResetTargetFileURL) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder)
+    }
+
     /// Restore last state to settings if available.
     /// Returns the applied preset so callers can restore auxiliary state
     /// (for example embedded custom formulas) alongside render settings.

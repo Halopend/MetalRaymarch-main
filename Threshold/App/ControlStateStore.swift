@@ -340,6 +340,13 @@ final class ControlStateStore {
         return true
     }
 
+    /// Redraw the transform editor after its values were replaced wholesale
+    /// (Reset). `loadFromSettings` only bumps the revision for structural
+    /// changes, so sliders would otherwise keep showing the pre-reset values.
+    func invalidateSpaceWarpPresentation() {
+        spaceWarpStructureRevision &+= 1
+    }
+
     /// Commits an add/remove/reorder/grouping edit and invalidates only consumers
     /// whose presentation depends on stack structure. Parameter-only mutations use
     /// `updateSpaceWarpOp` and intentionally avoid the revision bump.

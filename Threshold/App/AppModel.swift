@@ -848,13 +848,29 @@ class AppModel {
 
         // Restore last scene/session state if available. If it carries an
         // embedded formula, install it so custom scenes survive app relaunch.
-        if let restoredPreset = presetManager.restoreLastState(to: renderSettings),
-           let formula = restoredPreset.embeddedFormula {
+        let restoredPreset = presetManager.restoreLastState(to: renderSettings)
+        if let formula = restoredPreset?.embeddedFormula {
             if formula.effectKind == .spaceWarp {
                 installSpaceWarp(formula)
             } else {
                 installEmbeddedFormulaIfNeeded(formula)
             }
+        }
+        // Reset needs a target after a relaunch too. Without one it fell back
+        // to per-type defaults, which leave the transform stack (and every
+        // other scene-only lane) as edited. Prefer the target saved with the
+        // session; if it belongs to a different formula, or none was saved,
+        // reset returns to the session as restored.
+        if let savedTarget = presetManager.restoreLastResetTarget(),
+           savedTarget.fractalType == renderSettings.fractalType,
+           savedTarget.embeddedFormula?.shortHash == restoredPreset?.embeddedFormula?.shortHash {
+            activeResetPreset = savedTarget
+        } else {
+            activeResetPreset = FractalPreset.fromSettings(
+                renderSettings,
+                name: "__typeDefault__",
+                embeddedFormula: restoredPreset?.embeddedFormula
+            )
         }
         
         
@@ -917,6 +933,7 @@ class AppModel {
     /// Save current state for restore on next launch
     func saveLastState() {
         presetManager.saveLastState(from: renderSettings, embeddedFormula: activeEmbeddedFormula)
+        presetManager.saveLastResetTarget(activeResetPreset)
         // Scene/session state is already checkpointed above. Flush only
         // user-originated debounced writes; a blanket save of the live renderer
         // would undo the scene mutation boundary and overwrite device defaults.

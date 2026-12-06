@@ -684,6 +684,7 @@ struct ContentView: View {
         }
         appModel.renderSettings.commitSceneTransition()
         cache.loadFromSettings()
+        cache.invalidateSpaceWarpPresentation()
     }
 
     private func saveCurrentAsResetDefaults() {
