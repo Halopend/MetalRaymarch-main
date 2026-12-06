@@ -73,7 +73,7 @@ struct GestureConfigurationSnapshot: Sendable {
         version: 0,
         menuToggleEnabled: GestureDefaults.menuToggleGestureEnabled,
         menuToggleMode: GestureDefaults.menuToggleGestureMode,
-        perFingerTapEnabled: GestureDefaults.perFingerTapGestureEnabled,
+        perFingerTapEnabled: GestureDefaults.perFingerTapLayerAvailable && GestureDefaults.perFingerTapGestureEnabled,
         leftTapActions: GestureDefaults.perFingerTapLeftActions.map { $0 == .toggleMenu ? .none : $0 },
         rightTapActions: GestureDefaults.perFingerTapRightActions.map { $0 == .toggleMenu ? .none : $0 },
         tapActivateThreshold: GestureDefaults.perFingerTapActivateThreshold,
@@ -507,8 +507,8 @@ final class RenderSettings: @unchecked Sendable {
         #if os(visionOS)
         value.resolutionScale = 1.0
         #endif
-        value.smartAdvanceEnabled = loadBool("smartAdvanceEnabled", default: false)
-        value.adaptiveRenderQualityEnabled = loadBool("adaptiveRenderQualityEnabled", default: true)
+        value.smartAdvanceEnabled = loadBool("smartAdvanceEnabled", default: QualityConfig.defaultSmartAdvanceEnabled)
+        value.adaptiveRenderQualityEnabled = loadBool("adaptiveRenderQualityEnabled", default: QualityConfig.defaultAdaptiveRenderQualityEnabled)
         value.coneMarchStrength = ControlCatalog.coneMarchStrength.clamp(
             loadFloat("coneMarchStrength", default: QualityConfig.defaultConeMarchStrength)
         )  // 0 = off; defaults to 84%, with an extended range up to 200%
@@ -1609,6 +1609,16 @@ final class RenderSettings: @unchecked Sendable {
         set { withLock { device.gestures.useRelativeGestures = newValue } }
     }
 
+    /// Multiplier on how far a parameter or translate gesture moves its value
+    /// per unit of hand travel. See `GestureDefaults.travelSensitivity`.
+    var gestureTravelSensitivity: Float {
+        get { withLock { device.gestures.gestureTravelSensitivity } }
+        set {
+            withLock { device.gestures.gestureTravelSensitivity = GestureConfig.clampedTravelSensitivity(newValue) }
+            persistGesture()
+        }
+    }
+
     /// Enable/disable the menu toggle gesture without disabling parameter gestures.
     var menuToggleGestureEnabled: Bool {
         get { withLock { device.gestures.menuToggleGestureEnabled } }
@@ -1811,7 +1821,8 @@ final class RenderSettings: @unchecked Sendable {
                 version: _gestureConfigurationVersion,
                 menuToggleEnabled: device.gestures.menuToggleGestureEnabled,
                 menuToggleMode: device.gestures.menuToggleGestureMode,
-                perFingerTapEnabled: device.gestures.perFingerTapGestureEnabled,
+                perFingerTapEnabled: GestureDefaults.perFingerTapLayerAvailable
+                    && device.gestures.perFingerTapGestureEnabled,
                 leftTapActions: device.gestures.perFingerTapLeftActions.map { $0 == .toggleMenu ? .none : $0 },
                 rightTapActions: device.gestures.perFingerTapRightActions.map { $0 == .toggleMenu ? .none : $0 },
                 tapActivateThreshold: device.gestures.perFingerTapActivateThreshold,

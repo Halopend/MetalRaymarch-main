@@ -225,10 +225,21 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// trade more sharpness for headroom on heavy scenes.
     static let visionMinRenderQuality: Float = 0.2
 
-    /// First-launch compositor Render Quality on Vision Pro. With Auto Quality
-    /// on by default this is the CEILING the governor climbs back to, so it
-    /// sits mid-range: the governor drops below it whenever FPS sags.
-    static let visionDefaultRenderQuality: Float = 0.5
+    /// First-launch compositor Render Quality on Vision Pro. Auto Quality is
+    /// off by default, so this is the quality actually rendered; the 50%
+    /// upscale default (`visionDefaultUpscaleScale`) pays for it.
+    static let visionDefaultRenderQuality: Float = 0.8
+
+    /// First-launch Auto Quality (the FPS-holding render-quality governor).
+    static let defaultAdaptiveRenderQualityEnabled = false
+
+    /// First-launch Smart Advance. On for Vision Pro; elsewhere measured wins
+    /// vary with the scene's ray mix, so it stays opt-in.
+    #if os(visionOS)
+    static let defaultSmartAdvanceEnabled = true
+    #else
+    static let defaultSmartAdvanceEnabled = false
+    #endif
 
     /// Sanitizes values before they cross into CompositorServices. Passing NaN
     /// or infinity to `LayerRenderer.RenderQuality` is a client-contract
@@ -260,6 +271,8 @@ struct QualityConfig: Codable, Equatable, Sendable {
         visionUpscaleScale40, visionUpscaleScale33,
     ]
     static let visionMinUpscaleScale: Float = visionUpscaleScale33
+    /// First-launch Upscaling on Vision Pro.
+    static let visionDefaultUpscaleScale: Float = visionUpscaleScale50
 
     /// Non-finite values turn the upscale off rather than reaching the size
     /// maths, where rounding a NaN to an integer traps.
@@ -498,7 +511,7 @@ struct SceneQualityState: Codable, Equatable, Sendable {
 struct DeviceQualityValues: Equatable, Sendable {
     // Resolution / tiling
     var resolutionScale: Float = QualityConfig.defaultResolutionScale // minimumResolutionScale...maximumResolutionScale
-    var renderQuality: Float = QualityConfig.visionDefaultRenderQuality // visionMinRenderQuality...visionMaxRenderQuality (visionOS compositor drawable scale). Default matches the desktop Low detail budget; the floor is for probing max framerate / the adaptive governor.
+    var renderQuality: Float = QualityConfig.visionDefaultRenderQuality // visionMinRenderQuality...visionMaxRenderQuality (visionOS compositor drawable scale). The floor is for probing max framerate / the adaptive governor.
     var tileSize: Int = 0              // 0=disabled (fragment), 8=adaptive hierarchical compute
 
     // Vision Pro foveated spatial upscale: per-axis fraction of the foveated
@@ -506,19 +519,19 @@ struct DeviceQualityValues: Equatable, Sendable {
     // 1.0 = off. Separate from `resolutionScale` (the Mac/iOS MetalFX input
     // scale) so a value left there by another platform's settings never
     // engages it.
-    var visionUpscaleScale: Float = QualityConfig.visionUpscaleScaleOff
+    var visionUpscaleScale: Float = QualityConfig.visionDefaultUpscaleScale
 
     // Vision Pro: auto-lower Render Quality to hold the frame rate, recovering
     // toward the slider (treated as a ceiling) when FPS has headroom. The slider
     // value is the maximum; the governor only renders at or below it. See
     // `AdaptiveRenderQualityController`.
-    var adaptiveRenderQualityEnabled: Bool = true
+    var adaptiveRenderQualityEnabled: Bool = QualityConfig.defaultAdaptiveRenderQualityEnabled
 
     var bakeStableShaderParameters: Bool = true
 
     // Smart advance: grazing-aware lead-ahead sphere tracing. It replaces fixed
-    // over-relaxation, and measured wins vary with the scene's ray mix, so opt in.
-    var smartAdvanceEnabled: Bool = false
+    // over-relaxation. Default is per platform, see `defaultSmartAdvanceEnabled`.
+    var smartAdvanceEnabled: Bool = QualityConfig.defaultSmartAdvanceEnabled
 
     // Cone marching strength (0...2): grow the march hit-threshold with ray
     // distance so each ray stops once the distance field falls within ~N pixels

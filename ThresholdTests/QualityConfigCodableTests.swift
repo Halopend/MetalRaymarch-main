@@ -163,21 +163,21 @@ struct QualityConfigCodableTests {
         #expect(settings.resolutionScale == QualityConfig.maximumResolutionScale)
     }
 
-    @Test("Vision Pro default render quality is a mid-range Auto Quality ceiling")
-    func visionRenderQualityDefaultsToMidCeiling() throws {
-        // Auto Quality is on by default, so this is the ceiling the governor
-        // climbs back to; it drops below it whenever FPS sags.
-        #expect(QualityConfig.visionDefaultRenderQuality == 0.5)
-        #expect(QualityConfig().renderQuality == 0.5)
+    @Test("Vision Pro defaults: 80% render quality, Auto Quality off, 50% upscale")
+    func visionRenderQualityDefaults() throws {
+        #expect(QualityConfig.visionDefaultRenderQuality == 0.8)
+        #expect(QualityConfig().renderQuality == 0.8)
+        #expect(QualityConfig().adaptiveRenderQualityEnabled == false)
+        #expect(QualityConfig().visionUpscaleScale == 0.5)
 
         // The live settings and the Codable fallback agree, so a settings blob
         // missing the renderQuality key decodes to the same default.
-        #expect(RenderSettings().renderQuality == 0.5)
+        #expect(RenderSettings().renderQuality == 0.8)
         let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data("{}".utf8))
-        #expect(legacy.renderQuality == 0.5)
+        #expect(legacy.renderQuality == 0.8)
 
         // The governor seeds from the ceiling, so a fresh install's first
-        // frame targets the 50% ceiling.
+        // frame targets the 80% ceiling.
         var controller = AdaptiveRenderQualityController()
         let seeded = controller.update(
             smoothedFPS: 90,
@@ -186,7 +186,7 @@ struct QualityConfigCodableTests {
             now: 1.0,
             enabled: true
         )
-        #expect(abs(seeded - 0.5) < 0.0001)
+        #expect(abs(seeded - 0.8) < 0.0001)
     }
 
     @Test("first launch quality is the Low preset")
@@ -298,21 +298,25 @@ struct QualityConfigCodableTests {
         #expect(config.renderQuality == QualityConfig.visionDefaultRenderQuality)
     }
 
-    @Test("smart advance remains opt-in")
+    @Test("smart advance: platform default and explicit choice")
     func smartAdvanceDefaultsAndExplicitChoice() throws {
         let defaults = QualityConfig()
+        #if os(visionOS)
+        #expect(defaults.smartAdvanceEnabled == true)
+        #else
         #expect(defaults.smartAdvanceEnabled == false)
+        #endif
 
         let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data("{}".utf8))
-        #expect(legacy.smartAdvanceEnabled == false)
+        #expect(legacy.smartAdvanceEnabled == QualityConfig.defaultSmartAdvanceEnabled)
 
         var explicitChoices = defaults
-        explicitChoices.smartAdvanceEnabled = true
+        explicitChoices.smartAdvanceEnabled = !defaults.smartAdvanceEnabled
         let decoded = try JSONDecoder().decode(
             QualityConfig.self,
             from: JSONEncoder().encode(explicitChoices)
         )
-        #expect(decoded.smartAdvanceEnabled == true)
+        #expect(decoded.smartAdvanceEnabled == !defaults.smartAdvanceEnabled)
     }
 
     @Test("coneCoverageAAEnabled survives encode → decode")
@@ -335,27 +339,28 @@ struct QualityConfigCodableTests {
         #expect(decoded.coneCoverageAAEnabled == false)
     }
 
-    @Test("Vision upscale scale: old blobs decode to off, resolutionScale never engages it, values round-trip")
+    @Test("Vision upscale scale: old blobs decode to the 50% default, resolutionScale never drives it, values round-trip")
     func visionUpscaleScaleCodable() throws {
-        #expect(QualityConfig().visionUpscaleScale == 1)
-        #expect(DeviceQualityValues().visionUpscaleScale == 1)
+        #expect(QualityConfig.visionDefaultUpscaleScale == 0.5)
+        #expect(QualityConfig().visionUpscaleScale == 0.5)
+        #expect(DeviceQualityValues().visionUpscaleScale == 0.5)
 
         // A blob from before the field existed.
         let old = try JSONDecoder().decode(
             QualityConfig.self,
             from: Data(#"{"renderQuality":0.5,"coneMarchStrength":0.4,"adaptiveRenderQualityEnabled":false}"#.utf8))
-        #expect(old.visionUpscaleScale == 1)
+        #expect(old.visionUpscaleScale == 0.5)
         #expect(old.renderQuality == 0.5)
 
         // The Mac/iOS input scale is a different setting.
         let halfResolution = try JSONDecoder().decode(
-            QualityConfig.self, from: Data(#"{"resolutionScale":0.5,"renderQuality":0.4}"#.utf8))
-        #expect(halfResolution.resolutionScale == 0.5)
-        #expect(halfResolution.visionUpscaleScale == 1)
+            QualityConfig.self, from: Data(#"{"resolutionScale":0.75,"renderQuality":0.4}"#.utf8))
+        #expect(halfResolution.resolutionScale == 0.75)
+        #expect(halfResolution.visionUpscaleScale == 0.5)
         let restoredSettings = RenderSettings()
         restoredSettings.withPersistenceSuppressed {
             restoredSettings.qualityConfig = halfResolution
-            #expect(restoredSettings.visionUpscaleScale == 1)
+            #expect(restoredSettings.visionUpscaleScale == 0.5)
         }
 
         for scale in QualityConfig.visionUpscaleScaleOptions {
@@ -416,7 +421,7 @@ struct QualityConfigCodableTests {
 
         let settings = RenderSettings()
         settings.withPersistenceSuppressed {
-            #expect(settings.visionUpscaleScale == 1)
+            #expect(settings.visionUpscaleScale == 0.5)
             settings.visionUpscaleScale = 0.67
             #expect(settings.visionUpscaleScale == 0.67)
             #expect(settings.qualityConfig.visionUpscaleScale == 0.67)

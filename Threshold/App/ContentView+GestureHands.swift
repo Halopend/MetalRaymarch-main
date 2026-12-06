@@ -47,6 +47,11 @@ private enum GH {
     static func handWidth(_ W: CGFloat) -> CGFloat {
         max(120, min((W - channelMin) / 2, handWidthCap, (stageHeight - 20) * handAspect))
     }
+    /// Room for the assignment label along a finger, between the hand's outer
+    /// edge and its fingertip orb.
+    static func assignmentLabelWidth(_ W: CGFloat) -> CGFloat {
+        max(40, min(170, handWidth(W) * 0.93 - orbDiameter / 2 - 12))
+    }
     static func handCenterX(_ hand: GestureHandMode, _ W: CGFloat) -> CGFloat {
         let hw = handWidth(W)
         return hand == .left ? hw / 2 : W - hw / 2
@@ -89,6 +94,8 @@ extension ContentView {
                         constellationPairLine(finger, W)
                     }
                     ForEach(FingerDigit.allCases, id: \.self) { finger in
+                        fingerAssignmentLabel(.left, finger, W)
+                        fingerAssignmentLabel(.right, finger, W)
                         fingertipOrbMenu(.left, finger)
                             .position(GH.orbCenter(.left, finger, W))
                         fingertipOrbMenu(.right, finger)
@@ -99,12 +106,6 @@ extension ContentView {
                 }
             }
             .frame(height: GH.stageHeight)
-
-            Text("Tap a fingertip to map one hand  ·  tap the line between matching fingers for a both-hands gesture.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-
-            gestureAssignmentsSummary
         }
     }
 
@@ -269,76 +270,47 @@ extension ContentView {
         }
     }
 
-    // ── Assignments summary (communicates EVERY per-axis binding) ────────────
+    // ── Assignment label beside each fingertip ───────────────────────────────
+    //
+    // What the finger currently drives, written along the finger itself (on the
+    // hand side of the orb, so the channel stays free for the pairing chips).
+    // One line per claimed axis, or a single XYZ line for a whole-finger binding.
+    // A paired finger shows nothing here: its pairing chip already names it.
 
     @ViewBuilder
-    var gestureAssignmentsSummary: some View {
-        let hasAny = FingerDigit.allCases.contains { f in
-            cache.gestureBinding(for: GestureSlot(hand: .both, finger: f)) != .core(.none)
-                || fingerHasAnyBinding(.left, f) || fingerHasAnyBinding(.right, f)
-        }
-        VStack(alignment: .leading, spacing: 4) {
-            if hasAny {
-                ForEach(FingerDigit.allCases, id: \.self) { finger in
-                    summaryRows(for: finger)
-                }
-            } else {
-                Text("No finger gestures assigned yet.")
-                    .font(.caption2).foregroundStyle(.tertiary)
-            }
-        }
-        .padding(.top, 2)
-    }
-
-    @ViewBuilder
-    private func summaryRows(for finger: FingerDigit) -> some View {
-        let both = cache.gestureBinding(for: GestureSlot(hand: .both, finger: finger))
-        if both != .core(.none) {
-            HStack(spacing: 8) {
-                Text("Both · \(finger.displayName)")
-                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(width: 96, alignment: .leading)
-                summaryChip("⇄", both.icon, both.contextualDisplayName(for: cache.fractalType))
-                Spacer(minLength: 0)
-            }
-        } else {
-            ForEach([GestureHandMode.left, GestureHandMode.right], id: \.self) { hand in
-                if fingerHasAnyBinding(hand, finger) {
-                    summaryFingerRow(hand, finger)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func summaryFingerRow(_ hand: GestureHandMode, _ finger: FingerDigit) -> some View {
-        HStack(spacing: 6) {
-            Text("\(hand == .left ? "L" : "R") · \(finger.displayName)")
-                .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                .frame(width: 64, alignment: .leading)
-            if let whole = currentWholeBinding(hand, finger) {
-                summaryChip("XYZ", whole.icon, whole.contextualDisplayName(for: cache.fractalType))
-            } else {
-                ForEach(GestureDirection.allCases, id: \.self) { dir in
-                    let b = cache.gestureBinding(for: GestureSlot(hand: hand, finger: finger, direction: dir))
-                    if b != .core(.none) {
-                        summaryChip(dir.glyph, b.icon, b.contextualDisplayName(for: cache.fractalType))
+    private func fingerAssignmentLabel(_ hand: GestureHandMode, _ finger: FingerDigit, _ W: CGFloat) -> some View {
+        let paired = cache.gestureBinding(for: GestureSlot(hand: .both, finger: finger)) != .core(.none)
+        if !paired && fingerHasAnyBinding(hand, finger) {
+            let orb = GH.orbCenter(hand, finger, W)
+            let gap = GH.orbDiameter / 2 + 6
+            let width = GH.assignmentLabelWidth(W)
+            let isLeft = hand == .left
+            VStack(alignment: isLeft ? .trailing : .leading, spacing: 0) {
+                if let whole = currentWholeBinding(hand, finger) {
+                    assignmentLine("XYZ", whole.contextualDisplayName(for: cache.fractalType), glyphFirst: !isLeft)
+                } else {
+                    ForEach(GestureDirection.allCases, id: \.self) { dir in
+                        let b = cache.gestureBinding(for: GestureSlot(hand: hand, finger: finger, direction: dir))
+                        if b != .core(.none) {
+                            assignmentLine(dir.glyph, b.contextualDisplayName(for: cache.fractalType), glyphFirst: !isLeft)
+                        }
                     }
                 }
             }
-            Spacer(minLength: 0)
+            .frame(width: width, alignment: isLeft ? .trailing : .leading)
+            .position(x: isLeft ? orb.x - gap - width / 2 : orb.x + gap + width / 2, y: orb.y)
+            .allowsHitTesting(false)
         }
     }
 
-    private func summaryChip(_ axisGlyph: String, _ icon: String, _ text: String) -> some View {
+    /// The axis glyph sits on the orb side of the name on both hands.
+    private func assignmentLine(_ axisGlyph: String, _ text: String, glyphFirst: Bool) -> some View {
         HStack(spacing: 3) {
-            Text(axisGlyph).font(.system(size: 9, weight: .bold)).foregroundStyle(GH.blue)
-            Image(systemName: icon).font(.system(size: IconSize.micro))
-            Text(text).font(.caption2).lineLimit(1)
+            if glyphFirst { Text(axisGlyph).font(.system(size: 9, weight: .bold)).foregroundStyle(GH.blue) }
+            Text(text).font(.caption2).lineLimit(1).truncationMode(.tail)
+            if !glyphFirst { Text(axisGlyph).font(.system(size: 9, weight: .bold)).foregroundStyle(GH.blue) }
         }
         .foregroundStyle(GH.label.opacity(0.9))
-        .padding(.horizontal, 6).padding(.vertical, 2)
-        .background(Capsule().fill(Color.secondary.opacity(0.10)))
     }
 
     // ── Both-hands pairing chip (Menu) ───────────────────────────────────────
@@ -479,7 +451,7 @@ extension GestureActionBinding {
 }
 
 extension GestureDirection {
-    /// Compact glyph for the assignments summary.
+    /// Compact glyph for the fingertip assignment labels.
     var glyph: String {
         switch self {
         case .vertical:   return "↕"

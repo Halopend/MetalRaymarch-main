@@ -222,6 +222,7 @@ final class SingleHandDragGestureEngine {
                     .translatePosition(
                         scaledDelta
                             * GestureDefaults.translationSensitivity
+                            * settings.gestureTravelSensitivity
                             * zoomCompensation
                     )
                 )
@@ -256,6 +257,9 @@ final class SingleHandDragGestureEngine {
                     : 1
 
                 if deltaLength > 0 {
+                    // The per-frame cap scales with the user sensitivity so a
+                    // higher setting is not flattened by it on fast moves.
+                    let travelSensitivity = settings.gestureTravelSensitivity
                     let scaledDelta = rawDelta / deltaLength
                         * min(
                             deltaLength
@@ -263,6 +267,7 @@ final class SingleHandDragGestureEngine {
                                 * zoomCompensation,
                             0.15
                         )
+                        * travelSensitivity
                         * rangeSpan
                     state.values = simd_clamp(
                         state.values + scaledDelta,
@@ -341,13 +346,15 @@ final class SingleHandDragGestureEngine {
                 let zoomCompensation: Float = zoomScale > 1.001
                     ? pow(zoomScale, -0.5)
                     : 1
+                let travelSensitivity = settings.gestureTravelSensitivity
                 let scaledDelta = simd_clamp(
                     axisDelta
                         * GestureDefaults.gestureSensitivity
                         * zoomCompensation
+                        * travelSensitivity
                         * rangeSpan,
-                    -0.15 * rangeSpan,
-                    0.15 * rangeSpan
+                    -0.15 * travelSensitivity * rangeSpan,
+                    0.15 * travelSensitivity * rangeSpan
                 )
                 state.value = simd_clamp(
                     state.value + scaledDelta,

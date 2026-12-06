@@ -35,8 +35,6 @@ extension ContentView {
                     gestureCoreBehaviorSection
                     Divider()
                     gestureMenuToggleSection
-                    Divider()
-                    gesturePerFingerTapSection
                 }
                 .disabled(!appModel.handTrackingEnabled)
                 .opacity(appModel.handTrackingEnabled ? 1.0 : 0.6)
@@ -66,6 +64,28 @@ extension ContentView {
                 .toggleStyle(.switch)
                 .font(.subheadline)
             Text("Adjust by how far you move from where you started, instead of jumping to an absolute value.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+
+            HStack {
+                Text("Gesture Sensitivity").font(.subheadline)
+                Spacer()
+                Text(gestureSensitivityDisplay)
+                    .font(.subheadline.weight(.bold))
+                    .monospacedDigit()
+            }
+            ParameterSlider(value: Binding(
+                get: { cache.gesture.gestureTravelSensitivity },
+                set: { newValue in
+                    let snapped = GestureConfig.clampedTravelSensitivity((newValue * 20).rounded() / 20)
+                    cache.gesture.gestureTravelSensitivity = snapped
+                    cache.push(\.gestureTravelSensitivity, value: snapped)
+                }
+            ), in: GestureDefaults.travelSensitivityRange, step: 0.05,
+               display: gestureSensitivityDisplay,
+               entry: .percent, allowsRangeOverride: false)
+            .accessibilityLabel(Text("Gesture Sensitivity"))
+            Text("How far your hand has to travel. Higher needs less movement for the same change.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
 
@@ -112,24 +132,8 @@ extension ContentView {
         }
     }
 
-    // ── Per-Finger Tap (compact) ───────────────────────────────────────────────
-
-    private var gesturePerFingerTapSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Per-Finger Tap", isOn: cacheBinding(\.gesture.perFingerTapGestureEnabled))
-                .onChange(of: cache.gesture.perFingerTapGestureEnabled) { _, v in
-                    cache.push(\.perFingerTapGestureEnabled, value: v)
-                }
-
-            if cache.gesture.perFingerTapGestureEnabled {
-                HStack {
-                    Text("Middle → Menu")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-            }
-        }
+    private var gestureSensitivityDisplay: String {
+        "\(Int((cache.gesture.gestureTravelSensitivity * 100).rounded()))%"
     }
 
 }

@@ -19,6 +19,9 @@ struct GestureConfig: Codable, Equatable, Sendable {
     // Relative vs absolute parameter gestures
     var useRelativeGestures: Bool = GestureDefaults.useRelativeGestures
 
+    // Travel sensitivity multiplier (see `GestureDefaults.travelSensitivity`)
+    var gestureTravelSensitivity: Float = GestureDefaults.travelSensitivity
+
     // Menu toggle gesture
     var menuToggleGestureEnabled: Bool = GestureDefaults.menuToggleGestureEnabled
     var menuToggleGestureMode: MenuToggleGestureMode = GestureDefaults.menuToggleGestureMode
@@ -35,10 +38,18 @@ struct GestureConfig: Codable, Equatable, Sendable {
     // MARK: - Validation
 
     mutating func clamp() {
+        gestureTravelSensitivity = Self.clampedTravelSensitivity(gestureTravelSensitivity)
         perFingerTapActivateThreshold = perFingerTapActivateThreshold.clamped(to: GestureDefaults.perFingerTapActivateThresholdRange)
         perFingerTapReleaseThreshold = perFingerTapReleaseThreshold.clamped(to: GestureDefaults.perFingerTapReleaseThresholdRange)
         perFingerTapHoldDuration = perFingerTapHoldDuration.clamped(to: GestureDefaults.perFingerTapHoldDurationRange)
         perFingerTapCooldown = perFingerTapCooldown.clamped(to: GestureDefaults.perFingerTapCooldownRange)
+    }
+}
+
+extension GestureConfig {
+    static func clampedTravelSensitivity(_ value: Float) -> Float {
+        guard value.isFinite else { return GestureDefaults.travelSensitivity }
+        return value.clamped(to: GestureDefaults.travelSensitivityRange)
     }
 }
 
@@ -51,6 +62,9 @@ extension GestureConfig {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         gestureBindings = try c.decodeIfPresent([String: GestureActionBinding].self, forKey: .gestureBindings) ?? GestureDefaults.defaultBindings
         useRelativeGestures = try c.decodeIfPresent(Bool.self, forKey: .useRelativeGestures) ?? GestureDefaults.useRelativeGestures
+        gestureTravelSensitivity = Self.clampedTravelSensitivity(
+            try c.decodeIfPresent(Float.self, forKey: .gestureTravelSensitivity) ?? GestureDefaults.travelSensitivity
+        )
         menuToggleGestureEnabled = try c.decodeIfPresent(Bool.self, forKey: .menuToggleGestureEnabled) ?? GestureDefaults.menuToggleGestureEnabled
         menuToggleGestureMode = try c.decodeIfPresent(MenuToggleGestureMode.self, forKey: .menuToggleGestureMode) ?? GestureDefaults.menuToggleGestureMode
         perFingerTapGestureEnabled = try c.decodeIfPresent(Bool.self, forKey: .perFingerTapGestureEnabled) ?? GestureDefaults.perFingerTapGestureEnabled

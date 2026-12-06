@@ -16,6 +16,12 @@ enum GestureDefaults {
     static let useRelativeGestures = true
     /// Gesture sensitivity (1-10, where 1 = 10x slower, 10 = normal speed).
     static let gestureSensitivity: Float = 5.0
+    /// User-adjustable multiplier on top of the fixed sensitivities: how much a
+    /// given amount of hand travel changes the bound value. 2 = half the travel
+    /// for the same change. Applies to pinch-drag and two-hand parameter
+    /// gestures and to translate; the two-point grab stays 1:1.
+    static let travelSensitivity: Float = 1.0
+    static let travelSensitivityRange: ClosedRange<Float> = 0.25...3.0
     /// Single-hand translate sensitivity multiplier.
     static let translationSensitivity: Float = 1.0
     /// Smoothing time (seconds) for the critically-damped spring that eases
@@ -31,6 +37,10 @@ enum GestureDefaults {
     static let menuToggleReleaseThreshold: Float = 0.24
 
     // MARK: - Per-finger tap-to-palm gesture layer
+    /// The layer is retired: its controls are gone from the Gestures pane and
+    /// the processor never runs the engine, whatever an older settings file
+    /// stored. Flip to true to bring it back.
+    static let perFingerTapLayerAvailable = false
     static let perFingerTapGestureEnabled = true
     static let perFingerTapLeftActions: [PerFingerTapAction] = [.none, .none, .none, .openShapeMenu, .openRenderMenu]
     static let perFingerTapRightActions: [PerFingerTapAction] = [.none, .none, .none, .openQuickToggles, .none]

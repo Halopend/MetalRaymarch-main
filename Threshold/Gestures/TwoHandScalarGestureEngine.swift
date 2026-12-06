@@ -44,7 +44,8 @@ final class TwoHandScalarGestureEngine {
         range: ClosedRange<Float>,
         parameterID: String?,
         useRelativeGestures: Bool,
-        detailScale: Float
+        detailScale: Float,
+        travelSensitivity: Float = GestureDefaults.travelSensitivity
     ) -> TwoHandScalarGestureResult {
         guard states.indices.contains(digit) else {
             return TwoHandScalarGestureResult(value: nil, isActive: false, hitLimit: false)
@@ -106,7 +107,7 @@ final class TwoHandScalarGestureEngine {
         var hitLimit = false
         if bothActive {
             if useRelativeGestures {
-                let baseSensitivity = GestureDefaults.gestureSensitivity / 10
+                let baseSensitivity = GestureDefaults.gestureSensitivity / 10 * travelSensitivity
                 let currentHeight = (leftPosition.y + rightPosition.y) * 0.5
                 let heightDrop = max(0, state.startHeight - currentHeight)
                 let verticalScale = pow(10, -2 * min(heightDrop, 1))

@@ -246,9 +246,9 @@ struct ControlFinderDestination: Identifiable {
             title: "Gesture Controls",
             category: .settings,
             pathComponents: ["Settings", "Gestures"],
-            description: "Assign menu and per-finger gestures for hands-free control.",
+            description: "Assign menu and finger gestures, and set gesture sensitivity, for hands-free control.",
             icon: "hand.draw",
-            searchKeywords: ["gesture", "hands", "finger", "tap", "pinch", "menu", "shortcut"],
+            searchKeywords: ["gesture", "hands", "finger", "pinch", "menu", "sensitivity", "travel"],
             requiredCapabilities: .gestureEditing,
             target: .route(.gestures)
         ),

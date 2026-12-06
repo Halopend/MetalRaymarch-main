@@ -216,7 +216,7 @@ actor GestureProcessor {
         if recoveryPoseClaimed {
             perFingerTapEngine.reset()
         }
-        let tapOps = (suppressParameterGestures || recoveryPoseClaimed)
+        let tapOps = (!GestureDefaults.perFingerTapLayerAvailable || suppressParameterGestures || recoveryPoseClaimed)
             ? []
             : perFingerTapEngine.process(context: context)
         let commands = GestureCommandArbitration.commands(
@@ -312,7 +312,8 @@ actor GestureProcessor {
                     range: node.range,
                     parameterID: node.id,
                     useRelativeGestures: settings.useRelativeGestures,
-                    detailScale: settings.detailScale
+                    detailScale: settings.detailScale,
+                    travelSensitivity: settings.gestureTravelSensitivity
                 )
                 if let newValue = result.value {
                     let op = ParameterOperation(
@@ -437,7 +438,8 @@ actor GestureProcessor {
             range: info.range(ranges),
             parameterID: node.id,
             useRelativeGestures: settings.useRelativeGestures,
-            detailScale: settings.detailScale
+            detailScale: settings.detailScale,
+            travelSensitivity: settings.gestureTravelSensitivity
         )
         if let newValue = result.value {
             if settings.isAnimationPlaying {
@@ -474,7 +476,8 @@ actor GestureProcessor {
             range: ranges.fractalScale,
             parameterID: ParameterTargetID.Core.fractalScale,
             useRelativeGestures: settings.useRelativeGestures,
-            detailScale: settings.detailScale
+            detailScale: settings.detailScale,
+            travelSensitivity: settings.gestureTravelSensitivity
         )
         if let newValue = result.value {
             if settings.isAnimationPlaying {

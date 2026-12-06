@@ -524,7 +524,7 @@ extension ContentView {
                 Label("Left",  systemImage: AppIcons.handRaisedFingersSpread).tag(true)
             }
             .pickerStyle(.segmented)
-            Text("Choose your dominant hand. Some per-finger tap defaults are mirrored automatically.")
+            Text("Choose your dominant hand.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
