@@ -1341,6 +1341,15 @@ struct ContentView: View {
                 VStack(spacing: 8) {
                     if activeWorkspaceRoot == .explore {
                         exploreLibraryRail
+                    } else if activeWorkspaceRoot == .bounding {
+                        // Bounding is one page with no sub-pages. List it
+                        // anyway so this rail is not empty beside the page.
+                        railButton(
+                            title: ShapeRailSection.bounding.title,
+                            systemImage: ShapeRailSection.bounding.icon,
+                            isSelected: true,
+                            pinControl: pinnedRailControl(for: .route(.shape(.bounding)))
+                        ) {}
                     } else {
                         ForEach(activeWorkspaceNavigationNodes) { node in
                             railButton(
@@ -1362,7 +1371,8 @@ struct ContentView: View {
                 Divider()
                     .padding(.vertical, 4)
 
-                ForEach(navigationHierarchy.utilityRoots.filter(isLeadingUtilityNode)) { node in
+                let leadingUtilities = navigationHierarchy.utilityRoots.filter(isLeadingUtilityNode)
+                ForEach(leadingUtilities) { node in
                     railButton(
                         title: node.title,
                         systemImage: node.systemImage,
@@ -1373,10 +1383,14 @@ struct ContentView: View {
                     }
                 }
 
-
                 if !pinnedRailControls.isEmpty {
-                    Divider()
-                        .padding(.vertical, 4)
+                    // Without a leading utility (no Gestures entry on this
+                    // platform) the divider above already separates Quick
+                    // Access; a second one would sit directly under it.
+                    if !leadingUtilities.isEmpty {
+                        Divider()
+                            .padding(.vertical, 4)
+                    }
 
                     HStack {
                         Label("Quick Access", systemImage: AppIcons.pinFill)
