@@ -56,6 +56,9 @@
 //                                          smartAdvance, parameterLiterals.
 //    THRESHOLD_BENCHMARK_WAIT_LITERALS=1   wait for parameter-literal compilation
 //                                          before timing a steady scene.
+//    THRESHOLD_BENCHMARK_UPSCALE=temporal@0.33,spatial@0.5,off@1
+//                                          also time the shipping MetalFX chain
+//                                          (raymarch + scaler + resolve) per entry.
 //    THRESHOLD_BENCHMARK_ORBIT_DEG=0.1     rotate the model by this many degrees
 //                                          before every warmup, measured and
 //                                          capture frame (camera motion for the
@@ -847,6 +850,45 @@ enum MacBenchmarkHarness {
             log(String(format: "  '%@' → march evals per ray %.3f; misses that marched: %.0f rays, %.1f evals each (min frame %.3fms)",
                        job.name, allRayStepSum / Double(allRayStepN), marchedMissSum / Double(allRayStepN),
                        missStepSum / Double(allRayStepN), rec.gpuMsMin))
+        }
+
+        // THRESHOLD_BENCHMARK_UPSCALE: time the shipping upscale chain for each
+        // "mode@scale" at this job's output size.
+        for spec in (ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_UPSCALE"] ?? "").split(separator: ",") {
+            let parts = spec.split(separator: "@")
+            guard parts.count == 2, let scale = Float(parts[1]),
+                  let mode = MetalFXModeSetting.Mode(rawValue: String(parts[0])) else {
+                log("  WARN bad upscale spec '\(spec)' (want temporal|spatial|off@scale)")
+                continue
+            }
+            let wanted = mode == .off || scale >= 0.985 ? "Direct" : mode.title
+            // Scalers build in the background; wait for the requested path.
+            let ready = CACurrentMediaTime() + 30
+            var path = ""
+            repeat {
+                path = renderer.renderUpscaleBenchmarkFrame(appModel: appModel, width: job.width, height: job.height,
+                                                            mode: mode, scale: scale)?.path ?? ""
+                if path == wanted { break }
+                try? await Task.sleep(for: .milliseconds(50))
+            } while CACurrentMediaTime() < ready
+            for _ in 0..<job.warmup {
+                advanceOrbit()
+                _ = renderer.renderUpscaleBenchmarkFrame(appModel: appModel, width: job.width, height: job.height,
+                                                         mode: mode, scale: scale)
+            }
+            var times: [Double] = []
+            for _ in 0..<job.frames {
+                advanceOrbit()
+                if let m = renderer.renderUpscaleBenchmarkFrame(appModel: appModel, width: job.width, height: job.height,
+                                                                mode: mode, scale: scale), m.gpuMs > 0 {
+                    times.append(m.gpuMs)
+                    path = m.path
+                }
+            }
+            times.sort()
+            let avg = times.reduce(0, +) / Double(max(times.count, 1))
+            log(String(format: "  upscale %@ → path %@  gpu avg %.2fms  min %.2fms  p95 %.2fms  (%d frames)",
+                       String(spec), path, avg, times.first ?? 0, percentile(times, 0.95), times.count))
         }
 
         var pngPath: String?

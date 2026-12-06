@@ -774,6 +774,7 @@ final class ViewportRenderer {
     /// used by `captureBenchmarkBytes` so PNG regression captures are
     /// phase-deterministic. Always nil outside the harness.
     private var benchFixedTime: Float?
+    private var benchUpscaleOutput: MTLTexture?
 
     /// During a pinned-time capture, also pin the CPU-accumulated color-cycle
     /// phases (they integrate ∫speed·dt across the run, so they land at a
@@ -858,6 +859,138 @@ final class ViewportRenderer {
         }
         guard let color = benchColorTexture, let depth = benchDepthTexture else { return nil }
         return encodeBenchmarkPass(color: color, depth: depth, appModel: appModel)
+    }
+
+    /// Harness timing for the shipping upscale chain: raymarch at `scale` of
+    /// `width`x`height`, the selected MetalFX scaler (plus the motion pass for
+    /// temporal), then the resolve blit into a full-size target. Blocks until
+    /// the GPU finishes. `path` reports what actually ran, since a scaler that
+    /// is still building falls back exactly as `draw(appModel:)` does; callers
+    /// retry until it matches. Uses the generic resolve pipeline.
+    func renderUpscaleBenchmarkFrame(appModel: AppModel, width: Int, height: Int,
+                                     mode: MetalFXModeSetting.Mode, scale: Float)
+        -> (gpuMs: Double, path: String)? {
+        guard width > 0, height > 0, let blitPipelineState else { return nil }
+        if mode == .off || scale >= 0.985 {
+            return renderBenchmarkFrame(appModel: appModel, width: width, height: height)
+                .map { ($0.gpuMs, "Direct") }
+        }
+        drawableSize = CGSize(width: width, height: height)
+        if benchUpscaleOutput?.width != width || benchUpscaleOutput?.height != height {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: colorPixelFormat, width: width, height: height, mipmapped: false)
+            descriptor.usage = [.renderTarget]
+            descriptor.storageMode = .private
+            benchUpscaleOutput = device.makeTexture(descriptor: descriptor)
+        }
+        guard let destination = benchUpscaleOutput else { return nil }
+
+        // Same sizing rules as draw(appModel:).
+        let inputWidth = max(1, Int((Float(width) * scale).rounded()))
+        let inputHeight = max(1, Int((Float(height) * scale).rounded()))
+        let shortEdge = max(1, min(width, height))
+        let temporalScale = min(1.0, max(scale, max(
+            Float(1.0 / ViewportTemporalUpscaler.maxScaleFactor),
+            Float(ViewportTemporalUpscaler.minimumInputShortEdge) / Float(shortEdge))))
+        let temporalWidth = min(width, max(1, Int((Float(width) * temporalScale).rounded(.up))))
+        let temporalHeight = min(height, max(1, Int((Float(height) * temporalScale).rounded(.up))))
+
+        var temporal: (color: MTLTexture, depth: MTLTexture, motion: MTLTexture, output: MTLTexture)?
+        var spatial: (color: MTLTexture, depth: MTLTexture, output: MTLTexture)?
+        var path = "Spatial"
+        if mode == .temporal, Self.temporalUpscalingEnabled, motionPipelineState != nil,
+           temporalUpscaler.prepare(inputWidth: temporalWidth, inputHeight: temporalHeight,
+                                    outputWidth: width, outputHeight: height),
+           let color = temporalUpscaler.colorTexture, let depth = temporalUpscaler.depthTexture,
+           let motion = temporalUpscaler.motionTexture, let output = temporalUpscaler.outputTexture {
+            temporal = (color, depth, motion, output)
+            path = "Temporal"
+        } else if spatialUpscaler.prepare(inputWidth: inputWidth, inputHeight: inputHeight,
+                                          outputWidth: width, outputHeight: height),
+                  let color = spatialUpscaler.colorTexture, let depth = spatialUpscaler.depthTexture,
+                  let output = spatialUpscaler.outputTexture {
+            spatial = (color, depth, output)
+        } else if basicUpscaleTarget.prepare(device: device, width: inputWidth, height: inputHeight,
+                                             colorFormat: colorPixelFormat, depthFormat: depthPixelFormat),
+                  let color = basicUpscaleTarget.color, let depth = basicUpscaleTarget.depth {
+            spatial = (color, depth, color)
+            path = "Basic"
+        } else {
+            return nil
+        }
+
+        if temporal != nil {
+            haltonIndex = haltonIndex &+ 1
+            let jx = haltonSample(haltonIndex, base: 2) - 0.5
+            let jy = haltonSample(haltonIndex, base: 3) - 0.5
+            currentJitterPixels = SIMD2<Float>(jx, jy)
+            currentJitterNDC = SIMD2<Float>(2.0 * jx / Float(max(temporalUpscaler.inputSize.width, 1)),
+                                            2.0 * jy / Float(max(temporalUpscaler.inputSize.height, 1)))
+        } else {
+            currentJitterPixels = .zero
+            currentJitterNDC = .zero
+        }
+
+        let frameSlot = uniformBufferIndex
+        let uniformBuffer = uniformBuffers[frameSlot]
+        uniformBufferIndex = (uniformBufferIndex + 1) % uniformBuffers.count
+        var blitParams = writeUniforms(to: uniformBuffer, appModel: appModel,
+                                       frame: prepareSceneFrame(appModel: appModel, benchmark: true),
+                                       deferEdgeDetection: true)
+        let benchBuffer = benchCounterBuffers[frameSlot]
+        guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil,
+              let commandBuffer = commandQueue.makeCommandBuffer(),
+              let pipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else { return nil }
+
+        let source: MTLTexture
+        if let temporal, let motionPipelineState {
+            let offscreen = makeOffscreenRenderPassDescriptor(color: temporal.color, depth: temporal.depth,
+                                                              storeDepth: true)
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreen, pipeline: pipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else { return nil }
+            let motionDescriptor = MTLRenderPassDescriptor()
+            motionDescriptor.colorAttachments[0].texture = temporal.motion
+            motionDescriptor.colorAttachments[0].loadAction = .dontCare
+            motionDescriptor.colorAttachments[0].storeAction = .store
+            guard let motionEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: motionDescriptor) else { return nil }
+            motionEncoder.setRenderPipelineState(motionPipelineState)
+            motionEncoder.setFragmentTexture(temporal.depth, index: 0)
+            var motionParams = ViewportMotionParams(currentInvViewProj: motionCurrentInvViewProj,
+                                                    currentViewProjNoJitter: motionCurrentViewProjNoJitter,
+                                                    previousViewProjNoJitter: motionPreviousViewProjNoJitter)
+            motionEncoder.setFragmentBytes(&motionParams, length: MemoryLayout<ViewportMotionParams>.stride, index: 0)
+            motionEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            motionEncoder.endEncoding()
+            temporalUpscaler.encode(commandBuffer: commandBuffer, jitterPixels: currentJitterPixels,
+                                    forceReset: !wasTemporalActive)
+            wasTemporalActive = true
+            source = temporal.output
+        } else if let spatial {
+            let offscreen = makeOffscreenRenderPassDescriptor(color: spatial.color, depth: spatial.depth)
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreen, pipeline: pipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else { return nil }
+            if path == "Spatial" { spatialUpscaler.encode(commandBuffer: commandBuffer) }
+            wasTemporalActive = false
+            source = spatial.output
+        } else {
+            return nil
+        }
+
+        let blitDescriptor = MTLRenderPassDescriptor()
+        blitDescriptor.colorAttachments[0].texture = destination
+        blitDescriptor.colorAttachments[0].loadAction = .dontCare
+        blitDescriptor.colorAttachments[0].storeAction = .store
+        guard let blitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: blitDescriptor) else { return nil }
+        blitEncoder.setRenderPipelineState(blitPipelineState)
+        blitEncoder.setFragmentTexture(source, index: 0)
+        blitEncoder.setFragmentBytes(&blitParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
+        blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        blitEncoder.endEncoding()
+
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        guard commandBuffer.status == .completed else { return nil }
+        return (max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0), path)
     }
 
     /// Visual-verification path: renders one frame into a CPU-readable `.shared`
