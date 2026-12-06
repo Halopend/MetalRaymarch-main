@@ -298,14 +298,10 @@ struct QualityConfigCodableTests {
         #expect(config.renderQuality == QualityConfig.visionDefaultRenderQuality)
     }
 
-    @Test("smart advance: platform default and explicit choice")
+    @Test("smart advance: on by default, explicit choice kept")
     func smartAdvanceDefaultsAndExplicitChoice() throws {
         let defaults = QualityConfig()
-        #if os(visionOS)
         #expect(defaults.smartAdvanceEnabled == true)
-        #else
-        #expect(defaults.smartAdvanceEnabled == false)
-        #endif
 
         let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data("{}".utf8))
         #expect(legacy.smartAdvanceEnabled == QualityConfig.defaultSmartAdvanceEnabled)

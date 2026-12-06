@@ -233,13 +233,9 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// First-launch Auto Quality (the FPS-holding render-quality governor).
     static let defaultAdaptiveRenderQualityEnabled = false
 
-    /// First-launch Smart Advance. On for Vision Pro; elsewhere measured wins
-    /// vary with the scene's ray mix, so it stays opt-in.
-    #if os(visionOS)
+    /// First-launch Smart Advance: on for every platform. A saved choice
+    /// (including turning it off) still wins over this default.
     static let defaultSmartAdvanceEnabled = true
-    #else
-    static let defaultSmartAdvanceEnabled = false
-    #endif
 
     /// Sanitizes values before they cross into CompositorServices. Passing NaN
     /// or infinity to `LayerRenderer.RenderQuality` is a client-contract
@@ -530,7 +526,7 @@ struct DeviceQualityValues: Equatable, Sendable {
     var bakeStableShaderParameters: Bool = true
 
     // Smart advance: grazing-aware lead-ahead sphere tracing. It replaces fixed
-    // over-relaxation. Default is per platform, see `defaultSmartAdvanceEnabled`.
+    // over-relaxation. On by default, see `defaultSmartAdvanceEnabled`.
     var smartAdvanceEnabled: Bool = QualityConfig.defaultSmartAdvanceEnabled
 
     // Cone marching strength (0...2): grow the march hit-threshold with ray
