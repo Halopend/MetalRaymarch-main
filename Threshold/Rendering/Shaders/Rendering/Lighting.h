@@ -106,8 +106,10 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
                                  int iterations, int fractalType, FormulaParams fp,
                                  half roomAmbientOcc = 1.0h)
 {
-    float attenPow = powr(max(atten, kPowEpsilon), kAttenPower);
-    half bri = quantizeCelLight(half(max(dot(spot, nor), 0.0) / attenPow * 0.25 * lightIntensity), colorScheme);
+    // 1 / atten^kAttenPower with kAttenPower == 1.5: rsqrt(atten)^3, no powr or divide.
+    float invSqrtAtten = rsqrt(max(atten, kPowEpsilon));
+    float invAttenPow = invSqrtAtten * invSqrtAtten * invSqrtAtten;
+    half bri = quantizeCelLight(half(max(dot(spot, nor), 0.0) * invAttenPow * 0.25 * lightIntensity), colorScheme);
     half briSun = quantizeCelLight(half(max(dot(sunDir, nor), 0.0) * sunDiffuseScale), colorScheme);
 
     // Real ambient occlusion (optional, blended in by colorScheme.aoStrength).
@@ -130,7 +132,9 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
 
     if (colorScheme.cellShadingEnabled == 0) {
         float NoV = saturate(dot(nor, viewDir));
-        float fresnel = fma(1.0f - 0.04f, powr(max(1.0f - NoV, 0.0f), 5.0f), 0.04f);
+        float fresnelBase = max(1.0f - NoV, 0.0f);
+        float fresnelBase2 = fresnelBase * fresnelBase;
+        float fresnel = fma(1.0f - 0.04f, fresnelBase2 * fresnelBase2 * fresnelBase, 0.04f);
         float3 Hspot = normalize(spot + viewDir);
         float3 Hsun = normalize(sunDir + viewDir);
         float specSpot = powr(max(dot(nor, Hspot), kPowEpsilon), specPower) * kSpecularIntensity * fresnel;

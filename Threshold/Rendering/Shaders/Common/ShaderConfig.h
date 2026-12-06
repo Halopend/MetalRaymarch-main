@@ -33,12 +33,14 @@
 // Found: https://sites.google.com/site/mandelbox/what-is-a-mandelbox
 
 // Basic Map iteration (no tracking) - used by Map()
+// The sphere-fold factor t is folded into the scale before the fma; scale.xyz is
+// uniform (RenderPrecompute), so (t * scale.xw).xxxy is t * scale.
 #define MAP_ITERATION_BASIC(p, p0, foldingLimit, params, invSphereRadiusSq) \
     p.xyz = fma(clamp(p.xyz, -foldingLimit, foldingLimit), float3(2.0), -p.xyz); \
     { float r2 = dot(p.xyz, p.xyz); \
       float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq); \
-      p *= t; } \
-    p = fma(p, params.scale, p0)
+      float2 ts = t * params.scale.xw; \
+      p = fma(p, ts.xxxy, p0); }
 
 // Half-precision Map iteration; throughput depends on device and workload.
 // Numerically stable for coarse marching and shadow rays where

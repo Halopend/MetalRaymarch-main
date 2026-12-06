@@ -143,11 +143,11 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
             float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq);
 
             J *= t;
-            p *= t;
 
-            // --- Scale + translate with Jacobian ---
+            // --- Scale + translate with Jacobian (t folded into the scale) ---
             float s = params.scale.x;
-            p = fma(p, params.scale, p0);
+            float2 ts = t * params.scale.xw;
+            p = fma(p, ts.xxxy, p0);
             J = s * J;
             J[0][0] += 1.0f;
             J[1][1] += 1.0f;

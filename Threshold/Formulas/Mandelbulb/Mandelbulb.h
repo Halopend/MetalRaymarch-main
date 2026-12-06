@@ -52,6 +52,10 @@ FORCE_INLINE float DE_Mandelbulb(float3 pos, FormulaParams fp, float3x3 rot,
 
     // Precompute bailout² once outside the loop.
     float bailout2 = bailout * bailout;
+    // Folds to a constant when FC_MANDELBULB_POWER is baked.
+    bool algebraic = isFastIntegerPower(power);
+    float polarC;
+    float polarS = sincos(polarRot, polarC);
     // Min-distance early exit: once r is tiny we're on/inside the surface.
     // Skipping remaining trig-heavy iterations saves significant ALU at deep zoom.
     const float minR2Exit = 1e-12f;
@@ -62,22 +66,29 @@ FORCE_INLINE float DE_Mandelbulb(float3 pos, FormulaParams fp, float3x3 rot,
         // Keep the latitude profile centered on both poles. Polar rotation is
         // an azimuthal phase around the Z axis; adding it to theta would bias
         // the recurrence toward one pole and destroy axial symmetry.
-        float theta = fast::asin(clamp11(z.z * invR));
-        float phi   = fast::atan2(z.y, z.x);
         float rn    = fastPowFromR2(r2, power);
         dr = fma(rn * power * invR, dr, 1.0f);
-
-        float tP = theta * power;
-        float pP = fma(phi, power, polarRot);
-        float cTheta, cPhi;
-        float sTheta = sincos(tP, cTheta);
-        float sPhi   = sincos(pP, cPhi);
-
-        z = rn * float3(cTheta * cPhi,
-                        cTheta * sPhi,
-                        sTheta);
-
-        z += c;
+        float sinTheta = clamp11(z.z * invR);
+        float2 tn, pn;   // (cos, sin) of power*theta and of power*phi + polarRot
+        if (algebraic) {
+            // Integer power: de Moivre on the unit (cos, sin) pairs, no trig.
+            // theta = asin(sinTheta) lies in [-pi/2, pi/2], so cos(theta) >= 0.
+            float2 th = float2(fast::sqrt(max(1.0f - sinTheta * sinTheta, 0.0f)), sinTheta);
+            float xy2 = dot(z.xy, z.xy);
+            // atan2(0, 0) == 0, so the exact pole axis maps to (1, 0).
+            float2 ph = xy2 > 1e-30f ? z.xy * fast::rsqrt(xy2) : float2(1.0f, 0.0f);
+            tn = unitComplexPow(th, power);
+            pn = unitComplexMul(unitComplexPow(ph, power), float2(polarC, polarS));
+        } else {
+            float theta = fast::asin(sinTheta);
+            float phi   = fast::atan2(z.y, z.x);
+            float cTheta, cPhi;
+            float sTheta = sincos(theta * power, cTheta);
+            float sPhi   = sincos(fma(phi, power, polarRot), cPhi);
+            tn = float2(cTheta, sTheta);
+            pn = float2(cPhi, sPhi);
+        }
+        z = rn * float3(tn.x * pn, tn.y) + c;
         if (applyRot) z = rot * z;
 
         r2 = dot(z, z);
@@ -125,24 +136,38 @@ FORCE_INLINE float DE_Mandelbulb_Dist(float3 pos, FormulaParams fp, float3x3 rot
     float dr = 1.0f;
     float r2 = dot(z, z);
 
+    // Folds to a constant when FC_MANDELBULB_POWER is baked.
+    bool algebraic = isFastIntegerPower(power);
+    float polarC;
+    float polarS = sincos(polarRot, polarC);
     // Min-distance early exit: once r is tiny we're on/inside the surface.
     const float minR2Exit = 1e-12f;
 
     for (int i = 0; i < iterations && r2 < bailout2 && r2 > minR2Exit; ++i) {
         float invR  = fast::rsqrt(r2 + 1e-6f);
-        float theta = fast::asin(clamp11(z.z * invR));
-        float phi   = fast::atan2(z.y, z.x);
         float rn    = fastPowFromR2(r2, power);
         dr = fma(rn * power * invR, dr, 1.0f);
-        float tP = theta * power;
-        float pP = fma(phi, power, polarRot);
-        float cTheta, cPhi;
-        float sTheta = sincos(tP, cTheta);
-        float sPhi   = sincos(pP, cPhi);
-        z = rn * float3(cTheta * cPhi,
-                        cTheta * sPhi,
-                        sTheta);
-        z += c;
+        float sinTheta = clamp11(z.z * invR);
+        float2 tn, pn;   // (cos, sin) of power*theta and of power*phi + polarRot
+        if (algebraic) {
+            // Integer power: de Moivre on the unit (cos, sin) pairs, no trig.
+            // theta = asin(sinTheta) lies in [-pi/2, pi/2], so cos(theta) >= 0.
+            float2 th = float2(fast::sqrt(max(1.0f - sinTheta * sinTheta, 0.0f)), sinTheta);
+            float xy2 = dot(z.xy, z.xy);
+            // atan2(0, 0) == 0, so the exact pole axis maps to (1, 0).
+            float2 ph = xy2 > 1e-30f ? z.xy * fast::rsqrt(xy2) : float2(1.0f, 0.0f);
+            tn = unitComplexPow(th, power);
+            pn = unitComplexMul(unitComplexPow(ph, power), float2(polarC, polarS));
+        } else {
+            float theta = fast::asin(sinTheta);
+            float phi   = fast::atan2(z.y, z.x);
+            float cTheta, cPhi;
+            float sTheta = sincos(theta * power, cTheta);
+            float sPhi   = sincos(fma(phi, power, polarRot), cPhi);
+            tn = float2(cTheta, sTheta);
+            pn = float2(cPhi, sPhi);
+        }
+        z = rn * float3(tn.x * pn, tn.y) + c;
         if (applyRot) z = rot * z;
         r2 = dot(z, z);
     }

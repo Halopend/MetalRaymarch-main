@@ -24,27 +24,24 @@ FORCE_INLINE float DE_QuaternionJulia(float3 pos, FormulaParams fp, float3x3 rot
 
     // q = quaternion (x,y,z,w), start at (pos, 0)
     float4 q = float4(pos, 0.0f);
-    float4 dq = float4(1.0f, 0.0f, 0.0f, 0.0f);
+    float r2 = dot(q, q);
+    // Only |dq| is ever used and the quaternion norm is multiplicative, so the
+    // derivative is tracked as the scalar |dq|^2: |2 q dq|^2 = 4 |q|^2 |dq|^2.
+    float dr2 = 1.0f;
     float trap = 1e20f;
     int trapIter = 0;
     float3 trapPos = pos;
     int i = 0;
 
     for (; i < iterations; ++i) {
-        // dq = 2 * q * dq (quaternion multiplication for derivative)
-        dq = 2.0f * float4(
-            q.x*dq.x - q.y*dq.y - q.z*dq.z - q.w*dq.w,
-            q.x*dq.y + q.y*dq.x + q.z*dq.w - q.w*dq.z,
-            q.x*dq.z - q.y*dq.w + q.z*dq.x + q.w*dq.y,
-            q.x*dq.w + q.y*dq.z - q.z*dq.y + q.w*dq.x
-        );
+        dr2 = min(dr2 * (4.0f * r2), 1e30f);
 
         // q = q*q + c (quaternion squaring)
         // q² = (x² - |yzw|², 2x·yzw): share the 2x factor across three lanes.
         float x2 = q.x + q.x;
         q = float4(q.x*q.x - dot(q.yzw, q.yzw), x2 * q.yzw) + c;
 
-        float r2 = dot(q, q);
+        r2 = dot(q, q);
         UpdateTrapMinR2(trap, trapIter, trapPos, r2, i, colorIterations, q.xyz);
 
         if (r2 > threshold) break;
@@ -56,10 +53,10 @@ FORCE_INLINE float DE_QuaternionJulia(float3 pos, FormulaParams fp, float3x3 rot
     orbit.finalP = q.xyz;
     orbit.iterationsUsed = i;
 
-    float r = fast::length(q);
-    float dr = fast::length(dq);
-    float safeR = max(r, 1e-6f);  // Prevent log(~0) → -∞
-    return 0.5f * safeR * fast::log(safeR) / max(dr, kEpsLen);
+    float safeR2 = max(r2, 1e-12f);  // (1e-6)^2, prevents log(~0)
+    // 0.5 r log(r) / |dq| == 0.25 sqrt(r2) log(r2) rsqrt(|dq|^2)
+    return 0.25f * fast::sqrt(safeR2) * fast::log(safeR2)
+         * fast::rsqrt(max(dr2, kEpsLen * kEpsLen));
 }
 
 // Lean distance-only: no orbit tracking, no struct writes.
@@ -68,26 +65,26 @@ FORCE_INLINE float DE_QuaternionJulia_Dist(float3 pos, FormulaParams fp, float3x
     float threshold = fp.params[4];
 
     float4 q = float4(pos, 0.0f);
-    float4 dq = float4(1.0f, 0.0f, 0.0f, 0.0f);
+    float r2 = dot(q, q);
+    // Only |dq| is ever used and the quaternion norm is multiplicative, so the
+    // derivative is tracked as the scalar |dq|^2: |2 q dq|^2 = 4 |q|^2 |dq|^2.
+    float dr2 = 1.0f;
 
     for (int i = 0; i < iterations; ++i) {
-        dq = 2.0f * float4(
-            q.x*dq.x - q.y*dq.y - q.z*dq.z - q.w*dq.w,
-            q.x*dq.y + q.y*dq.x + q.z*dq.w - q.w*dq.z,
-            q.x*dq.z - q.y*dq.w + q.z*dq.x + q.w*dq.y,
-            q.x*dq.w + q.y*dq.z - q.z*dq.y + q.w*dq.x
-        );
+        dr2 = min(dr2 * (4.0f * r2), 1e30f);
 
         // q² = (x² - |yzw|², 2x·yzw): share the 2x factor across three lanes.
         float x2 = q.x + q.x;
         q = float4(q.x*q.x - dot(q.yzw, q.yzw), x2 * q.yzw) + c;
 
-        if (dot(q, q) > threshold) break;
+        r2 = dot(q, q);
+        if (r2 > threshold) break;
     }
 
-    float r = fast::length(q);
-    float safeR = max(r, 1e-6f);  // Prevent log(~0) → -∞
-    return 0.5f * safeR * fast::log(safeR) / max(fast::length(dq), kEpsLen);
+    float safeR2 = max(r2, 1e-12f);  // (1e-6)^2, prevents log(~0)
+    // 0.5 r log(r) / |dq| == 0.25 sqrt(r2) log(r2) rsqrt(|dq|^2)
+    return 0.25f * fast::sqrt(safeR2) * fast::log(safeR2)
+         * fast::rsqrt(max(dr2, kEpsLen * kEpsLen));
 }
 
 #endif /* DE_QuaternionJulia_h */

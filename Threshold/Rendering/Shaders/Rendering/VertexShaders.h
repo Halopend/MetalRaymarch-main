@@ -18,7 +18,7 @@ FORCE_INLINE ColorInOut makeVertexOutput(Vertex in, constant Uniforms& uniforms)
         proxyPos *= proxyInflate;
     }
     float4 position = float4(proxyPos, 1.0f);
-    out.position = uniforms.projectionMatrix * uniforms.modelViewMatrix * position;
+    out.position = uniforms.projectionMatrix * (uniforms.modelViewMatrix * position);
     out.texCoord = in.texCoord;
     out.modelPos = proxyPos;
 

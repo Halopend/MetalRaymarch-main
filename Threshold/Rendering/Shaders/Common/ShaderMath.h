@@ -49,7 +49,9 @@ FORCE_INLINE float4 computeSpotlight(float3 hitPos, float3 spotLightPosition) {
     float distSq = dot(toLight, toLight);
     float invDist = rsqrt(max(distSq, kPowEpsilon));  // 1/distance, hardware accelerated
     float dist = distSq * invDist;  // distance = distSq / sqrt(distSq) = sqrt(distSq)
-    float atten = powr(max(dist, kPowEpsilon), kAttenPower);
+    // dist^kAttenPower with kAttenPower == 1.5: d * sqrt(d), no powr.
+    float attenBase = max(dist, kPowEpsilon);
+    float atten = attenBase * sqrt(attenBase);
     return float4(toLight * invDist, atten);  // toLight * invDist = normalize(toLight)
 }
 

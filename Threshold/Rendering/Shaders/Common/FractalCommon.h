@@ -82,7 +82,9 @@ FORCE_INLINE float warpTwistDEScale(float3 p, SpaceWarpOp op) {
     float lever = length(p - axis * dot(p, axis));
     float x = 1.5f * op.strength * lever;
     float x2 = x * x;
-    return max(sqrt(0.5f * (2.0f + x2 + x * sqrt(x2 + 4.0f))), 1.0f);
+    // (2 + x² + x·√(x²+4)) / 2 is the perfect square ((x + √(x²+4)) / 2)², and
+    // x ≥ 0, so the outer square root is not needed.
+    return max(0.5f * (x + sqrt(x2 + 4.0f)), 1.0f);
 }
 FORCE_INLINE float3 warpBend(float3 p, SpaceWarpOp op) {        // 1
     float strength = op.strength; if (strength <= 0.0f) return p;
@@ -150,19 +152,19 @@ FORCE_INLINE float3 warpSphereFold(float3 p, SpaceWarpOp op) {  // 4
     float t = clamp(op.strength, 0.0f, 1.0f);
     float r2 = dot(p, p);
     float minR2 = op.p1, maxR2 = op.p2;   // precomputed minR², maxR²
-    float factor = 1.0f;
-    if (r2 < minR2)      factor = maxR2 / minR2;
-    else if (r2 < maxR2) factor = maxR2 / max(r2, 1e-6f);
-    return mix(p, p * factor, t);
+    // The CPU packs minR² ≥ 1e-4 and maxR² > minR², so the inner core and the
+    // shell are one divide by the radius clamped from below.
+    float factor = (r2 < maxR2) ? maxR2 / max(r2, max(minR2, 1e-6f)) : 1.0f;
+    return p * mix(1.0f, factor, t);   // == mix(p, p * factor, t), one scalar blend
 }
 FORCE_INLINE float warpSphereFoldDEScale(float3 p, SpaceWarpOp op) {
     if (op.strength <= 0.0f) return 1.0f;
     float t = clamp(op.strength, 0.0f, 1.0f);
     float r2 = dot(p, p);
     float minR2 = op.p1, maxR2 = op.p2;   // precomputed minR², maxR²
-    float factor = 1.0f;
-    if (r2 < minR2)      factor = maxR2 / minR2;
-    else if (r2 < maxR2) factor = maxR2 / max(r2, 1e-6f);
+    // The CPU packs minR² ≥ 1e-4 and maxR² > minR², so the inner core and the
+    // shell are one divide by the radius clamped from below.
+    float factor = (r2 < maxR2) ? maxR2 / max(r2, max(minR2, 1e-6f)) : 1.0f;
     return max(mix(1.0f, factor, t), 1e-3f);
 }
 // The sphere sits at the user's Centre (axis fields, RAW, not normalized);
@@ -173,7 +175,7 @@ FORCE_INLINE float3 warpInversion(float3 p, SpaceWarpOp op) {   // 5
     float3 rel = p - center;
     float r2 = max(dot(rel, rel), 1e-6f);
     float factor = clamp(op.p1 / r2, 0.05f, 20.0f);   // op.p1 = precomputed R²
-    return mix(p, center + rel * factor, t);
+    return center + rel * mix(1.0f, factor, t);   // p == center + rel
 }
 FORCE_INLINE float warpInversionDEScale(float3 p, SpaceWarpOp op) {
     if (op.strength <= 0.0f) return 1.0f;
@@ -235,10 +237,10 @@ FORCE_INLINE float3 warpCircle(float3 p, SpaceWarpOp op) {      // 8 — sphere 
     float3 across = p - along;
     float r2 = dot(across, across);
     float minR2 = op.p1, maxR2 = op.p2;   // precomputed minR², maxR²
-    float factor = 1.0f;
-    if (r2 < minR2)      factor = maxR2 / minR2;
-    else if (r2 < maxR2) factor = maxR2 / max(r2, 1e-6f);
-    return mix(p, along + across * factor, t);
+    // The CPU packs minR² ≥ 1e-4 and maxR² > minR², so the inner core and the
+    // shell are one divide by the radius clamped from below.
+    float factor = (r2 < maxR2) ? maxR2 / max(r2, max(minR2, 1e-6f)) : 1.0f;
+    return along + across * mix(1.0f, factor, t);   // p == along + across
 }
 FORCE_INLINE float warpCircleDEScale(float3 p, SpaceWarpOp op) {
     if (op.strength <= 0.0f) return 1.0f;
@@ -247,9 +249,9 @@ FORCE_INLINE float warpCircleDEScale(float3 p, SpaceWarpOp op) {
     float3 across = p - n * dot(p, n);
     float r2 = dot(across, across);
     float minR2 = op.p1, maxR2 = op.p2;   // precomputed minR², maxR²
-    float factor = 1.0f;
-    if (r2 < minR2)      factor = maxR2 / minR2;
-    else if (r2 < maxR2) factor = maxR2 / max(r2, 1e-6f);
+    // The CPU packs minR² ≥ 1e-4 and maxR² > minR², so the inner core and the
+    // shell are one divide by the radius clamped from below.
+    float factor = (r2 < maxR2) ? maxR2 / max(r2, max(minR2, 1e-6f)) : 1.0f;
     return max(mix(1.0f, factor, t), 1e-3f);
 }
 FORCE_INLINE float3 warpShells(float3 p, SpaceWarpOp op) {      // 9 — concentric radial repetition
@@ -263,7 +265,7 @@ FORCE_INLINE float3 warpShells(float3 p, SpaceWarpOp op) {      // 9 — concent
     // op.p2 slides every shell outward by that distance (precomputed, < d).
     float shifted = r - op.p2;
     float rNew = fabs(shifted - d * round(shifted / d));
-    return mix(p, p * (rNew / r), t);
+    return p * mix(1.0f, rNew / r, t);
 }
 // With an offset the innermost shell no longer sits on the origin, so points
 // inside it are pushed OUTWARD (rNew > r) and the tangential stretch rNew / r
@@ -442,10 +444,9 @@ FORCE_INLINE float3 warpOffsetFold(float3 p, SpaceWarpOp op) {  // 16
 // of merely applying its three component transforms once. p1 = fold limit,
 // p2 = min radius squared, fixed radius squared = 1, strength = signed scale.
 FORCE_INLINE float mandelboxStepSphereScale(float3 folded, SpaceWarpOp op) {
-    float r2 = dot(folded, folded);
-    if (r2 < op.p2) return 1.0f / max(op.p2, 1e-6f);
-    if (r2 < 1.0f) return 1.0f / max(r2, 1e-6f);
-    return 1.0f;
+    // The CPU packs p2 = minR² into [1e-4, 0.9801], so the three regions (inner
+    // ball, shell, outside the unit sphere) are one clamp and one reciprocal.
+    return 1.0f / clamp(dot(folded, folded), max(op.p2, 1e-6f), 1.0f);
 }
 FORCE_INLINE float3 warpMandelboxStep(float3 p, float3 p0, SpaceWarpOp op) { // 17
     float3 folded = fma(clamp(p, -op.p1, op.p1), float3(2.0f), -p);
@@ -549,15 +550,16 @@ FORCE_INLINE SpaceTransform transformRadialWarpOp(SpaceTransform input,
     float factor = 1.0f;
     if (kind == 5) {
         factor = clamp(op.p1 / max(radius2, 1e-6f), 0.05f, 20.0f);
-    } else if (radius2 < op.p1) {
-        factor = op.p2 / op.p1;
     } else if (radius2 < op.p2) {
-        factor = op.p2 / max(radius2, 1e-6f);
+        // Core and shell share one divide (see warpSphereFold).
+        factor = op.p2 / max(radius2, max(op.p1, 1e-6f));
     }
-    float3 folded = kind == 4 ? p * factor : kept + rel * factor;
-    r.point = mix(p, folded, t);
+    // p == kept + rel, so mix(p, kept + rel * factor, t) == kept + rel * blend:
+    // one scalar blend scales the point and is the DE divisor.
+    float blend = mix(1.0f, factor, t);
+    r.point = kind == 4 ? p * blend : kept + rel * blend;
     if (op.strength > 0.0f)
-        r.deScale *= max(mix(1.0f, factor, t), 1e-3f);
+        r.deScale *= max(blend, 1e-3f);
     return r;
 }
 
@@ -585,7 +587,7 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             r.point = p * c + cross(axis, p) * s + axis * along * (1.0f - c);
             float x = 1.5f * op.strength * lever;
             float x2 = x * x;
-            r.deScale *= max(sqrt(0.5f * (2.0f + x2 + x * sqrt(x2 + 4.0f))), 1.0f);
+            r.deScale *= max(0.5f * (x + sqrt(x2 + 4.0f)), 1.0f);   // see warpTwistDEScale
             return r;
         }
         case 1:
@@ -604,12 +606,15 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             // The point and the divisor share the radius and the folded radius.
             float t = clamp(op.strength, 0.0f, 1.0f);
             float radius = length(p);
-            float shifted = max(radius, 1e-5f) - op.p2;
+            float safeRadius = max(radius, 1e-5f);
+            float shifted = safeRadius - op.p2;
             float folded = fabs(shifted - op.p1 * round(shifted / op.p1));
+            // One ratio serves the divisor and the point.
+            float ratio = folded / safeRadius;
             if (op.p2 != 0.0f && op.strength > 0.0f)
-                r.deScale *= mix(1.0f, clamp(folded / max(radius, 1e-5f), 1.0f, 20.0f), t);
+                r.deScale *= mix(1.0f, clamp(ratio, 1.0f, 20.0f), t);
             if (radius < 1e-5f) return r;
-            r.point = mix(p, p * (folded / radius), t);
+            r.point = p * mix(1.0f, ratio, t);
             return r;
         }
         case 10: {

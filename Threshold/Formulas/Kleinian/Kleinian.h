@@ -88,9 +88,11 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
     }
 
     // Cylindrical cross-section DE
-    float rxy = length(q.xy);
+    float rxy2 = dot(q.xy, q.xy);
+    float rxy = sqrt(rxy2);
+    float invLen = rsqrt(max(fma(q.z, q.z, rxy2), 1e-12f));
     float invScale = 1.0f / max(q.w, 1e-6f);
-    float de = 0.7f * max(rxy - crossR, rxy * q.z / max(length(q.xyz), 1e-6f)) * invScale;
+    float de = 0.7f * max(rxy - crossR, rxy * q.z * invLen) * invScale;
 
     orbit.trap = trap;
     orbit.trapIteration = trapIter;
@@ -130,9 +132,11 @@ FORCE_INLINE float DE_Kleinian_Dist(float3 pos, FormulaParams fp, float3x3 rot, 
         }
     }
 
-    float rxy = length(q.xy);
+    float rxy2 = dot(q.xy, q.xy);
+    float rxy = sqrt(rxy2);
+    float invLen = rsqrt(max(fma(q.z, q.z, rxy2), 1e-12f));
     float invScale = 1.0f / max(q.w, 1e-6f);
-    return 0.7f * max(rxy - crossR, rxy * q.z / max(length(q.xyz), 1e-6f)) * invScale;
+    return 0.7f * max(rxy - crossR, rxy * q.z * invLen) * invScale;
 }
 
 #endif /* DE_Kleinian_h */

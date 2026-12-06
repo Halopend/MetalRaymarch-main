@@ -27,8 +27,8 @@ half3 PostEffectsWithScheme(half3 rgb, half2 xy, ColorSchemeParams scheme, Preco
         // so dragging the speed slider or a treble transient can't snap the hue here.
         float wrappedAngle = fmod(scheme.hueCyclePhase, 6.28318f);
         half hueAngle = half(wrappedAngle);
-        half cosH = cos(hueAngle);
-        half sinH = sin(hueAngle);
+        half cosH;
+        half sinH = sincos(hueAngle, cosH);
 
         // Convert RGB to YIQ
         half3 yiq;
@@ -142,7 +142,7 @@ half3 PostEffectsWithScheme(half3 rgb, half2 xy, ColorSchemeParams scheme, Preco
     if (combinedFlash > 0.01h) {
         half2 edgeDist = abs(xy - 0.5h) * 2.0h;
         half edge = max(edgeDist.x, edgeDist.y);
-        half edgeGlow = powr(edge, 2.0h) * combinedFlash;
+        half edgeGlow = edge * edge * combinedFlash;
         half3 flashColor = half3(1.0h, 0.4h, 0.1h);
         rgb = mix(rgb, flashColor, edgeGlow * 0.8h);
     }

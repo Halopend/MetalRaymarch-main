@@ -83,8 +83,37 @@ FORCE_INLINE float fastPowFromR2(float r2, float power) {
     if (power == 10.0f) { float r4 = r2 * r2; return r4 * r4 * r2; }
     if (power == 12.0f) { float r4 = r2 * r2; return r4 * r4 * r4; }
     if (power == 16.0f) { float r4 = r2 * r2; float r8 = r4 * r4; return r8 * r8; }
-    // Odd/fractional: fall back through sqrt
-    return fastPowR(fast::sqrt(max(r2, 1e-20f)), power);
+    // Odd 3 and 5 keep the multiply path. Everything else: r^p = (r^2)^(p/2),
+    // so powr takes r2 directly, with no sqrt and no second compare ladder.
+    if (power == 3.0f || power == 5.0f) {
+        return fastPowR(fast::sqrt(max(r2, 1e-20f)), power);
+    }
+    return powr(max(r2, 1e-20f), 0.5f * power);
+}
+
+// Powers fastPowFromR2 and unitComplexPow both resolve with multiplies only.
+FORCE_INLINE bool isFastIntegerPower(float p) {
+    return p == 2.0f || p == 3.0f || p == 4.0f || p == 5.0f || p == 6.0f ||
+           p == 8.0f || p == 10.0f || p == 12.0f || p == 16.0f;
+}
+FORCE_INLINE float2 unitComplexMul(float2 a, float2 b) {
+    return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+}
+// (cos(n a), sin(n a)) from (cos a, sin a) by de Moivre, for the integer
+// powers isFastIntegerPower accepts: no trig.
+FORCE_INLINE float2 unitComplexPow(float2 u, float power) {
+    float2 u2 = unitComplexMul(u, u);
+    if (power == 2.0f)  return u2;
+    if (power == 3.0f)  return unitComplexMul(u2, u);
+    float2 u4 = unitComplexMul(u2, u2);
+    if (power == 4.0f)  return u4;
+    if (power == 5.0f)  return unitComplexMul(u4, u);
+    if (power == 6.0f)  return unitComplexMul(u4, u2);
+    float2 u8 = unitComplexMul(u4, u4);
+    if (power == 8.0f)  return u8;
+    if (power == 10.0f) return unitComplexMul(u8, u2);
+    if (power == 12.0f) return unitComplexMul(u8, u4);
+    return unitComplexMul(u8, u8); // 16
 }
 
 // Safe power: pow(a, b) for a >= 0
@@ -112,9 +141,9 @@ inline void UpdateTrapMinR2(thread float& trap, thread int& trapIter, thread flo
 // OrbitData — returned by full-orbit DE functions
 // ---------------------------------------------------------------------------
 FORCE_INLINE float3 mapProjectToSphere(float3 p, float radius) {
-    float len = length(p);
-    if (len <= 1e-6f) { return float3(radius, 0.0f, 0.0f); }
-    return p * (radius / len);
+    float len2 = dot(p, p);
+    if (len2 <= 1e-12f) { return float3(radius, 0.0f, 0.0f); }
+    return p * (radius * fast::rsqrt(len2));
 }
 
 struct FormulaEvaluationContext {

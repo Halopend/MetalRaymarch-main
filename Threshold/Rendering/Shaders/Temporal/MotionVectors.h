@@ -42,10 +42,10 @@ fragment float2 macMotionFragment(MacBlitVertexOut in [[stage_in]],
     // texCoord (origin top-left) → NDC.
     float2 ndc = float2(in.texCoord.x * 2.0 - 1.0, 1.0 - in.texCoord.y * 2.0);
     float4 worldH = params.currentInvViewProj * float4(ndc, depth, 1.0);
-    float3 world = worldH.xyz / worldH.w;
-
-    float4 curC = params.currentViewProjNoJitter * float4(world, 1.0);
-    float4 prevC = params.previousViewProjNoJitter * float4(world, 1.0);
+    // Homogeneous: curC/prevC are each scaled by worldH.w, which cancels in the
+    // xy / w divides below, so the world-space perspective divide is not needed.
+    float4 curC = params.currentViewProjNoJitter * worldH;
+    float4 prevC = params.previousViewProjNoJitter * worldH;
     float2 curN = curC.xy / curC.w;
     float2 prevN = prevC.xy / prevC.w;
 

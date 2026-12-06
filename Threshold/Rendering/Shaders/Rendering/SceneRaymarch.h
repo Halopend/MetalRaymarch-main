@@ -264,6 +264,10 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // Distance evaluations a ray that never hits made (benchmark metric); set
     // where the loop is left.
     int missEvals = maxSteps;
+    // Hit threshold = (0.0008 t + 0.0005 epsilonScale + 0.003 (1 - quality))
+    // * deHitThresholdScale, split into its per-ray constant slope and floor.
+    const float thresholdSlope = 0.0008f * deHitThresholdScale;
+    const float thresholdFloor = fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale) * deHitThresholdScale;
     if (coneCoverageAA == 0)
     {
         for(int j = 0; j < maxSteps; j++)
@@ -274,12 +278,11 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // below ~0.6 and fine detail stops resolving. deHitThresholdScale is
             // the formula-declared floor scale: DEs that report ~4× smaller
             // near-surface values declare 0.25 so their thin detail resolves.
-            float threshold = fma(t, 0.0008f, 0.0005f * epsilonScale)
-                + (1.0f - quality) * 0.003f;
-            threshold *= deHitThresholdScale;
+            // Slope and floor are loop-invariant and hoisted (thresholdSlope /
+            // thresholdFloor), leaving one fma per step.
             // Cone marching: accept once the DE is within this ray's projected pixel
             // footprint. coneMarchScale is 0 when off (a no-op floor).
-            threshold = max(threshold, coneMarchScale * t);
+            float threshold = max(fma(t, thresholdSlope, thresholdFloor), coneMarchScale * t);
 
             float3 p = fma(rD, float3(t), rO);
             // Use unified dispatch for the march loop (no Jacobian overhead)
@@ -341,12 +344,11 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // below ~0.6 and fine detail stops resolving. deHitThresholdScale is
             // the formula-declared floor scale: DEs that report ~4× smaller
             // near-surface values declare 0.25 so their thin detail resolves.
-            float threshold = fma(t, 0.0008f, 0.0005f * epsilonScale)
-                + (1.0f - quality) * 0.003f;
-            threshold *= deHitThresholdScale;
+            // Slope and floor are loop-invariant and hoisted (thresholdSlope /
+            // thresholdFloor), leaving one fma per step.
             // Cone marching: accept once the DE is within this ray's projected pixel
             // footprint. coneMarchScale is 0 when off (a no-op floor).
-            threshold = max(threshold, coneMarchScale * t);
+            float threshold = max(fma(t, thresholdSlope, thresholdFloor), coneMarchScale * t);
 
             float3 p = fma(rD, float3(t), rO);
             // Use unified dispatch for the march loop (no Jacobian overhead)
