@@ -231,12 +231,23 @@ private extension ShaderParameterDrivers {
                     operand(\.axisY)
                 } else if field == .param1 {
                     operand(\.p1)
-                    if packed.kind == .sphereFold || packed.kind == .circle { operand(\.p2) }
+                    // Shells bakes its offset as a distance (fraction × spacing).
+                    if packed.kind == .sphereFold || packed.kind == .circle
+                        || packed.kind == .shells { operand(\.p2) }
+                    if packed.kind == .tiling {
+                        // Cell Size scales every per-axis cell edge.
+                        operand(\.axisX)
+                        operand(\.axisY)
+                        operand(\.axisZ)
+                    }
                 } else {
                     operand(\.p2)
                 }
             case .axisX, .axisY, .axisZ:
-                if packed.kind == .offsetFold || packed.kind == .coxeter {
+                // Raw per-component operands; every other kind normalizes its axis.
+                if packed.kind == .offsetFold || packed.kind == .coxeter
+                    || packed.kind == .icosahedralCut || packed.kind == .inversion
+                    || packed.kind == .tiling {
                     if field == .axisX { operand(\.axisX) }
                     if field == .axisY { operand(\.axisY) }
                     if field == .axisZ { operand(\.axisZ) }

@@ -165,27 +165,55 @@ FORCE_INLINE float warpSphereFoldDEScale(float3 p, SpaceWarpOp op) {
     else if (r2 < maxR2) factor = maxR2 / max(r2, 1e-6f);
     return max(mix(1.0f, factor, t), 1e-3f);
 }
+// The sphere sits at the user's Centre (axis fields, RAW, not normalized);
+// a zero centre reproduces the origin-centred inversion exactly.
 FORCE_INLINE float3 warpInversion(float3 p, SpaceWarpOp op) {   // 5
     float t = clamp(op.strength, 0.0f, 1.0f);
-    float r2 = max(dot(p, p), 1e-6f);
+    float3 center = float3(op.axisX, op.axisY, op.axisZ);
+    float3 rel = p - center;
+    float r2 = max(dot(rel, rel), 1e-6f);
     float factor = clamp(op.p1 / r2, 0.05f, 20.0f);   // op.p1 = precomputed R²
-    return mix(p, p * factor, t);
+    return mix(p, center + rel * factor, t);
 }
 FORCE_INLINE float warpInversionDEScale(float3 p, SpaceWarpOp op) {
     if (op.strength <= 0.0f) return 1.0f;
     float t = clamp(op.strength, 0.0f, 1.0f);
-    float r2 = max(dot(p, p), 1e-6f);
+    float3 rel = p - float3(op.axisX, op.axisY, op.axisZ);
+    float r2 = max(dot(rel, rel), 1e-6f);
     float factor = clamp(op.p1 / r2, 0.05f, 20.0f);   // op.p1 = precomputed R²
     return max(mix(1.0f, factor, t), 1e-3f);
 }
+// Shortest-arc rotation taking the unit vector n onto +Y (inverse = true takes
+// +Y back onto n). Its only singular direction, n = −Y, is nudged away on the CPU.
+FORCE_INLINE float3 warpAlignAxisToY(float3 p, float3 n, bool inverse) {
+    float3 v = float3(-n.z, 0.0f, n.x);   // n × Y
+    if (inverse) v = -v;
+    float3 vp = cross(v, p);
+    return p + vp + cross(v, vp) / (1.0f + n.y);
+}
+// The wedges fold around the op's unit axis (default +Y: the XZ-plane fold) and
+// op.p2 spins them about it (radians). The default axis and a zero rotation skip
+// their extra work, so an untouched Kaleidoscope costs what it always did.
 FORCE_INLINE float3 warpKaleido(float3 p, SpaceWarpOp op) {     // 6
     float t = clamp(op.strength, 0.0f, 1.0f);
     float seg = op.p1;   // precomputed π / max(round(segments), 2)
-    float ang = atan2(p.z, p.x);
-    float len = length(p.xz);
-    float a = fmod(fabs(ang) + seg, 2.0f * seg) - seg;
+    float3 n = float3(op.axisX, op.axisY, op.axisZ);
+    bool tilted = n.y < 0.999999f;
+    float3 q = tilted ? warpAlignAxisToY(p, n, false) : p;
+    float ang = atan2(q.z, q.x);
+    float rotation = op.p2;
+    if (rotation != 0.0f) {
+        // Measure the angle from the rotated wedge, wrapped back into ±π so the
+        // mirror seam turns with it.
+        ang -= rotation;
+        ang -= 2.0f * M_PI_F * round(ang / (2.0f * M_PI_F));
+    }
+    float len = length(q.xz);
+    float a = fmod(fabs(ang) + seg, 2.0f * seg) - seg + rotation;
     float ca; float sa = sincos(a, ca);   // one transcendental for both
-    return mix(p, float3(ca * len, p.y, sa * len), t);
+    float3 folded = float3(ca * len, q.y, sa * len);
+    if (tilted) folded = warpAlignAxisToY(folded, n, true);
+    return mix(p, folded, t);
 }
 FORCE_INLINE float3 warpRipple(float3 p, SpaceWarpOp op) {      // 7
     float strength = op.strength; if (strength <= 0.0f) return p;
@@ -198,21 +226,26 @@ FORCE_INLINE float3 warpRipple(float3 p, SpaceWarpOp op) {      // 7
 // These operate on a LOWER-dimensional reduction of the point (its radius), so the
 // "understanding" they carry is purely geometric: where the point sits in a circle,
 // a shell, or a self-similar octave. p1/p2 are radii / spacing / scale-factor.
-FORCE_INLINE float3 warpCircle(float3 p, SpaceWarpOp op) {      // 8 — sphere fold confined to XZ
+// The tube runs along the op's unit axis (default +Y: the fold acts in XZ). The
+// part of p along the axis is kept; only the perpendicular part is folded.
+FORCE_INLINE float3 warpCircle(float3 p, SpaceWarpOp op) {      // 8 — sphere fold confined to the plane across the axis
     float t = clamp(op.strength, 0.0f, 1.0f);
-    float2 xz = float2(p.x, p.z);
-    float r2 = dot(xz, xz);
+    float3 n = float3(op.axisX, op.axisY, op.axisZ);
+    float3 along = n * dot(p, n);
+    float3 across = p - along;
+    float r2 = dot(across, across);
     float minR2 = op.p1, maxR2 = op.p2;   // precomputed minR², maxR²
     float factor = 1.0f;
     if (r2 < minR2)      factor = maxR2 / minR2;
     else if (r2 < maxR2) factor = maxR2 / max(r2, 1e-6f);
-    return mix(p, float3(xz.x * factor, p.y, xz.y * factor), t);
+    return mix(p, along + across * factor, t);
 }
 FORCE_INLINE float warpCircleDEScale(float3 p, SpaceWarpOp op) {
     if (op.strength <= 0.0f) return 1.0f;
     float t = clamp(op.strength, 0.0f, 1.0f);
-    float2 xz = float2(p.x, p.z);
-    float r2 = dot(xz, xz);
+    float3 n = float3(op.axisX, op.axisY, op.axisZ);
+    float3 across = p - n * dot(p, n);
+    float r2 = dot(across, across);
     float minR2 = op.p1, maxR2 = op.p2;   // precomputed minR², maxR²
     float factor = 1.0f;
     if (r2 < minR2)      factor = maxR2 / minR2;
@@ -227,8 +260,22 @@ FORCE_INLINE float3 warpShells(float3 p, SpaceWarpOp op) {      // 9 — concent
     // Fold the radius to the nearest shell: a radial sawtooth in [0, d/2]. The
     // radial derivative is ±1 and the tangential factor is ≤1, so this is an
     // isometric fold (deScale = 1, handled by the default warpOpDEScale arm).
-    float rNew = fabs(r - d * round(r / d));
+    // op.p2 slides every shell outward by that distance (precomputed, < d).
+    float shifted = r - op.p2;
+    float rNew = fabs(shifted - d * round(shifted / d));
     return mix(p, p * (rNew / r), t);
+}
+// With an offset the innermost shell no longer sits on the origin, so points
+// inside it are pushed OUTWARD (rNew > r) and the tangential stretch rNew / r
+// exceeds 1. Without an offset rNew ≤ r everywhere and the divisor stays 1.
+FORCE_INLINE float warpShellsDEScale(float3 p, SpaceWarpOp op) {
+    if (op.p2 == 0.0f || op.strength <= 0.0f) return 1.0f;
+    float t = clamp(op.strength, 0.0f, 1.0f);
+    float d = op.p1;
+    float r = max(length(p), 1e-5f);
+    float shifted = r - op.p2;
+    float rNew = fabs(shifted - d * round(shifted / d));
+    return mix(1.0f, clamp(rNew / r, 1.0f, 20.0f), t);
 }
 // Compact positive/negative radial regions at proportional sizes:
 //   1 − 1/√2, φ⁻², φ⁻¹, and 1.
@@ -358,10 +405,12 @@ FORCE_INLINE float3 warpMengerFold(float3 p, SpaceWarpOp op) {  // 13
 // Wrap space into an infinite lattice of identical cells of edge `size` centred on
 // the origin: p -= size·round(p/size). A translation per cell → isometric (the
 // `round` term is piecewise-constant, contributes 0 to the derivative), deScale 1.
+// The axis fields carry the precomputed cell edge PER AXIS (size × proportion);
+// a zero edge means that axis does not repeat.
 FORCE_INLINE float3 warpTiling(float3 p, SpaceWarpOp op) {      // 14
     float t = clamp(op.strength, 0.0f, 1.0f);
-    float s = op.p1;   // precomputed max(size, 0.05)
-    float3 q = p - s * round(p / s);
+    float3 s = max(float3(op.axisX, op.axisY, op.axisZ), 0.0f);
+    float3 q = p - s * round(p / max(s, 1e-6f));
     return mix(p, q, t);
 }
 // ── Uniform scale (IFS glue) ─────────────────────────────────────────────────
@@ -459,6 +508,7 @@ FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
         case 4:  return WARP_HAS(4) ? warpSphereFoldDEScale(p, op) : 1.0f;
         case 5:  return WARP_HAS(5) ? warpInversionDEScale(p, op) : 1.0f;
         case 8:  return WARP_HAS(8) ? warpCircleDEScale(p, op) : 1.0f;
+        case 9:  return WARP_HAS(9) ? warpShellsDEScale(p, op) : 1.0f;
         case 10: return WARP_HAS(10) ? warpScaleRepeatDEScale(p, op) : 1.0f;
         case 15: return WARP_HAS(15) ? warpScaleDEScale(p, op) : 1.0f;
         case 19: return WARP_HAS(19) ? warpCompressionShellsDEScale(p, op) : 1.0f;
@@ -482,7 +532,20 @@ FORCE_INLINE SpaceTransform transformRadialWarpOp(SpaceTransform input,
     float3 p = input.point;
     SpaceTransform r = input;
     float t = clamp(op.strength, 0.0f, 1.0f);
-    float radius2 = kind == 8 ? dot(p.xz, p.xz) : dot(p, p);
+    // `kept` is the part of p the fold leaves alone, `rel` the part it scales:
+    // Sphere Fold scales all of p, Sphere Inversion scales p about its centre,
+    // Tube Fold scales only the part across its axis.
+    float3 kept = float3(0.0f);
+    float3 rel = p;
+    if (kind == 5) {
+        kept = float3(op.axisX, op.axisY, op.axisZ);
+        rel = p - kept;
+    } else if (kind == 8) {
+        float3 n = float3(op.axisX, op.axisY, op.axisZ);
+        kept = n * dot(p, n);
+        rel = p - kept;
+    }
+    float radius2 = dot(rel, rel);
     float factor = 1.0f;
     if (kind == 5) {
         factor = clamp(op.p1 / max(radius2, 1e-6f), 0.05f, 20.0f);
@@ -491,8 +554,7 @@ FORCE_INLINE SpaceTransform transformRadialWarpOp(SpaceTransform input,
     } else if (radius2 < op.p2) {
         factor = op.p2 / max(radius2, 1e-6f);
     }
-    float3 folded = kind == 8
-        ? float3(p.x * factor, p.y, p.z * factor) : p * factor;
+    float3 folded = kind == 4 ? p * factor : kept + rel * factor;
     r.point = mix(p, folded, t);
     if (op.strength > 0.0f)
         r.deScale *= max(mix(1.0f, factor, t), 1e-3f);
@@ -537,7 +599,19 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
         case 3: if (WARP_HAS(3)) r.point = warpBoxFold(p, op); return r;
         case 6: if (WARP_HAS(6)) r.point = warpKaleido(p, op); return r;
         case 7: if (WARP_HAS(7)) r.point = warpRipple(p, op); return r;
-        case 9: if (WARP_HAS(9)) r.point = warpShells(p, op); return r;
+        case 9: {
+            if (!WARP_HAS(9)) return r;
+            // The point and the divisor share the radius and the folded radius.
+            float t = clamp(op.strength, 0.0f, 1.0f);
+            float radius = length(p);
+            float shifted = max(radius, 1e-5f) - op.p2;
+            float folded = fabs(shifted - op.p1 * round(shifted / op.p1));
+            if (op.p2 != 0.0f && op.strength > 0.0f)
+                r.deScale *= mix(1.0f, clamp(folded / max(radius, 1e-5f), 1.0f, 20.0f), t);
+            if (radius < 1e-5f) return r;
+            r.point = mix(p, p * (folded / radius), t);
+            return r;
+        }
         case 10: {
             if (!WARP_HAS(10)) return r;
             // The point and derivative share the log-radial octave. Preserve

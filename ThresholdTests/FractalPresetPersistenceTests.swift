@@ -16,6 +16,7 @@
 
 import Testing
 import Foundation
+import simd
 @testable import Threshold
 
 @Suite("FractalPreset — previously-dropped scene state round-trips")
@@ -554,7 +555,7 @@ struct FractalPresetPersistenceTests {
         // The new radial family is present with the expected GPU bridge.
         #expect(SpaceWarpKind.scaleRepeat.descriptor.gpuApplyFn == "warpScaleRepeat")
         #expect(SpaceWarpKind.scaleRepeat.descriptor.gpuDEScaleFn == "warpScaleRepeatDEScale")
-        #expect(SpaceWarpKind.shells.descriptor.gpuDEScaleFn == nil)  // isometric fold → deScale 1
+        #expect(SpaceWarpKind.shells.descriptor.gpuDEScaleFn == "warpShellsDEScale")  // 1 unless an offset pushes the core outward
         #expect(SpaceWarpKind.compressionShells.descriptor.gpuApplyFn == "warpCompressionShells")
         #expect(SpaceWarpKind.compressionShells.descriptor.gpuDEScaleFn == "warpCompressionShellsDEScale")
         #expect(SpaceWarpKind.mandelboxStep.descriptor.gpuApplyFn == "warpMandelboxStep")
@@ -741,6 +742,94 @@ struct FractalPresetPersistenceTests {
         #expect(restored.formulaParamValues?[1] == 1.0) // canonical half size
     }
 
+    @Test("Orientation and placement controls: old scenes keep their look, authored values bake and round-trip")
+    func lateTransformControls() throws {
+        func packed(_ v: SpaceWarpOpValue) -> SpaceWarpOp {
+            let stack = cSpaceWarpStack(from: [v])
+            return withUnsafePointer(to: stack.ops) { tuplePtr in
+                tuplePtr.withMemoryRebound(to: SpaceWarpOp.self, capacity: Int(kMaxSpaceWarpOps)) { $0[0] }
+            }
+        }
+        func axis(_ op: SpaceWarpOp) -> SIMD3<Float> { SIMD3(op.axisX, op.axisY, op.axisZ) }
+        // A scene saved before these controls existed: `axis` and `p2` hold
+        // values the transform never read.
+        func legacy(_ kind: SpaceWarpKind) throws -> SpaceWarpOpValue {
+            let json = #"{"id":"\#(UUID().uuidString)","type":\#(kind.rawValue),"strength":1,"p1":2,"p2":0.37,"axis":[0.3,0.4,0.5],"isEnabled":true}"#
+            return try JSONDecoder().decode(SpaceWarpOpValue.self, from: Data(json.utf8))
+        }
+        func roundTrip(_ op: SpaceWarpOpValue) throws -> SpaceWarpOpValue {
+            try JSONDecoder().decode(SpaceWarpOpValue.self, from: JSONEncoder().encode(op))
+        }
+
+        // Kaleidoscope: vertical spine, no rotation.
+        var kal = try legacy(.kaleidoscope)
+        #expect(kal.axis == SIMD3<Float>(0, 1, 0))
+        #expect(kal.p2 == 0)
+        #expect(axis(packed(kal)) == SIMD3<Float>(0, 1, 0))
+        #expect(packed(kal).p2 == 0)
+        kal.axis = SIMD3<Float>(2, 0, 0)
+        kal.p2 = 90
+        #expect(simd_distance(axis(packed(kal)), SIMD3<Float>(1, 0, 0)) < 1e-6)
+        #expect(abs(packed(kal).p2 - .pi / 2) < 1e-6)
+        #expect(try roundTrip(kal) == kal)
+        // A spine pointing straight down is leaned off the shader's singular pole.
+        kal.axis = SIMD3<Float>(0, -1, 0)
+        let down = axis(packed(kal))
+        #expect(down.y > -1 && down.y < -0.999)
+        #expect(abs(simd_length(down) - 1) < 1e-5)
+
+        // Tube Fold: vertical tubes until the axis is aimed.
+        var tube = try legacy(.circle)
+        #expect(axis(packed(tube)) == SIMD3<Float>(0, 1, 0))
+        tube.axis = SIMD3<Float>(0, 0, 3)
+        #expect(simd_distance(axis(packed(tube)), SIMD3<Float>(0, 0, 1)) < 1e-6)
+        #expect(try roundTrip(tube).axis == tube.axis)
+
+        // Sphere Inversion: centred on the origin; the centre is used raw.
+        var inversion = try legacy(.inversion)
+        #expect(axis(packed(inversion)) == .zero)
+        inversion.axis = SIMD3<Float>(0.5, -1.5, 2)
+        #expect(axis(packed(inversion)) == SIMD3<Float>(0.5, -1.5, 2))
+        #expect(packed(inversion).p1 == 4)   // R² still baked
+        #expect(try roundTrip(inversion).axis == inversion.axis)
+
+        // Tiling: cubic cells; a proportion at zero stops that axis repeating.
+        var tiling = try legacy(.tiling)
+        #expect(axis(packed(tiling)) == SIMD3<Float>(2, 2, 2))
+        tiling.axis = SIMD3<Float>(1, 0, 0.5)
+        #expect(axis(packed(tiling)) == SIMD3<Float>(2, 0, 1))
+        #expect(try roundTrip(tiling).axis == tiling.axis)
+
+        // Shells: no offset; the offset is a fraction of the spacing and wraps.
+        var shells = try legacy(.shells)
+        #expect(packed(shells).p2 == 0)
+        shells.p2 = 0.25
+        #expect(abs(packed(shells).p2 - 0.5) < 1e-6)
+        #expect(try roundTrip(shells).p2 == 0.25)
+        shells.p2 = 1
+        #expect(packed(shells).p2 == 0)
+
+        // Icosahedral Space Cut: source angle zero, then live like Coxeter's.
+        var ico = try legacy(.icosahedralCut)
+        #expect(packed(ico).axisZ == 0)
+        ico.axis.z = 0.6
+        #expect(packed(ico).axisZ == 0.6)
+        #expect(try roundTrip(ico).axis.z == 0.6)
+
+        // Older builds still find the untouched `axis` in a re-saved scene.
+        let resaved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(tiling)) as? [String: Any]
+        #expect((resaved?["axis"] as? [Double])?.count == 3)
+        #expect(abs(((resaved?["axis"] as? [Double])?[0] ?? 0) - 0.3) < 1e-6)
+
+        // The new sliders reach the editor, the radial menu and music mapping
+        // through the one descriptor.
+        #expect(SpaceWarpKind.kaleidoscope.musicFields == [.strength, .param1, .param2, .axisX, .axisY, .axisZ])
+        #expect(SpaceWarpKind.tiling.range(for: .axisX) == 0...2)
+        #expect(SpaceWarpKind.inversion.range(for: .axisY) == -2...2)
+        #expect(SpaceWarpKind.icosahedralCut.musicFields == [.strength, .axisZ])
+        #expect(SpaceWarpOpValue(kind: .tiling).axis == SIMD3<Float>(1, 1, 1))
+    }
+
     @Test("cSpaceWarpStack precomputes GPU-ready fields (axis-normalize, squares, log, π/N)")
     func spaceWarpPrecompute() throws {
         func packed(_ v: SpaceWarpOpValue) -> SpaceWarpOp {
@@ -801,7 +890,7 @@ struct FractalPresetPersistenceTests {
         #expect(pi.type == SpaceWarpKind.icosahedralCut.rawValue)
         #expect(abs(pi.p1 - p53.p1) < 1e-5 && abs(pi.p2 - p53.p2) < 1e-5)
         #expect(abs(pi.axisX - p53.axisX) < 1e-5 && abs(pi.axisY - p53.axisY) < 1e-5)
-        #expect(abs(pi.axisZ) < 1e-5) // fixed cut does not inherit Coxeter orientation
+        #expect(abs(pi.axisZ - .pi / 3) < 1e-5) // its own Source Angle turns the fixed chamber
         #expect(SpaceWarpKind.icosahedralCut.family == .spaceCutting)
         #expect(SpaceWarpKind.icosahedralCut.descriptor.gpuApplyFn == "warpCoxeter")
         // Box Fold "Hall of Mirrors" option rides op.p2 untouched through precompute.

@@ -1125,7 +1125,7 @@ struct TransformationsSection: View {
             value: Binding(
                 get: { (liveOp(op.id) ?? op).axis[keyPath: comp] },
                 set: { v in update(op.id) { $0.axis[keyPath: comp] = v } }),
-            range: -1.0...1.0,
+            range: op.kind.axisRange,
             enabled: .constant(true), onChanged: {}, showToggle: false,
             valueFormat: { String(format: "%.2f", $0) })
     }

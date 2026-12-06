@@ -417,7 +417,7 @@ enum RadialTransformNodeFactory {
                     id: "\(idPrefix).\(axis.suffix)",
                     title: axis.title,
                     systemImage: axis.icon,
-                    range: -1...1,
+                    range: kind.axisRange,
                     fallback: snapshot.axis[keyPath: axis.keyPath],
                     read: { read(opID)?.axis[keyPath: axis.keyPath] },
                     write: { value in update(opID) { $0.axis[keyPath: axis.keyPath] = value } },

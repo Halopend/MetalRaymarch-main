@@ -56,6 +56,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     var amountLabel: String { descriptor.amountLabel }
     var usesAxis: Bool { descriptor.usesAxis }
     var axisLabel: String { descriptor.axisLabel }
+    var axisRange: ClosedRange<Float> { descriptor.axisRange }
     var defaultStrength: Float { descriptor.defaultStrength }
     var strengthRange: ClosedRange<Float> { descriptor.strengthRange }
     var params: [WarpParamSpec] { descriptor.params }
@@ -106,9 +107,9 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
 
         if usesAxis {
             fields += [
-                SpaceWarpMusicFieldDescriptor(field: .axisX, label: "\(axisLabel) X", icon: "arrow.left.and.right", range: -1...1),
-                SpaceWarpMusicFieldDescriptor(field: .axisY, label: "\(axisLabel) Y", icon: "arrow.up.and.down", range: -1...1),
-                SpaceWarpMusicFieldDescriptor(field: .axisZ, label: "\(axisLabel) Z", icon: "arrow.up.left.and.arrow.down.right", range: -1...1)
+                SpaceWarpMusicFieldDescriptor(field: .axisX, label: "\(axisLabel) X", icon: "arrow.left.and.right", range: axisRange),
+                SpaceWarpMusicFieldDescriptor(field: .axisY, label: "\(axisLabel) Y", icon: "arrow.up.and.down", range: axisRange),
+                SpaceWarpMusicFieldDescriptor(field: .axisZ, label: "\(axisLabel) Z", icon: "arrow.up.left.and.arrow.down.right", range: axisRange)
             ]
         } else if let sourceAngle {
             fields.append(
@@ -164,16 +165,16 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .mirror:       return "p ↦ mix(p, |p|, strength)   — fold into the positive octant"
         case .boxFold:      return "p ↦ clamp(p, −L, L)·2 − p   — Mandelbox box fold (Hall of Mirrors → triangle-wave mirror tiling, cells 2L wide)"
         case .sphereFold:   return "if |p|<min: p·(max/min);  elif |p|<max: p·(max/|p|²)   — inflate the inner region"
-        case .inversion:    return "p ↦ p · clamp(R² / |p|², 0.05, 20)   — turn space inside-out through a sphere"
-        case .kaleidoscope: return "fold the polar angle of p.xz into one wedge of π / segments"
+        case .inversion:    return "p ↦ c + (p − c) · clamp(R² / |p − c|², 0.05, 20)   — turn space inside-out through a sphere centred at c"
+        case .kaleidoscope: return "fold the polar angle of p around the axis into one wedge of π / segments, turned by the rotation"
         case .ripple:       return "p ↦ p + axis · strength · sin((p·axis) · frequency + phase)"
-        case .circle:       return "sphere fold confined to the XZ plane (inner/outer radius)"
-        case .shells:       return "r = |p|;  p ↦ p · (|r − d·round(r/d)| / r)   — fold radius to nearest shell"
+        case .circle:       return "sphere fold confined to the plane across the axis (inner/outer radius)"
+        case .shells:       return "r = |p| − o;  p ↦ p · (|r − d·round(r/d)| / |p|)   — fold radius to nearest shell (o = offset · d)"
         case .scaleRepeat:  return "p ↦ p · s^(−⌊log_s|p|⌋)   — map |p| into the base octave [1, s) (log-radial Droste)"
         case .coxeter:      return "rotate by −α; reflect into the {p,q} fundamental domain; rotate back by α; blend by strength"
         case .planeFold:    return "if p·n < d:  p −= 2 (p·n − d) · n · strength   — reflect when behind the plane"
         case .mengerFold:   return "p ↦ abs(p), then sort so |x|≥|y|≥|z|   — fold + permute into one octant (Menger prep)"
-        case .tiling:       return "p ↦ p − size · round(p / size)   — wrap into an infinite lattice of size-wide cells"
+        case .tiling:       return "p ↦ p − s · round(p / s),  s = size · cell   — wrap into an infinite lattice, per axis (cell 0 = no repeat)"
         case .scale:        return "p ↦ p · scale   — uniform domain scale (DE ÷ scale); the fold→scale IFS step"
         case .offsetFold:   return "p ↦ mix(p, |p + c|, strength)   — mirror fold about an off-origin centre c"
         case .mandelboxStep:return "z ↦ scale · sphereFold(boxFold(z)) + p₀   — one Mandelbox recurrence step"
@@ -273,6 +274,7 @@ struct WarpDescriptor {
     let usesAxis: Bool           // whether the direction axis is meaningful
     let axisLabel: String        // noun for the 3 axis sliders ("Axis" / "Offset" / …)
     let defaultAxis: SIMD3<Float> // seed axis/normal for a fresh op of this kind
+    let axisRange: ClosedRange<Float> // slider range of each axis component
     let defaultStrength: Float
     let strengthRange: ClosedRange<Float>
     let params: [WarpParamSpec]
@@ -285,6 +287,7 @@ struct WarpDescriptor {
     init(_ kind: SpaceWarpKind, _ displayName: String, icon: String, family: WarpFamily, tagline: String,
          amountLabel: String = "Amount",
          usesAxis: Bool = false, axisLabel: String = "Axis", defaultAxis: SIMD3<Float> = SIMD3<Float>(0, 1, 0),
+         axisRange: ClosedRange<Float> = -1.0...1.0,
          defaultStrength: Float = 1.0, strengthRange: ClosedRange<Float> = 0.0...2.0,
          params: [WarpParamSpec] = [], toggle: WarpToggleSpec? = nil,
          sourceAngle: WarpAngleSpec? = nil,
@@ -292,6 +295,7 @@ struct WarpDescriptor {
         self.kind = kind; self.displayName = displayName; self.icon = icon
         self.family = family; self.tagline = tagline
         self.amountLabel = amountLabel; self.usesAxis = usesAxis; self.axisLabel = axisLabel; self.defaultAxis = defaultAxis
+        self.axisRange = axisRange
         self.defaultStrength = defaultStrength; self.strengthRange = strengthRange
         self.params = params; self.toggle = toggle; self.sourceAngle = sourceAngle
         self.gpuApplyFn = gpuApplyFn; self.gpuDEScaleFn = gpuDEScaleFn
@@ -323,9 +327,11 @@ enum WarpCatalog {
                        blurb: "Reflects space across ONE plane you aim with a normal vector (the Axis sliders) at the given Distance — Mandelbulber's kaleidoscopic-IFS fold (only points behind the plane are reflected). Stack several, each a mirror plane, to build Sierpinski / kaleidoscopic symmetry; add a Scale Repeat for self-similar depth. Contrast: Mirror Fold is fixed to the coordinate axes; this one points anywhere."),
         WarpDescriptor(.kaleidoscope, "Kaleidoscope", icon: "snowflake",
                        family: .mirror, tagline: "Fold the view into N wedges",
-                       params: [WarpParamSpec(slot: 1, label: "Segments", icon: "snowflake", range: 2.0...16.0, defaultValue: 6.0)],
+                       usesAxis: true,
+                       params: [WarpParamSpec(slot: 1, label: "Segments", icon: "snowflake", range: 2.0...16.0, defaultValue: 6.0),
+                                WarpParamSpec(slot: 2, label: "Rotation (°)", icon: "angle", range: -180...180, defaultValue: 0)],
                        gpuApplyFn: "warpKaleido",
-                       blurb: "Folds the angle around the vertical (Y) axis into N identical pie-slice wedges — classic flat kaleidoscope symmetry in the XZ plane. Contrast: Coxeter is full 3-D polyhedral symmetry; this is 2-D rotational."),
+                       blurb: "Folds the angle around an axis into N identical pie-slice wedges — classic flat kaleidoscope symmetry. The Axis sliders aim the kaleidoscope's spine (straight up by default, so the wedges lie in the XZ plane) and Rotation spins the wedges around it. Contrast: Coxeter is full 3-D polyhedral symmetry; this is 2-D rotational."),
         WarpDescriptor(.coxeter, "Coxeter", icon: "hexagon",
                        family: .spaceCutting, tagline: "{p,q} polyhedral mirror symmetry",
                        amountLabel: "Mirror",
@@ -342,8 +348,12 @@ enum WarpCatalog {
                        family: .spaceCutting, tagline: "Cut space into a fixed {5,3} chamber",
                        amountLabel: "Cut",
                        defaultStrength: 1.0, strengthRange: 0.0...1.0,
+                       sourceAngle: WarpAngleSpec(
+                           label: "Source Angle", icon: "rotate.3d",
+                           range: -Float.pi...Float.pi, defaultValue: 0
+                       ),
                        gpuApplyFn: "warpCoxeter",   // fixed {5,3}; shares the reflection kernel
-                       blurb: "Folds the entire domain into one fundamental chamber of icosahedral {5,3} symmetry. Its three mirror planes create twenty-face spatial repetition without exposing Coxeter notation. Cut blends from the untouched domain to the fully reflected chamber; use the general Coxeter option when you want tetrahedral, octahedral, Euclidean, or hyperbolic groups."),
+                       blurb: "Folds the entire domain into one fundamental chamber of icosahedral {5,3} symmetry. Its three mirror planes create twenty-face spatial repetition without exposing Coxeter notation. Cut blends from the untouched domain to the fully reflected chamber, and Source Angle rotates the mirror arrangement around the vertical axis; use the general Coxeter option when you want tetrahedral, octahedral, Euclidean, or hyperbolic groups."),
         WarpDescriptor(.mengerFold, "Menger Fold", icon: "square.grid.3x3",
                        family: .mirror, tagline: "Fold + sort into one octant (Menger)",
                        gpuApplyFn: "warpMengerFold",   // abs + permutation → isometric, no DE divisor
@@ -372,20 +382,24 @@ enum WarpCatalog {
                        blurb: "Pushes points NEAR the origin outward — inflating/thickening the core — while leaving the region past Max Radius untouched. The Mandelbox 'sphere fold'. Contrast: Sphere Inversion SWAPS near↔far everywhere; Tube Fold does this only in the XZ plane."),
         WarpDescriptor(.inversion, "Sphere Inversion", icon: "globe",
                        family: .spherical, tagline: "Turn space inside-out (near ↔ far)",
+                       usesAxis: true, axisLabel: "Centre", defaultAxis: SIMD3<Float>(0, 0, 0),
+                       axisRange: -2.0...2.0,
                        params: [WarpParamSpec(slot: 1, label: "Radius", icon: "globe", range: 0.1...3.0, defaultValue: 1.0)],
                        gpuApplyFn: "warpInversion", gpuDEScaleFn: "warpInversionDEScale",
-                       blurb: "A true conformal inversion through a sphere of the given Radius: points inside fly outward and points outside collapse inward — space turned inside-out. Contrast: Sphere Fold only inflates the inside (the outside stays put); this one SWAPS near and far across the whole field."),
+                       blurb: "A true conformal inversion through a sphere of the given Radius: points inside fly outward and points outside collapse inward — space turned inside-out. The Centre sliders move the sphere off the origin, which bends the result asymmetrically. Contrast: Sphere Fold only inflates the inside (the outside stays put); this one SWAPS near and far across the whole field."),
         WarpDescriptor(.circle, "Tube Fold", icon: "cylinder",
-                       family: .spherical, tagline: "Sphere fold in the XZ plane → tubes",
+                       family: .spherical, tagline: "Sphere fold across an axis → tubes",
+                       usesAxis: true,
                        params: [WarpParamSpec(slot: 1, label: "Inner Radius", icon: "smallcircle.filled.circle", range: 0.05...2.0, defaultValue: 0.5),
                                 WarpParamSpec(slot: 2, label: "Outer Radius", icon: "circle.circle", range: 0.1...4.0, defaultValue: 1.0)],
                        gpuApplyFn: "warpCircle", gpuDEScaleFn: "warpCircleDEScale",
-                       blurb: "Sphere Fold restricted to the horizontal XZ plane — the vertical (Y) axis is left untouched — so it carves vertical tube / cylinder structure instead of spherical blobs. Contrast: Sphere Fold is fully 3-D; this is its 2-D-in-the-plane sibling. (Formerly labelled 'Circle'.)"),
+                       blurb: "Sphere Fold restricted to the plane across an axis — distance along the axis is left untouched — so it carves tube / cylinder structure instead of spherical blobs. The Axis sliders aim the tubes (vertical by default). Contrast: Sphere Fold is fully 3-D; this is its 2-D-in-the-plane sibling. (Formerly labelled 'Circle'.)"),
         WarpDescriptor(.shells, "Shells", icon: "circle.dotted",
                        family: .spherical, tagline: "Repeat in concentric shells",
-                       params: [WarpParamSpec(slot: 1, label: "Spacing", icon: "circle.dotted", range: 0.1...4.0, defaultValue: 1.0)],
-                       gpuApplyFn: "warpShells",
-                       blurb: "Folds the radius into evenly-spaced concentric shells, repeating the fractal outward like onion layers at a FIXED spacing. Contrast: Scale Repeat spaces its copies so they GROW; these shells are equal thickness."),
+                       params: [WarpParamSpec(slot: 1, label: "Spacing", icon: "circle.dotted", range: 0.1...4.0, defaultValue: 1.0),
+                                WarpParamSpec(slot: 2, label: "Offset", icon: "arrow.up.left.and.arrow.down.right", range: 0.0...1.0, defaultValue: 0)],
+                       gpuApplyFn: "warpShells", gpuDEScaleFn: "warpShellsDEScale",
+                       blurb: "Folds the radius into evenly-spaced concentric shells, repeating the fractal outward like onion layers at a FIXED spacing. Offset slides every shell outward by that fraction of the spacing; a full turn of the slider lands back on the starting layout. Contrast: Scale Repeat spaces its copies so they GROW; these shells are equal thickness."),
         WarpDescriptor(.compressionShells, "Compression Shells", icon: "circle.hexagongrid",
                        family: .spherical, tagline: "Alternate positive and negative scale regions",
                        amountLabel: "Compression",
@@ -405,9 +419,11 @@ enum WarpCatalog {
                        blurb: "Repeats the fractal self-similarly at exponentially GROWING scales (log-radial Droste) — each ring ×Scale-Factor bigger than the last, an infinite-zoom nesting. Contrast: Shells repeat at a FIXED spacing; this one grows."),
         WarpDescriptor(.tiling, "Tiling", icon: "grid",
                        family: .selfSimilar, tagline: "Repeat space into an infinite lattice",
+                       usesAxis: true, axisLabel: "Cell", defaultAxis: SIMD3<Float>(1, 1, 1),
+                       axisRange: 0.0...2.0,
                        params: [WarpParamSpec(slot: 1, label: "Cell Size", icon: "grid", range: 0.2...6.0, defaultValue: 2.0)],
                        gpuApplyFn: "warpTiling",   // per-cell translation → isometric, no DE divisor
-                       blurb: "Wraps space into an infinite grid of identical cells of the given Cell Size, tiling the whole fractal in every direction like a crystal lattice. Contrast: Shells/Scale Repeat tile RADIALLY (outward rings); this tiles the CARTESIAN grid."),
+                       blurb: "Wraps space into an infinite grid of identical cells of the given Cell Size, tiling the whole fractal in every direction like a crystal lattice. Cell X / Y / Z stretch the cell along each axis as a multiple of Cell Size; drag one to 0 to stop repeating along that axis (a single row, or a floor). Contrast: Shells/Scale Repeat tile RADIALLY (outward rings); this tiles the CARTESIAN grid."),
         WarpDescriptor(.scale, "Scale", icon: "arrow.up.left.and.arrow.down.right.circle",
                        family: .selfSimilar, tagline: "Uniform zoom — the IFS fold→scale step",
                        amountLabel: "Scale", defaultStrength: 2.0, strengthRange: -3.0...3.0,
@@ -745,7 +761,10 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     private var scalar2: Float = 0
     private var reverseTwist: Bool?
     private var ripplePhaseDegrees: Float?
-    var axis: SIMD3<Float>
+    private var kaleidoscopeRotationDegrees: Float?
+    private var shellOffset: Float?
+    private var storedAxis: SIMD3<Float>
+    private var controlAxis: SIMD3<Float>?
     var isEnabled: Bool
     /// Contiguous ops sharing an id execute as one repeat group. Optional fields
     /// make pre-group scene files decode as the original flat, one-pass stack.
@@ -755,12 +774,37 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
 
     var kind: SpaceWarpKind { SpaceWarpKind(rawValue: type) ?? .twist }
 
-    // These two controls occupy a formerly unused GPU slot. Their named scene
+    // These controls occupy a formerly unused GPU slot. Their named scene
     // keys distinguish an authored value from arbitrary p2 data in older files.
     private enum CodingKeys: String, CodingKey {
-        case id, type, strength, p1, axis, isEnabled, groupID, groupIterations, groupMode
+        case id, type, strength, p1, isEnabled, groupID, groupIterations, groupMode
         case scalar2 = "p2"
-        case reverseTwist, ripplePhaseDegrees
+        case storedAxis = "axis"
+        case reverseTwist, ripplePhaseDegrees, kaleidoscopeRotationDegrees, shellOffset
+        case controlAxis
+    }
+
+    /// Kinds whose axis sliders (or Source Angle, in `axis.z`) were added after
+    /// scenes of that kind already existed. Those scenes carry an `axis` the
+    /// transform never read, so the authored value lives under `controlAxis`
+    /// and a scene without it gets the kind's default, rendering as it always
+    /// did. `axis` in the file is left as it was for older builds to read.
+    private static func axisIsLateControl(_ type: Int32) -> Bool {
+        switch SpaceWarpKind(rawValue: type) {
+        case .kaleidoscope, .circle, .inversion, .tiling, .icosahedralCut: return true
+        default: return false
+        }
+    }
+
+    var axis: SIMD3<Float> {
+        get {
+            guard Self.axisIsLateControl(type) else { return storedAxis }
+            return controlAxis ?? kind.descriptor.defaultAxis
+        }
+        set {
+            guard Self.axisIsLateControl(type) else { storedAxis = newValue; return }
+            controlAxis = newValue == kind.descriptor.defaultAxis ? nil : newValue
+        }
     }
 
     var p2: Float {
@@ -768,6 +812,8 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
             switch SpaceWarpKind(rawValue: type) {
             case .twist: return reverseTwist == true ? 1 : 0
             case .ripple: return ripplePhaseDegrees ?? 0
+            case .kaleidoscope: return kaleidoscopeRotationDegrees ?? 0
+            case .shells: return shellOffset ?? 0
             default: return scalar2
             }
         }
@@ -775,6 +821,8 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
             switch SpaceWarpKind(rawValue: type) {
             case .twist: reverseTwist = newValue > 0.5 ? true : nil
             case .ripple: ripplePhaseDegrees = newValue == 0 ? nil : newValue
+            case .kaleidoscope: kaleidoscopeRotationDegrees = newValue == 0 ? nil : newValue
+            case .shells: shellOffset = newValue == 0 ? nil : newValue
             default: scalar2 = newValue
             }
         }
@@ -787,14 +835,14 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
         self.type = kind.rawValue
         self.strength = d.defaultStrength
         self.p1 = d.params.first(where: { $0.slot == 1 })?.defaultValue ?? 0
-        self.axis = d.defaultAxis
-        if let sourceAngle = d.sourceAngle {
-            self.axis.z = sourceAngle.defaultValue
-        }
+        self.storedAxis = d.defaultAxis
         self.isEnabled = true
         self.groupID = nil
         self.groupIterations = nil
         self.groupMode = nil
+        if let sourceAngle = d.sourceAngle {
+            self.axis.z = sourceAngle.defaultValue
+        }
         self.p2 = d.params.first(where: { $0.slot == 2 })?.defaultValue ?? 0
     }
 
@@ -802,7 +850,7 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
          axis: SIMD3<Float>, isEnabled: Bool, groupID: UUID? = nil,
          groupIterations: Int? = nil, groupMode: SpaceWarpGroupMode? = nil) {
         self.id = id; self.type = type; self.strength = strength
-        self.p1 = p1; self.axis = axis; self.isEnabled = isEnabled
+        self.p1 = p1; self.storedAxis = axis; self.isEnabled = isEnabled
         self.groupID = groupID; self.groupIterations = groupIterations
         self.groupMode = groupMode
         self.p2 = p2
@@ -931,11 +979,13 @@ private struct WarpBakeInputs: Equatable {
 /// inputs change or when the slot is first used.
 /// The GPU functions then just read the precomputed scalars (see `SpaceWarpOp` in
 /// ShaderTypes.h). Field meanings become precomputed/type-specific:
-///   • axisX/Y/Z = normalized axis (twist/bend/ripple)
-///   • Coxeter axisZ = user-authored vertical source angle (radians)
+///   • axisX/Y/Z = normalized axis (twist/bend/ripple/kaleidoscope/tube fold),
+///          raw vector (offset fold offset · inversion centre),
+///          tiling per-axis cell edge
+///   • Coxeter / Icosahedral Space Cut axisZ = user-authored vertical source angle (radians)
 ///   • p1 = boxFold L · sphereFold/circle minR² · inversion R² · kaleido seg(π/N)
 ///          · ripple freq · shells spacing · scaleRepeat log(scale)
-///   • p2 = sphereFold/circle maxR²
+///   • p2 = sphereFold/circle maxR² · kaleido rotation (radians) · shells offset (distance)
 /// The clamps MUST stay byte-for-byte identical to the (now-removed) GPU clamps.
 private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
     let aLen = simd_length(v.axis)
@@ -949,7 +999,15 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
         break                  // axis pre-normalized at top; planeFold p1 = plane distance;
                                // mengerFold uses no fields; scale reads strength as the factor
     case .tiling:
+        // Per-axis cell edge = size × proportion, in the axis fields. A
+        // proportion dragged to (near) zero switches that axis's repeat off.
         p1 = max(v.p1, 0.05)                                    // cell size
+        func edge(_ proportion: Float) -> Float {
+            proportion < 0.05 ? 0 : max(p1 * proportion, 0.05)
+        }
+        return SpaceWarpOp(type: v.type, strength: 0, p1: p1, p2: v.p2,
+                           axisX: edge(v.axis.x), axisY: edge(v.axis.y), axisZ: edge(v.axis.z),
+                           groupControl: 0)
     case .offsetFold:
         // Offset fold uses the axis as a RAW translation (crease centre), NOT a
         // normalized direction — return it unchanged, bypassing the normalize below.
@@ -971,11 +1029,23 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
         p1 = minR * minR
         p2 = maxR * maxR
     case .inversion:
-        let r = max(v.p1, 0.05); p1 = r * r                      // R²
+        // The axis is the sphere's RAW centre, not a direction.
+        let r = max(v.p1, 0.05)
+        return SpaceWarpOp(type: v.type, strength: 0, p1: r * r, p2: v.p2,   // R²
+                           axisX: v.axis.x, axisY: v.axis.y, axisZ: v.axis.z, groupControl: 0)
     case .kaleidoscope:
         let segments = max(v.p1.rounded(), 2); p1 = Float.pi / segments   // seg
+        p2 = v.p2 * (.pi / 180)                                  // wedge rotation
+        if n.y < -0.9999 {
+            // The shader's align-to-Y rotation is singular for an axis pointing
+            // straight down; lean it a hair off the pole.
+            let leaned = simd_normalize(n + SIMD3<Float>(0.02, 0, 0))
+            return SpaceWarpOp(type: v.type, strength: 0, p1: p1, p2: p2,
+                               axisX: leaned.x, axisY: leaned.y, axisZ: leaned.z, groupControl: 0)
+        }
     case .shells:
         p1 = max(v.p1, 0.1)                                      // spacing d
+        p2 = (v.p2 - v.p2.rounded(.down)) * p1                   // offset: fraction of d → distance
     case .compressionShells:
         p1 = max(v.p1, 0.1)                                      // outer radius R
         p2 = min(max(v.p2, 0.02), 0.12)                          // relative half-width w
@@ -1139,7 +1209,8 @@ struct SpaceWarpStackPacker {
                         base[i] = baked.op
                     }
                     base[i].strength = value.strength
-                    if value.type == SpaceWarpKind.coxeter.rawValue {
+                    if value.type == SpaceWarpKind.coxeter.rawValue
+                        || value.type == SpaceWarpKind.icosahedralCut.rawValue {
                         base[i].axisZ = value.axis.z
                     }
                     if let id = value.groupID {

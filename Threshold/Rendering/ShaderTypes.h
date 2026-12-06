@@ -301,10 +301,10 @@ typedef struct
     int   type;       // SpaceWarpKind raw; 0...19 (19 = multi-scale compression shells)
     float strength;   // Fold blend or warp magnitude; signed factor for Scale/Mandelbox Step (zero is meaningful for those two).
     float p1;         // PRECOMPUTED: boxFold L · sphere/circle minR² · inversion R² · kaleido seg(π/N) · ripple freq · shell/base spacing · scaleRepeat log(scale)
-    float p2;         // Sphere/circle maxR², Twist handedness (+1 or -1), Ripple phase (radians)
-    float axisX;      // PRE-NORMALIZED axis (Twist/Bend/Ripple)
+    float p2;         // Sphere/circle maxR², Twist handedness (+1 or -1), Ripple phase (radians), Kaleidoscope rotation (radians), Shells offset (distance)
+    float axisX;      // PRE-NORMALIZED axis (Twist/Bend/Ripple/Kaleidoscope/Tube Fold) · RAW vector (Offset Fold offset, Sphere Inversion centre) · Tiling per-axis cell edge
     float axisY;
-    float axisZ;      // Coxeter: user-authored vertical source angle (radians)
+    float axisZ;      // Coxeter / Icosahedral Space Cut: user-authored vertical source angle (radians)
     // First op in a repeat group: low 8 bits = contiguous group length, next
     // 8 bits = pass count, and bit 16 enables Mandelbox `+ original point`
     // feedback after each complete pass. Zero means an ordinary one-pass op.
