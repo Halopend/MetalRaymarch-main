@@ -110,6 +110,8 @@ struct FractalGridView: View {
     @SceneStorage("FractalGridView.fractalTypeFilter") private var selectedFractalType: String?
     @State private var selectedStaticSceneForEdit: FractalPreset?
     @State private var pendingSceneDeletion: FractalPreset?
+    @State private var sceneShareItem: ExportShareItem?
+    @State private var isHoldingSceneShareAdjustment = false
     @State private var isSceneDeleteConfirmationPresented = false
     @State private var sceneDeletionPresentationTask: Task<Void, Never>?
     private let sceneColumns = [GridItem(.adaptive(minimum: 170, maximum: 280), spacing: 12)]
@@ -236,12 +238,16 @@ struct FractalGridView: View {
         }
         .onDisappear {
             releaseSceneEditorAdjustment()
+            releaseSceneShareAdjustment()
             finishSceneDeletion()
         }
         .sheet(item: $selectedStaticSceneForEdit, onDismiss: releaseSceneEditorAdjustment) { preset in
             if let presetManager {
                 StaticSceneSettingsView(preset: preset, presetManager: presetManager, captureCurrentScene: captureCurrentScene)
             }
+        }
+        .sheet(item: $sceneShareItem, onDismiss: releaseSceneShareAdjustment) { item in
+            ShareSheet(activityItems: [item.url])
         }
         .confirmationDialog("Remove Scene?", isPresented: $isSceneDeleteConfirmationPresented, presenting: pendingSceneDeletion) { preset in
             let isBundled = presetManager?.isBundledPreset(preset) == true
@@ -326,6 +332,14 @@ struct FractalGridView: View {
                             onEdit: staticSceneEditAction(for: preset),
                             deleteTitle: sceneDeleteTitle(for: preset),
                             onDelete: { requestSceneDeletion(preset) },
+                            onShare: {
+                                // Share a clean copy: the rating and folder are
+                                // this library's bookkeeping, not the scene's.
+                                var shared = preset
+                                shared.rating = 0
+                                shared.categoryPath = nil
+                                shareScene { PresetManager.exportPresetFile(shared) }
+                            },
                             revealURL: presetManager?.storedFileURL(for: preset.id),
                             tagTarget: presetManager == nil ? nil : .staticPreset(preset.id)
                         ) {
@@ -401,6 +415,11 @@ struct FractalGridView: View {
                             isSelected: activeSelection == .animation(scene.id),
                             onEdit: onEditScene.map { editScene in
                                 { editScene(scene) }
+                            },
+                            onShare: {
+                                var shared = scene
+                                shared.categoryPath = nil
+                                shareScene { AnimationManager.exportSceneFile(shared) }
                             },
                             tagTarget: animationManager == nil ? nil : .animation(scene.id)
                         ) {
@@ -502,6 +521,34 @@ struct FractalGridView: View {
         #if os(macOS)
         guard isHoldingSceneDeletionAdjustment else { return }
         isHoldingSceneDeletionAdjustment = false
+        appModel.endMenuAdjustment()
+        #endif
+    }
+
+    /// Exports off the main actor, then presents the system share sheet.
+    private func shareScene(_ produce: @escaping @Sendable () -> URL?) {
+        #if os(macOS)
+        // The context menu stops holding the auto-hiding panel open when it
+        // closes. Keep the sheet's host mounted through the export and the picker.
+        if !isHoldingSceneShareAdjustment {
+            isHoldingSceneShareAdjustment = true
+            appModel.beginMenuAdjustment()
+        }
+        #endif
+        Task {
+            let url = await Task.detached(priority: .userInitiated) { produce() }.value
+            if let url {
+                sceneShareItem = ExportShareItem(url: url)
+            } else {
+                releaseSceneShareAdjustment()
+            }
+        }
+    }
+
+    private func releaseSceneShareAdjustment() {
+        #if os(macOS)
+        guard isHoldingSceneShareAdjustment else { return }
+        isHoldingSceneShareAdjustment = false
         appModel.endMenuAdjustment()
         #endif
     }
@@ -993,7 +1040,7 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, action: @escaping () -> Void) -> some View {
+    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
                 if usesListLayout {
@@ -1071,7 +1118,7 @@ struct FractalGridView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
 
         VStack(alignment: .leading, spacing: 5) {
-            if onEdit != nil || onDelete != nil || tagTarget != nil {
+            if onEdit != nil || onDelete != nil || onShare != nil || tagTarget != nil {
                 card
                 .contextMenu {
                     if let onEdit {
@@ -1079,6 +1126,9 @@ struct FractalGridView: View {
                     }
                     if let tagTarget {
                         sceneTagsMenu(tags: tags, target: tagTarget)
+                    }
+                    if let onShare {
+                        Button("Share…", systemImage: "square.and.arrow.up", action: onShare)
                     }
                     if let onDelete {
                         if onEdit != nil { Divider() }
