@@ -19,7 +19,21 @@ enum DisplayFormat {
 
 enum VisionSliderFocusSettings {
     static let defaultsKey = "VisionSliderFocus.fadeWindowWhileAdjusting"
-    static let defaultValue = false
+    /// On by default: on Vision Pro the window covers the scene, so hiding it
+    /// while a slider moves lets you watch the change.
+    static let defaultValue = true
+}
+
+/// Observable handle on the slider-fade setting for the Quick Toggles tile.
+/// Writes go to UserDefaults, which the views' `@AppStorage` copies observe.
+@Observable
+final class VisionSliderFocusSwitch {
+    @MainActor static let shared = VisionSliderFocusSwitch()
+
+    var enabled: Bool = UserDefaults.standard.object(forKey: VisionSliderFocusSettings.defaultsKey) as? Bool
+        ?? VisionSliderFocusSettings.defaultValue {
+        didSet { UserDefaults.standard.set(enabled, forKey: VisionSliderFocusSettings.defaultsKey) }
+    }
 }
 
 /// Lightweight environment value carrying only the begin/end slider-editing

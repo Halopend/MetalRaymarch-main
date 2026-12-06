@@ -436,9 +436,12 @@ extension ContentView {
 #if os(visionOS)
     private var sliderWindowFadeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Fade Window While Adjusting Sliders", isOn: $fadeWindowWhileAdjustingSliders)
+            Toggle("Fade Window While Adjusting Sliders", isOn: Binding(
+                get: { VisionSliderFocusSwitch.shared.enabled },
+                set: { VisionSliderFocusSwitch.shared.enabled = $0 }
+            ))
                 .font(.headline)
-            Text("Hides the surrounding window and navigation while you adjust a slider, keeping the active slider visible. The window returns when you release it. Off by default.")
+            Text("Hides the surrounding window and navigation while you adjust a slider, keeping the active slider visible. The window returns when you release it. Also on Quick Toggles.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

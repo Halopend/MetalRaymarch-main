@@ -862,6 +862,14 @@ enum ParameterCatalog {
             write: { cache, value in cache.quality.smartAdvanceEnabled = value; cache.push(\.smartAdvanceEnabled, value: value) }
         ),
         ToggleDescriptor(
+            controlID: ControlID("toggle.display.sliderWindowFade"), name: "Fade Window on Slide", icon: "rectangle.dashed",
+            placement: .presented(route: .quality(.tuning), section: "Display", order: 0, presentations: [.quickToggles]),
+            requiredPlatformCapabilities: [.spatialMenu],
+            // Device setting, not scene state.
+            read: { _ in VisionSliderFocusSwitch.shared.enabled },
+            write: { _, value in VisionSliderFocusSwitch.shared.enabled = value }
+        ),
+        ToggleDescriptor(
             controlID: ControlID("toggle.quality.coneMarching"), name: "Cone Marching", icon: "triangle",
             placement: .presented(route: .quality(.tuning), section: "Performance", order: 1, presentations: [.quickToggles, .radial2D, .spatialRadial]),
             requiredPlatformCapabilities: [],
