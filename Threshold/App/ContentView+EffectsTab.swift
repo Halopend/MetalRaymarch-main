@@ -330,6 +330,8 @@ extension ContentView {
             )
 
             #if os(visionOS)
+            // Only meaningful with Auto Quality off (Auto picks the quality).
+            if !cache.quality.adaptiveRenderQualityEnabled {
             EffectSliderRow(
                 icon: "sparkles",
                 label: "Definition",
@@ -346,6 +348,7 @@ extension ContentView {
                 onChanged: {},
                 showToggle: false
             )
+            }
             #else
             EffectSliderRow(
                 icon: "sparkles",

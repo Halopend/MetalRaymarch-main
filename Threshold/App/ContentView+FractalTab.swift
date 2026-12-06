@@ -647,74 +647,70 @@ extension ContentView {
     /// withheld until geometry, hit caches, and normals honor runtime iterations
     /// consistently in specialized pipelines.
     private var fractalAccelerationSection: some View {
-        // Keep the toggle controls in two equal columns.
         let twoCol = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
         let baking = ParameterCatalog.bakeStableShaderParameters
-        return VStack(alignment: .leading, spacing: 10) {
+        let coneOn = ConeMarchingSwitch.shared.enabled
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Image(systemName: AppIcons.boltFill).foregroundStyle(.cyan)
                 Text("Acceleration").font(.headline)
             }
 
-            Toggle(isOn: Binding(get: { baking.read(cache) }, set: { baking.write(cache, $0) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(baking.name)
-                    Text("Compile settled values directly into the shader. Turn off for the original uniform reads and floating-point rounding.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            // ── Cone marching: the switch and everything it governs. ──
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(isOn: Binding(
+                    get: { ConeMarchingSwitch.shared.enabled },
+                    set: { ConeMarchingSwitch.shared.enabled = $0 }
+                )) {
+                    Label("Cone Marching", systemImage: "triangle")
+                        .font(.subheadline.weight(.semibold))
                 }
-            }
-            .toggleStyle(.switch)
-            .tint(.cyan)
+                .toggleStyle(.switch)
+                .tint(.cyan)
+                .help("Applies to every scene, whatever the scene sets.")
 
-            Toggle(isOn: Binding(
-                get: { ConeMarchingSwitch.shared.enabled },
-                set: { ConeMarchingSwitch.shared.enabled = $0 }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Cone Marching")
-                    Text("Applies to every scene, whatever the scene sets.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Group {
+                    CompactValueSlider(
+                        title: "Strength",
+                        value: Binding(
+                            get: { cache.quality.coneMarchStrength },
+                            set: { cache.quality.coneMarchStrength = $0; cache.push(\.coneMarchStrength, value: $0) }
+                        ),
+                        range: ControlCatalog.coneMarchStrength.range,
+                        display: cache.quality.coneMarchStrength < 0.01 ? "Off" : "\(Int((cache.quality.coneMarchStrength * 100).rounded()))%",
+                        tint: .cyan,
+                        helpText: "Stops each ray once the distance field fits inside its on-screen pixel footprint, so distant geometry resolves in far fewer steps. Faster in deep scenes; inflates distant silhouettes."
+                    )
+                    accelToggleCompact("Edge Coverage AA",
+                                isOn: cache.quality.coneCoverageAAEnabled,
+                                help: "Blends partial coverage at silhouette edges using the pixel footprint. Softens outer edges; adds shading work at edges.") { v in
+                        cache.quality.coneCoverageAAEnabled = v; cache.push(\.coneCoverageAAEnabled, value: v)
+                    }
                 }
+                .disabled(!coneOn)
+                .opacity(coneOn ? 1 : 0.45)
             }
-            .toggleStyle(.switch)
-            .tint(.cyan)
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.cyan.opacity(0.08)))
 
-            CompactValueSlider(
-                title: "Cone Strength",
-                value: Binding(
-                    get: { cache.quality.coneMarchStrength },
-                    set: { cache.quality.coneMarchStrength = $0; cache.push(\.coneMarchStrength, value: $0) }
-                ),
-                range: ControlCatalog.coneMarchStrength.range,
-                display: cache.quality.coneMarchStrength < 0.01 ? "Off" : "\(Int((cache.quality.coneMarchStrength * 100).rounded()))%",
-                tint: .cyan,
-                helpText: "Stops each ray once the distance field fits inside its on-screen pixel footprint, so distant geometry resolves in far fewer steps. Faster in deep scenes; inflates distant silhouettes."
-            )
-            .disabled(!ConeMarchingSwitch.shared.enabled)
-            .opacity(ConeMarchingSwitch.shared.enabled ? 1 : 0.45)
-
-            Divider().opacity(0.4)
-
-            // ── Toggles ("checkmarks"), arranged horizontally two per row. ──
+            // ── Everything else. ──
             LazyVGrid(columns: twoCol, alignment: .leading, spacing: 8) {
                 accelToggleCompact("Smart Advance",
                             isOn: cache.quality.smartAdvanceEnabled,
-                            help: "Takes larger steps at grazing angles and retreats when an overstep is detected. Can reduce sampling work, but approximate distance estimators may still lose thin features.") { v in
+                            help: "Takes larger steps at grazing angles and retreats when an overstep is detected. Can lose thin features.") { v in
                     cache.quality.smartAdvanceEnabled = v; cache.push(\.smartAdvanceEnabled, value: v)
                 }
 
                 accelToggleCompact("Self-Shadows",
                             isOn: cache.quality.shadowsEnabled,
-                            help: "Approximate self-shadowing from the spotlight and sun. Turning it off reduces lighting samples for flatter lighting. On Vision Pro, the low geometry tier (7 iterations or fewer) already skips these shadows.") { v in
+                            help: "Approximate self-shadowing from the spotlight and sun. Off is faster with flatter lighting.") { v in
                     cache.quality.shadowsEnabled = v; cache.push(\.shadowsEnabled, value: v)
                 }
 
-                accelToggleCompact("Cone Coverage AA",
-                            isOn: cache.quality.coneCoverageAAEnabled,
-                            help: "Blends partial coverage at silhouette edges using the pixel footprint. Can soften outer edges, but does not recover sub-pixel thin features or fully correct silhouette inflation from Cone Marching. Adds shading work at covered edges.") { v in
-                    cache.quality.coneCoverageAAEnabled = v; cache.push(\.coneCoverageAAEnabled, value: v)
+                accelToggleCompact("Bake Parameters",
+                            isOn: baking.read(cache),
+                            help: "Compiles settled values directly into the shader. Off uses the original uniform reads and floating-point rounding.") { v in
+                    baking.write(cache, v)
                 }
             }
         }
@@ -1532,85 +1528,64 @@ extension ContentView {
     /// raymarch input scale where supported.
     @ViewBuilder
     private var performanceQualityControls: some View {
-        // ── Detail/Framerate Budget ──
-        // Mac/iOS use this as the MetalFX input scale. visionOS has two
-        // separate levers below: compositor Render Quality (the foveated
-        // drawable's resolution) and Upscaling, which raymarches that drawable
-        // region at a fraction of its resolution and reconstructs it with the
-        // MetalFX spatial scaler (FoveatedUpscale). Upscaling has its own
-        // setting, `visionUpscaleScale`, and ships off; `resolutionScale` is
-        // not read on the headset.
+        // Every control here reads the same way: left = faster, right = sharper.
         #if os(macOS) || os(iOS)
+        // ── MetalFX (Mac/iOS): pick the path, then how many pixels to render. ──
+        let mode = MetalFXModeSetting.shared.mode
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(effectiveDirectBudgetLabel)
+                Label("MetalFX", systemImage: "wand.and.rays")
                 Spacer()
-                Text("\(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale))%")
+                LiveUpscalerPathText()
+            }
+
+            Picker("MetalFX", selection: Binding(
+                get: { MetalFXModeSetting.shared.mode },
+                set: { MetalFXModeSetting.shared.mode = $0 }
+            )) {
+                ForEach(MetalFXModeSetting.Mode.available) { m in
+                    Text(m.title).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            Text(mode.help)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Text("Render Scale")
+                Spacer()
+                Text(mode == .off ? "100%" : "\(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale))%")
                     .fontWeight(.bold)
                     .monospacedDigit()
             }
-
-            if qualityGoalPreference != .advanced {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: {
-                    #if os(iOS)
-                    3
-                    #else
-                    4
-                    #endif
-                }()), spacing: 8) {
-                    // Dashed screen outline + inner grid conveys pixel density;
-                    // each platform's Full tier is its configured quality ceiling.
-                    ForEach(DetailBudgetPreset.visiblePresets) { preset in
-                        let scale = preset.scale
-                        Button {
-                            cache.quality.resolutionScale = scale
-                            cache.push(\.resolutionScale, value: scale)
-                        } label: {
-                            VStack(spacing: 2) {
-                                ZStack {
-                                    Image(systemName: AppIcons.rectangleDashed)
-                                        .font(.caption)
-                                    Image(systemName: preset.icon)
-                                        .font(.caption2)
-                                }
-                                Text(preset.title).font(.caption2)
-                                Text("\(QualityConfig.displayedResolutionPercent(scale))%")
-                                    .font(.caption.monospacedDigit())
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(abs(cache.quality.resolutionScale - scale) < 0.01 ? .blue : .secondary)
+            HStack(spacing: 10) {
+                qualityEndLabel("Faster")
+                ParameterSlider(value: Binding(
+                    get: { cache.quality.resolutionScale },
+                    set: { newValue in
+                        let snapped = (newValue * 100).rounded() / 100
+                        cache.quality.resolutionScale = snapped
+                        cache.push(\.resolutionScale, value: snapped)
                     }
-                }
+                ), in: ControlCatalog.resolutionScale.range, step: 0.01,
+                   display: "\(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale))%",
+                   entry: .percent, allowsRangeOverride: false)
+                .accessibilityLabel(Text("Render Scale"))
+                qualityEndLabel("Sharper")
             }
-
-            if qualityGoalPreference == .advanced {
-                CompactValueSlider(
-                    title: "Resolution Scale",
-                    value: Binding(
-                        get: { cache.quality.resolutionScale },
-                        set: { newValue in
-                            let snapped = (newValue * 100).rounded() / 100
-                            cache.quality.resolutionScale = snapped
-                            cache.push(\.resolutionScale, value: snapped)
-                        }
-                    ),
-                    range: ControlCatalog.resolutionScale.range,
-                    step: 0.01,
-                    display: "\(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale))%",
-                    tint: .cyan
-                )
-            }
+            .disabled(mode == .off)
+            .opacity(mode == .off ? 0.45 : 1)
         }
         #endif
 
         #if os(visionOS)
         // ── Render Quality (Vision Pro compositor drawable resolution) ──
-        // Every control on this card reads the same way: left = faster,
-        // right = sharper. With Auto on, the slider is the ceiling the
-        // governor climbs back to; the live value shows where it is now.
+        // Auto: the governor picks the quality to hold frame rate (up to the
+        // platform maximum). Manual: the slider sets it exactly.
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(
                 get: { cache.quality.adaptiveRenderQualityEnabled },
@@ -1619,72 +1594,74 @@ extension ContentView {
                     cache.push(\.adaptiveRenderQualityEnabled, value: v)
                 }
             )) {
-                VStack(alignment: .leading, spacing: 2) {
+                HStack {
                     Text("Auto Quality")
-                    Text("Lowers sharpness when needed to hold frame rate.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if cache.quality.adaptiveRenderQualityEnabled {
+                        LiveRenderQualityText()
+                    }
                 }
             }
             .tint(.cyan)
 
-            HStack {
-                Text(cache.quality.adaptiveRenderQualityEnabled ? "Max Quality" : "Render Quality")
-                Spacer()
-                if cache.quality.adaptiveRenderQualityEnabled {
-                    LiveRenderQualityText()
+            if !cache.quality.adaptiveRenderQualityEnabled {
+                HStack {
+                    Text("Render Quality")
+                    Spacer()
+                    Text("\(Int((cache.quality.renderQuality * 100).rounded()))%")
+                        .fontWeight(.bold)
+                        .monospacedDigit()
                 }
-                Text("\(Int((cache.quality.renderQuality * 100).rounded()))%")
-                    .fontWeight(.bold)
-                    .monospacedDigit()
-            }
-
-            HStack(spacing: 10) {
-                qualityEndLabel("Faster")
-                ParameterSlider(value: Binding(
-                    get: { cache.quality.renderQuality },
-                    set: { newValue in
-                        let snapped = (newValue * 20).rounded() / 20   // 5% steps
-                        cache.quality.renderQuality = snapped
-                        cache.push(\.renderQuality, value: snapped)
-                    }
-                ), in: QualityConfig.visionMinRenderQuality...QualityConfig.visionMaxRenderQuality, step: 0.05,
-                   display: "\(Int((cache.quality.renderQuality * 100).rounded()))%",
-                   entry: .percent, allowsRangeOverride: false)
-                .accessibilityLabel(Text("Render Quality"))
-                qualityEndLabel("Sharper")
+                HStack(spacing: 10) {
+                    qualityEndLabel("Faster")
+                    ParameterSlider(value: Binding(
+                        get: { cache.quality.renderQuality },
+                        set: { newValue in
+                            let snapped = (newValue * 20).rounded() / 20   // 5% steps
+                            cache.quality.renderQuality = snapped
+                            cache.push(\.renderQuality, value: snapped)
+                        }
+                    ), in: QualityConfig.visionMinRenderQuality...QualityConfig.visionMaxRenderQuality, step: 0.05,
+                       display: "\(Int((cache.quality.renderQuality * 100).rounded()))%",
+                       entry: .percent, allowsRangeOverride: false)
+                    .accessibilityLabel(Text("Render Quality"))
+                    qualityEndLabel("Sharper")
+                }
             }
 
             // ── Upscaling (foveated MetalFX spatial reconstruction) ──
             // The simulator has neither MetalFX nor a foveation map, so the
             // renderer always draws direct there and the control is left out.
             #if !targetEnvironment(simulator)
-            Text("Upscaling").padding(.top, 4)
+            let stops = Self.visionUpscaleStops
+            let stopIndex = stops.firstIndex(of: QualityConfig.nearestVisionUpscaleScaleOption(cache.quality.visionUpscaleScale)) ?? stops.count - 1
+            HStack {
+                Text("Upscaling")
+                Spacer()
+                Text(stops[stopIndex] >= QualityConfig.visionUpscaleScaleOff ? "Off" : "\(Int((stops[stopIndex] * 100).rounded()))%")
+                    .fontWeight(.bold)
+                    .monospacedDigit()
+            }
+            .padding(.top, 4)
             HStack(spacing: 10) {
                 qualityEndLabel("Faster")
-            Picker("Upscaling", selection: Binding(
-                // The stored value is always an option; nearest is only a
-                // guard for the cache holding something else.
-                get: { QualityConfig.nearestVisionUpscaleScaleOption(cache.quality.visionUpscaleScale) },
-                set: { scale in
-                    cache.quality.visionUpscaleScale = scale
-                    cache.push(\.visionUpscaleScale, value: scale)
-                }
-            )) {
-                Text("50%").tag(QualityConfig.visionUpscaleScale50)
-                Text("67%").tag(QualityConfig.visionUpscaleScale67)
-                Text("75%").tag(QualityConfig.visionUpscaleScale75)
-                Text("Off").tag(QualityConfig.visionUpscaleScaleOff)
-            }
-            .pickerStyle(.segmented)
+                Slider(value: Binding(
+                    get: { Double(stopIndex) },
+                    set: { newValue in
+                        let index = min(stops.count - 1, max(0, Int(newValue.rounded())))
+                        cache.quality.visionUpscaleScale = stops[index]
+                        cache.push(\.visionUpscaleScale, value: stops[index])
+                    }
+                ), in: 0...Double(stops.count - 1), step: 1)
+                .tint(.cyan)
+                .accessibilityLabel(Text("Upscaling"))
                 qualityEndLabel("Sharper")
             }
-            .accessibilityLabel(Text("Upscaling"))
             Text("Renders a fraction of the pixels and reconstructs the rest. Off renders every pixel.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            // The picker shows the stored setting; say so when the renderer
+            // The control shows the stored setting; say so when the renderer
             // is using the developer override instead.
             if let override = QualityConfig.visionUpscaleOverrideScale() {
                 Text("Overridden for this run by THRESHOLD_VISION_UPSCALE: \(Int((override * 100).rounded()))%\(override >= QualityConfig.visionUpscaleScaleOff ? " (off)" : "").")
@@ -1696,6 +1673,14 @@ extension ContentView {
         }
         #endif
     }
+
+    /// Upscaling slider stops, left (fastest) to right (Off = every pixel).
+    static let visionUpscaleStops: [Float] = [
+        QualityConfig.visionUpscaleScale50,
+        QualityConfig.visionUpscaleScale67,
+        QualityConfig.visionUpscaleScale75,
+        QualityConfig.visionUpscaleScaleOff,
+    ]
 
     private func qualityEndLabel(_ text: String) -> some View {
         Text(text)
@@ -1765,6 +1750,19 @@ extension ContentView {
 }
 
 
+/// Active MetalFX path (Temporal / Spatial / Direct), isolated from the
+/// page's body like `LiveRenderQualityText`.
+private struct LiveUpscalerPathText: View {
+    @Environment(AppModel.self) private var appModel
+
+    var body: some View {
+        Text(appModel.renderMetrics.upscalerPath)
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .help("What the renderer is using right now.")
+    }
+}
+
 /// Live render quality the adaptive governor is applying, isolated so the
 /// ~2 Hz metrics updates don't invalidate the whole Quality page.
 private struct LiveRenderQualityText: View {
@@ -1772,7 +1770,7 @@ private struct LiveRenderQualityText: View {
 
     var body: some View {
         let q = appModel.renderMetrics.renderQuality
-        Text(q > 0 ? "now \(Int((q * 100).rounded()))% ·" : "")
+        Text(q > 0 ? "now \(Int((q * 100).rounded()))%" : "")
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
     }

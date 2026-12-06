@@ -303,3 +303,61 @@ final class ConeMarchingSwitch {
         }
     }
 }
+
+
+/// Mac/iOS MetalFX path. Temporal (Mac only) reuses frame history, Spatial
+/// scales the current frame, Off renders every pixel at native resolution
+/// and ignores Render Scale. Persisted and observable; the viewport renderer
+/// reads the `renderMode` mirror.
+@Observable
+final class MetalFXModeSetting {
+    enum Mode: String, CaseIterable, Identifiable, Sendable {
+        case temporal, spatial, off
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .temporal: "Temporal"
+            case .spatial: "Spatial"
+            case .off: "Off"
+            }
+        }
+        var help: String {
+            switch self {
+            case .temporal: "Rebuilds detail from previous frames. Sharpest upscale; can smear fast motion."
+            case .spatial: "Upscales each frame on its own. No smearing; a little softer."
+            case .off: "Renders every pixel. Sharpest and slowest."
+            }
+        }
+        /// Temporal needs more memory than iPad/iPhone reliably grant.
+        static var available: [Mode] {
+            #if os(iOS)
+            [.spatial, .off]
+            #else
+            [.temporal, .spatial, .off]
+            #endif
+        }
+        static var platformDefault: Mode {
+            #if os(iOS)
+            .spatial
+            #else
+            .temporal
+            #endif
+        }
+    }
+
+    static let defaultsKey = "metalFXMode"
+    @MainActor static let shared = MetalFXModeSetting()
+
+    nonisolated(unsafe) static var renderMode: Mode = {
+        let stored = UserDefaults.standard.string(forKey: defaultsKey).flatMap(Mode.init(rawValue:))
+        guard let stored, Mode.available.contains(stored) else { return Mode.platformDefault }
+        return stored
+    }()
+
+    var mode: Mode = MetalFXModeSetting.renderMode {
+        didSet {
+            Self.renderMode = mode
+            UserDefaults.standard.set(mode.rawValue, forKey: Self.defaultsKey)
+        }
+    }
+}

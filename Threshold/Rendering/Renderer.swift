@@ -789,7 +789,11 @@ actor Renderer {
         // inside the display's frame budget and recovers toward the ceiling when
         // there's headroom (no-op when disabled). smoothedFPS is the prior frame's
         // value here (updated later this frame); GPU times lag a few frames.
-        let renderQualityCeiling = appModel.renderSettings.renderQuality
+        // Auto Quality has no user ceiling: the governor may climb to the
+        // platform maximum. Manual mode renders exactly the slider value.
+        let renderQualityCeiling = appModel.renderSettings.adaptiveRenderQualityEnabled
+            ? QualityConfig.visionMaxRenderQuality
+            : appModel.renderSettings.renderQuality
         let effectiveRenderQuality = adaptiveRenderQuality.update(
             smoothedFPS: smoothedFPS,
             ceiling: renderQualityCeiling,

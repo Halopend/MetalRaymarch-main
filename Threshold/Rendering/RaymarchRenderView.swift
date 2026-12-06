@@ -983,7 +983,8 @@ final class ViewportRenderer {
         var temporalPass: (color: MTLTexture, depth: MTLTexture, motion: MTLTexture, output: MTLTexture)?
         var spatialPass: (color: MTLTexture, depth: MTLTexture, output: MTLTexture)?
         var usesBasicUpscale = false
-        if resolutionScale < 0.985, blitPipelineState != nil {
+        let metalFXMode = MetalFXModeSetting.renderMode
+        if metalFXMode != .off, resolutionScale < 0.985, blitPipelineState != nil {
             // Definition is a manual, exact render scale. It must not silently
             // collapse below the value shown in the UI: doing so made a displayed
             // 75% setting render at 34%, while lowering the slider could produce no
@@ -1012,6 +1013,7 @@ final class ViewportRenderer {
                 max(1, Int((Float(drawableHeight) * temporalScale).rounded(.up)))
             )
             if Self.temporalUpscalingEnabled,
+               metalFXMode == .temporal,
                motionPipelineState != nil,
                temporalUpscaler.prepare(inputWidth: temporalInputWidth,
                                         inputHeight: temporalInputHeight,
