@@ -194,10 +194,17 @@ struct FractalGridView: View {
         }
         .padding(.bottom, 8)
         .onAppear {
+            dropFiltersThatHideEverything()
             presetManager?.refreshBundledPresets()
             // Refresh the folder tree so a category added in Finder/Files while
             // the app was elsewhere shows up on the next visit.
             libraryStore?.reload()
+        }
+        .onChange(of: currentKind) { _, _ in
+            // Tag and type filters are shared by Scenes and Animations (and
+            // persist across launches); one picked on the other side must not
+            // leave this side's grid empty.
+            dropFiltersThatHideEverything()
         }
         .onChange(of: availableTags) { _, tags in
             if let selectedTag, !tags.contains(where: { $0.caseInsensitiveCompare(selectedTag) == .orderedSame }) {
@@ -291,7 +298,11 @@ struct FractalGridView: View {
                 ContentUnavailableView {
                     Label("No Scenes Here", systemImage: "folder")
                 } description: {
-                    Text("Save or import scenes into this folder to see them here.")
+                    Text(hasActiveFilters
+                         ? "The tag or type filter hides every scene in this folder."
+                         : "Save or import scenes into this folder to see them here.")
+                } actions: {
+                    clearFiltersButton
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 18)
@@ -362,8 +373,11 @@ struct FractalGridView: View {
                 ContentUnavailableView {
                     Label("No Animated Scenes", systemImage: AppIcons.sparklesRectangleStack)
                 } description: {
-                    Text("Create an animation with at least two keyframes to make it available here.")
+                    Text(hasActiveFilters
+                         ? "The tag or type filter hides every animation in this folder."
+                         : "Create an animation with at least two keyframes to make it available here.")
                 } actions: {
+                    clearFiltersButton
                     if let onCreateAnimation {
                         Button(action: onCreateAnimation) {
                             Label("Create Animation", systemImage: AppIcons.plusCircleFill)
@@ -561,7 +575,43 @@ struct FractalGridView: View {
 
     private func matchesSelectedFractalType(_ label: String?) -> Bool {
         guard let selectedFractalType else { return true }
+        // nil = an animation that runs on whatever fractal is active; it fits
+        // every type filter.
+        guard let label else { return true }
         return label == selectedFractalType
+    }
+
+    /// Drops a type or tag filter the current kind can't satisfy, then any
+    /// filter still leaving the grid empty — so switching kinds never shows
+    /// an empty library just because of a filter chosen elsewhere.
+    private func dropFiltersThatHideEverything() {
+        if let type = selectedFractalType, !availableFractalTypes.contains(type) {
+            selectedFractalType = nil
+        }
+        // While the library is still loading everything is empty; keep filters.
+        let hasUnfilteredItems: Bool = switch currentKind {
+        case .scene: !allStaticPresets().isEmpty
+        case .animation: (animationManager?.scenes ?? []).contains { $0.keyframes.count >= 2 }
+        case .effect: false
+        }
+        guard hasUnfilteredItems, currentKindFilteredResultsAreEmpty else { return }
+        if selectedFractalType != nil { selectedFractalType = nil }
+        if currentKindFilteredResultsAreEmpty, selectedTag != nil { selectedTag = nil }
+    }
+
+    private var hasActiveFilters: Bool {
+        selectedTag != nil || selectedFractalType != nil
+    }
+
+    @ViewBuilder
+    private var clearFiltersButton: some View {
+        if hasActiveFilters {
+            Button("Clear Filters") {
+                selectedTag = nil
+                selectedFractalType = nil
+            }
+            .buttonStyle(.bordered)
+        }
     }
 
     private var fractalTypeFilterMenu: some View {

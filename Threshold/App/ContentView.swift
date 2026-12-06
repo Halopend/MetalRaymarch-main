@@ -298,6 +298,7 @@ struct ContentView: View {
             appModel.platformProfile.supports(.gestureEditing)
         }
 
+    @AppStorage(ConeMarchingSwitch.defaultsKey) var coneMarchingEnabled: Bool = true
     @AppStorage("qualityGoalPreference.v3") var qualityGoalPreferenceRaw: Int = QualityGoalPreference.simplified.rawValue
     var qualityGoalPreference: QualityGoalPreference {
         QualityGoalPreference(rawValue: qualityGoalPreferenceRaw) ?? .simplified
@@ -1861,13 +1862,8 @@ struct ContentView: View {
                     .frame(width: 132, alignment: .center)
 
 #if os(visionOS)
-                PassthroughToggle(showsCaption: false)
-                    .frame(width: PassthroughToggleMetrics.bottomBarWidth)
-
-                // Containment is the follow-up to switching Passthrough
-                // (Passthrough pre-gates the fractal behind the Bounded
-                // default), so the Bounding page that owns those controls gets
-                // a one-tap launch point beside the switcher.
+                // Passthrough and containment both live on the Bounding page;
+                // this is its one-tap launch point.
                 BoundingShortcutButton()
                     .frame(width: 132, alignment: .center)
 #endif

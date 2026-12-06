@@ -163,19 +163,18 @@ struct QualityConfigCodableTests {
         #expect(settings.resolutionScale == QualityConfig.maximumResolutionScale)
     }
 
-    @Test("Vision Pro default render quality matches the desktop Low detail budget")
-    func visionRenderQualityDefaultsToLow() throws {
-        // Vision Pro is the most thermally constrained target, so a fresh
-        // install opens at the same 33% budget as the Mac/iOS Low preset and
-        // the adaptive governor recovers sharpness headroom-first from there.
-        #expect(QualityConfig.visionDefaultRenderQuality == 0.33)
-        #expect(QualityConfig().renderQuality == 0.33)
+    @Test("Vision Pro default render quality is a mid-range Auto Quality ceiling")
+    func visionRenderQualityDefaultsToMidCeiling() throws {
+        // Auto Quality is on by default, so this is the ceiling the governor
+        // climbs back to; it drops below it whenever FPS sags.
+        #expect(QualityConfig.visionDefaultRenderQuality == 0.5)
+        #expect(QualityConfig().renderQuality == 0.5)
 
         // The live settings and the Codable fallback agree, so a settings blob
-        // missing the renderQuality key decodes to the same Low default.
-        #expect(RenderSettings().renderQuality == 0.33)
+        // missing the renderQuality key decodes to the same default.
+        #expect(RenderSettings().renderQuality == 0.5)
         let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data("{}".utf8))
-        #expect(legacy.renderQuality == 0.33)
+        #expect(legacy.renderQuality == 0.5)
 
         // The governor seeds from the ceiling, so a fresh install's first
         // frame targets 33% rather than the former 0.5.
@@ -210,7 +209,7 @@ struct QualityConfigCodableTests {
         #expect(ControlCatalog.iterations.defaultValue == Float(QualityPreset.low.fractalIterations))
         #expect(ControlCatalog.maxRaySteps.defaultValue == Float(QualityPreset.low.raySteps))
 
-        // A settings blob missing the quality keys decodes to the same Low default.
+        // A settings blob missing the quality keys decodes to the same default.
         let legacy = try? JSONDecoder().decode(QualityConfig.self, from: Data("{}".utf8))
         #expect(legacy?.baseFractalIterations == QualityPreset.low.fractalIterations)
         #expect(legacy?.baseMaxRaySteps == QualityPreset.low.raySteps)

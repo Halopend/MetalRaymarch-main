@@ -329,12 +329,9 @@ extension Renderer {
             colorSchemeParams.edrHeadroom = displayEDRHeadroom
 
             // Scale-relative safety bubble in METERS (the shared builder applies the
-            // /effectiveScale correction). Mixed immersion: cap the comfort bubble to
-            // the mixed radius — you're "outside" the fractal there, a big bubble just
-            // hollows it.
-            let bubbleRadiusMeters = (appModel.immersionStyleForRenderer == .mixed && settingsSnapshot.safetyBubbleMixedAutoShrink)
-                ? min(settingsSnapshot.safetyBubbleRadius, settingsSnapshot.safetyBubbleMixedRadius)
-                : settingsSnapshot.safetyBubbleRadius
+            // /effectiveScale correction). The retired "Shrink in Mixed" cap is
+            // ignored so a persisted value can't silently resize the bubble.
+            let bubbleRadiusMeters = settingsSnapshot.safetyBubbleRadius
 
             let viewportHeight: Float = Float(view.textureMap.viewport.height)
 

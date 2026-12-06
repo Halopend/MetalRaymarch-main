@@ -485,30 +485,6 @@ extension ContentView {
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.05)))
 
-#if os(visionOS)
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label("Shrink in Mixed", systemImage: "arrow.down.right.and.arrow.up.left")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Toggle("", isOn: cacheBinding(\.safetyBubble.mixedAutoShrinkEnabled))
-                                .labelsHidden()
-                                .onChange(of: cache.safetyBubble.mixedAutoShrinkEnabled) { _, val in
-                                    cache.push(\.safetyBubbleMixedAutoShrink, value: val)
-                                }
-                        }
-                        Text("Caps the bubble while Mixed immersion is active, then restores the saved radius when you leave Mixed.")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if cache.safetyBubble.mixedAutoShrinkEnabled {
-                            CatalogSliderRow(spec: ControlCatalog.safetyBubbleMixedRadius, cache: cache, label: "Mixed Radius", icon: "circle.dashed",
-                                valueFormat: { v in String(format: "%.2f m", v) })
-                        }
-                    }
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.05)))
-#endif
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Blend")
@@ -729,8 +705,22 @@ extension ContentView {
             .toggleStyle(.switch)
             .tint(.cyan)
 
+            Toggle(isOn: Binding(
+                get: { coneMarchingEnabled },
+                set: { coneMarchingEnabled = $0; ConeMarchingSwitch.isEnabled = $0 }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Cone Marching")
+                    Text("Applies to every scene, whatever the scene sets.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+            .tint(.cyan)
+
             CompactValueSlider(
-                title: "Cone Marching",
+                title: "Cone Strength",
                 value: Binding(
                     get: { cache.quality.coneMarchStrength },
                     set: { cache.quality.coneMarchStrength = $0; cache.push(\.coneMarchStrength, value: $0) }
@@ -740,6 +730,8 @@ extension ContentView {
                 tint: .cyan,
                 helpText: "Stops each ray once the distance field fits inside its on-screen pixel footprint, so distant geometry resolves in far fewer steps. Faster in deep scenes; inflates distant silhouettes."
             )
+            .disabled(!coneMarchingEnabled)
+            .opacity(coneMarchingEnabled ? 1 : 0.45)
 
             Divider().opacity(0.4)
 
@@ -777,42 +769,10 @@ extension ContentView {
     /// or side toggle) rises to the top, directly under the picker — even when
     /// a second system stays on (Custom), the card just activated still leads.
     var fractalBoundingContent: some View {
+        #if os(visionOS)
+        visionBoundingContent
+        #else
         VStack(alignment: .leading, spacing: 10) {
-            #if os(visionOS)
-            // Containment — the headline mode framing, so it sits at the very top
-            // of the tab. The MUTUALLY EXCLUSIVE picker sets a single canonical combo
-            // (Shape / Space / Free); individual toggles below are
-            // independent and can override it (e.g. both on) — when they do, the
-            // picker shows the read-only "Custom" segment. The mode is derived
-            // from the same enable flags.
-            containmentModePickerSection
-            #endif
-
-            #if os(visionOS)
-            if cache.mixedContainment == .custom {
-                ForEach(enabledContainmentSections) { section in
-                    Divider().padding(.vertical, 2)
-                    containmentSectionCard(section)
-                }
-            } else if let selectedSection = cache.mixedContainment.sectionFocus {
-                Divider().padding(.vertical, 2)
-                containmentSectionCard(selectedSection)
-            } else {
-                Text("Open setup has no room or shape boundary. Viewpoint Safety stays available below.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            DisclosureGroup("Add another bound") {
-                ForEach(inactiveContainmentSections) { section in
-                    Divider().padding(.vertical, 2)
-                    containmentSectionCard(section)
-                }
-            }
-            .font(.subheadline.weight(.semibold))
-            .tint(.cyan)
-            #else
             // No Containment picker on other platforms, so the cards keep the
             // static order.
             boundToSpaceSection
@@ -820,51 +780,224 @@ extension ContentView {
             Divider().padding(.vertical, 2)
 
             boundingShapeSection
-            #endif
 
-#if os(visionOS)
-            Divider().padding(.vertical, 2)
-            safetyBubbleSection
-#endif
+            boundingFadeControls
+        }
+        .padding()
+        .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        #endif
+    }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Fade Effect").font(.caption)
-                Picker("Fade Effect", selection: Binding(
-                    get: { BoundingFogMode(rawValue: cache.quality.boundingShapeFogMode) ?? .off },
-                    set: { mode in
-                        cache.quality.boundingShapeFogMode = mode.rawValue
-                        cache.push(\.boundingShapeFogMode, value: mode.rawValue)
-                    }
-                )) {
-                    ForEach(BoundingFogMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
+    /// Edge fade picker (+ Inner Shadow depth). Applies to shape and room bounds.
+    private var boundingFadeControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Fade Effect").font(.caption)
+            Picker("Fade Effect", selection: Binding(
+                get: { BoundingFogMode(rawValue: cache.quality.boundingShapeFogMode) ?? .off },
+                set: { mode in
+                    cache.quality.boundingShapeFogMode = mode.rawValue
+                    cache.push(\.boundingShapeFogMode, value: mode.rawValue)
                 }
-                .pickerStyle(.segmented)
-
-                Text(BoundingFogMode(rawValue: cache.quality.boundingShapeFogMode)?.help ?? BoundingFogMode.off.help)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            )) {
+                ForEach(BoundingFogMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
             }
-            .disabled(!boundingEdgeTreatmentActive)
-            .opacity(boundingEdgeTreatmentActive ? 1 : 0.45)
+            .pickerStyle(.segmented)
 
             if cache.quality.boundingShapeFogMode == BoundingFogMode.innerShadow.rawValue {
                 accelSliderCompact("Shadow Depth",
                             value: cache.quality.boundingShapeShadowDepth,
                             range: ControlCatalog.boundingShapeShadowDepth.range,
                             display: "\(Int((cache.quality.boundingShapeShadowDepth * 100).rounded()))%",
-                            help: "How far the darkening reaches in from the bounding shape's edge, as a fraction of its radius.") { v in
+                            help: "How far the darkening reaches in from the bounding edge, as a fraction of its radius.") { v in
                     cache.quality.boundingShapeShadowDepth = v; cache.push(\.boundingShapeShadowDepth, value: v)
                 }
-                .disabled(!boundingEdgeTreatmentActive)
-                .opacity(boundingEdgeTreatmentActive ? 1 : 0.45)
+            }
+        }
+        .disabled(!boundingEdgeTreatmentActive)
+        .opacity(boundingEdgeTreatmentActive ? 1 : 0.45)
+    }
+
+    #if os(visionOS)
+    /// Vision Pro Bounding page: one row of icon tiles (Passthrough, Shape,
+    /// Room, Safety), the edge fade, then settings for whatever is on.
+    /// "Override Scene" (top right) holds this setup across scene loads.
+    private var visionBoundingContent: some View {
+        @Bindable var appModel = appModel
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("Bounding", systemImage: "circle.dashed").font(.headline)
+                Spacer()
+                Toggle(isOn: $appModel.overridesSceneBounding) {
+                    Text("Override Scene").font(.caption.weight(.semibold))
+                }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(.orange)
+                .fixedSize()
+            }
+            Text(appModel.overridesSceneBounding
+                 ? "Your setup stays as you change scenes."
+                 : "Follows each scene's bounding.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
+                PassthroughToggle(asTile: true)
+                ControlIconTile(title: "Shape", systemImage: "circle.dashed.inset.filled",
+                                isOn: cache.quality.boundingSphereSkipEnabled) {
+                    cache.setBoundingShapeEnabled(!cache.quality.boundingSphereSkipEnabled)
+                }
+                ControlIconTile(title: "Room", systemImage: "house",
+                                isOn: cache.quality.boundToSpaceEnabled) {
+                    cache.setBoundToSpaceEnabled(!cache.quality.boundToSpaceEnabled)
+                }
+                ControlIconTile(title: "Safety", systemImage: "shield.lefthalf.filled",
+                                isOn: cache.safetyBubble.enabled, tint: .green) {
+                    cache.safetyBubble.enabled.toggle()
+                    cache.push(\.safetyBubbleEnabled, value: cache.safetyBubble.enabled)
+                }
+            }
+
+            boundingFadeControls
+
+            if cache.quality.boundingSphereSkipEnabled {
+                visionBoundingGroup("Shape", systemImage: "circle.dashed.inset.filled") {
+                    boundingShapePicker
+                    accelSliderCompact("Size",
+                                value: cache.quality.boundingShapeRadius,
+                                range: ControlCatalog.boundingShapeRadius.range,
+                                display: String(format: "%.2f", cache.quality.boundingShapeRadius),
+                                help: "Radius of the boundary in model units.") { v in
+                        cache.quality.boundingShapeRadius = v; cache.push(\.boundingShapeRadius, value: v)
+                    }
+                }
+            }
+
+            if cache.quality.boundToSpaceEnabled {
+                visionBoundingGroup("Room", systemImage: "house") {
+                    Picker("Faces", selection: Binding(
+                        get: { BoundToSpaceMode(rawValue: cache.quality.boundToSpaceMode) ?? .matchSpace },
+                        set: { mode in
+                            cache.quality.boundToSpaceMode = mode.rawValue
+                            cache.push(\.boundToSpaceMode, value: mode.rawValue)
+                        }
+                    )) {
+                        ForEach(BoundToSpaceMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    roomFallbackAndAmbientSliders
+                }
+            }
+
+            if cache.safetyBubble.enabled {
+                visionBoundingGroup("Safety", systemImage: "shield.lefthalf.filled") {
+                    CatalogSliderRow(spec: ControlCatalog.safetyBubbleRadius, cache: cache, label: "Radius", icon: "circle.dashed")
+                    EffectSliderRow(icon: "circle.righthalf.filled", label: "Blend",
+                        value: Binding<Float>(
+                            get: { 1.0 - ControlStateStore.blendValueToSlider(cache.safetyBubble.strength) },
+                            set: { cache.safetyBubble.strength = ControlStateStore.blendSliderToValue(1.0 - $0) }
+                        ), range: ControlCatalog.safetyBubbleBlend.range,
+                        enabled: .constant(true),
+                        onChanged: { cache.push(\.safetyBubbleBlend, value: cache.safetyBubble.strength) },
+                        showToggle: false, allowsRangeOverride: false)
+                }
             }
         }
         .padding()
         .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
+
+    private func visionBoundingGroup<Content: View>(
+        _ title: String,
+        systemImage: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            content()
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
+    }
+
+    /// Room fallback dimensions (tucked away — only used before the room scan
+    /// completes) plus the room contact shadow.
+    private var roomFallbackAndAmbientSliders: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            accelSliderCompact("Ambient",
+                        value: cache.quality.boundAmbientStrength,
+                        range: ControlCatalog.boundAmbientStrength.range,
+                        display: String(format: "%.0f%%", cache.quality.boundAmbientStrength * 100),
+                        help: "Contact shadow from the room boundary. 0% disables it.") { value in
+                cache.quality.boundAmbientStrength = value
+                cache.push(\.boundAmbientStrength, value: value)
+            }
+            DisclosureGroup("Size before room scan") {
+                accelSliderCompact("Width", value: cache.quality.boundSpaceWidth,
+                            range: ControlCatalog.boundSpaceWidth.range,
+                            display: String(format: "%.1f m", cache.quality.boundSpaceWidth),
+                            help: "Used until a complete room scan is available.") { value in
+                    cache.quality.boundSpaceWidth = value
+                    cache.push(\.boundSpaceWidth, value: value)
+                }
+                accelSliderCompact("Depth", value: cache.quality.boundSpaceDepth,
+                            range: ControlCatalog.boundSpaceDepth.range,
+                            display: String(format: "%.1f m", cache.quality.boundSpaceDepth),
+                            help: "Used until a complete room scan is available.") { value in
+                    cache.quality.boundSpaceDepth = value
+                    cache.push(\.boundSpaceDepth, value: value)
+                }
+                accelSliderCompact("Height", value: cache.quality.boundSpaceHeight,
+                            range: ControlCatalog.boundSpaceHeight.range,
+                            display: String(format: "%.1f m", cache.quality.boundSpaceHeight),
+                            help: "Used until a complete room scan is available.") { value in
+                    cache.quality.boundSpaceHeight = value
+                    cache.push(\.boundSpaceHeight, value: value)
+                }
+            }
+            .font(.caption)
+        }
+    }
+
+    /// Shape family segmented control plus the platonic-solid grid.
+    private var boundingShapePicker: some View {
+        let family = SafetyBubbleShapePreset.family(for: cache.quality.boundingShapeType)
+        let preset = SafetyBubbleShapePreset(storedValue: cache.quality.boundingShapeType)
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Shape", selection: Binding<SafetyBubbleShapeFamily>(
+                get: { family },
+                set: { newFamily in
+                    let v = SafetyBubbleShapePreset.storedValue(for: newFamily, currentValue: cache.quality.boundingShapeType)
+                    cache.quality.boundingShapeType = v
+                    cache.push(\.boundingShapeType, value: v)
+                }
+            )) {
+                ForEach(SafetyBubbleShapeFamily.allCases) { f in Text(f.rawValue).tag(f) }
+            }
+            .pickerStyle(.segmented)
+            if family == .platonic {
+                Picker("Solid", selection: Binding<SafetyBubbleShapePreset>(
+                    get: { preset },
+                    set: { p in
+                        cache.quality.boundingShapeType = p.storedValue
+                        cache.push(\.boundingShapeType, value: p.storedValue)
+                    }
+                )) {
+                    ForEach(SafetyBubbleShapePreset.platonicOptions) { p in
+                        Text(p.displayName).tag(p)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+    }
+    #endif
 
     #if os(visionOS)
     /// The setup picker — the headline framing at the very top of
@@ -1489,26 +1622,39 @@ extension ContentView {
 
         #if os(visionOS)
         // ── Render Quality (Vision Pro compositor drawable resolution) ──
+        // Every control on this card reads the same way: left = faster,
+        // right = sharper. With Auto on, the slider is the ceiling the
+        // governor climbs back to; the live value shows where it is now.
         VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(
+                get: { cache.quality.adaptiveRenderQualityEnabled },
+                set: { v in
+                    cache.quality.adaptiveRenderQualityEnabled = v
+                    cache.push(\.adaptiveRenderQualityEnabled, value: v)
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Auto Quality")
+                    Text("Lowers sharpness when needed to hold frame rate.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .tint(.cyan)
+
             HStack {
-                Text("Render Quality")
+                Text(cache.quality.adaptiveRenderQualityEnabled ? "Max Quality" : "Render Quality")
                 Spacer()
+                if cache.quality.adaptiveRenderQualityEnabled {
+                    LiveRenderQualityText()
+                }
                 Text("\(Int((cache.quality.renderQuality * 100).rounded()))%")
                     .fontWeight(.bold)
                     .monospacedDigit()
             }
 
-            // Custom layout instead of Slider's built-in min/max value labels:
-            // `.lineLimit(1).fixedSize()` guarantees the end labels render at their
-            // full intrinsic width with no wrap or truncation — so longer localized
-            // words ("Lisse"/"Net", "なめらか"/"くっきり", …) always show in full — and the
-            // slider bar takes whatever space is left between them.
             HStack(spacing: 10) {
-                Text("Smooth")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
+                qualityEndLabel("Faster")
                 ParameterSlider(value: Binding(
                     get: { cache.quality.renderQuality },
                     set: { newValue in
@@ -1520,27 +1666,16 @@ extension ContentView {
                    display: "\(Int((cache.quality.renderQuality * 100).rounded()))%",
                    entry: .percent, allowsRangeOverride: false)
                 .accessibilityLabel(Text("Render Quality"))
-                Text("Sharp")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
+                qualityEndLabel("Sharper")
             }
-
-            Toggle("Auto-adjust to hold FPS", isOn: Binding(
-                get: { cache.quality.adaptiveRenderQualityEnabled },
-                set: { v in
-                    cache.quality.adaptiveRenderQualityEnabled = v
-                    cache.push(\.adaptiveRenderQualityEnabled, value: v)
-                }
-            ))
-            .tint(.cyan)
-            .help("When FPS sags, render quality steps down to recover headroom, then climbs back toward your slider setting (the ceiling).")
 
             // ── Upscaling (foveated MetalFX spatial reconstruction) ──
             // The simulator has neither MetalFX nor a foveation map, so the
             // renderer always draws direct there and the control is left out.
             #if !targetEnvironment(simulator)
+            Text("Upscaling").padding(.top, 4)
+            HStack(spacing: 10) {
+                qualityEndLabel("Faster")
             Picker("Upscaling", selection: Binding(
                 // The stored value is always an option; nearest is only a
                 // guard for the cache holding something else.
@@ -1550,14 +1685,16 @@ extension ContentView {
                     cache.push(\.visionUpscaleScale, value: scale)
                 }
             )) {
-                Text("Off").tag(QualityConfig.visionUpscaleScaleOff)
-                Text("75%").tag(QualityConfig.visionUpscaleScale75)
-                Text("67%").tag(QualityConfig.visionUpscaleScale67)
                 Text("50%").tag(QualityConfig.visionUpscaleScale50)
+                Text("67%").tag(QualityConfig.visionUpscaleScale67)
+                Text("75%").tag(QualityConfig.visionUpscaleScale75)
+                Text("Off").tag(QualityConfig.visionUpscaleScaleOff)
             }
             .pickerStyle(.segmented)
+                qualityEndLabel("Sharper")
+            }
             .accessibilityLabel(Text("Upscaling"))
-            Text("Renders the fractal at a fraction of Render Quality and reconstructs it. Faster, slightly softer; Off renders every pixel.")
+            Text("Renders a fraction of the pixels and reconstructs the rest. Off renders every pixel.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1572,6 +1709,14 @@ extension ContentView {
             #endif
         }
         #endif
+    }
+
+    private func qualityEndLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private func setDetailScale(_ value: Float) {
@@ -1630,5 +1775,19 @@ extension ContentView {
         let qz = simd_quatf(angle: yawZ, axis: SIMD3<Float>(0, 0, 1))
 
         return (qz * qy * qx).normalized
+    }
+}
+
+
+/// Live render quality the adaptive governor is applying, isolated so the
+/// ~2 Hz metrics updates don't invalidate the whole Quality page.
+private struct LiveRenderQualityText: View {
+    @Environment(AppModel.self) private var appModel
+
+    var body: some View {
+        let q = appModel.renderMetrics.renderQuality
+        Text(q > 0 ? "now \(Int((q * 100).rounded()))% ·" : "")
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
     }
 }

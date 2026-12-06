@@ -75,6 +75,7 @@ enum RenderPrecompute {
     static func coneMarchScale(strength: Float,
                                projection: matrix_float4x4,
                                viewportHeight: Float) -> Float {
+        guard ConeMarchingSwitch.isEnabled else { return 0 }
         let s = strength.clamped(to: 0.0...QualityConfig.maximumConeMarchStrength)
         guard s > 0, viewportHeight > 1 else { return 0 }
         let cotHalfFovY = abs(projection.columns.1.y)   // = 1 / tan(fovY/2)
@@ -277,5 +278,18 @@ enum RenderPrecompute {
             fog: SIMD4<Float>(fogIntensity, invFog, 0.0, 0.0),
             color: fog.color
         )
+    }
+}
+
+
+/// Global Cone Marching on/off. Overrides every scene's authored strength:
+/// while off the renderer marches as if strength were 0. Persisted; read on
+/// the render thread (a plain Bool, written only from the main thread).
+enum ConeMarchingSwitch {
+    static let defaultsKey = "coneMarchingGloballyEnabled"
+
+    nonisolated(unsafe) static var isEnabled: Bool =
+        UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(isEnabled, forKey: defaultsKey) }
     }
 }

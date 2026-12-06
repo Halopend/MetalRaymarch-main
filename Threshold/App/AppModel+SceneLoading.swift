@@ -250,12 +250,14 @@ extension AppModel {
         // from them toward the new preset.
         renderSettings.withSceneTransaction {
             renderSettings.beginSceneTransitionSnapshot()
+            let heldBounding = overridesSceneBounding ? HeldBounding(renderSettings) : nil
             presetManager.loadPreset(
                 preset,
                 into: renderSettings,
                 includePerformance: false,
                 resetEnvironment: true
             )
+            heldBounding?.restore(into: renderSettings)
             // The preset is now authoritative. Discard layer-stack history from
             // the previous scene before the next audio tick can resolve an old
             // music base and write it back over the newly loaded values.
@@ -380,5 +382,50 @@ extension AppModel {
                 for: GestureSlot(hand: .right, finger: .middle)
             )
         }
+    }
+}
+
+
+/// The user's bounding setup, held across a scene load while the Bounding
+/// tab's "Override Scene" switch is on.
+struct HeldBounding {
+    let shapeEnabled: Bool
+    let shapeType: Float
+    let shapeRadius: Float
+    let fogMode: Int
+    let shadowDepth: Float
+    let spaceEnabled: Bool
+    let spaceMode: Int
+    let spaceWidth: Float
+    let spaceDepth: Float
+    let spaceHeight: Float
+    let ambient: Float
+
+    init(_ s: RenderSettings) {
+        shapeEnabled = s.boundingSphereSkipEnabled
+        shapeType = s.boundingShapeType
+        shapeRadius = s.boundingShapeRadius
+        fogMode = s.boundingShapeFogMode
+        shadowDepth = s.boundingShapeShadowDepth
+        spaceEnabled = s.boundToSpaceEnabled
+        spaceMode = s.boundToSpaceMode
+        spaceWidth = s.boundSpaceWidth
+        spaceDepth = s.boundSpaceDepth
+        spaceHeight = s.boundSpaceHeight
+        ambient = s.boundAmbientStrength
+    }
+
+    func restore(into s: RenderSettings) {
+        s.boundingSphereSkipEnabled = shapeEnabled
+        s.boundingShapeType = shapeType
+        s.boundingShapeRadius = shapeRadius
+        s.boundingShapeFogMode = fogMode
+        s.boundingShapeShadowDepth = shadowDepth
+        s.boundToSpaceEnabled = spaceEnabled
+        s.boundToSpaceMode = spaceMode
+        s.boundSpaceWidth = spaceWidth
+        s.boundSpaceDepth = spaceDepth
+        s.boundSpaceHeight = spaceHeight
+        s.boundAmbientStrength = ambient
     }
 }

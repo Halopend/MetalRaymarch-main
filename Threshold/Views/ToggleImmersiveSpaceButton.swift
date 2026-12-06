@@ -124,22 +124,64 @@ enum PassthroughToggleMetrics {
 /// (CompositorServices portal render context) — renders nothing earlier.
 struct PassthroughToggle: View {
     @Environment(AppModel.self) private var appModel
+    @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
+    @Environment(\.openImmersiveSpace) private var openImmersiveSpace
     var showsCaption: Bool = true
+    /// Bounding-page presentation: an icon tile instead of a switch.
+    var asTile: Bool = false
 
     var body: some View {
         if #available(visionOS 26.0, *) {
+            if asTile {
+                ControlIconTile(
+                    title: "Passthrough",
+                    systemImage: "eye",
+                    isOn: appModel.immersionStylePreference == .mixed,
+                    tint: .cyan
+                ) {
+                    setPassthrough(appModel.immersionStylePreference != .mixed)
+                }
+                .disabled(appModel.immersiveSpaceState == .inTransition)
+                .help("On: the fractal sits in your room. Off: it fills your view.")
+            } else {
             VStack(spacing: 4) {
                 Toggle("Passthrough", isOn: Binding(
                     get: { appModel.immersionStylePreference == .mixed },
-                    set: { appModel.immersionStylePreference = $0 ? .mixed : .immersive }
+                    set: { setPassthrough($0) }
                 ))
                 .toggleStyle(.switch)
+                .disabled(appModel.immersiveSpaceState == .inTransition)
 
                 if showsCaption {
                     Text(caption)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+            }
+            }
+        }
+    }
+
+    /// Turning Passthrough ON switches the open space to `.mixed` in place.
+    /// Turning it OFF does not: an open space that is already Mixed ignores a
+    /// selection change back to `.progressive`, so the room stayed visible.
+    /// Reopen the space so it is created in the Immersive style.
+    private func setPassthrough(_ on: Bool) {
+        let wasMixed = appModel.immersionStylePreference == .mixed
+        appModel.immersionStylePreference = on ? .mixed : .immersive
+        guard wasMixed, !on, appModel.immersiveSpaceState == .open else { return }
+        Task { @MainActor in
+            appModel.immersiveSpaceState = .inTransition
+            appModel.ensureWindowContentVisible()
+            await dismissImmersiveSpace()
+            // `.closed` is set by the space's teardown; wait for it (bounded).
+            for _ in 0..<40 where appModel.immersiveSpaceState != .closed {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            appModel.immersiveSpaceState = .inTransition
+            switch await openImmersiveSpace(id: appModel.immersiveSpaceID) {
+            case .opened: break
+            default: appModel.immersiveSpaceState = .closed
             }
         }
     }
@@ -151,6 +193,40 @@ struct PassthroughToggle: View {
         case .mixed:
             return "Places the fractal in your room."
         }
+    }
+}
+
+/// Square icon button that reads as an on/off control: filled tint when on.
+struct ControlIconTile: View {
+    let title: String
+    let systemImage: String
+    let isOn: Bool
+    var tint: Color = .cyan
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.title3)
+                    .symbolVariant(isOn ? .fill : .none)
+                Text(title)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .foregroundStyle(isOn ? Color.black : Color.primary)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(isOn ? tint.opacity(0.9) : Color.white.opacity(0.08))
+            )
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .hoverEffect()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(isOn ? "On" : "Off"))
     }
 }
 

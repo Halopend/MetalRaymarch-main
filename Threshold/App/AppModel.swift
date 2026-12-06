@@ -314,7 +314,8 @@ class AppModel {
             // on a manual style change — the user can re-pick a containment mode
             // afterward, and scene loads set these authoritatively themselves so
             // they suppress the coupling via immersionChangeIsSceneDriven.
-            if oldValue != immersionStylePreference && !immersionChangeIsSceneDriven {
+            if oldValue != immersionStylePreference && !immersionChangeIsSceneDriven
+                && !overridesSceneBounding {
                 if immersionStylePreference != .immersive {
                     renderSettings.boundingSphereSkipEnabled = true
                     renderSettings.boundToSpaceEnabled = false
@@ -333,6 +334,18 @@ class AppModel {
             }
         }
     }
+
+    /// Bounding tab's "Override Scene" switch. Off: each scene load applies the
+    /// scene's authored bounding (and a Passthrough change resets it to the
+    /// safe default). On: the user's current bounding setup is held across
+    /// scene loads and Passthrough changes.
+    var overridesSceneBounding: Bool =
+        UserDefaults.standard.bool(forKey: overridesSceneBoundingDefaultsKey) {
+        didSet {
+            UserDefaults.standard.set(overridesSceneBounding, forKey: Self.overridesSceneBoundingDefaultsKey)
+        }
+    }
+    nonisolated static let overridesSceneBoundingDefaultsKey = "overridesSceneBounding"
 
     /// True while a scene load is applying its explicit Mixed override (or
     /// returning from one to the user's sticky preference), so didSet doesn't

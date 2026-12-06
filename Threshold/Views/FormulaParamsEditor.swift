@@ -376,19 +376,6 @@ private struct ParameterNodeRow: View {
                     .help(currentGestureSlot.map { "\($0.hand.displayName) \($0.finger.displayName)" } ?? "Assign hand gesture")
                 }
 
-                // Flip to sensitivity
-                if supportsGestureShortcuts {
-                    Button {
-                        isFlipped = true
-                    } label: {
-                        Image(systemName: sensitivityIsCustom ? AppIcons.gaugeWithDotsNeedle67percent : AppIcons.gaugeWithDotsNeedle50percent)
-                            .font(.caption)
-                            .foregroundStyle(sensitivityIsCustom ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary.opacity(0.6)))
-                            .frame(width: 20)
-                    }
-                    .buttonStyle(.borderless)
-                    .help(sensitivityIsCustom ? "Sensitivity: \(String(format: "%.1fx", sensitivityValue))" : "Adjust gesture sensitivity")
-                }
             }
         }
     }

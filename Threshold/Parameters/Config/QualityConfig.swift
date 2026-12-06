@@ -225,13 +225,10 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// trade more sharpness for headroom on heavy scenes.
     static let visionMinRenderQuality: Float = 0.05
 
-    /// First-launch compositor Render Quality on Vision Pro. Matches the Mac
-    /// Low detail budget (0.33); iOS uses its 25% phone-oriented default.
-    /// Vision Pro is the most
-    /// thermally constrained target, so a fresh install opens as low as the
-    /// desktop's Low preset and lets the adaptive governor recover sharpness
-    /// headroom-first from there.
-    static let visionDefaultRenderQuality: Float = 0.33
+    /// First-launch compositor Render Quality on Vision Pro. With Auto Quality
+    /// on by default this is the CEILING the governor climbs back to, so it
+    /// sits mid-range: the governor drops below it whenever FPS sags.
+    static let visionDefaultRenderQuality: Float = 0.5
 
     /// Sanitizes values before they cross into CompositorServices. Passing NaN
     /// or infinity to `LayerRenderer.RenderQuality` is a client-contract
