@@ -141,8 +141,8 @@ struct FoveatedUpscaleGeometryTests {
         #expect(key.isTrueUpscale)
         // 128 at 0.98: I + pad = 129 exceeds the output, so no scaler.
         #expect(!Self.key(Size(width: 128, height: 128), scale: 0.98).isTrueUpscale)
-        // The scale is held to 0.5...1 whatever is passed.
-        #expect(Self.key(Size(width: 1024, height: 1024), scale: 0.1).contentSize == Size(width: 512, height: 512))
+        // The scale is held to 0.33...1 whatever is passed (round(0.33 · 1024) = 338).
+        #expect(Self.key(Size(width: 1024, height: 1024), scale: 0.1).contentSize == Size(width: 338, height: 338))
         #expect(Self.key(Size(width: 1024, height: 1024), scale: .nan).contentSize == Size(width: 1024, height: 1024))
         #expect(Self.key(Size(width: 1, height: 1), scale: 0.5).contentSize == Size(width: 1, height: 1))
     }
