@@ -27,11 +27,12 @@ struct NavigationHierarchyTests {
             NavigationHierarchy.rootID(for: .explore),
             NavigationHierarchy.rootID(for: .input),
             NavigationHierarchy.rootID(for: .shape),
+            NavigationHierarchy.rootID(for: .bounding),
             NavigationHierarchy.rootID(for: .look),
             NavigationHierarchy.rootID(for: .quality)
         ])
         #expect(hierarchy.workspaceRoots.map(\.title) == [
-            "Explore", "Input", "Shape", "Look", "Quality"
+            "Explore", "Input", "Shape", "Bounding", "Look", "Quality"
         ])
     }
 
@@ -49,9 +50,10 @@ struct NavigationHierarchyTests {
         #expect(hierarchy.children(ofWorkspace: .explore).isEmpty)
         #expect(hierarchy.children(ofWorkspace: .shape).map(\.id) == [
             "shape.\(ShapeRailSection.formula.rawValue)",
-            "shape.\(ShapeRailSection.hands.rawValue)",
-            "shape.\(ShapeRailSection.bounding.rawValue)"
+            "shape.\(ShapeRailSection.hands.rawValue)"
         ])
+        // Bounding is its own top-level category with no sub-pages.
+        #expect(hierarchy.children(ofWorkspace: .bounding).isEmpty)
         #expect(hierarchy.children(ofWorkspace: .input).map(\.id) == [
             "input.\(MusicRailSection.playback.rawValue)",
             "input.\(MusicRailSection.songs.rawValue)"
@@ -63,7 +65,7 @@ struct NavigationHierarchyTests {
         ])
     }
 
-    @Test("iPad Input menu presents Parameters, Reactivity, then Sources")
+    @Test("iPad Input menu presents Parameters, Reactivity, Sources, then View")
     func iPadInputOrder() {
         let availability = NavigationAvailability.resolve(
             profile: .iPadOS,
@@ -74,11 +76,12 @@ struct NavigationHierarchyTests {
         let input = NavigationHierarchy.application(availability: availability)
             .children(ofWorkspace: .input)
 
-        #expect(input.map(\.title) == ["Parameters", "Reactivity", "Sources"])
+        #expect(input.map(\.title) == ["Parameters", "Reactivity", "Sources", "View"])
         #expect(input.map(\.target) == [
             .route(.input(.parameters)),
             .route(.input(.reactive)),
-            .route(.input(.playback))
+            .route(.input(.playback)),
+            .route(.shape(.space))
         ])
     }
 

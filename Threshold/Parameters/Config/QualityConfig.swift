@@ -200,7 +200,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// It follows Apple's "set max to the minimum your content needs" guidance:
     /// trimming drawable memory vs 1.0 is more important than exposing an unsafe
     /// top-end setting.
-    static let visionMaxRenderQuality: Float = 0.8
+    static let visionMaxRenderQuality: Float = 1.0
 
     /// visionOS HDR display output (EDR parity with the Mac/iOS grading
     /// overhaul). When true the compositor layer requests `rgba16Float` color —

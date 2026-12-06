@@ -371,7 +371,7 @@ struct QualityConfigCodableTests {
 
         // Out-of-range stored values are brought into range on decode.
         let tooSmall = try JSONDecoder().decode(QualityConfig.self, from: Data(#"{"visionUpscaleScale":0.1}"#.utf8))
-        #expect(tooSmall.visionUpscaleScale == 0.5)
+        #expect(tooSmall.visionUpscaleScale == 0.33)
         let tooLarge = try JSONDecoder().decode(QualityConfig.self, from: Data(#"{"visionUpscaleScale":3}"#.utf8))
         #expect(tooLarge.visionUpscaleScale == 1)
 
@@ -399,7 +399,8 @@ struct QualityConfigCodableTests {
         #expect(QualityConfig.nearestVisionUpscaleScaleOption(0.7) == 0.67)
         #expect(QualityConfig.nearestVisionUpscaleScaleOption(0.72) == 0.75)
         #expect(QualityConfig.nearestVisionUpscaleScaleOption(0.9) == 1)
-        #expect(QualityConfig.nearestVisionUpscaleScaleOption(0.3) == 0.5)
+        #expect(QualityConfig.nearestVisionUpscaleScaleOption(0.3) == 0.33)
+        #expect(QualityConfig.nearestVisionUpscaleScaleOption(0.45) == 0.4)
         #expect(QualityConfig.nearestVisionUpscaleScaleOption(.nan) == 1)
         for option in QualityConfig.visionUpscaleScaleOptions {
             #expect(QualityConfig.nearestVisionUpscaleScaleOption(option) == option)
@@ -411,7 +412,7 @@ struct QualityConfigCodableTests {
         #expect(config.visionUpscaleScale == 1)
         config.visionUpscaleScale = 0.25
         config.clamp()
-        #expect(config.visionUpscaleScale == 0.5)
+        #expect(config.visionUpscaleScale == 0.33)
 
         let settings = RenderSettings()
         settings.withPersistenceSuppressed {
@@ -420,7 +421,7 @@ struct QualityConfigCodableTests {
             #expect(settings.visionUpscaleScale == 0.67)
             #expect(settings.qualityConfig.visionUpscaleScale == 0.67)
             settings.visionUpscaleScale = 0.1
-            #expect(settings.visionUpscaleScale == 0.5)
+            #expect(settings.visionUpscaleScale == 0.33)
             settings.visionUpscaleScale = .nan
             #expect(settings.visionUpscaleScale == 1)
             // The form `ControlStateStore.push` writes through.
@@ -488,7 +489,7 @@ struct QualityConfigCodableTests {
         #expect(resolved(1, "0.5") == 0.5)
         #expect(resolved(1, " 0.67 ") == 0.67)
         #expect(resolved(0.5, "1") == 1)
-        #expect(resolved(1, "0.1") == 0.5)
+        #expect(resolved(1, "0.1") == 0.33)
         #expect(resolved(0.75, "4") == 1)
         // Not a usable number: the stored value stands.
         for junk in ["nan", "inf", "-inf", "half", "0,5", "on"] {
@@ -496,7 +497,7 @@ struct QualityConfigCodableTests {
         }
         // The stored value is sanitised too.
         #expect(resolved(.nan, nil) == 1)
-        #expect(resolved(0.2, "junk") == 0.5)
+        #expect(resolved(0.2, "junk") == 0.33)
 
         // A benchmark sweep's forced-off wins over the override and the setting.
         #expect(QualityConfig.resolvedVisionUpscaleScale(0.5, override: "0.67", forcedOff: true) == 1)
