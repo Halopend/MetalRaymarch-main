@@ -270,6 +270,10 @@ actor Renderer {
     var spatialRadialPresentationGeneration: UInt64 = 0
     var latestDevicePosition = SIMD3<Float>.zero
     var hasValidDevicePose = false
+    /// Eye height the scene is lifted by, and the scene load it was measured
+    /// for (see `RenderSettings.sceneWorldOffset`).
+    var sceneEyeHeight: Float?
+    var sceneEyeHeightGeneration: UInt64 = 0
     var spatialRadialPipeline: MTLRenderPipelineState?
     var spatialRadialDepthState: MTLDepthStencilState?
     var spatialRadialInstanceBuffer: MTLBuffer?

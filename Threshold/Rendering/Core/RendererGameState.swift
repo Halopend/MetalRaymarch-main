@@ -188,7 +188,6 @@ extension Renderer {
         let userRotationMatrix = matrix4x4_from_quaternion(settingsSnapshot.worldRotation)
         let combinedRotationMatrix = userRotationMatrix * cachedRotationMatrix
         
-        let translationMatrix = matrix4x4_translation(smoothedPosition.x, smoothedPosition.y, smoothedPosition.z)
         // Combine base scale with detail scale factor (from grab gesture)
         let effectiveScale = smoothedScale * settingsSnapshot.detailScale
         let isKleinianFamily =
@@ -218,16 +217,30 @@ extension Renderer {
         // drops below baseViewDistance. No-op while effectiveScale >= the floor.
         // Use raw device anchor transform (no smoothing) to ensure compositor-predicted pose is used
         let deviceTransform = drawable.deviceAnchor?.originFromAnchorTransform ?? matrix_identity_float4x4
-        appModel.renderSettings.orbitCameraPosition = SIMD3<Float>(deviceTransform.columns.3.x, deviceTransform.columns.3.y, deviceTransform.columns.3.z)
+        let devicePosition = SIMD3<Float>(deviceTransform.columns.3.x, deviceTransform.columns.3.y, deviceTransform.columns.3.z)
+        // Lift the scene so its origin sits at eye height, as it is framed on
+        // the desktop, rather than on the floor where ARKit puts the origin.
+        // The height is measured once per scene load and then held: the scene
+        // stays put in the room when the wearer sits, stands or leans.
+        let sceneGeneration = appModel.renderSettings.sceneLoadGeneration
+        if hasValidDevicePose, devicePosition.y.isFinite,
+           sceneEyeHeight == nil || sceneEyeHeightGeneration != sceneGeneration {
+            sceneEyeHeight = min(max(devicePosition.y, 0), 2.5)
+            sceneEyeHeightGeneration = sceneGeneration
+        }
+        let sceneWorldOffset = SIMD3<Float>(0, sceneEyeHeight ?? 0, 0)
+        appModel.renderSettings.sceneWorldOffset = sceneWorldOffset
+        // The orbit pivots the scene-space position, so hand it the camera in
+        // scene space.
+        appModel.renderSettings.orbitCameraPosition = devicePosition - sceneWorldOffset
+        let worldPosition = smoothedPosition + sceneWorldOffset
+        let translationMatrix = matrix4x4_translation(worldPosition.x, worldPosition.y, worldPosition.z)
         let safeScale = max(effectiveScale, 1e-4)
         if effectiveScale < traceScaleFloor {
             // Cover camera→model distance too (position offsets eat into the
             // budget), and stay under kRayMissThreshold (900) — hits past it are
             // classified as misses in the shader.
-            let devicePos = SIMD3<Float>(deviceTransform.columns.3.x,
-                                         deviceTransform.columns.3.y,
-                                         deviceTransform.columns.3.z)
-            let camDistWorld = simd_length(devicePos - smoothedPosition)
+            let camDistWorld = simd_length(devicePosition - worldPosition)
             targetMaxViewDistance = max(targetMaxViewDistance,
                                         min(880.0, (camDistWorld + baseViewDistance) / safeScale))
         }

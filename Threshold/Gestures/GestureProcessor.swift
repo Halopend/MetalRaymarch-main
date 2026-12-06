@@ -513,16 +513,24 @@ actor GestureProcessor {
     ///   At rotation breakaway the mapping is rebased to the current state.
     private func processTwoPointGrab(digit: Int) {
         guard let settings = renderSettings else { return }
+        // The grab maps WORLD hand positions onto the scene, so give it the
+        // scene's world position and bring the result back to scene space.
+        let sceneWorldOffset = settings.sceneWorldOffset
         let result = grabEngine.process(
             digit: digit,
             context: GestureContext(leftHand: leftHand, rightHand: rightHand, deltaTime: 0),
             leftHandStable: leftHandStable,
-            startPosition: settings.position,
+            startPosition: settings.position + sceneWorldOffset,
             startRotation: settings.worldRotation,
             startDetailScale: settings.detailScale,
             scaleClamp: cachedScaleClamp
         )
-        if let transform = result.transform {
+        if let world = result.transform {
+            let transform = GrabTransform(
+                position: world.position - sceneWorldOffset,
+                rotation: world.rotation,
+                detailScale: world.detailScale
+            )
             frameRenderMutations.append(.applyGrab(transform))
             didUseGesture = true
         }

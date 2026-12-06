@@ -3063,6 +3063,16 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { _orbitMode } }
         set { withLock { _orbitMode = newValue; dynamics.orbitVelocity = .zero } }
     }
+    /// Where the scene's own origin sits in the room on Vision Pro. Scenes are
+    /// authored against a camera at the scene origin's height (the desktop
+    /// viewport), while ARKit's origin is on the floor, so the renderer lifts
+    /// the scene by the wearer's eye height. `position` stays in scene space;
+    /// add this to get its world position. Zero on every other platform.
+    private var _sceneWorldOffset = SIMD3<Float>.zero
+    var sceneWorldOffset: SIMD3<Float> {
+        get { withLock { _sceneWorldOffset } }
+        set { withLock { _sceneWorldOffset = newValue } }
+    }
     private var _orbitCameraPosition = SIMD3<Float>(0, 0, 3)
     var orbitCameraPosition: SIMD3<Float> {
         get { withLock { _orbitCameraPosition } }
