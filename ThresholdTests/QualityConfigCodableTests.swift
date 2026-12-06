@@ -385,7 +385,7 @@ struct QualityConfigCodableTests {
 
     @Test("Vision upscale scale: clamp, options, live setting and the control-store key path")
     func visionUpscaleScaleClamp() {
-        #expect(QualityConfig.visionUpscaleScaleOptions == [1.0, 0.75, 0.67, 0.5])
+        #expect(QualityConfig.visionUpscaleScaleOptions == [1.0, 0.75, 0.67, 0.5, 0.4, 0.33])
         #expect(QualityConfig.visionUpscaleScaleOff == 1)
         #expect(QualityConfig.clampedVisionUpscaleScale(0.75) == 0.75)
         #expect(QualityConfig.clampedVisionUpscaleScale(0.2) == 0.5)

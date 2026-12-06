@@ -1676,6 +1676,8 @@ extension ContentView {
 
     /// Upscaling slider stops, left (fastest) to right (Off = every pixel).
     static let visionUpscaleStops: [Float] = [
+        QualityConfig.visionUpscaleScale33,
+        QualityConfig.visionUpscaleScale40,
         QualityConfig.visionUpscaleScale50,
         QualityConfig.visionUpscaleScale67,
         QualityConfig.visionUpscaleScale75,

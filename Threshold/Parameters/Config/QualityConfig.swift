@@ -200,7 +200,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// It follows Apple's "set max to the minimum your content needs" guidance:
     /// trimming drawable memory vs 1.0 is more important than exposing an unsafe
     /// top-end setting.
-    static let visionMaxRenderQuality: Float = 0.7
+    static let visionMaxRenderQuality: Float = 0.8
 
     /// visionOS HDR display output (EDR parity with the Mac/iOS grading
     /// overhaul). When true the compositor layer requests `rgba16Float` color —
@@ -223,7 +223,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// Lowest compositor Render Quality the slider / adaptive governor may reach.
     /// Below the old 0.1 floor so the FPS-holding governor (and manual probing) can
     /// trade more sharpness for headroom on heavy scenes.
-    static let visionMinRenderQuality: Float = 0.05
+    static let visionMinRenderQuality: Float = 0.2
 
     /// First-launch compositor Render Quality on Vision Pro. With Auto Quality
     /// on by default this is the CEILING the governor climbs back to, so it
@@ -252,11 +252,14 @@ struct QualityConfig: Codable, Equatable, Sendable {
     static let visionUpscaleScale75: Float = 0.75
     static let visionUpscaleScale67: Float = 0.67
     static let visionUpscaleScale50: Float = 0.5
-    /// The choices the Upscaling picker offers, sharpest first.
+    static let visionUpscaleScale40: Float = 0.4
+    static let visionUpscaleScale33: Float = 0.33
+    /// The choices the Upscaling control offers, sharpest first.
     static let visionUpscaleScaleOptions: [Float] = [
         visionUpscaleScaleOff, visionUpscaleScale75, visionUpscaleScale67, visionUpscaleScale50,
+        visionUpscaleScale40, visionUpscaleScale33,
     ]
-    static let visionMinUpscaleScale: Float = visionUpscaleScale50
+    static let visionMinUpscaleScale: Float = visionUpscaleScale33
 
     /// Non-finite values turn the upscale off rather than reaching the size
     /// maths, where rounding a NaN to an integer traps.

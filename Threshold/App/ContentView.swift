@@ -1372,19 +1372,6 @@ struct ContentView: View {
                     }
                 }
 
-                #if os(visionOS)
-                // Passthrough + containment live on the Bounding page; it sits
-                // with the other utility shortcuts.
-                railButton(
-                    title: "Bounding",
-                    systemImage: "circle.dashed",
-                    isSelected: appModel.navigationStore.currentRoute == .shape(.bounding)
-                ) {
-                    withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
-                        appModel.navigationStore.select(.shape(.bounding))
-                    }
-                }
-                #endif
 
                 if !pinnedRailControls.isEmpty {
                     Divider()

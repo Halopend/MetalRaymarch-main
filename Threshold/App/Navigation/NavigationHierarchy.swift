@@ -138,7 +138,9 @@ struct NavigationHierarchy: Sendable {
         // presentation layer. Keeping this branch empty prevents smart-view
         // traits from masquerading as a second taxonomy beside user folders.
         let explore: [Node] = []
-        let shape = availability.shapeSections.map { section in
+        // Bounding is its own top-level category and View lives under Input;
+        // both keep their `.shape(...)` routes so saved state still resolves.
+        let shape = availability.shapeSections.filter { $0 != .bounding && $0 != .space }.map { section in
             leaf(
                 title: section.title,
                 systemImage: section.icon,
@@ -152,12 +154,19 @@ struct NavigationHierarchy: Sendable {
                 route: .look(section)
             )
         }
-        let music = availability.musicSections.map { section in
+        var music = availability.musicSections.map { section in
             leaf(
                 title: section.title,
                 systemImage: section.icon,
                 route: .input(section)
             )
+        }
+        if availability.shapeSections.contains(.space) {
+            music.append(leaf(
+                title: ShapeRailSection.space.title,
+                systemImage: ShapeRailSection.space.icon,
+                route: .shape(.space)
+            ))
         }
         let performance = PerformanceRailSection.allCases.map { section in
             leaf(
@@ -205,6 +214,7 @@ struct NavigationHierarchy: Sendable {
             workspace(.explore, children: explore),
             workspace(.input, children: music),
             workspace(.shape, children: shape),
+            workspace(.bounding, children: []),
             workspace(.look, children: visualizations),
             workspace(.quality, children: performance)
         ] + utilities)

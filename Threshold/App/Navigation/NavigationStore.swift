@@ -5,6 +5,7 @@ enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
     case explore
     case input
     case shape
+    case bounding
     case look
     case quality
 
@@ -13,6 +14,7 @@ enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
         case .explore: return "Explore"
         case .input: return "Input"
         case .shape: return "Shape"
+        case .bounding: return "Bounding"
         case .look: return "Look"
         case .quality: return "Quality"
         }
@@ -23,6 +25,7 @@ enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
         case .explore: return "sparkles.rectangle.stack"
         case .input: return "waveform"
         case .shape: return "cube.transparent"
+        case .bounding: return "circle.dashed"
         case .look: return "paintbrush.pointed.fill"
         case .quality: return "speedometer"
         }
@@ -33,6 +36,7 @@ enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
         case .explore: return .explore(.jumpingOff)
         case .input: return .input(.playback)
         case .shape: return .shape(.primitives)
+        case .bounding: return .shape(.bounding)
         case .look: return .look(.color)
         case .quality: return .quality(.tuning)
         }
@@ -55,6 +59,9 @@ enum AppRoute: Codable, Hashable, Sendable {
         switch self {
         case .explore: return .explore
         case .input: return .input
+        // Route values are kept for saved state; only their top-bar home moved.
+        case .shape(.bounding): return .bounding
+        case .shape(.space): return .input
         case .shape: return .shape
         case .look: return .look
         case .quality: return .quality
@@ -246,7 +253,10 @@ final class NavigationStore {
         case .select(let route):
             select(route)
         case .selectRoot(let root):
-            let remembered = state.lastRoute(for: root) ?? root.defaultRoute
+            // A route remembered before a page changed category (Bounding,
+            // View) must not open under its old top-bar button.
+            let remembered = state.lastRoute(for: root).flatMap { $0.workspaceRoot == root ? $0 : nil }
+                ?? root.defaultRoute
             select(remembered)
         case .returnToWorkspace:
             guard let route = state.returnRoute else { return }

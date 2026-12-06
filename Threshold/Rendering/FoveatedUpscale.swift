@@ -66,7 +66,7 @@ enum FoveatedUpscale {
     /// extra passes.
     static let engageBelowScale: Float = 0.985
     /// Smallest scale the planner uses whatever it is handed.
-    static let minimumScale: Float = 0.5
+    static let minimumScale: Float = QualityConfig.visionMinUpscaleScale
     /// The shader parameters hold one element per eye.
     static let maximumViewCount = 2
     /// Clip-space depth the direction basis is built at. Directions do not

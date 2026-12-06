@@ -412,7 +412,7 @@ struct ControlFinderDestination: Identifiable {
         ControlFinderDestination(
             title: section.title,
             category: .shape,
-            pathComponents: [WorkspaceRoot.shape.displayName, section.title],
+            pathComponents: [(AppRoute.shape(section).workspaceRoot ?? .shape).displayName, section.title],
             description: description,
             icon: section.icon,
             searchKeywords: keywords,
