@@ -388,8 +388,8 @@ struct QualityConfigCodableTests {
         #expect(QualityConfig.visionUpscaleScaleOptions == [1.0, 0.75, 0.67, 0.5, 0.4, 0.33])
         #expect(QualityConfig.visionUpscaleScaleOff == 1)
         #expect(QualityConfig.clampedVisionUpscaleScale(0.75) == 0.75)
-        #expect(QualityConfig.clampedVisionUpscaleScale(0.2) == 0.5)
-        #expect(QualityConfig.clampedVisionUpscaleScale(-1) == 0.5)
+        #expect(QualityConfig.clampedVisionUpscaleScale(0.2) == 0.33)
+        #expect(QualityConfig.clampedVisionUpscaleScale(-1) == 0.33)
         #expect(QualityConfig.clampedVisionUpscaleScale(1.5) == 1)
         for value in [Float.nan, .infinity, -.infinity] {
             #expect(QualityConfig.clampedVisionUpscaleScale(value) == 1)
