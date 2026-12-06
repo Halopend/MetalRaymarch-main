@@ -276,54 +276,48 @@ final class ParameterNodeRegistry: Sendable {
         let batch = formulaBatch(for: type)
         guard let descriptor = batch.definition.parameters else { return [] }
 
-        // Detect xyz groups by looking for params with names ending in .x, .y, .z
-        // that share the same prefix (e.g. "Mins.x", "Mins.y", "Mins.z")
-        var prefixGroups: [String: [(FormulaParamDescriptor, ParameterNode)]] = [:]
-        for param in descriptor.params {
-            guard !(param.isBool ?? false) else { continue }
-            let name = param.name
-            for suffix in [".x", ".y", ".z"] {
-                if name.hasSuffix(suffix) {
-                    let prefix = String(name.dropLast(suffix.count))
-                    if let node = batch.floatNodeByFormulaIndex[param.index] {
-                        prefixGroups[prefix, default: []].append((param, node))
-                    }
-                }
-            }
-        }
-
+        // Shared detector: explicit `tripletGroup` ties, then axis-suffixed
+        // names ("Mins.x", "CSize X", "OffsetX"). Works for bundled and
+        // embedded/external formulas alike.
         var triplets: [GestureBindableTriplet] = []
-        for (prefix, members) in prefixGroups.sorted(by: { $0.key < $1.key }) {
-            guard members.count == 3 else { continue }
-            let xMember = members.first { $0.0.name.hasSuffix(".x") }
-            let yMember = members.first { $0.0.name.hasSuffix(".y") }
-            let zMember = members.first { $0.0.name.hasSuffix(".z") }
-            guard let x = xMember, let y = yMember, let z = zMember else { continue }
-
-            let lo = min(x.0.min, y.0.min, z.0.min)
-            let hi = max(x.0.max, y.0.max, z.0.max)
-
+        for group in FormulaTripletDetector.triplets(in: descriptor.params) {
+            guard let xNode = batch.floatNodeByFormulaIndex[group.x.index],
+                  let yNode = batch.floatNodeByFormulaIndex[group.y.index],
+                  let zNode = batch.floatNodeByFormulaIndex[group.z.index] else { continue }
+            let lo = min(group.x.min, group.y.min, group.z.min)
+            let hi = max(group.x.max, group.y.max, group.z.max)
             triplets.append(GestureBindableTriplet(
                 fractalType: type,
-                groupName: prefix,
-                xNodeID: x.1.id,
-                yNodeID: y.1.id,
-                zNodeID: z.1.id,
-                xFormulaIndex: x.0.index,
-                yFormulaIndex: y.0.index,
-                zFormulaIndex: z.0.index,
+                groupName: group.groupName,
+                xNodeID: xNode.id,
+                yNodeID: yNode.id,
+                zNodeID: zNode.id,
+                xFormulaIndex: group.x.index,
+                yFormulaIndex: group.y.index,
+                zFormulaIndex: group.z.index,
                 range: lo...hi,
                 display: GestureDisplayMetadata(
-                    title: "\(prefix) XYZ",
+                    title: "\(group.groupName) XYZ",
                     subtitle: descriptor.name,
                     // Match the icon family of the triplet's scalar components so the
                     // same concept reads identically across the two-hand and single-
                     // finger menus (e.g. a "Scale" group uses the scale glyph, not move.3d).
-                    icon: Self.icon(for: prefix)
+                    icon: Self.icon(for: group.groupName)
                 )
             ))
         }
         return triplets
+    }
+
+    /// The saved triplet as the live formula defines it now. Bindings store
+    /// parameter indexes; for `.custom` (every embedded/external scene) a
+    /// different formula can reuse the group name with other indexes, so
+    /// resolve by group name against the active formula. nil = the active
+    /// formula has no such group.
+    func liveTriplet(matching saved: GestureBindableTriplet) -> GestureBindableTriplet? {
+        gestureBindableTriplets(for: saved.fractalType).first {
+            $0.groupName.caseInsensitiveCompare(saved.groupName) == .orderedSame
+        }
     }
 
     func gestureBindableParameters(for type: FractalModelType) -> [GestureBindableParameter] {

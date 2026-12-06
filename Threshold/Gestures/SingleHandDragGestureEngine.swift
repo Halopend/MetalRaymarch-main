@@ -6,6 +6,8 @@ private struct SingleHandDragState {
     var previousPosition: SIMD3<Float> = .zero
     var previousPalm: SIMD3<Float> = .zero
     var values: SIMD3<Float> = .zero
+    /// Triplet resolved against the live formula when the drag began.
+    var triplet: GestureBindableTriplet?
     var value: Float = 0
 }
 
@@ -228,18 +230,22 @@ final class SingleHandDragGestureEngine {
                 usedGesture = true
             }
 
-        case .parameterTriplet(let triplet):
+        case .parameterTriplet(let savedTriplet):
             if active && !state.isActive {
+                // Resolve once per drag: the saved indexes may belong to a
+                // different external formula that shared the group name.
+                guard let live = ParameterNodeRegistry.shared.liveTriplet(matching: savedTriplet) else { break }
+                state.triplet = live
                 state.isActive = true
                 let parameters = settings.formulaParams
                 state.values = SIMD3<Float>(
-                    FormulaCatalog.getParam(parameters, index: triplet.xFormulaIndex),
-                    FormulaCatalog.getParam(parameters, index: triplet.yFormulaIndex),
-                    FormulaCatalog.getParam(parameters, index: triplet.zFormulaIndex)
+                    FormulaCatalog.getParam(parameters, index: live.xFormulaIndex),
+                    FormulaCatalog.getParam(parameters, index: live.yFormulaIndex),
+                    FormulaCatalog.getParam(parameters, index: live.zFormulaIndex)
                 )
                 state.previousPosition = hand.pinchPosition(digit: digit)
             }
-            if active && state.isActive {
+            if active && state.isActive, let triplet = state.triplet {
                 let currentPosition = hand.pinchPosition(digit: digit)
                 let rawDelta = currentPosition - state.previousPosition
                 let deltaLength = simd_length(rawDelta)

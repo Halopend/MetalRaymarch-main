@@ -1411,33 +1411,22 @@ final class RenderSettings: @unchecked Sendable {
                 let tripletDefaults = desc.defaultTripletBindings
                 if !tripletDefaults.isEmpty,
                    let catDesc = FormulaCatalog.shared.descriptor(for: newValue) {
-                    // Build triplet lookup from catalog parameter names.
-                    var prefixGroups: [String: [(index: Int, name: String, lo: Float, hi: Float)]] = [:]
-                    for param in catDesc.params {
-                        guard !(param.isBool ?? false) else { continue }
-                        for suffix in [".x", ".y", ".z"] {
-                            if param.name.hasSuffix(suffix) {
-                                let prefix = String(param.name.dropLast(suffix.count))
-                                prefixGroups[prefix, default: []].append(
-                                    (param.index, param.name, param.min, param.max)
-                                )
-                            }
-                        }
-                    }
+                    let detected = FormulaTripletDetector.triplets(in: catDesc.params)
                     for (slot, groupName) in tripletDefaults {
                         let key = slot.persistenceKey
                         let current = device.gestures.gestureBindings[key] ?? .core(.none)
                         guard case .core(.none) = current else { continue }
-                        guard let members = prefixGroups[groupName], members.count == 3,
-                              let x = members.first(where: { $0.name.hasSuffix(".x") }),
-                              let y = members.first(where: { $0.name.hasSuffix(".y") }),
-                              let z = members.first(where: { $0.name.hasSuffix(".z") })
-                        else { continue }
+                        guard let group = detected.first(where: {
+                            $0.groupName.caseInsensitiveCompare(groupName) == .orderedSame
+                        }) else { continue }
+                        let x = (index: group.x.index, name: group.x.name, lo: group.x.min, hi: group.x.max)
+                        let y = (index: group.y.index, name: group.y.name, lo: group.y.min, hi: group.y.max)
+                        let z = (index: group.z.index, name: group.z.name, lo: group.z.min, hi: group.z.max)
                         let lo = Swift.min(x.lo, y.lo, z.lo)
                         let hi = Swift.max(x.hi, y.hi, z.hi)
                         let triplet = GestureBindableTriplet(
                             fractalType: newValue,
-                            groupName: groupName,
+                            groupName: group.groupName,
                             xNodeID: ParameterTargetID.formula(fractalType: newValue, formulaIndex: x.index, name: x.name),
                             yNodeID: ParameterTargetID.formula(fractalType: newValue, formulaIndex: y.index, name: y.name),
                             zNodeID: ParameterTargetID.formula(fractalType: newValue, formulaIndex: z.index, name: z.name),
@@ -1446,7 +1435,7 @@ final class RenderSettings: @unchecked Sendable {
                             zFormulaIndex: z.index,
                             range: lo...hi,
                             display: GestureDisplayMetadata(
-                                title: "\(groupName) XYZ",
+                                title: "\(group.groupName) XYZ",
                                 subtitle: catDesc.name,
                                 icon: "move.3d"
                             )

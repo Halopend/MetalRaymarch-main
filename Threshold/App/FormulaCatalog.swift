@@ -21,8 +21,96 @@ struct FormulaParamDescriptor: Codable, Identifiable, Sendable {
     let step: Float
     var isBool: Bool?
     var isHidden: Bool?
+    /// Explicit XYZ tie: exactly three params sharing a group become one
+    /// single-finger XYZ gesture target (x/y/z by axis suffix, else index
+    /// order). Optional — names like "Mins.x" / "CSize X" / "OffsetX" are
+    /// grouped automatically (see `FormulaTripletDetector`).
+    var tripletGroup: String?
     
     var id: String { "\(index)-\(name)" }
+}
+
+/// Finds the XYZ triplets in a formula's parameters — the single source for
+/// gesture triplet bindings, the parameter editor's grouped rows, and the
+/// per-type default triplet bindings.
+///
+/// 1. Explicit: params with the same `tripletGroup` (exactly three).
+/// 2. Automatic: three params whose names share a prefix and end in an axis —
+///    "Mins.x", "CSize X", "Offset_y", "Julia-z", or camel-case "OffsetX".
+///    A bare lowercase letter needs a separator, so "Max"/"Box" never match.
+/// A param belongs to at most one triplet; explicit groups win.
+enum FormulaTripletDetector {
+    struct Triplet: Equatable {
+        let groupName: String
+        let x: FormulaParamDescriptor
+        let y: FormulaParamDescriptor
+        let z: FormulaParamDescriptor
+
+        static func == (a: Triplet, b: Triplet) -> Bool {
+            a.groupName == b.groupName && a.x.index == b.x.index
+                && a.y.index == b.y.index && a.z.index == b.z.index
+        }
+    }
+
+    /// Splits "CSize X" into ("CSize", 0). nil when the name has no axis suffix.
+    static func axisSplit(_ name: String) -> (prefix: String, axis: Int)? {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count >= 2, let last = trimmed.last else { return nil }
+        let axis: Int
+        switch last {
+        case "x", "X": axis = 0
+        case "y", "Y": axis = 1
+        case "z", "Z": axis = 2
+        default: return nil
+        }
+        var body = trimmed.dropLast()
+        let separators: Set<Character> = [" ", ".", "_", "-", ":"]
+        if let sep = body.last, separators.contains(sep) {
+            while let c = body.last, separators.contains(c) { body = body.dropLast() }
+        } else {
+            // No separator: only camel case counts ("OffsetX", not "Max").
+            guard last.isUppercase, let prev = body.last, prev.isLowercase || prev.isNumber else { return nil }
+        }
+        let prefix = String(body).trimmingCharacters(in: .whitespaces)
+        return prefix.isEmpty ? nil : (prefix, axis)
+    }
+
+    static func triplets(in params: [FormulaParamDescriptor]) -> [Triplet] {
+        let candidates = params.filter { !($0.isBool ?? false) }
+        var used = Set<Int>()
+        var result: [Triplet] = []
+
+        // 1. Explicit groups.
+        var explicit: [String: [FormulaParamDescriptor]] = [:]
+        for p in candidates {
+            if let g = p.tripletGroup?.trimmingCharacters(in: .whitespaces), !g.isEmpty {
+                explicit[g, default: []].append(p)
+            }
+        }
+        for (group, members) in explicit.sorted(by: { $0.key < $1.key }) where members.count == 3 {
+            var byAxis: [Int: FormulaParamDescriptor] = [:]
+            for m in members { if let a = axisSplit(m.name)?.axis, byAxis[a] == nil { byAxis[a] = m } }
+            let ordered: [FormulaParamDescriptor] = byAxis.count == 3
+                ? [byAxis[0]!, byAxis[1]!, byAxis[2]!]
+                : members.sorted { $0.index < $1.index }
+            result.append(Triplet(groupName: group, x: ordered[0], y: ordered[1], z: ordered[2]))
+            used.formUnion(members.map(\.index))
+        }
+
+        // 2. Automatic by name.
+        var auto: [String: [Int: FormulaParamDescriptor]] = [:]
+        var displayPrefix: [String: String] = [:]
+        for p in candidates where !used.contains(p.index) && p.tripletGroup == nil {
+            guard let (prefix, axis) = axisSplit(p.name) else { continue }
+            let key = prefix.lowercased()
+            displayPrefix[key] = displayPrefix[key] ?? prefix
+            if auto[key, default: [:]][axis] == nil { auto[key, default: [:]][axis] = p }
+        }
+        for (key, axes) in auto.sorted(by: { $0.key < $1.key }) where axes.count == 3 {
+            result.append(Triplet(groupName: displayPrefix[key] ?? key, x: axes[0]!, y: axes[1]!, z: axes[2]!))
+        }
+        return result.sorted { $0.groupName < $1.groupName }
+    }
 }
 
 /// Full description of a fractal formula loaded from the catalog.

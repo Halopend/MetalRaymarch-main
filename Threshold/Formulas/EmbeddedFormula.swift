@@ -414,7 +414,8 @@ extension EmbeddedFormula {
                 max: param.max,
                 step: param.step,
                 isBool: param.isBool,
-                isHidden: param.isHidden
+                isHidden: param.isHidden,
+                tripletGroup: param.tripletGroup
             )
         }
         if type == .mandelbox {

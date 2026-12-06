@@ -103,7 +103,8 @@ enum FormulaPragmaParser {
                         index: descriptor.index, name: descriptor.name,
                         default: Swift.min(Swift.max(descriptor.default, descriptor.min), descriptor.max),
                         min: descriptor.min, max: descriptor.max, step: descriptor.step,
-                        isBool: descriptor.isBool, isHidden: descriptor.isHidden)
+                        isBool: descriptor.isBool, isHidden: descriptor.isHidden,
+                        tripletGroup: descriptor.tripletGroup)
                 }
                 params[descriptor.index] = descriptor
             case .failure(let message):
@@ -205,6 +206,7 @@ enum FormulaPragmaParser {
         var stepValue: Float?
         var isBool = false
         var isHidden = false
+        var tripletGroup: String?
         var warnings: [String] = []
 
         while true {
@@ -245,6 +247,15 @@ enum FormulaPragmaParser {
                     case "max": maxValue = value
                     default: stepValue = value
                     }
+                case "group":
+                    // XYZ tie for single-finger gestures: three params with the
+                    // same group move together.
+                    let trimmed = valueText.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                    if trimmed.isEmpty {
+                        warnings.append("group= needs a name; ignored.")
+                    } else {
+                        tripletGroup = trimmed
+                    }
                 default:
                     // Unknown keys warn and are skipped — their value need
                     // not be numeric (a future `curve=log` must not brick
@@ -279,7 +290,8 @@ enum FormulaPragmaParser {
             max: maxValue,
             step: stepValue ?? defaultStep(min: minValue, max: maxValue),
             isBool: isBool ? true : nil,
-            isHidden: isHidden ? true : nil
+            isHidden: isHidden ? true : nil,
+            tripletGroup: tripletGroup
         )
         return .success(descriptor, warnings: warnings)
     }
@@ -339,6 +351,9 @@ enum FormulaPragmaParser {
                 line += " step=\(format(param.step))"
                 if param.isBool == true { line += " bool" }
                 if param.isHidden == true { line += " hidden" }
+                if let group = param.tripletGroup, !group.isEmpty, !group.contains(" ") {
+                    line += " group=\(group)"
+                }
                 return line
             }
             .joined(separator: "\n")
