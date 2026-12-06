@@ -1365,15 +1365,6 @@ struct ContentView: View {
                 VStack(spacing: 8) {
                     if activeWorkspaceRoot == .explore {
                         exploreLibraryRail
-                    } else if activeWorkspaceRoot == .bounding {
-                        // Bounding is one page with no sub-pages. List it
-                        // anyway so this rail is not empty beside the page.
-                        railButton(
-                            title: ShapeRailSection.bounding.title,
-                            systemImage: ShapeRailSection.bounding.icon,
-                            isSelected: true,
-                            pinControl: pinnedRailControl(for: .route(.shape(.bounding)))
-                        ) {}
                     } else {
                         ForEach(activeWorkspaceNavigationNodes) { node in
                             railButton(

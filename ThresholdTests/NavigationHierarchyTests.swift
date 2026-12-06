@@ -52,8 +52,10 @@ struct NavigationHierarchyTests {
             "shape.\(ShapeRailSection.formula.rawValue)",
             "shape.\(ShapeRailSection.hands.rawValue)"
         ])
-        // Bounding is its own top-level category with no sub-pages.
-        #expect(hierarchy.children(ofWorkspace: .bounding).isEmpty)
+        // Bounding is its own top-level category; its one page is its only child.
+        #expect(hierarchy.children(ofWorkspace: .bounding).map(\.id) == [
+            "shape.\(ShapeRailSection.bounding.rawValue)"
+        ])
         #expect(hierarchy.children(ofWorkspace: .input).map(\.id) == [
             "input.\(MusicRailSection.playback.rawValue)",
             "input.\(MusicRailSection.songs.rawValue)"

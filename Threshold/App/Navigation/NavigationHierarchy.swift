@@ -168,6 +168,15 @@ struct NavigationHierarchy: Sendable {
                 route: .shape(.space)
             ))
         }
+        // Bounding is one page; listing it as the workspace's only child gives
+        // every presentation (rail, compact bars, keyboard) a second level.
+        let bounding = availability.shapeSections.contains(.bounding) ? [
+            leaf(
+                title: ShapeRailSection.bounding.title,
+                systemImage: ShapeRailSection.bounding.icon,
+                route: .shape(.bounding)
+            )
+        ] : []
         let performance = PerformanceRailSection.allCases.map { section in
             leaf(
                 title: section.rawValue,
@@ -214,7 +223,7 @@ struct NavigationHierarchy: Sendable {
             workspace(.explore, children: explore),
             workspace(.input, children: music),
             workspace(.shape, children: shape),
-            workspace(.bounding, children: []),
+            workspace(.bounding, children: bounding),
             workspace(.look, children: visualizations),
             workspace(.quality, children: performance)
         ] + utilities)
