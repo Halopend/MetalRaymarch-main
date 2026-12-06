@@ -1,3 +1,4 @@
+import Observation
 import Foundation
 import simd
 
@@ -283,13 +284,22 @@ enum RenderPrecompute {
 
 
 /// Global Cone Marching on/off. Overrides every scene's authored strength:
-/// while off the renderer marches as if strength were 0. Persisted; read on
-/// the render thread (a plain Bool, written only from the main thread).
-enum ConeMarchingSwitch {
+/// while off the renderer marches as if strength were 0. Persisted and
+/// observable (Acceleration card + Quick Toggles); the render thread reads
+/// the plain `isEnabled` mirror.
+@Observable
+final class ConeMarchingSwitch {
     static let defaultsKey = "coneMarchingGloballyEnabled"
+    @MainActor static let shared = ConeMarchingSwitch()
 
+    /// Render-thread mirror; written only from the main thread.
     nonisolated(unsafe) static var isEnabled: Bool =
-        UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true {
-        didSet { UserDefaults.standard.set(isEnabled, forKey: defaultsKey) }
+        UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true
+
+    var enabled: Bool = ConeMarchingSwitch.isEnabled {
+        didSet {
+            Self.isEnabled = enabled
+            UserDefaults.standard.set(enabled, forKey: Self.defaultsKey)
+        }
     }
 }

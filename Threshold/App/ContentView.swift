@@ -298,7 +298,6 @@ struct ContentView: View {
             appModel.platformProfile.supports(.gestureEditing)
         }
 
-    @AppStorage(ConeMarchingSwitch.defaultsKey) var coneMarchingEnabled: Bool = true
     @AppStorage("qualityGoalPreference.v3") var qualityGoalPreferenceRaw: Int = QualityGoalPreference.simplified.rawValue
     var qualityGoalPreference: QualityGoalPreference {
         QualityGoalPreference(rawValue: qualityGoalPreferenceRaw) ?? .simplified
@@ -1373,6 +1372,20 @@ struct ContentView: View {
                     }
                 }
 
+                #if os(visionOS)
+                // Passthrough + containment live on the Bounding page; it sits
+                // with the other utility shortcuts.
+                railButton(
+                    title: "Bounding",
+                    systemImage: "circle.dashed",
+                    isSelected: appModel.navigationStore.currentRoute == .shape(.bounding)
+                ) {
+                    withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
+                        appModel.navigationStore.select(.shape(.bounding))
+                    }
+                }
+                #endif
+
                 if !pinnedRailControls.isEmpty {
                     Divider()
                         .padding(.vertical, 4)
@@ -1861,12 +1874,6 @@ struct ContentView: View {
                 ToggleImmersiveSpaceButton()
                     .frame(width: 132, alignment: .center)
 
-#if os(visionOS)
-                // Passthrough and containment both live on the Bounding page;
-                // this is its one-tap launch point.
-                BoundingShortcutButton()
-                    .frame(width: 132, alignment: .center)
-#endif
             }
             .frame(maxWidth: .infinity, alignment: .center)
             #endif

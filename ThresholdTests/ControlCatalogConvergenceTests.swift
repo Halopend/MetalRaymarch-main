@@ -108,6 +108,7 @@ struct ControlCatalogConvergenceTests {
             ControlID("toggle.space.boundingShape"),
             ControlID("toggle.quality.selfShadows"),
             ControlID("toggle.quality.smartAdvance"),
+            ControlID("toggle.quality.coneMarching"),
             ControlID("toggle.input.audioReactive"),
         ])
     }

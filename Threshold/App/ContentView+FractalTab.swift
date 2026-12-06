@@ -523,44 +523,6 @@ extension ContentView {
             safetyBubbleSection
 #endif
 
-            // Platform section: only relevant on visionOS. The same controls
-            // also live in Settings > Display, which is the canonical home
-            // (and includes a "Show Platform" toggle). The in-Fractal copy
-            // is a quick-adjust affordance while tweaking in the immersive
-            // scene and is hidden entirely on iOS / macOS.
-#if os(visionOS)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Platform", systemImage: AppIcons.circleHexagongridFill)
-                        .font(.headline)
-                    Spacer()
-                    if cache.display.platformEnabled {
-                        Text(String(format: "%.1f m", cache.display.platformRadius))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Toggle("Show", isOn: Binding(
-                        get: { cache.display.platformEnabled },
-                        set: { cache.setPlatformEnabled($0) }
-                    ))
-                    .labelsHidden()
-                    .tint(.cyan)
-                    .controlSize(.mini)
-                }
-
-                Text("Controls the glass floor field in the immersive space. The fractal color blends through it so the platform reads as a thick transparent surface. Toggle off for a clean floor-less view.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if cache.display.platformEnabled {
-                    CatalogSliderRow(spec: ControlCatalog.platformRadius, cache: cache, label: "Radius", icon: "circle.dotted")
-                }
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.cyan.opacity(0.07)))
-#endif
-
             // (Spherical Inversion + Sphere Projection moved to the Transformations
             // section → fractalTransformContent, where they show as active cards and
             // are add-able alongside the warp stack.)
@@ -706,8 +668,8 @@ extension ContentView {
             .tint(.cyan)
 
             Toggle(isOn: Binding(
-                get: { coneMarchingEnabled },
-                set: { coneMarchingEnabled = $0; ConeMarchingSwitch.isEnabled = $0 }
+                get: { ConeMarchingSwitch.shared.enabled },
+                set: { ConeMarchingSwitch.shared.enabled = $0 }
             )) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Cone Marching")
@@ -730,8 +692,8 @@ extension ContentView {
                 tint: .cyan,
                 helpText: "Stops each ray once the distance field fits inside its on-screen pixel footprint, so distant geometry resolves in far fewer steps. Faster in deep scenes; inflates distant silhouettes."
             )
-            .disabled(!coneMarchingEnabled)
-            .opacity(coneMarchingEnabled ? 1 : 0.45)
+            .disabled(!ConeMarchingSwitch.shared.enabled)
+            .opacity(ConeMarchingSwitch.shared.enabled ? 1 : 0.45)
 
             Divider().opacity(0.4)
 
@@ -846,15 +808,19 @@ extension ContentView {
             HStack(spacing: 10) {
                 PassthroughToggle(asTile: true)
                 ControlIconTile(title: "Shape", systemImage: "circle.dashed.inset.filled",
-                                isOn: cache.quality.boundingSphereSkipEnabled) {
+                                isOn: cache.quality.boundingSphereSkipEnabled, tint: Self.boundingShapeColor) {
                     cache.setBoundingShapeEnabled(!cache.quality.boundingSphereSkipEnabled)
                 }
                 ControlIconTile(title: "Room", systemImage: "house",
-                                isOn: cache.quality.boundToSpaceEnabled) {
+                                isOn: cache.quality.boundToSpaceEnabled, tint: Self.boundingRoomColor) {
                     cache.setBoundToSpaceEnabled(!cache.quality.boundToSpaceEnabled)
                 }
+                ControlIconTile(title: "Platform", systemImage: AppIcons.circleHexagongridFill,
+                                isOn: cache.display.platformEnabled, tint: Self.boundingPlatformColor) {
+                    cache.setPlatformEnabled(!cache.display.platformEnabled)
+                }
                 ControlIconTile(title: "Safety", systemImage: "shield.lefthalf.filled",
-                                isOn: cache.safetyBubble.enabled, tint: .green) {
+                                isOn: cache.safetyBubble.enabled, tint: Self.boundingSafetyColor) {
                     cache.safetyBubble.enabled.toggle()
                     cache.push(\.safetyBubbleEnabled, value: cache.safetyBubble.enabled)
                 }
@@ -863,7 +829,7 @@ extension ContentView {
             boundingFadeControls
 
             if cache.quality.boundingSphereSkipEnabled {
-                visionBoundingGroup("Shape", systemImage: "circle.dashed.inset.filled") {
+                visionBoundingGroup("Shape", systemImage: "circle.dashed.inset.filled", color: Self.boundingShapeColor) {
                     boundingShapePicker
                     accelSliderCompact("Size",
                                 value: cache.quality.boundingShapeRadius,
@@ -876,7 +842,7 @@ extension ContentView {
             }
 
             if cache.quality.boundToSpaceEnabled {
-                visionBoundingGroup("Room", systemImage: "house") {
+                visionBoundingGroup("Room", systemImage: "house", color: Self.boundingRoomColor) {
                     Picker("Faces", selection: Binding(
                         get: { BoundToSpaceMode(rawValue: cache.quality.boundToSpaceMode) ?? .matchSpace },
                         set: { mode in
@@ -893,8 +859,19 @@ extension ContentView {
                 }
             }
 
+            if cache.display.platformEnabled {
+                visionBoundingGroup("Platform", systemImage: AppIcons.circleHexagongridFill, color: Self.boundingPlatformColor) {
+                    CatalogSliderRow(spec: ControlCatalog.platformRadius, cache: cache, label: "Radius", icon: "circle.dotted")
+                    if appModel.immersionStylePreference == .mixed {
+                        Text("Hidden while Passthrough is on.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
             if cache.safetyBubble.enabled {
-                visionBoundingGroup("Safety", systemImage: "shield.lefthalf.filled") {
+                visionBoundingGroup("Safety", systemImage: "shield.lefthalf.filled", color: Self.boundingSafetyColor) {
                     CatalogSliderRow(spec: ControlCatalog.safetyBubbleRadius, cache: cache, label: "Radius", icon: "circle.dashed")
                     EffectSliderRow(icon: "circle.righthalf.filled", label: "Blend",
                         value: Binding<Float>(
@@ -911,19 +888,28 @@ extension ContentView {
         .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 
+    // One colour per bounding system: its tile and its settings section share it.
+    static let boundingShapeColor = Color.purple
+    static let boundingRoomColor = Color.orange
+    static let boundingSafetyColor = Color.green
+    static let boundingPlatformColor = Color.blue
+
     private func visionBoundingGroup<Content: View>(
         _ title: String,
         systemImage: String,
+        color: Color,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(color)
             content()
+                .tint(color)
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(color.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(color.opacity(0.45), lineWidth: 1))
     }
 
     /// Room fallback dimensions (tucked away — only used before the room scan

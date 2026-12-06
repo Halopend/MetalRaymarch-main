@@ -275,9 +275,10 @@ struct MetalProjectTestApp: App {
         // must not silently replace the mode the user selected.
         .immersionStyle(
             selection: Binding(
-                get: {
+                get: { () -> any ImmersionStyle in
                     switch appModel.immersionStylePreference {
                     case .immersive:
+                        if appModel.usesFullImmersionUntilRelaunch { return .full }
                         return .progressive(MetalProjectTestApp.immersionCrownRange, initialAmount: 1.0)
                     case .mixed:
                         return .mixed
@@ -290,13 +291,14 @@ struct MetalProjectTestApp: App {
                 // `immersionStylePreference` directly.
                 set: { _ in }
             ),
-            in: .progressive, .mixed
+            in: .progressive, .mixed, .full
         )
         #endif
         .upperLimbVisibility(.visible)
         .persistentSystemOverlays(.hidden)
         .onChange(of: appModel.immersiveSpaceState) { oldValue, newValue in
             if newValue == .closed {
+                appModel.usesFullImmersionUntilRelaunch = false
                 appModel.cancelActiveRenderLoop()
                 if appModel.isSpatialMenuVisible {
                     appModel.setSpatialMenuVisible(false)

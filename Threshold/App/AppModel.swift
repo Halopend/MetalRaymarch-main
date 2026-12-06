@@ -335,6 +335,11 @@ class AppModel {
         }
     }
 
+    /// Set when Passthrough is turned off while the space is open: the space
+    /// then shows Immersive as `.full` (an open Mixed space does not switch to
+    /// `.progressive`). Cleared when the space closes.
+    var usesFullImmersionUntilRelaunch = false
+
     /// Bounding tab's "Override Scene" switch. Off: each scene load applies the
     /// scene's authored bounding (and a Passthrough change resets it to the
     /// safe default). On: the user's current bounding setup is held across

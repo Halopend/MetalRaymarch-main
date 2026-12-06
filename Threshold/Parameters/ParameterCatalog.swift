@@ -862,6 +862,14 @@ enum ParameterCatalog {
             write: { cache, value in cache.quality.smartAdvanceEnabled = value; cache.push(\.smartAdvanceEnabled, value: value) }
         ),
         ToggleDescriptor(
+            controlID: ControlID("toggle.quality.coneMarching"), name: "Cone Marching", icon: "triangle",
+            placement: .presented(route: .quality(.tuning), section: "Performance", order: 1, presentations: [.quickToggles, .radial2D, .spatialRadial]),
+            requiredPlatformCapabilities: [],
+            // Global switch, not scene state: applies to every scene.
+            read: { _ in ConeMarchingSwitch.shared.enabled },
+            write: { _, value in ConeMarchingSwitch.shared.enabled = value }
+        ),
+        ToggleDescriptor(
             controlID: ControlID("toggle.quality.selfShadows"), name: "Self-Shadows", icon: "moon",
             placement: .presented(route: .quality(.tuning), section: "Performance", order: 2, presentations: [.fullControls, .quickToggles, .radial2D, .spatialRadial]),
             requiredPlatformCapabilities: [],

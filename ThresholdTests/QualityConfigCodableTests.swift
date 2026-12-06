@@ -177,7 +177,7 @@ struct QualityConfigCodableTests {
         #expect(legacy.renderQuality == 0.5)
 
         // The governor seeds from the ceiling, so a fresh install's first
-        // frame targets 33% rather than the former 0.5.
+        // frame targets the 50% ceiling.
         var controller = AdaptiveRenderQualityController()
         let seeded = controller.update(
             smoothedFPS: 90,
@@ -186,7 +186,7 @@ struct QualityConfigCodableTests {
             now: 1.0,
             enabled: true
         )
-        #expect(abs(seeded - 0.33) < 0.0001)
+        #expect(abs(seeded - 0.5) < 0.0001)
     }
 
     @Test("first launch quality is the Low preset")
