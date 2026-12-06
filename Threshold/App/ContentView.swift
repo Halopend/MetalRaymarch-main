@@ -1029,6 +1029,10 @@ struct ContentView: View {
 
             Divider()
 
+            sliderRangeMenuItems
+
+            Divider()
+
             Button(action: resetCurrentFractalSettings) {
                 Label("Reset", systemImage: AppIcons.arrowCounterclockwise)
             }
@@ -1053,6 +1057,26 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("More studio tabs and actions")
         .accessibilityAddTraits(isPrimaryWorkspaceSelection ? [] : .isSelected)
+    }
+
+    /// Shortcut to the slider range editor, which is otherwise only reachable
+    /// by long-pressing a slider's value readout on touch devices.
+    @ViewBuilder
+    private var sliderRangeMenuItems: some View {
+        let tools = ParameterSliderTools.shared
+        Toggle(isOn: Binding(
+            get: { tools.isEditingRanges },
+            set: { tools.isEditingRanges = $0 }
+        )) {
+            Label("Edit Slider Ranges", systemImage: "slider.horizontal.below.rectangle")
+        }
+        if tools.hasOverrides {
+            Button(role: .destructive) {
+                tools.resetAll()
+            } label: {
+                Label("Reset All Slider Ranges", systemImage: AppIcons.arrowCounterclockwise)
+            }
+        }
     }
 
     private var compactSectionBar: some View {
@@ -1868,6 +1892,19 @@ struct ContentView: View {
         HStack(spacing: 14) {
             HStack(spacing: 10) {
                 ResetControl(onReset: resetCurrentFractalSettings)
+                #if os(iOS)
+                if !usesPhoneWorkspaceLayout {
+                    Menu {
+                        sliderRangeMenuItems
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(minWidth: 36, minHeight: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("More actions")
+                }
+                #endif
             }
             .frame(minWidth: 220, alignment: .leading)
 
