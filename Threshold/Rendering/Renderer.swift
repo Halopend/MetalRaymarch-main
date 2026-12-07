@@ -76,6 +76,8 @@ actor Renderer {
     nonisolated(unsafe) var postProcessPreparationTask: Task<Void, Never>?
     private var postProcessFragmentSourceTexture: MTLTexture?
     private let convolutionFilter = StereoConvolutionFilter()
+    /// Whether the last frame was drawn by the foveated upscale.
+    private var upscaleLandedLastFrame = false
     private weak var retiringConvolutionSource: MTLTexture?
     private var convolutionAllocationRetryAfter: TimeInterval = 0
     nonisolated(unsafe) private var convolutionAllocationTask: Task<Void, Never>?
@@ -1139,6 +1141,7 @@ actor Renderer {
         // path's costs, and again when this frame's GPU time arrives (see
         // recordFramePerf), which drops the old path's frames still in flight.
         let upscaleReport = foveatedUpscale.finishFrame(drawn: drawnPath)
+        upscaleLandedLastFrame = drawnPath != .direct
         frameBreakdown.upscalePath = upscaleReport.path.rawValue
         frameBreakdown.upscaleInputWidth = upscaleReport.inputSize?.width
         frameBreakdown.upscaleInputHeight = upscaleReport.inputSize?.height
@@ -1244,7 +1247,24 @@ actor Renderer {
                 || prepareStartupFragmentPipeline(for: frame.settings) else { return nil }
         guard let pipeline = selectFragmentPipeline(for: frame.settings) else { return nil }
         let convolution: PreparedConvolution?
-        if let effect = convolutionFilter.prepare(frame.settings.convolutionEffect) {
+        let convolutionEffect = frame.settings.convolutionEffect
+        // A kernel measured in rendered pixels spreads its taps by the upscale.
+        // The frame's path is only known once it is drawn, after the kernel
+        // is prepared, so this follows the path the previous frame took.
+        let upscale = appModel.renderSettings.resolvedVisionUpscaleScale()
+        let spacing: Float = convolutionEffect.space == .rendered && upscaleLandedLastFrame
+            && FoveatedUpscale.engages(upscale)
+            ? max(1, 1 / Float(upscale)) : 1
+        if convolutionEffect.isActive, convolutionEffect.usesTapList {
+            let format = drawable.colorTextures[0].pixelFormat
+            guard let effect = convolutionFilter.prepareTaps(convolutionEffect, spacing: spacing,
+                                                             device: device, format: format,
+                                                             archive: pipelineArchiveTask()),
+                  let taps = effect.taps,
+                  let source = prepareConvolutionSource(for: drawable) else { return nil }
+            convolution = PreparedConvolution(effect: effect, pipeline: taps.pipeline,
+                                              readsParameters: false, source: source)
+        } else if let effect = convolutionFilter.prepare(convolutionEffect, spacing: spacing) {
             let format = drawable.colorTextures[0].pixelFormat
             guard let effectPipeline = convolutionFilter.selection(for: effect, format: format,
                 bakingEnabled: frame.settings.bakeStableShaderParameters) else {

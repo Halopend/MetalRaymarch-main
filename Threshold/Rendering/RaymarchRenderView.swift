@@ -586,6 +586,13 @@ final class ViewportRenderer {
     private let meshBindings: [CachedMeshBinding]
     private let uniformBuffers: [MTLBuffer]
     private let blitSpecializer = BlitParameterSpecializer(.mono)
+    private let tapConvolutionFilter = ConvolutionTapFilter(.mono)
+    private let edgeAntialiasPipeline = PostPassPipeline(fragment: "edgeAntialiasFragment")
+    /// Where the scene is drawn when the low-resolution image is processed
+    /// before the scaler reads it, and the stage between two such passes.
+    private let preUpscaleTarget = ViewportScaledRenderTarget()
+    private let preUpscaleStage = ViewportScaledRenderTarget()
+    private var resolvedConvolutionCache: ResolvedConvolution?
     private var parameterBakeTracker = ShaderParameterBakeTracker()
     private(set) var usingParameterLiterals = false
     var parameterLiteralStatistics: ViewportSpecializedPipelineCache.Statistics {
@@ -867,23 +874,29 @@ final class ViewportRenderer {
     /// the GPU finishes. `path` reports what actually ran, since a scaler that
     /// is still building falls back exactly as `draw(appModel:)` does; callers
     /// retry until it matches. Uses the generic resolve pipeline.
+    /// With `capture`, the frame lands in that CPU-readable target instead
+    /// (see captureUpscaleBenchmarkBytes), and a full-resolution frame also
+    /// goes through the resolve so its output filter is in the image.
     func renderUpscaleBenchmarkFrame(appModel: AppModel, width: Int, height: Int,
-                                     mode: MetalFXModeSetting.Mode, scale: Float)
+                                     mode: MetalFXModeSetting.Mode, scale: Float,
+                                     capture: MTLTexture? = nil,
+                                     passWaitDeadline: CFTimeInterval? = nil)
         -> (gpuMs: Double, path: String)? {
         guard width > 0, height > 0, let blitPipelineState else { return nil }
-        if mode == .off || scale >= 0.985 {
+        let direct = mode == .off || scale >= 0.985
+        if direct, capture == nil {
             return renderBenchmarkFrame(appModel: appModel, width: width, height: height)
                 .map { ($0.gpuMs, "Direct") }
         }
         drawableSize = CGSize(width: width, height: height)
-        if benchUpscaleOutput?.width != width || benchUpscaleOutput?.height != height {
+        if capture == nil, benchUpscaleOutput?.width != width || benchUpscaleOutput?.height != height {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: colorPixelFormat, width: width, height: height, mipmapped: false)
             descriptor.usage = [.renderTarget]
             descriptor.storageMode = .private
             benchUpscaleOutput = device.makeTexture(descriptor: descriptor)
         }
-        guard let destination = benchUpscaleOutput else { return nil }
+        guard let destination = capture ?? benchUpscaleOutput else { return nil }
 
         // Same sizing rules as draw(appModel:).
         let inputWidth = max(1, Int((Float(width) * scale).rounded()))
@@ -898,7 +911,13 @@ final class ViewportRenderer {
         var temporal: (color: MTLTexture, depth: MTLTexture, motion: MTLTexture, output: MTLTexture)?
         var spatial: (color: MTLTexture, depth: MTLTexture, output: MTLTexture)?
         var path = "Spatial"
-        if mode == .temporal, Self.temporalUpscalingEnabled, motionPipelineState != nil,
+        if direct {
+            guard basicUpscaleTarget.prepare(device: device, width: width, height: height,
+                                             colorFormat: colorPixelFormat, depthFormat: depthPixelFormat),
+                  let color = basicUpscaleTarget.color, let depth = basicUpscaleTarget.depth else { return nil }
+            spatial = (color, depth, color)
+            path = "Direct"
+        } else if mode == .temporal, Self.temporalUpscalingEnabled, motionPipelineState != nil,
            temporalUpscaler.prepare(inputWidth: temporalWidth, inputHeight: temporalHeight,
                                     outputWidth: width, outputHeight: height),
            let color = temporalUpscaler.colorTexture, let depth = temporalUpscaler.depthTexture,
@@ -934,13 +953,53 @@ final class ViewportRenderer {
         let frameSlot = uniformBufferIndex
         let uniformBuffer = uniformBuffers[frameSlot]
         uniformBufferIndex = (uniformBufferIndex + 1) % uniformBuffers.count
-        var blitParams = writeUniforms(to: uniformBuffer, appModel: appModel,
-                                       frame: prepareSceneFrame(appModel: appModel, benchmark: true),
-                                       deferEdgeDetection: true)
+        let sceneFrame = prepareSceneFrame(appModel: appModel, benchmark: true)
+        let convolutionEffect = sceneFrame.settings.convolutionEffect
+        // Temporal frames keep the kernel after the upscale; one measured in
+        // rendered pixels spreads its taps by the upscale instead.
+        let convolutionSpacing: Float = convolutionEffect.space == .rendered && temporal != nil
+            ? max(1, Float(width) / Float(max(temporalUpscaler.inputSize.width, 1))) : 1
+        // Captures wait for the tap-list pipeline; timing runs take what is ready.
+        var tapConvolution: ConvolutionTapFilter.Prepared?
+        let tapDeadline = passWaitDeadline ?? 0
+        repeat {
+            tapConvolution = tapConvolutionFilter.prepare(convolutionEffect, spacing: convolutionSpacing,
+                                                          device: device, format: destination.pixelFormat)
+            if tapConvolution != nil || !resolved(convolutionEffect).usesTaps { break }
+            usleep(20_000)
+        } while CACurrentMediaTime() < tapDeadline
+        // Captures wait for the antialiasing pipeline; timing runs take what is ready.
+        var preUpscale: PreUpscalePlan?
+        if let spatial, !direct {
+            let deadline = passWaitDeadline ?? 0
+            repeat {
+                preUpscale = planPreUpscale(scalerInput: spatial.color, effect: convolutionEffect)
+                if preUpscale?.antialias != nil || !Self.antialiasesUpscale { break }
+                usleep(20_000)
+            } while CACurrentMediaTime() < deadline
+        }
+        let resolveTaps = preUpscale?.convolves == true ? nil : tapConvolution
+        // A pass still compiling is named in the path, so a timing run waits
+        // for it (or reports that it measured without it).
+        var reportedPath = path
+        if resolved(convolutionEffect).usesTaps, tapConvolution == nil { reportedPath += " (no tap convolution)" }
+        if spatial != nil, !direct, Self.antialiasesUpscale, preUpscale?.antialias == nil {
+            reportedPath += " (no antialias)"
+        }
+        let blitParams = writeUniforms(to: uniformBuffer, appModel: appModel,
+                                       frame: sceneFrame,
+                                       deferEdgeDetection: !direct,
+                                       convolutionSpacing: convolutionSpacing,
+                                       resolveUsesTaps: resolveTaps != nil)
         let benchBuffer = benchCounterBuffers[frameSlot]
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil,
               let commandBuffer = commandQueue.makeCommandBuffer(),
               let pipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else { return nil }
+
+        var resolveParams = blitParams
+        if preUpscale?.convolves == true {
+            resolveParams.clearConvolution()
+        }
 
         let source: MTLTexture
         if let temporal, let motionPipelineState {
@@ -966,9 +1025,12 @@ final class ViewportRenderer {
             wasTemporalActive = true
             source = temporal.output
         } else if let spatial {
-            let offscreen = makeOffscreenRenderPassDescriptor(color: spatial.color, depth: spatial.depth)
+            let offscreen = makeOffscreenRenderPassDescriptor(color: preUpscale?.sceneColor ?? spatial.color,
+                                                              depth: spatial.depth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreen, pipeline: pipeline,
-                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else { return nil }
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
+                  encodePreUpscale(preUpscale, commandBuffer: commandBuffer, scalerInput: spatial.color,
+                                   params: blitParams, taps: tapConvolution) else { return nil }
             if path == "Spatial" { spatialUpscaler.encode(commandBuffer: commandBuffer) }
             wasTemporalActive = false
             source = spatial.output
@@ -981,16 +1043,53 @@ final class ViewportRenderer {
         blitDescriptor.colorAttachments[0].loadAction = .dontCare
         blitDescriptor.colorAttachments[0].storeAction = .store
         guard let blitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: blitDescriptor) else { return nil }
-        blitEncoder.setRenderPipelineState(blitPipelineState)
-        blitEncoder.setFragmentTexture(source, index: 0)
-        blitEncoder.setFragmentBytes(&blitParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
+        bindResolve(blitEncoder, source: source,
+                    selected: BlitParameterSpecializer.Selection(pipeline: blitPipelineState, readsParameters: true),
+                    params: &resolveParams, taps: resolveTaps)
         blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         blitEncoder.endEncoding()
 
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
         guard commandBuffer.status == .completed else { return nil }
-        return (max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0), path)
+        return (max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0), reportedPath)
+    }
+
+    /// Visual check of the shipping upscale chain: the image
+    /// renderUpscaleBenchmarkFrame produces for `mode`@`scale` after `frames`
+    /// frames (temporal history needs several), output filter included, as
+    /// BGRA8 bytes. Animation time is pinned as in captureBenchmarkBytes.
+    @MainActor
+    func captureUpscaleBenchmarkBytes(appModel: AppModel, width: Int, height: Int,
+                                      mode: MetalFXModeSetting.Mode, scale: Float, frames: Int,
+                                      beforeFrame: () -> Void = {})
+        -> (bytes: Data, bytesPerRow: Int, path: String)? {
+        guard width > 0, height > 0 else { return nil }
+        benchFixedTime = 5.0
+        defer { benchFixedTime = nil }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: colorPixelFormat, width: width, height: height, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        guard let color = device.makeTexture(descriptor: descriptor) else { return nil }
+        var path = ""
+        // One wait for passes still compiling, shared by every frame of the capture.
+        let passWaitDeadline = CACurrentMediaTime() + 30
+        for _ in 0..<max(1, frames) {
+            beforeFrame()
+            if !MarchGuide.warmCaptures { marchGuide.invalidate() }
+            guard let frame = renderUpscaleBenchmarkFrame(appModel: appModel, width: width, height: height,
+                                                          mode: mode, scale: scale, capture: color,
+                                                          passWaitDeadline: passWaitDeadline) else { return nil }
+            path = frame.path
+        }
+        let bytesPerRow = width * 4
+        var data = Data(count: bytesPerRow * height)
+        data.withUnsafeMutableBytes { raw in
+            color.getBytes(raw.baseAddress!, bytesPerRow: bytesPerRow,
+                           from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        }
+        return (data, bytesPerRow, path)
     }
 
     /// Visual-verification path: renders one frame into a CPU-readable `.shared`
@@ -1238,7 +1337,8 @@ final class ViewportRenderer {
         RenderTrace.traceGPU("GPU Frame", commandBuffer: commandBuffer)
 
         // Convolution needs a readable source; other native frames draw directly.
-        let needsOutputFilter = sceneFrame.settings.convolutionEffect.isActive && blitPipelineState != nil
+        let convolutionEffect = sceneFrame.settings.convolutionEffect
+        let needsOutputFilter = resolved(convolutionEffect).isActive && blitPipelineState != nil
         let blitDestination = drawable.texture
 
         // The direct (native-resolution) path renders straight into the drawable
@@ -1296,12 +1396,28 @@ final class ViewportRenderer {
         let frameSlot = uniformBufferIndex
         let uniformBuffer = uniformBuffers[frameSlot]
         uniformBufferIndex = (uniformBufferIndex + 1) % uniformBuffers.count
+        // Temporal frames keep the kernel after the upscale; one measured in
+        // rendered pixels spreads its taps by the upscale instead.
+        let convolutionSpacing: Float = convolutionEffect.space == .rendered && temporalPass != nil
+            ? max(1, Float(drawableWidth) / Float(max(temporalUpscaler.inputSize.width, 1))) : 1
+        let tapConvolution = needsOutputFilter
+            ? tapConvolutionFilter.prepare(convolutionEffect, spacing: convolutionSpacing, device: device,
+                                           format: blitDestination.pixelFormat)
+            : nil
+        // Single-frame upscales may convolve and antialias the rendered image
+        // before the scaler reads it; the resolve then only lands the result.
+        let preUpscale = spatialPass.flatMap { planPreUpscale(scalerInput: $0.color, effect: convolutionEffect) }
+        let resolveTaps = preUpscale?.convolves == true ? nil : tapConvolution
         var blitParams = writeUniforms(
             to: uniformBuffer,
             appModel: appModel,
             frame: sceneFrame,
-            deferEdgeDetection: didUpscale
+            deferEdgeDetection: didUpscale,
+            convolutionSpacing: convolutionSpacing,
+            resolveUsesTaps: resolveTaps != nil
         )
+        let lowResolutionParams = blitParams
+        if preUpscale?.convolves == true { blitParams.clearConvolution() }
 
         let selectedBlit = (temporalPass != nil || spatialPass != nil || needsOutputFilter)
             ? blitPipelineState.map {
@@ -1407,21 +1523,20 @@ final class ViewportRenderer {
                 commandBuffer.commit()
                 return
             }
-            blitEncoder.setRenderPipelineState(selectedBlit.pipeline)
-            blitEncoder.setFragmentTexture(temporalPass.output, index: 0)
-            if selectedBlit.readsParameters {
-                blitEncoder.setFragmentBytes(&blitParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
-            }
+            bindResolve(blitEncoder, source: temporalPass.output, selected: selectedBlit,
+                        params: &blitParams, taps: resolveTaps)
             blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             blitEncoder.endEncoding()
 
             wasTemporalActive = true
         } else if let spatialPass, let selectedBlit {
             // 1. Raymarch into the low-resolution offscreen target.
-            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: spatialPass.color,
+            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: preUpscale?.sceneColor ?? spatialPass.color,
                                                                         depth: spatialPass.depth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
-                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
+                  encodePreUpscale(preUpscale, commandBuffer: commandBuffer, scalerInput: spatialPass.color,
+                                   params: lowResolutionParams, taps: tapConvolution) else {
                 commandBuffer.commit()
                 return
             }
@@ -1440,11 +1555,8 @@ final class ViewportRenderer {
                 commandBuffer.commit()
                 return
             }
-            blitEncoder.setRenderPipelineState(selectedBlit.pipeline)
-            blitEncoder.setFragmentTexture(spatialPass.output, index: 0)
-            if selectedBlit.readsParameters {
-                blitEncoder.setFragmentBytes(&blitParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
-            }
+            bindResolve(blitEncoder, source: spatialPass.output, selected: selectedBlit,
+                        params: &blitParams, taps: resolveTaps)
             blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             blitEncoder.endEncoding()
 
@@ -1468,11 +1580,8 @@ final class ViewportRenderer {
                 commandBuffer.commit()
                 return
             }
-            blitEncoder.setRenderPipelineState(selectedBlit.pipeline)
-            blitEncoder.setFragmentTexture(sourceTexture, index: 0)
-            if selectedBlit.readsParameters {
-                blitEncoder.setFragmentBytes(&blitParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
-            }
+            bindResolve(blitEncoder, source: sourceTexture, selected: selectedBlit,
+                        params: &blitParams, taps: resolveTaps)
             blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             blitEncoder.endEncoding()
 
@@ -1888,6 +1997,134 @@ final class ViewportRenderer {
         return nativePostProcessTexture
     }
 
+    /// Antialias the rendered image before a single-frame upscale (the
+    /// Antialiasing setting). Temporal upscaling antialiases through its
+    /// jitter and measured slightly worse with this pass in front of it.
+    static var antialiasesUpscale: Bool { benchForcedAntialias ?? MetalFXModeSetting.antialiasesUpscale }
+    /// THRESHOLD_BENCHMARK_PREAA=0|1 pins the pass for harness A/Bs.
+    private static let benchForcedAntialias: Bool? =
+        ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_PREAA"].map { $0 != "0" }
+
+    /// What happens to the low-resolution image between the scene pass and a
+    /// single-frame scaler: the scene is drawn into `sceneColor` instead of
+    /// the scaler's input, then convolved (a kernel measured in rendered
+    /// pixels) and/or antialiased into it.
+    private struct PreUpscalePlan {
+        let sceneColor: MTLTexture
+        /// Holds the convolved image when antialiasing follows.
+        let stage: MTLTexture?
+        let convolves: Bool
+        let antialias: MTLRenderPipelineState?
+    }
+
+    /// What the frame needs to know about a kernel. Parsing the text is not
+    /// free, and a frame asks several times: the answer is kept per effect.
+    private struct ResolvedConvolution {
+        var effect: ConvolutionEffect
+        var isActive: Bool
+        var usesTaps: Bool
+        /// The weights of a kernel the fixed blit parameters hold.
+        var compactWeights: [Float]
+    }
+
+    private func resolved(_ effect: ConvolutionEffect) -> ResolvedConvolution {
+        if let cached = resolvedConvolutionCache, cached.effect == effect { return cached }
+        let isActive = effect.isActive
+        let usesTaps = isActive && effect.usesTapList
+        let entry = ResolvedConvolution(effect: effect, isActive: isActive, usesTaps: usesTaps,
+                                        compactWeights: isActive && !usesTaps ? effect.resolvedWeights : [])
+        resolvedConvolutionCache = entry
+        return entry
+    }
+
+    /// Nil when the scene should be drawn straight into the scaler's input.
+    /// The antialiasing pipeline compiles in the background; frames before it
+    /// is ready skip that pass.
+    private func planPreUpscale(scalerInput: MTLTexture, effect: ConvolutionEffect) -> PreUpscalePlan? {
+        let convolves = resolved(effect).isActive && effect.space == .rendered
+        let antialias = Self.antialiasesUpscale
+            ? edgeAntialiasPipeline.pipeline(device: device, format: scalerInput.pixelFormat) : nil
+        guard convolves || antialias != nil,
+              preUpscaleTarget.prepare(device: device, width: scalerInput.width, height: scalerInput.height,
+                                       colorFormat: scalerInput.pixelFormat, depthFormat: depthPixelFormat),
+              let sceneColor = preUpscaleTarget.color else { return nil }
+        var stage: MTLTexture?
+        if convolves, antialias != nil {
+            guard preUpscaleStage.prepare(device: device, width: scalerInput.width, height: scalerInput.height,
+                                          colorFormat: scalerInput.pixelFormat, depthFormat: depthPixelFormat),
+                  let color = preUpscaleStage.color else { return nil }
+            stage = color
+        }
+        return PreUpscalePlan(sceneColor: sceneColor, stage: stage, convolves: convolves, antialias: antialias)
+    }
+
+    /// Encodes the plan's passes, ending in `scalerInput`. `params` and
+    /// `taps` are the frame's convolution, here applied tap for tap to
+    /// rendered pixels.
+    private func encodePreUpscale(_ plan: PreUpscalePlan?, commandBuffer: MTLCommandBuffer, scalerInput: MTLTexture,
+                                  params: ViewportBlitParams, taps: ConvolutionTapFilter.Prepared?) -> Bool {
+        guard let plan else { return true }
+        var antialiasSource = plan.sceneColor
+        if plan.convolves {
+            guard let blitPipelineState else { return false }
+            var lowParams = params
+            lowParams.edge = .zero
+            lowParams.convolution.w = 1
+            var lowTaps = taps
+            lowTaps?.params.spacing = 1
+            let destination = plan.stage ?? scalerInput
+            guard encodePostPass(commandBuffer: commandBuffer, source: plan.sceneColor, destination: destination, bind: {
+                if let lowTaps {
+                    ConvolutionTapFilter.bind(lowTaps, to: $0)
+                } else {
+                    $0.setRenderPipelineState(blitPipelineState)
+                    $0.setFragmentBytes(&lowParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
+                }
+            }) else { return false }
+            antialiasSource = destination
+        }
+        guard let antialias = plan.antialias, antialiasSource !== scalerInput else { return true }
+        var antialiasParams = EdgeAntialiasParams()
+        return encodePostPass(commandBuffer: commandBuffer, source: antialiasSource, destination: scalerInput, bind: {
+            $0.setRenderPipelineState(antialias)
+            $0.setFragmentBytes(&antialiasParams, length: MemoryLayout<EdgeAntialiasParams>.stride, index: 0)
+        })
+    }
+
+    /// One full-screen pass from `source` into `destination`; `bind` sets the
+    /// pipeline and its parameters.
+    private func encodePostPass(commandBuffer: MTLCommandBuffer, source: MTLTexture, destination: MTLTexture,
+                                bind: (MTLRenderCommandEncoder) -> Void) -> Bool {
+        let descriptor = MTLRenderPassDescriptor()
+        descriptor.colorAttachments[0].texture = destination
+        descriptor.colorAttachments[0].loadAction = .dontCare
+        descriptor.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return false }
+        bind(encoder)
+        encoder.setFragmentTexture(source, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        return true
+    }
+
+    /// Binds the resolve that lands `source` in the drawable: the tap-list
+    /// convolution when the kernel needs it, otherwise the blit and its
+    /// parameters.
+    private func bindResolve(_ encoder: MTLRenderCommandEncoder, source: MTLTexture,
+                             selected: BlitParameterSpecializer.Selection,
+                             params: inout ViewportBlitParams,
+                             taps: ConvolutionTapFilter.Prepared?) {
+        encoder.setFragmentTexture(source, index: 0)
+        if let taps {
+            ConvolutionTapFilter.bind(taps, to: encoder)
+            return
+        }
+        encoder.setRenderPipelineState(selected.pipeline)
+        if selected.readsParameters {
+            encoder.setFragmentBytes(&params, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
+        }
+    }
+
     private func prepareSceneFrame(appModel: AppModel, benchmark: Bool = false) -> EvaluatedSceneFrame {
         let now = CACurrentMediaTime()
         let deltaTime = max(1.0 / 240.0, min(now - lastFrameTime, 1.0 / 15.0))
@@ -1914,7 +2151,9 @@ final class ViewportRenderer {
     private func writeUniforms(to buffer: MTLBuffer,
                                appModel: AppModel,
                                frame: EvaluatedSceneFrame,
-                               deferEdgeDetection: Bool = false) -> ViewportBlitParams {
+                               deferEdgeDetection: Bool = false,
+                               convolutionSpacing: Float = 1,
+                               resolveUsesTaps: Bool = false) -> ViewportBlitParams {
         let now = CACurrentMediaTime()
         let framePacing = framePacingTracker.withLock { $0.snapshot() }
         uiUpdateCoordinator.scheduleUIUpdate(fps: framePacing.fps,
@@ -1935,7 +2174,11 @@ final class ViewportRenderer {
         var uniforms = makeUniforms(settings: snapshot,
                                     elapsedTime: effectiveElapsed,
                                     deltaTime: Float(min(frame.deltaTime, 1.0 / 15.0)))
-        let edgeEnabled = deferEdgeDetection && uniforms.colorScheme.edgeDetectionEnabled != 0
+        let convolution = snapshot.convolutionEffect
+        let resolvedConvolution = resolved(convolution)
+        // The tap-list resolve has no edge pass: the outline stays in the scene.
+        let edgeEnabled = deferEdgeDetection && !resolveUsesTaps
+            && uniforms.colorScheme.edgeDetectionEnabled != 0
         let edgeRadius = edgeEnabled
             ? Float(max(1, min(3, uniforms.colorScheme.edgeDetectionWindowRadius)))
             : 0.0
@@ -1946,16 +2189,14 @@ final class ViewportRenderer {
             uniforms.colorScheme.edgeDetectionThreshold,
             uniforms.colorScheme.edgeDetectionSoftness
         )
-        let convolution = snapshot.convolutionEffect
-        let parsedKernel = convolution.parsedKernel
-        if convolution.isActive {
+        if resolvedConvolution.isActive, !resolvedConvolution.usesTaps {
             blitParams.convolution = SIMD4<Float>(
                 1.0,
                 convolution.strength,
-                Float(parsedKernel.size),
-                0.0
+                Float(convolution.kernelSize),
+                convolutionSpacing
             )
-            blitParams.setKernel(parsedKernel.values)
+            blitParams.setKernel(resolvedConvolution.compactWeights)
         }
         if edgeEnabled {
             // Do not burn the synthetic outline into MetalFX color/history.

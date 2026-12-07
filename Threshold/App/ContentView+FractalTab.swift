@@ -1555,6 +1555,19 @@ extension ContentView {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if mode != .off {
+                Toggle("Antialiasing", isOn: Binding(
+                    get: { MetalFXModeSetting.shared.antialiases },
+                    set: { MetalFXModeSetting.shared.antialiases = $0 }
+                ))
+                Text(mode == .temporal
+                     ? "Smooths stair-stepped edges before a Spatial upscale. Temporal smooths edges itself, so this applies only while it falls back to a single-frame upscale."
+                     : "Smooths stair-stepped edges and softens single-pixel specks in the rendered image before it is upscaled.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack {
                 Text("Render Scale")
                 Spacer()

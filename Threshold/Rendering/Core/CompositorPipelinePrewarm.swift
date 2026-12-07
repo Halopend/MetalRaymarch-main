@@ -146,9 +146,16 @@ enum CompositorPipelinePrewarm {
             if shouldContinue, convolution.enabled,
                convolution.strength > ConvolutionEffect.activationEpsilon,
                convolution.parsedKernel.isValid {
-                timed("stereo convolution pipeline") {
-                    try StereoConvolutionFilter.buildPipeline(device: device, format: target.colorFormat,
-                                                              archive: archive)
+                if convolution.usesTapList {
+                    timed("stereo tap convolution pipeline") {
+                        try ConvolutionTapFilter.buildPipeline(device: device, format: target.colorFormat,
+                                                               layout: .stereo, archive: archive)
+                    }
+                } else {
+                    timed("stereo convolution pipeline") {
+                        try StereoConvolutionFilter.buildPipeline(device: device, format: target.colorFormat,
+                                                                  archive: archive)
+                    }
                 }
                 serializeIfStillAlone(archive)
             }

@@ -59,6 +59,14 @@
 //    THRESHOLD_BENCHMARK_UPSCALE=temporal@0.33,spatial@0.5,off@1
 //                                          also time the shipping MetalFX chain
 //                                          (raymarch + scaler + resolve) per entry.
+//                                          With THRESHOLD_BENCHMARK_PNG_DIR each
+//                                          entry also writes <job>-<mode>@<scale>.png
+//                                          after THRESHOLD_BENCHMARK_UPSCALE_FRAMES
+//                                          (default 16) frames; off@1 is the
+//                                          full-resolution frame through the resolve.
+//    THRESHOLD_BENCHMARK_CONVOLUTION=json  a ConvolutionEffect applied to every
+//                                          job, e.g. {"enabled":true,"strength":1,
+//                                          "kernelSize":3,"kernelText":"0 -1 0 -1 5 -1 0 -1 0"}.
 //    THRESHOLD_BENCHMARK_ORBIT_DEG=0.1     rotate the model by this many degrees
 //                                          before every warmup, measured and
 //                                          capture frame (camera motion for the
@@ -711,6 +719,18 @@ enum MacBenchmarkHarness {
         // Re-pin every config axis after the scene's own values applied.
         if let s = job.shadows { settings.shadowsEnabled = s; log("  forced shadows=\(s)") }
         applyQCOverride(job.qc, to: settings)
+        if let json = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_CONVOLUTION"] {
+            if let effect = try? JSONDecoder().decode(ConvolutionEffect.self, from: Data(json.utf8)) {
+                settings.convolutionEffect = effect
+                let applied = settings.convolutionEffect
+                log("  convolution \(applied.kernelSize)x\(applied.kernelSize) active=\(applied.isActive) "
+                    + "taps=\(applied.usesTapList ? applied.taps.count : applied.kernelSize * applied.kernelSize) "
+                    + "combine=\(applied.combine.rawValue) space=\(applied.space.rawValue)"
+                    + (applied.parsedKernel.error.map { " ERROR \($0)" } ?? ""))
+            } else {
+                log("  WARN THRESHOLD_BENCHMARK_CONVOLUTION is not a ConvolutionEffect")
+            }
+        }
         if ViewportRenderer.benchDeviceParity {
             // visionOS starts every scene that does not author the bubble with
             // it ON (SafetyBubbleConfig.defaultEnabled); desktop defaults to off.
@@ -889,6 +909,22 @@ enum MacBenchmarkHarness {
             let avg = times.reduce(0, +) / Double(max(times.count, 1))
             log(String(format: "  upscale %@ → path %@  gpu avg %.2fms  min %.2fms  p95 %.2fms  (%d frames)",
                        String(spec), path, avg, times.first ?? 0, percentile(times, 0.95), times.count))
+            if let dir = pngDir {
+                settings.benchFreezeAnimationPhases()
+                let frames = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_UPSCALE_FRAMES"].flatMap(Int.init) ?? 16
+                let file = "\(job.name.replacingOccurrences(of: "/", with: "_"))-\(spec).png"
+                let target = (dir as NSString).appendingPathComponent(file)
+                try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                if let cap = renderer.captureUpscaleBenchmarkBytes(appModel: appModel, width: job.width, height: job.height,
+                                                                   mode: mode, scale: scale, frames: frames,
+                                                                   beforeFrame: advanceOrbit),
+                   writePNG(bytes: cap.bytes, width: job.width, height: job.height,
+                            bytesPerRow: cap.bytesPerRow, to: target) {
+                    log("  wrote \(target) (path \(cap.path))")
+                } else {
+                    log("  PNG capture FAILED for upscale \(spec)")
+                }
+            }
         }
 
         var pngPath: String?

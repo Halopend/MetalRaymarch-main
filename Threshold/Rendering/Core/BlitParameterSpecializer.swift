@@ -13,7 +13,7 @@ final class BlitParameterSpecializer: @unchecked Sendable {
         case mono = "macBlitFragment"
         case stereo = "stereoConvolutionFragment"
 
-        var scalarSlots: Range<Int> { self == .mono ? 0..<7 : 5..<7 }
+        var scalarSlots: Range<Int> { self == .mono ? 0..<8 : 5..<8 }
     }
 
     struct Selection {

@@ -347,7 +347,8 @@ extension ContentView {
         VStack(spacing: 12) {
             // Output-space filters are scene-authored and mutually exclusive.
             // MetalFX frames apply them after reconstruction so their footprint
-            // is measured in output pixels.
+            // is measured in output pixels, unless a convolution is set to
+            // rendered pixels (ConvolutionEffect.Space).
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label("Filter", systemImage: AppIcons.cameraFilters)
@@ -443,8 +444,25 @@ extension ContentView {
         )
     }
 
+    private static var convolutionScaleControlName: String {
+        #if os(visionOS)
+        "Upscaling"
+        #else
+        "Render Scale"
+        #endif
+    }
+
+    private func editConvolution(_ change: (inout ConvolutionEffect) -> Void) {
+        change(&cache.lighting.convolutionEffect)
+        cache.commitConvolutionEffect()
+    }
+
     @ViewBuilder
     private var convolutionFilterControls: some View {
+        let effect = cache.lighting.convolutionEffect
+        let size = effect.kernelSize
+        let entry = effect.entryDimension
+
         EffectSliderRow(
             icon: "circle.lefthalf.filled", label: "Amount",
             value: Binding(
@@ -461,20 +479,108 @@ extension ContentView {
             Text("Kernel Size")
                 .font(.subheadline)
             Spacer()
+            // Changing the size loads a kernel of that size (see setKernelSize).
             Picker("Kernel Size", selection: Binding(
                 get: { cache.lighting.convolutionEffect.kernelSize },
-                set: {
-                    cache.lighting.convolutionEffect.kernelSize = $0
-                    cache.commitConvolutionEffect()
-                }
+                set: { newSize in editConvolution { $0.setKernelSize(newSize) } }
             )) {
                 ForEach(ConvolutionEffect.supportedKernelSizes, id: \.self) { size in
                     Text("\(size)×\(size)").tag(size)
                 }
             }
             .labelsHidden()
+            .pickerStyle(.menu)
+        }
+
+        HStack {
+            Text("Combine")
+                .font(.subheadline)
+            Spacer()
+            Picker("Combine", selection: Binding(
+                get: { cache.lighting.convolutionEffect.combine },
+                set: { combine in editConvolution { $0.combine = combine } }
+            )) {
+                Text("Sum").tag(ConvolutionEffect.Combine.sum)
+                Text("Brightest").tag(ConvolutionEffect.Combine.brightest)
+                Text("Darkest").tag(ConvolutionEffect.Combine.darkest)
+            }
+            .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(maxWidth: 190)
+            .frame(maxWidth: 240)
+        }
+        if effect.combine != .sum {
+            Text(effect.combine == .brightest
+                 ? "Each pixel takes the brightest pixel under the kernel, which fills dark gaps in a noisy pattern. Values above 0 mark the neighbours that count; smaller values count for less."
+                 : "Each pixel takes the darkest pixel under the kernel, which removes bright specks. Values above 0 mark the neighbours that count; smaller values count for less.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+
+        HStack {
+            Text("Measured In")
+                .font(.subheadline)
+            Spacer()
+            Picker("Measured In", selection: Binding(
+                get: { cache.lighting.convolutionEffect.space },
+                set: { space in editConvolution { $0.space = space } }
+            )) {
+                Text("Display Pixels").tag(ConvolutionEffect.Space.display)
+                Text("Rendered Pixels").tag(ConvolutionEffect.Space.rendered)
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+        }
+        Text(effect.space == .display
+             ? "The kernel is measured in display pixels, after upscaling. Below 100% \(Self.convolutionScaleControlName) an outline or sharpen kernel then mostly finds the upscaler's steps, and lines turn thin and dotted."
+             : "The kernel is measured in the pixels that were rendered, so it keeps its size relative to the picture at any \(Self.convolutionScaleControlName) setting and its lines stay continuous. They are thicker and softer below 100%.")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+
+        Toggle(isOn: Binding(
+            get: { cache.lighting.convolutionEffect.symmetric },
+            set: { on in editConvolution { $0.setSymmetric(on) } }
+        )) {
+            Text("Symmetric")
+                .font(.subheadline)
+        }
+        .disabled(size == 1)
+        if effect.symmetric, size > 1 {
+            Text("Type only the top-left \(entry)×\(entry) corner; its last value is the centre. It is mirrored left to right and top to bottom into the \(size)×\(size) kernel shown below.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        } else if size > 1, !effect.isMirrorSymmetric {
+            Text("This kernel is not symmetric: turning Symmetric on averages its four quarters into one corner.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+
+        if effect.combine == .sum {
+            Toggle(isOn: Binding(
+                get: { cache.lighting.convolutionEffect.normalizeWeights },
+                set: { on in editConvolution { $0.normalizeWeights = on } }
+            )) {
+                Text("Keep Brightness")
+                    .font(.subheadline)
+            }
+            if effect.normalizeWeights {
+                Text("The values are divided by their total, so whole numbers can be typed without brightening or darkening the image.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+
+        HStack {
+            Text(effect.symmetric && size > 1 ? "Corner \(entry)×\(entry)" : "Kernel \(size)×\(size)")
+                .font(.subheadline)
+            Spacer()
+            Menu("Fill") {
+                ForEach(ConvolutionEffect.KernelPreset.allCases) { preset in
+                    Button(preset.rawValue) {
+                        editConvolution { $0.applyPreset(preset, seed: UInt64.random(in: 1...UInt64.max)) }
+                    }
+                }
+            }
+            .fixedSize()
         }
 
         TextEditor(text: Binding(
@@ -484,23 +590,65 @@ extension ContentView {
                 cache.commitConvolutionEffect()
             }
         ))
-        .font(.system(.callout, design: .monospaced))
+        .font(.system(entry > 7 ? .caption2 : (entry > 5 ? .footnote : .callout), design: .monospaced))
         .autocorrectionDisabled()
         .scrollContentBackground(.hidden)
         .padding(8)
-        .frame(minHeight: 84, maxHeight: 130)
+        .frame(minHeight: 84, maxHeight: entry > 5 ? 220 : 130)
         .background(Color.black.opacity(0.18))
         .clipShape(RoundedRectangle(cornerRadius: 6))
 
-        let kernel = cache.lighting.convolutionEffect.parsedKernel
+        let kernel = effect.parsedKernel
         if let error = kernel.error {
             Label(error, systemImage: "exclamationmark.triangle")
                 .font(.caption2)
                 .foregroundStyle(.orange)
         } else {
-            Text("Coefficients are read left-to-right, top-to-bottom. Spaces, commas, semicolons, and new lines are accepted.")
+            Text("Values are read left-to-right, top-to-bottom. Spaces, commas, semicolons, and new lines are accepted.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+            if size > 1 {
+                ConvolutionKernelPreview(values: kernel.values, size: size,
+                                         typedCorner: effect.symmetric ? entry : nil)
+                    .frame(width: 108, height: 108)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .accessibilityLabel(effect.symmetric
+                        ? "The \(size) by \(size) kernel, with the typed corner outlined"
+                        : "The \(size) by \(size) kernel")
+            }
+        }
+    }
+}
+
+/// The whole kernel as a grid: brighter cells weigh more, orange cells are
+/// negative. With a mirrored kernel the typed corner is outlined, so it is
+/// plain which values were entered and where their copies land.
+private struct ConvolutionKernelPreview: View {
+    let values: [Float]
+    let size: Int
+    let typedCorner: Int?
+
+    var body: some View {
+        Canvas { context, canvas in
+            guard size > 0, values.count == size * size else { return }
+            let cell = min(canvas.width, canvas.height) / CGFloat(size)
+            let gap: CGFloat = size > 9 ? 0.5 : 1
+            let peak = max(values.map(abs).max() ?? 0, .leastNonzeroMagnitude)
+            for (index, value) in values.enumerated() {
+                let rect = CGRect(x: CGFloat(index % size) * cell + gap / 2,
+                                  y: CGFloat(index / size) * cell + gap / 2,
+                                  width: cell - gap, height: cell - gap)
+                // Square root keeps small weights of a peaked kernel visible.
+                let level = Double((abs(value) / peak).squareRoot())
+                let color = value < 0 ? Color.orange : Color.white
+                context.fill(Path(rect), with: .color(.white.opacity(0.06)))
+                context.fill(Path(rect), with: .color(color.opacity(level * 0.9)))
+            }
+            if let typedCorner {
+                let side = CGFloat(typedCorner) * cell
+                context.stroke(Path(CGRect(x: 0.75, y: 0.75, width: side - 1.5, height: side - 1.5)),
+                               with: .color(.accentColor), lineWidth: 1.5)
+            }
         }
     }
 }

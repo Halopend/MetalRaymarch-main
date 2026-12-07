@@ -313,18 +313,53 @@ struct EdgeDetectionEffect: LightingEffect {
 }
 
 /// A bounded output-space convolution filter. The selected size is explicit so
-/// editing an incomplete kernel never silently changes its shape. Kernels are
-/// limited to 5×5 to keep the renderer ABI fixed and the per-pixel cost bounded.
+/// editing an incomplete kernel never silently changes its shape. Kernels up to
+/// 5×5 that sum their taps use the fixed blit-parameter ABI; larger kernels and
+/// the brightest/darkest combines are drawn from a list of the non-zero taps.
 struct ConvolutionEffect: LightingEffect {
-    static let supportedKernelSizes = [1, 3, 5]
-    static let maxKernelDimension = 5
+    static let supportedKernelSizes = [1, 3, 5, 7, 9, 11, 13, 15]
+    static let maxKernelDimension = 15
+    /// Largest kernel the fixed blit-parameter ABI (ViewportBlitParams) holds.
+    static let maxCompactKernelDimension = 5
+    static let maxKernelTextLength = 8_192
     static let activationEpsilon: Float = 0.001
     static let defaultKernelText = "0 -1 0\n-1 5 -1\n0 -1 0"
+
+    /// How the taps under the kernel become one pixel.
+    enum Combine: String, Codable, CaseIterable, Sendable {
+        /// Weighted sum: the usual convolution.
+        case sum
+        /// The brightest weighted tap (dilation): closes dark gaps in a noisy pattern.
+        case brightest
+        /// The darkest tap (erosion): removes bright specks.
+        case darkest
+    }
+
+    /// Which pixels the kernel is measured in when the scene is rendered below
+    /// full resolution and upscaled. Without an upscale the two are the same.
+    enum Space: String, Codable, CaseIterable, Sendable {
+        /// Display pixels: the kernel runs on the upscaled image.
+        case display
+        /// Rendered pixels: the kernel keeps its size relative to the picture
+        /// and works on what was actually rendered. A single-frame upscale
+        /// convolves the rendered image, antialiases the result and upscales
+        /// that; a temporal or Vision Pro upscale keeps the kernel after the
+        /// upscale and spreads its taps by the upscale factor instead.
+        case rendered
+    }
 
     var enabled: Bool = false
     var strength: Float = 0.0
     var kernelSize: Int = 3
+    /// Row-major coefficients. With `symmetric` on this is only the top-left
+    /// corner, `(kernelSize + 1) / 2` values a side, ending at the centre.
     var kernelText: String = ConvolutionEffect.defaultKernelText
+    var symmetric: Bool = false
+    /// Divide a summed kernel by the total of its weights, so whole numbers
+    /// can be typed without changing overall brightness.
+    var normalizeWeights: Bool = false
+    var combine: Combine = .sum
+    var space: Space = .display
 
     var primaryValue: Float {
         get { strength }
@@ -332,12 +367,23 @@ struct ConvolutionEffect: LightingEffect {
     }
     static let primaryLabel = "Amount"
 
+    /// Values a side that `kernelText` holds for `size`.
+    static func entryDimension(size: Int, symmetric: Bool) -> Int {
+        symmetric ? (size + 1) / 2 : size
+    }
+    var entryDimension: Int { Self.entryDimension(size: kernelSize, symmetric: symmetric) }
+
     var parsedKernel: ParsedKernel {
-        Self.parse(kernelText, size: kernelSize)
+        Self.parse(kernelText, size: kernelSize, symmetric: symmetric)
     }
 
     var isActive: Bool {
         enabled && strength > Self.activationEpsilon && parsedKernel.isValid
+    }
+
+    /// False while the kernel fits the fixed blit parameters.
+    var usesTapList: Bool {
+        kernelSize > Self.maxCompactKernelDimension || combine != .sum
     }
 
     mutating func setStrength(_ value: Float) {
@@ -348,8 +394,8 @@ struct ConvolutionEffect: LightingEffect {
     mutating func normalize() {
         strength = min(1.0, max(0.0, strength.isFinite ? strength : 0.0))
         if !Self.supportedKernelSizes.contains(kernelSize) { kernelSize = 3 }
-        if kernelText.count > 2_048 {
-            kernelText = String(kernelText.prefix(2_048))
+        if kernelText.count > Self.maxKernelTextLength {
+            kernelText = String(kernelText.prefix(Self.maxKernelTextLength))
         }
         if !enabled || strength <= Self.activationEpsilon {
             enabled = false
@@ -370,15 +416,16 @@ struct ConvolutionEffect: LightingEffect {
 
     struct ParsedKernel: Equatable, Sendable {
         var size: Int = 0
+        /// The full `size`×`size` kernel, row-major, mirrored when symmetric.
         var values: [Float] = []
         var error: String?
 
         var isValid: Bool { error == nil && size > 0 && values.count == size * size }
     }
 
-    private static func parse(_ text: String, size: Int) -> ParsedKernel {
+    private static func parse(_ text: String, size: Int, symmetric: Bool) -> ParsedKernel {
         guard supportedKernelSizes.contains(size) else {
-            return ParsedKernel(error: "Choose a 1×1, 3×3, or 5×5 kernel size.")
+            return ParsedKernel(error: "Choose an odd kernel size from 1×1 to \(maxKernelDimension)×\(maxKernelDimension).")
         }
 
         let tokens = text.split { character in
@@ -389,16 +436,286 @@ struct ConvolutionEffect: LightingEffect {
             return ParsedKernel(error: "Use numbers separated by spaces, commas, or new lines.")
         }
 
-        let expectedCount = size * size
+        let entry = entryDimension(size: size, symmetric: symmetric)
+        let expectedCount = entry * entry
         guard values.count == expectedCount else {
+            let shape = symmetric && size > 1
+                ? "A symmetric \(size)×\(size) kernel needs its \(entry)×\(entry) corner:"
+                : "A \(size)×\(size) kernel needs"
             return ParsedKernel(
-                error: "A \(size)×\(size) kernel needs exactly \(expectedCount) values (found \(values.count))."
+                error: "\(shape) exactly \(expectedCount) values (found \(values.count))."
             )
         }
         guard values.allSatisfy(\.isFinite) else {
             return ParsedKernel(error: "Kernel values must be finite numbers.")
         }
-        return ParsedKernel(size: size, values: values, error: nil)
+        return ParsedKernel(size: size, values: symmetric ? mirrored(corner: values, size: size) : values, error: nil)
+    }
+}
+
+extension ConvolutionEffect {
+    private enum CodingKeys: String, CodingKey {
+        case enabled, strength, kernelSize, kernelText, symmetric, normalizeWeights, combine, space
+    }
+
+    /// Scenes saved before a field existed load with its default.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? enabled
+        strength = try container.decodeIfPresent(Float.self, forKey: .strength) ?? strength
+        kernelSize = try container.decodeIfPresent(Int.self, forKey: .kernelSize) ?? kernelSize
+        kernelText = try container.decodeIfPresent(String.self, forKey: .kernelText) ?? kernelText
+        symmetric = try container.decodeIfPresent(Bool.self, forKey: .symmetric) ?? symmetric
+        normalizeWeights = try container.decodeIfPresent(Bool.self, forKey: .normalizeWeights) ?? normalizeWeights
+        // A combine or space written by a later version reads as the default.
+        combine = (try? container.decodeIfPresent(Combine.self, forKey: .combine)) ?? combine
+        space = (try? container.decodeIfPresent(Space.self, forKey: .space)) ?? space
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(enabled, forKey: .enabled)
+        try container.encode(strength, forKey: .strength)
+        try container.encode(kernelSize, forKey: .kernelSize)
+        try container.encode(kernelText, forKey: .kernelText)
+        // Written only when set, so scenes that do not use them keep their bytes.
+        if symmetric { try container.encode(symmetric, forKey: .symmetric) }
+        if normalizeWeights { try container.encode(normalizeWeights, forKey: .normalizeWeights) }
+        if combine != .sum { try container.encode(combine, forKey: .combine) }
+        if space != .display { try container.encode(space, forKey: .space) }
+    }
+}
+
+// MARK: Kernel editing
+
+extension ConvolutionEffect {
+    /// Ready-made kernels, generated at the selected size.
+    enum KernelPreset: String, CaseIterable, Identifiable, Sendable {
+        case sharpen = "Sharpen"
+        case box = "Box Blur"
+        case gaussian = "Gaussian Blur"
+        case disc = "Disc"
+        case outline = "Outline"
+        case emboss = "Emboss"
+        case speckle = "Random Speckle"
+
+        var id: String { rawValue }
+        /// Emboss depends on direction, which a mirrored kernel cannot hold.
+        var isMirrorSymmetric: Bool { self != .emboss && self != .speckle }
+        /// Blurs are written as whole numbers and divided by their total.
+        var normalizes: Bool { self == .box || self == .gaussian || self == .disc || self == .speckle }
+    }
+
+    /// The sharpen kernel a size starts from: -1 at the rim of a diamond,
+    /// growing by one toward the centre, which holds the total plus one.
+    static func defaultKernel(size: Int) -> [Float] { presetKernel(.sharpen, size: size) }
+
+    static func defaultKernelText(size: Int, symmetric: Bool = false) -> String {
+        text(for: defaultKernel(size: size), size: size, symmetric: symmetric)
+    }
+
+    static func presetKernel(_ preset: KernelPreset, size: Int, seed: UInt64 = 1) -> [Float] {
+        let radius = (size - 1) / 2
+        var generator = SplitMix64(state: seed)
+        var values = [Float](repeating: 0, count: size * size)
+        for y in 0..<size {
+            for x in 0..<size {
+                let dx = x - radius, dy = y - radius
+                let value: Float
+                switch preset {
+                case .sharpen, .outline:
+                    let distance = abs(dx) + abs(dy)
+                    value = distance >= 1 && distance <= radius ? -Float(radius + 1 - distance) : 0
+                case .box:
+                    value = 1
+                case .gaussian:
+                    value = Float(binomial(size - 1, x) * binomial(size - 1, y))
+                case .disc:
+                    let reach = Float(radius) + 0.5
+                    value = Float(dx * dx + dy * dy) <= reach * reach ? 1 : 0
+                case .emboss:
+                    let side = dx + dy
+                    value = side == 0 ? 0 : (side < 0 ? -1 : 1) * Float(max(1, radius + 1 - max(abs(dx), abs(dy))))
+                case .speckle:
+                    value = generator.next() % 3 == 0 ? 1 : 0
+                }
+                values[y * size + x] = value
+            }
+        }
+        let centre = radius * size + radius
+        switch preset {
+        case .sharpen: values[centre] = 1 - values.reduce(0, +)
+        case .outline: values[centre] = -values.reduce(0, +)
+        case .emboss, .speckle: values[centre] = 1
+        case .gaussian:
+            // Large binomials are scaled down so every cell stays short; the
+            // kernel is divided by its total anyway.
+            let peak = values[centre]
+            if peak > 999 { values = values.map { ($0 * 999 / peak).rounded() } }
+        case .box, .disc: break
+        }
+        return values
+    }
+
+    private static func binomial(_ n: Int, _ k: Int) -> Int {
+        guard k >= 0, k <= n else { return 0 }
+        return (0..<min(k, n - k)).reduce(1) { $0 * (n - $1) / ($1 + 1) }
+    }
+
+    private struct SplitMix64 {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+
+    /// Builds the full kernel from its top-left corner, mirrored left to right
+    /// and top to bottom about the centre row and column.
+    static func mirrored(corner: [Float], size: Int) -> [Float] {
+        let entry = (size + 1) / 2
+        return (0..<size * size).map { index in
+            let y = index / size, x = index % size
+            return corner[min(y, size - 1 - y) * entry + min(x, size - 1 - x)]
+        }
+    }
+
+    /// The top-left corner of a full kernel, each value averaged with its three
+    /// mirror images: a mirrored kernel is returned unchanged.
+    static func corner(of values: [Float], size: Int) -> [Float] {
+        let entry = (size + 1) / 2
+        return (0..<entry * entry).map { index in
+            let y = index / entry, x = index % entry
+            let fy = size - 1 - y, fx = size - 1 - x
+            // Divided first: the sum of four large values would overflow.
+            return values[y * size + x] / 4 + values[y * size + fx] / 4 + values[fy * size + x] / 4 + values[fy * size + fx] / 4
+        }
+    }
+
+    /// A kernel placed at the centre of another size: grown with zeros, which
+    /// filters identically, or cropped to its middle.
+    static func resized(_ values: [Float], from oldSize: Int, to newSize: Int) -> [Float] {
+        let shift = (newSize - oldSize) / 2
+        return (0..<newSize * newSize).map { index in
+            let y = index / newSize - shift, x = index % newSize - shift
+            return y >= 0 && y < oldSize && x >= 0 && x < oldSize ? values[y * oldSize + x] : 0
+        }
+    }
+
+    static func text(for values: [Float], size: Int, symmetric: Bool) -> String {
+        let entry = entryDimension(size: size, symmetric: symmetric)
+        let cells = (symmetric ? corner(of: values, size: size) : values).map(format)
+        let width = cells.map(\.count).max() ?? 1
+        return (0..<entry).map { row in
+            cells[row * entry..<(row + 1) * entry]
+                .map { String(repeating: " ", count: width - $0.count) + $0 }
+                .joined(separator: " ")
+        }.joined(separator: "\n")
+    }
+
+    private static func format(_ value: Float) -> String {
+        // Whole numbers a Float holds exactly are written as integers; the
+        // rest as the shortest text that parses back to the same Float.
+        if value == value.rounded(), abs(value) < 16_777_216 { return String(Int(value)) }
+        return "\(value)"
+    }
+
+    /// Changes the size and gives the editor a kernel of that size: the new
+    /// size's default while the kernel is still a default (or does not parse),
+    /// otherwise the kernel that was typed, padded or cropped about its centre.
+    /// Text already written for the new size is kept as typed.
+    mutating func setKernelSize(_ size: Int) {
+        guard Self.supportedKernelSizes.contains(size), size != kernelSize else { return }
+        let current = parsedKernel
+        if !current.isValid, Self.parse(kernelText, size: size, symmetric: symmetric).isValid {
+            kernelSize = size
+            return
+        }
+        let keepsTyped = current.isValid && current.values != Self.defaultKernel(size: current.size)
+        let values = keepsTyped
+            ? Self.resized(current.values, from: current.size, to: size)
+            : Self.defaultKernel(size: size)
+        kernelSize = size
+        kernelText = Self.text(for: values, size: size, symmetric: symmetric)
+    }
+
+    /// Switches between typing the whole kernel and typing its corner,
+    /// rewriting the text so the kernel stays the same where it can. A kernel
+    /// that is not mirror-symmetric is averaged into one that is. Text that
+    /// does not parse is left as typed: it may be what the other mode expects.
+    mutating func setSymmetric(_ on: Bool) {
+        guard on != symmetric else { return }
+        let current = parsedKernel
+        symmetric = on
+        guard current.isValid else { return }
+        kernelText = Self.text(for: current.values, size: kernelSize, symmetric: on)
+    }
+
+    /// Whether turning Symmetric on would keep the kernel as it is.
+    var isMirrorSymmetric: Bool {
+        let kernel = parsedKernel
+        guard kernel.isValid else { return true }
+        return Self.mirrored(corner: Self.corner(of: kernel.values, size: kernel.size), size: kernel.size) == kernel.values
+    }
+
+    mutating func applyPreset(_ preset: KernelPreset, seed: UInt64 = 1) {
+        if symmetric && !preset.isMirrorSymmetric { symmetric = false }
+        kernelText = Self.text(for: Self.presetKernel(preset, size: kernelSize, seed: seed),
+                               size: kernelSize, symmetric: symmetric)
+        normalizeWeights = preset.normalizes
+        if combine != .sum && !preset.normalizes { combine = .sum }
+    }
+}
+
+// MARK: Renderer input
+
+extension ConvolutionEffect {
+    /// One sample of the kernel: where it reads, in pixels from the centre,
+    /// and what it is multiplied by.
+    struct Tap: Equatable, Sendable {
+        var x: Int
+        var y: Int
+        var weight: Float
+    }
+
+    /// The weights the renderer applies. A summed kernel is divided by its
+    /// total when normalizing (unless the total is zero). A brightest/darkest
+    /// kernel is scaled so its largest weight is 1: there the weights only
+    /// say how much each neighbour counts, whatever numbers were typed.
+    static func resolvedWeights(_ kernel: ParsedKernel, normalize: Bool, combine: Combine) -> [Float] {
+        guard kernel.isValid else { return [] }
+        let divisor: Float
+        if combine == .sum {
+            divisor = normalize ? kernel.values.reduce(0, +) : 1
+            guard abs(divisor) > 1e-6 else { return kernel.values }
+        } else {
+            // Only a positive largest weight can be scaled to 1; with none,
+            // no tap contributes.
+            divisor = kernel.values.max() ?? 0
+            guard divisor > 1e-6 else { return kernel.values }
+        }
+        guard divisor != 1 else { return kernel.values }
+        return kernel.values.map { $0 / divisor }
+    }
+
+    var resolvedWeights: [Float] {
+        Self.resolvedWeights(parsedKernel, normalize: normalizeWeights, combine: combine)
+    }
+
+    /// The taps that contribute: non-zero weights when summing, positive ones
+    /// for brightest/darkest (the weight shapes the neighbourhood).
+    var taps: [Tap] {
+        let kernel = parsedKernel
+        guard kernel.isValid else { return [] }
+        let radius = (kernel.size - 1) / 2
+        return Self.resolvedWeights(kernel, normalize: normalizeWeights, combine: combine).enumerated().compactMap { index, weight in
+            guard combine == .sum ? weight != 0 : weight > 0 else { return nil }
+            return Tap(x: index % kernel.size - radius, y: index / kernel.size - radius, weight: weight)
+        }
     }
 }
 

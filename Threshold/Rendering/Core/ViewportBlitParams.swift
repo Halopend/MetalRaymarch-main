@@ -7,7 +7,8 @@ struct ViewportBlitParams {
     /// x = enabled window radius (0 means off), y = strength,
     /// z = threshold, w = softness.
     var edge: SIMD4<Float> = .zero
-    /// x = enabled, y = blend amount, z = kernel dimension, w = reserved.
+    /// x = enabled, y = blend amount, z = kernel dimension,
+    /// w = pixels between taps (0 reads as 1).
     var convolution: SIMD4<Float> = .zero
     var kernel0: SIMD4<Float> = .zero
     var kernel1: SIMD4<Float> = .zero
@@ -26,5 +27,11 @@ struct ViewportBlitParams {
         kernel4 = SIMD4(padded[16], padded[17], padded[18], padded[19])
         kernel5 = SIMD4(padded[20], padded[21], padded[22], padded[23])
         kernel6 = SIMD4(padded[24], 0, 0, 0)
+    }
+
+    /// Leaves only the edge pass: the convolution ran earlier in the frame.
+    mutating func clearConvolution() {
+        convolution = .zero
+        setKernel([])
     }
 }

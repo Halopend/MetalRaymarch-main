@@ -354,6 +354,20 @@ final class MetalFXModeSetting {
         return stored
     }()
 
+    static let antialiasDefaultsKey = "metalFXAntialias"
+
+    /// Edge antialiasing of the rendered image before a single-frame upscale
+    /// (Spatial, and the basic fallback). On unless turned off.
+    nonisolated(unsafe) static var antialiasesUpscale: Bool =
+        UserDefaults.standard.object(forKey: antialiasDefaultsKey) as? Bool ?? true
+
+    var antialiases: Bool = MetalFXModeSetting.antialiasesUpscale {
+        didSet {
+            Self.antialiasesUpscale = antialiases
+            UserDefaults.standard.set(antialiases, forKey: Self.antialiasDefaultsKey)
+        }
+    }
+
     var mode: Mode = MetalFXModeSetting.renderMode {
         didSet {
             Self.renderMode = mode

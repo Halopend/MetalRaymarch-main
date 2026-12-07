@@ -7,28 +7,45 @@ import Metal
 final class StereoConvolutionFilter {
     struct PreparedEffect {
         let params: ViewportBlitParams
+        /// Set for kernels drawn from a tap list; `params` is then unused.
+        var taps: ConvolutionTapFilter.Prepared?
     }
 
     private let specializer = BlitParameterSpecializer(.stereo)
+    private let tapFilter = ConvolutionTapFilter(.stereo)
     private var lastEffect: ConvolutionEffect?
+    private var lastSpacing: Float = 1
     private var lastPreparedEffect: PreparedEffect?
     private var pipelines: [MTLPixelFormat: MTLRenderPipelineState] = [:]
 
     func preparedPipeline(for format: MTLPixelFormat) -> MTLRenderPipelineState? { pipelines[format] }
 
-    func prepare(_ effect: ConvolutionEffect) -> PreparedEffect? {
-        if lastEffect == effect { return lastPreparedEffect }
+    /// The fixed-parameter form of a kernel that fits it (up to 5×5, summed).
+    /// `spacing` is the distance between taps in physical pixels.
+    func prepare(_ effect: ConvolutionEffect, spacing: Float = 1) -> PreparedEffect? {
+        if lastEffect == effect, lastSpacing == spacing { return lastPreparedEffect }
         lastEffect = effect
+        lastSpacing = spacing
         lastPreparedEffect = nil
-        guard effect.enabled, effect.strength > ConvolutionEffect.activationEpsilon else { return nil }
+        guard effect.enabled, effect.strength > ConvolutionEffect.activationEpsilon,
+              !effect.usesTapList else { return nil }
         let kernel = effect.parsedKernel
         guard kernel.isValid else { return nil }
         var params = ViewportBlitParams()
-        params.convolution = SIMD4(1, effect.strength, Float(kernel.size), 0)
-        params.setKernel(kernel.values)
+        params.convolution = SIMD4(1, effect.strength, Float(kernel.size), spacing)
+        params.setKernel(effect.resolvedWeights)
         let prepared = PreparedEffect(params: params)
         lastPreparedEffect = prepared
         return prepared
+    }
+
+    /// The tap-list form of a larger kernel or a brightest/darkest combine;
+    /// nil while its pipeline compiles.
+    func prepareTaps(_ effect: ConvolutionEffect, spacing: Float, device: MTLDevice,
+                     format: MTLPixelFormat,
+                     archive: Task<PipelineBinaryArchive?, Never>? = nil) -> PreparedEffect? {
+        tapFilter.prepare(effect, spacing: spacing, device: device, format: format, archive: archive)
+            .map { PreparedEffect(params: ViewportBlitParams(), taps: $0) }
     }
 
     func installPipeline(_ pipeline: MTLRenderPipelineState, for format: MTLPixelFormat) {
@@ -92,14 +109,18 @@ final class StereoConvolutionFilter {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.label = "Convolution Eye \(sourceSlice)"
-        encoder.setRenderPipelineState(pipeline)
+        if let taps = effect.taps {
+            ConvolutionTapFilter.bind(taps, to: encoder)
+        } else {
+            encoder.setRenderPipelineState(pipeline)
+        }
         encoder.setViewport(MTLViewport(originX: Double(region.origin.x), originY: Double(region.origin.y),
                                         width: Double(region.size.width), height: Double(region.size.height),
                                         znear: 0, zfar: 1))
         encoder.setScissorRect(MTLScissorRect(x: region.origin.x, y: region.origin.y,
                                              width: region.size.width, height: region.size.height))
         encoder.setFragmentTexture(source, index: 0)
-        if readsParameters {
+        if readsParameters, effect.taps == nil {
             encoder.setFragmentBytes(&params, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
         }
         encoder.setFragmentBytes(&bounds, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 1)
