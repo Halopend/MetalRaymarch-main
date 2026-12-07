@@ -317,7 +317,8 @@ extension Renderer {
             textureSize: .init(width: color.width, height: color.height),
             colorFormat: color.pixelFormat, depthFormat: depth.pixelFormat,
             layered: layerRenderer.configuration.layout == .layered,
-            views: views, rateMaps: drawable.rasterizationRateMaps, scale: scale)
+            views: views, rateMaps: drawable.rasterizationRateMaps, scale: scale,
+            qualityPinned: !appModel.renderSettings.adaptiveRenderQualityEnabled)
         if FoveatedUpscale.ineligibility(inputs) == nil {
             prepareUpscaleLandingIfNeeded(colorFormat: inputs.colorFormat, depthFormat: inputs.depthFormat)
         }

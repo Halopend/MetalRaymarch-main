@@ -13,6 +13,35 @@ vertex MacBlitVertexOut macBlitVertex(uint vertexID [[vertex_id]]) {
     return out;
 }
 
+// The outline: darkens `color` where `gradient`, the change in luminance per
+// pixel, passes the threshold.
+inline float3 postEdgeOutline(float3 color, float gradient, float threshold, float softness, float strength) {
+    float outline = smoothstep(threshold, threshold + max(softness, 0.001f), gradient);
+    return mix(color, float3(0.0f), outline * strength);
+}
+
+constant float3 postLumaWeights = float3(0.2126f, 0.7152f, 0.0722f);
+
+// Luminance of the upscaled image at another physical pixel of the eye, for
+// an outline window wider than one pixel: the scaler's output or, without
+// one, a filtered read of the low-resolution image. The range and coverage
+// corrections the landed pixel gets are left out; a gradient does not need them.
+inline float foveatedUpscaleLandingLuma(texture2d_array<float> lowColor, texture2d_array<float> reconstructed,
+                                        constant FoveatedUpscaleLandingParams& params, float2 position) {
+    float2 extent = params.contentSize * params.factor;
+    position = clamp(position, float2(0.5f), extent - 0.5f);
+    float3 stored;
+    if (params.spatial != 0) {
+        uint2 last = uint2(reconstructed.get_width(), reconstructed.get_height()) - 1u;
+        stored = reconstructed.read(min(uint2(position), last), params.eye).rgb;
+    } else {
+        constexpr sampler texels(coord::pixel, filter::linear, address::clamp_to_edge);
+        float2 u = clamp(position / params.factor, float2(0.5f), params.contentSize - 0.5f);
+        stored = lowColor.sample(texels, u, params.eye).rgb;
+    }
+    return dot(foveatedUpscaleDecodeColor(stored, params.colorEncoding), postLumaWeights);
+}
+
 struct FoveatedUpscaleLandingOut {
     float4 color [[color(0)]];
     float depth [[depth(any)]];
@@ -73,6 +102,27 @@ fragment FoveatedUpscaleLandingOut foveatedUpscaleLandingFragment(
         float coverageLow = min(min(c00.a, c10.a), min(c01.a, c11.a));
         float coverageHigh = max(max(c00.a, c10.a), max(c01.a, c11.a));
         rgb = mix(rgb, bilinear.rgb, saturate((coverageHigh - coverageLow) * 4.0f));
+    }
+
+    // The scene's edge outline, when the frame draws it here: these are the
+    // display's pixels, so the line keeps its width whatever the upscale.
+    // The one-pixel window is the quad's derivatives, with no reads; a wider
+    // one reads four neighbours (as in macBlitFragment).
+    if (params.edge.x > 0.0f) {
+        float gradient;
+        if (params.edge.x < 1.5f) {
+            float luma = dot(rgb, postLumaWeights);
+            gradient = length(float2(dfdx(luma), dfdy(luma)));
+        } else {
+            float reach = floor(params.edge.x);
+            float2 p = in.position.xy;
+            float left = foveatedUpscaleLandingLuma(lowColor, reconstructed, params, p - float2(reach, 0.0f));
+            float right = foveatedUpscaleLandingLuma(lowColor, reconstructed, params, p + float2(reach, 0.0f));
+            float top = foveatedUpscaleLandingLuma(lowColor, reconstructed, params, p - float2(0.0f, reach));
+            float bottom = foveatedUpscaleLandingLuma(lowColor, reconstructed, params, p + float2(0.0f, reach));
+            gradient = 0.5f * length(float2(right - left, bottom - top));
+        }
+        rgb = postEdgeOutline(rgb, gradient, params.edge.z, params.edge.w, params.edge.y);
     }
 
     FoveatedUpscaleLandingOut out;
@@ -141,15 +191,6 @@ inline float macConvolutionWeight(constant MacBlitParams& params, int index) {
 inline float macConvolutionSpacing(float stored) {
     return stored > 0.0f ? stored : 1.0f;
 }
-
-// The outline: darkens `color` where `gradient`, the change in luminance per
-// pixel, passes the threshold.
-inline float3 postEdgeOutline(float3 color, float gradient, float threshold, float softness, float strength) {
-    float outline = smoothstep(threshold, threshold + max(softness, 0.001f), gradient);
-    return mix(color, float3(0.0f), outline * strength);
-}
-
-constant float3 postLumaWeights = float3(0.2126f, 0.7152f, 0.0722f);
 
 // One tap of an eye's physical pixels, held inside the region that was drawn.
 inline float3 stereoConvolutionTap(texture2d_array<float> source, uint eye, int2 p, float2 offset,

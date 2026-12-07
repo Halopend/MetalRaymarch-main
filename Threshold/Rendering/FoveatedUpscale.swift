@@ -47,6 +47,14 @@ enum FoveatedUpscale {
     /// The wanted output size is kept while it is at most this many pixels
     /// above a freshly computed one (and still covers the physical size).
     static let bucketHysteresis = 256
+    /// With Render Quality pinned (Auto Quality off) there is no ramp to leave
+    /// room for, and the scalers fill the whole output every frame whatever
+    /// part of it is landed. The output is then the physical size plus this
+    /// margin, rounded up to this step: room for foveation to move the
+    /// physical size a little without a rebuild, and nothing more.
+    static let pinnedMargin = 16
+    static let pinnedRounding = 64
+    static let pinnedHysteresis = 64
     /// Frames the wanted output size must hold before an entry is built for
     /// it; a quality ramp crosses several sizes and only the last is worth
     /// building.
@@ -137,6 +145,9 @@ enum FoveatedUpscale {
         var layered: Bool
         var colorFormat: MTLPixelFormat
         var depthFormat: MTLPixelFormat
+        /// Render Quality does not move by itself (Auto Quality is off), so
+        /// the output is sized to the physical size, not to a bucket above it.
+        var qualityPinned = false
 
         var viewCount: Int { eyes.count }
 
@@ -342,23 +353,29 @@ enum FoveatedUpscale {
 
     // MARK: - Bucket policy
 
-    /// `physical` plus headroom, rounded up to the bucket size.
-    static func uncappedBucket(_ physical: Int) -> Int {
+    /// `physical` plus headroom, rounded up to the bucket size; with quality
+    /// pinned, plus the pinned margin and rounded up to the pinned step.
+    static func uncappedBucket(_ physical: Int, pinned: Bool = false) -> Int {
+        if pinned {
+            return (max(0, physical) + pinnedMargin + pinnedRounding - 1) / pinnedRounding * pinnedRounding
+        }
         let divisor = 100 * bucketRounding
         return (max(0, physical) * bucketHeadroomPercent + divisor - 1) / divisor * bucketRounding
     }
 
     /// The output size a fresh entry would get for `maximumPhysicalSize`.
-    static func wantedOutputSize(maximumPhysicalSize: Size, textureSize: Size) -> Size {
-        Size(width: min(textureSize.width, uncappedBucket(maximumPhysicalSize.width)),
-             height: min(textureSize.height, uncappedBucket(maximumPhysicalSize.height)))
+    static func wantedOutputSize(maximumPhysicalSize: Size, textureSize: Size, pinned: Bool = false) -> Size {
+        Size(width: min(textureSize.width, uncappedBucket(maximumPhysicalSize.width, pinned: pinned)),
+             height: min(textureSize.height, uncappedBucket(maximumPhysicalSize.height, pinned: pinned)))
     }
 
     /// True while `current` still serves `maximumPhysicalSize`: it covers it
     /// and is not more than the hysteresis band above a fresh bucket.
-    static func keepsWantedOutputSize(_ current: Size, maximumPhysicalSize: Size, textureSize: Size) -> Bool {
+    static func keepsWantedOutputSize(_ current: Size, maximumPhysicalSize: Size, textureSize: Size,
+                                      pinned: Bool = false) -> Bool {
+        let band = pinned ? pinnedHysteresis : bucketHysteresis
         func keeps(_ output: Int, _ physical: Int, _ texture: Int) -> Bool {
-            physical <= output && output <= texture && output <= uncappedBucket(physical) + bucketHysteresis
+            physical <= output && output <= texture && output <= uncappedBucket(physical, pinned: pinned) + band
         }
         return keeps(current.width, maximumPhysicalSize.width, textureSize.width)
             && keeps(current.height, maximumPhysicalSize.height, textureSize.height)
@@ -543,11 +560,12 @@ enum FoveatedUpscale {
         let maximumPhysicalSize = inputs.maximumPhysicalSize
 
         if let wanted = state.wantedOutputSize,
-           keepsWantedOutputSize(wanted, maximumPhysicalSize: maximumPhysicalSize, textureSize: inputs.textureSize) {
+           keepsWantedOutputSize(wanted, maximumPhysicalSize: maximumPhysicalSize, textureSize: inputs.textureSize,
+                                 pinned: inputs.qualityPinned) {
             state.stableFrames = min(state.stableFrames + 1, debounceFrames)
         } else {
             state.wantedOutputSize = wantedOutputSize(maximumPhysicalSize: maximumPhysicalSize,
-                                                      textureSize: inputs.textureSize)
+                                                      textureSize: inputs.textureSize, pinned: inputs.qualityPinned)
             state.stableFrames = 0
         }
         let wantedSize = state.wantedOutputSize ?? inputs.textureSize

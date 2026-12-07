@@ -541,7 +541,7 @@ struct FoveatedUpscaleTests {
     func parameterLayout() {
         #expect(MemoryLayout<FoveatedUpscaleParams>.stride == 224)
         #expect(MemoryLayout<FoveatedUpscaleEyeParams>.stride == 112)
-        #expect(MemoryLayout<FoveatedUpscaleLandingParams>.stride == 32)
+        #expect(MemoryLayout<FoveatedUpscaleLandingParams>.stride == 48)
         var eye = FoveatedUpscale.EyeParams.disabled
         eye.enabled = 1
         eye.lutOffset = SIMD2(7, 11)
@@ -1443,6 +1443,90 @@ struct FoveatedUpscaleTests {
             } else {
                 #expect(silhouette == 0, "An opaque frame has no coverage edge to soften")
             }
+        }
+    }
+
+    // MARK: - Edge outline
+
+    @Test("The landing draws the scene's edge outline when given one: darker along a luminance step, flat areas, alpha and depth as without it",
+          arguments: formats, [1, 3])
+    func landedEdgeOutline(format: MTLPixelFormat, windowRadius: Int) async throws {
+        guard let rig = try await Self.rig(format) else { return }
+        let inputs = try rig.inputs(map: try rig.map(quality: Self.fullQuality), scale: 0.5)
+        let (plan, entry) = try rig.plan(inputs, spatial: false)
+        try #require(plan.path == .basic)
+        // The low-resolution image: black left of `step`, grey from it on, opaque, at one depth.
+        let lowSize = entry.key.lowResolutionSize
+        let step = try #require(plan.eyes.map(\.contentSize.width).min()) / 2
+        let level: Float = 0.64
+        let grey = FoveatedUpscale.encoded(MTLClearColor(red: Double(level), green: Double(level), blue: Double(level),
+                                                         alpha: 1),
+                                           FoveatedUpscale.colorEncoding(for: format))
+        let right = try rig.scene.arrayTexture(format, width: lowSize.width, height: lowSize.height)
+        try await rig.fill(Drawable(color: right, depth: entry.lowDepth), color: grey, depth: 0.5)
+        try await rig.fill(Drawable(color: entry.lowColor, depth: entry.lowDepth),
+                           color: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1), depth: 0.5)
+        let plain = try rig.drawable(), outlined = try rig.drawable()
+        try await rig.scene.run { command in
+            let blit = try #require(command.makeBlitCommandEncoder())
+            for slice in 0..<2 {
+                blit.copy(from: right, sourceSlice: slice, sourceLevel: 0,
+                          sourceOrigin: MTLOrigin(x: step, y: 0, z: 0),
+                          sourceSize: MTLSize(width: lowSize.width - step, height: lowSize.height, depth: 1),
+                          to: entry.lowColor, destinationSlice: slice, destinationLevel: 0,
+                          destinationOrigin: MTLOrigin(x: step, y: 0, z: 0))
+            }
+            blit.endEncoding()
+            for (drawable, edge) in [(plain, SIMD4<Float>.zero), (outlined, SIMD4<Float>(Float(windowRadius), 1, 0.05, 0.02))] {
+                for eye in 0..<2 {
+                    let destination = FoveatedUpscaleLanding.Destination(
+                        color: drawable.color, colorSlice: inputs.eyes[eye].sliceIndex,
+                        depth: drawable.depth, depthSlice: inputs.eyes[eye].sliceIndex)
+                    try #require(FoveatedUpscaleLanding.encode(
+                        commandBuffer: command, pipeline: rig.landingPipeline, depthState: rig.landingDepth,
+                        plan: plan, entry: entry, eye: eye, destination: destination,
+                        clearColor: rig.clear(passthrough: false), edge: edge))
+                }
+            }
+        }
+        let off = try await rig.read(plain, inputs: inputs), on = try await rig.read(outlined, inputs: inputs)
+        let expected = (left: SIMD4<Float>(0, 0, 0, 1), right: Self.stored(SIMD4(level, level, level, 1), format))
+        let tolerance: Float = format == .rgba16Float ? 1e-3 : 1.5 / 255
+        for eye in 0..<2 {
+            let physical = inputs.eyes[eye].physicalSize
+            let factor = Float(plan.factor.x)
+            // The bilinear ramp is one texel wide around the step; a derivative
+            // reaches one pixel further (fragments are differenced in 2 × 2 quads),
+            // a wider window its radius.
+            let stepX = Float(step) * factor, reach = factor / 2 + Float(windowRadius) + 1
+            var flatWrong = 0, flatChanged = 0, darker = 0, brighter = 0, alphaChanged = 0, darkerRows = 0
+            for y in 0..<physical.height {
+                var rowDarker = false
+                for x in 0..<physical.width {
+                    let a = off[eye].color[x, y], b = on[eye].color[x, y]
+                    if a.w != b.w { alphaChanged += 1 }
+                    if simd_reduce_max(b - a) > 0 { brighter += 1 }
+                    if abs(Float(x) + 0.5 - stepX) > reach {
+                        let flat = Float(x) < stepX ? expected.left : expected.right
+                        if !(Self.largestComponent(a, flat) <= tolerance) { flatWrong += 1 }
+                        if a != b { flatChanged += 1 }
+                    } else if simd_reduce_max(a - b) > 0.1 {
+                        darker += 1
+                        rowDarker = true
+                    }
+                }
+                if rowDarker { darkerRows += 1 }
+            }
+            print("Foveated upscale edge outline [\(Self.name(format)), window \(windowRadius), eye \(eye)]: step at x = \(stepX) of "
+                + "\(physical.width) × \(physical.height), factor \(factor); without the outline \(flatWrong) flat px "
+                + "off the image; with it \(darker) px darker on \(darkerRows) rows, \(brighter) brighter, "
+                + "\(flatChanged) flat px changed, alpha changed on \(alphaChanged)")
+            #expect(stepX + reach < Float(physical.width), "The step should lie inside the physical region")
+            #expect(flatWrong == 0, "Without the outline the landing is the bilinear read")
+            #expect(flatChanged == 0, "The outline must leave flat areas alone")
+            #expect(darkerRows == physical.height, "Every row crosses the step and should carry the line")
+            #expect(brighter == 0 && alphaChanged == 0)
+            #expect(off[eye].depth == on[eye].depth && on[eye].depth.allSatisfy { $0 == 0.5 })
         }
     }
 

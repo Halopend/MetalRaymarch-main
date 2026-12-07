@@ -110,6 +110,37 @@ struct FoveatedUpscaleGeometryTests {
             == Self.texture)
     }
 
+    @Test("With quality pinned the output is the physical size plus a small margin, and is kept in a narrower band")
+    func pinnedBucket() {
+        func wanted(_ width: Int, _ height: Int) -> Size {
+            FoveatedUpscale.wantedOutputSize(maximumPhysicalSize: Size(width: width, height: height),
+                                             textureSize: Self.texture, pinned: true)
+        }
+        // 1000 + 16 → 1024; 900 + 16 → 960. Unpinned these are 1152 × 1024.
+        #expect(wanted(1000, 900) == Size(width: 1024, height: 960))
+        // At least the margin above the physical size, also from a multiple.
+        #expect(wanted(1024, 1008) == Size(width: 1088, height: 1024))
+        #expect(wanted(Self.texture.width, Self.texture.height) == Self.texture)
+        let current = Size(width: 1024, height: 960)
+        func keeps(_ width: Int, _ height: Int, pinned: Bool = true) -> Bool {
+            FoveatedUpscale.keepsWantedOutputSize(current, maximumPhysicalSize: Size(width: width, height: height),
+                                                  textureSize: Self.texture, pinned: pinned)
+        }
+        // Foveation moving the physical size a little keeps the entry.
+        #expect(keeps(1000, 900) && keeps(1024, 960) && keeps(980, 880))
+        #expect(!keeps(1025, 900))
+        // 881 + 16 → 960, and 960 + 64 = 1024 still holds; 880 → 896 does not.
+        #expect(keeps(881, 900))
+        #expect(!keeps(880, 900))
+        // A bucketed entry is given up when quality becomes pinned, and a
+        // pinned one is kept when it stops being.
+        let bucketed = FoveatedUpscale.wantedOutputSize(maximumPhysicalSize: Size(width: 1000, height: 900),
+                                                        textureSize: Self.texture)
+        #expect(!FoveatedUpscale.keepsWantedOutputSize(bucketed, maximumPhysicalSize: Size(width: 1000, height: 900),
+                                                       textureSize: Self.texture, pinned: true))
+        #expect(keeps(1000, 900, pinned: false))
+    }
+
     @Test("The wanted size is kept inside the hysteresis band and dropped outside it")
     func hysteresis() {
         let current = Size(width: 1408, height: 1280)

@@ -75,7 +75,7 @@ struct SceneFileCodecTests {
 
     @Test func savedSceneIsSmallerWithoutDroppingFields() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let original = try Data(contentsOf: root.appendingPathComponent("Threshold/Examples/Scenes/Whisp_F2466BAD.thresh"))
+        let original = try Data(contentsOf: root.appendingPathComponent("Threshold/Examples/Scenes/Balanced_CC1AFEC0.thresh"))
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let scene = try SceneFileCodec.decode(FractalPreset.self, from: original, decoder: decoder)
@@ -93,7 +93,7 @@ struct SceneFileCodecTests {
         #expect(restored.sceneState == scene.sceneState)
         #expect(restored.tags == scene.tags)
         #expect(restored.resolvedSurfaceEffect == scene.resolvedSurfaceEffect)
-        print("Scene compression (Whisp): existing file \(original.count) bytes; previous encoder \(previous.count); compact encoder \(compact.count)")
+        print("Scene compression (Balanced): existing file \(original.count) bytes; previous encoder \(previous.count); compact encoder \(compact.count)")
     }
 
     @Test func damagedAndTruncatedFilesAreRejected() throws {
@@ -208,7 +208,7 @@ struct SceneFileCodecTests {
     /// Files saved in the earlier private `THRSCN01` envelope keep loading.
     @Test func legacyEnvelopeStillDecodesAndRejectsDamage() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let example = try Data(contentsOf: root.appendingPathComponent("Threshold/Examples/Scenes/Whisp_F2466BAD.thresh"))
+        let example = try Data(contentsOf: root.appendingPathComponent("Threshold/Examples/Scenes/Balanced_CC1AFEC0.thresh"))
         let original = try SceneFileCodec.jsonData(from: example)
         let legacy = try legacyEnvelope(original)
         #expect(SceneFileCodec.isCompressed(legacy))

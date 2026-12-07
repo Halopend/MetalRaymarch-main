@@ -1013,7 +1013,27 @@ actor Renderer {
         let renderEncodeTraceState = RenderTrace.begin("Render Encode")
         defer { RenderTrace.end("Render Encode", renderEncodeTraceState) }
 
+        // Foveated upscale (Upscaling setting below 100%): raymarch into a
+        // low-resolution entry with no rate map, reconstruct, and land colour
+        // and depth on the physical pixels the direct pass would have filled.
+        // With the setting off this is one comparison and `upscaleFrame` is
+        // nil. Whenever the upscale cannot be drawn in full, the direct pass
+        // below draws the frame in this same command buffer instead.
         let convolutionSource = prepared.convolution?.source
+        let upscaleFrame = prepareUpscaleFrame(drawable: drawable, slot: frameSlot,
+                                               colorOverride: convolutionSource)
+        // The landing draws the edge outline on the display's pixels unless
+        // the physical-pixel pass has it. The scene then leaves it out, which
+        // is settled here, before the uniforms are read for baking.
+        let sceneEdgeEnabled = uniforms[0].uniforms.0.colorScheme.edgeDetectionEnabled
+        let landingEdge = ViewportBlitParams.edge(
+            settingsSnapshot.colorSchemeParams, enabled: upscaleFrame != nil && sceneEdgeEnabled != 0)
+        let sceneColorSchemes = (uniforms[0].uniforms.0.colorScheme, uniforms[0].uniforms.1.colorScheme)
+        if landingEdge.x > 0 {
+            uniforms[0].uniforms.0.colorScheme = ViewportBlitParams.omittingEdge(sceneColorSchemes.0)
+            uniforms[0].uniforms.1.colorScheme = ViewportBlitParams.omittingEdge(sceneColorSchemes.1)
+        }
+
         let renderPass = MTLRenderPassDescriptor()
         configureDirectRenderTargets(renderPassDescriptor: renderPass, drawable: drawable,
                                      colorOverride: convolutionSource)
@@ -1022,7 +1042,7 @@ actor Renderer {
         // direct pass below and the upscale's low-resolution pass share the
         // pipeline, uniforms, bench counters and proxy mesh.
         let bakedPipeline = literalFragmentPipeline(settings: settingsSnapshot, eyeCount: drawable.views.count)
-        let scenePipeline = bakedPipeline ?? prepared.pipeline
+        var scenePipeline = bakedPipeline ?? prepared.pipeline
         // Fallback-pipeline frames are not steady-state cost for the governor.
         // Bounded, so a build that keeps failing does not blind it for good.
         frameBreakdown.fallbackPipeline = fallbackPipelineSince.map {
@@ -1067,22 +1087,24 @@ actor Renderer {
 
         let guideViewport = drawable.views[0].textureMap.viewport
 
-        // Foveated upscale (Upscaling setting below 100%): raymarch into a
-        // low-resolution entry with no rate map, reconstruct, and land colour
-        // and depth on the physical pixels the direct pass would have filled.
-        // With the setting off this is one comparison and `upscaleFrame` is
-        // nil. Whenever the upscale cannot be drawn in full, the direct pass
-        // below draws the frame in this same command buffer instead.
         var drawnPath = FoveatedUpscale.Path.direct
-        if let upscaleFrame = prepareUpscaleFrame(drawable: drawable, slot: frameSlot,
-                                                  colorOverride: convolutionSource) {
+        if let upscaleFrame {
             let encoded = foveatedUpscale.encode(
                 upscaleFrame, commandBuffer: commandBuffer,
                 clearColor: renderPass.colorAttachments[0].clearColor, sceneDepthState: depthState,
                 marchGuide: MarchGuide.compositorEnabled ? marchGuide : nil, eyeUniforms: uniforms[0],
                 guideWidth: Int(guideViewport.width), guideHeight: Int(guideViewport.height),
-                bindScene: bindSceneResources)
-            if encoded == .landed { drawnPath = upscaleFrame.plan.path }
+                edge: landingEdge, bindScene: bindSceneResources)
+            if encoded == .landed {
+                drawnPath = upscaleFrame.plan.path
+            } else if landingEdge.x > 0 {
+                // No landing after all (an encoder was refused): the direct
+                // pass draws the outline. The buffer is read when the frame
+                // runs, and a pipeline with the flag baked off cannot.
+                uniforms[0].uniforms.0.colorScheme = sceneColorSchemes.0
+                uniforms[0].uniforms.1.colorScheme = sceneColorSchemes.1
+                scenePipeline = prepared.pipeline
+            }
         }
 
         if drawnPath == .direct {
@@ -1263,15 +1285,15 @@ actor Renderer {
         let spacing: Float = convolutionEffect.space == .rendered && upscaleLandedLastFrame
             && FoveatedUpscale.engages(upscale)
             ? max(1, 1 / Float(upscale)) : 1
-        // With Upscaling below 100% the edge outline moves out of the scene
-        // and into the physical-pixel pass, so it is measured in display
-        // pixels instead of being enlarged with the rendered image. At 100%
-        // the two are the same pixels and the scene draws it for free. The
-        // tap-list pass has no outline, and the scene keeps it while the
-        // pass's pipeline or source is not ready.
+        // With Upscaling below 100% the edge outline moves out of the scene,
+        // so it is measured in display pixels instead of being enlarged with
+        // the rendered image. The upscale's landing draws it for free (see
+        // the frame's `landingEdge`); this pass takes it only when it runs a
+        // kernel the outline has to follow. At 100% the scene draws it.
         let scheme = frame.settings.colorSchemeParams
-        let edge = ViewportBlitParams.edge(
-            scheme, enabled: scheme.edgeDetectionEnabled != 0 && FoveatedUpscale.engages(upscale))
+        let edgeInPass = scheme.edgeDetectionEnabled != 0 && FoveatedUpscale.engages(upscale)
+            && convolutionEffect.isActive && !convolutionEffect.usesTapList
+        let edge = ViewportBlitParams.edge(scheme, enabled: edgeInPass)
         var defersEdgeDetection = false
         if convolutionEffect.isActive, convolutionEffect.usesTapList {
             let format = drawable.colorTextures[0].pixelFormat

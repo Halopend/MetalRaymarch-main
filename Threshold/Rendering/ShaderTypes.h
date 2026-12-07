@@ -576,12 +576,15 @@ typedef struct
     uint32_t eye;               // slice of the low-res and reconstructed arrays
     uint32_t spatial;           // 1 = colour from the reconstructed array, 0 = bilinear from low-res
     uint32_t colorEncoding;     // kFoveatedUpscaleEncoding* of both arrays
+    // The scene's edge outline, drawn here on physical pixels: x = window
+    // radius (0 = off), y = strength, z = threshold, w = softness.
+    vector_float4 edge;
 } FoveatedUpscaleLandingParams;
 
 #ifdef __METAL_VERSION__
 static_assert(sizeof(FoveatedUpscaleParams) == 224,
               "FoveatedUpscaleParams layout changed: FoveatedUpscale.swift fills it field for field");
-static_assert(sizeof(FoveatedUpscaleLandingParams) == 32,
+static_assert(sizeof(FoveatedUpscaleLandingParams) == 48,
               "FoveatedUpscaleLandingParams layout changed");
 
 // How the low-resolution pass stores colour (FoveatedUpscale.ColorEncoding).

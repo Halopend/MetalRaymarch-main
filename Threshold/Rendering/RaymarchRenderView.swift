@@ -2193,7 +2193,7 @@ final class ViewportRenderer {
         if edgeEnabled {
             // Do not burn the synthetic outline into MetalFX color/history.
             // The existing full-resolution blit pass applies it after upscale.
-            uniforms.colorScheme.edgeDetectionEnabled = 0
+            uniforms.colorScheme = ViewportBlitParams.omittingEdge(uniforms.colorScheme)
         }
         let pointer = buffer.contents().bindMemory(to: UniformsArray.self, capacity: 1)
         pointer.pointee.uniforms.0 = uniforms

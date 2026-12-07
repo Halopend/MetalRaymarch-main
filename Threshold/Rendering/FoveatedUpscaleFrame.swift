@@ -42,7 +42,7 @@ extension FoveatedUpscale {
     /// names the missing map instead of a view count.
     static func inputs(textureSize: Size, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat,
                        layered: Bool, views: [ViewTarget], rateMaps: [MTLRasterizationRateMap],
-                       scale: Float) -> Inputs {
+                       scale: Float, qualityPinned: Bool = false) -> Inputs {
         let eyes = views.enumerated().map { index, view -> Eye in
             if let selection = rateMapSelection(rateMaps: rateMaps, viewCount: views.count, eye: index) {
                 return Eye(viewport: view.viewport, textureIndex: view.textureIndex, sliceIndex: view.sliceIndex,
@@ -56,7 +56,7 @@ extension FoveatedUpscale {
                        rateMap: nil, layer: 0)
         }
         return Inputs(textureSize: textureSize, eyes: eyes, scale: scale, layered: layered,
-                      colorFormat: colorFormat, depthFormat: depthFormat)
+                      colorFormat: colorFormat, depthFormat: depthFormat, qualityPinned: qualityPinned)
     }
 
     /// Where each eye lands.
@@ -389,6 +389,8 @@ final class FoveatedUpscaleDriver {
     ///   - bindScene: sets what the direct scene pass sets apart from the
     ///     march guide: pipeline state, mesh vertex buffers, uniforms and
     ///     bench counters.
+    ///   - edge: the scene's edge outline when the landing draws it (see
+    ///     FoveatedUpscaleLanding.encode).
     ///
     /// On any result but `.landed` the caller draws the direct pass, starting
     /// from `beginStereoFrame` again. That is sound in both cases: after
@@ -396,7 +398,7 @@ final class FoveatedUpscaleDriver {
     /// holds this frame's own rays from the same cameras.
     func encode(_ frame: Frame, commandBuffer: MTLCommandBuffer, clearColor: MTLClearColor,
                 sceneDepthState: MTLDepthStencilState, marchGuide: MarchGuide?, eyeUniforms: UniformsArray,
-                guideWidth: Int, guideHeight: Int,
+                guideWidth: Int, guideHeight: Int, edge: SIMD4<Float> = .zero,
                 bindScene: (MTLRenderCommandEncoder) -> Void) -> Encoded {
         let plan = frame.plan
         var guideParams: MarchGuideStereoParams?
@@ -428,7 +430,7 @@ final class FoveatedUpscaleDriver {
             guard FoveatedUpscaleLanding.encode(
                 commandBuffer: commandBuffer, pipeline: frame.landing.pipeline,
                 depthState: frame.landing.depthState, plan: plan, entry: frame.entry, eye: eye,
-                destination: frame.destinations[eye], clearColor: clearColor) else {
+                destination: frame.destinations[eye], clearColor: clearColor, edge: edge) else {
                 pending.fallbackReason = "landing not encoded for eye \(eye)"
                 return .sceneOnly
             }

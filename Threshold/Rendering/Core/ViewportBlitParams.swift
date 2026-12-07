@@ -25,6 +25,19 @@ struct ViewportBlitParams {
     var kernel5: SIMD4<Float> = .zero
     var kernel6: SIMD4<Float> = .zero
 
+    /// The scene's uniforms for a frame whose outline a later pass draws.
+    /// The tuning values go too: the scene no longer reads them, and left in
+    /// they would rebuild its baked pipeline whenever one is edited.
+    static func omittingEdge(_ scheme: ColorSchemeParams) -> ColorSchemeParams {
+        var scheme = scheme
+        scheme.edgeDetectionEnabled = 0
+        scheme.edgeDetectionStrength = 0
+        scheme.edgeDetectionThreshold = 0
+        scheme.edgeDetectionSoftness = 0
+        scheme.edgeDetectionWindowRadius = 1
+        return scheme
+    }
+
     mutating func setKernel(_ values: [Float]) {
         let padded = Array(values.prefix(25)) + Array(repeating: 0, count: max(0, 25 - values.count))
         kernel0 = SIMD4(padded[0], padded[1], padded[2], padded[3])

@@ -116,13 +116,16 @@ enum FoveatedUpscaleLanding {
     ///   - clearColor: what the direct scene pass clears colour to (alpha 0
     ///     over passthrough). Alpha inside the region always comes from the
     ///     low-resolution image, never from the scaler, which writes 1.
+    ///   - edge: the scene's edge outline (ViewportBlitParams.edge) when this
+    ///     pass draws it; the scene must then leave it out.
     ///
     /// Returns false, having encoded nothing, when the plan and entry do not
     /// describe this eye.
     static func encode(commandBuffer: MTLCommandBuffer, pipeline: MTLRenderPipelineState,
                        depthState: MTLDepthStencilState, plan: FoveatedUpscale.FramePlan,
                        entry: StereoSpatialUpscaler.Entry, eye: Int, destination: Destination,
-                       clearColor: MTLClearColor, clearDepth: Double = 1.0) -> Bool {
+                       clearColor: MTLClearColor, clearDepth: Double = 1.0,
+                       edge: SIMD4<Float> = .zero) -> Bool {
         guard canEncode(plan: plan, entry: entry, eye: eye, destination: destination) else { return false }
         let eyePlan = plan.eyes[eye]
         let region = eyePlan.landingRegion
@@ -133,7 +136,8 @@ enum FoveatedUpscaleLanding {
             factor: SIMD2(Float(factor.x), Float(factor.y)),
             contentSize: SIMD2(Float(eyePlan.contentSize.width), Float(eyePlan.contentSize.height)),
             eye: UInt32(eye), spatial: output == nil ? 0 : 1,
-            colorEncoding: FoveatedUpscale.colorEncoding(for: entry.key.colorFormat).rawValue)
+            colorEncoding: FoveatedUpscale.colorEncoding(for: entry.key.colorFormat).rawValue,
+            edge: edge)
 
         let sharedWidth = min(destination.color.width, destination.depth.width)
         let sharedHeight = min(destination.color.height, destination.depth.height)
