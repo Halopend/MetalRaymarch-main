@@ -2179,16 +2179,8 @@ final class ViewportRenderer {
         // The tap-list resolve has no edge pass: the outline stays in the scene.
         let edgeEnabled = deferEdgeDetection && !resolveUsesTaps
             && uniforms.colorScheme.edgeDetectionEnabled != 0
-        let edgeRadius = edgeEnabled
-            ? Float(max(1, min(3, uniforms.colorScheme.edgeDetectionWindowRadius)))
-            : 0.0
         var blitParams = ViewportBlitParams()
-        blitParams.edge = SIMD4<Float>(
-            edgeRadius,
-            uniforms.colorScheme.edgeDetectionStrength,
-            uniforms.colorScheme.edgeDetectionThreshold,
-            uniforms.colorScheme.edgeDetectionSoftness
-        )
+        blitParams.edge = ViewportBlitParams.edge(uniforms.colorScheme, enabled: edgeEnabled)
         if resolvedConvolution.isActive, !resolvedConvolution.usesTaps {
             blitParams.convolution = SIMD4<Float>(
                 1.0,

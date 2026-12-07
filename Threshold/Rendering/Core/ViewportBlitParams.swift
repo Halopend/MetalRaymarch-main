@@ -1,9 +1,16 @@
 import simd
 
 /// Mirrors the blit parameters in Shaders.metal. Edge detection is deferred to
-/// the full-resolution MetalFX resolve so its outline is measured in output
-/// pixels instead of being enlarged with the low-resolution source image.
+/// the full-resolution pass after an upscale (the MetalFX resolve, or Vision
+/// Pro's physical-pixel pass) so its outline is measured in display pixels
+/// instead of being enlarged with the low-resolution source image.
 struct ViewportBlitParams {
+    /// `edge` for a scene's outline, whether or not it is enabled.
+    static func edge(_ scheme: ColorSchemeParams, enabled: Bool) -> SIMD4<Float> {
+        SIMD4(enabled ? Float(max(1, min(3, scheme.edgeDetectionWindowRadius))) : 0,
+              scheme.edgeDetectionStrength, scheme.edgeDetectionThreshold, scheme.edgeDetectionSoftness)
+    }
+
     /// x = enabled window radius (0 means off), y = strength,
     /// z = threshold, w = softness.
     var edge: SIMD4<Float> = .zero

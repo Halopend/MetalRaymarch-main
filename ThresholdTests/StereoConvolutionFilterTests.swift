@@ -119,6 +119,61 @@ struct StereoConvolutionFilterTests {
         }
     }
 
+    @Test("With no kernel the pass draws the edge outline alone", arguments: [1, 2])
+    func outlinesWithoutAKernel(windowRadius: Int) async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let queue = try #require(device.makeCommandQueue())
+        let command = try #require(queue.makeCommandBuffer())
+        let filter = StereoConvolutionFilter()
+        let pipeline = try StereoConvolutionFilter.buildPipeline(device: device, format: .rgba16Float)
+        let width = 8, height = 4
+        let descriptor = MTLTextureDescriptor()
+        descriptor.textureType = .type2DArray
+        descriptor.pixelFormat = .rgba16Float
+        descriptor.width = width
+        descriptor.height = height
+        descriptor.arrayLength = 2
+        descriptor.storageMode = .shared
+        descriptor.usage = [.shaderRead, .renderTarget]
+        let source = try #require(device.makeTexture(descriptor: descriptor))
+        let output = try #require(device.makeTexture(descriptor: descriptor))
+        let region = MTLRegionMake2D(0, 0, width, height)
+        // Black up to x = 2, white from x = 3: the step sits inside a 2×2 quad.
+        var pixels: [Float16] = []
+        for _ in 0..<height {
+            for x in 0..<width {
+                let value: Float16 = x >= 3 ? 1 : 0
+                pixels += [value, value, value, 0.5]
+            }
+        }
+        let rowBytes = width * 4 * MemoryLayout<Float16>.stride
+        pixels.withUnsafeBytes {
+            source.replace(region: region, mipmapLevel: 0, slice: 0, withBytes: $0.baseAddress!,
+                           bytesPerRow: rowBytes, bytesPerImage: rowBytes * height)
+        }
+        #expect(filter.prepare(ConvolutionEffect()) == nil)
+        let edge = SIMD4<Float>(Float(windowRadius), 1, 0.1, 0.05)
+        let prepared = try #require(filter.prepare(ConvolutionEffect(), edge: edge))
+        try #require(StereoConvolutionFilter.encode(commandBuffer: command, source: source, sourceSlice: 0,
+                                   destination: output, destinationSlice: 0, region: region,
+                                   effect: prepared, pipeline: pipeline, clearAlpha: nil))
+        command.commit()
+        await command.completed()
+        try #require(command.status == .completed)
+        func read(_ x: Int) -> [Float16] {
+            var pixel = Array(repeating: Float16(-1), count: 4)
+            pixel.withUnsafeMutableBytes {
+                output.getBytes($0.baseAddress!, bytesPerRow: 8, bytesPerImage: 8,
+                                from: MTLRegionMake2D(x, 1, 1, 1), mipmapLevel: 0, slice: 0)
+            }
+            return pixel
+        }
+        #expect(read(0) == [0, 0, 0, 0.5])
+        #expect(read(3) == [0, 0, 0, 0.5])  // on the step: outlined
+        #expect(read(6) == [1, 1, 1, 0.5])  // flat: untouched
+        #expect(read(7) == [1, 1, 1, 0.5])  // the window stays inside the region
+    }
+
     enum BakeMode: CaseIterable { case live, partial, complete }
 
     @Test(arguments: [1, 3, 5], BakeMode.allCases)

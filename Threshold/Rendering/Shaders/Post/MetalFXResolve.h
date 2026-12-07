@@ -116,11 +116,10 @@ POST_WEIGHTS(POST_WEIGHT)
 constant uint bakedWeightMask = 0u POST_WEIGHTS(POST_MASK);
 #define POST_VALUE(i) (is_function_constant_defined(post_weight##i) ? as_type<float>(post_weight##i) : 0.0f),
 constant float bakedWeights[25] = { POST_WEIGHTS(POST_VALUE) };
-constant bool stereoReadsBlitParams = bakedWeightMask != 0x01ffffffu
+constant bool readsBlitParams = bakedWeightMask != 0x01ffffffu
     || !is_function_constant_defined(post_convolutionBlend)
     || !is_function_constant_defined(post_convolutionSize)
-    || !is_function_constant_defined(post_convolutionSpacing);
-constant bool monoReadsBlitParams = stereoReadsBlitParams
+    || !is_function_constant_defined(post_convolutionSpacing)
     || !is_function_constant_defined(post_convolutionEnabled)
     || !is_function_constant_defined(post_edgeRadius)
     || !is_function_constant_defined(post_edgeStrength)
@@ -143,6 +142,15 @@ inline float macConvolutionSpacing(float stored) {
     return stored > 0.0f ? stored : 1.0f;
 }
 
+// The outline: darkens `color` where `gradient`, the change in luminance per
+// pixel, passes the threshold.
+inline float3 postEdgeOutline(float3 color, float gradient, float threshold, float softness, float strength) {
+    float outline = smoothstep(threshold, threshold + max(softness, 0.001f), gradient);
+    return mix(color, float3(0.0f), outline * strength);
+}
+
+constant float3 postLumaWeights = float3(0.2126f, 0.7152f, 0.0722f);
+
 // One tap of an eye's physical pixels, held inside the region that was drawn.
 inline float3 stereoConvolutionTap(texture2d_array<float> source, uint eye, int2 p, float2 offset,
                                    int2 lo, int2 hi, bool betweenPixels) {
@@ -155,35 +163,60 @@ inline float3 stereoConvolutionTap(texture2d_array<float> source, uint eye, int2
 // Vision Pro's offscreen source already contains foveated physical pixels.
 // Read those pixels directly; a second rate map or normalized full-texture UV
 // mapping would distort the image or sample the unwritten backing-texture tail.
+// Convolution and the edge outline are each optional, as in macBlitFragment.
 fragment float4 stereoConvolutionFragment(MacBlitVertexOut in [[stage_in]],
                                           texture2d_array<float> source [[texture(0)]],
-                                          constant MacBlitParams& params [[buffer(0), function_constant(stereoReadsBlitParams)]],
+                                          constant MacBlitParams& params [[buffer(0), function_constant(readsBlitParams)]],
                                           constant uint4& region [[buffer(1)]],
                                           constant uint& eye [[buffer(2)]]) {
     int2 p = int2(in.position.xy);
     int2 lo = int2(region.xy);
     int2 hi = lo + int2(region.zw) - 1;
     float4 center = source.read(uint2(p), eye);
-    int size = clamp(int(POST_PARAM(convolutionSize, params.convolution.z)), 1, 5);
-    int radius = (size - 1) / 2;
-    float spacing = macConvolutionSpacing(POST_PARAM(convolutionSpacing, params.convolution.w));
-    float3 filtered = float3(0.0f);
-    // Visit only the kernel's taps (radius <= 2), in the same row-major order.
-    for (int y = -radius; y <= radius; ++y) {
-        for (int x = -radius; x <= radius; ++x) {
-            int index = (y + radius) * size + x + radius;
-            filtered += stereoConvolutionTap(source, eye, p, float2(x, y) * spacing, lo, hi, spacing != 1.0f)
-                * macConvolutionWeight(params, index);
+    float3 color = center.rgb;
+    if (POST_PARAM(convolutionEnabled, params.convolution.x) > 0.0f) {
+        int size = clamp(int(POST_PARAM(convolutionSize, params.convolution.z)), 1, 5);
+        int radius = (size - 1) / 2;
+        float spacing = macConvolutionSpacing(POST_PARAM(convolutionSpacing, params.convolution.w));
+        float3 filtered = float3(0.0f);
+        // Visit only the kernel's taps (radius <= 2), in the same row-major order.
+        for (int y = -radius; y <= radius; ++y) {
+            for (int x = -radius; x <= radius; ++x) {
+                int index = (y + radius) * size + x + radius;
+                filtered += stereoConvolutionTap(source, eye, p, float2(x, y) * spacing, lo, hi, spacing != 1.0f)
+                    * macConvolutionWeight(params, index);
+            }
         }
+        color = mix(color, max(filtered, float3(0.0f)), POST_PARAM(convolutionBlend, params.convolution.y));
+    }
+
+    // The outline of a frame that was upscaled, measured in the drawable's
+    // physical pixels (see macBlitFragment for the two window forms).
+    float edgeRadius = POST_PARAM(edgeRadius, params.edge.x);
+    if (edgeRadius > 0.0f) {
+        float gradient;
+        if (edgeRadius < 1.5f) {
+            float luma = dot(color, postLumaWeights);
+            gradient = length(float2(dfdx(luma), dfdy(luma)));
+        } else {
+            int reach = int(edgeRadius);
+            float left = dot(source.read(uint2(clamp(p - int2(reach, 0), lo, hi)), eye).rgb, postLumaWeights);
+            float right = dot(source.read(uint2(clamp(p + int2(reach, 0), lo, hi)), eye).rgb, postLumaWeights);
+            float top = dot(source.read(uint2(clamp(p - int2(0, reach), lo, hi)), eye).rgb, postLumaWeights);
+            float bottom = dot(source.read(uint2(clamp(p + int2(0, reach), lo, hi)), eye).rgb, postLumaWeights);
+            gradient = 0.5f * length(float2(right - left, bottom - top));
+        }
+        color = postEdgeOutline(color, gradient, POST_PARAM(edgeThreshold, params.edge.z),
+                                POST_PARAM(edgeSoftness, params.edge.w), POST_PARAM(edgeStrength, params.edge.y));
     }
     // Preserve passthrough coverage and linear EDR energy. Render attachments
     // perform sRGB encoding when required by the drawable format.
-    return float4(mix(center.rgb, max(filtered, float3(0.0f)), POST_PARAM(convolutionBlend, params.convolution.y)), center.a);
+    return float4(color, center.a);
 }
 
 fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
                                 texture2d<float> source [[texture(0)]],
-                                constant MacBlitParams& params [[buffer(0), function_constant(monoReadsBlitParams)]]) {
+                                constant MacBlitParams& params [[buffer(0), function_constant(readsBlitParams)]]) {
     constexpr sampler s(mag_filter::nearest, min_filter::nearest, address::clamp_to_edge);
     float3 color = source.sample(s, in.texCoord).rgb;
 
@@ -206,7 +239,7 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
     }
 
     if (POST_PARAM(edgeRadius, params.edge.x) > 0.0f) {
-        const float3 lumaWeights = float3(0.2126f, 0.7152f, 0.0722f);
+        const float3 lumaWeights = postLumaWeights;
         float gradient;
         if (POST_PARAM(edgeRadius, params.edge.x) < 1.5f) {
             // Default radius: quad derivatives reuse the one center fetch, so
@@ -224,9 +257,8 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
             float bottom = dot(source.sample(s, in.texCoord + float2(0.0f, offset.y)).rgb, lumaWeights);
             gradient = 0.5f * length(float2(right - left, bottom - top));
         }
-        float softness = max(POST_PARAM(edgeSoftness, params.edge.w), 0.001f);
-        float outline = smoothstep(POST_PARAM(edgeThreshold, params.edge.z), POST_PARAM(edgeThreshold, params.edge.z) + softness, gradient);
-        color = mix(color, float3(0.0f), outline * POST_PARAM(edgeStrength, params.edge.y));
+        color = postEdgeOutline(color, gradient, POST_PARAM(edgeThreshold, params.edge.z),
+                                POST_PARAM(edgeSoftness, params.edge.w), POST_PARAM(edgeStrength, params.edge.y));
     }
 
     return float4(color, 1.0);

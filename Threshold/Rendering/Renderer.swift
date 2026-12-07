@@ -78,6 +78,9 @@ actor Renderer {
     private let convolutionFilter = StereoConvolutionFilter()
     /// Whether the last frame was drawn by the foveated upscale.
     private var upscaleLandedLastFrame = false
+    /// This frame's edge outline is drawn by the physical-pixel pass, so the
+    /// scene's uniforms turn it off (see prepareFrameResources).
+    var sceneOmitsEdgeDetection = false
     private weak var retiringConvolutionSource: MTLTexture?
     private var convolutionAllocationRetryAfter: TimeInterval = 0
     nonisolated(unsafe) private var convolutionAllocationTask: Task<Void, Never>?
@@ -1001,6 +1004,7 @@ actor Renderer {
 
         let updateGameStateStart = CACurrentMediaTime()
         let updateGameStateTraceState = RenderTrace.begin("Update Game State")
+        sceneOmitsEdgeDetection = prepared.defersEdgeDetection
         self.updateGameState(drawable: drawable, settingsSnapshot: settingsSnapshot, evaluationTime: evaluatedFrame.timestamp)
         RenderTrace.end("Update Game State", updateGameStateTraceState)
         frameBreakdown.updateGameStateMs = (CACurrentMediaTime() - updateGameStateStart) * 1000.0
@@ -1230,7 +1234,11 @@ actor Renderer {
     private struct PreparedFrame {
         let frame: EvaluatedSceneFrame
         let pipeline: MTLRenderPipelineState
+        /// The physical-pixel pass: a convolution, the scene's edge outline,
+        /// or both.
         let convolution: PreparedConvolution?
+        /// The outline is drawn by `convolution`, not by the scene.
+        let defersEdgeDetection: Bool
     }
 
     /// A newly loaded scene waits for its exact pipeline and active effects.
@@ -1255,6 +1263,16 @@ actor Renderer {
         let spacing: Float = convolutionEffect.space == .rendered && upscaleLandedLastFrame
             && FoveatedUpscale.engages(upscale)
             ? max(1, 1 / Float(upscale)) : 1
+        // With Upscaling below 100% the edge outline moves out of the scene
+        // and into the physical-pixel pass, so it is measured in display
+        // pixels instead of being enlarged with the rendered image. At 100%
+        // the two are the same pixels and the scene draws it for free. The
+        // tap-list pass has no outline, and the scene keeps it while the
+        // pass's pipeline or source is not ready.
+        let scheme = frame.settings.colorSchemeParams
+        let edge = ViewportBlitParams.edge(
+            scheme, enabled: scheme.edgeDetectionEnabled != 0 && FoveatedUpscale.engages(upscale))
+        var defersEdgeDetection = false
         if convolutionEffect.isActive, convolutionEffect.usesTapList {
             let format = drawable.colorTextures[0].pixelFormat
             guard let effect = convolutionFilter.prepareTaps(convolutionEffect, spacing: spacing,
@@ -1264,21 +1282,27 @@ actor Renderer {
                   let source = prepareConvolutionSource(for: drawable) else { return nil }
             convolution = PreparedConvolution(effect: effect, pipeline: taps.pipeline,
                                               readsParameters: false, source: source)
-        } else if let effect = convolutionFilter.prepare(convolutionEffect, spacing: spacing) {
+        } else if let effect = convolutionFilter.prepare(convolutionEffect, spacing: spacing, edge: edge) {
             let format = drawable.colorTextures[0].pixelFormat
-            guard let effectPipeline = convolutionFilter.selection(for: effect, format: format,
-                bakingEnabled: frame.settings.bakeStableShaderParameters) else {
-                preparePostProcessing(format: format)
+            let convolves = effect.params.convolution.x > 0
+            let effectPipeline = convolutionFilter.selection(for: effect, format: format,
+                bakingEnabled: frame.settings.bakeStableShaderParameters)
+            if effectPipeline == nil { preparePostProcessing(format: format) }
+            if let effectPipeline, let source = prepareConvolutionSource(for: drawable) {
+                convolution = PreparedConvolution(effect: effect, pipeline: effectPipeline.pipeline,
+                                                  readsParameters: effectPipeline.readsParameters, source: source)
+                defersEdgeDetection = edge.x > 0
+            } else if convolves {
                 return nil
+            } else {
+                convolution = nil
             }
-            guard let source = prepareConvolutionSource(for: drawable) else { return nil }
-            convolution = PreparedConvolution(effect: effect, pipeline: effectPipeline.pipeline,
-                                              readsParameters: effectPipeline.readsParameters, source: source)
         } else {
             retireConvolutionSource()
             convolution = nil
         }
-        return PreparedFrame(frame: frame, pipeline: pipeline, convolution: convolution)
+        return PreparedFrame(frame: frame, pipeline: pipeline, convolution: convolution,
+                             defersEdgeDetection: defersEdgeDetection)
     }
 
     nonisolated static let pipelineArchivePurpose = "render"

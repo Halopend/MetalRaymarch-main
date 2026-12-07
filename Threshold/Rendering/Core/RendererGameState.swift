@@ -340,6 +340,7 @@ extension Renderer {
             // platform's fixed EDR headroom, 8-bit sRGB stays at SDR's 1.0.
             var colorSchemeParams = settingsSnapshot.colorSchemeParams
             colorSchemeParams.edrHeadroom = displayEDRHeadroom
+            if sceneOmitsEdgeDetection { colorSchemeParams.edgeDetectionEnabled = 0 }
 
             // Scale-relative safety bubble in METERS (the shared builder applies the
             // /effectiveScale correction). The retired "Shrink in Mixed" cap is

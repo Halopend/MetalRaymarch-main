@@ -15,25 +15,32 @@ final class StereoConvolutionFilter {
     private let tapFilter = ConvolutionTapFilter(.stereo)
     private var lastEffect: ConvolutionEffect?
     private var lastSpacing: Float = 1
+    private var lastEdge: SIMD4<Float> = .zero
     private var lastPreparedEffect: PreparedEffect?
     private var pipelines: [MTLPixelFormat: MTLRenderPipelineState] = [:]
 
     func preparedPipeline(for format: MTLPixelFormat) -> MTLRenderPipelineState? { pipelines[format] }
 
     /// The fixed-parameter form of a kernel that fits it (up to 5×5, summed).
-    /// `spacing` is the distance between taps in physical pixels.
-    func prepare(_ effect: ConvolutionEffect, spacing: Float = 1) -> PreparedEffect? {
-        if lastEffect == effect, lastSpacing == spacing { return lastPreparedEffect }
+    /// `spacing` is the distance between taps in physical pixels. `edge`
+    /// (ViewportBlitParams.edge) adds the scene's outline to the pass; with
+    /// no kernel the pass draws the outline alone.
+    func prepare(_ effect: ConvolutionEffect, spacing: Float = 1, edge: SIMD4<Float> = .zero) -> PreparedEffect? {
+        if lastEffect == effect, lastSpacing == spacing, lastEdge == edge { return lastPreparedEffect }
         lastEffect = effect
         lastSpacing = spacing
+        lastEdge = edge
         lastPreparedEffect = nil
-        guard effect.enabled, effect.strength > ConvolutionEffect.activationEpsilon,
-              !effect.usesTapList else { return nil }
-        let kernel = effect.parsedKernel
-        guard kernel.isValid else { return nil }
         var params = ViewportBlitParams()
-        params.convolution = SIMD4(1, effect.strength, Float(kernel.size), spacing)
-        params.setKernel(effect.resolvedWeights)
+        params.edge = edge
+        if effect.enabled, effect.strength > ConvolutionEffect.activationEpsilon {
+            let kernel = effect.parsedKernel
+            guard !effect.usesTapList, kernel.isValid else { return nil }
+            params.convolution = SIMD4(1, effect.strength, Float(kernel.size), spacing)
+            params.setKernel(effect.resolvedWeights)
+        } else if edge.x <= 0 {
+            return nil
+        }
         let prepared = PreparedEffect(params: params)
         lastPreparedEffect = prepared
         return prepared
