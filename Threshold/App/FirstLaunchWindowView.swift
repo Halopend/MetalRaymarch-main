@@ -1,6 +1,6 @@
 import SwiftUI
 import AVKit
-#if os(iOS)
+#if os(iOS) || os(visionOS)
 import MediaPlayer
 import UIKit
 #endif
@@ -276,7 +276,7 @@ struct FirstLaunchWindowView: View {
 
                 Divider()
 
-                #if os(iOS)
+                #if os(iOS) || os(visionOS)
                 OnboardingAppleMusicConnection(manager: appModel.appleMusicManager)
 
                 Divider()
@@ -833,7 +833,7 @@ private struct OnboardingTutorialVideoView: View {
     }
 }
 
-#if os(iOS)
+#if os(iOS) || os(visionOS)
 private struct OnboardingAppleMusicConnection: View {
     let manager: AppleMusicManager
     @Environment(\.openURL) private var openURL

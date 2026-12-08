@@ -275,7 +275,7 @@ enum ParameterValueText {
 
 /// Keeps a transient control surface open while one of the tool text fields
 /// has keyboard focus, the same way an active slider drag does.
-private struct MenuHoldWhileActive: ViewModifier {
+struct MenuHoldWhileActive: ViewModifier {
     @Environment(\.menuAdjustmentActions) private var menuActions
     let isActive: Bool
     @State private var isHolding = false

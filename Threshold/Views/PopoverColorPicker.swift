@@ -19,9 +19,7 @@ struct PopoverColorPicker: View {
     var swatchSize = CGSize(width: 28, height: 18)
     var onChanged: () -> Void = {}
 
-    @Environment(\.menuAdjustmentActions) private var menuActions
     @State private var isPresented = false
-    @State private var isHolding = false
 
     var body: some View {
         Button {
@@ -44,16 +42,9 @@ struct PopoverColorPicker: View {
             ColorPickerPanel(title: title, color: $color, onChanged: onChanged)
                 .presentationCompactAdaptation(.popover)
         }
-        .onChange(of: isPresented) { _, presented in setHolding(presented) }
-        .onDisappear { setHolding(false) }
-    }
-
-    /// Keeps the transient sidebar open while the popover is up, the same way
-    /// an active slider drag does.
-    private func setHolding(_ holding: Bool) {
-        guard holding != isHolding else { return }
-        isHolding = holding
-        if holding { menuActions.begin() } else { menuActions.end() }
+        // Keeps the transient sidebar open while the popover is up, the same
+        // way an active slider drag does.
+        .modifier(MenuHoldWhileActive(isActive: isPresented))
     }
 }
 

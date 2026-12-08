@@ -917,7 +917,14 @@ final class AnimationManager {
     
     /// Throttled snapshot of playhead for SwiftUI views (updated ~15Hz).
     /// Views should read this instead of `playhead` to avoid per-frame re-renders.
-    var uiPlayhead = AnimationPlayhead()
+    var uiPlayhead = AnimationPlayhead() {
+        didSet {
+            if uiPlayhead.state != observedPlaybackState { observedPlaybackState = uiPlayhead.state }
+        }
+    }
+    /// Play state on its own, so views that only ask `isPlaying` are not
+    /// invalidated by every throttled playhead tick.
+    private var observedPlaybackState: AnimationPlaybackState = .stopped
     @ObservationIgnored private var uiThrottleCounter: Int = 0
     private static let uiThrottleInterval: Int = 6   // update every ~6 frames ≈ 15Hz at 90fps
     
@@ -938,9 +945,9 @@ final class AnimationManager {
     private let minimumAttachedSongFadeVelocityScale: Double = 0.05
     
     /// Whether animation is currently playing.
-    /// Reads from observed `uiPlayhead` so SwiftUI correctly tracks state changes.
+    /// Reads the observed play state, which changes only on play/pause/stop.
     var isPlaying: Bool {
-        uiPlayhead.state == .playing
+        observedPlaybackState == .playing
     }
     
     // ═══════════════════════════════════════════════════════════════════════════
