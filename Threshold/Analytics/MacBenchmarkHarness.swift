@@ -24,9 +24,13 @@
 //    Job fields (all optional except scene; job value ?? defaults ?? built-in):
 //      frames(120) warmup(40) size("1920x1080") settleSeconds(2.5) shadows(bool)
 //      png(bool) qc({key:val}) params({"8":17}) ablate(int >=10)
+//      upscale(["spatial@0.5","temporal@0.5","resolve@1"]) preAA(bool)
+//      convolution({ConvolutionEffect}) orbitDeg(float) waitLiterals(bool)
+//    The last five default to the THRESHOLD_BENCHMARK_* variables of the same
+//    purpose, so one launch can A/B them job against job.
 //    "scene": "*" expands the job into one job per keyboard-switchable preset.
 //    Output: schemaVersion-2 JSON { meta..., jobs: [{name, scene, config,
-//    metrics: PerfSceneRecord, png}] }.
+//    metrics: PerfSceneRecord, upscale: [{spec, path, gpuMs…}], png}] }.
 //
 //  ENV MODE (legacy single-config; kept byte-compatible — perf-gate.sh uses it):
 //    THRESHOLD_BENCHMARK=1                 enable the harness (see BenchmarkMode)
@@ -36,6 +40,10 @@
 //    THRESHOLD_BENCHMARK_WARMUP=60         warmup frames per scene (discarded)
 //    THRESHOLD_BENCHMARK_SIZE=1920x1080    offscreen render resolution
 //    THRESHOLD_BENCHMARK_OUT=/path.json    output path (PerfRunRecord JSON)
+//    THRESHOLD_BENCHMARK_FORMAT=f16        draw into rgba16Float, the shipping view's
+//                                          format (default: the 8-bit sRGB target).
+//    THRESHOLD_BENCHMARK_FRAME_TIMES=1     plan mode: also write every measured
+//                                          frame's GPU time, in order (frameMs).
 //    THRESHOLD_BENCHMARK_QC=k=v,k=v        QualityConfig overrides applied after
 //                                          each scene load (see applyQCOverride).
 //    THRESHOLD_BENCHMARK_ANIMATION=name    deterministically play this animation
@@ -64,6 +72,10 @@
 //                                          after THRESHOLD_BENCHMARK_UPSCALE_FRAMES
 //                                          (default 16) frames; off@1 is the
 //                                          full-resolution frame through the resolve.
+//                                          resolve@1 times that full-resolution chain
+//                                          (scene pass + resolve, so an output
+//                                          filter's cost shows); off@1 times the
+//                                          scene pass alone.
 //    THRESHOLD_BENCHMARK_CONVOLUTION=json  a ConvolutionEffect applied to every
 //                                          job, e.g. {"enabled":true,"strength":1,
 //                                          "kernelSize":3,"kernelText":"0 -1 0 -1 5 -1 0 -1 0"}.
@@ -148,6 +160,11 @@ enum MacBenchmarkHarness {
         var qc: [String: Float]?
         var params: [String: Float]?
         var ablate: UInt32?
+        var upscale: [String]?
+        var preAA: Bool?
+        var convolution: ConvolutionEffect?
+        var orbitDeg: Float?
+        var waitLiterals: Bool?
     }
 
     struct BenchPlan: Decodable {
@@ -171,6 +188,15 @@ enum MacBenchmarkHarness {
         var qc: [(String, Float)]
         var params: [(Int, Float)]
         var ablate: UInt32?
+        /// "mode@scale" entries timed after the native measurement.
+        var upscale: [String]
+        /// nil = the Antialiasing setting; otherwise the pre-upscale pass pinned.
+        var preAA: Bool?
+        /// nil = the scene's own convolution.
+        var convolution: ConvolutionEffect?
+        /// Model rotation per frame, in degrees; nil = a still camera.
+        var orbitDeg: Float?
+        var waitLiterals: Bool
     }
 
     struct BenchJobConfigEcho: Codable {
@@ -183,6 +209,29 @@ enum MacBenchmarkHarness {
         var qc: [String: Float]
         var params: [String: Float]
         var ablate: UInt32?
+        var upscale: [String]? = nil
+        var preAA: Bool? = nil
+        var convolution: ConvolutionEffect? = nil
+        var orbitDeg: Float? = nil
+        var waitLiterals: Bool? = nil
+    }
+
+    /// One timed "mode@scale" of the upscale chain.
+    struct BenchUpscaleResult: Codable {
+        var spec: String
+        /// What ran: Direct, Spatial, Temporal, Basic, with a note when a pass
+        /// was still compiling.
+        var path: String
+        var inputWidth: Int
+        var inputHeight: Int
+        var frames: Int
+        var gpuMsAvg: Double
+        var gpuMsMin: Double
+        var gpuMsP50: Double
+        var gpuMsP95: Double
+        var gpuMsMax: Double
+        /// Every measured frame in order, with THRESHOLD_BENCHMARK_FRAME_TIMES=1.
+        var frameMs: [Double]? = nil
     }
 
     struct BenchJobResult: Codable {
@@ -190,6 +239,11 @@ enum MacBenchmarkHarness {
         var scene: String
         var config: BenchJobConfigEcho
         var metrics: PerfSceneRecord
+        var upscale: [BenchUpscaleResult]? = nil
+        /// The native measurement's frames in order, with THRESHOLD_BENCHMARK_FRAME_TIMES=1.
+        var frameMs: [Double]? = nil
+        /// Measured frames drawn with the parameter-literal pipeline.
+        var literalFrames: Int? = nil
         var png: String?
     }
 
@@ -222,6 +276,8 @@ enum MacBenchmarkHarness {
         var buildNumber: String
         var deviceModel: String
         var osVersion: String
+        var colorFormat: String? = nil
+        var buildConfiguration: String? = nil
         var jobs: [BenchJobResult]
     }
 
@@ -238,6 +294,7 @@ enum MacBenchmarkHarness {
             case "distanceLODStrength":          qc.distanceLODStrength = v
             case "overRelaxationMax":            qc.overRelaxationMax = v
             case "smartAdvanceEnabled":          qc.smartAdvanceEnabled = v != 0
+            case "coneCoverageAAEnabled":        qc.coneCoverageAAEnabled = v != 0
             case "bakeStableShaderParameters":   qc.bakeStableShaderParameters = v != 0
             case "boundingSphereSkipEnabled":    qc.boundingSphereSkipEnabled = v != 0
             case "zoomFogCompensationEnabled":   qc.zoomFogCompensationEnabled = v != 0
@@ -261,6 +318,17 @@ enum MacBenchmarkHarness {
         }
         settings.qualityConfig = qc
         log("  applied QC override \(pairs.map { "\($0.0)=\($0.1)" }.joined(separator: ","))")
+    }
+
+    private static let recordsFrameTimes =
+        ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_FRAME_TIMES"] == "1"
+
+    private static var buildConfigurationName: String {
+        #if DEBUG
+        "Debug"
+        #else
+        "Release"
+        #endif
     }
 
     private static func log(_ s: String) {
@@ -312,6 +380,30 @@ enum MacBenchmarkHarness {
                       qcOverride: qcOverride)
     }
 
+    /// The per-job axes the THRESHOLD_BENCHMARK_* variables set for a whole launch.
+    private struct EnvJobAxes {
+        var upscale: [String]
+        var preAA: Bool?
+        var convolution: ConvolutionEffect?
+        var orbitDeg: Float?
+        var waitLiterals: Bool
+
+        @MainActor static let current: EnvJobAxes = {
+            let env = ProcessInfo.processInfo.environment
+            var convolution: ConvolutionEffect?
+            if let json = env["THRESHOLD_BENCHMARK_CONVOLUTION"] {
+                convolution = try? JSONDecoder().decode(ConvolutionEffect.self, from: Data(json.utf8))
+                if convolution == nil { log("WARN THRESHOLD_BENCHMARK_CONVOLUTION is not a ConvolutionEffect") }
+            }
+            return EnvJobAxes(
+                upscale: (env["THRESHOLD_BENCHMARK_UPSCALE"] ?? "").split(separator: ",").map(String.init),
+                preAA: env["THRESHOLD_BENCHMARK_PREAA"].map { $0 != "0" },
+                convolution: convolution,
+                orbitDeg: env["THRESHOLD_BENCHMARK_ORBIT_DEG"].flatMap(Float.init),
+                waitLiterals: env["THRESHOLD_BENCHMARK_WAIT_LITERALS"] == "1")
+        }()
+    }
+
     /// Resolve a plan's job specs against its defaults and the built-in defaults,
     /// expanding `"scene": "*"` into one job per keyboard-switchable preset.
     private static func resolveJobs(_ plan: BenchPlan, allScenes: [String]) -> [ResolvedJob] {
@@ -343,13 +435,21 @@ enum MacBenchmarkHarness {
                     qc: qc.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                     params: params.sorted { $0.key < $1.key }
                         .compactMap { k, v in Int(k).map { ($0, v) } },
-                    ablate: spec.ablate ?? d?.ablate))
+                    ablate: spec.ablate ?? d?.ablate,
+                    upscale: spec.upscale ?? d?.upscale ?? EnvJobAxes.current.upscale,
+                    preAA: spec.preAA ?? d?.preAA ?? EnvJobAxes.current.preAA,
+                    convolution: spec.convolution ?? d?.convolution ?? EnvJobAxes.current.convolution,
+                    orbitDeg: spec.orbitDeg ?? d?.orbitDeg ?? EnvJobAxes.current.orbitDeg,
+                    waitLiterals: spec.waitLiterals ?? d?.waitLiterals ?? EnvJobAxes.current.waitLiterals))
             }
         }
         return out
     }
 
     // MARK: - Run
+
+    /// The colour target of this launch, echoed into plan results.
+    private static var benchColorFormatName = "bgra8Unorm_srgb"
 
     static func run(appModel: AppModel) async {
         appModel.presetManager.refreshBundledPresets()
@@ -360,22 +460,34 @@ enum MacBenchmarkHarness {
 
         guard let device = MTLCreateSystemDefaultDevice() else { log("FATAL no Metal device"); exit(2) }
 
+        // The shipping Mac and iOS view draws into rgba16Float; the harness
+        // kept the 8-bit target its baselines were recorded with. "f16" times
+        // (and captures) the shipping format, which also puts the MetalFX
+        // spatial scaler in the HDR mode a real frame uses.
+        let colorFormat: MTLPixelFormat =
+            ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_FORMAT"] == "f16" ? .rgba16Float : .bgra8Unorm_srgb
+        benchColorFormatName = colorFormat == .rgba16Float ? "rgba16Float" : "bgra8Unorm_srgb"
         let layer = CAMetalLayer()
         layer.device = device
-        layer.pixelFormat = .bgra8Unorm_srgb
+        layer.pixelFormat = colorFormat
         let inputController = ViewportInputAccumulator()
         guard let renderer = ViewportRenderer(
             device: device,
             appModel: appModel,
             inputController: inputController,
             metalLayer: layer,
-            colorPixelFormat: .bgra8Unorm_srgb,
+            colorPixelFormat: colorFormat,
             depthPixelFormat: .depth32Float,
             clearColor: MTLClearColor(red: 0.005, green: 0.006, blue: 0.008, alpha: 1.0)) else {
             log("FATAL renderer init failed"); exit(3)
         }
 
-        // Mirror the view's Coordinator so embedded-DE (.threshfx) scenes compile.
+        // Mirror the view's Coordinator so embedded-DE (.threshfx) scenes and
+        // custom surface effects compile. Without the surface-effect preparer a
+        // scene that carries one never applies, and the job would time the
+        // scene loaded before it.
+        appModel.prepareSurfaceEffectHandler =
+            renderer.surfaceEffectPreparer(renderSettings: appModel.renderSettings)
         appModel.activateEmbeddedFormulaHandler =
             renderer.embeddedFormulaActivator(renderSettings: appModel.renderSettings)
         appModel.forceShaderRecompileHandler = renderer.shaderRecompiler(appModel: appModel)
@@ -632,6 +744,7 @@ enum MacBenchmarkHarness {
         // no-op, not a reset).
         var lastPinnedShadows: Bool?
         var lastPinnedQC: [(String, Float)] = []
+        var lastPinnedConvolution: ConvolutionEffect?
         for job in jobs {
             guard let preset = resolvePreset(named: job.scene, in: all) else {
                 log("WARN scene not found: '\(job.scene)' — job '\(job.name)' skipped. Available: "
@@ -647,8 +760,12 @@ enum MacBenchmarkHarness {
                                         previousQC: lastPinnedQC,
                                         currentShadows: job.shadows,
                                         currentQC: job.qc)
+                // A convolution override replaces the scene's own; only a
+                // reload brings that back for a job that pins none.
+                || (lastPinnedConvolution != nil && job.convolution == nil)
             lastPinnedShadows = job.shadows
             lastPinnedQC = job.qc
+            lastPinnedConvolution = job.convolution
             if let record = await measure(job: job, preset: preset, reload: needsLoad,
                                           appModel: appModel, renderer: renderer, settings: settings,
                                           pngDir: job.png ? pngDir : nil) {
@@ -671,6 +788,8 @@ enum MacBenchmarkHarness {
             buildNumber: BuildStamp.buildNumber,
             deviceModel: BuildStamp.deviceModel,
             osVersion: BuildStamp.osVersion,
+            colorFormat: benchColorFormatName,
+            buildConfiguration: buildConfigurationName,
             jobs: results)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -711,26 +830,33 @@ enum MacBenchmarkHarness {
             + "frames=\(job.frames) warmup=\(job.warmup)\(reload ? "" : " (scene cached)")")
         if reload {
             appModel.loadStaticScene(preset)
-            // Let the (snapped) apply + any embedded-DE compile + the renderer's
-            // exponential camera smoothers settle before warmup.
+            // The load compiles an embedded formula or surface effect before it
+            // applies, which can outlast any fixed sleep. Wait for the load
+            // itself, then confirm this scene is the one in effect: a job must
+            // never time whatever the previous job left on screen.
+            await appModel.staticSceneLoadTask?.value
+            guard appModel.activeResetPreset?.id == preset.id else {
+                log("FATAL scene '\(job.scene)' did not apply (active: '\(appModel.activeResetPreset?.name ?? "none")') — job '\(job.name)' skipped")
+                return nil
+            }
+            // Let the (snapped) apply + the renderer's exponential camera
+            // smoothers settle before warmup.
             try? await Task.sleep(for: .seconds(job.settleSeconds))
         }
 
         // Re-pin every config axis after the scene's own values applied.
         if let s = job.shadows { settings.shadowsEnabled = s; log("  forced shadows=\(s)") }
         applyQCOverride(job.qc, to: settings)
-        if let json = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_CONVOLUTION"] {
-            if let effect = try? JSONDecoder().decode(ConvolutionEffect.self, from: Data(json.utf8)) {
-                settings.convolutionEffect = effect
-                let applied = settings.convolutionEffect
-                log("  convolution \(applied.kernelSize)x\(applied.kernelSize) active=\(applied.isActive) "
-                    + "taps=\(applied.usesTapList ? applied.taps.count : applied.kernelSize * applied.kernelSize) "
-                    + "combine=\(applied.combine.rawValue)"
-                    + (applied.parsedKernel.error.map { " ERROR \($0)" } ?? ""))
-            } else {
-                log("  WARN THRESHOLD_BENCHMARK_CONVOLUTION is not a ConvolutionEffect")
-            }
+        if let effect = job.convolution {
+            settings.convolutionEffect = effect
+            let applied = settings.convolutionEffect
+            log("  convolution \(applied.kernelSize)x\(applied.kernelSize) active=\(applied.isActive) "
+                + "taps=\(applied.usesTapList ? applied.taps.count : applied.kernelSize * applied.kernelSize) "
+                + "combine=\(applied.combine.rawValue)"
+                + (applied.parsedKernel.error.map { " ERROR \($0)" } ?? ""))
         }
+        ViewportRenderer.benchForcedAntialias = job.preAA
+        if let preAA = job.preAA { log("  forced pre-upscale antialiasing=\(preAA)") }
         if ViewportRenderer.benchDeviceParity {
             // visionOS starts every scene that does not author the bubble with
             // it ON (SafetyBubbleConfig.defaultEnabled); desktop defaults to off.
@@ -792,7 +918,7 @@ enum MacBenchmarkHarness {
         // captured) whichever pipeline happened to be live, so identical builds
         // reported two different step counts, GPU times and PNGs.
         let specializedDeadline = CACurrentMediaTime() + 120
-        let waitForLiterals = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_WAIT_LITERALS"] == "1"
+        let waitForLiterals = job.waitLiterals
             && !ViewportRenderer.benchSkipsConstant("parameterLiterals")
             && settings.qualityConfig.bakeStableShaderParameters
         var specializationFrames = 0
@@ -811,13 +937,12 @@ enum MacBenchmarkHarness {
 
         // Optional camera motion: a fixed model rotation per frame, so the pose
         // of every frame (and of the capture) is the same in every launch.
-        let orbitStep = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_ORBIT_DEG"]
-            .flatMap(Float.init).map { simd_quatf(angle: $0 * .pi / 180, axis: SIMD3<Float>(0, 1, 0)) }
+        let orbitStep = job.orbitDeg.map { simd_quatf(angle: $0 * .pi / 180, axis: SIMD3<Float>(0, 1, 0)) }
         func advanceOrbit() {
             guard let orbitStep else { return }
             settings.worldRotation = simd_normalize(orbitStep * settings.worldRotation)
         }
-        if orbitStep != nil { log("  orbit \(ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_ORBIT_DEG"] ?? "")° per frame") }
+        if let orbitDeg = job.orbitDeg { log("  orbit \(orbitDeg)° per frame") }
 
         for _ in 0..<job.warmup {
             advanceOrbit()
@@ -872,43 +997,58 @@ enum MacBenchmarkHarness {
                        missStepSum / Double(allRayStepN), rec.gpuMsMin))
         }
 
-        // THRESHOLD_BENCHMARK_UPSCALE: time the shipping upscale chain for each
-        // "mode@scale" at this job's output size.
-        for spec in (ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_UPSCALE"] ?? "").split(separator: ",") {
+        // Time the shipping upscale chain for each "mode@scale" at this job's
+        // output size. "resolve" is Off with the resolve pass in the timing.
+        var upscaleResults: [BenchUpscaleResult] = []
+        for spec in job.upscale {
             let parts = spec.split(separator: "@")
+            let throughResolve = parts.first == "resolve"
             guard parts.count == 2, let scale = Float(parts[1]),
-                  let mode = MetalFXModeSetting.Mode(rawValue: String(parts[0])) else {
-                log("  WARN bad upscale spec '\(spec)' (want temporal|spatial|off@scale)")
+                  let mode = throughResolve ? .off : MetalFXModeSetting.Mode(rawValue: String(parts[0])) else {
+                log("  WARN bad upscale spec '\(spec)' (want temporal|spatial|off|resolve@scale)")
                 continue
             }
             let wanted = mode == .off || scale >= 0.985 ? "Direct" : mode.title
-            // Scalers build in the background; wait for the requested path.
+            func frame() -> (gpuMs: Double, path: String, inputWidth: Int, inputHeight: Int)? {
+                renderer.renderUpscaleBenchmarkFrame(appModel: appModel, width: job.width, height: job.height,
+                                                     mode: mode, scale: scale, throughResolve: throughResolve)
+            }
+            // Scalers and the passes around them build in the background; wait
+            // for the requested path with nothing still compiling.
             let ready = CACurrentMediaTime() + 30
             var path = ""
             repeat {
-                path = renderer.renderUpscaleBenchmarkFrame(appModel: appModel, width: job.width, height: job.height,
-                                                            mode: mode, scale: scale)?.path ?? ""
+                path = frame()?.path ?? ""
                 if path == wanted { break }
                 try? await Task.sleep(for: .milliseconds(50))
             } while CACurrentMediaTime() < ready
             for _ in 0..<job.warmup {
                 advanceOrbit()
-                _ = renderer.renderUpscaleBenchmarkFrame(appModel: appModel, width: job.width, height: job.height,
-                                                         mode: mode, scale: scale)
+                _ = frame()
             }
             var times: [Double] = []
+            var series: [Double] = []
+            var inputSize = (width: 0, height: 0)
             for _ in 0..<job.frames {
                 advanceOrbit()
-                if let m = renderer.renderUpscaleBenchmarkFrame(appModel: appModel, width: job.width, height: job.height,
-                                                                mode: mode, scale: scale), m.gpuMs > 0 {
+                if let m = frame(), m.gpuMs > 0 {
                     times.append(m.gpuMs)
+                    series.append(m.gpuMs)
                     path = m.path
+                    inputSize = (m.inputWidth, m.inputHeight)
                 }
             }
             times.sort()
             let avg = times.reduce(0, +) / Double(max(times.count, 1))
-            log(String(format: "  upscale %@ → path %@  gpu avg %.2fms  min %.2fms  p95 %.2fms  (%d frames)",
-                       String(spec), path, avg, times.first ?? 0, percentile(times, 0.95), times.count))
+            if path != wanted { log("  WARN upscale \(spec) measured path '\(path)', wanted '\(wanted)'") }
+            log(String(format: "  upscale %@ → path %@  %dx%d  gpu avg %.2fms  min %.2fms  p95 %.2fms  (%d frames)",
+                       String(spec), path, inputSize.width, inputSize.height,
+                       avg, times.first ?? 0, percentile(times, 0.95), times.count))
+            upscaleResults.append(BenchUpscaleResult(
+                spec: spec, path: path, inputWidth: inputSize.width, inputHeight: inputSize.height,
+                frames: times.count, gpuMsAvg: avg, gpuMsMin: times.first ?? 0,
+                gpuMsP50: percentile(times, 0.5), gpuMsP95: percentile(times, 0.95), gpuMsMax: times.last ?? 0,
+                frameMs: recordsFrameTimes ? series : nil))
             if let dir = pngDir {
                 settings.benchFreezeAnimationPhases()
                 let frames = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_UPSCALE_FRAMES"].flatMap(Int.init) ?? 16
@@ -958,8 +1098,16 @@ enum MacBenchmarkHarness {
                 shadows: job.shadows,
                 qc: Dictionary(uniqueKeysWithValues: job.qc),
                 params: Dictionary(uniqueKeysWithValues: job.params.map { (String($0.0), $0.1) }),
-                ablate: job.ablate),
+                ablate: job.ablate,
+                upscale: job.upscale.isEmpty ? nil : job.upscale,
+                preAA: job.preAA,
+                convolution: job.convolution,
+                orbitDeg: job.orbitDeg,
+                waitLiterals: job.waitLiterals),
             metrics: rec,
+            upscale: upscaleResults.isEmpty ? nil : upscaleResults,
+            frameMs: recordsFrameTimes ? gpu : nil,
+            literalFrames: literalFrames,
             png: pngPath)
     }
 
@@ -1011,7 +1159,12 @@ enum MacBenchmarkHarness {
                 png: cfg.pngDir != nil,
                 qc: cfg.qcOverride,
                 params: cfg.paramOverride,
-                ablate: nil)
+                ablate: nil,
+                upscale: EnvJobAxes.current.upscale,
+                preAA: EnvJobAxes.current.preAA,
+                convolution: EnvJobAxes.current.convolution,
+                orbitDeg: EnvJobAxes.current.orbitDeg,
+                waitLiterals: EnvJobAxes.current.waitLiterals)
             if let r = await measure(job: job, preset: preset, reload: true,
                                      appModel: appModel, renderer: renderer, settings: settings,
                                      pngDir: cfg.pngDir) {
@@ -1032,7 +1185,7 @@ enum MacBenchmarkHarness {
     private static func writePNG(bytes: Data, width: Int, height: Int, bytesPerRow: Int, to path: String) -> Bool {
         guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
               let provider = CGDataProvider(data: bytes as CFData) else { return false }
-        // The offscreen target is bgra8Unorm_srgb → byteOrder32Little + skip-first alpha.
+        // Captures arrive as sRGB BGRA8 (benchReadBGRA8) → byteOrder32Little + skip-first alpha.
         let bitmapInfo = CGBitmapInfo(rawValue:
             CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         guard let cg = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,

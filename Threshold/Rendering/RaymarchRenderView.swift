@@ -879,13 +879,14 @@ final class ViewportRenderer {
     func renderUpscaleBenchmarkFrame(appModel: AppModel, width: Int, height: Int,
                                      mode: MetalFXModeSetting.Mode, scale: Float,
                                      capture: MTLTexture? = nil,
-                                     passWaitDeadline: CFTimeInterval? = nil)
-        -> (gpuMs: Double, path: String)? {
+                                     passWaitDeadline: CFTimeInterval? = nil,
+                                     throughResolve: Bool = false)
+        -> (gpuMs: Double, path: String, inputWidth: Int, inputHeight: Int)? {
         guard width > 0, height > 0, let blitPipelineState else { return nil }
         let direct = mode == .off || scale >= 0.985
-        if direct, capture == nil {
+        if direct, capture == nil, !throughResolve {
             return renderBenchmarkFrame(appModel: appModel, width: width, height: height)
-                .map { ($0.gpuMs, "Direct") }
+                .map { ($0.gpuMs, "Direct", width, height) }
         }
         drawableSize = CGSize(width: width, height: height)
         if capture == nil, benchUpscaleOutput?.width != width || benchUpscaleOutput?.height != height {
@@ -1040,7 +1041,9 @@ final class ViewportRenderer {
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
         guard commandBuffer.status == .completed else { return nil }
-        return (max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0), reportedPath)
+        let rendered = temporal?.color ?? spatial?.color
+        return (max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0), reportedPath,
+                rendered?.width ?? width, rendered?.height ?? height)
     }
 
     /// Visual check of the shipping upscale chain: the image
@@ -1071,13 +1074,50 @@ final class ViewportRenderer {
                                                           passWaitDeadline: passWaitDeadline) else { return nil }
             path = frame.path
         }
-        let bytesPerRow = width * 4
-        var data = Data(count: bytesPerRow * height)
-        data.withUnsafeMutableBytes { raw in
-            color.getBytes(raw.baseAddress!, bytesPerRow: bytesPerRow,
-                           from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return (Self.benchReadBGRA8(color), width * 4, path)
+    }
+
+    /// A capture target's pixels as sRGB BGRA8 rows, whatever its format, so
+    /// the harness writes the same kind of PNG for the 8-bit target and for
+    /// the float target the shipping view draws into (values above display
+    /// white clip, as an SDR screenshot would).
+    private static func benchReadBGRA8(_ texture: MTLTexture) -> Data {
+        let width = texture.width, height = texture.height
+        let region = MTLRegionMake2D(0, 0, width, height)
+        var data = Data(count: width * 4 * height)
+        guard texture.pixelFormat == .rgba16Float else {
+            data.withUnsafeMutableBytes { raw in
+                texture.getBytes(raw.baseAddress!, bytesPerRow: width * 4, from: region, mipmapLevel: 0)
+            }
+            return data
         }
-        return (data, bytesPerRow, path)
+        // Half-float bit pattern -> sRGB-encoded byte.
+        let encoded = [UInt8](unsafeUninitializedCapacity: 65536) { table, count in
+            for bits in 0..<65536 {
+                let linear = Float(Float16(bitPattern: UInt16(bits)))
+                let clamped = linear.isNaN ? 0 : min(max(linear, 0), 1)
+                let srgb = clamped <= 0.0031308 ? clamped * 12.92 : 1.055 * powf(clamped, 1 / 2.4) - 0.055
+                table[bits] = UInt8((srgb * 255).rounded())
+            }
+            count = 65536
+        }
+        var halves = [UInt16](repeating: 0, count: width * 4 * height)
+        halves.withUnsafeMutableBytes { raw in
+            texture.getBytes(raw.baseAddress!, bytesPerRow: width * 8, from: region, mipmapLevel: 0)
+        }
+        data.withUnsafeMutableBytes { raw in
+            let out = raw.bindMemory(to: UInt8.self)
+            halves.withUnsafeBufferPointer { source in
+                for pixel in 0..<(width * height) {
+                    let i = pixel * 4
+                    out[i] = encoded[Int(source[i + 2])]
+                    out[i + 1] = encoded[Int(source[i + 1])]
+                    out[i + 2] = encoded[Int(source[i])]
+                    out[i + 3] = 255
+                }
+            }
+        }
+        return data
     }
 
     /// Visual-verification path: renders one frame into a CPU-readable `.shared`
@@ -1114,13 +1154,7 @@ final class ViewportRenderer {
             try? await Task.sleep(for: .milliseconds(50))
         }
 
-        let bytesPerRow = width * 4
-        var data = Data(count: bytesPerRow * height)
-        data.withUnsafeMutableBytes { raw in
-            color.getBytes(raw.baseAddress!, bytesPerRow: bytesPerRow,
-                           from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        }
-        return (data, bytesPerRow)
+        return (Self.benchReadBGRA8(color), width * 4)
     }
 
     func draw(appModel: AppModel) {
@@ -1981,9 +2015,9 @@ final class ViewportRenderer {
     /// Antialiasing setting). Temporal upscaling antialiases through its
     /// jitter and measured slightly worse with this pass in front of it.
     static var antialiasesUpscale: Bool { benchForcedAntialias ?? MetalFXModeSetting.antialiasesUpscale }
-    /// THRESHOLD_BENCHMARK_PREAA=0|1 pins the pass for harness A/Bs.
-    private static let benchForcedAntialias: Bool? =
-        ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_PREAA"].map { $0 != "0" }
+    /// Pins the pass for harness A/Bs (THRESHOLD_BENCHMARK_PREAA=0|1, or a
+    /// plan job's `preAA`). Always nil outside the harness.
+    nonisolated(unsafe) static var benchForcedAntialias: Bool?
 
     /// What happens to the low-resolution image between the scene pass and a
     /// single-frame scaler: the scene is drawn into `sceneColor` instead of

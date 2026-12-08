@@ -1,0 +1,70 @@
+{
+ "_about": "Vision Pro proxy: one eye at 1888x1792 with the visionOS shadow/AO tier baked (run with --env THRESHOLD_BENCHMARK_DEVICE_PARITY=1) and the headset's default spatial@0.5. No foveation, no stereo, Mac GPU: it ranks changes; the headset number comes from the in-app sweep.",
+ "defaults": {
+  "frames": 90,
+  "warmup": 30,
+  "size": "1888x1792",
+  "png": true,
+  "waitLiterals": true,
+  "orbitDeg": 0.1
+ },
+ "stage": [],
+ "jobs": [
+  {
+   "name": "visionProxy/Start",
+   "scene": "Start",
+   "upscale": [
+    "spatial@0.5",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "visionProxy/Twilight Mandelbox",
+   "scene": "Twilight Mandelbox",
+   "upscale": [
+    "spatial@0.5",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "visionProxy/Pseudo Knightyan",
+   "scene": "Pseudo Knightyan",
+   "upscale": [
+    "spatial@0.5",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "visionProxy/Crystal Palace",
+   "scene": "Crystal Palace",
+   "upscale": [
+    "spatial@0.5",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "visionProxy/Balanced",
+   "scene": "Balanced",
+   "upscale": [
+    "spatial@0.5",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "visionProxy/Cross Stem",
+   "scene": "Cross Stem",
+   "upscale": [
+    "spatial@0.5",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "visionProxy/Simple Scene",
+   "scene": "Simple Scene",
+   "upscale": [
+    "spatial@0.5",
+    "spatial@0.33"
+   ]
+  }
+ ]
+}

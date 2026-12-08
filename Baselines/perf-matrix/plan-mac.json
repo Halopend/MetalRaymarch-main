@@ -1,0 +1,288 @@
+{
+ "_about": "Mac benchmark matrix (Scripts/perf_matrix.py). mac1080/macPanel: every scene at 1080p and at the M1 Pro panel size, native plus the Mac default (temporal@0.33) and spatial. aa-*: the pre-upscale antialiasing pass off, and cone-coverage antialiasing on. scale/conv*: render scale and output convolution. iosProxy: an iPhone-sized portrait target with the iOS default (spatial@0.25), timed on this Mac's GPU, so it ranks changes and is not an iPhone frame time.",
+ "defaults": {
+  "frames": 90,
+  "warmup": 30,
+  "size": "1920x1080",
+  "png": true,
+  "waitLiterals": true,
+  "orbitDeg": 0.1
+ },
+ "stage": [],
+ "jobs": [
+  {
+   "name": "mac1080/Start",
+   "scene": "Start",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "mac1080/Twilight Mandelbox",
+   "scene": "Twilight Mandelbox",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "mac1080/Pseudo Knightyan",
+   "scene": "Pseudo Knightyan",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "mac1080/Crystal Palace",
+   "scene": "Crystal Palace",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "mac1080/Balanced",
+   "scene": "Balanced",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "mac1080/Cross Stem",
+   "scene": "Cross Stem",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "mac1080/Simple Scene",
+   "scene": "Simple Scene",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "macPanel/Start",
+   "scene": "Start",
+   "size": "3024x1964",
+   "frames": 60,
+   "warmup": 20,
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "macPanel/Twilight Mandelbox",
+   "scene": "Twilight Mandelbox",
+   "size": "3024x1964",
+   "frames": 60,
+   "warmup": 20,
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "macPanel/Pseudo Knightyan",
+   "scene": "Pseudo Knightyan",
+   "size": "3024x1964",
+   "frames": 60,
+   "warmup": 20,
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "macPanel/Crystal Palace",
+   "scene": "Crystal Palace",
+   "size": "3024x1964",
+   "frames": 60,
+   "warmup": 20,
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "macPanel/Balanced",
+   "scene": "Balanced",
+   "size": "3024x1964",
+   "frames": 60,
+   "warmup": 20,
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "macPanel/Cross Stem",
+   "scene": "Cross Stem",
+   "size": "3024x1964",
+   "frames": 60,
+   "warmup": 20,
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "macPanel/Simple Scene",
+   "scene": "Simple Scene",
+   "size": "3024x1964",
+   "frames": 60,
+   "warmup": 20,
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "aa-off/Start",
+   "scene": "Start",
+   "preAA": false,
+   "upscale": [
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "aa-cone/Start",
+   "scene": "Start",
+   "qc": {
+    "coneCoverageAAEnabled": 1
+   },
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "aa-off/Cross Stem",
+   "scene": "Cross Stem",
+   "preAA": false,
+   "upscale": [
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "aa-cone/Cross Stem",
+   "scene": "Cross Stem",
+   "qc": {
+    "coneCoverageAAEnabled": 1
+   },
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "scale/Start",
+   "scene": "Start",
+   "upscale": [
+    "temporal@0.5",
+    "spatial@0.5",
+    "temporal@0.67",
+    "resolve@1"
+   ]
+  },
+  {
+   "name": "conv3/Start",
+   "scene": "Start",
+   "upscale": [
+    "resolve@1",
+    "temporal@0.33"
+   ],
+   "convolution": {
+    "enabled": true,
+    "strength": 0.8,
+    "kernelSize": 3,
+    "kernelText": "0 -1 0\n-1 5 -1\n0 -1 0"
+   }
+  },
+  {
+   "name": "conv15/Start",
+   "scene": "Start",
+   "upscale": [
+    "resolve@1",
+    "temporal@0.33"
+   ],
+   "convolution": {
+    "enabled": true,
+    "strength": 1,
+    "kernelSize": 15,
+    "symmetric": true,
+    "normalizeWeights": true,
+    "kernelText": "1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1"
+   }
+  },
+  {
+   "name": "iosProxy/Start",
+   "scene": "Start",
+   "size": "1320x2868",
+   "frames": 60,
+   "warmup": 20,
+   "upscale": [
+    "spatial@0.25"
+   ]
+  },
+  {
+   "name": "iosProxy-aa-off/Start",
+   "scene": "Start",
+   "size": "1320x2868",
+   "frames": 60,
+   "warmup": 20,
+   "preAA": false,
+   "upscale": [
+    "spatial@0.25"
+   ]
+  },
+  {
+   "name": "iosProxy/Balanced",
+   "scene": "Balanced",
+   "size": "1320x2868",
+   "frames": 60,
+   "warmup": 20,
+   "upscale": [
+    "spatial@0.25"
+   ]
+  },
+  {
+   "name": "iosProxy-aa-off/Balanced",
+   "scene": "Balanced",
+   "size": "1320x2868",
+   "frames": 60,
+   "warmup": 20,
+   "preAA": false,
+   "upscale": [
+    "spatial@0.25"
+   ]
+  },
+  {
+   "name": "iosProxy/Cross Stem",
+   "scene": "Cross Stem",
+   "size": "1320x2868",
+   "frames": 60,
+   "warmup": 20,
+   "upscale": [
+    "spatial@0.25"
+   ]
+  },
+  {
+   "name": "iosProxy-aa-off/Cross Stem",
+   "scene": "Cross Stem",
+   "size": "1320x2868",
+   "frames": 60,
+   "warmup": 20,
+   "preAA": false,
+   "upscale": [
+    "spatial@0.25"
+   ]
+  }
+ ]
+}
