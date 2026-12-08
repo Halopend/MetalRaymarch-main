@@ -74,9 +74,10 @@ enum RenderPrecompute {
     /// asymmetry shifts only the frustum center, not this per-pixel size), so one
     /// pixel's angular size is `2·tan(fovY/2) / viewportHeight`.
     static func coneMarchScale(strength: Float,
+                               sceneEnabled: Bool,
                                projection: matrix_float4x4,
                                viewportHeight: Float) -> Float {
-        guard ConeMarchingSwitch.isEnabled else { return 0 }
+        guard sceneEnabled, ConeMarchingSwitch.isEnabled else { return 0 }
         let s = strength.clamped(to: 0.0...QualityConfig.maximumConeMarchStrength)
         guard s > 0, viewportHeight > 1 else { return 0 }
         let cotHalfFovY = abs(projection.columns.1.y)   // = 1 / tan(fovY/2)
@@ -284,7 +285,9 @@ enum RenderPrecompute {
 
 
 /// Global Cone Marching on/off. Overrides every scene's authored strength:
-/// while off the renderer marches as if strength were 0. Persisted and
+/// while off the renderer marches as if strength were 0. A scene can also
+/// opt out on its own (`SceneQualityValues.coneMarchingEnabled`); either
+/// one being off disables it. Persisted and
 /// observable (Acceleration card + Quick Toggles); the render thread reads
 /// the plain `isEnabled` mirror.
 @Observable

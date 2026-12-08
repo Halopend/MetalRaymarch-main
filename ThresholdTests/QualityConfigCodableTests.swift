@@ -275,15 +275,24 @@ struct QualityConfigCodableTests {
         )
         let formerMaximum = RenderPrecompute.coneMarchScale(
             strength: 1,
+            sceneEnabled: true,
             projection: projection,
             viewportHeight: 1_000
         )
         let extendedMaximum = RenderPrecompute.coneMarchScale(
             strength: 2,
+            sceneEnabled: true,
             projection: projection,
             viewportHeight: 1_000
         )
         #expect(abs(extendedMaximum - formerMaximum * 2) < 1e-8)
+        let sceneDisabled = RenderPrecompute.coneMarchScale(
+            strength: 2,
+            sceneEnabled: false,
+            projection: projection,
+            viewportHeight: 1_000
+        )
+        #expect(sceneDisabled == 0)
     }
 
     @Test("render quality rejects non-finite values")

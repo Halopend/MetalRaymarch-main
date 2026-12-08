@@ -130,6 +130,7 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
         maxViewDistance: maxViewDistance,
         coneMarchScale: RenderPrecompute.coneMarchScale(
             strength: settings.coneMarchStrength,
+            sceneEnabled: settings.coneMarchingEnabled,
             projection: projection,
             viewportHeight: Float(drawableSize.height)),
         pixelFootprintPerDist: RenderPrecompute.pixelFootprintPerDist(

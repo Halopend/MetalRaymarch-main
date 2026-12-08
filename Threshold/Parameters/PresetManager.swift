@@ -307,6 +307,38 @@ class PresetManager {
         bundledCatalogLoaded = true
     }
 
+    /// Store copies of bundled scenes are seeded once and never rewritten, so
+    /// a cone-marching opt-out added to the bundled file later would never
+    /// reach them. A copy that has not recorded its own choice (no flat
+    /// `coneMarchingEnabled` key, which every save that touches the flag
+    /// writes) takes the bundled scene's opt-out, in memory only.
+    private func applyBundledConeMarchingDefaults() {
+        guard let bundled = Self.bundledPresetsCache else { return }
+        let updated = Self.inheritingBundledConeMarchingDefaults(presets, bundled: bundled)
+        if updated.changed { presets = updated.presets }
+        let fallbacks = Self.inheritingBundledConeMarchingDefaults(bundledPlaceholderFallbacks, bundled: bundled)
+        if fallbacks.changed { bundledPlaceholderFallbacks = fallbacks.presets }
+    }
+
+    nonisolated static func inheritingBundledConeMarchingDefaults(
+        _ presets: [FractalPreset], bundled: [FractalPreset]
+    ) -> (presets: [FractalPreset], changed: Bool) {
+        let optedOut = Set(bundled.compactMap { preset -> UUID? in
+            let enabled = preset.sceneState?.quality.coneMarchingEnabled ?? preset.coneMarchingEnabled ?? true
+            return enabled ? nil : preset.id
+        })
+        guard !optedOut.isEmpty else { return (presets, false) }
+        var result = presets
+        var changed = false
+        for index in result.indices
+        where result[index].coneMarchingEnabled == nil && optedOut.contains(result[index].id) {
+            result[index].coneMarchingEnabled = false
+            result[index].sceneState?.quality.coneMarchingEnabled = false
+            changed = true
+        }
+        return (result, changed)
+    }
+
     func isBundledPreset(_ preset: FractalPreset) -> Bool {
         Self.bundledPresetIDs.contains(preset.id)
     }
@@ -803,6 +835,7 @@ class PresetManager {
         if cacheChanged || presets.map(\.id) != result.records.map(\.id) {
             presets = result.records
         }
+        applyBundledConeMarchingDefaults()
         print(
             "📂 Preset scan [\(reason)]: files=\(result.fileCount), " +
             "decoded=\(result.decodedCount), reused=\(result.reusedCount), " +
@@ -815,6 +848,7 @@ class PresetManager {
         // Never synchronously decode the bundle if a watcher beats startup.
         await ensureBundledPresetsLoaded()
         guard !Task.isCancelled, generation == presetReloadGeneration, storeRoot == root else { return }
+        applyBundledConeMarchingDefaults()
         let bundled = Self.bundledPresetsCache ?? []
         reportLoadingStatus(.init(title: "Preparing scene library…"), root: root)
         let worker = Task.detached(priority: .utility) {

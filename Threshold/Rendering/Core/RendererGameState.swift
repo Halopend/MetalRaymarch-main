@@ -359,7 +359,7 @@ extension Renderer {
                 modelToWorldMatrix: modelMatrix,
                 boundSpaceWorldToLocalMatrix: resolvedRoomBounds.worldToRoomMatrix,
                 maxViewDistance: maxViewDistance,
-                coneMarchScale: RenderPrecompute.coneMarchScale(strength: settingsSnapshot.coneMarchStrength, projection: projection, viewportHeight: viewportHeight),
+                coneMarchScale: RenderPrecompute.coneMarchScale(strength: settingsSnapshot.coneMarchStrength, sceneEnabled: settingsSnapshot.coneMarchingEnabled, projection: projection, viewportHeight: viewportHeight),
                 pixelFootprintPerDist: RenderPrecompute.pixelFootprintPerDist(projection: projection, viewportHeight: viewportHeight),
                 safetyBubbleRadiusMeters: bubbleRadiusMeters,
                 handField: handAttraction.asHandFieldParams,

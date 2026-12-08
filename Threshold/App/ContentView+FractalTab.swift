@@ -649,7 +649,8 @@ extension ContentView {
     private var fractalAccelerationSection: some View {
         let twoCol = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
         let baking = ParameterCatalog.bakeStableShaderParameters
-        let coneOn = ConeMarchingSwitch.shared.enabled
+        let sceneAllowsCone = cache.quality.coneMarchingEnabled
+        let coneOn = ConeMarchingSwitch.shared.enabled && sceneAllowsCone
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Image(systemName: AppIcons.boltFill).foregroundStyle(.cyan)
@@ -667,7 +668,22 @@ extension ContentView {
                 }
                 .toggleStyle(.switch)
                 .tint(.cyan)
-                .help("Applies to every scene, whatever the scene sets.")
+                .help("Applies to every scene. A scene can still turn cone marching off for itself in Edit Scene.")
+
+                if !sceneAllowsCone {
+                    HStack(spacing: 8) {
+                        Text("Off for this scene (Edit Scene ▸ Cone Marching).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        // Live state only; the saved scene keeps its flag.
+                        Button("Turn On") {
+                            cache.quality.coneMarchingEnabled = true
+                            cache.push(\.coneMarchingEnabled, value: true)
+                        }
+                        .font(.caption)
+                        .buttonStyle(.borderless)
+                    }
+                }
 
                 Group {
                     CompactValueSlider(

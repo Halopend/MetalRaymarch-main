@@ -432,6 +432,11 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
     // sphere's world radius stays constant instead of swallowing the fractal.
     // Off = raw fog at every zoom (was hardcoded on for the Kleinian family).
     var zoomFogCompensationEnabled: Bool = false
+    // Per-scene cone marching opt-out. False marches this scene as if Cone
+    // Marching strength were 0, whatever the device's setting; true leaves the
+    // device's global switch and strength in charge. For scenes whose thin or
+    // distant detail the widened hit threshold visibly inflates.
+    var coneMarchingEnabled: Bool = true
 
     init() {}
     static let fields: [ConfigField<Self>] = [
@@ -450,6 +455,7 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
         ConfigField("boundSpaceHeight", \.boundSpaceHeight),
         ConfigField("boundAmbientStrength", \.boundAmbientStrength),
         ConfigField("zoomFogCompensationEnabled", \.zoomFogCompensationEnabled),
+        ConfigField("coneMarchingEnabled", \.coneMarchingEnabled),
     ]
 
     init(from decoder: Decoder) throws {

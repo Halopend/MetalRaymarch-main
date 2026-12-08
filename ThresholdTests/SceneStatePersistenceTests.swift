@@ -206,6 +206,7 @@ struct SceneStatePersistenceTests {
             source.lightingPlay = true
             source.shadowsEnabled = false
             source.zoomFogCompensationEnabled = true
+            source.coneMarchingEnabled = false
 
             var bubble = source.safetyBubbleConfig
             bubble.enabled = false
@@ -236,6 +237,7 @@ struct SceneStatePersistenceTests {
             destination.lightingPlay = false
             destination.shadowsEnabled = true
             destination.zoomFogCompensationEnabled = false
+            destination.coneMarchingEnabled = true
             destination.safetyBubbleEnabled = true
         }
 
@@ -249,6 +251,7 @@ struct SceneStatePersistenceTests {
         #expect(destination.lightingPlay)
         #expect(destination.shadowsEnabled == false)
         #expect(destination.zoomFogCompensationEnabled)
+        #expect(destination.coneMarchingEnabled == false)
         #expect(destination.safetyBubbleEnabled == false)
         #expect(destination.safetyBubbleMixedAutoShrink == false)
         #expect(abs(destination.safetyBubbleMixedRadius - 0.72) < 1e-5)
@@ -308,6 +311,7 @@ struct SceneStatePersistenceTests {
             destination.lightingPlay = true
             destination.shadowsEnabled = false
             destination.zoomFogCompensationEnabled = true
+            destination.coneMarchingEnabled = false
             destination.vignetteStrength = 0
         }
 
@@ -320,7 +324,72 @@ struct SceneStatePersistenceTests {
         #expect(destination.lightingPlay == false)
         #expect(destination.shadowsEnabled)
         #expect(destination.zoomFogCompensationEnabled == false)
+        #expect(destination.coneMarchingEnabled)
         #expect(abs(destination.vignetteStrength - 1.0) < 1e-5)
+    }
+
+    @Test("flat-format scenes can turn cone marching off, and the flag round-trips")
+    func flatSceneDisablesConeMarching() throws {
+        let json = """
+        {
+          "id": "00000000-0000-0000-0000-000000000322",
+          "name": "Flat cone off",
+          "createdAt": 0,
+          "fractalIterations": 9,
+          "maxRaySteps": 64,
+          "colorMix": 0.5,
+          "colorIterations": 8,
+          "position": [0, 0, -1.2],
+          "scale": 1,
+          "fractalType": "mandelbox",
+          "minDistance": 0.8,
+          "fractalScale": 2.8,
+          "foldingLimit": 1,
+          "sphereRadius": 0.5,
+          "coneMarchingEnabled": false
+        }
+        """
+        let flat = try JSONDecoder().decode(FractalPreset.self, from: Data(json.utf8))
+        #expect(flat.sceneState == nil)
+        let reencoded = try JSONDecoder().decode(FractalPreset.self, from: try JSONEncoder().encode(flat))
+        #expect(reencoded.coneMarchingEnabled == false)
+
+        let destination = RenderSettings()
+        destination.withPersistenceSuppressed { destination.coneMarchingEnabled = true }
+        reencoded.apply(to: destination)
+        #expect(destination.coneMarchingEnabled == false)
+    }
+
+    @Test("seeded copies of bundled scenes inherit a later cone-marching opt-out")
+    func seededCopyInheritsBundledConeOptOut() {
+        let source = RenderSettings()
+        let seeded = FractalPreset.fromSettings(source, name: "Seeded")
+        var untouched = seeded
+        untouched.coneMarchingEnabled = nil   // written before the flag existed
+        var userChoice = seeded
+        userChoice.coneMarchingEnabled = true  // the user turned it back on
+        var bundled = seeded
+        bundled.coneMarchingEnabled = false
+        bundled.sceneState?.quality.coneMarchingEnabled = false
+        let other = FractalPreset.fromSettings(source, name: "Unrelated")
+        var otherUntouched = other
+        otherUntouched.coneMarchingEnabled = nil
+
+        let inherited = PresetManager.inheritingBundledConeMarchingDefaults(
+            [untouched, otherUntouched], bundled: [bundled])
+        #expect(inherited.changed)
+        #expect(inherited.presets[0].coneMarchingEnabled == false)
+        #expect(inherited.presets[0].sceneState?.quality.coneMarchingEnabled == false)
+        #expect(inherited.presets[1].coneMarchingEnabled == nil)
+
+        let kept = PresetManager.inheritingBundledConeMarchingDefaults([userChoice], bundled: [bundled])
+        #expect(!kept.changed)
+        #expect(kept.presets[0].coneMarchingEnabled == true)
+
+        let destination = RenderSettings()
+        destination.withPersistenceSuppressed { destination.coneMarchingEnabled = true }
+        inherited.presets[0].apply(to: destination)
+        #expect(destination.coneMarchingEnabled == false)
     }
 
     @Test("domain configs tolerate older empty payloads")

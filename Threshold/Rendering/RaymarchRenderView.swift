@@ -2565,6 +2565,7 @@ final class ViewportRenderer {
             // strictly conservative under MetalFX dynamic resolution.
             coneMarchScale: RenderPrecompute.coneMarchScale(
                 strength: settings.coneMarchStrength,
+                sceneEnabled: settings.coneMarchingEnabled,
                 projection: projection,
                 viewportHeight: Float(drawableSize.height)),
             pixelFootprintPerDist: RenderPrecompute.pixelFootprintPerDist(

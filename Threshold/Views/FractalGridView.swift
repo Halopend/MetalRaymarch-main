@@ -1346,6 +1346,18 @@ private struct StaticSceneSettingsView: View {
 #endif
                 }
 
+                Section("Rendering") {
+                    Toggle("Cone Marching", isOn: Binding(
+                        get: { preset.sceneState?.quality.coneMarchingEnabled ?? preset.coneMarchingEnabled ?? true },
+                        set: { setConeMarchingEnabled($0) }
+                    ))
+                    .help("Turn off for scenes whose thin or distant detail cone marching inflates.")
+
+                    Text("When off, this scene always renders without cone marching. When on, it follows the Cone Marching setting under Acceleration.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Tags") {
                     SceneTagEditor(tags: $preset.tags)
                 }
@@ -1378,6 +1390,21 @@ private struct StaticSceneSettingsView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(saveError ?? "The scene could not be saved.")
+        }
+    }
+
+    /// The flag lives in the scene document (sceneState plus its flat mirror,
+    /// the only copy in flat-format scenes), which the JSON draft owns: fold pending
+    /// JSON edits in first, then rewrite the draft so it shows the new value.
+    private func setConeMarchingEnabled(_ enabled: Bool) {
+        do {
+            try applyParameterDraft()
+            preset.coneMarchingEnabled = enabled
+            preset.sceneState?.quality.coneMarchingEnabled = enabled
+            try refreshParameterDraft()
+            currentTweaksApplied = false
+        } catch {
+            saveError = error.localizedDescription
         }
     }
 

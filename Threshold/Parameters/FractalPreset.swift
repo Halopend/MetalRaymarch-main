@@ -387,6 +387,9 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var boundingShapeShadowDepth: Float?  // Inner Shadow band width, fraction of boundingShapeRadius
     var boundingShapeType: Float?         // Bounding Shape family/preset (sphere/cube/platonic), same encoding as safetyBubbleShape
     var boundToSpaceEnabled: Bool?        // Bound to Space (assumed-room clip) on/off
+    /// Flat mirror of `SceneState.quality.coneMarchingEnabled`, so scenes in
+    /// the flat format can opt out of cone marching too. nil = not set (on).
+    var coneMarchingEnabled: Bool?
     var boundToSpaceMode: Int?            // 0 = Match Space, 1 = Ceiling Open, 2 = Walls Open
     var boundSpaceWidth: Float?           // assumed room width (world x), meters
     var boundSpaceDepth: Float?           // assumed room depth (world z), meters
@@ -436,7 +439,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         case mixedModeScene, boundingShapeEnabled, boundingShapeRadius
         case boundingShapeFogMode, boundingShapeShadowDepth, boundingShapeType
         case boundToSpaceEnabled, boundToSpaceMode, boundSpaceWidth, boundSpaceDepth, boundSpaceHeight
-        case boundAmbientStrength
+        case boundAmbientStrength, coneMarchingEnabled
         case cellShadingEnabled, cellShadingLevels, aoStrength, tonemapStrength
         case lightVariationRate, beatFlashEffect, polarRotationEffect, juliaDriftEffect
         case safetyBubbleFadeEnabled, safetyBubbleFadeWidth
@@ -588,6 +591,9 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         LegacySceneField(optional: .boundingShapeShadowDepth, \.boundingShapeShadowDepth, canonical: \SceneState.quality.boundingShapeShadowDepth, target: \RenderSettings.boundingShapeShadowDepth, absent: 0.35),
         LegacySceneField(optional: .boundingShapeType, \.boundingShapeType, canonical: \SceneState.quality.boundingShapeType, target: \RenderSettings.boundingShapeType, absent: 0.0),
         LegacySceneField(optional: .boundToSpaceEnabled, \.boundToSpaceEnabled, canonical: \SceneState.quality.boundToSpaceEnabled, target: \RenderSettings.boundToSpaceEnabled, absent: false),
+        // No `absent`: a dual-written file without the key keeps sceneState's value;
+        // flat-only files are reset to on in `apply` before this patch runs.
+        LegacySceneField(optional: .coneMarchingEnabled, \.coneMarchingEnabled, canonical: \SceneState.quality.coneMarchingEnabled, target: \RenderSettings.coneMarchingEnabled),
         LegacySceneField(optional: .boundToSpaceMode, \.boundToSpaceMode, canonical: \SceneState.quality.boundToSpaceMode, target: \RenderSettings.boundToSpaceMode, absent: 0),
         LegacySceneField(optional: .boundSpaceWidth, \.boundSpaceWidth, canonical: \SceneState.quality.boundSpaceWidth, target: \RenderSettings.boundSpaceWidth, absent: 4.0),
         LegacySceneField(optional: .boundSpaceDepth, \.boundSpaceDepth, canonical: \SceneState.quality.boundSpaceDepth, target: \RenderSettings.boundSpaceDepth, absent: 4.0),
@@ -975,6 +981,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
             settings.lightingPlay = false
             settings.shadowsEnabled = true
             settings.zoomFogCompensationEnabled = false
+            settings.coneMarchingEnabled = true
         }
 
         // A scene load must start from a CLEAN slate: live gesture offsets
