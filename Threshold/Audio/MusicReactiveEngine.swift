@@ -410,12 +410,14 @@ final class MusicReactiveEngine {
     private func refreshResolvedMappingsIfNeeded(for activeFractalType: FractalModelType,
                                                  spaceWarpStack: [SpaceWarpOpValue],
                                                  mappings: [MusicReactiveMapping]) -> Bool {
-        let spaceWarpKinds = spaceWarpStack.map(\.type)
+        // Compared in place: this runs every frame and the kinds rarely change.
+        let kindsChanged = !cachedResolvedSpaceWarpKinds.elementsEqual(spaceWarpStack.lazy.map(\.type))
         guard cachedResolvedFractalType != activeFractalType ||
-                cachedResolvedSpaceWarpKinds != spaceWarpKinds ||
+                kindsChanged ||
                 cachedResolvedMappingsSnapshot != mappings else {
             return false
         }
+        let spaceWarpKinds = spaceWarpStack.map(\.type)
 
         if cachedResolvedFractalType != activeFractalType ||
             cachedResolvedSpaceWarpKinds != spaceWarpKinds {

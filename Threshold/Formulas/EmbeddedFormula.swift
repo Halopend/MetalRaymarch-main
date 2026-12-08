@@ -12,6 +12,7 @@
 
 import CryptoKit
 import Foundation
+import Synchronization
 
 // MARK: - Container (for standalone .threshfx files)
 
@@ -212,13 +213,21 @@ struct EmbeddedFormula: Codable, Equatable {
     /// `DE_<functionStem>` (orbit-tracking variant) and `DE_<functionStem>_Dist`
     /// (lean distance-only variant).
     /// Validated against `[A-Za-z_][A-Za-z0-9_]*`.
-    var functionStem: String
+    var functionStem: String { didSet { sourceHashCache = SourceHashCache() } }
 
     /// Metal source body for the distance estimator (the contents of a `.h` file).
     /// Must define both DE variants and may rely on declarations from
     /// `FractalFormulaCommon.h` (which is prepended automatically at compile time).
-    var metalSource: String
-    var shaderContract: FormulaShaderContract?
+    var metalSource: String { didSet { sourceHashCache = SourceHashCache() } }
+    var shaderContract: FormulaShaderContract? { didSet { sourceHashCache = SourceHashCache() } }
+
+    /// `sourceHash` is read by `==`, cache keys and list identity, often many
+    /// times per view update, so it is computed once per value. Copies share the
+    /// box; changing an input gives the changed copy a fresh one.
+    private final class SourceHashCache: Sendable {
+        let value = Mutex<String?>(nil)
+    }
+    private var sourceHashCache = SourceHashCache()
 
     /// Catalog-style parameter metadata (reuses `FormulaParamDescriptor`).
     /// Indexes must be in 0...15 and unique.
@@ -240,6 +249,15 @@ struct EmbeddedFormula: Codable, Equatable {
     /// SHA-256 of `functionStem | metalSource`. Used as the pipeline-cache key prefix
     /// and as the on-disk metallib filename.
     var sourceHash: String {
+        sourceHashCache.value.withLock { cached in
+            if let cached { return cached }
+            let hash = computeSourceHash()
+            cached = hash
+            return hash
+        }
+    }
+
+    private func computeSourceHash() -> String {
         var hasher = SHA256()
         hasher.update(data: Data(functionStem.utf8))
         hasher.update(data: Data("|".utf8))
@@ -248,8 +266,14 @@ struct EmbeddedFormula: Codable, Equatable {
             let modules = FormulaSourceModule.resolve(shaderContract.dependencies).map(\.rawValue).joined(separator: ",")
             hasher.update(data: Data("|abi:\(shaderContract.version)|modules:\(modules)".utf8))
         }
-        let digest = hasher.finalize()
-        return digest.map { String(format: "%02x", $0) }.joined()
+        let hexDigits = Array("0123456789abcdef".utf8)
+        var hex = [UInt8]()
+        hex.reserveCapacity(SHA256.byteCount * 2)
+        for byte in hasher.finalize() {
+            hex.append(hexDigits[Int(byte >> 4)])
+            hex.append(hexDigits[Int(byte & 0x0f)])
+        }
+        return String(decoding: hex, as: UTF8.self)
     }
 
     /// First 12 hex chars of `sourceHash` — used in cache keys for readability.

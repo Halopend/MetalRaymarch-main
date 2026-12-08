@@ -41,6 +41,8 @@ enum ParameterTargetID {
     }
 
     static func parseFormulaID(_ id: String) -> (fractalType: FractalModelType, formulaIndex: Int)? {
+        // Asked per operation per frame; most ids are core targets.
+        guard id.hasPrefix("formula.") else { return nil }
         let pieces = id.split(separator: ".")
         guard pieces.count >= 4,
               pieces[0] == "formula",

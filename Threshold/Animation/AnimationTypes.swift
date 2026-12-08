@@ -1267,9 +1267,9 @@ struct CatmullRomSpline {
     /// Create an extrapolated keyframe for smooth endpoints
     /// Reflects `away` keyframe around `anchor` to create a phantom point
     private static func extrapolateKeyframe(_ anchor: AnimationKeyframe, away: AnimationKeyframe) -> AnimationKeyframe {
+        // A phantom only lends its spline channels to the neighbour lookup, so
+        // it keeps the anchor's identity: this runs per frame at a path's ends.
         var result = anchor
-        result.id = UUID()
-        result.name = "phantom"
         result.easingType = .bezier
         result.bezierHandle = .easeInOut
         result.worldRotation = anchor.worldRotation
