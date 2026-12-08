@@ -120,69 +120,6 @@
       }
     }
 
-    func goBackOrDismiss() {
-      if isShowingQuickControls {
-        presentationMode = .navigation
-        navigation.reset()
-        statusMessage = nil
-        rotation = 0
-        return
-      }
-      if isShowingGestureMap {
-        presentationMode = .navigation
-        navigation.reset()
-        statusMessage = nil
-        rotation = 0
-        return
-      }
-      if navigation.canGoBack {
-        navigation.goBack()
-        rotation = 0
-      } else {
-        dismiss()
-      }
-    }
-
-    func setRotation(_ newValue: Float) {
-      guard newValue.isFinite, abs(newValue - rotation) > 0.0005 else { return }
-      rotation = SpatialRadialGeometry.constrainedRotation(newValue)
-    }
-
-    func reportQuickControlChange(title: String, isEnabled: Bool) {
-      statusMessage = "\(title) turned \(isEnabled ? "on" : "off")"
-    }
-
-    func followGestureShortcut(_ action: PerFingerTapAction) -> Bool {
-      presentationMode = .navigation
-      statusMessage = nil
-      rotation = 0
-      switch action {
-      case .openShapeMenu:
-        navigation.focus(
-          nodeID: NavigationHierarchy.rootID(for: .shape),
-          in: hierarchy
-        )
-        return true
-      case .openRenderMenu:
-        navigation.focus(
-          nodeID: NavigationHierarchy.rootID(for: .quality),
-          in: hierarchy
-        )
-        return true
-      case .openQuickToggles:
-        navigation.reset()
-        presentationMode = .quickControls
-        return true
-      case .none, .toggleMenu, .toggleAnimationPlayer:
-        presentationMode = .gestureMap
-        return false
-      }
-    }
-
-    func reportStatus(_ message: String) {
-      statusMessage = message
-    }
-
     func installActivationHandler(owner: UUID, _ handler: @escaping (String) -> Void) {
       activationOwner = owner
       activationHandler = handler
@@ -193,11 +130,6 @@
       guard activationOwner == owner else { return }
       activationOwner = nil
       activationHandler = nil
-    }
-
-    func installPresentationHandlers(reveal: @escaping () -> Void, dismiss: @escaping () -> Void) {
-      revealControlsHandler = reveal
-      dismissHandler = dismiss
     }
 
     func dismiss() {

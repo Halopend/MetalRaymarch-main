@@ -113,16 +113,6 @@ struct ParameterLayerStack: Sendable {
         ui = ParameterLayerEntry(rawValue: value, smoothingTime: nil, timestamp: timestamp)
     }
 
-    /// Force the anchor (`.ui`) layer to a fresh value, bypassing the one-shot
-    /// `setBaseIfNeeded` guard. Used when the user manually re-sets a parameter
-    /// (slider) so the additive music layer modulates around the new value
-    /// instead of a stale bootstrap. `clearGesture` drops any prior gesture
-    /// override so the manual value is authoritative.
-    mutating func recenterBase(to value: Float, timestamp: TimeInterval, clearGesture: Bool) {
-        ui = ParameterLayerEntry(rawValue: value, smoothingTime: nil, timestamp: timestamp)
-        if clearGesture { gesture = nil }
-    }
-
     @discardableResult
     mutating func apply(layer: ParameterLayer,
                         value: Float,

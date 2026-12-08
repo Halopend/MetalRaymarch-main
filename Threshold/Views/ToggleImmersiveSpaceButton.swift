@@ -129,34 +129,32 @@ struct PassthroughToggle: View {
     var asTile: Bool = false
 
     var body: some View {
-        if #available(visionOS 26.0, *) {
-            if asTile {
-                ControlIconTile(
-                    title: "Passthrough",
-                    systemImage: "eye",
-                    isOn: appModel.immersionStylePreference == .mixed,
-                    tint: .cyan
-                ) {
-                    setPassthrough(appModel.immersionStylePreference != .mixed)
-                }
-                .disabled(appModel.immersiveSpaceState == .inTransition)
-                .help("On: the fractal sits in your room. Off: it fills your view.")
-            } else {
-            VStack(spacing: 4) {
-                Toggle("Passthrough", isOn: Binding(
-                    get: { appModel.immersionStylePreference == .mixed },
-                    set: { setPassthrough($0) }
-                ))
-                .toggleStyle(.switch)
-                .disabled(appModel.immersiveSpaceState == .inTransition)
+        if asTile {
+            ControlIconTile(
+                title: "Passthrough",
+                systemImage: "eye",
+                isOn: appModel.immersionStylePreference == .mixed,
+                tint: .cyan
+            ) {
+                setPassthrough(appModel.immersionStylePreference != .mixed)
+            }
+            .disabled(appModel.immersiveSpaceState == .inTransition)
+            .help("On: the fractal sits in your room. Off: it fills your view.")
+        } else {
+        VStack(spacing: 4) {
+            Toggle("Passthrough", isOn: Binding(
+                get: { appModel.immersionStylePreference == .mixed },
+                set: { setPassthrough($0) }
+            ))
+            .toggleStyle(.switch)
+            .disabled(appModel.immersiveSpaceState == .inTransition)
 
-                if showsCaption {
-                    Text(caption)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+            if showsCaption {
+                Text(caption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
-            }
+        }
         }
     }
 

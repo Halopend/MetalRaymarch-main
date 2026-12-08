@@ -121,10 +121,4 @@ enum GestureDefaults {
         return actions
     }
 
-    static func savePerFingerTapActions(_ actions: [PerFingerTapAction], keyPrefix: String) {
-        for (finger, action) in actions.enumerated() {
-            let key = "\(keyPrefix)_\(finger)"
-            UserDefaults.standard.set(action.rawValue, forKey: key)
-        }
-    }
 }

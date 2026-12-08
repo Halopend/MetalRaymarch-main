@@ -7,7 +7,7 @@
 //  a tight loop into an offscreen texture (no window / display link required),
 //  executes a benchmark PLAN (a scene × config job matrix) in ONE app launch, and
 //  writes machine-readable results to disk before exiting. Driver scripts live in
-//  Scripts/ (bench.sh, bench_report.py, perf-gate.sh).
+//  Scripts/ (perf_matrix.py, perf-gate.sh).
 //
 //  Why offscreen: the MTKView render loop is display-link driven, which the
 //  window server throttles to near-zero for a window that isn't the composited

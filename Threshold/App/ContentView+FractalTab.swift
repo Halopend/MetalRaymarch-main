@@ -1010,16 +1010,6 @@ extension ContentView {
         }
     }
 
-    /// One containment system's card, positioned by the order loop above so the
-    /// selected system's card sits directly under the Containment picker.
-    @ViewBuilder
-    private func containmentSectionCard(_ section: ContainmentSection) -> some View {
-        switch section {
-        case .space: boundToSpaceSection
-        case .shape: boundingShapeSection
-        }
-    }
-
     private var enabledContainmentSections: [ContainmentSection] {
         cache.containmentSectionOrder.filter { section in
             switch section {

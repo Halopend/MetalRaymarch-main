@@ -193,21 +193,6 @@ extension AppModel {
         }
     }
 
-    /// Compile a custom formula's MTLLibrary into the renderer's compiler
-    /// cache WITHOUT activating it. Awaited item-by-item by the Custom Scenes
-    /// browse tab (whose `.task` cancels on tab exit), so the ~10–40 s first
-    /// compile of a formula runs while the user is still browsing instead of
-    /// after the tap. Never installs and never changes the active formula;
-    /// already-cached formulas return immediately. A prewarm failure is
-    /// swallowed on purpose — the eventual activation compiles (and reports)
-    /// on its own path.
-    func warmCustomFormulaLibrary(_ formula: EmbeddedFormula) async {
-        guard formula.effectKind == .fractal,
-              !formula.isBundledConstructionPrimitive else { return }
-        guard let handler = warmCustomFormulaLibraryHandler else { return }
-        try? await handler(formula)
-    }
-
     @discardableResult
     func activateEmbeddedFormulaForSceneLoad(_ formula: EmbeddedFormula?) async -> EmbeddedFormulaInstallResult {
         if let formula {

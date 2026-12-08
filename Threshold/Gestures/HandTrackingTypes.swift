@@ -136,7 +136,6 @@ struct HandPoseSnapshot: Sendable {
 }
 
 #if os(visionOS)
-@available(visionOS 2.0, *)
 extension HandPoseSnapshot {
     /// Extract every joint required by attraction and gesture engines exactly
     /// once on the Renderer actor. No ARKit anchor crosses the processing seam.

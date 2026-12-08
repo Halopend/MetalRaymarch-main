@@ -30,11 +30,9 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
         // so we set it to the minimum our content needs per Apple's guidance — the
         // runtime slider scales within it for free (no realloc). Shared with the
         // Render Quality slider's top via QualityConfig.visionMaxRenderQuality.
-        if #available(visionOS 26.0, *) {
-            if configuration.isFoveationEnabled {
-                configuration.maxRenderQuality = LayerRenderer.RenderQuality(QualityConfig.visionMaxRenderQuality)
-                print("✓ maxRenderQuality = \(QualityConfig.visionMaxRenderQuality) (platform defaultRenderQuality: \(capabilities.defaultRenderQuality))")
-            }
+        if configuration.isFoveationEnabled {
+            configuration.maxRenderQuality = LayerRenderer.RenderQuality(QualityConfig.visionMaxRenderQuality)
+            print("✓ maxRenderQuality = \(QualityConfig.visionMaxRenderQuality) (platform defaultRenderQuality: \(capabilities.defaultRenderQuality))")
         }
 
         // === PROGRESSIVE IMMERSION (visionOS 26+) ===
@@ -46,24 +44,22 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
         // render-context pass before every present in EVERY style — see
         // Renderer.encodeDrawableRenderContextPass.
         var progressiveImmersionEnabled = false
-        if #available(visionOS 26.0, *) {
-            if configuration.layout == .layered,
-               capabilities.supportedLayouts(options: [.progressiveImmersionEnabled]).contains(.layered) {
-                let stencilFormats = capabilities.drawableRenderContextSupportedStencilFormats
-                // The portal pass uses the compositor's depth texture and a
-                // separate stencil attachment. A packed depth/stencil fallback
-                // is not interchangeable: Metal requires both aspects of a
-                // packed format to refer to the same texture, while the
-                // compositor requires its own depth texture here. Enable the
-                // render context only when the separate stencil8 format that
-                // this pass is authored for is actually supported.
-                if stencilFormats.contains(.stencil8) {
-                    configuration.drawableRenderContextStencilFormat = .stencil8
-                    progressiveImmersionEnabled = true
-                    print("✓ progressive immersion enabled (render-context stencil format: \(MTLPixelFormat.stencil8.rawValue))")
-                } else {
-                    print("⚠️ progressive immersion unavailable: separate stencil8 render context is unsupported")
-                }
+        if configuration.layout == .layered,
+           capabilities.supportedLayouts(options: [.progressiveImmersionEnabled]).contains(.layered) {
+            let stencilFormats = capabilities.drawableRenderContextSupportedStencilFormats
+            // The portal pass uses the compositor's depth texture and a
+            // separate stencil attachment. A packed depth/stencil fallback
+            // is not interchangeable: Metal requires both aspects of a
+            // packed format to refer to the same texture, while the
+            // compositor requires its own depth texture here. Enable the
+            // render context only when the separate stencil8 format that
+            // this pass is authored for is actually supported.
+            if stencilFormats.contains(.stencil8) {
+                configuration.drawableRenderContextStencilFormat = .stencil8
+                progressiveImmersionEnabled = true
+                print("✓ progressive immersion enabled (render-context stencil format: \(MTLPixelFormat.stencil8.rawValue))")
+            } else {
+                print("⚠️ progressive immersion unavailable: separate stencil8 render context is unsupported")
             }
         }
 
@@ -81,15 +77,9 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
         // the progressive-immersion portal machinery configured above.
         if QualityConfig.visionHDRColorEnabled {
             let hdrSupported: Bool
-            if #available(visionOS 26.0, *) {
-                let options: LayerRenderer.Capabilities.SupportedColorFormatsOptions =
-                    progressiveImmersionEnabled ? [.progressiveImmersionEnabled] : []
-                hdrSupported = capabilities.supportedColorFormats(options: options).contains(.rgba16Float)
-            } else {
-                // Documented as supported for HDR since visionOS 1.0; the
-                // pre-26 capability list API is deprecated, so trust the docs.
-                hdrSupported = true
-            }
+            let options: LayerRenderer.Capabilities.SupportedColorFormatsOptions =
+                progressiveImmersionEnabled ? [.progressiveImmersionEnabled] : []
+            hdrSupported = capabilities.supportedColorFormats(options: options).contains(.rgba16Float)
             if hdrSupported {
                 configuration.colorFormat = .rgba16Float
                 print("✓ HDR color output enabled (rgba16Float, EDR headroom \(QualityConfig.visionEDRHeadroom)x SDR)")

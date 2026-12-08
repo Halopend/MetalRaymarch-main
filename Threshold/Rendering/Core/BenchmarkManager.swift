@@ -49,7 +49,8 @@ final class BenchmarkManager: @unchecked Sendable {
     /// `benchCollectSteps`) whenever a sweep OR the live dashboard wants it.
     var shouldCollectSteps: Bool { collectIterations || liveStepMeasurement }
 
-    private var lock = os_unfair_lock()
+    /// Heap-allocated: a lock stored inline and passed by `&` has no stable address in Swift.
+    private let lock = OSAllocatedUnfairLock()
     private var accum: SceneAccum?
 
     private struct SceneAccum {
@@ -91,7 +92,7 @@ final class BenchmarkManager: @unchecked Sendable {
     /// Start accumulating frames for a scene. Called after the scene has settled.
     func beginScene(name: String, fractalType: Int, sceneGeneration: UInt64? = nil,
                     expectedRenderQuality: Float? = nil, expectedIterationCollection: Bool? = nil) {
-        os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
+        lock.lock(); defer { lock.unlock() }
         accum = SceneAccum(name: name, fractalType: fractalType, sceneGeneration: sceneGeneration,
                            expectedRenderQuality: expectedRenderQuality, expectedIterationCollection: expectedIterationCollection)
         isCapturing = true
@@ -107,7 +108,7 @@ final class BenchmarkManager: @unchecked Sendable {
                       snapshotAgeMs: Double = 0, inFlightWaitMs: Double = 0,
                       iterationCollection: Bool? = nil, gpuAllocatedBytes: UInt64? = nil,
                       fragmentSpecializationKey: String? = nil, pipelineVariant: String? = nil) {
-        os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
+        lock.lock(); defer { lock.unlock() }
         guard accum != nil else { return }
         if let expected = accum!.sceneGeneration, let sceneGeneration, expected != sceneGeneration { return }
         if let expected = accum!.expectedRenderQuality, let renderQuality, expected != renderQuality {
@@ -157,7 +158,7 @@ final class BenchmarkManager: @unchecked Sendable {
 
     /// Stop the current scene and produce its record (nil if no frames landed).
     func endScene(holdSeconds: Double) -> PerfSceneRecord? {
-        os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
+        lock.lock(); defer { lock.unlock() }
         defer { accum = nil; isCapturing = false }
         guard let a = accum, a.frames > 0 else { return nil }
 
@@ -196,7 +197,7 @@ final class BenchmarkManager: @unchecked Sendable {
 
     /// Abort any in-progress capture (e.g. the sweep was cancelled).
     func cancel() {
-        os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
+        lock.lock(); defer { lock.unlock() }
         accum = nil
         isCapturing = false
     }

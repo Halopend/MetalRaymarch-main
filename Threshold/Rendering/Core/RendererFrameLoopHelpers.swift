@@ -104,118 +104,116 @@ extension Renderer {
         let gestureUpdateDelta = Float(time - lastHandTrackingUpdateTime)
         lastHandTrackingUpdateTime = time
 
-        if #available(visionOS 2.0, *) {
-            let leftAnchor = anchors.leftHand
-            let rightAnchor = anchors.rightHand
-            let extracted = HandPoseSnapshot.extract(
-                leftAnchor: leftAnchor,
-                rightAnchor: rightAnchor,
-                timestamp: time,
-                deltaTime: gestureUpdateDelta
-            )
-            spatialHandTrackingIsRunning = true
-            latestSpatialHandPose = extracted
-            updateSpatialRadialHandInteraction(with: extracted)
+        let leftAnchor = anchors.leftHand
+        let rightAnchor = anchors.rightHand
+        let extracted = HandPoseSnapshot.extract(
+            leftAnchor: leftAnchor,
+            rightAnchor: rightAnchor,
+            timestamp: time,
+            deltaTime: gestureUpdateDelta
+        )
+        spatialHandTrackingIsRunning = true
+        latestSpatialHandPose = extracted
+        updateSpatialRadialHandInteraction(with: extracted)
 
-            // The exact same extracted snapshot feeds attraction and recognition.
-            lastLeftHandPalmPosition = extracted.leftHand.palmPosition
-            lastLeftHandTrackedForAttraction = extracted.leftHand.isTracked
-                && simd_length_squared(extracted.leftHand.palmPosition) > 1e-6
-            lastRightHandPalmPosition = extracted.rightHand.palmPosition
-            lastRightHandTrackedForAttraction = extracted.rightHand.isTracked
-                && simd_length_squared(extracted.rightHand.palmPosition) > 1e-6
-            lastLeftForearmWrist = extracted.leftHand.forearmWrist
-            lastLeftForearmElbow = extracted.leftHand.forearmElbow
-            lastLeftForearmTracked = extracted.leftHand.forearmTracked
-            lastRightForearmWrist = extracted.rightHand.forearmWrist
-            lastRightForearmElbow = extracted.rightHand.forearmElbow
-            lastRightForearmTracked = extracted.rightHand.forearmTracked
+        // The exact same extracted snapshot feeds attraction and recognition.
+        lastLeftHandPalmPosition = extracted.leftHand.palmPosition
+        lastLeftHandTrackedForAttraction = extracted.leftHand.isTracked
+            && simd_length_squared(extracted.leftHand.palmPosition) > 1e-6
+        lastRightHandPalmPosition = extracted.rightHand.palmPosition
+        lastRightHandTrackedForAttraction = extracted.rightHand.isTracked
+            && simd_length_squared(extracted.rightHand.palmPosition) > 1e-6
+        lastLeftForearmWrist = extracted.leftHand.forearmWrist
+        lastLeftForearmElbow = extracted.leftHand.forearmElbow
+        lastLeftForearmTracked = extracted.leftHand.forearmTracked
+        lastRightForearmWrist = extracted.rightHand.forearmWrist
+        lastRightForearmElbow = extracted.rightHand.forearmElbow
+        lastRightForearmTracked = extracted.rightHand.forearmTracked
 
-            // Atomically decide whether to start a new dispatch or just accumulate
-            // onto an in-flight one. Returns the delta to use if we're starting;
-            // nil means a dispatch is already running and we only accumulated.
-            let accumulatedDelta: Float? = handTrackingDispatchState.withLock { state in
-                if state.inFlight {
-                    state.pendingDelta += gestureUpdateDelta
-                    return nil
-                }
-                let combined = gestureUpdateDelta + state.pendingDelta
-                state.pendingDelta = 0
-                state.inFlight = true
-                return combined
+        // Atomically decide whether to start a new dispatch or just accumulate
+        // onto an in-flight one. Returns the delta to use if we're starting;
+        // nil means a dispatch is already running and we only accumulated.
+        let accumulatedDelta: Float? = handTrackingDispatchState.withLock { state in
+            if state.inFlight {
+                state.pendingDelta += gestureUpdateDelta
+                return nil
+            }
+            let combined = gestureUpdateDelta + state.pendingDelta
+            state.pendingDelta = 0
+            state.inFlight = true
+            return combined
+        }
+
+        guard let delta = accumulatedDelta else { return }
+        let snapshot = HandPoseSnapshot(
+            leftHand: extracted.leftHand,
+            rightHand: extracted.rightHand,
+            timestamp: time,
+            deltaTime: delta
+        )
+        let shouldPublishDiagnostics = time - lastHandDiagnosticsPublishTime >= (1.0 / 15.0)
+        if shouldPublishDiagnostics { lastHandDiagnosticsPublishTime = time }
+        let gesturesEnabled = appModel.handTrackingEnabledForRenderer
+        let processor = appModel.gestureProcessor
+        let parameterPipeline = appModel.parameterPipeline
+        let renderSettings = appModel.renderSettings
+        let model = appModel
+
+        let dispatchTask = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self else { return }
+            defer {
+                self.finishHandTrackingDispatch()
+                self.clearHandTrackingDispatchTask()
             }
 
-            guard let delta = accumulatedDelta else { return }
-            let snapshot = HandPoseSnapshot(
-                leftHand: extracted.leftHand,
-                rightHand: extracted.rightHand,
-                timestamp: time,
-                deltaTime: delta
-            )
-            let shouldPublishDiagnostics = time - lastHandDiagnosticsPublishTime >= (1.0 / 15.0)
-            if shouldPublishDiagnostics { lastHandDiagnosticsPublishTime = time }
-            let gesturesEnabled = appModel.handTrackingEnabledForRenderer
-            let processor = appModel.gestureProcessor
-            let parameterPipeline = appModel.parameterPipeline
-            let renderSettings = appModel.renderSettings
-            let model = appModel
-
-            let dispatchTask = Task.detached(priority: .userInitiated) { [weak self] in
-                guard let self else { return }
-                defer {
-                    self.finishHandTrackingDispatch()
-                    self.clearHandTrackingDispatchTask()
-                }
-
-                guard gesturesEnabled else {
-                    guard shouldPublishDiagnostics else { return }
-                    await MainActor.run {
-                        model.handTrackingRunning = true
-                        model.leftHandTracked = false
-                        model.rightHandTracked = false
-                        model.gestureStatus = "Hand tracking disabled in settings"
-                    }
-                    return
-                }
-
-                let output = await processor.process(snapshot)
-                let requestsSpatialMenu = output.commands.contains { command in
-                    switch command {
-                    case .toggleRadialMenu, .selectRoute:
-                        return true
-                    case .openAnimationEditor, .dismissRadialMenu,
-                         .resetViewport, .toggleAnimationPlayback:
-                        return false
-                    }
-                }
-                if requestsSpatialMenu {
-                    await self.captureSpatialRadialActivationPose(
-                        snapshot,
-                        hand: output.menuActivationHand
-                    )
-                }
-                if !output.parameterOperations.isEmpty {
-                    parameterPipeline.dispatchGesture(
-                        output.parameterOperations,
-                        settings: renderSettings
-                    )
-                }
-                for mutation in output.renderMutations {
-                    mutation.apply(to: renderSettings)
-                }
-                guard shouldPublishDiagnostics || output.didUseGesture || !output.commands.isEmpty else {
-                    return
-                }
+            guard gesturesEnabled else {
+                guard shouldPublishDiagnostics else { return }
                 await MainActor.run {
                     model.handTrackingRunning = true
-                    if shouldPublishDiagnostics {
-                        model.clearStaleHoverIfNeeded()
-                    }
-                    model.applyGestureOutput(output, publishDiagnostics: shouldPublishDiagnostics)
+                    model.leftHandTracked = false
+                    model.rightHandTracked = false
+                    model.gestureStatus = "Hand tracking disabled in settings"
+                }
+                return
+            }
+
+            let output = await processor.process(snapshot)
+            let requestsSpatialMenu = output.commands.contains { command in
+                switch command {
+                case .toggleRadialMenu, .selectRoute:
+                    return true
+                case .openAnimationEditor, .dismissRadialMenu,
+                     .resetViewport, .toggleAnimationPlayback:
+                    return false
                 }
             }
-            handTrackingDispatchTask = dispatchTask
+            if requestsSpatialMenu {
+                await self.captureSpatialRadialActivationPose(
+                    snapshot,
+                    hand: output.menuActivationHand
+                )
+            }
+            if !output.parameterOperations.isEmpty {
+                parameterPipeline.dispatchGesture(
+                    output.parameterOperations,
+                    settings: renderSettings
+                )
+            }
+            for mutation in output.renderMutations {
+                mutation.apply(to: renderSettings)
+            }
+            guard shouldPublishDiagnostics || output.didUseGesture || !output.commands.isEmpty else {
+                return
+            }
+            await MainActor.run {
+                model.handTrackingRunning = true
+                if shouldPublishDiagnostics {
+                    model.clearStaleHoverIfNeeded()
+                }
+                model.applyGestureOutput(output, publishDiagnostics: shouldPublishDiagnostics)
+            }
         }
+        handTrackingDispatchTask = dispatchTask
     }
 
     nonisolated func finishHandTrackingDispatch() {

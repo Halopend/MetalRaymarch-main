@@ -80,17 +80,13 @@ extension View {
         tint: Color? = nil,
         interactive: Bool = false
     ) -> some View {
-        if #available(iOS 26, macOS 26, visionOS 26, *) {
-            #if os(visionOS)
-            // `glassEffect`/`Glass` are unavailable on visionOS; the system already
-            // renders windows with glass, so fall back to a translucent material.
-            self.background(.ultraThinMaterial, in: shape)
-            #else
-            self.glassEffect(DS.resolveGlass(tint: tint, interactive: interactive), in: shape)
-            #endif
-        } else {
-            self.background(.ultraThinMaterial, in: shape)
-        }
+        #if os(visionOS)
+        // `glassEffect`/`Glass` are unavailable on visionOS; the system already
+        // renders windows with glass, so fall back to a translucent material.
+        self.background(.ultraThinMaterial, in: shape)
+        #else
+        self.glassEffect(DS.resolveGlass(tint: tint, interactive: interactive), in: shape)
+        #endif
     }
 }
 
@@ -99,7 +95,6 @@ extension DS {
     /// `@ViewBuilder` body (which cannot contain plain mutating statements).
     /// `Glass` is unavailable on visionOS, so this helper is gated out there.
     #if !os(visionOS)
-    @available(iOS 26, macOS 26, *)
     static func resolveGlass(tint: Color?, interactive: Bool) -> Glass {
         var glass: Glass = .regular
         if let tint { glass = glass.tint(tint) }

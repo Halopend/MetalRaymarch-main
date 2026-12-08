@@ -833,12 +833,8 @@ actor Renderer {
         // time, as ARKit's note says. Before visionOS 2.0 there is no trackable
         // anchor time, so hands fall back to presentation time.
         let handQueryTime: TimeInterval
-        if #available(visionOS 2.0, *) {
-            handQueryTime = LayerRenderer.Clock.Instant.epoch
-                .duration(to: timing.trackableAnchorTime).timeInterval
-        } else {
-            handQueryTime = time
-        }
+        handQueryTime = LayerRenderer.Clock.Instant.epoch
+            .duration(to: timing.trackableAnchorTime).timeInterval
         let deviceAnchor = worldTracking.state == .running
             ? worldTracking.queryDeviceAnchor(atTimestamp: time)
             : nil
@@ -868,10 +864,8 @@ actor Renderer {
         RenderTrace.traceGPU("GPU Frame", commandBuffer: commandBuffer)
 
         // Use residency set to ensure all resources stay GPU-resident during this frame
-        if #available(visionOS 2.0, iOS 18.0, macOS 15.0, *) {
-            if let set = residencySet {
-                commandBuffer.useResidencySet(set)
-            }
+        if let set = residencySet {
+            commandBuffer.useResidencySet(set)
         }
 
         // Begin submission before acquiring drawable textures, matching the
@@ -883,23 +877,14 @@ actor Renderer {
         // Query drawable using the appropriate API for the OS version
         // visionOS 26+ uses queryDrawables() which supports renderQuality and fovea
         let drawable: LayerRenderer.Drawable
-        if #available(visionOS 26.0, *) {
-            let drawables = frame.queryDrawables()
-            guard let selectedDrawable = selectDrawable(from: drawables) else {
-                // CompositorServices documents a zero-count result as a cancelled,
-                // invalid frame. Do not call endSubmission (or access the frame
-                // in any other way) after this point.
-                return
-            }
-            drawable = selectedDrawable
-        } else {
-            guard let legacyDrawable = frame.queryDrawable() else {
-                // Nil means the layer is paused or invalidated. Discard it
-                // without any further frame access.
-                return
-            }
-            drawable = legacyDrawable
+        let drawables = frame.queryDrawables()
+        guard let selectedDrawable = selectDrawable(from: drawables) else {
+            // CompositorServices documents a zero-count result as a cancelled,
+            // invalid frame. Do not call endSubmission (or access the frame
+            // in any other way) after this point.
+            return
         }
+        drawable = selectedDrawable
         // Install cleanup only after acquisition succeeds: an empty query
         // invalidates the frame, including the right to end its submission.
         defer { frame.endSubmission() }

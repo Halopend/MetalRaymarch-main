@@ -9,9 +9,6 @@
 import Foundation
 import simd
 import QuartzCore
-#if canImport(UIKit)
-import UIKit
-#endif
 
 /// Immutable value graph transferred from the bundle worker to MainActor.
 struct BundledAnimationCollection: Sendable {

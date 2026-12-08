@@ -510,10 +510,6 @@ enum SpatialRadialGeometry {
   static let ringItemHalfSize = SIMD2<Float>(0.055, 0.030)
   static let headerHalfSize = SIMD2<Float>(0.145, 0.050)
 
-  static func inwardSign(isLeftHanded: Bool) -> Float {
-    isLeftHanded ? 1 : -1
-  }
-
   /// Where to plant the menu frame for an activation at `handPosition`: the
   /// hand itself when it is already comfortably far away, otherwise the same
   /// sight line extended to the minimum standoff. Keeping the origin on the
@@ -535,14 +531,6 @@ enum SpatialRadialGeometry {
     return min(max(rotation, -maximumFanTilt), maximumFanTilt)
   }
 
-  static func shouldShowContent(menuRequested: Bool, handIsAnchored: Bool) -> Bool {
-    menuRequested && handIsAnchored
-  }
-
-  static func headerPosition(isLeftHanded: Bool) -> SIMD3<Float> {
-    SIMD3<Float>(0, maximumReach + 0.08, 0.004)
-  }
-
   static func railPosition(
     depth: Int,
     rotation: Float,
@@ -554,40 +542,6 @@ enum SpatialRadialGeometry {
       midpoint * cos(safeRotation),
       midpoint * sin(safeRotation),
       -Float(max(depth, 0)) * 0.004 - 0.016
-    )
-  }
-
-  static func railOrientation(rotation: Float) -> simd_quatf {
-    simd_quatf(
-      angle: constrainedRotation(rotation),
-      axis: SIMD3<Float>(0, 0, 1)
-    )
-  }
-
-  /// Rolls an attachment in the menu plane so its inward horizontal edge follows
-  /// the circular plane/sphere section toward the hub. Rotation is constrained to
-  /// the plane normal: the attachment continues to face the person rather than
-  /// pitching edge-on as it moves around the arc.
-  static func itemOrientation(
-    angle: Float,
-    isLeftHanded: Bool
-  ) -> simd_quatf {
-    guard angle.isFinite else {
-      return simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
-    }
-
-    // The fan mirrors across the hub. Pick the naturally inward horizontal edge
-    // on each hand so the mirrored fan does not turn its labels upside down.
-    let referenceAngle: Float = isLeftHanded ? 0 : .pi
-    var roll = angle - referenceAngle
-    if roll > .pi {
-      roll -= 2 * .pi
-    } else if roll < -.pi {
-      roll += 2 * .pi
-    }
-    return simd_quatf(
-      angle: roll,
-      axis: SIMD3<Float>(0, 0, 1)
     )
   }
 

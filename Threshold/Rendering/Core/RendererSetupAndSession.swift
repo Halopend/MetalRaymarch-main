@@ -17,29 +17,27 @@ extension Renderer {
         residencySet = nil
         return
         #else
-        if #available(visionOS 2.0, iOS 18.0, macOS 15.0, *) {
-            let descriptor = MTLResidencySetDescriptor()
-            descriptor.label = "FractalResidencySet"
-            descriptor.initialCapacity = 8
+        let descriptor = MTLResidencySetDescriptor()
+        descriptor.label = "FractalResidencySet"
+        descriptor.initialCapacity = 8
 
-            do {
-                residencySet = try device.makeResidencySet(descriptor: descriptor)
+        do {
+            residencySet = try device.makeResidencySet(descriptor: descriptor)
 
-                // Keep only stable, renderer-lifetime buffers in this set.
-                // Resizable convolution textures are already referenced by
-                // their encoders; adding every replacement here without removing
-                // the old allocation pins all prior resolution buckets and grows
-                // the Vision Pro working set until jetsam.
-                residencySet?.addAllocation(dynamicUniformBuffer)
+            // Keep only stable, renderer-lifetime buffers in this set.
+            // Resizable convolution textures are already referenced by
+            // their encoders; adding every replacement here without removing
+            // the old allocation pins all prior resolution buckets and grows
+            // the Vision Pro working set until jetsam.
+            residencySet?.addAllocation(dynamicUniformBuffer)
 
-                residencySet?.commit()
-                residencySet?.requestResidency()
+            residencySet?.commit()
+            residencySet?.requestResidency()
 
-                if RENDERER_DEBUG { print("✓ Residency set created with \(residencySet?.allocatedSize ?? 0) bytes") }
-            } catch {
-                if RENDERER_DEBUG { print("⚠️ Failed to create residency set: \(error)") }
-                residencySet = nil
-            }
+            if RENDERER_DEBUG { print("✓ Residency set created with \(residencySet?.allocatedSize ?? 0) bytes") }
+        } catch {
+            if RENDERER_DEBUG { print("⚠️ Failed to create residency set: \(error)") }
+            residencySet = nil
         }
         #endif
     }

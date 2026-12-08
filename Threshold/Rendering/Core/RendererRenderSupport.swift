@@ -31,7 +31,6 @@ extension Renderer {
     /// aborts the frame ("need to use drawable render context when supporting
     /// progressive style"). Style-independent by design.
     var drawableRenderContextRequired: Bool {
-        guard #available(visionOS 26.0, *) else { return false }
         guard layerRenderer.configuration.layout == .layered else { return false }
         return layerRenderer.configuration.drawableRenderContextStencilFormat != .invalid
     }
@@ -71,7 +70,6 @@ extension Renderer {
     func beginDrawableRenderContext(commandBuffer: MTLCommandBuffer,
                                     drawable: LayerRenderer.Drawable) -> DrawableRenderContextHandle? {
         guard drawableRenderContextRequired else { return nil }
-        guard #available(visionOS 26.0, *) else { return nil }
         return DrawableRenderContextHandle(context: drawable.addRenderContext(commandBuffer: commandBuffer))
     }
 
@@ -104,8 +102,7 @@ extension Renderer {
                                          commandBuffer: MTLCommandBuffer,
                                          drawable: LayerRenderer.Drawable) -> Bool {
         guard let handle else { return !drawableRenderContextRequired }
-        guard #available(visionOS 26.0, *),
-              let renderContext = handle.context as? LayerRenderer.Drawable.RenderContext else { return false }
+        guard let renderContext = handle.context as? LayerRenderer.Drawable.RenderContext else { return false }
         let stencilFormat = layerRenderer.configuration.drawableRenderContextStencilFormat
         guard stencilFormat != .invalid,
               let stencil = ensurePortalStencilTexture(matching: drawable, format: stencilFormat) else {
@@ -188,19 +185,17 @@ extension Renderer {
     /// smoothed transition). Render-quality only takes effect when foveation is
     /// enabled.
     func applyRenderQualityIfNeeded(renderQuality: Float) {
-        if #available(visionOS 26.0, *) {
-            guard layerRenderer.configuration.isFoveationEnabled else { return }
-            // CompositorServices treats a value above the configured ceiling as
-            // a client error. Keep this final GPU-boundary clamp even though the
-            // settings model also validates the value: restored state and future
-            // controller changes must never be able to violate the layer contract.
-            let target = QualityConfig.clampedVisionRenderQuality(renderQuality)
-            guard abs(target - lastAppliedRenderQuality) > 0.001 else { return }
-            lastAppliedRenderQuality = target
-            layerRenderer.renderQuality = LayerRenderer.RenderQuality(target)
-            if RENDERER_DEBUG {
-                print("🎯 renderQuality → \(String(format: "%.2f", target)) (drawable resizes over a smoothed ramp)")
-            }
+        guard layerRenderer.configuration.isFoveationEnabled else { return }
+        // CompositorServices treats a value above the configured ceiling as
+        // a client error. Keep this final GPU-boundary clamp even though the
+        // settings model also validates the value: restored state and future
+        // controller changes must never be able to violate the layer contract.
+        let target = QualityConfig.clampedVisionRenderQuality(renderQuality)
+        guard abs(target - lastAppliedRenderQuality) > 0.001 else { return }
+        lastAppliedRenderQuality = target
+        layerRenderer.renderQuality = LayerRenderer.RenderQuality(target)
+        if RENDERER_DEBUG {
+            print("🎯 renderQuality → \(String(format: "%.2f", target)) (drawable resizes over a smoothed ramp)")
         }
     }
 

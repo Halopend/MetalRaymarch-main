@@ -361,7 +361,7 @@ final class HeadlessRenderer: @unchecked Sendable {
             return nil
         }
         let options = MTLCompileOptions()
-        if #available(macOS 15.0, *) { options.mathMode = .fast } else { options.fastMathEnabled = true }
+        options.mathMode = .fast
         // Every failure below is reported to stderr: the Quick Look render gate
         // (and anyone debugging a blank preview) otherwise only sees "nil".
         let lib: MTLLibrary
