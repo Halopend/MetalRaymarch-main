@@ -277,6 +277,7 @@ struct FractalGridView: View {
     @ViewBuilder
     private func libraryScenesGrid(_ animationManager: AnimationManager?) -> some View {
         let presets = filteredStaticPresets()
+        let storedFileURLs = presetManager?.storedFileURLsByID ?? [:]
         let activeSelection = currentSceneSelection(
             currentScene: animationManager?.currentScene,
             visibleAnimationScenes: [],
@@ -340,7 +341,7 @@ struct FractalGridView: View {
                                 shared.categoryPath = nil
                                 shareScene { PresetManager.exportPresetFile(shared) }
                             },
-                            revealURL: presetManager?.storedFileURL(for: preset.id),
+                            revealURL: storedFileURLs[preset.id],
                             tagTarget: presetManager == nil ? nil : .staticPreset(preset.id)
                         ) {
                             selectStaticScenePreset(preset, using: animationManager)
@@ -443,11 +444,16 @@ struct FractalGridView: View {
     }
 
     private func filteredStaticPresets() -> [FractalPreset] {
-        allStaticPresets().filter {
-            matchesSelectedTag($0.tags)
-                && matchesSelectedFractalType(Self.fractalTypeLabel(for: $0))
-                && matchesSelectedCategory($0)
-                && matchesSceneSource($0)
+        // A scene matches when its folder is the selected category or any folder
+        // beneath it, so picking "Caverns" also shows "Caverns/Ice Caves". The
+        // folder map is O(files) to build, so it is read once per pass.
+        let selectedCategory = currentKind == .scene ? selectedCategoryPath : nil
+        let categoryPaths = selectedCategory == nil ? nil : presetManager?.categoryPathsByPresetID
+        return allStaticPresets().filter { preset in
+            matchesSelectedTag(preset.tags)
+                && matchesSelectedFractalType(Self.fractalTypeLabel(for: preset))
+                && (selectedCategory.map { categoryPaths?[preset.id]?.starts(with: $0) ?? false } ?? true)
+                && matchesSceneSource(preset)
         }
     }
 
@@ -562,11 +568,13 @@ struct FractalGridView: View {
     }
 
     private func animatedScenes(in animationManager: AnimationManager) -> [AnimationScene] {
-        animationManager.scenes.filter {
-            $0.keyframes.count >= 2
-                && matchesSelectedTag($0.tags)
-                && matchesSelectedFractalType(Self.fractalTypeLabel(for: $0))
-                && matchesSelectedCategory($0)
+        let selectedCategory = currentKind == .animation ? selectedCategoryPath : nil
+        let categoryPaths = selectedCategory == nil ? nil : animationManager.categoryPathsBySceneID
+        return animationManager.scenes.filter { scene in
+            scene.keyframes.count >= 2
+                && matchesSelectedTag(scene.tags)
+                && matchesSelectedFractalType(Self.fractalTypeLabel(for: scene))
+                && (selectedCategory.map { categoryPaths?[scene.id]?.starts(with: $0) ?? false } ?? true)
         }
     }
 
@@ -727,21 +735,6 @@ struct FractalGridView: View {
 
     private func selectLibraryScope(_ row: LibrarySidebarRow) {
         effectiveLibrarySelection.wrappedValue = row.selection
-    }
-
-    /// A preset matches when its folder is the selected category or any folder
-    /// beneath it, so picking "Caverns" also shows "Caverns/Ice Caves".
-    private func matchesSelectedCategory(_ preset: FractalPreset) -> Bool {
-        guard currentKind == .scene, let selected = selectedCategoryPath else { return true }
-        guard let path = presetManager?.categoryPathsByPresetID[preset.id] else { return false }
-        return path.starts(with: selected)
-    }
-
-    /// The animation twin of `matchesSelectedCategory(_ preset:)`.
-    private func matchesSelectedCategory(_ scene: AnimationScene) -> Bool {
-        guard currentKind == .animation, let selected = selectedCategoryPath else { return true }
-        guard let path = animationManager?.categoryPathsBySceneID[scene.id] else { return false }
-        return path.starts(with: selected)
     }
 
     private var libraryScopeLabel: String {

@@ -520,8 +520,22 @@ struct ControlFinderView: View {
         self.onDismiss = onDismiss
     }
 
+    /// The body and the key handlers read `results` many times per keystroke;
+    /// the search runs once per query. Not observed: it only mirrors `query`.
+    private final class ResultsMemo {
+        var key: (query: String, profile: PlatformProfile)?
+        var value: [ControlFinderDestination] = []
+    }
+    @State private var resultsMemo = ResultsMemo()
+
     private var results: [ControlFinderDestination] {
-        ControlFinderDestination.results(matching: query, on: profile)
+        if let key = resultsMemo.key, key.query == query, key.profile == profile {
+            return resultsMemo.value
+        }
+        let value = ControlFinderDestination.results(matching: query, on: profile)
+        resultsMemo.key = (query, profile)
+        resultsMemo.value = value
+        return value
     }
 
     private var resultIDs: [String] { results.map(\.id) }
@@ -543,6 +557,8 @@ struct ControlFinderView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #endif
         .onAppear {
+            // Availability can depend on settings changed while this was closed.
+            resultsMemo.key = nil
             highlightedDestinationID = results.first?.id
             Task { @MainActor in focusTarget = .search }
         }

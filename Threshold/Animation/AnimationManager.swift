@@ -1734,7 +1734,7 @@ final class AnimationManager {
         } else {
             for scene in userScenes { pendingRootWrites[scene.id] = scene }
         }
-        if let data = try? documents.encoder.encode(userScenes) { documents.backup(data: data) }
+        if documents.isBackupDue, let data = try? documents.encoder.encode(userScenes) { documents.backup(data: data) }
         print("💾 Saved \(userScenes.count) user scenes")
     }
 

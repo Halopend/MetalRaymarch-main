@@ -182,7 +182,11 @@ class PresetManager {
     /// files. Debounce time and the idle metadata watcher are intentionally not
     /// included, so UI activity reflects work that is actually executing.
     private(set) var isIndexingPresetFiles = false
-    private static var bundledPresetsCache: [FractalPreset]?
+    private static var bundledPresetsCache: [FractalPreset]? {
+        didSet { bundledPresetIDs = Set((bundledPresetsCache ?? []).map(\.id)) }
+    }
+    /// Membership is asked once per scene per library filter pass.
+    private static var bundledPresetIDs: Set<UUID> = []
     nonisolated static let bundledCatalogMarkerFileName = ".seeded-bundled.json"
     /// Older releases wrote incremental catalog snapshots to separate markers.
     /// Discover those files by prefix so their recorded IDs can be folded into
@@ -304,11 +308,15 @@ class PresetManager {
     }
 
     func isBundledPreset(_ preset: FractalPreset) -> Bool {
-        Self.bundledPresetsCache?.contains(where: { $0.id == preset.id }) == true
+        Self.bundledPresetIDs.contains(preset.id)
     }
 
-    func storedFileURL(for presetID: UUID) -> URL? {
-        documents.cache.first { $0.value.record.id == presetID }?.key
+    /// Every stored scene's file by id, for a view that needs one per card:
+    /// one pass over the scan cache instead of a search per card.
+    var storedFileURLsByID: [UUID: URL] {
+        documents.cache.reduce(into: [:]) { result, entry in
+            if result[entry.value.record.id] == nil { result[entry.value.record.id] = entry.key }
+        }
     }
 
     var hiddenBundledPresets: [FractalPreset] {

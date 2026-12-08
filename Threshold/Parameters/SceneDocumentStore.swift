@@ -302,6 +302,13 @@ final class SceneDocumentStore<Document: StoredSceneDocument> {
         } catch { print("Failed to export \(Document.storeFormat.ext): \(error)"); return nil }
     }
 
+    /// False while the last snapshot is recent enough that `backup` would
+    /// discard its input: lets a caller skip encoding the whole library.
+    var isBackupDue: Bool {
+        guard let lastBackupAt else { return true }
+        return Date().timeIntervalSince(lastBackupAt) >= (Self.isPreset ? 30 : 60)
+    }
+
     func backup(data: Data) {
         let now = Date()
         if let lastBackupAt, now.timeIntervalSince(lastBackupAt) < (Self.isPreset ? 30 : 60) { return }

@@ -481,14 +481,16 @@ final class AppleMusicManager {
         let previousDuration = durationSeconds
 
         let isNowPlaying = snapshot.isPlaying
-        isPlaying = isNowPlaying
+        // Polled several times a second: only a value that changed may
+        // invalidate the views observing it.
+        if isPlaying != isNowPlaying { isPlaying = isNowPlaying }
         isActive = isNowPlaying
-        nowPlayingTitle = snapshot.title
-        nowPlayingArtist = snapshot.artist
-        nowPlayingAlbum = snapshot.album
-        nowPlayingPersistentID = snapshot.persistentID
-        durationSeconds = snapshot.duration
-        playbackTimeSeconds = snapshot.playbackTime
+        if nowPlayingTitle != snapshot.title { nowPlayingTitle = snapshot.title }
+        if nowPlayingArtist != snapshot.artist { nowPlayingArtist = snapshot.artist }
+        if nowPlayingAlbum != snapshot.album { nowPlayingAlbum = snapshot.album }
+        if nowPlayingPersistentID != snapshot.persistentID { nowPlayingPersistentID = snapshot.persistentID }
+        if durationSeconds != snapshot.duration { durationSeconds = snapshot.duration }
+        if playbackTimeSeconds != snapshot.playbackTime { playbackTimeSeconds = snapshot.playbackTime }
 
         if wasPlaying && !isNowPlaying && snapshot.isStopped {
             let endThreshold = max(0.2, min(1.0, previousDuration * 0.02))

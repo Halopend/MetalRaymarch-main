@@ -194,13 +194,20 @@ final class ControlStateStore {
                 isAppActive: isAppActive,
                 immersiveSpaceIsOpen: immersiveSpaceIsOpen
               ) else { return }
-        liveFractalIterations = settings.fractalIterations
-        liveMaxRaySteps = settings.maxRaySteps
-        liveFractalScale = settings.fractalScale
-        livePosition = settings.position
-        liveDetailScale = settings.detailScale
-        liveWorldRotation = settings.worldRotation
-        liveFPS = fps
+        // Twice a second: write only what moved, so an idle scene invalidates nothing.
+        let iterations = settings.fractalIterations
+        if liveFractalIterations != iterations { liveFractalIterations = iterations }
+        let raySteps = settings.maxRaySteps
+        if liveMaxRaySteps != raySteps { liveMaxRaySteps = raySteps }
+        let scale = settings.fractalScale
+        if liveFractalScale != scale { liveFractalScale = scale }
+        let position = settings.position
+        if livePosition != position { livePosition = position }
+        let detailScale = settings.detailScale
+        if liveDetailScale != detailScale { liveDetailScale = detailScale }
+        let rotation = settings.worldRotation
+        if liveWorldRotation != rotation { liveWorldRotation = rotation }
+        if liveFPS != fps { liveFPS = fps }
     }
 
     static func shouldRefreshLiveStats(isAppActive: Bool, immersiveSpaceIsOpen: Bool) -> Bool {
