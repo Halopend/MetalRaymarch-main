@@ -594,6 +594,27 @@ final class ViewportRenderer {
     private var resolvedConvolutionCache: ResolvedConvolution?
     private var parameterBakeTracker = ShaderParameterBakeTracker()
     private(set) var usingParameterLiterals = false
+    /// Every input of the structural pipeline cache key, compared per frame in
+    /// place of rebuilding the key string.
+    private struct PipelineKeyInputs: Equatable {
+        var customHash: String?
+        var fractalType: Int32
+        var iterations: Int32
+        var power: Int32?
+        var safetyBubbleEnabled: Bool
+        var shadowsEnabled: Bool
+        var sphereProjectionEnabled: Bool
+        var hasSpaceWarp: Bool
+        var hasHandField: Bool
+        var warpTypeMask: Int32?
+        var hasScenePrimitives: Bool?
+        var bubbleSphere: Bool
+        var smartAdvance: Bool?
+        var coneCoverageAA: Bool?
+        var deviceQualityMode: Int32?
+        var deviceShadowIterations: Int32?
+    }
+    private var cachedPipelineKey: (inputs: PipelineKeyInputs, key: String)?
     var parameterLiteralStatistics: ViewportSpecializedPipelineCache.Statistics {
         specializedPipelineBuilder.literalCache.statistics
     }
@@ -1395,7 +1416,9 @@ final class ViewportRenderer {
         }
         #endif
 
-        commandBuffer.addCompletedHandler { [inFlightSemaphore, gpuFrameMsHolder] buffer in
+        // One handler for the in-flight gate, GPU time and error recovery: it is
+        // the only one that signals the semaphore.
+        commandBuffer.addCompletedHandler { [inFlightSemaphore, gpuFrameMsHolder, renderLogger, gpuErrorRecovery] buffer in
             inFlightSemaphore.signal()
             let gpuSeconds = buffer.gpuEndTime - buffer.gpuStartTime
             if gpuSeconds > 0 {
@@ -1406,14 +1429,10 @@ final class ViewportRenderer {
                     smoothed = smoothed <= 0 ? ms : smoothed + (ms - smoothed) * 0.1
                 }
             }
-        }
-
-        // On a command-buffer error, log and arm the recovery skip so
-        // submission-ignored cascades can drain. (The in-flight semaphore is
-        // signalled by the handler above; this one must not signal again.)
-        commandBuffer.addCompletedHandler { [renderLogger, gpuErrorRecovery] cb in
-            if cb.status == .error {
-                renderLogger.error("Command buffer error: \(cb.error?.localizedDescription ?? "unknown", privacy: .public)")
+            // On a command-buffer error, log and arm the recovery skip so
+            // submission-ignored cascades can drain.
+            if buffer.status == .error {
+                renderLogger.error("Command buffer error: \(buffer.error?.localizedDescription ?? "unknown", privacy: .public)")
                 gpuErrorRecovery.withLock { $0 = Self.gpuErrorRecoveryFrameCount }
             }
         }
@@ -1761,7 +1780,6 @@ final class ViewportRenderer {
         let geomIterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
         let iterations = Int32(geomIterations)
         let fractalType = settings.fractalType.rawValue
-        let colorIterations = Int32(settings.colorIterations)
         let power = FormulaCatalog.specializedMandelbulbPower(
             fractalType: settings.fractalType,
             formulaParams: settings.formulaParams
@@ -1773,19 +1791,12 @@ final class ViewportRenderer {
         let shadowsEnabled = settings.shadowsEnabled
         let sphereProjectionEnabled = settings.sphereProjectionEnabled && settings.sphereProjectionBlend > 0
 
-        let powerKey = power.map { "_P\($0)" } ?? ""
         // Atomic (library, hash) read so the cache-key hash and the build library
         // always come from the SAME activation. Namespace custom-formula pipelines
         // by source hash so library-A's FT1000 pipeline is never reused for
         // library-B (matches visionOS `CX{hash}_`), and so deactivation can evict
         // exactly one formula's set.
         let custom = (library: settings.shaderBinding?.library, hash: settings.shaderBinding?.hash, pipeline: settings.shaderBinding?.pipeline)
-        let customPrefix: String = {
-            // Namespace whenever ANY custom library is active (custom fractal OR a
-            // space warp riding a built-in), not only fractalType == .custom.
-            guard let h = custom.hash else { return "" }
-            return "CX\(h)_"
-        }()
         // A scene with NO transforms bakes FC_HAS_SPACEWARP=false, so the whole
         // space-warp seam (applyWarpOp switch, per-op loop, deScale threading) is
         // dead-code-eliminated from the hot DE path. Conservative: any non-empty
@@ -1820,11 +1831,31 @@ final class ViewportRenderer {
                                                    fractalType: settings.fractalType, forShadow: true),
                FragmentPipelineIdentity.qualityMode(forIterations: geomIterations))
             : nil
-        let key = customPrefix + "FT\(fractalType)_FI\(iterations)_CI\(colorIterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
-            + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
-            + (hasScenePrimitives.map { "_PR\($0 ? 1 : 0)" } ?? "") + (bubbleSphere ? "_BS1" : "")
-            + (smartAdvance.map { "_SA\($0 ? 1 : 0)" } ?? "") + (coneCoverageAA.map { "_CA\($0 ? 1 : 0)" } ?? "")
-            + (deviceTier.map { "_Q\($0.qualityMode)_SI\($0.shadowIterations)" } ?? "")
+        // The key only changes when a structural input does, so the string is
+        // rebuilt on a change instead of on every frame.
+        let keyInputs = PipelineKeyInputs(
+            customHash: custom.hash, fractalType: fractalType, iterations: iterations, power: power,
+            safetyBubbleEnabled: safetyBubbleEnabled, shadowsEnabled: shadowsEnabled,
+            sphereProjectionEnabled: sphereProjectionEnabled, hasSpaceWarp: hasSpaceWarp,
+            hasHandField: hasHandField, warpTypeMask: warpTypeMask,
+            hasScenePrimitives: hasScenePrimitives, bubbleSphere: bubbleSphere,
+            smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA,
+            deviceQualityMode: deviceTier?.qualityMode, deviceShadowIterations: deviceTier?.shadowIterations)
+        let key: String
+        if let cached = cachedPipelineKey, cached.inputs == keyInputs {
+            key = cached.key
+        } else {
+            // Namespace whenever ANY custom library is active (custom fractal OR a
+            // space warp riding a built-in), not only fractalType == .custom.
+            let customPrefix = custom.hash.map { "CX\($0)_" } ?? ""
+            let powerKey = power.map { "_P\($0)" } ?? ""
+            key = customPrefix + "FT\(fractalType)_FI\(iterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
+                + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
+                + (hasScenePrimitives.map { "_PR\($0 ? 1 : 0)" } ?? "") + (bubbleSphere ? "_BS1" : "")
+                + (smartAdvance.map { "_SA\($0 ? 1 : 0)" } ?? "") + (coneCoverageAA.map { "_CA\($0 ? 1 : 0)" } ?? "")
+                + (deviceTier.map { "_Q\($0.qualityMode)_SI\($0.shadowIterations)" } ?? "")
+            cachedPipelineKey = (keyInputs, key)
+        }
 
         // Compare the final bytes this draw binds, including platform overrides.
         // A prewarm call has no buffer and only prepares the structural pipeline.
@@ -1857,7 +1888,6 @@ final class ViewportRenderer {
                 ticket: ticket,
                 iterations: iterations,
                 fractalType: fractalType,
-                colorIterations: colorIterations,
                 power: power,
                 safetyBubbleEnabled: safetyBubbleEnabled,
                 shadowsEnabled: shadowsEnabled,
@@ -1891,7 +1921,6 @@ final class ViewportRenderer {
     private func buildSpecializedPipeline(ticket: PipelineBuildTicket,
                                           iterations: Int32,
                                           fractalType: Int32,
-                                          colorIterations: Int32,
                                           power: Int32?,
                                           safetyBubbleEnabled: Bool,
                                           shadowsEnabled: Bool,
@@ -1910,7 +1939,6 @@ final class ViewportRenderer {
             ticket: ticket,
             iterations: iterations,
             fractalType: fractalType,
-            colorIterations: colorIterations,
             power: power,
             safetyBubbleEnabled: safetyBubbleEnabled,
             shadowsEnabled: shadowsEnabled,
@@ -2216,8 +2244,8 @@ final class ViewportRenderer {
             uniforms.colorScheme = ViewportBlitParams.omittingEdge(uniforms.colorScheme)
         }
         let pointer = buffer.contents().bindMemory(to: UniformsArray.self, capacity: 1)
+        // The mono entry points read view 0 only; the second slot stays unwritten.
         pointer.pointee.uniforms.0 = uniforms
-        pointer.pointee.uniforms.1 = uniforms
         return blitParams
     }
 

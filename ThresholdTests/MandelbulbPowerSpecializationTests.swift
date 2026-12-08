@@ -55,8 +55,8 @@ struct MandelbulbPowerSpecializationTests {
 
     @Test("A warp-mask miss falls back to a built superset variant, never a narrower one")
     func warpMaskSupersetFallback() {
-        let vision = "FT3_FI12_B1_SW1_HF1_N0_Q0_CI8_SI6"
-        let mac = { (mask: String) in "FT3_FI12_CI8_B0_SH1_SP0_SW1_HF0_WM\(mask)_PR0_SA1" }
+        let vision = "FT3_FI12_B1_SW1_HF1_N0_Q0_SI6"
+        let mac = { (mask: String) in "FT3_FI12_B0_SH1_SP0_SW1_HF0_WM\(mask)_PR0_SA1" }
         #expect(WarpMaskPipelineFallback.split(mac("15"))?.mask == 0x15)
         #expect(WarpMaskPipelineFallback.split(vision) == nil)
         // Removing a kind (5 -> 1): the old wider variant stands in.
@@ -68,7 +68,7 @@ struct MandelbulbPowerSpecializationTests {
         #expect(WarpMaskPipelineFallback.supersetKey(of: vision + "_WM5", in: [vision]) == vision)
         #expect(WarpMaskPipelineFallback.supersetKey(of: vision + "_WM1", in: [vision, vision + "_WM3"]) == vision + "_WM3")
         // Any other difference in the key disqualifies.
-        #expect(WarpMaskPipelineFallback.supersetKey(of: vision + "_WM1", in: ["FT3_FI13_B1_SW1_HF1_N0_Q0_CI8_SI6_WM5"]) == nil)
-        #expect(WarpMaskPipelineFallback.supersetKey(of: mac("1"), in: ["FT3_FI12_CI8_B0_SH1_SP0_SW1_HF0_WM5_PR1_SA1"]) == nil)
+        #expect(WarpMaskPipelineFallback.supersetKey(of: vision + "_WM1", in: ["FT3_FI13_B1_SW1_HF1_N0_Q0_SI6_WM5"]) == nil)
+        #expect(WarpMaskPipelineFallback.supersetKey(of: mac("1"), in: ["FT3_FI12_B0_SH1_SP0_SW1_HF0_WM5_PR1_SA1"]) == nil)
     }
 }

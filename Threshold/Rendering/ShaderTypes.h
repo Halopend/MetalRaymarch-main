@@ -70,7 +70,7 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     // 6 was FCIndexMaxRaySteps (removed: the step budget is a uniform); the slot stays unused.
     FCIndexFractalType         = 7,  // int: Devirtualize FractalDE_Dispatch
     FCIndexNeonModeEnabled     = 8,  // bool: Toggle neon orbit traps
-    FCIndexColorIterations     = 9,  // int: Loop unrolling for ColourWithScheme
+    // 9 was FCIndexColorIterations (removed: no shader read it; colour iterations are a uniform); the slot stays unused.
     // 10 was FCIndexShareShadows (removed); the slot stays unused.
     FCIndexShadowsEnabled      = 11, // bool: Toggle shadow computation
     FCIndexMandelbulbPower     = 12, // int: Bake Mandelbulb power for fastPowR optimization

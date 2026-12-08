@@ -112,9 +112,6 @@ constant int FC_FRACTAL_TYPE [[function_constant(FCIndexFractalType)]];
 // (neon mode requires extra orbit tracking in ColourWithScheme)
 constant bool FC_NEON_MODE_ENABLED [[function_constant(FCIndexNeonModeEnabled)]];
 
-// Color iterations - when defined, enables loop unrolling in ColourWithScheme
-constant int FC_COLOR_ITERATIONS [[function_constant(FCIndexColorIterations)]];
-
 // Shadow enable toggle - eliminates entire shadow computation when disabled
 constant bool FC_SHADOWS_ENABLED [[function_constant(FCIndexShadowsEnabled)]];
 

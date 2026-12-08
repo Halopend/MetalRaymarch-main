@@ -35,7 +35,6 @@ struct FunctionConstantHeaderPinTests {
         (.qualityMode, "FCIndexQualityMode"),
         (.fractalType, "FCIndexFractalType"),
         (.neonModeEnabled, "FCIndexNeonModeEnabled"),
-        (.colorIterations, "FCIndexColorIterations"),
         (.shadowsEnabled, "FCIndexShadowsEnabled"),
         (.mandelbulbPower, "FCIndexMandelbulbPower"),
         (.sphereProjectionEnabled, "FCIndexSphereProjection"),

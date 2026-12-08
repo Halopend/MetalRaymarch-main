@@ -27,7 +27,12 @@ struct FramePacingTracker: Sendable {
     private static let absoluteHitchThresholdMs = 33.3
 
     private var lastPresentedTime: TimeInterval?
+    /// Rolling window in arrival order (a ring once full) plus the same samples
+    /// kept sorted, so the per-frame median and the percentile snapshot are
+    /// lookups instead of a sort of the whole window on every presented frame.
     private var frameGapsMs: [Double] = []
+    private var oldestIndex = 0
+    private var sortedGapsMs: [Double] = []
     private var cumulativeHitchCount = 0
 
     mutating func recordPresentation(at presentedTime: TimeInterval) -> FramePacingSnapshot {
@@ -43,6 +48,8 @@ struct FramePacingTracker: Sendable {
         if gapMs > 2_000 {
             cumulativeHitchCount += 1
             frameGapsMs.removeAll(keepingCapacity: true)
+            sortedGapsMs.removeAll(keepingCapacity: true)
+            oldestIndex = 0
             return snapshot(
                 maximumOverride: gapMs,
                 lastFrameGapMs: gapMs,
@@ -50,17 +57,21 @@ struct FramePacingTracker: Sendable {
             )
         }
 
-        let previousMedian = percentile(frameGapsMs.sorted(), 0.5)
+        let previousMedian = percentile(sortedGapsMs, 0.5)
         let relativeThreshold = previousMedian > 0 ? previousMedian * 2.0 : 0
         let didRecordHitch = gapMs > max(Self.absoluteHitchThresholdMs, relativeThreshold)
         if didRecordHitch {
             cumulativeHitchCount += 1
         }
 
-        frameGapsMs.append(gapMs)
-        if frameGapsMs.count > Self.maximumRetainedSamples {
-            frameGapsMs.removeFirst(frameGapsMs.count - Self.maximumRetainedSamples)
+        if frameGapsMs.count < Self.maximumRetainedSamples {
+            frameGapsMs.append(gapMs)
+        } else {
+            sortedGapsMs.remove(at: insertionIndex(of: frameGapsMs[oldestIndex]))
+            frameGapsMs[oldestIndex] = gapMs
+            oldestIndex = (oldestIndex + 1) % Self.maximumRetainedSamples
         }
+        sortedGapsMs.insert(gapMs, at: insertionIndex(of: gapMs))
         return snapshot(
             maximumOverride: nil,
             lastFrameGapMs: gapMs,
@@ -86,18 +97,34 @@ struct FramePacingTracker: Sendable {
             )
         }
 
-        let sortedGaps = frameGapsMs.sorted()
-        let meanGap = frameGapsMs.reduce(0, +) / Double(frameGapsMs.count)
+        // Summed in arrival order, as before the ring, so the mean is unchanged.
+        var sum = 0.0
+        for offset in 0..<frameGapsMs.count {
+            sum += frameGapsMs[(oldestIndex + offset) % frameGapsMs.count]
+        }
+        let meanGap = sum / Double(frameGapsMs.count)
         return FramePacingSnapshot(
             fps: meanGap > 0 ? 1_000.0 / meanGap : 0,
-            frameGapP95Ms: percentile(sortedGaps, 0.95),
-            frameGapP99Ms: percentile(sortedGaps, 0.99),
-            maximumFrameGapMs: max(maximumOverride ?? 0, sortedGaps.last ?? 0),
+            frameGapP95Ms: percentile(sortedGapsMs, 0.95),
+            frameGapP99Ms: percentile(sortedGapsMs, 0.99),
+            maximumFrameGapMs: max(maximumOverride ?? 0, sortedGapsMs.last ?? 0),
             hitchCount: cumulativeHitchCount,
             sampleCount: frameGapsMs.count,
             lastFrameGapMs: lastFrameGapMs,
             didRecordHitch: didRecordHitch
         )
+    }
+
+    /// First index whose sample is not below `value`: where `value` is inserted,
+    /// and where a sample known to be in the window is found.
+    private func insertionIndex(of value: Double) -> Int {
+        var low = 0
+        var high = sortedGapsMs.count
+        while low < high {
+            let middle = (low + high) / 2
+            if sortedGapsMs[middle] < value { low = middle + 1 } else { high = middle }
+        }
+        return low
     }
 
     private func percentile(_ sorted: [Double], _ percentile: Double) -> Double {
