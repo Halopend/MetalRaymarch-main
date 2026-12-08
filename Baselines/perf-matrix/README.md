@@ -63,9 +63,23 @@ shipped behaviour while something moves.
 The iOS and Vision Pro jobs run on this Mac's GPU. They rank a change; they are
 not device frame times. Device numbers come from Settings ▸ Run Benchmark Sweep
 on the device, which writes `Documents/PerfLog/perf-log.jsonl` (Files app);
-append those rows to `PERF_LOG.jsonl`. The compute threadgroup size has no row
-here: the renderer's only compute kernel is the march-guide reduction, whose
-group is the pipeline's own execution width.
+append those rows to `PERF_LOG.jsonl`.
+
+## Charts
+
+    Scripts/perf_charts.py <run dir> [--metric min|avg|p95] [--match TEXT]
+
+writes `times.png` (frame time per job and build, whiskers spanning the
+launches) and `delta.png` (percent against the first build; hatched bars are
+within launch-to-launch noise). Needs matplotlib.
+
+## Recorded results
+
+- `runs/2026-12-07-threadgroup`: the march-guide reduction (the renderer's only
+  compute kernel) at its default group, 8x8, 16x16, 32x8 and 64x16
+  (`THRESHOLD_BENCHMARK_GUIDE_GROUP=WxH`, `plan-threadgroup.json`). One of 64
+  comparisons separated, by 1.5%, which is what chance gives. The default
+  group stays.
 
 ## Harness pitfalls this run design guards against
 

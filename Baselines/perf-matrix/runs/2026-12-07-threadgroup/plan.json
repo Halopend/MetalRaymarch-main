@@ -1,0 +1,64 @@
+{
+ "_about": "Threadgroup sizing of the march-guide reduction, the renderer's one compute kernel. Run one app under several labels with --app-env <label>:THRESHOLD_BENCHMARK_GUIDE_GROUP=WxH.",
+ "defaults": {
+  "frames": 120,
+  "warmup": 30,
+  "size": "1920x1080",
+  "png": true,
+  "waitLiterals": true,
+  "orbitDeg": 0.1
+ },
+ "stage": [],
+ "jobs": [
+  {
+   "name": "tg1080/Start",
+   "scene": "Start",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "tg1080/Twilight Mandelbox",
+   "scene": "Twilight Mandelbox",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "tg1080/Crystal Palace",
+   "scene": "Crystal Palace",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "tg1080/Balanced",
+   "scene": "Balanced",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "tgPanel/Twilight Mandelbox",
+   "scene": "Twilight Mandelbox",
+   "size": "3024x1964",
+   "frames": 60,
+   "upscale": [
+    "temporal@0.33"
+   ]
+  },
+  {
+   "name": "tgPanel/Crystal Palace",
+   "scene": "Crystal Palace",
+   "size": "3024x1964",
+   "frames": 60,
+   "upscale": [
+    "temporal@0.33"
+   ]
+  }
+ ]
+}
