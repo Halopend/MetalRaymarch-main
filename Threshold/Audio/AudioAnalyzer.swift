@@ -765,7 +765,7 @@ final class AudioAnalysisCore: @unchecked Sendable {
         // Pre-size the capture-thread buffers so steady-state ingestion never
         // allocates while holding the lock.
         pending.reserveCapacity(Self.windowSize * 8)
-        monoScratch = [Float](repeating: 0, count: 4096)
+        monoScratch = [Float](repeating: 0, count: Self.windowSize * 8)
     }
 
     deinit {
@@ -941,9 +941,7 @@ final class AudioAnalysisCore: @unchecked Sendable {
                 monoScratch = [Float](repeating: 0, count: copyCount)
             }
             monoScratch.withUnsafeMutableBufferPointer { dst in
-                for i in 0..<copyCount {
-                    dst[i] = selected[(copyStart + i) * strideInt]
-                }
+                cblas_scopy(Int32(copyCount), selected + copyStart * strideInt, Int32(strideInt), dst.baseAddress, 1)
             }
             pending.append(contentsOf: monoScratch[0..<copyCount])
         }

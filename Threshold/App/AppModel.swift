@@ -195,11 +195,6 @@ class AppModel {
         case open
     }
 
-    enum RuntimeViewMode: String, Codable {
-        case raymarch
-    }
-
-    private static let runtimeViewModeDefaultsKey = "AppModel.runtimeViewMode"
     private nonisolated static let immersionStyleDefaultsKey = "immersionStylePreference"
 
     var immersiveSpaceState = ImmersiveSpaceState.closed
@@ -241,23 +236,6 @@ class AppModel {
     /// Presentation hosts use this transient flag to reveal the live renderer
     /// without changing the user's normal controls visibility.
     var isAudioReactivityIsolationPreviewActive = false
-    /// Sanitize the persisted view mode. A stale value from an older build
-    /// (the removed Buddhabrot mode) falls back to `.raymarch`.
-    private static func restoredRuntimeViewMode() -> RuntimeViewMode {
-        let raw = UserDefaults.standard.string(forKey: runtimeViewModeDefaultsKey)
-        return RuntimeViewMode(rawValue: raw ?? "") ?? .raymarch
-    }
-
-    var runtimeViewMode: RuntimeViewMode = AppModel.restoredRuntimeViewMode() {
-        didSet {
-            runtimeViewModeForRenderer = runtimeViewMode
-            if !SettingsPersistence.benchmarkHermetic {
-                UserDefaults.standard.set(runtimeViewMode.rawValue, forKey: Self.runtimeViewModeDefaultsKey)
-            }
-        }
-    }
-    @ObservationIgnored nonisolated(unsafe) var runtimeViewModeForRenderer: RuntimeViewMode = .raymarch
-
     /// Immersive-space presentation style, shown to the user as the
     /// Passthrough switch (off = `.immersive`, on = `.mixed`).
     /// - `.immersive`: progressive style that starts fully immersed; the
@@ -373,7 +351,7 @@ class AppModel {
     }
 
     /// Mirror of `immersionStylePreference` readable from the render loop off
-    /// the MainActor (same pattern as runtimeViewModeForRenderer).
+    /// the MainActor.
     @ObservationIgnored nonisolated(unsafe) var immersionStyleForRenderer: ImmersionStylePreference =
         .fromPersisted(UserDefaults.standard.string(forKey: immersionStyleDefaultsKey))
 
@@ -762,7 +740,6 @@ class AppModel {
         // initialized — `self` cannot escape an initializer before then.
         synchronizeTransformationInteractionAccessFromDefaults()
         AppModel.shared = self
-        runtimeViewModeForRenderer = runtimeViewMode
 
         // Serial off-main gesture processor. ARKit anchors never cross into it;
         // the Renderer supplies one Sendable pose snapshot per accepted frame.
