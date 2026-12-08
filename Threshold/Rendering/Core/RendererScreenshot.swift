@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 @preconcurrency import Metal
 import MetalKit
 
@@ -241,16 +243,11 @@ extension Renderer {
             return nil
         }
 
-        #if os(visionOS) || os(iOS)
-        let image = UIImage(cgImage: cgImage)
-        return image.pngData()
-        #elseif os(macOS)
-        let image = NSImage(cgImage: cgImage, size: NSSize(width: width, height: height))
-        guard let tiffData = image.tiffRepresentation,
-              let bitmapRep = NSBitmapImageRep(data: tiffData) else {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
             return nil
         }
-        return bitmapRep.representation(using: .png, properties: [:])
-        #endif
+        CGImageDestinationAddImage(destination, cgImage, nil)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 }

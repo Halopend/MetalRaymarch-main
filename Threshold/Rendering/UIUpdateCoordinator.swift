@@ -53,30 +53,30 @@ final class UIUpdateCoordinator: Sendable {
             guard let appModel else { return }
 
             if let fps = pendingWork.fps {
-                appModel.renderMetrics.fps = fps
+                if appModel.renderMetrics.fps != fps { appModel.renderMetrics.fps = fps }
             }
 
             if let gpuMs = pendingWork.gpuMs {
-                appModel.renderMetrics.gpuFrameMs = gpuMs
+                if appModel.renderMetrics.gpuFrameMs != gpuMs { appModel.renderMetrics.gpuFrameMs = gpuMs }
             }
 
             // Publish even 0 so turning profiling off clears the stale reading
             // (the render thread writes 0 to the holder when not measuring).
             if let steps = pendingWork.avgStepsPerPixel {
-                appModel.renderMetrics.avgStepsPerPixel = steps
+                if appModel.renderMetrics.avgStepsPerPixel != steps { appModel.renderMetrics.avgStepsPerPixel = steps }
             }
 
             if let p95 = pendingWork.frameGapP95Ms {
-                appModel.renderMetrics.frameGapP95Ms = p95
+                if appModel.renderMetrics.frameGapP95Ms != p95 { appModel.renderMetrics.frameGapP95Ms = p95 }
             }
             if let p99 = pendingWork.frameGapP99Ms {
-                appModel.renderMetrics.frameGapP99Ms = p99
+                if appModel.renderMetrics.frameGapP99Ms != p99 { appModel.renderMetrics.frameGapP99Ms = p99 }
             }
             if let maximum = pendingWork.maximumFrameGapMs {
-                appModel.renderMetrics.maximumFrameGapMs = maximum
+                if appModel.renderMetrics.maximumFrameGapMs != maximum { appModel.renderMetrics.maximumFrameGapMs = maximum }
             }
             if let hitchCount = pendingWork.hitchCount {
-                appModel.renderMetrics.hitchCount = hitchCount
+                if appModel.renderMetrics.hitchCount != hitchCount { appModel.renderMetrics.hitchCount = hitchCount }
             }
 
             if pendingWork.shouldUpdateAnalytics,

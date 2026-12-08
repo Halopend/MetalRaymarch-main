@@ -209,11 +209,7 @@ struct ContentView: View {
     /// navigation levels scroll horizontally instead of consuming multiple
     /// rows above the actual controls.
     var usesPhoneWorkspaceLayout: Bool {
-#if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone
-#else
-        false
-#endif
+        PlatformProfile.isPhone
     }
 
     var usesPortraitIPadLayout: Bool {

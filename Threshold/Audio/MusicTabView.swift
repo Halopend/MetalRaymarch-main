@@ -111,11 +111,7 @@ struct MusicTabContent: View {
     }
 
     private var isIPhone: Bool {
-        #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone
-        #else
-        false
-        #endif
+        PlatformProfile.isPhone
     }
 
     init(

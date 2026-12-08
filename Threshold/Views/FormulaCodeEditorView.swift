@@ -53,7 +53,7 @@ struct FormulaEditorWindowView: View {
 
             renderPreviewControl
                 .padding(.trailing, 20)
-                .padding(.bottom, UIDevice.current.userInterfaceIdiom == .phone ? 0 : 20)
+                .padding(.bottom, PlatformProfile.isPhone ? 0 : 20)
         }
         .onDisappear { isPreviewingRender = false }
         #else
@@ -184,7 +184,7 @@ private struct FormulaEditorContent: View {
         GeometryReader { geometry in
             let inspectorWidth = min(400, max(260, geometry.size.width * 0.38))
 
-            if UIDevice.current.userInterfaceIdiom == .phone {
+            if PlatformProfile.isPhone {
                 VStack(spacing: 0) {
                     editorColumn
                         .frame(height: geometry.size.height * 0.56)

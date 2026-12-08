@@ -1235,11 +1235,7 @@ extension ContentView {
     /// the live diagnostics at the tail of the page. iPad and Mac keep it in the
     /// section header.
     private var usesPhonePerformanceOrdering: Bool {
-        #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone
-        #else
-        false
-        #endif
+        PlatformProfile.isPhone
     }
 
     /// Tuning header with the headline metric always one glance away when space

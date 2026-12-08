@@ -802,11 +802,7 @@ struct FractalGridView: View {
 
     /// iPhone is too narrow for the tags and the source/type controls side by side.
     private var usesStackedFilterLayout: Bool {
-        #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone
-        #else
-        false
-        #endif
+        PlatformProfile.isPhone
     }
 
     @ViewBuilder

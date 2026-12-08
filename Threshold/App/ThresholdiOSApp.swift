@@ -24,7 +24,7 @@ private struct ThresholdiOSRootView: View {
     @AppStorage("hasCompletedIntroOnboarding") private var hasCompletedIntroOnboarding = false
     @AppStorage("RadialMenu.enabled") private var radialMenuEnabled = false
     // Start phone users on the artwork; iPad keeps its visible side panel.
-    @State private var isShowingControls = UIDevice.current.userInterfaceIdiom != .phone
+    @State private var isShowingControls = !PlatformProfile.isPhone
     @State private var isAnimationEditorPresented = false
     @State private var isFormulaEditorPresented = false
     @State private var restoreControlsAfterFormulaEditor = false
@@ -88,7 +88,7 @@ private struct ThresholdiOSRootView: View {
     }
 
     private var isPhone: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone
+        PlatformProfile.isPhone
     }
 
     var body: some View {
@@ -230,7 +230,7 @@ private struct ThresholdiOSRootView: View {
                             curvature: $radialCurvature,
                             projection: radialProjection,
                             interactionProfile: radialMenu.interactionProfile,
-                            layout: UIDevice.current.userInterfaceIdiom == .phone ? .straightEdge : .radial,
+                            layout: PlatformProfile.isPhone ? .straightEdge : .radial,
                             allowsPresentationSelection: false,
                             path: Binding(
                                 get: { radialMenu.path },

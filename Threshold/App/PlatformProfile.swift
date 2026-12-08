@@ -1,4 +1,7 @@
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
 /// Apple platform families supported by Threshold. Keep this value explicit in
 /// shared models so platform filtering can be tested without recompiling for a
@@ -75,6 +78,16 @@ struct PlatformProfile: Equatable, Hashable, Sendable {
         .visionOS
         #else
         .iPadOS
+        #endif
+    }
+
+    /// True on iPhone; false on iPad, Mac and Vision Pro. The one place the
+    /// phone idiom is read, so layout code needs no platform conditionals.
+    @MainActor static var isPhone: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        false
         #endif
     }
 }

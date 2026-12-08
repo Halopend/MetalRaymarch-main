@@ -211,7 +211,6 @@ struct ThresholdMacRenderView: NSViewRepresentable {
 #endif
 
 
-#if os(iOS) || os(macOS)
 /// Keeps `CAMetalLayer.nextDrawable()` off the UI thread.
 ///
 /// MetalKit invokes the view delegate from the main run loop. Even with an
@@ -272,7 +271,6 @@ private final class NonBlockingDrawableProvider: @unchecked Sendable {
         return drawable
     }
 }
-#endif
 
 /// Owns the asynchronously compiled generic (unspecialized) `fragmentShaderMono`
 /// pipeline. On a cold GPU shader cache that single compile takes several
@@ -544,9 +542,7 @@ final class ViewportRenderer {
     var isLiveResizing = false
     /// The loading screen is waiting for pipelines.
     var isLoadingScreenVisible = false
-    #if os(iOS) || os(macOS)
     private let drawableProvider: NonBlockingDrawableProvider
-    #endif
     private let commandQueue: MTLCommandQueue
     /// Generic pipeline, compiled off the main thread after init (see
     /// `ViewportGenericPipelineSlot`). Specialized variants layer on top once
@@ -700,9 +696,7 @@ final class ViewportRenderer {
           clearColor: MTLClearColor) {
         self.device = device
         self.metalLayer = metalLayer
-        #if os(iOS) || os(macOS)
         self.drawableProvider = NonBlockingDrawableProvider(layer: metalLayer)
-        #endif
         self.depthPixelFormat = depthPixelFormat
         self.colorPixelFormat = colorPixelFormat
         self.clearColor = clearColor
@@ -1344,7 +1338,6 @@ final class ViewportRenderer {
         guard inFlightWaitResult == .success else { return }
 
         let nextDrawable: CAMetalDrawable?
-        #if os(iOS) || os(macOS)
         // MetalKit calls the delegate on the main run loop, so perform the
         // potentially blocking CAMetalLayer wait away from the UI thread. A
         // prefetched drawable is always a size behind during a window drag, so
@@ -1355,9 +1348,6 @@ final class ViewportRenderer {
         } else {
             nextDrawable = drawableProvider.takeOrRequest(width: drawableWidth, height: drawableHeight)
         }
-        #else
-        nextDrawable = metalLayer.nextDrawable()
-        #endif
         // If no drawable is prefetched yet, skip this display-link tick
         // instead of blocking touch delivery.
         guard let drawable = nextDrawable else {
@@ -2779,7 +2769,7 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
         let device = MTLCreateSystemDefaultDevice()
         let view = TouchVisualizingMTKView(frame: .zero, device: device)
         let renderConfiguration = IOSViewportRenderConfiguration.rendering(
-            for: UIDevice.current.userInterfaceIdiom == .phone ? .iPhone : .iPad
+            for: PlatformProfile.isPhone ? .iPhone : .iPad
         )
         // Extended-range surface — same rationale as the macOS view: float
         // pixels + extended linear sRGB let graded highlights above SDR white
@@ -2927,7 +2917,7 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
 
             // Reserve only edge-originating drags for phone quick controls.
             // Interior drags rotate immediately; canvas taps have no action.
-            if UIDevice.current.userInterfaceIdiom == .phone {
+            if PlatformProfile.isPhone {
                 for edge in [UIRectEdge.left, .right] {
                     let edgePan = UIPanGestureRecognizer(
                         target: self,
@@ -3217,7 +3207,7 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
 
         @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
             guard gesture.state == .ended,
-                  UIDevice.current.userInterfaceIdiom != .phone,
+                  !PlatformProfile.isPhone,
                   appModel.inputOwnershipStore.canConsume(.viewport),
                   let view = gesture.view as? TouchVisualizingMTKView else { return }
             view.onRadialMenuRequest?(gesture.location(in: view))
