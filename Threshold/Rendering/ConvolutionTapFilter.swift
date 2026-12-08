@@ -5,8 +5,6 @@ import Synchronization
 /// Mirrors ConvolutionTapParams in Shaders/Post/MetalFXResolve.h.
 struct ConvolutionTapParams: Equatable {
     var blend: Float = 0
-    /// Pixels between neighbouring taps.
-    var spacing: Float = 1
     var count: UInt32 = 0
     /// 0 = weighted sum, 1 = brightest weighted tap, 2 = darkest tap.
     var combine: UInt32 = 0
@@ -26,10 +24,10 @@ struct EdgeAntialiasParams: Equatable {
 /// blit parameters cannot hold (see ConvolutionEffect.usesTapList).
 struct ConvolutionTapProgram {
     var params: ConvolutionTapParams
-    /// xy = offset from the centre in taps, z = weight.
+    /// xy = offset from the centre in pixels, z = weight.
     var taps: [SIMD4<Float>]
 
-    init?(_ effect: ConvolutionEffect, spacing: Float = 1) {
+    init?(_ effect: ConvolutionEffect) {
         guard effect.isActive, effect.usesTapList else { return nil }
         taps = effect.taps.map { SIMD4(Float($0.x), Float($0.y), $0.weight, 0) }
         let combine: UInt32 = switch effect.combine {
@@ -37,8 +35,7 @@ struct ConvolutionTapProgram {
         case .brightest: 1
         case .darkest: 2
         }
-        params = ConvolutionTapParams(blend: effect.strength, spacing: spacing > 0 ? spacing : 1,
-                                      count: UInt32(taps.count), combine: combine)
+        params = ConvolutionTapParams(blend: effect.strength, count: UInt32(taps.count), combine: combine)
     }
 }
 
@@ -116,7 +113,7 @@ final class ConvolutionTapFilter: @unchecked Sendable {
     }
 
     struct Prepared {
-        var params: ConvolutionTapParams
+        let params: ConvolutionTapParams
         let taps: MTLBuffer
         let pipeline: MTLRenderPipelineState
     }
@@ -141,7 +138,7 @@ final class ConvolutionTapFilter: @unchecked Sendable {
     /// Nil when the effect does not use the tap list, or until its pipeline
     /// is ready. The tap buffer is rebuilt only when the effect changes;
     /// frames already encoded keep the buffer they were given.
-    func prepare(_ effect: ConvolutionEffect, spacing: Float, device: MTLDevice,
+    func prepare(_ effect: ConvolutionEffect, device: MTLDevice,
                  format: MTLPixelFormat,
                  archive: Task<PipelineBinaryArchive?, Never>? = nil) -> Prepared? {
         if lastEffect != effect {
@@ -157,9 +154,8 @@ final class ConvolutionTapFilter: @unchecked Sendable {
                 lastBuffer?.label = "Convolution Taps"
             }
         }
-        guard var program = lastProgram, let buffer = lastBuffer,
+        guard let program = lastProgram, let buffer = lastBuffer,
               let pipeline = pipeline(device: device, format: format, archive: archive) else { return nil }
-        program.params.spacing = spacing > 0 ? spacing : 1
         return Prepared(params: program.params, taps: buffer, pipeline: pipeline)
     }
 

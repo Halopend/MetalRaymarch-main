@@ -140,8 +140,7 @@ struct MacBlitParams {
     // x = enabled window radius (0 means off), y = strength,
     // z = threshold, w = softness.
     float4 edge;
-    // x = enabled, y = blend amount, z = kernel dimension,
-    // w = pixels between taps (0 reads as 1).
+    // x = enabled, y = blend amount, z = kernel dimension, w = unused.
     float4 convolution;
     // Row-major coefficients, padded to 28 values for a stable ABI.
     float4 convolutionWeights[7];
@@ -150,8 +149,7 @@ struct MacBlitParams {
 // Post-process constants are separate from the raymarch Uniforms ABI. The
 // indices mirror the float slots of ViewportBlitParams, including its padding.
 #define POST_SCALARS(M) M(edgeRadius, 0) M(edgeStrength, 1) M(edgeThreshold, 2) M(edgeSoftness, 3) \
-                        M(convolutionEnabled, 4) M(convolutionBlend, 5) M(convolutionSize, 6) \
-                        M(convolutionSpacing, 7)
+                        M(convolutionEnabled, 4) M(convolutionBlend, 5) M(convolutionSize, 6)
 #define POST_WEIGHTS(M) M(0) M(1) M(2) M(3) M(4) M(5) M(6) M(7) M(8) M(9) M(10) M(11) M(12) \
                         M(13) M(14) M(15) M(16) M(17) M(18) M(19) M(20) M(21) M(22) M(23) M(24)
 #define POST_DECLARE(name, slot) constant uint post_##name [[function_constant(768 + slot)]];
@@ -169,7 +167,6 @@ constant float bakedWeights[25] = { POST_WEIGHTS(POST_VALUE) };
 constant bool readsBlitParams = bakedWeightMask != 0x01ffffffu
     || !is_function_constant_defined(post_convolutionBlend)
     || !is_function_constant_defined(post_convolutionSize)
-    || !is_function_constant_defined(post_convolutionSpacing)
     || !is_function_constant_defined(post_convolutionEnabled)
     || !is_function_constant_defined(post_edgeRadius)
     || !is_function_constant_defined(post_edgeStrength)
@@ -186,19 +183,10 @@ inline float macConvolutionWeight(constant MacBlitParams& params, int index) {
     return params.convolutionWeights[index / 4][index % 4];
 }
 
-// Pixels between neighbouring taps. Above 1 the kernel is measured in the
-// pixels that were rendered before an upscale, and taps fall between pixels.
-inline float macConvolutionSpacing(float stored) {
-    return stored > 0.0f ? stored : 1.0f;
-}
-
 // One tap of an eye's physical pixels, held inside the region that was drawn.
-inline float3 stereoConvolutionTap(texture2d_array<float> source, uint eye, int2 p, float2 offset,
-                                   int2 lo, int2 hi, bool betweenPixels) {
-    if (!betweenPixels) return source.read(uint2(clamp(p + int2(offset), lo, hi)), eye).rgb;
-    constexpr sampler pixels(coord::pixel, filter::linear, address::clamp_to_edge);
-    float2 at = clamp(float2(p) + 0.5f + offset, float2(lo) + 0.5f, float2(hi) + 0.5f);
-    return source.sample(pixels, at, eye).rgb;
+inline float3 stereoConvolutionTap(texture2d_array<float> source, uint eye, int2 p, int2 offset,
+                                   int2 lo, int2 hi) {
+    return source.read(uint2(clamp(p + offset, lo, hi)), eye).rgb;
 }
 
 // Vision Pro's offscreen source already contains foveated physical pixels.
@@ -218,13 +206,12 @@ fragment float4 stereoConvolutionFragment(MacBlitVertexOut in [[stage_in]],
     if (POST_PARAM(convolutionEnabled, params.convolution.x) > 0.0f) {
         int size = clamp(int(POST_PARAM(convolutionSize, params.convolution.z)), 1, 5);
         int radius = (size - 1) / 2;
-        float spacing = macConvolutionSpacing(POST_PARAM(convolutionSpacing, params.convolution.w));
         float3 filtered = float3(0.0f);
         // Visit only the kernel's taps (radius <= 2), in the same row-major order.
         for (int y = -radius; y <= radius; ++y) {
             for (int x = -radius; x <= radius; ++x) {
                 int index = (y + radius) * size + x + radius;
-                filtered += stereoConvolutionTap(source, eye, p, float2(x, y) * spacing, lo, hi, spacing != 1.0f)
+                filtered += stereoConvolutionTap(source, eye, p, int2(x, y), lo, hi)
                     * macConvolutionWeight(params, index);
             }
         }
@@ -264,15 +251,12 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
     if (POST_PARAM(convolutionEnabled, params.convolution.x) > 0.0f) {
         int size = clamp(int(POST_PARAM(convolutionSize, params.convolution.z)), 1, 5);
         int radius = (size - 1) / 2;
-        float spacing = macConvolutionSpacing(POST_PARAM(convolutionSpacing, params.convolution.w));
-        float2 texel = spacing / float2(source.get_width(), source.get_height());
-        constexpr sampler between(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+        float2 texel = 1.0f / float2(source.get_width(), source.get_height());
         float3 filtered = float3(0.0f);
         for (int y = -radius; y <= radius; ++y) {
             for (int x = -radius; x <= radius; ++x) {
                 int index = (y + radius) * size + (x + radius);
-                float2 at = in.texCoord + float2(x, y) * texel;
-                filtered += (spacing != 1.0f ? source.sample(between, at) : source.sample(s, at)).rgb
+                filtered += source.sample(s, in.texCoord + float2(x, y) * texel).rgb
                     * macConvolutionWeight(params, index);
             }
         }
@@ -312,14 +296,12 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
 // ConvolutionTapProgram (Swift) writes both structures.
 struct ConvolutionTapParams {
     float blend;
-    // Pixels between neighbouring taps (see macConvolutionSpacing).
-    float spacing;
     uint count;
     // 0 = weighted sum, 1 = brightest weighted tap, 2 = darkest tap.
     uint combine;
 };
 
-// xy = offset from the centre in taps, z = weight.
+// xy = offset from the centre in pixels, z = weight.
 typedef float4 ConvolutionTap;
 
 inline float3 convolutionTapCombine(float3 result, float3 sample, float weight, uint combine) {
@@ -349,7 +331,7 @@ fragment float4 stereoTapConvolutionFragment(MacBlitVertexOut in [[stage_in]],
         ConvolutionTap tap = taps[i];
         filtered = convolutionTapCombine(
             filtered,
-            stereoConvolutionTap(source, eye, p, tap.xy * params.spacing, lo, hi, params.spacing != 1.0f),
+            stereoConvolutionTap(source, eye, p, int2(tap.xy), lo, hi),
             tap.z, params.combine);
     }
     return float4(mix(center.rgb, max(filtered, float3(0.0f)), params.blend), center.a);
@@ -359,11 +341,13 @@ fragment float4 macTapConvolutionFragment(MacBlitVertexOut in [[stage_in]],
                                           texture2d<float> source [[texture(0)]],
                                           constant ConvolutionTapParams& params [[buffer(0)]],
                                           const device ConvolutionTap* taps [[buffer(3)]]) {
-    // Linear, so taps between pixels blend; a tap on a pixel centre reads it exactly.
+    // Taps are one source pixel apart. After a scaler the source is the
+    // destination's size and each lands on a pixel centre; the Basic upscale
+    // hands over the rendered image, which this filter enlarges as it reads.
     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float3 center = source.sample(s, in.texCoord).rgb;
     if (params.count == 0u && params.combine != 0u) return float4(center, 1.0f);
-    float2 texel = params.spacing / float2(source.get_width(), source.get_height());
+    float2 texel = 1.0f / float2(source.get_width(), source.get_height());
     float3 filtered = convolutionTapStart(params.combine);
     for (uint i = 0u; i < params.count; ++i) {
         ConvolutionTap tap = taps[i];

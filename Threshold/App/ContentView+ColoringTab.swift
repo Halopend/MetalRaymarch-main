@@ -346,9 +346,8 @@ extension ContentView {
     private var postProcessingFiltersContent: some View {
         VStack(spacing: 12) {
             // Output-space filters are scene-authored and mutually exclusive.
-            // MetalFX frames apply them after reconstruction so their footprint
-            // is measured in output pixels, unless a convolution is set to
-            // rendered pixels (ConvolutionEffect.Space).
+            // Upscaled frames apply them after the upscale, so their footprint
+            // is measured in display pixels.
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label("Filter", systemImage: AppIcons.cameraFilters)
@@ -444,14 +443,6 @@ extension ContentView {
         )
     }
 
-    private static var convolutionScaleControlName: String {
-        #if os(visionOS)
-        "Upscaling"
-        #else
-        "Render Scale"
-        #endif
-    }
-
     private func editConvolution(_ change: (inout ConvolutionEffect) -> Void) {
         change(&cache.lighting.convolutionEffect)
         cache.commitConvolutionEffect()
@@ -515,26 +506,6 @@ extension ContentView {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
-
-        HStack {
-            Text("Measured In")
-                .font(.subheadline)
-            Spacer()
-            Picker("Measured In", selection: Binding(
-                get: { cache.lighting.convolutionEffect.space },
-                set: { space in editConvolution { $0.space = space } }
-            )) {
-                Text("Display Pixels").tag(ConvolutionEffect.Space.display)
-                Text("Rendered Pixels").tag(ConvolutionEffect.Space.rendered)
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-        }
-        Text(effect.space == .display
-             ? "The kernel is measured in display pixels, after upscaling. Below 100% \(Self.convolutionScaleControlName) an outline or sharpen kernel then mostly finds the upscaler's steps, and lines turn thin and dotted."
-             : "The kernel is measured in the pixels that were rendered, so it keeps its size relative to the picture at any \(Self.convolutionScaleControlName) setting and its lines stay continuous. They are thicker and softer below 100%.")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
 
         Toggle(isOn: Binding(
             get: { cache.lighting.convolutionEffect.symmetric },

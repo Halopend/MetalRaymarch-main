@@ -13,8 +13,9 @@ final class BlitParameterSpecializer: @unchecked Sendable {
         case mono = "macBlitFragment"
         case stereo = "stereoConvolutionFragment"
 
-        /// Both passes read the edge and convolution scalars.
-        var scalarSlots: Range<Int> { 0..<8 }
+        /// Both passes read the edge scalars and the three convolution
+        /// scalars; slot 7 (convolution.w) is unused.
+        var scalarSlots: Range<Int> { 0..<7 }
     }
 
     struct Selection {

@@ -335,19 +335,6 @@ struct ConvolutionEffect: LightingEffect {
         case darkest
     }
 
-    /// Which pixels the kernel is measured in when the scene is rendered below
-    /// full resolution and upscaled. Without an upscale the two are the same.
-    enum Space: String, Codable, CaseIterable, Sendable {
-        /// Display pixels: the kernel runs on the upscaled image.
-        case display
-        /// Rendered pixels: the kernel keeps its size relative to the picture
-        /// and works on what was actually rendered. A single-frame upscale
-        /// convolves the rendered image, antialiases the result and upscales
-        /// that; a temporal or Vision Pro upscale keeps the kernel after the
-        /// upscale and spreads its taps by the upscale factor instead.
-        case rendered
-    }
-
     var enabled: Bool = false
     var strength: Float = 0.0
     var kernelSize: Int = 3
@@ -359,7 +346,6 @@ struct ConvolutionEffect: LightingEffect {
     /// can be typed without changing overall brightness.
     var normalizeWeights: Bool = false
     var combine: Combine = .sum
-    var space: Space = .display
 
     var primaryValue: Float {
         get { strength }
@@ -455,7 +441,7 @@ struct ConvolutionEffect: LightingEffect {
 
 extension ConvolutionEffect {
     private enum CodingKeys: String, CodingKey {
-        case enabled, strength, kernelSize, kernelText, symmetric, normalizeWeights, combine, space
+        case enabled, strength, kernelSize, kernelText, symmetric, normalizeWeights, combine
     }
 
     /// Scenes saved before a field existed load with its default.
@@ -468,9 +454,8 @@ extension ConvolutionEffect {
         kernelText = try container.decodeIfPresent(String.self, forKey: .kernelText) ?? kernelText
         symmetric = try container.decodeIfPresent(Bool.self, forKey: .symmetric) ?? symmetric
         normalizeWeights = try container.decodeIfPresent(Bool.self, forKey: .normalizeWeights) ?? normalizeWeights
-        // A combine or space written by a later version reads as the default.
+        // A combine written by a later version reads as the default.
         combine = (try? container.decodeIfPresent(Combine.self, forKey: .combine)) ?? combine
-        space = (try? container.decodeIfPresent(Space.self, forKey: .space)) ?? space
     }
 
     func encode(to encoder: Encoder) throws {
@@ -483,7 +468,6 @@ extension ConvolutionEffect {
         if symmetric { try container.encode(symmetric, forKey: .symmetric) }
         if normalizeWeights { try container.encode(normalizeWeights, forKey: .normalizeWeights) }
         if combine != .sum { try container.encode(combine, forKey: .combine) }
-        if space != .display { try container.encode(space, forKey: .space) }
     }
 }
 
@@ -499,12 +483,32 @@ extension ConvolutionEffect {
         case outline = "Outline"
         case emboss = "Emboss"
         case speckle = "Random Speckle"
+        case unsharp = "Unsharp Mask"
+        case motion = "Motion Blur"
+        case ring = "Ring"
+        case star = "Star"
+        case horizontalEdges = "Horizontal Edges"
+        case verticalEdges = "Vertical Edges"
 
         var id: String { rawValue }
-        /// Emboss depends on direction, which a mirrored kernel cannot hold.
-        var isMirrorSymmetric: Bool { self != .emboss && self != .speckle }
-        /// Blurs are written as whole numbers and divided by their total.
-        var normalizes: Bool { self == .box || self == .gaussian || self == .disc || self == .speckle }
+        /// Emboss and the edge kernels depend on direction, which a mirrored
+        /// kernel cannot hold.
+        var isMirrorSymmetric: Bool {
+            switch self {
+            case .emboss, .speckle, .horizontalEdges, .verticalEdges: false
+            default: true
+            }
+        }
+        /// Every weight is zero or positive: the kernel also works as the
+        /// neighbourhood of the brightest and darkest combines.
+        var isBlur: Bool {
+            switch self {
+            case .box, .gaussian, .disc, .speckle, .motion, .ring, .star: true
+            default: false
+            }
+        }
+        /// Written as whole numbers and divided by their total.
+        var normalizes: Bool { isBlur || self == .unsharp }
     }
 
     /// The sharpen kernel a size starts from: -1 at the rim of a diamond,
@@ -529,8 +533,20 @@ extension ConvolutionEffect {
                     value = distance >= 1 && distance <= radius ? -Float(radius + 1 - distance) : 0
                 case .box:
                     value = 1
-                case .gaussian:
+                case .gaussian, .unsharp:
                     value = Float(binomial(size - 1, x) * binomial(size - 1, y))
+                case .motion:
+                    value = dy == 0 ? 1 : 0
+                case .ring:
+                    let distance = Float(dx * dx + dy * dy).squareRoot()
+                    value = abs(distance - Float(radius)) <= 0.5 ? 1 : 0
+                case .star:
+                    let onArm = dx == 0 || dy == 0 || abs(dx) == abs(dy)
+                    value = onArm ? Float(radius + 1 - max(abs(dx), abs(dy))) : 0
+                case .horizontalEdges, .verticalEdges:
+                    // Sobel: a difference along one axis, smoothed along both.
+                    let along = preset == .horizontalEdges ? dy : dx
+                    value = Float(along.signum() * (radius + 1 - abs(dx)) * (radius + 1 - abs(dy)))
                 case .disc:
                     let reach = Float(radius) + 0.5
                     value = Float(dx * dx + dy * dy) <= reach * reach ? 1 : 0
@@ -553,7 +569,14 @@ extension ConvolutionEffect {
             // kernel is divided by its total anyway.
             let peak = values[centre]
             if peak > 999 { values = values.map { ($0 * 999 / peak).rounded() } }
-        case .box, .disc: break
+        case .unsharp:
+            // Twice the image minus its blur. The blur is scaled so the
+            // centre, which holds nearly twice its total, stays short.
+            let peak = values[centre], total = values.reduce(0, +)
+            let scale = min(1, 9_000 / (2 * total - peak))
+            values = values.map { -($0 * scale).rounded() }
+            values[centre] -= 2 * values.reduce(0, +)
+        case .box, .disc, .motion, .ring, .star, .horizontalEdges, .verticalEdges: break
         }
         return values
     }
@@ -667,7 +690,7 @@ extension ConvolutionEffect {
         kernelText = Self.text(for: Self.presetKernel(preset, size: kernelSize, seed: seed),
                                size: kernelSize, symmetric: symmetric)
         normalizeWeights = preset.normalizes
-        if combine != .sum && !preset.normalizes { combine = .sum }
+        if combine != .sum && !preset.isBlur { combine = .sum }
     }
 }
 

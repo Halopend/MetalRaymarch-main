@@ -76,8 +76,6 @@ actor Renderer {
     nonisolated(unsafe) var postProcessPreparationTask: Task<Void, Never>?
     private var postProcessFragmentSourceTexture: MTLTexture?
     private let convolutionFilter = StereoConvolutionFilter()
-    /// Whether the last frame was drawn by the foveated upscale.
-    private var upscaleLandedLastFrame = false
     /// This frame's edge outline is drawn by the physical-pixel pass, so the
     /// scene's uniforms turn it off (see prepareFrameResources).
     var sceneOmitsEdgeDetection = false
@@ -1167,7 +1165,6 @@ actor Renderer {
         // path's costs, and again when this frame's GPU time arrives (see
         // recordFramePerf), which drops the old path's frames still in flight.
         let upscaleReport = foveatedUpscale.finishFrame(drawn: drawnPath)
-        upscaleLandedLastFrame = drawnPath != .direct
         frameBreakdown.upscalePath = upscaleReport.path.rawValue
         frameBreakdown.upscaleInputWidth = upscaleReport.inputSize?.width
         frameBreakdown.upscaleInputHeight = upscaleReport.inputSize?.height
@@ -1278,13 +1275,7 @@ actor Renderer {
         guard let pipeline = selectFragmentPipeline(for: frame.settings) else { return nil }
         let convolution: PreparedConvolution?
         let convolutionEffect = frame.settings.convolutionEffect
-        // A kernel measured in rendered pixels spreads its taps by the upscale.
-        // The frame's path is only known once it is drawn, after the kernel
-        // is prepared, so this follows the path the previous frame took.
         let upscale = appModel.renderSettings.resolvedVisionUpscaleScale()
-        let spacing: Float = convolutionEffect.space == .rendered && upscaleLandedLastFrame
-            && FoveatedUpscale.engages(upscale)
-            ? max(1, 1 / Float(upscale)) : 1
         // With Upscaling below 100% the edge outline moves out of the scene,
         // so it is measured in display pixels instead of being enlarged with
         // the rendered image. The upscale's landing draws it for free (see
@@ -1297,14 +1288,13 @@ actor Renderer {
         var defersEdgeDetection = false
         if convolutionEffect.isActive, convolutionEffect.usesTapList {
             let format = drawable.colorTextures[0].pixelFormat
-            guard let effect = convolutionFilter.prepareTaps(convolutionEffect, spacing: spacing,
-                                                             device: device, format: format,
+            guard let effect = convolutionFilter.prepareTaps(convolutionEffect, device: device, format: format,
                                                              archive: pipelineArchiveTask()),
                   let taps = effect.taps,
                   let source = prepareConvolutionSource(for: drawable) else { return nil }
             convolution = PreparedConvolution(effect: effect, pipeline: taps.pipeline,
                                               readsParameters: false, source: source)
-        } else if let effect = convolutionFilter.prepare(convolutionEffect, spacing: spacing, edge: edge) {
+        } else if let effect = convolutionFilter.prepare(convolutionEffect, edge: edge) {
             let format = drawable.colorTextures[0].pixelFormat
             let convolves = effect.params.convolution.x > 0
             let effectPipeline = convolutionFilter.selection(for: effect, format: format,

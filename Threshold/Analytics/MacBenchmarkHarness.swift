@@ -725,7 +725,7 @@ enum MacBenchmarkHarness {
                 let applied = settings.convolutionEffect
                 log("  convolution \(applied.kernelSize)x\(applied.kernelSize) active=\(applied.isActive) "
                     + "taps=\(applied.usesTapList ? applied.taps.count : applied.kernelSize * applied.kernelSize) "
-                    + "combine=\(applied.combine.rawValue) space=\(applied.space.rawValue)"
+                    + "combine=\(applied.combine.rawValue)"
                     + (applied.parsedKernel.error.map { " ERROR \($0)" } ?? ""))
             } else {
                 log("  WARN THRESHOLD_BENCHMARK_CONVOLUTION is not a ConvolutionEffect")

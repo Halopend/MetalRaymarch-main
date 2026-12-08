@@ -114,8 +114,9 @@ struct ConvolutionEffectTests {
         effect.kernelText = "0 2 0 1 4 1 0 0 0"
         let scaled: [Float] = [0.5, 0.25, 1, 0.25]
         #expect(effect.taps.map(\.weight) == scaled)
-        let program = ConvolutionTapProgram(effect, spacing: 3)
-        #expect(program?.params == ConvolutionTapParams(blend: 1, spacing: 3, count: 4, combine: 1))
+        let program = ConvolutionTapProgram(effect)
+        #expect(program?.params == ConvolutionTapParams(blend: 1, count: 4, combine: 1))
+        #expect(MemoryLayout<ConvolutionTapParams>.stride == 12)
     }
 
     @Test("Scenes saved before the new fields load unchanged, and unused fields are not written")
@@ -132,13 +133,24 @@ struct ConvolutionEffectTests {
         modern.setSymmetric(true)
         modern.normalizeWeights = true
         modern.combine = .brightest
-        modern.space = .rendered
         #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: encoder.encode(modern)) == modern)
         let future = #"{"enabled":true,"kernelSize":3,"kernelText":"1","strength":1,"combine":"median"}"#
         #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(future.utf8)).combine == .sum)
     }
 
-    @Test("The stereo tap list matches the fixed-parameter kernel, and spaced taps read between pixels")
+    @Test("A saved \"space\" key is ignored on load and not written")
+    func savedSpaceKeyIsIgnored() throws {
+        let plain = #"{"combine":"brightest","enabled":true,"kernelSize":1,"kernelText":"1","strength":1}"#
+        let withSpace = #"{"combine":"brightest","enabled":true,"kernelSize":1,"kernelText":"1","space":"rendered","strength":1}"#
+        let decoded = try JSONDecoder().decode(ConvolutionEffect.self, from: Data(withSpace.utf8))
+        #expect(decoded == (try JSONDecoder().decode(ConvolutionEffect.self, from: Data(plain.utf8))))
+        #expect(decoded.combine == .brightest && decoded.isActive)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        #expect(String(decoding: try encoder.encode(decoded), as: UTF8.self) == plain)
+    }
+
+    @Test("The stereo tap list matches the fixed-parameter kernel")
     func stereoTapListMatchesCompactKernel() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let queue = try #require(device.makeCommandQueue())
@@ -175,8 +187,8 @@ struct ConvolutionEffectTests {
         let filter = StereoConvolutionFilter()
         let compactPipeline = try StereoConvolutionFilter.buildPipeline(device: device, format: .rgba16Float)
         let tapPipeline = try ConvolutionTapFilter.buildPipeline(device: device, format: .rgba16Float, layout: .stereo)
-        func tapEffect(_ effect: ConvolutionEffect, spacing: Float) throws -> StereoConvolutionFilter.PreparedEffect {
-            let program = try #require(ConvolutionTapProgram(effect, spacing: spacing))
+        func tapEffect(_ effect: ConvolutionEffect) throws -> StereoConvolutionFilter.PreparedEffect {
+            let program = try #require(ConvolutionTapProgram(effect))
             let buffer = try #require(program.taps.withUnsafeBytes {
                 device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
             })
@@ -205,27 +217,12 @@ struct ConvolutionEffectTests {
             }
         }
         let reference = try await render(try #require(filter.prepare(compact)))
-        let fromTaps = try await render(try tapEffect(padded, spacing: 1))
+        let fromTaps = try await render(try tapEffect(padded))
         for eye in 0..<2 {
             let worst = zip(reference[eye], fromTaps[eye]).map { abs(Float($0) - Float($1)) }.max() ?? 1
             #expect(worst < 1e-2, "eye \(eye)")
             #expect(reference[eye].contains { $0 > 0.5 })
         }
-        // Taps two pixels apart are a different image; both forms agree on it.
-        let spacedCompact = try await render(try #require(filter.prepare(compact, spacing: 2)))
-        let spacedTaps = try await render(try tapEffect(padded, spacing: 2))
-        for eye in 0..<2 {
-            let worst = zip(spacedCompact[eye], spacedTaps[eye]).map { abs(Float($0) - Float($1)) }.max() ?? 1
-            #expect(worst < 1e-2, "spaced eye \(eye)")
-            #expect(spacedCompact[eye] != reference[eye])
-        }
-        // Half-pixel spacing reads between pixels: a box of the four neighbours.
-        let between = ConvolutionEffect(enabled: true, strength: 1, kernelSize: 3, kernelText: "0 0 0 0 0 0 0 0 1")
-        let half = try await render(try #require(filter.prepare(between, spacing: 0.5)))
-        func sourcePixel(_ x: Int, _ y: Int) -> Float { Float((x * 7 + y * 3) % 11) / 8 }
-        let corners: [Float] = [sourcePixel(5, 5), sourcePixel(6, 5), sourcePixel(5, 6), sourcePixel(6, 6)]
-        let expected: Float = corners.reduce(0, +) / 4
-        #expect(abs(Float(half[0][(5 * size + 5) * 4]) - expected) < 1e-2)
     }
 
     @Test("Text typed for the other size or mode is kept when switching to it")
@@ -292,8 +289,8 @@ struct ConvolutionEffectTests {
         }
         let source = try PostPassHarness.texture(device: device, size: size) { x, y in pixels[y * size + x] }
         let pipeline = try ConvolutionTapFilter.buildPipeline(device: device, format: .rgba16Float, layout: .mono)
-        func render(_ effect: ConvolutionEffect, spacing: Float = 1) async throws -> [Float] {
-            let program = try #require(ConvolutionTapProgram(effect, spacing: spacing))
+        func render(_ effect: ConvolutionEffect) async throws -> [Float] {
+            let program = try #require(ConvolutionTapProgram(effect))
             let contents = program.taps.isEmpty ? [SIMD4<Float>.zero] : program.taps
             let buffer = try #require(contents.withUnsafeBytes {
                 device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
@@ -310,19 +307,17 @@ struct ConvolutionEffectTests {
         var sum = ConvolutionEffect(enabled: true, strength: 0.75, kernelSize: 3,
                                     kernelText: "0.5 -1 0.25 -1 3.5 -1 0 -1 0.75")
         sum.setKernelSize(7)
-        for spacing in [1, 2] {
-            let drawn = try await render(sum, spacing: Float(spacing))
-            var worst: Float = 0
-            for y in 0..<size {
-                for x in 0..<size {
-                    var filtered: Float = 0
-                    for tap in sum.taps { filtered += tap.weight * at(x + tap.x * spacing, y + tap.y * spacing) }
-                    let expected = at(x, y) + (max(filtered, 0) - at(x, y)) * 0.75
-                    worst = max(worst, abs(drawn[y * size + x] - expected))
-                }
+        let drawn = try await render(sum)
+        var worst: Float = 0
+        for y in 0..<size {
+            for x in 0..<size {
+                var filtered: Float = 0
+                for tap in sum.taps { filtered += tap.weight * at(x + tap.x, y + tap.y) }
+                let expected = at(x, y) + (max(filtered, 0) - at(x, y)) * 0.75
+                worst = max(worst, abs(drawn[y * size + x] - expected))
             }
-            #expect(worst < 1e-2, "spacing \(spacing)")
         }
+        #expect(worst < 1e-2)
 
         var brightest = ConvolutionEffect(enabled: true, strength: 1, kernelSize: 3, kernelText: "1 1 1 1 1 1 1 1 1")
         brightest.combine = .brightest
