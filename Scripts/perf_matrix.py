@@ -12,6 +12,9 @@ both equally, and reports each job's distribution over launches.
         --launches 5 --out Baselines/perf-matrix/runs/<name>
     Scripts/perf_matrix.py report Baselines/perf-matrix/runs/<name>
 
+The two "builds" may be one app launched two ways: give the same path under two
+labels and set a harness switch for one of them with --app-env cand:KEY=VALUE.
+
 A plan is a MacBenchmarkHarness plan (see that file) plus one driver-only key:
     "stage": ["Threshold/Examples/Scenes/Start.thresh", ...]
 the scene files copied into the hermetic store the launches read.
@@ -78,8 +81,8 @@ def cmd_run(args):
         if not path:
             sys.exit(f"--app wants label=/path/Threshold.app, got '{spec}'")
         apps.append((label, pathlib.Path(path).resolve()))
-    if len({label for label, _ in apps}) != len(apps) or not 1 <= len(apps) <= 2:
-        sys.exit("give one or two --app, with different labels")
+    if len({label for label, _ in apps}) != len(apps) or not 1 <= len(apps) <= 8:
+        sys.exit("give one to eight --app, with different labels")
 
     out = pathlib.Path(args.out).resolve()
     if out.exists() and any(out.iterdir()):
@@ -93,6 +96,13 @@ def cmd_run(args):
     for pair in args.env:
         key, _, value = pair.partition("=")
         extra_env[key] = value
+    app_env = {label: {} for label, _ in apps}
+    for spec in args.app_env:
+        label, _, pair = spec.partition(":")
+        key, _, value = pair.partition("=")
+        if label not in app_env or not key:
+            sys.exit(f"--app-env wants label:KEY=VALUE for a known label, got '{spec}'")
+        app_env[label][key] = value
 
     with tempfile.TemporaryDirectory(prefix="threshold-perf-") as work:
         store = pathlib.Path(work) / "store"
@@ -111,14 +121,16 @@ def cmd_run(args):
         for launch in range(args.launches):
             # Alternate which build goes first so a drift inside a round
             # does not always favour the same build.
-            order = apps if launch % 2 == 0 else list(reversed(apps))
+            shift = launch % len(apps)
+            order = apps[shift:] + apps[:shift]
+            if launch % 2: order = list(reversed(order))
             for label, app in order:
                 side = out / label
                 side.mkdir(exist_ok=True)
                 seconds, found = run_launch(
                     app, out / "plan.json", store,
                     side / f"launch-{launch}.json", side / f"png-{launch}",
-                    side / f"launch-{launch}.log", extra_env)
+                    side / f"launch-{launch}.log", {**extra_env, **app_env[label]})
                 for p in found:
                     problems.setdefault(label, set()).add(p)
                 print(f"==> {label} launch {launch + 1}/{args.launches} done in {seconds:.0f}s", flush=True)
@@ -129,6 +141,7 @@ def cmd_run(args):
         "apps": {label: str(app) for label, app in apps},
         "launches": args.launches,
         "env": extra_env,
+        "appEnv": app_env,
         "problems": {label: sorted(v) for label, v in problems.items()},
         "minDeltaPct": args.min_delta,
     }
@@ -208,6 +221,9 @@ def report(out, fail_on_slower=False):
                  f"`avg`/`p95` over its measured frames; cells show the median over launches.")
     if meta.get("env"):
         lines.append(f"- extra env: `{json.dumps(meta['env'], sort_keys=True)}`")
+    for label, env in (meta.get("appEnv") or {}).items():
+        if env:
+            lines.append(f"- {label} only: `{json.dumps(env, sort_keys=True)}`")
     lines.append("")
 
     summary = {"run": out.name, "labels": labels, "rows": []}
@@ -224,9 +240,10 @@ def report(out, fail_on_slower=False):
             summary["rows"].append({"job": job, "variant": variant, "size": r["size"], "scene": r["scene"],
                                     "paths": sorted(r["paths"]),
                                     labels[0]: {k: r[k] for k in ("min", "avg", "p95", "cpu", "steps")}})
-    else:
-        a_label, b_label = labels
+    for b_label in labels[1:]:
+        a_label = labels[0]
         cand_rows = sides[b_label][0]
+        lines += ['', f'## {b_label} vs {a_label}', '']
         lines += [f"| job | variant | size | {a_label} min | {b_label} min | Δ min | verdict | "
                   f"{a_label} avg | {b_label} avg | Δ avg | {a_label} p95 | {b_label} p95 | spread {a_label}/{b_label} | steps |",
                   "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -248,7 +265,7 @@ def report(out, fail_on_slower=False):
                          f"{d_min:+.1f}% | {v} | {median(a['avg']):.2f} | {median(b['avg']):.2f} | {d_avg:+.1f}% | "
                          f"{median(a['p95']):.2f} | {median(b['p95']):.2f} | "
                          f"{spread_pct(a['min']):.1f}% / {spread_pct(b['min']):.1f}% | {steps} |")
-            summary["rows"].append({"job": key[0], "variant": key[1], "size": a["size"], "scene": a["scene"],
+            summary["rows"].append({"candidate": b_label, "job": key[0], "variant": key[1], "size": a["size"], "scene": a["scene"],
                                     "deltaMinPct": d_min, "deltaAvgPct": d_avg, "verdict": v,
                                     a_label: {k: a[k] for k in ("min", "avg", "p95", "cpu", "steps")},
                                     b_label: {k: b[k] for k in ("min", "avg", "p95", "cpu", "steps")}})
@@ -261,8 +278,8 @@ def report(out, fail_on_slower=False):
         for name, shots in sides[label][2].items():
             if len({digest for digest, _ in shots}) > 1:
                 image_notes.append(f"- {label}: `{name}` differs between launches of the same build (not deterministic)")
-    if len(labels) == 2:
-        a_png, b_png = sides[labels[0]][2], sides[labels[1]][2]
+    for other in labels[1:]:
+        a_png, b_png = sides[labels[0]][2], sides[other][2]
         same = 0
         for name in sorted(a_png):
             if name not in b_png:
@@ -272,8 +289,8 @@ def report(out, fail_on_slower=False):
                 continue
             diff = pixel_diff(a_png[name][0][1], b_png[name][0][1])
             detail = "pixel diff needs Pillow + numpy" if diff is None else f"{diff[0]} px differ, max channel delta {diff[1]}/255"
-            image_notes.append(f"- `{name}`: {labels[0]} vs {labels[1]} differ ({detail})")
-        image_notes.insert(0, f"- {same}/{len(a_png)} captures byte-identical between {labels[0]} and {labels[1]}")
+            image_notes.append(f"- `{name}`: {labels[0]} vs {other} differ ({detail})")
+        image_notes.append(f"- {same}/{len(a_png)} captures byte-identical between {labels[0]} and {other}")
     lines += image_notes or ["- every capture identical across launches"]
     summary["captures"] = image_notes
 
@@ -303,6 +320,7 @@ def main():
     run.add_argument("--gap", type=float, default=2.0, help="seconds between launches")
     run.add_argument("--min-delta", type=float, default=1.0, help="percent a separated median must move to count")
     run.add_argument("--env", action="append", default=[], help="extra KEY=VALUE for every launch")
+    run.add_argument("--app-env", action="append", default=[], help="label:KEY=VALUE for one build's launches")
     run.add_argument("--fail-on-slower", action="store_true")
     rep = sub.add_parser("report")
     rep.add_argument("dir")

@@ -616,6 +616,8 @@ final class ViewportRenderer {
 
     private var uniformBufferIndex = 0
     private var lastFrameTime = CACurrentMediaTime()
+    /// When the previous frame reached its submission point, for sweep samples.
+    private var sweepLastDrawTime = CACurrentMediaTime()
     /// Updated only by drawable presentation callbacks, so it measures what the
     /// user actually saw rather than how often MTKView attempted to draw.
     private let framePacingTracker = OSAllocatedUnfairLock(initialState: FramePacingTracker())
@@ -1158,6 +1160,7 @@ final class ViewportRenderer {
     }
 
     func draw(appModel: AppModel) {
+        let drawStartTime = CACurrentMediaTime()
         guard appModel.isAppActive,
               drawableSize.width > 1,
               drawableSize.height > 1,
@@ -1456,6 +1459,45 @@ final class ViewportRenderer {
             let hitCount = counters[1]
             let avg = hitCount > 0 ? Double(counters[0]) / Double(hitCount) : 0
             avgStepsHolder.withLock { $0 = avg }
+        }
+
+        // Feed the in-app benchmark sweep (Settings, Run Benchmark Sweep). Only
+        // the visionOS renderer did, so on iPhone, iPad and Mac a sweep ended
+        // with no frames. A sample is the frame as shipped: the path names the
+        // upscaler, the physical size is what the scene pass rendered.
+        let sweepDrawTime = CACurrentMediaTime()
+        let sweepFrameMs = (sweepDrawTime - sweepLastDrawTime) * 1000.0
+        sweepLastDrawTime = sweepDrawTime
+        if BenchmarkManager.shared.isCapturing {
+            let rendered = temporalPass?.color ?? spatialPass?.color
+            let sample = (
+                path: "viewport-" + (temporalPass != nil ? "temporal" : (usesBasicUpscale ? "basic"
+                    : (spatialPass != nil ? "spatial" : "direct"))) + (preUpscale != nil ? "+aa" : ""),
+                renderWidth: rendered?.width ?? drawableWidth,
+                renderHeight: rendered?.height ?? drawableHeight,
+                // Up to here: the scene frame, uniforms and pass selection.
+                cpuMs: (sweepDrawTime - drawStartTime) * 1000.0,
+                // A gap this long is a pause between frames, not a frame.
+                frameMs: sweepFrameMs < 250 ? sweepFrameMs : 0,
+                iterations: sceneFrame.settings.fractalIterations,
+                raySteps: sceneFrame.settings.maxRaySteps,
+                generation: sceneFrame.sceneGeneration)
+            commandBuffer.addCompletedHandler { [benchBuffer, collectSteps] buffer in
+                let gpuMs = (buffer.gpuEndTime - buffer.gpuStartTime) * 1000.0
+                var steps: Double?
+                if collectSteps {
+                    let counters = benchBuffer.contents().bindMemory(to: UInt32.self, capacity: 2)
+                    steps = counters[1] > 0 ? Double(counters[0]) / Double(counters[1]) : nil
+                }
+                BenchmarkManager.shared.recordSample(
+                    gpuMs: gpuMs > 0 ? gpuMs : nil, cpuMs: sample.cpuMs, frameTimeMs: sample.frameMs,
+                    iterationsAvg: steps, renderPath: sample.path,
+                    drawableWidth: drawableWidth, drawableHeight: drawableHeight,
+                    tileSize: 0, iters: sample.iterations, raySteps: sample.raySteps, views: 1,
+                    sceneGeneration: sample.generation,
+                    physicalWidth: sample.renderWidth, physicalHeight: sample.renderHeight,
+                    iterationCollection: collectSteps)
+            }
         }
 
         #if !targetEnvironment(simulator)

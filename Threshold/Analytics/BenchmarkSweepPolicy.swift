@@ -21,7 +21,13 @@ struct BenchmarkSweepPolicy {
     func apply(to settings: RenderSettings) {
         settings.withPersistenceSuppressed {
             settings.tileSize = 0
+            // The headset sweep measures the direct path. A viewport sweep
+            // (iPhone, iPad, Mac) measures the frame as the user has it set up:
+            // its render scale and upscaler are the configuration under test,
+            // and each record carries the path and the rendered size.
+            #if os(visionOS)
             settings.resolutionScale = 1
+            #endif
             settings.renderQuality = renderQuality
             // A sweep measures the direct path at a fixed quality. The flag
             // is what holds that against THRESHOLD_VISION_UPSCALE, which

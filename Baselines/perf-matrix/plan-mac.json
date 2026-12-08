@@ -1,8 +1,8 @@
 {
  "_about": "Mac benchmark matrix (Scripts/perf_matrix.py). mac1080/macPanel: every scene at 1080p and at the M1 Pro panel size, native plus the Mac default (temporal@0.33) and spatial. aa-*: the pre-upscale antialiasing pass off, and cone-coverage antialiasing on. scale/conv*: render scale and output convolution. iosProxy: an iPhone-sized portrait target with the iOS default (spatial@0.25), timed on this Mac's GPU, so it ranks changes and is not an iPhone frame time.",
  "defaults": {
-  "frames": 90,
-  "warmup": 30,
+  "frames": 60,
+  "warmup": 25,
   "size": "1920x1080",
   "png": true,
   "waitLiterals": true,
@@ -70,8 +70,8 @@
    "name": "macPanel/Start",
    "scene": "Start",
    "size": "3024x1964",
-   "frames": 60,
-   "warmup": 20,
+   "frames": 40,
+   "warmup": 15,
    "upscale": [
     "temporal@0.33",
     "spatial@0.33"
@@ -81,30 +81,8 @@
    "name": "macPanel/Twilight Mandelbox",
    "scene": "Twilight Mandelbox",
    "size": "3024x1964",
-   "frames": 60,
-   "warmup": 20,
-   "upscale": [
-    "temporal@0.33",
-    "spatial@0.33"
-   ]
-  },
-  {
-   "name": "macPanel/Pseudo Knightyan",
-   "scene": "Pseudo Knightyan",
-   "size": "3024x1964",
-   "frames": 60,
-   "warmup": 20,
-   "upscale": [
-    "temporal@0.33",
-    "spatial@0.33"
-   ]
-  },
-  {
-   "name": "macPanel/Crystal Palace",
-   "scene": "Crystal Palace",
-   "size": "3024x1964",
-   "frames": 60,
-   "warmup": 20,
+   "frames": 40,
+   "warmup": 15,
    "upscale": [
     "temporal@0.33",
     "spatial@0.33"
@@ -114,8 +92,8 @@
    "name": "macPanel/Balanced",
    "scene": "Balanced",
    "size": "3024x1964",
-   "frames": 60,
-   "warmup": 20,
+   "frames": 40,
+   "warmup": 15,
    "upscale": [
     "temporal@0.33",
     "spatial@0.33"
@@ -125,19 +103,8 @@
    "name": "macPanel/Cross Stem",
    "scene": "Cross Stem",
    "size": "3024x1964",
-   "frames": 60,
-   "warmup": 20,
-   "upscale": [
-    "temporal@0.33",
-    "spatial@0.33"
-   ]
-  },
-  {
-   "name": "macPanel/Simple Scene",
-   "scene": "Simple Scene",
-   "size": "3024x1964",
-   "frames": 60,
-   "warmup": 20,
+   "frames": 40,
+   "warmup": 15,
    "upscale": [
     "temporal@0.33",
     "spatial@0.33"
@@ -225,8 +192,8 @@
    "name": "iosProxy/Start",
    "scene": "Start",
    "size": "1320x2868",
-   "frames": 60,
-   "warmup": 20,
+   "frames": 40,
+   "warmup": 15,
    "upscale": [
     "spatial@0.25"
    ]
@@ -235,8 +202,8 @@
    "name": "iosProxy-aa-off/Start",
    "scene": "Start",
    "size": "1320x2868",
-   "frames": 60,
-   "warmup": 20,
+   "frames": 40,
+   "warmup": 15,
    "preAA": false,
    "upscale": [
     "spatial@0.25"
@@ -246,8 +213,8 @@
    "name": "iosProxy/Balanced",
    "scene": "Balanced",
    "size": "1320x2868",
-   "frames": 60,
-   "warmup": 20,
+   "frames": 40,
+   "warmup": 15,
    "upscale": [
     "spatial@0.25"
    ]
@@ -256,8 +223,8 @@
    "name": "iosProxy-aa-off/Balanced",
    "scene": "Balanced",
    "size": "1320x2868",
-   "frames": 60,
-   "warmup": 20,
+   "frames": 40,
+   "warmup": 15,
    "preAA": false,
    "upscale": [
     "spatial@0.25"
@@ -267,8 +234,8 @@
    "name": "iosProxy/Cross Stem",
    "scene": "Cross Stem",
    "size": "1320x2868",
-   "frames": 60,
-   "warmup": 20,
+   "frames": 40,
+   "warmup": 15,
    "upscale": [
     "spatial@0.25"
    ]
@@ -277,8 +244,8 @@
    "name": "iosProxy-aa-off/Cross Stem",
    "scene": "Cross Stem",
    "size": "1320x2868",
-   "frames": 60,
-   "warmup": 20,
+   "frames": 40,
+   "warmup": 15,
    "preAA": false,
    "upscale": [
     "spatial@0.25"

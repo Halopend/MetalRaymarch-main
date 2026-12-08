@@ -26,6 +26,15 @@ final class MarchGuide {
     /// by default so the perf gate's image does not depend on frame history);
     /// `off` = compositor pipelines are built without the guide at all (the
     /// shader of before the guide existed; the viewport ignores this value).
+    /// THRESHOLD_BENCHMARK_GUIDE_GROUP=WxH: threads per threadgroup of the
+    /// reduction, for sizing sweeps. Unset = the pipeline's execution width by
+    /// the rows that fill its largest group.
+    private static let benchmarkGroup: (width: Int, height: Int)? = {
+        guard let text = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_GUIDE_GROUP"] else { return nil }
+        let parts = text.split(separator: "x").compactMap { Int($0) }
+        guard parts.count == 2, parts[0] > 0, parts[1] > 0 else { return nil }
+        return (parts[0], parts[1])
+    }()
     private static let benchmarkMode = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_MARCH_GUIDE"]
     static let readsAllowed = benchmarkMode != "0"
     static let warmCaptures = benchmarkMode == "capture"
@@ -291,8 +300,9 @@ final class MarchGuide {
         compute.label = "March Guide Reduce"
         compute.setComputePipelineState(reducePipeline)
         compute.setBuffer(buffers[writeIndex], offset: 0, index: 0)
-        let groupWidth = reducePipeline.threadExecutionWidth
-        let groupHeight = max(1, reducePipeline.maxTotalThreadsPerThreadgroup / groupWidth)
+        let groupWidth = Self.benchmarkGroup?.width ?? reducePipeline.threadExecutionWidth
+        let groupHeight = Self.benchmarkGroup?.height
+            ?? max(1, reducePipeline.maxTotalThreadsPerThreadgroup / groupWidth)
         for eye in 0..<activeEyes {
             let base = eye * eyeWords
             for level in 1..<levelCount {
