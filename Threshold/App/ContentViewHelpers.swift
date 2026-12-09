@@ -76,7 +76,37 @@ extension EnvironmentValues {
     }
 }
 
+/// Whether the controls are shown as a pop-out beside the hierarchy side bar
+/// (`HierarchyRail`), which already supplies the first navigation level.
+private struct UsesPopoutControlsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var usesPopoutControls: Bool {
+        get { self[UsesPopoutControlsKey.self] }
+        set { self[UsesPopoutControlsKey.self] = newValue }
+    }
+}
+
 #if os(iOS)
+/// The iPhone Duo presents the controls as a side bar with pop-outs on both
+/// of its screens. It reports the phone idiom like every iPhone; what sets it
+/// apart is a squat window (about 1.45:1 folded and unfolded), where other
+/// iPhones are 1.78:1 or taller.
+enum SidebarPopoutLayout {
+    static let maximumAspectRatio: CGFloat = 1.6
+
+    /// `size` is the whole window, safe-area insets included.
+    @MainActor
+    static func applies(to size: CGSize) -> Bool {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
+        let short = min(size.width, size.height)
+        guard short > 0 else { return false }
+        return max(size.width, size.height) / short < maximumAspectRatio
+    }
+}
+
 enum PhoneLayout {
     /// Shortest window side below which the controls use the phone layout.
     /// The largest non-folding iPhones are about 440 pt across, an unfolded

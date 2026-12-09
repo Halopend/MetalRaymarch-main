@@ -35,6 +35,7 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.usesPhoneLayout) private var usesPhoneLayout
+    @Environment(\.usesPopoutControls) private var usesPopoutControls
     @Environment(\.parameterSliderPreview) private var parameterSliderPreview
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) var openWindow
@@ -830,7 +831,9 @@ struct ContentView: View {
     
     private var immersiveLayout: some View {
         Group {
-            if usesPhoneWorkspaceLayout {
+            if usesPopoutControls {
+                popoutWorkspaceLayout
+            } else if usesPhoneWorkspaceLayout {
                 phoneStudioLayout
             } else if usesCompactWorkspaceLayout {
                 compactWorkspaceLayout
@@ -926,6 +929,44 @@ struct ContentView: View {
 
             phoneWorkspaceTabs
         }
+    }
+
+    /// A side-bar pop-out: the rail outside presents the navigation levels,
+    /// so only the destination's controls appear here.
+    /// Type-erased: a third opaque layout branch in `body` crashes the
+    /// Release compiler (Swift 6.4.2, opaque type substitution in SILGen).
+    private var popoutWorkspaceLayout: AnyView {
+        AnyView(VStack(spacing: 0) {
+            contentPanel
+
+            Divider()
+
+            HStack(spacing: 10) {
+                ResetControl(onReset: resetCurrentFractalSettings)
+
+                Spacer(minLength: 8)
+
+                compactUtilityButton("Find", systemImage: AppIcons.magnifyingglass) {
+                    presentControlFinder()
+                }
+                Menu {
+                    sliderRangeMenuItems
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 38, height: 38)
+                        .contentShape(Rectangle())
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("More actions")
+
+                SaveControl {
+                    showSaveDestinationSheet = true
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 4)
+        })
     }
 
     private var phoneSectionTabs: some View {

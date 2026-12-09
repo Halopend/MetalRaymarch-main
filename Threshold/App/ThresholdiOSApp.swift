@@ -1,4 +1,5 @@
 #if os(iOS)
+import MetalKit
 import SwiftUI
 import UIKit
 
@@ -94,6 +95,38 @@ private struct ThresholdiOSRootView: View {
         PhoneLayout.applies(to: windowSize)
     }
 
+    /// The iPhone Duo swaps the sheet and side panel for a side bar whose
+    /// sections pop out beside it, on both of its screens.
+    private var usesSidebarPopouts: Bool {
+        SidebarPopoutLayout.applies(to: windowSize)
+    }
+
+    private var sidebarHierarchy: NavigationHierarchy {
+        NavigationHierarchy.application(availability: .resolve(
+            profile: appModel.platformProfile,
+            allowsCustomScenes: true,
+            includesGestureEditing: appModel.platformProfile.supports(.gestureEditing),
+            includesMixedRealityScenes: MixedRealitySceneCatalogSettings.includesScenes
+        ))
+    }
+
+    /// Tapping the open top-level node closes it; any other node opens its
+    /// pop-out.
+    private func activateSidebarNode(_ node: NavigationHierarchy.Node) {
+        let currentID = sidebarHierarchy.root(for: appModel.navigationStore.currentRoute)?.id
+        if isShowingControls, currentID == node.id {
+            setControlsVisible(false)
+            return
+        }
+        switch appModel.navigationStore.activate(node.target) {
+        case .openAnimationEditor:
+            presentAnimationEditor()
+        case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
+             .toggleAnimationPlayback, .selectRoute:
+            setControlsVisible(true)
+        }
+    }
+
     var body: some View {
         rootViewport
             .accessibilityHidden(isStartupCoverVisible)
@@ -172,7 +205,13 @@ private struct ThresholdiOSRootView: View {
             }
             // The window, not the device, decides the phone layout: an
             // iPhone Duo keeps one window as it folds and unfolds.
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            .onGeometryChange(for: CGSize.self) { proxy in
+                // The whole window: the Duo's status column is a safe-area
+                // inset, and the layouts are told apart by window shape.
+                let insets = proxy.safeAreaInsets
+                return CGSize(width: proxy.size.width + insets.leading + insets.trailing,
+                              height: proxy.size.height + insets.top + insets.bottom)
+            } action: { size in
                 windowSize = size
             }
             .environment(\.usesPhoneLayout, isPhone)
@@ -215,14 +254,21 @@ private struct ThresholdiOSRootView: View {
                     isShowingControls: $isShowingControls,
                     isPhone: isPhone,
                     widths: widths,
-                    safeAreaInsets: safeAreaInsets
+                    safeAreaInsets: safeAreaInsets,
+                    sidebar: (usesSidebarPopouts || isPhone) ? .init(
+                        hierarchy: sidebarHierarchy,
+                        usesPopouts: usesSidebarPopouts,
+                        viewportWidth: proxy.size.width,
+                        isRailVisible: !isFormulaEditorPresented && !radialMenu.isPresented,
+                        onActivate: activateSidebarNode
+                    ) : nil
                 ))
                 // Keep the launch button inside the safe area. The canvas
                 // ignores it but this overlay does not, so adding a safe-area
                 // inset again pushes the control too far down on iPhone and
                 // to mid-screen beside the iPhone Duo's status column.
                 .overlay(alignment: .topTrailing) {
-                    if !isFormulaEditorPresented && !isShowingControls {
+                    if !isFormulaEditorPresented && !isShowingControls && !usesSidebarPopouts && !isPhone {
                         controlsToggle
                             .padding(.top, isPhone ? 4 : 8)
                             .padding(.trailing, isPhone ? 10 : 16)
@@ -515,14 +561,162 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sliderPreview = ParameterSliderPreview()
     @State private var phoneControlsExpanded = false
+    /// The idle side bar fades away to leave the artwork clear; a tap
+    /// anywhere brings it back.
+    @State private var isRailFaded = false
+    @State private var railActivity = 0
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @Binding var isShowingControls: Bool
     let isPhone: Bool
     let widths: (min: CGFloat, ideal: CGFloat, max: CGFloat)
     let safeAreaInsets: EdgeInsets
+    /// Set where the first navigation level floats over the artwork: the
+    /// iPhone Duo's side bar with pop-outs, or the phone's bottom bar that
+    /// opens the sheet.
+    let sidebar: Sidebar?
+
+    struct Sidebar {
+        let hierarchy: NavigationHierarchy
+        /// Sections pop out beside the rail instead of opening the sheet.
+        let usesPopouts: Bool
+        /// Width of the viewport's safe area.
+        let viewportWidth: CGFloat
+        let isRailVisible: Bool
+        let onActivate: (NavigationHierarchy.Node) -> Void
+    }
+
+    /// Fades the idle first level away after a few seconds. A tap on the
+    /// artwork toggles it; any other tap keeps it on screen.
+    private var fading: RailFade {
+        RailFade(isFaded: $isRailFaded, activity: $railActivity,
+                 isPinned: isShowingControls || isVoiceOverEnabled,
+                 reduceMotion: reduceMotion)
+    }
+
+    struct RailFade: ViewModifier {
+        @Binding var isFaded: Bool
+        @Binding var activity: Int
+        /// An open section stays put, and VoiceOver needs the nodes.
+        let isPinned: Bool
+        let reduceMotion: Bool
+        static let idleInterval: Duration = .seconds(4)
+
+        func body(content: Content) -> some View {
+            content
+                .opacity(isFaded && !isPinned ? 0 : 1)
+                .allowsHitTesting(!(isFaded && !isPinned))
+                .background {
+                    WindowTapObserver { isOnArtwork in
+                        activity += 1
+                        guard !isPinned, isFaded || isOnArtwork else { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: isFaded ? 0.18 : 0.3)) {
+                            isFaded.toggle()
+                        }
+                    }
+                }
+                // Restarts on every tap and whenever a section opens or closes.
+                .task(id: [activity, isPinned ? 1 : 0]) {
+                    if isPinned { isFaded = false }
+                    guard !isPinned, !isFaded else { return }
+                    do { try await Task.sleep(for: Self.idleInterval) } catch { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) {
+                        isFaded = true
+                    }
+                }
+        }
+    }
+
+    /// The phone's first level: a bar of the top-level nodes along the bottom.
+    private func bottomBar(_ sidebar: Sidebar) -> some View {
+        HierarchyRail(
+            axis: .horizontal,
+            groups: [sidebar.hierarchy.workspaceRoots, sidebar.hierarchy.utilityRoots],
+            selectedPath: [],
+            onActivate: sidebar.onActivate,
+            onBack: {}
+        )
+        .padding(.horizontal, 8)
+        .padding(.bottom, 4)
+        .modifier(fading)
+        .environment(\.colorScheme, .dark)
+        .opacity(appModel.isAudioReactivityIsolationPreviewActive ? 0 : 1)
+    }
+
+    @ViewBuilder
+    private func sidebarOverlay(_ sidebar: Sidebar) -> some View {
+        // The rail sits in the Duo's status column when there is one (the
+        // trailing safe-area inset), below the status items at its top.
+        let hasStatusColumn = safeAreaInsets.trailing >= HierarchyRail.itemWidth + 8
+        let railColumn = hasStatusColumn ? safeAreaInsets.trailing : HierarchyRail.itemWidth + 20
+        let popoutWidth = max(1, min(460, sidebar.viewportWidth
+                                     - (hasStatusColumn ? 0 : railColumn) - 16))
+        let store = appModel.navigationStore
+        let openRoot = isShowingControls
+            ? sidebar.hierarchy.root(for: store.currentRoute)
+                ?? sidebar.hierarchy.workspaceRoots.first
+            : nil
+        let openChild = openRoot?.children.first { child in
+            guard case .route(let route) = child.target else { return false }
+            return store.canonical(route) == store.currentRoute
+        }
+        let openPath = [openRoot, openChild].compactMap { $0 }
+
+        HStack(alignment: .bottom, spacing: 0) {
+            if !openPath.isEmpty {
+                HierarchyPopout(path: openPath, onClose: {
+                    withAnimation(reduceMotion ? nil : MenuChrome.panelSpring) {
+                        isShowingControls = false
+                    }
+                }) {
+                    ThresholdiOSInspectorContent()
+                        .environment(\.parameterSliderPreview, sliderPreview)
+                        // The pop-out is phone-width on both screens.
+                        .environment(\.usesPhoneLayout, true)
+                        .environment(\.usesPopoutControls, true)
+                }
+                .frame(width: popoutWidth)
+                .frame(maxHeight: .infinity)
+                .modifier(ThresholdSliderFocusPresentation(preview: sliderPreview))
+                .padding(.vertical, 8)
+                .padding(.trailing, hasStatusColumn ? 8 : 0)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+
+            HierarchyRail(
+                groups: [sidebar.hierarchy.workspaceRoots, sidebar.hierarchy.utilityRoots],
+                selectedPath: openPath.map(\.id),
+                onActivate: sidebar.onActivate,
+                onBack: {
+                    withAnimation(reduceMotion ? nil : MenuChrome.panelSpring) {
+                        isShowingControls = false
+                    }
+                }
+            )
+            .frame(width: railColumn)
+            .padding(.top, hasStatusColumn ? Self.statusItemsClearance : 8)
+            .padding(.bottom, 8)
+            .modifier(fading)
+        }
+        .environment(\.colorScheme, .dark)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .opacity(appModel.isAudioReactivityIsolationPreviewActive ? 0 : 1)
+        .ignoresSafeArea(.all, edges: .trailing)
+    }
+
+    /// Height the Duo's status items (camera, clock, connectivity) take at
+    /// the top of its status column; the system does not report it.
+    private static let statusItemsClearance: CGFloat = 168
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if isPhone {
+        if let sidebar, sidebar.usesPopouts {
+            content.overlay {
+                if sidebar.isRailVisible {
+                    sidebarOverlay(sidebar)
+                        .transition(.opacity)
+                }
+            }
+        } else if isPhone {
             content
                 // Keep the renderer visible and undimmed beneath the controls.
                 .allowsHitTesting(!isShowingControls)
@@ -593,6 +787,12 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                     // bounds so its bottom edge reaches past the safe area.
                     .ignoresSafeArea(.container, edges: .bottom)
                 }
+                .overlay(alignment: .bottom) {
+                    if let sidebar, sidebar.isRailVisible, !isShowingControls {
+                        bottomBar(sidebar)
+                            .transition(.opacity)
+                    }
+                }
         } else {
             content.overlay(alignment: .trailing) {
                 if isShowingControls {
@@ -655,6 +855,58 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
     }
 }
 
+
+/// Reports taps anywhere in the window without taking them from the views
+/// that handle them (the viewport's own gestures keep working).
+private struct WindowTapObserver: UIViewRepresentable {
+    /// The argument says whether the tap landed on the artwork itself
+    /// rather than on a control above it.
+    let onTap: (Bool) -> Void
+
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        probe.onTap = onTap
+        return probe
+    }
+
+    func updateUIView(_ probe: Probe, context: Context) {
+        probe.onTap = onTap
+    }
+
+    final class Probe: UIView, UIGestureRecognizerDelegate {
+        var onTap: ((Bool) -> Void)?
+        private weak var observedWindow: UIWindow?
+        private lazy var recognizer: UITapGestureRecognizer = {
+            let recognizer = UITapGestureRecognizer(target: self, action: #selector(didTap))
+            recognizer.cancelsTouchesInView = false
+            recognizer.delaysTouchesEnded = false
+            recognizer.delegate = self
+            return recognizer
+        }()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window !== observedWindow else { return }
+            observedWindow?.removeGestureRecognizer(recognizer)
+            window?.addGestureRecognizer(recognizer)
+            observedWindow = window
+        }
+
+        @objc private func didTap() {
+            let window = recognizer.view
+            let hit = window?.hitTest(recognizer.location(in: window), with: nil)
+            onTap?(hit is MTKView)
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+    }
+}
 
 private struct ThresholdiOSInspectorContent: View {
     @Environment(AppModel.self) private var appModel
