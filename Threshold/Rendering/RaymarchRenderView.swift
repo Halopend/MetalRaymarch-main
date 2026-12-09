@@ -1117,7 +1117,13 @@ final class ViewportRenderer {
         // Half-float bit pattern -> sRGB-encoded byte.
         let encoded = [UInt8](unsafeUninitializedCapacity: 65536) { table, count in
             for bits in 0..<65536 {
-                let linear = Float(Float16(bitPattern: UInt16(bits)))
+                // Decoded by hand: `Float16` does not exist on Intel Macs, and
+                // the Mac archive builds that slice too.
+                let exponent = (bits >> 10) & 0x1F, mantissa = Float(bits & 0x3FF)
+                let magnitude: Float = exponent == 0 ? mantissa * 0x1p-24
+                    : exponent == 31 ? (mantissa == 0 ? .infinity : .nan)
+                    : (1 + mantissa * 0x1p-10) * powf(2, Float(exponent - 15))
+                let linear = bits & 0x8000 != 0 ? -magnitude : magnitude
                 let clamped = linear.isNaN ? 0 : min(max(linear, 0), 1)
                 let srgb = clamped <= 0.0031308 ? clamped * 12.92 : 1.055 * powf(clamped, 1 / 2.4) - 0.055
                 table[bits] = UInt8((srgb * 255).rounded())
