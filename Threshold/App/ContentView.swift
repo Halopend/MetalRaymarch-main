@@ -35,7 +35,7 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.usesPhoneLayout) private var usesPhoneLayout
-    @Environment(\.usesPopoutControls) private var usesPopoutControls
+    @Environment(\.usesPopoutControls) var usesPopoutControls
     @Environment(\.parameterSliderPreview) private var parameterSliderPreview
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) var openWindow
@@ -314,13 +314,18 @@ struct ContentView: View {
 
         let isShortcutOrnamentVisible = !shouldRenderInlineTopDock && appModel.immersiveSpaceState != .closed && appModel.isMenuWindowVisible && isRendererNavigationReady
 
-        Group {
+        // Type-erased on purpose: with the whole menu tree in one concrete
+        // type, Release/archive builds crash swift-frontend in ContentView.body
+        // ("Possible non-terminating type substitution detected", Swift 6.4.2).
+        // Splitting body into properties does not help under whole-module
+        // optimization; only erasure cuts the type.
+        AnyView(Group {
             if shouldUseWorkspaceLayout {
                 immersiveLayout
             } else {
                 preImmersiveLayout
             }
-        }
+        })
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
                 // Surfaces ErrorReporter failures (preset/animation import, etc.) that

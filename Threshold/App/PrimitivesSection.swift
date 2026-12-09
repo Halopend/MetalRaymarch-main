@@ -95,25 +95,6 @@ struct PrimitivesSection: View {
             }
 
             sceneAssemblyEditor
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Construction Seeds", systemImage: "repeat.circle")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text("SPECIALIZED")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.tertiary)
-                }
-
-                Text("Seeds are terminal shapes intended for a particular transformation recipe.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-
-                primitiveCard(.mandelboxSeed)
-            }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.blue.opacity(0.06)))

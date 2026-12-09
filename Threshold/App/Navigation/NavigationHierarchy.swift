@@ -202,7 +202,18 @@ struct NavigationHierarchy: Sendable {
                 systemImage: "gearshape.fill",
                 target: .route(.settings(.display)),
                 rootPlacement: .utility,
-                children: []
+                // The Settings pages are its second level, like a
+                // workspace's sections.
+                children: SettingsSubTab.visibleCases.map { tab in
+                    Node(
+                        id: AppRoute.settings(tab).stableID,
+                        title: tab.rawValue,
+                        systemImage: tab.icon,
+                        target: .route(.settings(tab)),
+                        rootPlacement: .utility,
+                        children: []
+                    )
+                }
             )
         ]
         if availability.includesGestureEditing {

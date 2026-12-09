@@ -70,12 +70,10 @@ extension ContentView {
                 ScrollView(.vertical, showsIndicators: true) {
                     Group {
                         switch currentRoute {
-                        case .shape(.formula), .shape(.primitives):
-                            VStack(alignment: .leading, spacing: 20) {
-                                fractalFormulaContent
-                                Divider()
-                                PrimitivesSection(cache: cache)
-                            }
+                        case .shape(.formula):
+                            fractalFormulaContent
+                        case .shape(.primitives):
+                            PrimitivesSection(cache: cache)
                         case .shape(.hands):
                             fractalHandsContent
                         default:
@@ -156,10 +154,11 @@ extension ContentView {
                         openDistanceEstimatorStudio()
                     }
                 } label: {
-                    Label("DE Studio", systemImage: "hammer.fill")
+                    Image(systemName: "hammer.fill")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .accessibilityLabel("Edit formula")
                 .help("Open Distance Estimator Studio")
                 #endif
             }
@@ -215,36 +214,61 @@ extension ContentView {
 
     private var fractalFormulaContent: some View {
         VStack(spacing: 12) {
-            HStack {
-                Label("Fractal Formula", systemImage: AppIcons.function)
-                    .font(.headline)
-                Spacer()
-                Text(cache.fractalType.displayName)
+            // One row: title, the editor, then the formula that is loaded.
+            let activeCustom = cache.fractalType == .custom ? appModel.activeEmbeddedFormula : nil
+            HStack(spacing: 8) {
+                // The short title keeps the row on one line in narrow panels.
+                ViewThatFits(in: .horizontal) {
+                    Label("Fractal Formula", systemImage: AppIcons.function)
+                    Label("Formula", systemImage: AppIcons.function)
+                }
+                .font(.headline)
+                .lineLimit(1)
+                Button {
+                    // Edits the loaded formula: the custom one, or a studio
+                    // draft of the built-in one.
+                    if let activeCustom {
+                        openDistanceEstimatorStudio(editing: activeCustom)
+                    } else if let draft = EmbeddedFormula.studioDraft(
+                        for: cache.fractalType,
+                        parameterValues: cache.formulaParams,
+                        mandelboxScale: cache.fractalScale
+                    ) {
+                        openDistanceEstimatorStudio(editing: draft, activatesImmediately: false)
+                    } else {
+                        openDistanceEstimatorStudio()
+                    }
+                } label: {
+                    Label("Edit", systemImage: "hammer.fill")
+                        .lineLimit(1)
+                }
+                .controlSize(.small)
+                .fixedSize()
+                .layoutPriority(1)
+                .help("Open the Metal DE Studio")
+                if activeCustom != nil {
+                    Button {
+                        openDistanceEstimatorStudio()
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .controlSize(.small)
+                    .accessibilityLabel("New formula")
+                    .help("Start a new formula in the Metal DE Studio")
+                }
+                Spacer(minLength: 4)
+                Text(activeCustom?.name ?? cache.fractalType.displayName)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
-            Text("Pick the distance estimator. Switching formulas resets shape parameters to that formula's defaults.")
+            Text("Switching formulas resets shape parameters to that formula's defaults.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: 8) {
-                Button {
-                    openDistanceEstimatorStudio()
-                } label: {
-                    Label("Open Metal DE Studio", systemImage: "hammer.fill")
-                }
-                if cache.fractalType == .custom, let active = appModel.activeEmbeddedFormula {
-                    Button {
-                        openDistanceEstimatorStudio(editing: active)
-                    } label: {
-                        Label("Edit Metal DE: \(active.name)", systemImage: "pencil.and.outline")
-                    }
-                }
-                Spacer()
-            }
-            .controlSize(.small)
 
             FractalFormulaGrid(
                 cache: cache,
@@ -743,23 +767,7 @@ extension ContentView {
     /// or side toggle) rises to the top, directly under the picker — even when
     /// a second system stays on (Custom), the card just activated still leads.
     var fractalBoundingContent: some View {
-        #if os(visionOS)
-        visionBoundingContent
-        #else
-        VStack(alignment: .leading, spacing: 10) {
-            // No Containment picker on other platforms, so the cards keep the
-            // static order.
-            boundToSpaceSection
-
-            Divider().padding(.vertical, 2)
-
-            boundingShapeSection
-
-            boundingFadeControls
-        }
-        .padding()
-        .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-        #endif
+        boundingContent
     }
 
     /// Edge fade picker (+ Inner Shadow depth). Applies to shape and room bounds.
@@ -793,11 +801,11 @@ extension ContentView {
         .opacity(boundingEdgeTreatmentActive ? 1 : 0.45)
     }
 
-    #if os(visionOS)
-    /// Vision Pro Bounding page: one row of icon tiles (Passthrough, Shape,
-    /// Room, Safety), the edge fade, then settings for whatever is on.
+    /// Bounding page: one row of colour-coded icon tiles, the edge fade, then
+    /// settings for whatever is on. Passthrough and Room need a headset, so
+    /// those two are Vision Pro only.
     /// "Override Scene" (top right) holds this setup across scene loads.
-    private var visionBoundingContent: some View {
+    private var boundingContent: some View {
         @Bindable var appModel = appModel
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
@@ -818,15 +826,19 @@ extension ContentView {
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 10) {
+                #if os(visionOS)
                 PassthroughToggle(asTile: true)
+                #endif
                 ControlIconTile(title: "Shape", systemImage: "circle.dashed.inset.filled",
                                 isOn: cache.quality.boundingSphereSkipEnabled, tint: Self.boundingShapeColor) {
                     cache.setBoundingShapeEnabled(!cache.quality.boundingSphereSkipEnabled)
                 }
+                #if os(visionOS)
                 ControlIconTile(title: "Room", systemImage: "house",
                                 isOn: cache.quality.boundToSpaceEnabled, tint: Self.boundingRoomColor) {
                     cache.setBoundToSpaceEnabled(!cache.quality.boundToSpaceEnabled)
                 }
+                #endif
                 ControlIconTile(title: "Platform", systemImage: AppIcons.circleHexagongridFill,
                                 isOn: cache.display.platformEnabled, tint: Self.boundingPlatformColor) {
                     cache.setPlatformEnabled(!cache.display.platformEnabled)
@@ -853,6 +865,7 @@ extension ContentView {
                 }
             }
 
+            #if os(visionOS)
             if cache.quality.boundToSpaceEnabled {
                 visionBoundingGroup("Room", systemImage: "house", color: Self.boundingRoomColor) {
                     Picker("Faces", selection: Binding(
@@ -870,15 +883,18 @@ extension ContentView {
                     roomFallbackAndAmbientSliders
                 }
             }
+            #endif
 
             if cache.display.platformEnabled {
                 visionBoundingGroup("Platform", systemImage: AppIcons.circleHexagongridFill, color: Self.boundingPlatformColor) {
                     CatalogSliderRow(spec: ControlCatalog.platformRadius, cache: cache, label: "Radius", icon: "circle.dotted")
+                    #if os(visionOS)
                     if appModel.immersionStylePreference == .mixed {
                         Text("Hidden while Passthrough is on.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    #endif
                 }
             }
 
@@ -924,6 +940,7 @@ extension ContentView {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(color.opacity(0.45), lineWidth: 1))
     }
 
+    #if os(visionOS)
     /// Room fallback dimensions (tucked away — only used before the room scan
     /// completes) plus the room contact shadow.
     private var roomFallbackAndAmbientSliders: some View {
@@ -962,6 +979,7 @@ extension ContentView {
             .font(.caption)
         }
     }
+    #endif
 
     /// Shape family segmented control plus the platonic-solid grid.
     private var boundingShapePicker: some View {
@@ -995,7 +1013,6 @@ extension ContentView {
             }
         }
     }
-    #endif
 
     #if os(visionOS)
     /// The setup picker — the headline framing at the very top of
@@ -1039,185 +1056,6 @@ extension ContentView {
         cache.containmentSectionOrder.filter { !enabledContainmentSections.contains($0) }
     }
     #endif
-
-    /// Bound to Space card: clips the fractal to the sensed rectangular room
-    /// on Vision Pro, with the authored dimensions below as a fallback.
-    private var boundToSpaceSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "house").foregroundStyle(.cyan)
-                Text("Room Bounds").font(.headline)
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { cache.quality.boundToSpaceEnabled },
-                    set: { cache.setBoundToSpaceEnabled($0) }
-                ))
-                .labelsHidden()
-                .help("Clips the fractal to the sensed room on Vision Pro, with the authored room dimensions below as a fallback.")
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Picker("Faces", selection: Binding(
-                    get: { BoundToSpaceMode(rawValue: cache.quality.boundToSpaceMode) ?? .matchSpace },
-                    set: { mode in
-                        cache.quality.boundToSpaceMode = mode.rawValue
-                        cache.push(\.boundToSpaceMode, value: mode.rawValue)
-                    }
-                )) {
-                    ForEach(BoundToSpaceMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                Text(BoundToSpaceMode(rawValue: cache.quality.boundToSpaceMode)?.help ?? BoundToSpaceMode.matchSpace.help)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                #if os(visionOS)
-                Text("Room Tracking automatically follows the current room's center, wall angle, footprint, floor, and ceiling. Fallback dimensions are used until the room scan is complete.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                #endif
-
-                accelSliderCompact("Fallback Width",
-                            value: cache.quality.boundSpaceWidth,
-                            range: ControlCatalog.boundSpaceWidth.range,
-                            display: String(format: "%.1f m", cache.quality.boundSpaceWidth),
-                            help: "Fallback width used until a complete room scan is available.") { value in
-                    cache.quality.boundSpaceWidth = value
-                    cache.push(\.boundSpaceWidth, value: value)
-                }
-                accelSliderCompact("Fallback Depth",
-                            value: cache.quality.boundSpaceDepth,
-                            range: ControlCatalog.boundSpaceDepth.range,
-                            display: String(format: "%.1f m", cache.quality.boundSpaceDepth),
-                            help: "Fallback depth used until a complete room scan is available.") { value in
-                    cache.quality.boundSpaceDepth = value
-                    cache.push(\.boundSpaceDepth, value: value)
-                }
-                accelSliderCompact("Fallback Height",
-                            value: cache.quality.boundSpaceHeight,
-                            range: ControlCatalog.boundSpaceHeight.range,
-                            display: String(format: "%.1f m", cache.quality.boundSpaceHeight),
-                            help: "Fallback height used until a complete room scan is available.") { value in
-                    cache.quality.boundSpaceHeight = value
-                    cache.push(\.boundSpaceHeight, value: value)
-                }
-                accelSliderCompact("Space Ambient",
-                            value: cache.quality.boundAmbientStrength,
-                            range: ControlCatalog.boundAmbientStrength.range,
-                            display: String(format: "%.0f%%", cache.quality.boundAmbientStrength * 100),
-                            help: "Contact shadow contributed by the room boundary. 0% disables it.") { value in
-                    cache.quality.boundAmbientStrength = value
-                    cache.push(\.boundAmbientStrength, value: value)
-                }
-            }
-            .disabled(!cache.quality.boundToSpaceEnabled)
-            .opacity(cache.quality.boundToSpaceEnabled ? 1 : 0.45)
-        }
-    }
-
-    /// Shape card: the signed-distance bounding shape that culls rays and
-    /// clips the fractal, plus its size slider. The shape pickers move with
-    /// the card when it is promoted to the top of the tab.
-    private var boundingShapeSection: some View {
-        let selectedBoundingFamily = SafetyBubbleShapePreset.family(
-            for: cache.quality.boundingShapeType
-        )
-        let selectedBoundingPreset = SafetyBubbleShapePreset(
-            storedValue: cache.quality.boundingShapeType
-        )
-
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "circle.dashed").foregroundStyle(.cyan)
-                Text("Fractal Bounds").font(.headline)
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { cache.quality.boundingSphereSkipEnabled },
-                    // Independent toggle — does not turn another containment
-                    // system off. A manual combination appears as Custom.
-                    set: { v in cache.setBoundingShapeEnabled(v) }
-                ))
-                .labelsHidden()
-                .help("Bounds the visible fractal to the shape below: rays that miss it skip the march entirely. Large sizes just cull background; tight sizes deliberately clip the fractal to the shape. Independent of Bound to Space; the combination appears as Custom.")
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Boundary Shape")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                Picker("Boundary Shape", selection: Binding<SafetyBubbleShapeFamily>(
-                    get: { selectedBoundingFamily },
-                    set: { family in
-                        let newValue = SafetyBubbleShapePreset.storedValue(
-                            for: family,
-                            currentValue: cache.quality.boundingShapeType
-                        )
-                        cache.quality.boundingShapeType = newValue
-                        cache.push(\.boundingShapeType, value: newValue)
-                    }
-                )) {
-                    ForEach(SafetyBubbleShapeFamily.allCases) { family in
-                        Text(family.rawValue).tag(family)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                if selectedBoundingFamily == .platonic {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 120), spacing: 8)],
-                        spacing: 8
-                    ) {
-                        ForEach(SafetyBubbleShapePreset.platonicOptions) { preset in
-                            let isSelected = selectedBoundingPreset == preset
-                            Button {
-                                cache.quality.boundingShapeType = preset.storedValue
-                                cache.push(\.boundingShapeType, value: preset.storedValue)
-                            } label: {
-                                Text(preset.displayName)
-                                    .font(.caption.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 8)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(isSelected ? Color.black : Color.primary)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(isSelected ? Color.white.opacity(0.88) : Color.white.opacity(0.08))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(isSelected ? 0.14 : 0.08), lineWidth: 1)
-                            )
-                        }
-                    }
-                }
-
-                Text("The selected signed-distance shape defines both ray culling and the final clipping silhouette.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .disabled(!cache.quality.boundingSphereSkipEnabled)
-            .opacity(cache.quality.boundingSphereSkipEnabled ? 1 : 0.45)
-
-            accelSliderCompact("Shape Size",
-                        value: cache.quality.boundingShapeRadius,
-                        range: ControlCatalog.boundingShapeRadius.range,
-                        display: String(format: "%.2f", cache.quality.boundingShapeRadius),
-                        help: "Radius/half-size of the selected boundary in model units. Only active while Shape is on.") { v in
-                cache.quality.boundingShapeRadius = v; cache.push(\.boundingShapeRadius, value: v)
-            }
-            .disabled(!cache.quality.boundingSphereSkipEnabled)
-            .opacity(cache.quality.boundingSphereSkipEnabled ? 1 : 0.45)
-        }
-    }
 
     /// The edge treatment applies to both authored space and shape bounds.
     private var boundingEdgeTreatmentActive: Bool {

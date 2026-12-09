@@ -38,7 +38,7 @@ enum ExploreRailSection: String, CaseIterable, Codable, Hashable, Sendable {
 enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     /// Legacy decode-only value. Parameters now live under the Input workspace.
     case parameters = "Parameters"
-    /// Legacy route; formulas now live inside Primitives.
+    /// The fractal formula (distance estimator) picker.
     case formula = "Formula"
     case primitives = "Primitives"
     case hands = "Hands"
@@ -50,7 +50,7 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     case performance = "Performance"
 
     static let allCases: [ShapeRailSection] = [
-        .primitives, .transformations, .space, .hands, .bounding,
+        .formula, .primitives, .transformations, .space, .hands, .bounding,
     ]
 
     var icon: String {

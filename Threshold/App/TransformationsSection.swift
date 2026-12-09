@@ -201,8 +201,6 @@ struct TransformationsSection: View {
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            justUseSummary
-
             if isCreatingGroup {
                 Label("Select two or more adjacent transformations, then choose Create Group.",
                       systemImage: "cursorarrow.click.2")
@@ -321,25 +319,6 @@ struct TransformationsSection: View {
             groupCreationControls
             addMenu()
         }
-    }
-
-    private var justUseSummary: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "slider.horizontal.3")
-                .foregroundStyle(.mint)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Full Catalog")
-                    .font(.caption.weight(.semibold))
-                Text("Add a transformation. Use the sliders button to tune it or ƒ to reveal its equation.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color.mint.opacity(0.08)))
-        .accessibilityElement(children: .combine)
     }
 
     private var emptyStackMessage: String {

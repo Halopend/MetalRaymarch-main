@@ -1488,12 +1488,12 @@ struct FractalGridCell: View {
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
-                if let author = formulaAuthor {
-                    Text(author)
-                        .font(.system(size: 9))
-                        .foregroundStyle(Color.secondary.opacity(0.6))
-                        .lineLimit(1)
-                }
+                // Always present so every card is the same height.
+                Text(formulaAuthor ?? " ")
+                    .font(.system(size: 9))
+                    .foregroundStyle(Color.secondary.opacity(0.6))
+                    .lineLimit(1)
+                    .accessibilityHidden(formulaAuthor == nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 9)
@@ -1707,12 +1707,12 @@ struct FractalCustomFormulaCell: View {
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
-                if let author = formula.author {
-                    Text(author)
-                        .font(.system(size: 9))
-                        .foregroundStyle(Color.secondary.opacity(0.6))
-                        .lineLimit(1)
-                }
+                // Always present so every card is the same height.
+                Text(formula.author ?? " ")
+                    .font(.system(size: 9))
+                    .foregroundStyle(Color.secondary.opacity(0.6))
+                    .lineLimit(1)
+                    .accessibilityHidden(formula.author == nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 9)

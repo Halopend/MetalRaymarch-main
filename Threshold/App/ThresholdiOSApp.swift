@@ -95,10 +95,11 @@ private struct ThresholdiOSRootView: View {
         PhoneLayout.applies(to: windowSize)
     }
 
-    /// The iPhone Duo swaps the sheet and side panel for a side bar whose
-    /// sections pop out beside it, on both of its screens.
+    /// A side bar whose sections pop out beside it replaces the sheet and
+    /// side panel on both of the iPhone Duo's screens, and on any iPhone or
+    /// iPad held in landscape.
     private var usesSidebarPopouts: Bool {
-        SidebarPopoutLayout.applies(to: windowSize)
+        SidebarPopoutLayout.applies(to: windowSize) || windowSize.width > windowSize.height
     }
 
     private var sidebarHierarchy: NavigationHierarchy {
@@ -259,7 +260,7 @@ private struct ThresholdiOSRootView: View {
                         hierarchy: sidebarHierarchy,
                         usesPopouts: usesSidebarPopouts,
                         viewportWidth: proxy.size.width,
-                        isRailVisible: !isFormulaEditorPresented && !radialMenu.isPresented,
+                        isRailVisible: isStartupWorkDone && !isFormulaEditorPresented && !radialMenu.isPresented,
                         onActivate: activateSidebarNode
                     ) : nil
                 ))
@@ -647,7 +648,10 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
         // The rail sits in the Duo's status column when there is one (the
         // trailing safe-area inset), below the status items at its top.
         let hasStatusColumn = safeAreaInsets.trailing >= HierarchyRail.itemWidth + 8
-        let railColumn = hasStatusColumn ? safeAreaInsets.trailing : HierarchyRail.itemWidth + 20
+        let railColumn = hasStatusColumn ? safeAreaInsets.trailing : HierarchyRail.itemWidth + 12
+        // Without a status column the rail stays clear of the trailing
+        // inset (a landscape iPhone's sensor housing and corners).
+        let edgeInset = hasStatusColumn ? 0 : safeAreaInsets.trailing
         let popoutWidth = max(1, min(460, sidebar.viewportWidth
                                      - (hasStatusColumn ? 0 : railColumn) - 16))
         let store = appModel.navigationStore
@@ -697,6 +701,7 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
             .padding(.bottom, 8)
             .modifier(fading)
         }
+        .padding(.trailing, edgeInset)
         .environment(\.colorScheme, .dark)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .opacity(appModel.isAudioReactivityIsolationPreviewActive ? 0 : 1)

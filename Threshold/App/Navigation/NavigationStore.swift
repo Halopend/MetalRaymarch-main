@@ -35,7 +35,7 @@ enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .explore: return .explore(.jumpingOff)
         case .input: return .input(.playback)
-        case .shape: return .shape(.primitives)
+        case .shape: return .shape(.formula)
         case .bounding: return .shape(.bounding)
         case .look: return .look(.color)
         case .quality: return .quality(.tuning)
@@ -400,12 +400,10 @@ final class NavigationStore {
         // back to the explore root so a hidden section is never restored.
         case .explore(.mixed) where !includesMixedRealityScenes:
             return .explore(.jumpingOff)
-        case .shape(.formula):
-            return .shape(.primitives)
         case .shape(.parameters):
             return .input(.parameters)
         case .shape(.hands) where !profile.supports(.handTracking):
-            return .shape(.primitives)
+            return .shape(.formula)
         case .shape(.performance):
             return .quality(.tuning)
         case .look(.reactive):

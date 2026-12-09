@@ -179,6 +179,7 @@ struct PassthroughToggle: View {
         }
     }
 }
+#endif
 
 /// Square icon button that reads as an on/off control: filled tint when on.
 struct ControlIconTile: View {
@@ -205,12 +206,14 @@ struct ControlIconTile: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(isOn ? tint.opacity(0.9) : Color.white.opacity(0.08))
             )
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            #if !os(macOS)
             .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 14, style: .continuous))
             .hoverEffect()
+            #endif
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(isOn ? "On" : "Off"))
     }
 }
-#endif

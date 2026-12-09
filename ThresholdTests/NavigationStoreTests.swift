@@ -29,18 +29,17 @@ struct NavigationStoreTests {
         #expect(store.currentRoute == .look(.motion))
 
         store.selectRoot(.shape)
-        #expect(store.currentRoute == .shape(.primitives))
+        #expect(store.currentRoute == .shape(.formula))
     }
 
-    @Test("Formula routes migrate to the combined Primitives page")
-    func formulaMigratesToPrimitives() {
+    @Test("Formula is its own Shape section, ahead of Primitives")
+    func formulaIsItsOwnSection() {
         let (defaults, name) = isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: name) }
         let store = NavigationStore(profile: .visionOS, defaults: defaults, allowsCustomScenes: true)
         store.select(.shape(.formula))
-        #expect(store.currentRoute == .shape(.primitives))
-        #expect(!ShapeRailSection.allCases.contains(.formula))
-        #expect(Array(ShapeRailSection.allCases.prefix(3)) == [.primitives, .transformations, .space])
+        #expect(store.currentRoute == .shape(.formula))
+        #expect(Array(ShapeRailSection.allCases.prefix(3)) == [.formula, .primitives, .transformations])
     }
 
     @Test("Saved pins for retired sections migrate instead of disappearing")
@@ -51,7 +50,7 @@ struct NavigationStoreTests {
         defaults.set(try JSONEncoder().encode(state), forKey: NavigationStore.snapshotKey)
         let store = NavigationStore(profile: .visionOS, defaults: defaults, allowsCustomScenes: true)
         #expect(store.pinnedRouteIDs == [
-            AppRoute.shape(.primitives).stableID,
+            AppRoute.shape(.formula).stableID,
             AppRoute.quality(.tuning).stableID,
             AppRoute.input(.reactive).stableID
         ])
@@ -96,7 +95,7 @@ struct NavigationStoreTests {
         let mac = NavigationStore(profile: .macOS, defaults: macDefaults, allowsCustomScenes: false)
 
         mac.select(.shape(.hands))
-        #expect(mac.currentRoute == .shape(.primitives))
+        #expect(mac.currentRoute == .shape(.formula))
         mac.select(.input(.songs))
         #expect(mac.currentRoute == .input(.playback))
         mac.select(.explore(.customScenes))

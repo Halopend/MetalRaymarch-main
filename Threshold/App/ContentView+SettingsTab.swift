@@ -31,14 +31,19 @@ extension ContentView {
             // "Show Welcome Again" affordance on the trailing edge so users
             // can replay the onboarding from settings.
             HStack(spacing: 12) {
-                Picker("Settings section", selection: settingsSubTabBinding) {
-                    ForEach(SettingsSubTab.visibleCases) { tab in
-                        Label(tab.rawValue, systemImage: tab.icon).tag(tab)
+                if usesPopoutControls {
+                    // The side bar's second level picks the page.
+                    Spacer()
+                } else {
+                    Picker("Settings section", selection: settingsSubTabBinding) {
+                        ForEach(SettingsSubTab.visibleCases) { tab in
+                            Label(tab.rawValue, systemImage: tab.icon).tag(tab)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .help("Choose a settings section")
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .help("Choose a settings section")
 
                 Button {
                     #if os(iOS)
