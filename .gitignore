@@ -36,6 +36,8 @@ Traces
 
 # LLVM/Clang profiling artifacts (e.g. default.profraw from instrumented runs)
 *.profraw
+# The optimization profile Release builds compile against; regenerate with Scripts/pgo.sh
+*.profdata
 /Threshold/uml-generated/*.err
 /Threshold/uml-generated/*.puml
 /Threshold/CLASS_DIAGRAM.md

@@ -21,9 +21,11 @@
 # then drops them without a word. An archive therefore ships with the profile
 # applied; nothing extra to do at release time except refreshing it.
 #
-# Rerun this script before a release so the profile matches the shipped code,
-# and commit the new .profdata. Functions that changed since the profile was
-# taken are compiled without it (no error), so a stale profile only loses gain.
+# The .profdata is not in git (it is over 10 MB and changes wholesale on every
+# run): a fresh checkout has none, so run this script once before the first
+# Release build or archive. Rerun it before a release so the profile matches
+# the shipped code. Functions that changed since the profile was taken are
+# compiled without it (no error), so a stale profile only loses gain.
 #
 # To check that a build used the profile, compare it against one built with
 #   CLANG_USE_OPTIMIZATION_PROFILE=NO OTHER_SWIFT_FLAGS=
