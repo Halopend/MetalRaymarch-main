@@ -527,6 +527,7 @@ struct SpaceWarpStackIntegrityTests {
         }
         func unit() -> Float { Float(next(10_001)) / 10_000 }
         let kinds = SpaceWarpKind.allCases
+        let known = kinds.reduce(Int32(1) << kSpaceWarpTypeMaskGroupBit) { $0 | 1 << $1.rawValue }
         let fields: [SpaceWarpField] = [.strength, .param1, .param2, .axisX, .axisY, .axisZ]
         for _ in 0..<400 {
             var authored: [SpaceWarpOpValue] = []
@@ -550,7 +551,7 @@ struct SpaceWarpStackIntegrityTests {
                 authored += run
             }
             let mask = spaceWarpTypeMask(authored)
-            #expect(mask & ~((1 << 21) - 1) == 0)
+            #expect(mask & ~known == 0)
             for op in authored where !op.isEnabled {
                 let others = authored.contains { $0.isEnabled && $0.type == op.type }
                 #expect(others || mask & (1 << op.type) == 0)

@@ -571,16 +571,8 @@ struct TransformationsSection: View {
                     EffectSliderRow(
                         icon: spec.icon, label: spec.label,
                         value: Binding(
-                            get: {
-                                let live = liveOp(op.id) ?? op
-                                return spec.slot == 1 ? live.p1 : live.p2
-                            },
-                            set: { value in
-                                update(op.id) {
-                                    if spec.slot == 1 { $0.p1 = value }
-                                    else { $0.p2 = value }
-                                }
-                            }),
+                            get: { (liveOp(op.id) ?? op)[spec.field] },
+                            set: { value in update(op.id) { $0[spec.field] = value } }),
                         range: spec.range,
                         enabled: .constant(true), onChanged: {}, showToggle: false,
                         valueFormat: { String(format: "%.2f", $0) })

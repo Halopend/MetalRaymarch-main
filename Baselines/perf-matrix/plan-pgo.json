@@ -1,0 +1,118 @@
+{
+ "_about": "Training workload for the Mac optimization profile (Scripts/pgo.sh). A spread of catalog scenes at 1080p through the temporal and spatial upscalers, so the instrumented build exercises scene load, shader compilation, parameter baking and the per-frame path. Not a benchmark: timings from the instrumented build mean nothing.",
+ "defaults": {
+  "frames": 60,
+  "warmup": 25,
+  "size": "1920x1080",
+  "png": false,
+  "waitLiterals": true,
+  "orbitDeg": 0.1
+ },
+ "stage": [],
+ "jobs": [
+  {
+   "name": "pgo/Start",
+   "scene": "Start",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Balanced",
+   "scene": "Balanced",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Crystal Palace",
+   "scene": "Crystal Palace",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Pseudo Knightyan",
+   "scene": "Pseudo Knightyan",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Cross stem",
+   "scene": "Cross stem",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Pseudo MandalayBox",
+   "scene": "Pseudo MandalayBox",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Mandel box flower",
+   "scene": "Mandel box flower",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Menger Sphere",
+   "scene": "Menger Sphere",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Embedded Mandelbulb",
+   "scene": "Embedded Mandelbulb",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Polychora (4D Solids)",
+   "scene": "Polychora (4D Solids)",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Warp V2",
+   "scene": "Warp V2",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Noise Series",
+   "scene": "Noise Series",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  },
+  {
+   "name": "pgo/Kettle",
+   "scene": "Kettle",
+   "upscale": [
+    "temporal@0.33",
+    "spatial@0.33"
+   ]
+  }
+ ]
+}

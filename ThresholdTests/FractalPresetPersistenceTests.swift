@@ -800,6 +800,59 @@ struct FractalPresetPersistenceTests {
         #expect(axis(packed(tiling)) == SIMD3<Float>(2, 0, 1))
         #expect(try roundTrip(tiling).axis == tiling.axis)
 
+        #expect(packed(tiling).p2 == 0)      // plain cells until Mirror Cells is on
+        tiling.p2 = 1
+        #expect(packed(tiling).p2 == 1)
+        #expect(try roundTrip(tiling).p2 == 1)
+
+        // Mirror Fold: every axis folds fully; each share is used raw.
+        var mirror = try legacy(.mirror)
+        #expect(axis(packed(mirror)) == SIMD3<Float>(1, 1, 1))
+        mirror.axis = SIMD3<Float>(1, 0, 0.5)
+        #expect(axis(packed(mirror)) == SIMD3<Float>(1, 0, 0.5))
+        #expect(try roundTrip(mirror).axis == mirror.axis)
+        // Only two complete folds are one fold.
+        var whole = SpaceWarpOpValue(kind: .mirror)
+        whole.strength = 1
+        var partial = whole
+        partial.axis = SIMD3<Float>(1, 0, 1)
+        #expect(SpaceWarpStackSimplifier.simplify([whole, whole]).count == 1)
+        #expect(SpaceWarpStackSimplifier.simplify([whole, partial]).count == 2)
+
+        // Box Fold: a cube of the Fold Limit; the proportions stretch it.
+        var box = try legacy(.boxFold)
+        #expect(axis(packed(box)) == SIMD3<Float>(2, 2, 2))
+        box.axis = SIMD3<Float>(0.5, 1, 1.5)
+        #expect(axis(packed(box)) == SIMD3<Float>(1, 2, 3))
+        #expect(try roundTrip(box).axis == box.axis)
+
+        // Mandelbox Step: fixed radius 1; Min Radius stays below a smaller one.
+        var step = try legacy(.mandelboxStep)
+        #expect(packed(step).axisX == 1)
+        #expect(packed(step).p2 == Float(0.37) * Float(0.37))
+        step.axis.x = 0.25
+        #expect(packed(step).axisX == 0.0625)
+        #expect(packed(step).p2 < packed(step).axisX)
+        #expect(try roundTrip(step).axis.x == 0.25)
+
+        // Compression Shells: half of each region is flat.
+        var compression = try legacy(.compressionShells)
+        #expect(packed(compression).axisX == 0.5)
+        #expect(packed(compression).axisY == 3)
+        compression.axis.x = 0.25
+        #expect(packed(compression).axisX == 0.25)
+        #expect(packed(compression).axisY == 2)
+        #expect(try roundTrip(compression).axis.x == 0.25)
+
+        // Scale Repeat: no zoom phase; the phase is a fraction of an octave and wraps.
+        var droste = try legacy(.scaleRepeat)
+        #expect(packed(droste).p2 == 0)
+        droste.p2 = 0.25
+        #expect(packed(droste).p2 == 0.25)
+        #expect(try roundTrip(droste).p2 == 0.25)
+        droste.p2 = 1
+        #expect(packed(droste).p2 == 0)
+
         // Shells: no offset; the offset is a fraction of the spacing and wraps.
         var shells = try legacy(.shells)
         #expect(packed(shells).p2 == 0)
@@ -828,6 +881,52 @@ struct FractalPresetPersistenceTests {
         #expect(SpaceWarpKind.inversion.range(for: .axisY) == -2...2)
         #expect(SpaceWarpKind.icosahedralCut.musicFields == [.strength, .axisZ])
         #expect(SpaceWarpOpValue(kind: .tiling).axis == SIMD3<Float>(1, 1, 1))
+        #expect(SpaceWarpKind.mandelboxStep.musicFields == [.strength, .param1, .param2, .axisX])
+        #expect(SpaceWarpKind.mandelboxStep.musicFieldLabel(.axisX) == "Fixed Radius")
+    }
+
+    @Test("Rotate and Move pack as rigid motions and only a zero angle is an identity")
+    func rigidTransforms() throws {
+        func packed(_ ops: [SpaceWarpOpValue]) -> [SpaceWarpOp] {
+            let stack = cSpaceWarpStack(from: ops)
+            return withUnsafePointer(to: stack.ops) { tuplePtr in
+                tuplePtr.withMemoryRebound(to: SpaceWarpOp.self, capacity: Int(kMaxSpaceWarpOps)) {
+                    Array(UnsafeBufferPointer(start: $0, count: Int(stack.count)))
+                }
+            }
+        }
+        var rotate = SpaceWarpOpValue(kind: .rotate)
+        rotate.axis = SIMD3<Float>(0, 0, 4)
+        rotate.strength = 90
+        var op = try #require(packed([rotate]).first)
+        #expect(op.type == 20)
+        #expect(abs(op.p1) < 1e-6 && abs(op.p2 - 1) < 1e-6)
+        #expect(SIMD3(op.axisX, op.axisY, op.axisZ) == SIMD3<Float>(0, 0, 1))
+        // The angle is the audio-driven field: its cosine and sine follow it
+        // even though the slot's other operands are reused.
+        var packer = SpaceWarpStackPacker()
+        _ = packer.pack([rotate])
+        rotate.applyAudioDelta(-270, field: .strength)
+        #expect(rotate.strength == -180)
+        let turned = packer.pack([rotate]).ops.0
+        #expect(abs(turned.p1 + 1) < 1e-6 && abs(turned.p2) < 1e-6)
+        rotate.strength = 0
+        #expect(packed([rotate]).isEmpty)
+
+        var move = SpaceWarpOpValue(kind: .translate)
+        move.axis = SIMD3<Float>(0.5, -2, 0)
+        op = try #require(packed([move]).first)
+        #expect(op.type == 21)
+        #expect(SIMD3(op.axisX, op.axisY, op.axisZ) == SIMD3<Float>(0.5, -2, 0))
+        move.strength = 0
+        #expect(packed([move]).isEmpty)
+
+        rotate.strength = 30
+        move.strength = 1
+        #expect(spaceWarpTypeMask([rotate, move]) == (1 << 20) | (1 << 21))
+        #expect(spaceWarpTypeMask(packed: cSpaceWarpStack(from: [rotate, move])) == (1 << 20) | (1 << 21))
+        #expect(SpaceWarpKind.rotate.descriptor.gpuDEScaleFn == nil)
+        #expect(SpaceWarpKind.translate.descriptor.gpuDEScaleFn == nil)
     }
 
     @Test("cSpaceWarpStack precomputes GPU-ready fields (axis-normalize, squares, log, π/N)")
@@ -1244,7 +1343,8 @@ struct SpaceWarpMusicFieldTests {
 
     @Test("musicFields exposes exactly the fields each transform actually has")
     func musicFieldsMatchTransform() {
-        #expect(SpaceWarpKind.mirror.musicFields == [.strength])                       // no params, no axis
+        #expect(SpaceWarpKind.mirror.musicFields == [.strength, .axisX, .axisY, .axisZ]) // per-axis fold share
+        #expect(SpaceWarpKind.mengerFold.musicFields == [.strength])                   // no params, no axis
         #expect(SpaceWarpKind.sphereFold.musicFields == [.strength, .param1, .param2]) // two slots, no axis
         #expect(!SpaceWarpKind.twist.musicFields.contains(.param2)) // discrete handedness
         #expect(SpaceWarpKind.coxeter.musicFields == [.strength, .param1, .param2, .axisZ])

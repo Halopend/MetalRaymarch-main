@@ -182,15 +182,7 @@ struct PrimitivesSection: View {
         recipe.parameterRanges.compactMap { parameter in
             guard ops.indices.contains(parameter.operationIndex) else { return nil }
             let op = ops[parameter.operationIndex]
-            let value: Float
-            switch parameter.field {
-            case .strength: value = op.strength
-            case .param1: value = op.p1
-            case .param2: value = op.p2
-            case .axisX: value = op.axis.x
-            case .axisY: value = op.axis.y
-            case .axisZ: value = op.axis.z
-            }
+            let value = op[parameter.field]
             let label = parameter.field == .strength
                 ? op.kind.displayName : op.kind.musicFieldLabel(parameter.field)
             return "\(label) \(value.formatted(.number.precision(.fractionLength(2))))"

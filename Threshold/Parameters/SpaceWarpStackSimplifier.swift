@@ -64,10 +64,12 @@ enum SpaceWarpStackSimplifier {
     }
 
     /// A full mirror fold is idempotent, abs(abs(p)) == abs(p), with unit DE.
-    /// Only adjacent folds in the same group (or both ungrouped) can coalesce.
+    /// Only adjacent folds in the same group (or both ungrouped) can coalesce,
+    /// and only when both fold every axis completely.
     private static func canDropAfter(_ a: SpaceWarpOpValue, _ b: SpaceWarpOpValue) -> Bool {
         a.type == SpaceWarpKind.mirror.rawValue && a.type == b.type
             && a.groupID == b.groupID && a.strength >= 1 && b.strength >= 1
+            && a.axis == .one && b.axis == .one
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
@@ -78,6 +80,8 @@ enum SpaceWarpStackSimplifier {
             return op.strength == 1
         case .mandelboxStep, nil:
             return false
+        case .rotate:
+            return op.strength == 0   // a negative angle turns the other way
         default:
             return op.strength <= 0.0
         }

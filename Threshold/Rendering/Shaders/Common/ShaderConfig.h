@@ -175,7 +175,7 @@ constant bool FC_MARCH_GUIDE_ON = is_function_constant_defined(FC_MARCH_GUIDE) ?
 // Unset (generic, screenshot, Quick Look, custom-warp) = every type present.
 constant int FC_WARP_TYPE_MASK [[function_constant(FCIndexWarpTypeMask)]];
 constant int FC_WARP_TYPE_MASK_V = is_function_constant_defined(FC_WARP_TYPE_MASK) ? FC_WARP_TYPE_MASK : 0x7fffffff;
-#define kWarpTypeMaskGroupBit 20
+#define kWarpTypeMaskGroupBit 30
 #define WARP_HAS(t) (((FC_WARP_TYPE_MASK_V >> (t)) & 1) != 0)
 #define WARP_HAS_GROUPS WARP_HAS(kWarpTypeMaskGroupBit)
 

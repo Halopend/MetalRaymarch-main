@@ -357,23 +357,16 @@ enum RadialTransformNodeFactory {
         for spec in kind.params {
             let isDiscrete = kind == .coxeter
                 || (kind == .kaleidoscope && spec.slot == 1)
-            let fallback = spec.slot == 1 ? snapshot.p1 : snapshot.p2
             controls.append(sliderNode(
                 id: "\(idPrefix).param\(spec.slot)",
                 title: spec.label,
                 systemImage: spec.icon,
                 range: spec.range,
-                fallback: fallback,
+                fallback: snapshot[spec.field],
                 keyboardStep: isDiscrete ? 1 : nil,
-                read: {
-                    guard let op = read(opID) else { return nil }
-                    return spec.slot == 1 ? op.p1 : op.p2
-                },
+                read: { read(opID)?[spec.field] },
                 write: { value in
-                    update(opID) { op in
-                        let resolved = isDiscrete ? value.rounded() : value
-                        if spec.slot == 1 { op.p1 = resolved } else { op.p2 = resolved }
-                    }
+                    update(opID) { $0[spec.field] = isDiscrete ? value.rounded() : value }
                 },
                 isEnabled: { read(opID)?.isEnabled == true },
                 format: isDiscrete ? { String(Int($0.rounded())) } : valueFormat(for: spec.range)

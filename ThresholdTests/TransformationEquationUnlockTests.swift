@@ -10,7 +10,7 @@ struct TransformationEquationUnlockTests {
         let lessonIDs = lessons.map(\.id)
         let kindIDs = SpaceWarpKind.allCases.map(\.rawValue)
 
-        #expect(lessons.count == 20)
+        #expect(lessons.count == 22)
         #expect(lessons.count == SpaceWarpKind.allCases.count)
         #expect(Set(lessonIDs) == Set(SpaceWarpKind.allCases.map(TransformationLessonID.core)))
         #expect(Set(lessonIDs).count == lessons.count)
@@ -30,11 +30,11 @@ struct TransformationEquationUnlockTests {
         #expect(levels.map(\.id) == [1, 2, 3, 4, 5])
         #expect(levels.map(\.requiredToAdvance) == [2, 3, 4, 2, nil])
         #expect(levels.map(\.kinds) == [
-            [.scale, .mirror, .tiling],
+            [.scale, .mirror, .tiling, .translate],
             [.ripple, .boxFold, .planeFold, .offsetFold],
             [.sphereFold, .inversion, .shells, .compressionShells,
              .kaleidoscope, .circle, .scaleRepeat],
-            [.mengerFold, .twist, .bend],
+            [.mengerFold, .twist, .bend, .rotate],
             [.coxeter, .icosahedralCut, .mandelboxStep],
         ])
         #expect(orderedKinds.count == SpaceWarpKind.allCases.count)
@@ -110,7 +110,7 @@ struct TransformationEquationUnlockTests {
         let empty: Set<TransformationLessonID> = []
         #expect(TransformationEducationPath.unlockedLevelIDs(mappedIDs: empty) == [1])
         #expect(TransformationEducationPath.guideLessons(mappedIDs: empty).map(\.kind) == [
-            .scale, .mirror, .tiling,
+            .scale, .mirror, .tiling, .translate,
         ])
 
         let oneFoundation = ids([.mirror])
@@ -143,7 +143,7 @@ struct TransformationEquationUnlockTests {
         #expect(TransformationEducationPath.levels.allSatisfy {
             TransformationEducationPath.isComplete($0, mappedIDs: everything)
         })
-        #expect(TransformationEducationPath.guideLessons(mappedIDs: everything).count == 20)
+        #expect(TransformationEducationPath.guideLessons(mappedIDs: everything).count == 22)
     }
 
     @Test("Out-of-order knowledge stays mapped without skipping level gates")
@@ -158,7 +158,7 @@ struct TransformationEquationUnlockTests {
         #expect(TransformationEducationPath.unlockedLevelIDs(mappedIDs: outOfOrder) == [1])
         let guideKinds = TransformationEducationPath.guideLessons(mappedIDs: outOfOrder).map(\.kind)
         #expect(guideKinds == [
-            .scale, .mirror, .tiling,
+            .scale, .mirror, .tiling, .translate,
             .ripple, .boxFold, .planeFold,
             .coxeter,
         ])
@@ -225,7 +225,7 @@ struct TransformationEquationUnlockTests {
             after: after
         ).map(\.id) == [2, 3, 4, 5])
         #expect(TransformationEducationPath.preferredLesson(mappedIDs: after)?.kind == .coxeter)
-        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: after) == 9)
+        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: after) == 11)
 
         let finalLevelComplete = after.union([
             .core(.coxeter),
@@ -236,7 +236,7 @@ struct TransformationEquationUnlockTests {
             TransformationEducationPath.levels[4],
             mappedIDs: finalLevelComplete
         ))
-        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: finalLevelComplete) == 6)
+        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: finalLevelComplete) == 8)
     }
 
     @Test("Edit opens the catalog without granting Learn progress")

@@ -45,6 +45,8 @@ struct TransformationLessonID: RawRepresentable, Hashable, Codable, Comparable {
         case .mandelboxStep: slug = "mandelbox-step"
         case .icosahedralCut: slug = "icosahedral-cut"
         case .compressionShells: slug = "compression-shells"
+        case .rotate: slug = "rotate"
+        case .translate: slug = "translate"
         }
         return TransformationLessonID(rawValue: "core.\(slug)")
     }
@@ -77,6 +79,7 @@ enum TransformationEquationCatalog {
         .circle, .shells, .compressionShells, .scaleRepeat,
         .coxeter, .planeFold, .mengerFold, .tiling,
         .scale, .offsetFold, .mandelboxStep, .icosahedralCut,
+        .rotate, .translate,
     ] as [SpaceWarpKind]).map { kind in TransformationEquationLesson(id: .core(kind), kind: kind) }
 }
 
@@ -138,7 +141,7 @@ enum TransformationEducationPath {
             numeral: "I",
             title: "Foundations",
             subtitle: "Scale, reflect, and repeat coordinates.",
-            kinds: [.scale, .mirror, .tiling],
+            kinds: [.scale, .mirror, .tiling, .translate],
             requiredToAdvance: 2
         ),
         .init(
@@ -163,7 +166,7 @@ enum TransformationEducationPath {
             numeral: "IV",
             title: "Composition & Motion",
             subtitle: "Combine coordinate ordering with axis-driven motion.",
-            kinds: [.mengerFold, .twist, .bend],
+            kinds: [.mengerFold, .twist, .bend, .rotate],
             requiredToAdvance: 2
         ),
         .init(

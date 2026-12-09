@@ -222,6 +222,8 @@ private extension ShaderParameterDrivers {
             switch field {
             case .strength:
                 operand(\.strength)
+                // Rotate packs the cosine and sine of its angle.
+                if packed.kind == .rotate { operand(\.p1); operand(\.p2) }
             case .param1, .param2:
                 // These derivatives mirror precomputedGPUOp. A mapped ripple
                 // phase, for example, leaves its frequency and axis eligible.
@@ -234,8 +236,8 @@ private extension ShaderParameterDrivers {
                     // Shells bakes its offset as a distance (fraction × spacing).
                     if packed.kind == .sphereFold || packed.kind == .circle
                         || packed.kind == .shells { operand(\.p2) }
-                    if packed.kind == .tiling {
-                        // Cell Size scales every per-axis cell edge.
+                    if packed.kind == .tiling || packed.kind == .boxFold {
+                        // Cell Size and Fold Limit scale every per-axis edge.
                         operand(\.axisX)
                         operand(\.axisY)
                         operand(\.axisZ)
@@ -244,14 +246,23 @@ private extension ShaderParameterDrivers {
                     operand(\.p2)
                 }
             case .axisX, .axisY, .axisZ:
-                // Raw per-component operands; every other kind normalizes its axis.
-                if packed.kind == .offsetFold || packed.kind == .coxeter
-                    || packed.kind == .icosahedralCut || packed.kind == .inversion
-                    || packed.kind == .tiling {
+                switch packed.kind {
+                case .offsetFold, .translate, .coxeter, .icosahedralCut, .inversion,
+                     .tiling, .boxFold, .mirror:
+                    // Raw per-component operands.
                     if field == .axisX { operand(\.axisX) }
                     if field == .axisY { operand(\.axisY) }
                     if field == .axisZ { operand(\.axisZ) }
-                } else {
+                case .mandelboxStep:
+                    // Fixed Radius also caps the packed Min Radius.
+                    operand(\.axisX)
+                    operand(\.p2)
+                case .compressionShells:
+                    // Flat Core packs the core and its slope divisor.
+                    operand(\.axisX)
+                    operand(\.axisY)
+                default:
+                    // Every other kind normalizes its axis.
                     operand(\.axisX)
                     operand(\.axisY)
                     operand(\.axisZ)

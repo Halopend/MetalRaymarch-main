@@ -1685,29 +1685,8 @@ struct MusicTabContent: View {
     private func transformControlBinding(for assignment: TransformAudioAssignment,
                                          field: SpaceWarpField) -> Binding<Float> {
         Binding(
-            get: {
-                guard let op = cache.spaceWarpStack.first(where: { $0.id == assignment.opID }) else { return 0 }
-                switch field {
-                case .strength: return op.strength
-                case .param1: return op.p1
-                case .param2: return op.p2
-                case .axisX: return op.axis.x
-                case .axisY: return op.axis.y
-                case .axisZ: return op.axis.z
-                }
-            },
-            set: { value in
-                cache.updateSpaceWarpOp(id: assignment.opID) { op in
-                    switch field {
-                    case .strength: op.strength = value
-                    case .param1: op.p1 = value
-                    case .param2: op.p2 = value
-                    case .axisX: op.axis.x = value
-                    case .axisY: op.axis.y = value
-                    case .axisZ: op.axis.z = value
-                    }
-                }
-            })
+            get: { cache.spaceWarpStack.first { $0.id == assignment.opID }?[field] ?? 0 },
+            set: { value in cache.updateSpaceWarpOp(id: assignment.opID) { $0[field] = value } })
     }
 
     private func transformMappingBinding(for assignment: TransformAudioAssignment,

@@ -42,14 +42,22 @@ using namespace metal;
 \(shader[start..<end])
 kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position_in_grid]]) {
     SpaceWarpOp op = {};
-    op.type = int(id % 22); // All built-ins and unknown identity adapters.
-    uint sample = id / 22;
+    op.type = int(id % 24); // All built-ins and unknown identity adapters.
+    uint sample = id / 24;
     op.strength = float(sample % 9) * 0.31f - 0.31f;
     op.p1 = 0.25f; op.p2 = 1.0f;
     if (op.type == 0) op.p2 = (sample % 2 == 0) ? 1.0f : -1.0f;
     if (op.type == 7) op.p2 = float(int(sample % 5) - 2) * M_PI_F / 2.0f;
     float3 axis = normalize(float3(0.3f, 0.8f, -0.4f));
     op.axisX = axis.x; op.axisY = axis.y; op.axisZ = axis.z;
+    // Kinds whose axis fields are packed magnitudes, not a direction.
+    if (op.type == 2) { op.axisX = 1.0f; op.axisY = 0.5f; op.axisZ = 0.0f; }
+    if (op.type == 3) { op.axisX = 0.25f; op.axisY = 0.4f; op.axisZ = 0.1f; }
+    if (op.type == 10) op.p2 = float(sample % 4) * 0.25f;
+    if (op.type == 14) { op.axisX = 0.7f; op.axisY = 0.0f; op.axisZ = 1.3f; op.p2 = float(sample % 2); }
+    if (op.type == 17) op.axisX = 2.25f;
+    if (op.type == 19) { op.axisX = 0.3f; op.axisY = 1.5f / 0.7f; }
+    if (op.type == 20) { op.p1 = cos(op.strength); op.p2 = sin(op.strength); }
     float3 p = float3(sin(float(sample)*0.71f), cos(float(sample)*0.37f),
                       sin(float(sample)*0.13f)) * float(sample % 17) * 0.23f;
     if (sample % 31 == 0) p = float3(0.0f);
@@ -104,7 +112,7 @@ func warpPipeline(_ library: MTLLibrary, name: String) throws -> MTLComputePipel
     return try device.makeComputePipelineState(function: function)
 }
 let pipeline = try warpPipeline(library, name: "check")
-let count = 22 * 4096
+let count = 24 * 4096
 let buffer = device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared)!
 let queue = device.makeCommandQueue()!
 let command = queue.makeCommandBuffer()!
@@ -316,15 +324,19 @@ func makeOp(_ type: Int32, _ strength: Float = 0.7) -> WarpUniform {
     var op = WarpUniform(type: type, strength: strength, p1: 0.25, p2: 1)
     switch type {
     case 0: op.p2 = 1
-    case 3: op.p1 = 1; op.p2 = 0
+    case 2: op.axisX = 1; op.axisZ = 1
+    case 3: op.p1 = 1; op.p2 = 0; op.axisX = 1; op.axisZ = 1
     case 6: op.p1 = .pi / 6
     case 7: op.p2 = 0
     case 9: op.p1 = 0.8
-    case 10: op.p1 = log(2)
+    case 10: op.p1 = log(2); op.p2 = 0
+    case 14: op.p2 = 0; op.axisX = 0.7; op.axisY = 0; op.axisZ = 1.3
     case 11, 18: op.p1 = -0.5; op.p2 = 0.8660254; op.axisX = -0.5773503; op.axisY = 0.8164966; op.axisZ = 0.2
     case 15: op.strength = strength
-    case 17: op.p1 = 1; op.p2 = 0.25
-    case 19: op.p1 = 1; op.p2 = 0.08
+    case 17: op.p1 = 1; op.p2 = 0.25; op.axisX = 1
+    case 19: op.p1 = 1; op.p2 = 0.08; op.axisX = 0.5; op.axisY = 3
+    case 20: op.p1 = cos(strength); op.p2 = sin(strength)
+    case 21: op.axisX = 0.4; op.axisY = -0.3; op.axisZ = 0.2
     default: break
     }
     return op
@@ -343,17 +355,33 @@ struct StackCase {
         self.name = name; self.ops = ops; self.count = count ?? Int32(ops.count); self.exact = exact
     }
 }
-var stackCases = [StackCase("disabled", [], exact: true), StackCase("unknown identity", [makeOp(21)], exact: true)]
-for kind in 0..<22 {
+var stackCases = [StackCase("disabled", [], exact: true), StackCase("unknown identity", [makeOp(23)], exact: true)]
+for kind in 0..<24 {
     for strength: Float in [-0.31, 0, 0.001, 0.37, 1, 1.7] {
         stackCases.append(StackCase("live kind \(kind), strength \(strength)", [makeOp(Int32(kind), strength)],
-                                    exact: strength <= 0 && kind != 15 && kind != 17))
+                                    exact: strength <= 0 && kind != 15 && kind != 17 && kind != 20))
     }
 }
 for logScale: Float in [log(1.1), log(1.5), log(3.5)] {
     var op = makeOp(10, 0.8)
     op.p1 = logScale
     stackCases.append(StackCase("scale-repeat live log-scale \(logScale)", [op]))
+}
+for phase: Float in [0.25, 0.5, 0.999] {
+    var op = makeOp(10, 0.8)
+    op.p2 = phase
+    stackCases.append(StackCase("scale-repeat live zoom phase \(phase)", [op]))
+}
+for (name, edit) in [
+    ("box-fold per-axis limit", { (op: inout WarpUniform) in op = makeOp(3); op.axisX = 0.5; op.axisY = 1.5 }),
+    ("mirror per-axis share", { op in op = makeOp(2); op.axisX = 0.25; op.axisY = 0 }),
+    ("mandelbox fixed radius", { op in op = makeOp(17, -1.5); op.axisX = 2.25 }),
+    ("compression-shell flat core", { op in op = makeOp(19); op.axisX = 0.2; op.axisY = 1.5 / 0.8 }),
+    ("tiling mirrored cells", { op in op = makeOp(14); op.p2 = 1 }),
+] as [(String, (inout WarpUniform) -> Void)] {
+    var op = makeOp(4)
+    edit(&op)
+    stackCases.append(StackCase("live \(name)", [op]))
 }
 for passes in [2, 3] {
     stackCases.append(StackCase("near-origin scale-repeat ×\(passes)", group([makeOp(10, 0.8)], passes: passes)))
@@ -365,7 +393,7 @@ for activeCount in [8, 3, 0, 1, 6, 8, 9, 0, 8] {
 stackCases.append(StackCase("live reversed order", Array(mixed.reversed())))
 for index in mixed.indices {
     var changed = mixed
-    changed[index] = makeOp(Int32((index + 10) % 20), 0.35)
+    changed[index] = makeOp(Int32((index + 10) % 22), 0.35)
     stackCases.append(StackCase("live child type \(index)", changed))
 }
 var adjustedAxis = mixed
@@ -391,6 +419,7 @@ for child in mandelbox.indices {
 }
 var hall = mandelbox
 hall[0].p1 = 0.8; hall[0].p2 = 1
+hall[0].axisX = 0.8; hall[0].axisY = 0.8; hall[0].axisZ = 0.8
 hall[1].p1 = 0.09; hall[1].p2 = 0.81
 stackCases.append(StackCase("group live fold/radius sliders", group(hall, passes: 8, feedback: true)))
 var tube = makeOp(8, 0.65)
@@ -414,7 +443,7 @@ let stackValues = stackOutput.contents().bindMemory(to: SIMD4<Float>.self, capac
 var stackWorst = SIMD4<Float>(repeating: 0)
 var exactResults = [Int](repeating: 0, count: 4)
 for test in stackCases {
-    let padded = test.ops + Array(repeating: makeOp(21), count: 8 - test.ops.count)
+    let padded = test.ops + Array(repeating: makeOp(23), count: 8 - test.ops.count)
     padded.withUnsafeBytes { stackOps.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
     var activeCount = test.count
     let cb = queue.makeCommandBuffer()!
@@ -476,7 +505,7 @@ if let baselineSource = baselineRuntimeSource {
     var maximum = SIMD4<Float>(repeating: 0)
     var exact = [Int](repeating: 0, count: 4)
     for test in stackCases {
-        let padded = test.ops + Array(repeating: makeOp(21), count: 8 - test.ops.count)
+        let padded = test.ops + Array(repeating: makeOp(23), count: 8 - test.ops.count)
         padded.withUnsafeBytes { stackOps.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         var baselineValues = [SIMD4<Float>]()
         for lane in 0..<2 {

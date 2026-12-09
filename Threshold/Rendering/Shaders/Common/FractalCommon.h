@@ -122,8 +122,10 @@ FORCE_INLINE float warpBendDEScale(float3 p, SpaceWarpOp op) {
     float sigmaTangent = abs(1.0f + x * sinc);
     return max(max(sigmaPlane, sigmaTangent), 1.0f);
 }
+// The axis fields carry each axis's share of the fold (0...1, clamped on the CPU).
 FORCE_INLINE float3 warpMirror(float3 p, SpaceWarpOp op) {      // 2
-    return mix(p, abs(p), clamp(op.strength, 0.0f, 1.0f));
+    float3 share = float3(op.axisX, op.axisY, op.axisZ);
+    return mix(p, abs(p), clamp(op.strength, 0.0f, 1.0f) * share);
 }
 // Hall-of-Mirrors per-axis fold: the CLASSIC two-parallel-mirrors tiling — space
 // repeats into infinite IDENTICAL mirrored copies, each cell 2L wide. It's a triangle
@@ -138,11 +140,11 @@ FORCE_INLINE float hallMirrorAxis(float c, float L) {
 }
 FORCE_INLINE float3 warpBoxFold(float3 p, SpaceWarpOp op) {     // 3
     float t = clamp(op.strength, 0.0f, 1.0f);
-    float L = op.p1;   // precomputed max(L, 0.01)
+    float3 L = float3(op.axisX, op.axisY, op.axisZ);   // precomputed per-axis limit, each ≥ 0.01
     float3 folded;
     if (op.p2 > 0.5f) {
         // Hall of Mirrors: infinite identical mirrored copies, cells 2L wide.
-        folded = float3(hallMirrorAxis(p.x, L), hallMirrorAxis(p.y, L), hallMirrorAxis(p.z, L));
+        folded = float3(hallMirrorAxis(p.x, L.x), hallMirrorAxis(p.y, L.y), hallMirrorAxis(p.z, L.z));
     } else {
         folded = clamp(p, -L, L) * 2.0f - p;            // single Tglad box fold
     }
@@ -284,8 +286,9 @@ FORCE_INLINE float warpShellsDEScale(float3 p, SpaceWarpOp op) {
 // Each region has a flat core with a smooth finite shoulder; unlike a sine
 // ripple, space between shells is exactly untouched. Region half-width scales
 // with its center, preserving the same shape across sizes. At the CPU-clamped
-// width ≤ 0.12 the regions do not overlap. smoothstep across the outer half has
-// maximum normalized slope 3, so the 1/3 displacement scale bounds radial and
+// width ≤ 0.12 the regions do not overlap. smoothstep across the shoulder has
+// maximum normalized slope 1.5 / shoulder width (3 for the default half-flat
+// region), so dividing the displacement by that slope bounds radial and
 // tangential stretch by 1 + strength.
 FORCE_INLINE float3 warpCompressionShells(float3 p, SpaceWarpOp op) { // 19
     float strength = op.strength; if (strength <= 0.0f) return p;
@@ -302,8 +305,9 @@ FORCE_INLINE float3 warpCompressionShells(float3 p, SpaceWarpOp op) { // 19
     float4 centers = op.p1 * scales;
     float4 halfWidths = op.p2 * centers;
     float4 x = abs(float4(r) - centers) / halfWidths;
-    float4 regions = float4(1.0f) - smoothstep(float4(0.5f), float4(1.0f), x);
-    float displacement = strength * dot(signs, halfWidths * regions) / 3.0f;
+    // op.axisX = flat share of each region; op.axisY = 1.5 / shoulder width.
+    float4 regions = float4(1.0f) - smoothstep(float4(op.axisX), float4(1.0f), x);
+    float displacement = strength * dot(signs, halfWidths * regions) / op.axisY;
     float rNew = max(r + displacement, 1e-5f);
     return p * (rNew / r);
 }
@@ -316,8 +320,10 @@ FORCE_INLINE float3 warpScaleRepeat(float3 p, SpaceWarpOp op) { // 10 — log-ra
     float logS = op.p1;   // precomputed log(max(scale, 1.1))
     float r = length(p);
     if (r < 1e-5f) return p;
-    float octave = floor(log(r) / logS);
-    float scale = exp(-octave * logS);   // map r into the base octave [1, s) (uniform scale within an octave)
+    // op.p2 = zoom phase, a fraction of one octave: the octave boundaries and the
+    // output shrink together, so the result is periodic in the phase.
+    float octave = floor(log(r) / logS - op.p2);
+    float scale = exp(-(octave + op.p2) * logS);   // map r into the base octave [1, s) (uniform scale within an octave)
     return mix(p, p * scale, t);
 }
 FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
@@ -325,8 +331,8 @@ FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
     float t = clamp(op.strength, 0.0f, 1.0f);
     float logS = op.p1;   // precomputed log(max(scale, 1.1))
     float r = max(length(p), 1e-5f);
-    float octave = floor(log(r) / logS);
-    float scale = exp(-octave * logS);   // within an octave the map is a uniform scale → Lipschitz = scale
+    float octave = floor(log(r) / logS - op.p2);
+    float scale = exp(-(octave + op.p2) * logS);   // within an octave the map is a uniform scale → Lipschitz = scale
     return max(mix(1.0f, scale, t), 1e-3f);
 }
 
@@ -412,7 +418,13 @@ FORCE_INLINE float3 warpMengerFold(float3 p, SpaceWarpOp op) {  // 13
 FORCE_INLINE float3 warpTiling(float3 p, SpaceWarpOp op) {      // 14
     float t = clamp(op.strength, 0.0f, 1.0f);
     float3 s = max(float3(op.axisX, op.axisY, op.axisZ), 0.0f);
-    float3 q = p - s * round(p / max(s, 1e-6f));
+    float3 cell = round(p / max(s, 1e-6f));
+    float3 q = p - s * cell;
+    if (op.p2 > 0.5f) {
+        // Mirror Cells: flip every odd cell, so neighbours meet as reflections
+        // (still an isometry, continuous across each wall).
+        q = select(q, -q, (fmod(fabs(cell), 2.0f) > 0.5f) && (s > 0.0f));
+    }
     return mix(p, q, t);
 }
 // ── Uniform scale (IFS glue) ─────────────────────────────────────────────────
@@ -442,11 +454,11 @@ FORCE_INLINE float3 warpOffsetFold(float3 p, SpaceWarpOp op) {  // 16
 //   z' = scale * sphereFold(boxFold(z)) + p0
 // Repeating the op therefore reconstructs the actual Mandelbox recurrence instead
 // of merely applying its three component transforms once. p1 = fold limit,
-// p2 = min radius squared, fixed radius squared = 1, strength = signed scale.
+// p2 = min radius squared, axisX = fixed radius squared, strength = signed scale.
 FORCE_INLINE float mandelboxStepSphereScale(float3 folded, SpaceWarpOp op) {
-    // The CPU packs p2 = minR² into [1e-4, 0.9801], so the three regions (inner
-    // ball, shell, outside the unit sphere) are one clamp and one reciprocal.
-    return 1.0f / clamp(dot(folded, folded), max(op.p2, 1e-6f), 1.0f);
+    // The CPU packs 1e-4 ≤ minR² < fixedR², so the three regions (inner ball,
+    // shell, outside the fixed sphere) are one clamp and one divide.
+    return op.axisX / clamp(dot(folded, folded), max(op.p2, 1e-6f), op.axisX);
 }
 FORCE_INLINE float3 warpMandelboxStep(float3 p, float3 p0, SpaceWarpOp op) { // 17
     float3 folded = fma(clamp(p, -op.p1, op.p1), float3(2.0f), -p);
@@ -460,6 +472,19 @@ FORCE_INLINE float warpMandelboxDEUpdate(float3 p, float currentDE, float origin
     float3 folded = fma(clamp(p, -op.p1, op.p1), float3(2.0f), -p);
     float localScale = abs(op.strength) * mandelboxStepSphereScale(folded, op);
     return fma(currentDE, localScale, originDE);
+}
+
+// ── Rigid motions (IFS glue) ─────────────────────────────────────────────────
+// Rotate: Rodrigues' rotation about the op's unit axis. The CPU packs
+// p1 = cos θ and p2 = sin θ from the angle, so a march step runs no
+// trigonometry. Move: p + offset · amount (offset RAW, in the axis fields).
+// Both are isometries → deScale stays 1 (default arm).
+FORCE_INLINE float3 warpRotate(float3 p, SpaceWarpOp op) {      // 20
+    float3 axis = warpAxisNorm(op);
+    return p * op.p1 + cross(axis, p) * op.p2 + axis * (dot(axis, p) * (1.0f - op.p1));
+}
+FORCE_INLINE float3 warpTranslate(float3 p, SpaceWarpOp op) {   // 21
+    return p + float3(op.axisX, op.axisY, op.axisZ) * clamp(op.strength, 0.0f, 1.0f);
 }
 
 // Dispatch discriminator. When the baked mask names exactly one warp kind, every
@@ -498,6 +523,8 @@ FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
         case 17: return WARP_HAS(17) ? warpMandelboxStep(p, stackOrigin, op) : p;
         case 18: return WARP_HAS(18) ? warpCoxeter(p, op) : p;
         case 19: return WARP_HAS(19) ? warpCompressionShells(p, op) : p;
+        case 20: return WARP_HAS(20) ? warpRotate(p, op) : p;
+        case 21: return WARP_HAS(21) ? warpTranslate(p, op) : p;
     }
 }
 // Conservative DE divisor for one op (radial / scaling warps stretch distance;
@@ -624,8 +651,8 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             // 1e-5, while the derivative evaluates the clamped radius.
             float radius = length(p);
             float t = clamp(op.strength, 0.0f, 1.0f);
-            float octave = floor(log(max(radius, 1e-5f)) / op.p1);
-            float scale = exp(-octave * op.p1);
+            float octave = floor(log(max(radius, 1e-5f)) / op.p1 - op.p2);
+            float scale = exp(-(octave + op.p2) * op.p1);
             if (op.strength > 0.0f)
                 r.deScale *= max(mix(1.0f, scale, t), 1e-3f);
             if (radius < 1e-5f) return r;
@@ -642,6 +669,8 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             r.point = warpScale(p, op);
             return r;
         case 16: if (WARP_HAS(16)) r.point = warpOffsetFold(p, op); return r;
+        case 20: if (WARP_HAS(20)) r.point = warpRotate(p, op); return r;
+        case 21: if (WARP_HAS(21)) r.point = warpTranslate(p, op); return r;
         case 19:
             if (!WARP_HAS(19)) return r;
             r.deScale *= warpCompressionShellsDEScale(p, op);
