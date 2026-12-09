@@ -61,6 +61,7 @@ private enum FractalSceneSelection: Equatable {
 }
 
 struct FractalGridView: View {
+    @Environment(\.usesPhoneLayout) private var usesPhoneLayout
     #if os(macOS)
     @Environment(AppModel.self) private var appModel
     @State private var isHoldingSceneEditorAdjustment = false
@@ -802,11 +803,7 @@ struct FractalGridView: View {
 
     /// iPhone is too narrow for the tags and the source/type controls side by side.
     private var usesStackedFilterLayout: Bool {
-        #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone
-        #else
-        false
-        #endif
+        usesPhoneLayout
     }
 
     @ViewBuilder

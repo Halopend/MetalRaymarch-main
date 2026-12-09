@@ -19,6 +19,7 @@ import UIKit
 struct FormulaEditorWindowView: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.usesPhoneLayout) private var usesPhoneLayout
     @State private var model: FormulaEditorModel?
     @State private var sliderPreview = ParameterSliderPreview()
     var onClose: (() -> Void)? = nil
@@ -53,7 +54,7 @@ struct FormulaEditorWindowView: View {
 
             renderPreviewControl
                 .padding(.trailing, 20)
-                .padding(.bottom, UIDevice.current.userInterfaceIdiom == .phone ? 0 : 20)
+                .padding(.bottom, usesPhoneLayout ? 0 : 20)
         }
         .onDisappear { isPreviewingRender = false }
         #else
@@ -152,6 +153,7 @@ struct FormulaEditorWindowView: View {
 private struct FormulaEditorContent: View {
     @Bindable var model: FormulaEditorModel
     let appModel: AppModel
+    @Environment(\.usesPhoneLayout) private var usesPhoneLayout
 
     @State private var inspectorTab: InspectorTab = .parameters
     @State private var reportSubmissionStatus: String?
@@ -184,7 +186,7 @@ private struct FormulaEditorContent: View {
         GeometryReader { geometry in
             let inspectorWidth = min(400, max(260, geometry.size.width * 0.38))
 
-            if UIDevice.current.userInterfaceIdiom == .phone {
+            if usesPhoneLayout {
                 VStack(spacing: 0) {
                     editorColumn
                         .frame(height: geometry.size.height * 0.56)

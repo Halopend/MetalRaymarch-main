@@ -57,6 +57,9 @@ final class MarchGuide {
     }
 
     private let device: MTLDevice
+    /// False on the iOS Simulator's Metal device, where `dispatchThreads`
+    /// with a partial threadgroup is a validation failure.
+    private let supportsNonUniformThreadgroups: Bool
     /// Pyramids per buffer.
     private let eyeCapacity: Int
     /// Compiled off the render thread; reads stay off until it lands.
@@ -80,6 +83,7 @@ final class MarchGuide {
     /// `eyeCount`: 1 for the viewport, 2 for the compositor.
     init(device: MTLDevice, eyeCount: Int = 1) {
         self.device = device
+        supportsNonUniformThreadgroups = device.supportsFamily(.apple4) || device.supportsFamily(.mac2)
         self.eyeCapacity = max(1, eyeCount)
         DispatchQueue.global(qos: .utility).async { [reducePipelineSlot] in
             guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
@@ -313,8 +317,18 @@ final class MarchGuide {
                 reduce.destinationSideY = UInt32(sideY >> level)
                 reduce.holesPoison = holesPoison ? 1 : 0
                 compute.setBytes(&reduce, length: MemoryLayout<MarchGuideReduceParams>.stride, index: 1)
-                compute.dispatchThreads(MTLSize(width: sideX >> level, height: sideY >> level, depth: 1),
-                                        threadsPerThreadgroup: MTLSize(width: groupWidth, height: groupHeight, depth: 1))
+                let width = sideX >> level, height = sideY >> level
+                let group = MTLSize(width: groupWidth, height: groupHeight, depth: 1)
+                if supportsNonUniformThreadgroups {
+                    compute.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
+                                            threadsPerThreadgroup: group)
+                } else {
+                    // The kernel skips threads past the destination side.
+                    compute.dispatchThreadgroups(MTLSize(width: (width + groupWidth - 1) / groupWidth,
+                                                         height: (height + groupHeight - 1) / groupHeight,
+                                                         depth: 1),
+                                                 threadsPerThreadgroup: group)
+                }
             }
         }
         compute.endEncoding()

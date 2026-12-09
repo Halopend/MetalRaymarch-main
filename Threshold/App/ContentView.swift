@@ -34,6 +34,7 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.usesPhoneLayout) private var usesPhoneLayout
     @Environment(\.parameterSliderPreview) private var parameterSliderPreview
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) var openWindow
@@ -204,16 +205,14 @@ struct ContentView: View {
     }
 
     /// The iOS target shares its capability profile between iPad and iPhone,
-    /// so size class alone cannot distinguish a phone from a narrow iPad
-    /// inspector. Keep the phone presentation deliberately shallower: both
-    /// navigation levels scroll horizontally instead of consuming multiple
-    /// rows above the actual controls.
+    /// and the inspector forces a compact size class, so neither tells a
+    /// phone-sized window from a narrow iPad inspector. The root sets
+    /// `usesPhoneLayout` from the window size (an unfolded iPhone Duo gets
+    /// the iPad layout). Keep the phone presentation deliberately shallower:
+    /// both navigation levels scroll horizontally instead of consuming
+    /// multiple rows above the actual controls.
     var usesPhoneWorkspaceLayout: Bool {
-#if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone
-#else
-        false
-#endif
+        usesPhoneLayout
     }
 
     var usesPortraitIPadLayout: Bool {

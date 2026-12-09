@@ -35,6 +35,7 @@ struct MusicTabContent: View {
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.usesPhoneLayout) private var usesPhoneLayout
     @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.menuAdjustmentActions) private var menuAdjustmentActions
@@ -110,12 +111,9 @@ struct MusicTabContent: View {
         cache.audioReactive.fractalAudioReactiveEnabled && !availableMappingTargetsToAdd.isEmpty
     }
 
+    /// Phone-sized window (set by the iOS root from the window size).
     private var isIPhone: Bool {
-        #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone
-        #else
-        false
-        #endif
+        usesPhoneLayout
     }
 
     init(

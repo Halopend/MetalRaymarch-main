@@ -58,6 +58,41 @@ extension EnvironmentValues {
     }
 }
 
+/// Whether the window is phone-sized, so the controls use the phone
+/// presentation (bottom sheet, scrolling navigation, stacked rows).
+///
+/// The iOS root sets this from the window's size, not the device idiom: a
+/// foldable iPhone reports `.phone` on both its screens, yet its unfolded
+/// inner screen has room for the iPad side panel. `ThresholdiOSRootView`
+/// sets it for the whole window, full-screen covers included.
+private struct UsesPhoneLayoutKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var usesPhoneLayout: Bool {
+        get { self[UsesPhoneLayoutKey.self] }
+        set { self[UsesPhoneLayoutKey.self] = newValue }
+    }
+}
+
+#if os(iOS)
+enum PhoneLayout {
+    /// Shortest window side below which the controls use the phone layout.
+    /// The largest non-folding iPhones are about 440 pt across, an unfolded
+    /// iPhone Duo about 670 pt, and the smallest iPad 744 pt.
+    static let maximumShortSide: CGFloat = 600
+
+    @MainActor
+    static func applies(to size: CGSize) -> Bool {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
+        // Before the first layout pass the size is zero; fall back to idiom.
+        guard size.width > 0, size.height > 0 else { return true }
+        return min(size.width, size.height) < maximumShortSide
+    }
+}
+#endif
+
 private struct ParameterSliderInteractionKey: EnvironmentKey {
     static let defaultValue: @Sendable @MainActor () -> Void = {}
 }

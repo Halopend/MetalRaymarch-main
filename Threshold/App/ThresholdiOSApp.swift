@@ -32,6 +32,7 @@ private struct ThresholdiOSRootView: View {
     @State private var radialCurvature = 0.72
     @State private var isStartupCoverVisible = true
     private let controlsAnimation = MenuChrome.panelSpring
+    @State private var windowSize: CGSize = .zero
 
     /// True once the startup work is done; the viewport may draw.
     @State private var isStartupWorkDone = false
@@ -87,8 +88,10 @@ private struct ThresholdiOSRootView: View {
         releaseHeldAccess()
     }
 
+    /// Phone presentation for phone-sized windows only. The unfolded
+    /// iPhone Duo is a phone with room for the iPad side panel.
     private var isPhone: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone
+        PhoneLayout.applies(to: windowSize)
     }
 
     var body: some View {
@@ -134,11 +137,13 @@ private struct ThresholdiOSRootView: View {
             )) {
                 FirstLaunchWindowView()
                     .environment(appModel)
+                    .environment(\.usesPhoneLayout, isPhone)
                     .interactiveDismissDisabled()
             }
             .fullScreenCover(isPresented: $isAnimationEditorPresented) {
                 AnimationEditorWindowView()
                     .environment(appModel)
+                    .environment(\.usesPhoneLayout, isPhone)
             }
             .onAppear {
                 appModel.openFormulaEditorHandler = presentFormulaEditor
@@ -165,6 +170,12 @@ private struct ThresholdiOSRootView: View {
                 appModel.dismissAnimationEditorHandler = nil
                 appModel.openMenuWindowHandler = nil
             }
+            // The window, not the device, decides the phone layout: an
+            // iPhone Duo keeps one window as it folds and unfolds.
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                windowSize = size
+            }
+            .environment(\.usesPhoneLayout, isPhone)
     }
 
     private var rootViewport: some View {
@@ -207,13 +218,14 @@ private struct ThresholdiOSRootView: View {
                     safeAreaInsets: safeAreaInsets
                 ))
                 // Keep the launch button inside the safe area. The canvas
-                // ignores it, so adding the safe-area inset again pushed this
-                // control too far down on iPhone.
+                // ignores it but this overlay does not, so adding a safe-area
+                // inset again pushes the control too far down on iPhone and
+                // to mid-screen beside the iPhone Duo's status column.
                 .overlay(alignment: .topTrailing) {
                     if !isFormulaEditorPresented && !isShowingControls {
                         controlsToggle
                             .padding(.top, isPhone ? 4 : 8)
-                            .padding(.trailing, isPhone ? max(10, safeAreaInsets.trailing + 10) : 16)
+                            .padding(.trailing, isPhone ? 10 : 16)
                             .transition(.opacity)
                     }
                 }
@@ -230,7 +242,7 @@ private struct ThresholdiOSRootView: View {
                             curvature: $radialCurvature,
                             projection: radialProjection,
                             interactionProfile: radialMenu.interactionProfile,
-                            layout: UIDevice.current.userInterfaceIdiom == .phone ? .straightEdge : .radial,
+                            layout: isPhone ? .straightEdge : .radial,
                             allowsPresentationSelection: false,
                             path: Binding(
                                 get: { radialMenu.path },
@@ -616,12 +628,14 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                     .frame(width: widths.ideal)
                     .frame(maxHeight: .infinity)
                     .padding(.bottom, safeAreaInsets.bottom)
+                    // The panel is laid out to the screen edge (see the
+                    // ignoresSafeArea below); inset the controls by hand so
+                    // only the surface runs under trailing chrome such as
+                    // the unfolded iPhone Duo's status column.
+                    .padding(.trailing, safeAreaInsets.trailing)
                     .background {
                         Rectangle()
                             .fill(.regularMaterial)
-                            // Extend only the surface under status/home chrome;
-                            // the title and controls stay in the usable safe area.
-                            .ignoresSafeArea(.container, edges: [.top, .bottom, .trailing])
                     }
                     .overlay(alignment: .leading) {
                         Divider()
@@ -631,6 +645,9 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                     .modifier(ThresholdSliderFocusPresentation(preview: sliderPreview))
                     .opacity(appModel.isAudioReactivityIsolationPreviewActive ? 0 : 1)
                     .ignoresSafeArea(.container, edges: [.top, .bottom])
+                    // The iPhone Duo's status column is a trailing inset that
+                    // the `.container` region does not cover.
+                    .ignoresSafeArea(.all, edges: .trailing)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
