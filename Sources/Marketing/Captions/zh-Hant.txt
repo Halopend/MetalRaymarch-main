@@ -1,0 +1,20 @@
+# Headline | Subline: one line per screenshot, in the order of ../screenshot-scenes.txt.
+# "@iphone N | Headline | Subline" (or @ipad, @mac, @vision) replaces line N on that device only.
+# Headlines wrap to at most two lines and shrink to fit; shorter still reads better.
+# Machine-drafted translation: have a native speaker review before upload.
+即時碎形 | 在 Apple 晶片上即時光線步進算繪
+走進數學之中 | 探索由一條規則生成的形狀
+在展開中改變規則 | 調整參數，立即看到變化
+撰寫你自己的公式 | Mac 和 iPad 上的 Metal DE Studio
+彎曲與摺疊空間 | 以變換實現扭轉、旋轉與重複
+光、色彩與動態 | 為任何參數製作動畫
+隨音樂而動 | 回應音樂的控制項
+隨身帶著走的場景 | 透過 iCloud 雲碟和 AirDrop 分享
+混沌與秩序 | 從迭代中生長的圖樣
+打造你的作品 | 儲存、重新混合並分享你的場景
+
+# Metal DE Studio is Mac and iPad only; Vision Pro leads with spatial features.
+@iphone 4 | 帶來你自己的公式 | 匯入並探索自訂場景
+@vision 1 | 置身碎形之中 | 在 Apple Vision Pro 上即時光線步進
+@vision 3 | 用雙手塑造 | 為每根手指指定參數
+@vision 4 | 帶來你自己的公式 | 匯入並探索自訂場景

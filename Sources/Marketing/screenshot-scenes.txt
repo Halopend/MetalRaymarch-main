@@ -1,0 +1,13 @@
+# App Store screenshot scenes, in App Store order (the first 3 show in search results).
+# One scene name per line, as it appears in the app. Line N pairs with line N of
+# captions.txt. Render with:  Scripts/marketing_renders.sh
+Colours Melting
+Apollonian Corner
+Fun Lab
+Definitely Aliens
+Good Luck
+Orbit Density
+Blinky (Dusty Remix)
+San 11
+Theli Pseudo Kleinian
+w

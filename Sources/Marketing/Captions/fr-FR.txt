@@ -1,0 +1,20 @@
+# Headline | Subline: one line per screenshot, in the order of ../screenshot-scenes.txt.
+# "@iphone N | Headline | Subline" (or @ipad, @mac, @vision) replaces line N on that device only.
+# Headlines wrap to at most two lines and shrink to fit; shorter still reads better.
+# Machine-drafted translation: have a native speaker review before upload.
+Des fractales en temps réel | Rendu en direct par ray marching sur puce Apple
+Entrez dans les mathématiques | Explorez des formes nées d’une règle
+Changez la règle pendant qu’elle se déploie | Modifiez un paramètre et voyez-le réagir aussitôt
+Écrivez vos propres formules | Metal DE Studio sur Mac et iPad
+Pliez et courbez l’espace | Torsion, rotation et répétition avec les transformations
+Lumière, couleur et mouvement | Animez n’importe quel paramètre
+Au rythme de votre musique | Des commandes qui réagissent à la musique
+Des scènes qui voyagent | Partagez via iCloud Drive et AirDrop
+Chaos et ordre | Des motifs nés de l’itération
+Faites-en le vôtre | Enregistrez, remixez et partagez vos scènes
+
+# Metal DE Studio is Mac and iPad only; Vision Pro leads with spatial features.
+@iphone 4 | Apportez vos propres formules | Importez et explorez des scènes personnalisées
+@vision 1 | Des fractales tout autour de vous | Ray marching en temps réel sur Apple Vision Pro
+@vision 3 | Façonnez-le de vos mains | Attribuez des paramètres à chaque doigt
+@vision 4 | Apportez vos propres formules | Importez et explorez des scènes personnalisées

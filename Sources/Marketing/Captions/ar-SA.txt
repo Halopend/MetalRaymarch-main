@@ -1,0 +1,20 @@
+# Headline | Subline: one line per screenshot, in the order of ../screenshot-scenes.txt.
+# "@iphone N | Headline | Subline" (or @ipad, @mac, @vision) replaces line N on that device only.
+# Headlines wrap to at most two lines and shrink to fit; shorter still reads better.
+# Machine-drafted translation: have a native speaker review before upload.
+كسيريات في الوقت الحقيقي | تصيير مباشر بتقنية تقدّم الأشعة على شرائح Apple
+ادخل إلى عالم الرياضيات | استكشف أشكالًا تولد من قاعدة واحدة
+غيّر القاعدة أثناء تكشّفها | غيّر أي معامل وشاهد الاستجابة فورًا
+اكتب صيغك الخاصة | Metal DE Studio على Mac وiPad
+اثنِ الفضاء واطوِه | لفّ ودوّر وكرّر باستخدام التحويلات
+ضوء ولون وحركة | حرّك أي معامل
+يتحرك مع موسيقاك | عناصر تحكم تتفاعل مع الموسيقى
+مشاهد تنتقل معك | شارك عبر iCloud Drive وAirDrop
+الفوضى والنظام | أنماط تنمو من التكرار
+اجعله خاصًا بك | احفظ مشاهدك وأعد مزجها وشاركها
+
+# Metal DE Studio is Mac and iPad only; Vision Pro leads with spatial features.
+@iphone 4 | أحضر صيغك الخاصة | استورد مشاهد مخصصة واستكشفها
+@vision 1 | كسيريات من حولك | تقدّم الأشعة في الوقت الحقيقي على Apple Vision Pro
+@vision 3 | شكّلها بيديك | عيّن معاملات لكل إصبع
+@vision 4 | أحضر صيغك الخاصة | استورد مشاهد مخصصة واستكشفها
