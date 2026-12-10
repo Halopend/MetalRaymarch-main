@@ -529,7 +529,11 @@ final class MusicReactiveEngine {
             cachedTripletGains = tripletGains
             cachedSlotGainLookup.removeAll(keepingCapacity: true)
 
-            if !tripletGains.isEmpty {
+            // The Kleinian family bypasses the rest of the engine and hides its
+            // Gain slider, so a saved triplet gain must not scale it unseen.
+            let ignoresTripletGains = activeFractalType == .kleinian
+                || activeFractalType == .theliPseudoKleinian
+            if !tripletGains.isEmpty && !ignoresTripletGains {
                 let triplets = ParameterNodeRegistry.shared.gestureBindableTriplets(for: activeFractalType)
                 let floatParams = MusicReactiveTarget.floatFormulaParams(for: activeFractalType)
                 for triplet in triplets {

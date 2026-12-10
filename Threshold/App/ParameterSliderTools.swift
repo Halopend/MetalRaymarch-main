@@ -479,6 +479,7 @@ private struct ParameterRangeBoundField: View {
     let isOverridden: Bool
 
     @State private var text = ""
+    @State private var selection: TextSelection?
     @State private var fieldID = UUID()
     @FocusState private var isFocused: Bool
 
@@ -510,7 +511,7 @@ private struct ParameterRangeBoundField: View {
         Text(template)
             .hidden()
             .overlay {
-                TextField(bound == .lower ? "Min" : "Max", text: $text)
+                TextField(bound == .lower ? "Min" : "Max", text: $text, selection: $selection)
                     .textFieldStyle(.plain)
                     .multilineTextAlignment(bound == .lower ? .leading : .trailing)
                     .labelsHidden()
@@ -533,7 +534,16 @@ private struct ParameterRangeBoundField: View {
             }
             .onChange(of: isFocused) { _, focused in
                 tools.boundFieldFocusChanged(fieldID, focused: focused)
-                if !focused { commit() }
+                if focused {
+                    // Caret at the end so Backspace edits without moving it first.
+                    // Deferred a turn so it lands after the system places the
+                    // caret where the click or tap was.
+                    DispatchQueue.main.async {
+                        selection = TextSelection(insertionPoint: text.endIndex)
+                    }
+                } else {
+                    commit()
+                }
             }
             .onChange(of: tools.resetGenerations[rangeKey] ?? 0) { _, _ in
                 // Discard typed text first so losing focus doesn't re-apply it.

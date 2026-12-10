@@ -205,8 +205,16 @@ final class ParameterPipeline: @unchecked Sendable {
         // UI and external inputs now use exactly the same layer history and
         // playback composition. The cache is a projection, never a second owner.
         apply(operation, settings: settings)
-        if ParameterTargetID.parseFormulaID(operation.targetID) != nil {
-            cache.formulaParams = settings.formulaParams
+        if let formulaID = ParameterTargetID.parseFormulaID(operation.targetID) {
+            var params = settings.formulaParams
+            // The slider follows the manual base, not base + music: otherwise
+            // every drag step reads back the modulated value and the thumb
+            // jumps (or pins at the range end) under a strong music mapping.
+            // The derived-value ghost shows the modulated value instead.
+            if let live = liveValue(for: operation.targetID) {
+                FormulaCatalog.setParam(&params, index: formulaID.formulaIndex, value: live.base)
+            }
+            cache.formulaParams = params
         }
     }
 

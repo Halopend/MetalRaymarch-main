@@ -652,7 +652,8 @@ private struct TripletRow: View {
                 }
             }
 
-            if hasTripletMusicMapping && cache.fractalType != .theliPseudoKleinian {
+            // The Kleinian family bypasses the rest of the engine, so a triplet gain does nothing there.
+            if hasTripletMusicMapping && cache.fractalType != .theliPseudoKleinian && cache.fractalType != .kleinian {
                 HStack(spacing: 4) {
                     #if !os(iOS)
                     Image(systemName: AppIcons.waveformCircleFill)
