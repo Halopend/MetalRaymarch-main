@@ -1,0 +1,54 @@
+# App Store listing upload: subtitle, description, keywords, promotional text and
+# screenshots for every language. Builds and review submission stay manual.
+#
+#   Scripts/marketing_fastlane.sh            # assemble fastlane/metadata + fastlane/screenshots
+#   fastlane listing_ios                     # iPhone + iPad
+#   fastlane listing_mac
+#   fastlane listing_visionos
+#
+# Each upload shows an HTML preview and asks before changing anything.
+# Needs an App Store Connect API key (App Manager role), kept OUTSIDE this repo:
+#   export ASC_KEY_ID=…  ASC_ISSUER_ID=…  ASC_KEY_PATH=~/.appstoreconnect/AuthKey_….p8
+# An editable version ("Prepare for Submission") must already exist for the platform.
+
+APP_ID = "com.puppypower.Threshold"
+
+def asc_key
+  app_store_connect_api_key(
+    key_id: ENV.fetch("ASC_KEY_ID"),
+    issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_filepath: File.expand_path(ENV.fetch("ASC_KEY_PATH"))
+  )
+end
+
+def upload_listing(platform, dir)
+  deliver(
+    api_key: asc_key,
+    app_identifier: APP_ID,
+    platform: platform,
+    metadata_path: "./fastlane/metadata/#{dir}",
+    screenshots_path: "./fastlane/screenshots/#{dir}",
+    skip_binary_upload: true,
+    skip_app_version_update: true,
+    overwrite_screenshots: true,
+    submit_for_review: false,
+    automatic_release: false,
+    run_precheck_before_submit: false,
+    force: false
+  )
+end
+
+desc "Upload the iPhone and iPad listing"
+lane :listing_ios do
+  upload_listing("ios", "ios")
+end
+
+desc "Upload the Mac listing"
+lane :listing_mac do
+  upload_listing("osx", "mac")
+end
+
+desc "Upload the Apple Vision Pro listing"
+lane :listing_visionos do
+  upload_listing("xros", "visionos")
+end

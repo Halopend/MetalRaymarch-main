@@ -1,0 +1,12 @@
+Threshold è un esploratore di frattali in tempo reale e uno strumento creativo. Muoviti tra forme nate da una regola, cambia la regola mentre si dispiega e guarda la scena rispondere all’istante.
+
+• Ray marching in tempo reale su chip Apple
+• Cambia ogni parametro dal vivo: forma, luce, colore e movimento
+• Piega e curva lo spazio con le trasformazioni: torsione, rotazione, spostamento e ripetizione
+• Anima i parametri e guidali con la musica
+• Porta le tue formule: importa scene e stimatori di distanza Metal
+• Metal DE Studio su Mac e iPad: scrivi e compila formule dal vivo
+• Le scene viaggiano con geometria, camera e stile, tramite iCloud Drive e AirDrop
+• Su Apple Vision Pro entra nella scena e assegna parametri alle tue dita
+
+Threshold è open source (GPL). Le prestazioni dipendono dalla scena e dalle impostazioni di qualità.

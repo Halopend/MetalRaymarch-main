@@ -1,0 +1,1 @@
+Fractales que reaccionan al instante. Escribe tus fórmulas en Metal DE Studio y explóralas en directo en tu Mac.

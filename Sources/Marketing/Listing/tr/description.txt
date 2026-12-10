@@ -1,0 +1,12 @@
+Threshold, gerçek zamanlı bir fraktal gezgini ve yaratıcı bir enstrümandır. Tek bir kuraldan doğan şekillerin içinde dolaşın, kural açılırken onu değiştirin ve sahnenin anında tepki verdiğini görün.
+
+• Apple çipinde gerçek zamanlı ışın yürütme
+• Her parametreyi canlı değiştirin: şekil, ışık, renk ve hareket
+• Dönüşümlerle uzayı bükün ve katlayın: burma, döndürme, taşıma ve tekrarlama
+• Parametreleri canlandırın ve müzikle yönlendirin
+• Kendi formüllerinizi getirin: özel sahneleri ve Metal mesafe tahmincilerini içe aktarın
+• Mac ve iPad’de Metal DE Studio: formülleri canlı yazın ve derleyin
+• Sahneler geometrisi, kamerası ve görünümüyle iCloud Drive ve AirDrop üzerinden taşınır
+• Apple Vision Pro’da sahnenin içine girin ve parmaklarınıza parametre atayın
+
+Threshold açık kaynaklıdır (GPL). Performans sahneye ve kalite ayarlarına bağlıdır.

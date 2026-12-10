@@ -1,0 +1,1 @@
+Fractals that respond instantly. Write your own formulas in Metal DE Studio and explore them live on your Mac.

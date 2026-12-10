@@ -1,0 +1,12 @@
+Threshold is een realtime fractalverkenner en een creatief instrument. Beweeg door vormen die uit een regel ontstaan, verander de regel terwijl hij zich ontvouwt en zie de scène direct reageren.
+
+• Realtime raymarching op Apple silicon
+• Wijzig elke parameter live: vorm, licht, kleur en beweging
+• Buig en vouw de ruimte met transformaties: verdraaien, draaien, verplaatsen en herhalen
+• Animeer parameters en stuur ze aan met muziek
+• Neem je eigen formules mee: importeer scènes en Metal-afstandsschatters
+• Metal DE Studio op Mac en iPad: schrijf en compileer formules live
+• Scènes nemen hun geometrie, camera en uitstraling mee, via iCloud Drive en AirDrop
+• Stap op Apple Vision Pro de scène in en wijs parameters toe aan je vingers
+
+Threshold is open source (GPL). De prestaties hangen af van de scène en de kwaliteitsinstellingen.
