@@ -1,1 +1,0 @@
-fraktal,mandelbulb,mandelbox,raymarching,3D,üretken,sanat,matematik,görselleştirici,shader,müzik

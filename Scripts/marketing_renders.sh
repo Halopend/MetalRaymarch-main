@@ -17,7 +17,7 @@
 #
 # Usage:
 #   Scripts/marketing_renders.sh [--app PATH] [--scenes FILE|"A,B,C"] [--out DIR]
-#                                [--platforms mac,iphone,ipad,vision]
+#                                [--platforms mac,iphone,ipad,vision,duo]
 #                                [--locales en-US,fr-FR,...] [--supersample N]
 #                                [--captions DIR] [--compose-only] [--survey]
 #
@@ -28,7 +28,7 @@
 #                  Default: Sources/Marketing/screenshot-scenes.txt. Order = App
 #                  Store order (the first 3 show in search results).
 #   --out          output root (default: Sources/Marketing/Screenshots, gitignored).
-#   --platforms    subset of mac,iphone,ipad,vision (default: all four).
+#   --platforms    subset of mac,iphone,ipad,vision,duo (default: all five; duo = iPhone Duo inner display).
 #   --locales      caption languages to compose (default: every <locale>.txt in
 #                  the captions folder). Folder names match App Store Connect /
 #                  fastlane locale codes.
@@ -55,7 +55,7 @@ APP=""
 SCENES_ARG="$REPO/Sources/Marketing/screenshot-scenes.txt"
 OUT="$REPO/Sources/Marketing/Screenshots"
 CAPTIONS="$REPO/Sources/Marketing/Captions"
-PLATFORMS="mac,iphone,ipad,vision"
+PLATFORMS="mac,iphone,ipad,vision,duo"
 LOCALES=""
 SUPERSAMPLE=2
 SURVEY=0
@@ -89,7 +89,7 @@ touch "$WORK/start"
 echo "==> compiling the compositor"
 xcrun -sdk macosx swiftc -O "$REPO/Scripts/marketing_compose.swift" -o "$WORK/compose"
 
-size_of() { case "$1" in iphone) echo 1320x2868 ;; ipad) echo 2064x2752 ;; mac) echo 2880x1800 ;; vision) echo 3840x2160 ;; survey) echo 960x600 ;; esac; }
+size_of() { case "$1" in iphone) echo 1320x2868 ;; ipad) echo 2064x2752 ;; mac) echo 2880x1800 ;; vision) echo 3840x2160 ;; duo) echo 2007x2853 ;; survey) echo 960x600 ;; esac; }
 
 # ---------------------------------------------------------------- stage 1: render
 if [[ $COMPOSE_ONLY == 0 ]]; then
@@ -108,7 +108,7 @@ if [[ $COMPOSE_ONLY == 0 ]]; then
 import json, os, sys
 plan_path, scenes_arg, platforms, survey = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
 ss = int(sys.argv[5])
-SIZES = {"iphone": (1320, 2868), "ipad": (2064, 2752), "mac": (2880, 1800), "vision": (3840, 2160)}
+SIZES = {"iphone": (1320, 2868), "ipad": (2064, 2752), "mac": (2880, 1800), "vision": (3840, 2160), "duo": (2007, 2853)}
 # A handful of frames is plenty: we want the picture, not timings. The speed
 # shortcuts (cone marching, distance LOD) trade detail for frame rate; stills
 # don't need the frame rate.
@@ -129,7 +129,7 @@ else:
     plats = [p.strip() for p in platforms.split(",") if p.strip()]
     for p in plats:
         if p not in SIZES:
-            sys.exit(f"unknown platform '{p}' (mac, iphone, ipad, vision)")
+            sys.exit(f"unknown platform '{p}' (mac, iphone, ipad, vision, duo)")
     # Scene-major: consecutive jobs on one scene skip the reload + settle.
     for i, n in enumerate(names, 1):
         for p in plats:

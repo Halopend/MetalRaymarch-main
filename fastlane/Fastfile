@@ -21,7 +21,42 @@ def asc_key
   )
 end
 
+# deliver adds a missing language with no name, so App Store Connect gives it the
+# app's English name; where another app already owns that name in that language the
+# request fails ("Cannot add localization due to app name") without saying which
+# language. Add missing languages here first, with metadata/<lang>/name.txt, and
+# report each failure by language. The app info (name, subtitle) is shared by all
+# platforms, so whichever lane runs first does this.
+def add_missing_languages(dir)
+  app = Spaceship::ConnectAPI::App.find(APP_ID) or UI.user_error!("No app #{APP_ID} in App Store Connect")
+  info = app.fetch_edit_app_info or UI.user_error!(
+    "No editable app info: create a version in 'Prepare for Submission' first")
+  have = info.get_app_info_localizations.map(&:locale)
+  # Lane code runs inside fastlane/, unlike action paths, so anchor on that folder.
+  meta = File.join(FastlaneCore::FastlaneFolder.path, "metadata", dir)
+  want = Dir.children(meta).select { |l| File.directory?(File.join(meta, l)) }
+  UI.message("Languages already in App Store Connect: #{have.sort.join(', ')}")
+  stale = have - want
+  UI.important("Not updated by this upload (no metadata folder), keeps its current text: #{stale.sort.join(', ')}") unless stale.empty?
+  failed = []
+  (want - have).sort.each do |locale|
+    name_file = File.join(meta, locale, "name.txt")
+    attrs = { locale: locale }
+    attrs[:name] = File.read(name_file).strip if File.exist?(name_file)
+    begin
+      info.create_app_info_localization(attributes: attrs)
+      UI.success("Added #{locale} as \"#{attrs[:name] || '(English name)'}\"")
+    rescue => e
+      failed << "#{locale} (\"#{attrs[:name] || 'English name'}\"): #{e.message.lines.first.strip}"
+    end
+  end
+  UI.user_error!("Could not add:\n  " + failed.join("\n  ")) unless failed.empty?
+end
+
 def upload_listing(platform, dir)
+  ENV["FASTLANE_ENABLE_BETA_DELIVER_SYNC_SCREENSHOTS"] = "true"  # sync_screenshots is a beta option
+  asc_key
+  add_missing_languages(dir)
   deliver(
     api_key: asc_key,
     app_identifier: APP_ID,
@@ -30,7 +65,9 @@ def upload_listing(platform, dir)
     screenshots_path: "./fastlane/screenshots/#{dir}",
     skip_binary_upload: true,
     skip_app_version_update: true,
-    overwrite_screenshots: true,
+    # Upload only new or changed screenshots (compared by checksum) and delete the
+    # ones no longer here, instead of re-sending every image on every run.
+    sync_screenshots: true,
     submit_for_review: false,
     automatic_release: false,
     run_precheck_before_submit: false,

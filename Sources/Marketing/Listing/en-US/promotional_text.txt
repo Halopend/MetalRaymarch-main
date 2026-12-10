@@ -1,1 +1,0 @@
-Change a parameter and watch it respond immediately. Explore, bend and share fractals rendered live on Apple silicon.

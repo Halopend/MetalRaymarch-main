@@ -71,6 +71,10 @@ struct ImmersiveSpaceAutoOpener: View {
     /// the user declines.
     private func autoOpen() async {
         guard appModel.immersiveSpaceState == .closed else { return }
+        // Never jump into the immersive space ahead of the first-launch
+        // intro. The latch is left set, so the request drains when the menu
+        // window mounts after the intro completes. (PGO runs are exempt.)
+        guard AppModel.hasCompletedIntroOnboarding || AppModel.autoOpenImmersiveOnLaunch else { return }
         appModel.isImmersiveSpaceAutoOpenRequested = false
         appModel.immersiveSpaceState = .inTransition
         let result = await openImmersiveSpace(id: appModel.immersiveSpaceID)

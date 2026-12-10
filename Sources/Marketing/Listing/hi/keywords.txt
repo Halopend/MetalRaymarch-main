@@ -1,1 +1,0 @@
-फ्रैक्टल,fractal,mandelbulb,mandelbox,raymarching,3D,जनरेटिव,कला,गणित,विज़ुअलाइज़र,shader,संगीत

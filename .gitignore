@@ -30,9 +30,8 @@ Traces
 !/Sources/IconSource/
 # Local rendered previews of the editable artwork
 /Sources/IconSource/*.pdf
-# App Store material: scene list and captions are tracked, rendered images are not
-!/Sources/Marketing/
-/Sources/Marketing/Screenshots/
+# App Store material (scene list, captions, store text, rendered images) stays local.
+/Sources/Marketing/*
 
 # Keep accidental workspace state for the retired project local.
 /MetalRaymarch.xcodeproj/

@@ -1,1 +1,0 @@
-Bir parametreyi değiştirin, anında tepki verdiğini görün. Apple çipinde canlı hesaplanan fraktalları keşfedin, biçimlendirin ve paylaşın.

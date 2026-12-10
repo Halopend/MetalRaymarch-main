@@ -102,7 +102,7 @@ struct MetalProjectTestApp: App {
     /// progressive-to-Mixed handoff changed alpha/depth semantics mid-animation,
     /// producing a visible pop and a dark seam around the portal.
     static let immersionCrownRange: ClosedRange<Double> = 0.28...1.0
-    @AppStorage("hasCompletedIntroOnboarding") private var hasCompletedIntroOnboarding = false
+    @AppStorage(AppModel.hasCompletedIntroOnboardingDefaultsKey) private var hasCompletedIntroOnboarding = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
@@ -140,11 +140,21 @@ struct MetalProjectTestApp: App {
                     dismissWindow(id: AppModel.libraryWindowID)
                     dismissWindow(id: AppModel.fractalBrowserWindowID)
                     dismissWindow(id: AppModel.animationEditorWindowID)
-                    dismissWindow(id: AppModel.onboardingWindowID)
+                    // A restored Welcome window is only stale once the intro
+                    // is complete; before that it is the window we want.
+                    if hasCompletedIntroOnboarding {
+                        dismissWindow(id: AppModel.onboardingWindowID)
+                    }
 
                     // Set up handler for gesture-based window control
                     appModel.openMenuWindowHandler = {
                         openWindow(id: appModel.menuWindowID)
+                    }
+                    // Menu requests made before the intro is complete
+                    // (scene-phase activation, scene restore, file imports)
+                    // re-present the Welcome window instead of the menu.
+                    appModel.openOnboardingWindowHandler = { [openWindow] in
+                        openWindow(id: AppModel.onboardingWindowID)
                     }
                     // Set up handler to dismiss the menu window for real
                     appModel.dismissMenuWindowHandler = { [dismissWindow] in
@@ -306,7 +316,10 @@ struct MetalProjectTestApp: App {
                     try? await Task.sleep(for: .milliseconds(100))
                     appModel.ensureWindowContentVisible()
                     // Re-open the menu window to ensure it's in front
-                    openWindow(id: appModel.menuWindowID)
+                    // (never ahead of an unfinished first-launch intro).
+                    if hasCompletedIntroOnboarding {
+                        openWindow(id: appModel.menuWindowID)
+                    }
                 }
             }
         }

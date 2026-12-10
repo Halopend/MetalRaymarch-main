@@ -1,1 +1,0 @@
-Fraktal,Mandelbulb,Mandelbox,Raymarching,3D,generativ,Kunst,Mathematik,Visualisierung,Shader,Musik

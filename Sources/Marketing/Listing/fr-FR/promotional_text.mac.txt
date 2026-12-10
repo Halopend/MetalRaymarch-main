@@ -1,1 +1,0 @@
-Des fractales qui réagissent instantanément. Écrivez vos formules dans Metal DE Studio et explorez-les en direct sur votre Mac.

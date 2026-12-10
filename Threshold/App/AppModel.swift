@@ -1029,6 +1029,17 @@ class AppModel {
 
     /// Callback to open the menu window (set by App scene)
     var openMenuWindowHandler: (() -> Void)?
+
+    /// visionOS: callback to open the first-launch Welcome window. While the
+    /// intro is incomplete, every menu-window request is redirected here so
+    /// no launch/lifecycle/import path can surface the menu and skip it.
+    var openOnboardingWindowHandler: (() -> Void)?
+
+    static let hasCompletedIntroOnboardingDefaultsKey = "hasCompletedIntroOnboarding"
+
+    static var hasCompletedIntroOnboarding: Bool {
+        UserDefaults.standard.bool(forKey: hasCompletedIntroOnboardingDefaultsKey)
+    }
     
     /// Callback to dismiss the menu window (set by App scene)
     var dismissMenuWindowHandler: (() -> Void)?
@@ -1601,6 +1612,13 @@ class AppModel {
         // visibility false until the window scene's onAppear confirms presentation;
         // if the system declines or delays the request, the next gesture can
         // retry instead of taking the stale "close" branch.
+        #if os(visionOS)
+        if !AppModel.hasCompletedIntroOnboarding, let openOnboardingWindowHandler {
+            openOnboardingWindowHandler()
+            refreshMenuInteractionState()
+            return
+        }
+        #endif
         openMenuWindowHandler?()
         refreshMenuInteractionState()
     }

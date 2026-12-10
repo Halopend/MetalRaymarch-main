@@ -21,6 +21,7 @@ import UniformTypeIdentifiers
 let sizes: [String: CGSize] = [
     "iphone": CGSize(width: 1320, height: 2868), "ipad": CGSize(width: 2064, height: 2752),
     "mac": CGSize(width: 2880, height: 1800), "vision": CGSize(width: 3840, height: 2160),
+    "duo": CGSize(width: 2007, height: 2853),   // iPhone Duo inner (unfolded) display
 ]
 
 func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n").utf8)); exit(1) }
@@ -141,13 +142,17 @@ func dropShadow(_ ctx: CGContext, _ path: CGPath, _ blur: CGFloat) {
 }
 
 /// Phone/tablet slab: frame, rim highlight, screen with the render.
-func drawSlab(_ ctx: CGContext, _ img: CGImage, outer: CGRect, bezel: CGFloat, radius: CGFloat, phone: Bool) {
+func drawSlab(_ ctx: CGContext, _ img: CGImage, outer: CGRect, bezel: CGFloat, radius: CGFloat, phone: Bool,
+              duo: Bool = false) {
     let outerPath = rrect(outer, radius)
     dropShadow(ctx, outerPath, outer.width * 0.06)
     // Side buttons (drawn first so the frame overlaps them).
     ctx.setFillColor(gray(0.22))
     let bw = outer.width * 0.012, h = outer.height
-    if phone {
+    if duo {     // unfolded: buttons on the top edge, right half
+        ctx.addPath(rrect(CGRect(x: outer.maxX - outer.width * 0.30, y: outer.maxY - bw, width: outer.width * 0.10, height: bw * 2), bw)); ctx.fillPath()
+        ctx.addPath(rrect(CGRect(x: outer.maxX - outer.width * 0.17, y: outer.maxY - bw, width: outer.width * 0.06, height: bw * 2), bw)); ctx.fillPath()
+    } else if phone {
         for (y0, len) in [(0.80, 0.045), (0.71, 0.075), (0.61, 0.075)] {
             ctx.addPath(rrect(CGRect(x: outer.minX - bw, y: outer.minY + h * CGFloat(y0) - h * CGFloat(len),
                                      width: bw * 2, height: h * CGFloat(len)), bw)); ctx.fillPath()
@@ -167,7 +172,11 @@ func drawSlab(_ ctx: CGContext, _ img: CGImage, outer: CGRect, bezel: CGFloat, r
     ctx.setFillColor(gray(0.02)); ctx.fillPath()
     let screen = outer.insetBy(dx: bezel, dy: bezel)
     drawFill(ctx, img, in: screen, clip: rrect(screen, radius - bezel))
-    if phone {   // Dynamic Island
+    if duo {     // punch-hole camera on the right half (no crease: the screen reads as one)
+        let d = screen.width * 0.032
+        ctx.addEllipse(in: CGRect(x: screen.midX + screen.width * 0.25 - d / 2, y: screen.maxY - screen.width * 0.03 - d, width: d, height: d))
+        ctx.setFillColor(gray(0)); ctx.fillPath()
+    } else if phone {   // Dynamic Island
         let iw = screen.width * 0.29, ih = screen.width * 0.085
         ctx.addPath(rrect(CGRect(x: screen.midX - iw / 2, y: screen.maxY - screen.width * 0.03 - ih, width: iw, height: ih), ih / 2))
         ctx.setFillColor(gray(0)); ctx.fillPath()
@@ -178,21 +187,23 @@ func drawSlab(_ ctx: CGContext, _ img: CGImage, outer: CGRect, bezel: CGFloat, r
     }
 }
 
-func composePortrait(_ ctx: CGContext, _ img: CGImage, _ size: CGSize, phone: Bool, cap: Caption) {
+func composePortrait(_ ctx: CGContext, _ img: CGImage, _ size: CGSize, phone: Bool, cap: Caption,
+                     duo: Bool = false) {
     backdrop(ctx, img, size, blur: 18, dim: 0.35)
-    let headSize = size.width * (phone ? 0.085 : 0.066)
+    let headSize = size.width * (duo ? 0.070 : phone ? 0.085 : 0.066)
     let textBottom = drawText(ctx, cap, top: size.height * 0.955,
                               width: size.width * 0.88, canvas: size, headSize: headSize, subRatio: 0.56)
     // Device: screen keeps the store aspect; fit below the text, bleeding past the bottom edge a little.
     let aspect = size.height / size.width
-    let bezelFrac: CGFloat = phone ? 0.034 : 0.042
+    let bezelFrac: CGFloat = duo ? 0.026 : phone ? 0.034 : 0.042
     let gap = size.height * 0.035
     let avail = textBottom - gap + size.height * (phone ? 0.10 : 0.06)
-    var dw = size.width * (phone ? 0.80 : 0.84)
+    var dw = size.width * (duo ? 0.84 : phone ? 0.80 : 0.84)
     func outerH(_ w: CGFloat) -> CGFloat { (w * (1 - 2 * bezelFrac)) * aspect + 2 * w * bezelFrac }
     if outerH(dw) > avail { dw = avail / outerH(1) }
     let outer = CGRect(x: (size.width - dw) / 2, y: textBottom - gap - outerH(dw), width: dw, height: outerH(dw))
-    drawSlab(ctx, img, outer: outer, bezel: dw * bezelFrac, radius: dw * (phone ? 0.155 : 0.06), phone: phone)
+    drawSlab(ctx, img, outer: outer, bezel: dw * bezelFrac, radius: dw * (duo ? 0.075 : phone ? 0.155 : 0.06),
+             phone: phone, duo: duo)
 }
 
 func composeMac(_ ctx: CGContext, _ img: CGImage, _ size: CGSize, cap: Caption) {
@@ -258,6 +269,7 @@ func compose(_ platform: String, _ input: String, _ output: String, _ cap: Capti
     switch platform {
     case "iphone": composePortrait(ctx, img, size, phone: true, cap: cap)
     case "ipad": composePortrait(ctx, img, size, phone: false, cap: cap)
+    case "duo": composePortrait(ctx, img, size, phone: true, cap: cap, duo: true)
     case "mac": composeMac(ctx, img, size, cap: cap)
     default: composeVision(ctx, img, size, cap: cap)
     }
