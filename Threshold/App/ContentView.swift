@@ -755,7 +755,15 @@ struct ContentView: View {
         withAnimation(.easeInOut(duration: 0.2)) {
             routeExternalFile(request)
         }
+        #if os(visionOS)
+        // No scene switcher panel on visionOS to host the preview card, so
+        // the sheet stays up and keeps its Import / Cancel buttons.
         appModel.previewExternalImport(request)
+        #else
+        // Dismiss the sheet and preview live; the scene switcher panel shows
+        // the file as the active scene with Import / Discard in its context menu.
+        appModel.beginInteractiveExternalPreview(request)
+        #endif
         cache.loadFromSettings()
     }
 

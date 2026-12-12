@@ -503,6 +503,12 @@ class AppModel {
     @ObservationIgnored var externalPreviewCapturedScene = false
     @ObservationIgnored var externalPreviewCapturedEmbeddedFormula = false
     @ObservationIgnored var activeExternalPreviewID: UUID?
+    /// An externally opened file the user chose to Preview. The import sheet is
+    /// dismissed so the fractal can be explored directly, and the scene switcher
+    /// panel pins a preview card for it as the active scene; that card's context
+    /// menu commits (`commitExternalPreview`) or discards
+    /// (`discardExternalPreview`) the preview. Cleared by `clearExternalPreview`.
+    var externalPreviewSession: ExternalFileImportRequest?
 
     // Animation/Scene playback manager
     var animationManager: AnimationManager?
@@ -1521,6 +1527,13 @@ class AppModel {
     /// instantly; without one, preserve the existing static-scene shortcut.
     @MainActor
     func cycleConfiguredSceneGroupOrStaticScene(forward: Bool) {
+        // Stepping to another scene while previewing an opened file leaves the
+        // preview behind. Drop its restore snapshot without restoring — the
+        // scene being navigated to replaces it — so a later Discard can't snap
+        // back to the pre-preview state over the newly chosen scene.
+        if externalPreviewSession != nil {
+            clearExternalPreview(restorePreviewedState: false)
+        }
         let request = ManualSceneNavigationRequest(
             id: UUID(),
             direction: forward ? .next : .previous

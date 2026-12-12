@@ -34,6 +34,9 @@ private struct SceneNavigationFeedbackCard: View {
     let onPrevious: () -> Void
     let onNext: () -> Void
     let onInteractionChanged: (Bool) -> Void
+    /// Set while an opened file is being previewed: the card is pinned as the
+    /// active scene, tagged PREVIEW, and its context menu finalizes the import.
+    var previewActions: ExternalPreviewActions? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -45,11 +48,22 @@ private struct SceneNavigationFeedbackCard: View {
             )
 
             VStack(spacing: 2) {
-                Text(feedback.sceneName)
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 6) {
+                    if previewActions != nil {
+                        Text("PREVIEW")
+                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .tracking(0.5)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.orange.opacity(0.22), in: Capsule())
+                            .foregroundStyle(.orange)
+                    }
+                    Text(feedback.sceneName)
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
 
                 Text(instruction)
                     .font(.caption.weight(.medium))
@@ -79,6 +93,7 @@ private struct SceneNavigationFeedbackCard: View {
         )
         .shadow(color: Color.black.opacity(0.4), radius: 12, y: 5)
         .contentShape(RoundedRectangle(cornerRadius: 18))
+        .modifier(ExternalPreviewContextMenu(actions: previewActions))
         .offset(x: cardDragOffset)
         .animation(
             reduceMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.82),
@@ -135,6 +150,41 @@ private struct SceneNavigationFeedbackCard: View {
     }
 }
 
+struct ExternalPreviewActions {
+    let onImport: () -> Void
+    let onDiscard: () -> Void
+}
+
+/// Right-click (macOS) / long-press (iOS) menu that finalizes a previewed file.
+/// Also exposed as accessibility actions so VoiceOver users don't need the menu.
+private struct ExternalPreviewContextMenu: ViewModifier {
+    let actions: ExternalPreviewActions?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let actions {
+            content
+                .contextMenu {
+                    Button {
+                        actions.onImport()
+                    } label: {
+                        Label("Import", systemImage: "square.and.arrow.down")
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        actions.onDiscard()
+                    } label: {
+                        Label("Discard Preview", systemImage: AppIcons.xmark)
+                    }
+                }
+                .accessibilityAction(named: "Import") { actions.onImport() }
+                .accessibilityAction(named: "Discard Preview") { actions.onDiscard() }
+        } else {
+            content
+        }
+    }
+}
+
 private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
     @Environment(AppModel.self) private var appModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -185,7 +235,28 @@ private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
                         .accessibilityLabel("Compiling custom shader \(compileStatus.formulaName)")
                     }
 
-                    if isEnabled, !isObscured, let feedback = presentedFeedback {
+                    // A previewed file is pinned as the active scene for as
+                    // long as the preview lasts, regardless of the panel
+                    // preference: the card is where the import is finalized.
+                    if !isObscured, let session = appModel.externalPreviewSession {
+                        SceneNavigationFeedbackCard(
+                            feedback: SceneNavigationFeedback(
+                                id: session.id,
+                                direction: .next,
+                                sceneName: session.previewSceneName
+                            ),
+                            instruction: Self.previewInstruction,
+                            onPrevious: { navigate(forward: false) },
+                            onNext: { navigate(forward: true) },
+                            onInteractionChanged: { isInteracting = $0 },
+                            previewActions: ExternalPreviewActions(
+                                onImport: { appModel.commitExternalPreview() },
+                                onDiscard: { appModel.discardExternalPreview() }
+                            )
+                        )
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                        .zIndex(9)
+                    } else if isEnabled, !isObscured, let feedback = presentedFeedback {
                         SceneNavigationFeedbackCard(
                             feedback: feedback,
                             instruction: instruction,
@@ -203,6 +274,16 @@ private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
                     reduceMotion ? nil : .easeInOut(duration: 0.18),
                     value: appModel.customFormulaCompileStatus
                 )
+                .animation(
+                    reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.84),
+                    value: appModel.externalPreviewSession?.id
+                )
+            }
+            .onChange(of: appModel.externalPreviewSession?.id) { _, sessionID in
+                // The pinned preview card supersedes any transient scene
+                // feedback; don't let a stale one reappear once it ends.
+                guard sessionID != nil else { return }
+                presentedFeedback = nil
             }
             .onChange(of: appModel.sceneNavigationFeedback) { _, feedback in
                 guard isEnabled, let feedback else { return }
@@ -241,6 +322,14 @@ private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
             }
     }
 
+    private static var previewInstruction: String {
+        #if os(macOS)
+        return "Right-click to import or discard"
+        #else
+        return "Long-press to import or discard"
+        #endif
+    }
+
     private func transition(for feedback: SceneNavigationFeedback) -> AnyTransition {
         guard !reduceMotion else { return .opacity }
         let edge: Edge = feedback.direction == .next ? .trailing : .leading
@@ -264,5 +353,17 @@ extension View {
             instruction: instruction,
             bottomPadding: bottomPadding
         ))
+    }
+}
+
+private extension ExternalFileImportRequest {
+    var previewSceneName: String {
+        let name: String
+        switch payload {
+        case .preset(let preset): name = preset.name
+        case .animation(let scene): name = scene.name
+        }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fileName : trimmed
     }
 }

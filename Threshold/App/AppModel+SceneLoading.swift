@@ -286,6 +286,21 @@ extension AppModel {
         }
     }
 
+    /// Commit an external static scene whose preview is already applied: save
+    /// it to the library and end the preview without re-applying the preset,
+    /// so the live view (including anything changed while previewing) stays
+    /// put. `activeResetPreset` was already set to the file's state when the
+    /// preview loaded, so Reset still returns to the imported scene.
+    @MainActor
+    func commitPreviewedStaticScene(_ preset: FractalPreset) {
+        guard persistImportedPreset(preset, options: [.saveToLibrary]) else { return }
+        clearExternalPreview(restorePreviewedState: false)
+        pendingExternalImport = nil
+        saveLastState()
+        NotificationCenter.default.post(name: AppModel.fractalSettingsDidChangeNotification, object: nil)
+        ensureWindowContentVisible()
+    }
+
     private func persistImportedPreset(_ preset: FractalPreset, options: StaticSceneLoadOptions) -> Bool {
         guard options.contains(.saveToLibrary) else { return true }
         if case .failed(let detail) = presetManager.importPreset(preset) {

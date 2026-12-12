@@ -371,6 +371,56 @@ extension AppModel {
         }
     }
 
+    /// Preview chosen from the import sheet: load the file live, then dismiss
+    /// the sheet so the viewport is free to interact with. The preview stays
+    /// pending (with its restore snapshot) until the scene switcher's preview
+    /// card commits or discards it.
+    func beginInteractiveExternalPreview(_ request: ExternalFileImportRequest) {
+        previewExternalImport(request)
+        externalPreviewSession = request
+        if pendingExternalImport?.id == request.id {
+            pendingExternalImport = nil
+        }
+        ensureWindowContentVisible()
+    }
+
+    /// "Import" from the preview card. A static scene whose preview has already
+    /// landed is saved to the library as-is without being re-applied, so any
+    /// exploring done during the preview is kept on screen instead of easing
+    /// back to the file's starting values. Previews still loading (or queued
+    /// behind a custom-shader compile) and animation scenes go through the
+    /// regular import path.
+    func commitExternalPreview() {
+        guard let request = externalPreviewSession else { return }
+        customSceneDiagnostic("🔬 [CSDiag] commitExternalPreview id=\(request.id)")
+        switch request.payload {
+        case .preset(let preset):
+            let previewHasLanded = staticSceneLoadTask == nil && pendingPresetForActivation == nil
+            if previewHasLanded {
+                commitPreviewedStaticScene(preset)
+            } else {
+                importExternalFile(request)
+            }
+        case .animation:
+            importExternalFile(request)
+        }
+        // No unconditional reset here: each commit path ends the session via
+        // `clearExternalPreview` once it succeeds, so a failed save leaves the
+        // preview card up for a retry or Discard.
+    }
+
+    /// "Discard Preview" from the preview card: restore what was on screen
+    /// before Preview was chosen.
+    func discardExternalPreview() {
+        guard externalPreviewSession != nil else { return }
+        // A preview that is still loading (e.g. waiting on a shader compile)
+        // must not land on top of the restored scene afterwards.
+        staticSceneLoadTask?.cancel()
+        staticSceneLoadGeneration &+= 1
+        clearExternalPreview(restorePreviewedState: true)
+        ensureWindowContentVisible()
+    }
+
     func importExternalFile(_ request: ExternalFileImportRequest) {
         customSceneDiagnostic("🔬 [CSDiag] importExternalFile id=\(request.id)")
         switch request.payload {
@@ -474,6 +524,7 @@ extension AppModel {
         externalPreviewCapturedScene = false
         externalPreviewCapturedEmbeddedFormula = false
         activeExternalPreviewID = nil
+        externalPreviewSession = nil
         // Drop any animation-scene apply queued behind a deferred formula
         // activation. Without this, a queued closure from an abandoned preview
         // (cancel) or a superseded import (opening a new file) could fire later
