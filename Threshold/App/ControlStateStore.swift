@@ -74,6 +74,9 @@ final class ControlStateStore {
     /// disclosure). Structural edits bump `spaceWarpStructureRevision`; live slider
     /// bindings read this mirror directly and keep their own native interaction state.
     @ObservationIgnored private(set) var spaceWarpStack: [SpaceWarpOpValue] = []
+    /// Committed stack + mappings while a reorder preview is on screen (see
+    /// `previewSpaceWarpStack`); nil when the renderer shows the committed stack.
+    @ObservationIgnored private var spaceWarpPreviewBase: (stack: [SpaceWarpOpValue], mappings: [MusicReactiveMapping])?
     private(set) var spaceWarpStructureRevision = 0
 
     // === SAVED CUSTOM GRADIENTS (isolated in GradientLibrary to avoid observation cross-talk) ===
@@ -359,6 +362,8 @@ final class ControlStateStore {
     /// `updateSpaceWarpOp` and intentionally avoid the revision bump.
     func replaceSpaceWarpStack(_ updated: [SpaceWarpOpValue]) {
         guard let settings else { return }
+        // A commit supersedes any reorder preview still on screen.
+        endSpaceWarpStackPreview()
         let old = spaceWarpStack
         // Commit through the setter first (it truncates over-cap imports to
         // the GPU ABI) and mirror the POST-TRUNCATION truth, so the cache can
@@ -380,6 +385,40 @@ final class ControlStateStore {
         spaceWarpStack = committed
         if !Self.hasSameSpaceWarpStructure(old, committed) {
             spaceWarpStructureRevision &+= 1
+        }
+    }
+
+    /// Render `preview` (a reordering of the committed stack) without
+    /// committing it: the editor's mirror, structure revision and undo-relevant
+    /// state stay on the committed order, so the drag-to-reorder UI keeps its
+    /// layout while the fractal shows the result. Music mappings follow their ops
+    /// for the duration. End with `endSpaceWarpStackPreview()` — always before a
+    /// real `replaceSpaceWarpStack`, so that edit remaps from the committed state.
+    func previewSpaceWarpStack(_ preview: [SpaceWarpOpValue]) {
+        guard let settings else { return }
+        if spaceWarpPreviewBase == nil {
+            spaceWarpPreviewBase = (settings.spaceWarpStack, settings.musicReactiveMappings)
+        }
+        guard let base = spaceWarpPreviewBase else { return }
+        settings.spaceWarpStack = preview
+        let remapped = Self.remapSpaceWarpMusicMappings(
+            base.mappings,
+            oldStack: base.stack,
+            newStack: settings.spaceWarpStack
+        )
+        // The setter persists; skip it when no mapping targets a moved slot.
+        if remapped != settings.musicReactiveMappings {
+            settings.musicReactiveMappings = remapped
+        }
+    }
+
+    /// Restore the committed stack (and music mappings) after a preview.
+    func endSpaceWarpStackPreview() {
+        guard let settings, let base = spaceWarpPreviewBase else { return }
+        spaceWarpPreviewBase = nil
+        settings.spaceWarpStack = base.stack
+        if settings.musicReactiveMappings != base.mappings {
+            settings.musicReactiveMappings = base.mappings
         }
     }
 

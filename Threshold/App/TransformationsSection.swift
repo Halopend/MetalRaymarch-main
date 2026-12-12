@@ -46,6 +46,12 @@ struct TransformationsSection: View {
     @State private var reorderHoverOwner: UUID?
     @State private var reorderGapHeight: CGFloat = 56
     @State private var reorderCardHeights: [UUID: CGFloat] = [:]
+    /// Like a slider drag, a reorder drag fades the rest of the controls so the
+    /// fractal is visible: this card reports its bounds under this id to the
+    /// host's slider-focus presentation (absent where the host has none).
+    @Environment(\.parameterSliderPreview) private var sliderFocus
+    @State private var reorderFocusID = UUID()
+    private var isReorderFocused: Bool { reorderHoverOwner != nil }
     @SceneStorage("Transformations.educationEquationDrafts.v2")
     private var equationDraftsRaw = ""
     @SceneStorage("Transformations.focusedEquationLessonID.v2")
@@ -263,6 +269,16 @@ struct TransformationsSection: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))
+        // Report this card's bounds only while a reorder drag is over the stack,
+        // like a slider that only reports while it is being dragged. Transform
+        // (not set) so sliders inside keep their own entries.
+        .transformAnchorPreference(key: ParameterSliderBoundsKey.self, value: .bounds) { [isReorderFocused, reorderFocusID] bounds, anchor in
+            if isReorderFocused { bounds[reorderFocusID] = anchor }
+        }
+        .onChange(of: isReorderFocused) { _, focused in
+            sliderFocus?.setEditing(focused, for: reorderFocusID)
+        }
+        .onDisappear { endReorderDrag() }
         .onAppear {
             initializeFocusedEquationIfNeeded()
             synchronizeRuntimeInteractionAccess(
@@ -1510,6 +1526,7 @@ struct TransformationsSection: View {
                     .padding(.vertical, 6)
                     .background(Capsule().fill(Color.mint.opacity(0.25)))
             }
+            .modifier(TransformReorderDragEndObserver(onEnded: { endReorderDrag() }))
             .help("Drag to reorder")
             // Reordering stays reachable through the Move up / Move down buttons.
             .accessibilityHidden(true)
@@ -1519,31 +1536,38 @@ struct TransformationsSection: View {
     /// or, for a group card, the group's UUID. Returns false (drop rejected) when
     /// the move would split a group or touch a locked transformation.
     private func dropTransform(_ payload: TransformReorderPayload, onto targetID: UUID) -> Bool {
+        guard let arr = reorderedStack(payload, onto: targetID) else { return false }
+        cache.replaceSpaceWarpStack(arr)
+        refresh &+= 1
+        return true
+    }
+
+    /// The committed stack with the dragged unit moved into `targetID`'s place,
+    /// or nil when that drop is rejected. Shared by the drop and the live preview.
+    private func reorderedStack(_ payload: TransformReorderPayload, onto targetID: UUID) -> [SpaceWarpOpValue]? {
         var arr = cache.spaceWarpStack
         guard let targetIndex = arr.firstIndex(where: {
             $0.id == targetID || $0.groupID == targetID
-        }) else { return false }
+        }) else { return nil }
 
         let source: Range<Int>
         switch payload {
         case .op(let id):
-            guard let index = arr.firstIndex(where: { $0.id == id }) else { return false }
+            guard let index = arr.firstIndex(where: { $0.id == id }) else { return nil }
             if let groupID = arr[index].groupID {
                 // A child: only reorders among its own group's children.
                 guard arr[targetIndex].id == targetID,
                       arr[targetIndex].groupID == groupID,
                       index != targetIndex,
                       isOpRevealed(arr[index]),
-                      isOpRevealed(arr[targetIndex]) else { return false }
+                      isOpRevealed(arr[targetIndex]) else { return nil }
                 let moving = arr.remove(at: index)
                 arr.insert(moving, at: targetIndex)
-                cache.replaceSpaceWarpStack(arr)
-                refresh &+= 1
-                return true
+                return arr
             }
             source = index..<(index + 1)
         case .group(let groupID):
-            guard let index = arr.firstIndex(where: { $0.groupID == groupID }) else { return false }
+            guard let index = arr.firstIndex(where: { $0.groupID == groupID }) else { return nil }
             source = unitRange(containing: index, in: arr)
         }
 
@@ -1552,7 +1576,7 @@ struct TransformationsSection: View {
         let target = unitRange(containing: targetIndex, in: arr)
         guard target != source,
               source.allSatisfy({ isOpRevealed(arr[$0]) }),
-              target.allSatisfy({ isOpRevealed(arr[$0]) }) else { return false }
+              target.allSatisfy({ isOpRevealed(arr[$0]) }) else { return nil }
 
         let moving = Array(arr[source])
         arr.removeSubrange(source)
@@ -1560,9 +1584,7 @@ struct TransformationsSection: View {
             ? target.upperBound - source.count   // moving down: after the target
             : target.lowerBound                  // moving up: before the target
         arr.insert(contentsOf: moving, at: insertion)
-        cache.replaceSpaceWarpStack(arr)
-        refresh &+= 1
-        return true
+        return arr
     }
 
     /// Where the dragged unit would land if dropped on `targetID`'s card — the
@@ -1602,6 +1624,21 @@ struct TransformationsSection: View {
                                    edge: source.lowerBound < target.lowerBound ? .bottom : .top)
     }
 
+    /// Undo every trace of a reorder drag: the fractal preview, the gap and the
+    /// controls fade. Runs when the drag ends without a drop on the stack (where
+    /// the platform reports it) and when the section goes away mid-drag.
+    private func endReorderDrag() {
+        cache.endSpaceWarpStackPreview()
+        withAnimation(reorderGapAnimation) {
+            reorderHoverOwner = nil
+            reorderGap = nil
+        }
+        // The payload is left in place: a session-ended report can arrive just
+        // before `performDrop`, which still needs it. A stale payload is inert
+        // (nothing reads it without a hover) and the next drag replaces it.
+        sliderFocus?.setEditing(false, for: reorderFocusID)
+    }
+
     private var reorderGapAnimation: Animation {
         .spring(response: 0.3, dampingFraction: 0.86)
     }
@@ -1636,9 +1673,17 @@ struct TransformationsSection: View {
                         reorderGapHeight = min(max(sourceHeight, 40), 140)
                         reorderGap = gap
                     }
+                    // Render the fractal as if dropped here; over the dragged
+                    // card itself (or a rejected spot) show the committed order.
+                    if gap != nil, let preview = reorderedStack(payload, onto: key) {
+                        cache.previewSpaceWarpStack(preview)
+                    } else {
+                        cache.endSpaceWarpStackPreview()
+                    }
                 },
                 onExit: {
                     guard reorderHoverOwner == key else { return }
+                    cache.endSpaceWarpStackPreview()
                     withAnimation(reorderGapAnimation) {
                         reorderHoverOwner = nil
                         reorderGap = nil
@@ -1652,6 +1697,9 @@ struct TransformationsSection: View {
                     transaction.disablesAnimations = true
                     var moved = false
                     withTransaction(transaction) {
+                        // Back to the committed order first, so the commit's
+                        // music remap starts from the real state.
+                        cache.endSpaceWarpStackPreview()
                         moved = dropTransform(payload, onto: key)
                         reorderGap = nil
                         reorderHoverOwner = nil
@@ -1789,6 +1837,23 @@ private struct TransformReorderSlot: ViewModifier {
             .opacity(isOpen ? 1 : 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+/// Catches a reorder drag that ends anywhere (dropped outside the stack, or
+/// cancelled with Esc) where SwiftUI reports drag sessions. Elsewhere the drop
+/// targets' exit events already clear the preview and fade as the drag leaves.
+private struct TransformReorderDragEndObserver: ViewModifier {
+    let onEnded: () -> Void
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.onDragSessionUpdated { session in
+            if case .ended = session.phase { onEnded() }
+        }
+        #else
+        content
+        #endif
     }
 }
 
