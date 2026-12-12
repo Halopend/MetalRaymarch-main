@@ -146,3 +146,23 @@ struct ParameterSliderToolsTests {
         #expect(ParameterValueText.entryString(1.23456, decimals: 2) == "1.2346")
     }
 }
+
+@Suite("Formula clamp honours widened slider ranges", .serialized)
+struct FormulaRangeOverrideClampTests {
+    @Test("A widened Kleinian Maxs.x gets past the catalog clamp in RenderSettings")
+    @MainActor
+    func widenedFormulaRange() {
+        let settings = RenderSettings()
+        settings.fractalType = .kleinian
+        let id = ParameterTargetID.formula(fractalType: .kleinian, formulaIndex: 4, name: "Maxs.x")
+        defer { ParameterRangeOverrides.publish([:]) }
+
+        ParameterRangeOverrides.publish([:])
+        settings.setManualFormulaParamOverride(index: 4, value: 4.5)
+        #expect(FormulaCatalog.getParam(settings.formulaParams, index: 4) == 2.0, "catalog max without an override")
+
+        ParameterRangeOverrides.publish([id: ParameterRangeOverride(lower: nil, upper: 6)])
+        settings.setManualFormulaParamOverride(index: 4, value: 4.5)
+        #expect(FormulaCatalog.getParam(settings.formulaParams, index: 4) == 4.5)
+    }
+}

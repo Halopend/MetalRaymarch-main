@@ -56,6 +56,9 @@ enum ParameterRangeOverrides {
         snapshot.withLock { $0 = overrides }
     }
 
+    /// Cheap check so per-frame callers can skip building ids when nothing is overridden.
+    static var hasOverrides: Bool { snapshot.withLock { !$0.isEmpty } }
+
     /// The range value layers should clamp to for `id`. Never narrower than
     /// `base`: narrowing a slider gives it finer travel, it does not stop
     /// gestures, music or saved scenes from using the built-in range.

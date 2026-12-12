@@ -978,7 +978,8 @@ struct FractalPresetPersistenceTests {
         #expect(abs(pc.axisX - (-invSqrt2)) < 1e-4)   // n2.y
         #expect(abs(pc.axisY - invSqrt2) < 1e-4)      // n2.z
         #expect(abs(pc.axisZ - .pi / 4) < 1e-5)       // vertical source angle
-        #expect(SpaceWarpKind.coxeter.descriptor.gpuDEScaleFn == nil)   // reflections are isometric
+        // Reflections are isometric, but a hyperbolic group's sphere mirror inverts.
+        #expect(SpaceWarpKind.coxeter.descriptor.gpuDEScaleFn == "warpCoxeterDEScale")
         // The named cut is always the finite {5,3} icosahedral chamber. Ignore
         // stale scalar slots so saved scenes cannot silently change its geometry.
         var ico = SpaceWarpOpValue(kind: .icosahedralCut)

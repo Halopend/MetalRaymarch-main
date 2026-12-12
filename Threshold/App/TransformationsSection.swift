@@ -173,6 +173,11 @@ struct TransformationsSection: View {
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))
             }
+            // Discrete controls (Coxeter p / q / r steppers, toggles) redraw by
+            // bumping `refresh`; RenderSettings isn't Observable, so without this
+            // dependency their numbers kept the old value. Sliders don't bump it,
+            // so drags aren't interrupted.
+            .id(refresh)
         }
     }
 
@@ -1101,52 +1106,16 @@ struct TransformationsSection: View {
             valueFormat: { String(format: "%.2f", $0) })
     }
 
-    /// Dedicated editor for the discrete part of the Coxeter [p,q] reflection
-    /// group: traditional Schläfli notation, diagram, and integer p/q steppers.
-    /// The common editor supplies the continuous Mirror and Source Angle sliders.
-    @ViewBuilder
+    /// Dedicated editor for the discrete part of the Coxeter group: Schläfli
+    /// symbol, diagram, integer p / q / r steppers and Size. The common editor
+    /// supplies the continuous Mirror and Source Angle sliders.
     private func coxeterEditor(_ op: SpaceWarpOpValue) -> some View {
-        let live = liveOp(op.id) ?? op
-        let p = max(Int(live.p1.rounded()), 2)
-        let q = max(Int(live.p2.rounded()), 2)
-        VStack(alignment: .leading, spacing: 10) {
-            // Schläfli symbol + the symmetry it names.
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("{\(p), \(q)}")
-                    .font(.title2.monospacedDigit().weight(.semibold))
-                Spacer()
-                Text(coxeterSymmetryName(p: p, q: q))
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Capsule().fill(.tint.opacity(0.16)))
-                    .foregroundStyle(.tint)
-            }
-            // Coxeter–Dynkin diagram (rank-3 linear: three mirrors, two labelled edges).
-            Text("○—\(p)—○—\(q)—○")
-                .font(.callout.monospaced())
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .center)
-            // Integer mirror orders. Steppers read LIVE (so they actually move) and
-            // bump `refresh` so the symbol/diagram above redraw on each tap.
-            coxeterStepper(op, label: "p", slot1: true, value: p)
-            coxeterStepper(op, label: "q", slot1: false, value: q)
-        }
-    }
-
-    /// One p/q stepper for the Coxeter editor. Reads the live op so the control
-    /// tracks; writes the chosen slot and refreshes the card's symbol + diagram.
-    private func coxeterStepper(_ op: SpaceWarpOpValue, label: String, slot1: Bool, value: Int) -> some View {
-        Stepper(value: Binding(
-            get: { let o = liveOp(op.id) ?? op; return max(Int((slot1 ? o.p1 : o.p2).rounded()), 2) },
-            set: { v in update(op.id) { if slot1 { $0.p1 = Float(v) } else { $0.p2 = Float(v) } }; refresh &+= 1 }),
-            in: 2...8) {
-            HStack {
-                Text(label).font(.subheadline.weight(.medium))
-                Spacer()
-                Text("\(value)").font(.subheadline.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.tint)
-            }
-        }
+        CoxeterEditor(
+            op: liveOp(op.id) ?? op,
+            read: { liveOp(op.id) },
+            update: { mutate in update(op.id, mutate) },
+            didChangeStructure: { refresh &+= 1 })
+        .id(op.id)
     }
 
     // MARK: - Space-system cards
@@ -1588,5 +1557,129 @@ enum WarpSource {
             i = src.index(after: i)
         }
         return String(src[lineStart..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// Coxeter card body. RenderSettings isn't Observable, so the integer orders
+/// live in view state: a tap updates the numbers, symbol and diagram at once,
+/// and the next tap steps from the shown value. Every write still goes to the
+/// live op.
+private struct CoxeterEditor: View {
+    let read: () -> SpaceWarpOpValue?
+    let update: ((inout SpaceWarpOpValue) -> Void) -> Void
+    let didChangeStructure: () -> Void
+    private let sizeSpec: WarpParamSpec?
+
+    @State private var p: Int
+    @State private var q: Int
+    /// Stored honeycomb order (axis.x); 0 = off. Kept while p / q change, and
+    /// only applied when {p,q,r} is a honeycomb.
+    @State private var storedR: Int
+
+    init(op: SpaceWarpOpValue,
+         read: @escaping () -> SpaceWarpOpValue?,
+         update: @escaping ((inout SpaceWarpOpValue) -> Void) -> Void,
+         didChangeStructure: @escaping () -> Void) {
+        self.read = read
+        self.update = update
+        self.didChangeStructure = didChangeStructure
+        sizeSpec = op.kind.params.first { $0.field == .axisY }
+        _p = State(initialValue: max(Int(op.p1.rounded()), 2))
+        _q = State(initialValue: max(Int(op.p2.rounded()), 2))
+        _storedR = State(initialValue: max(Int(op.axis.x.rounded()), 0))
+    }
+
+    private var honeycombOrders: [Int] { coxeterHoneycombOrders(p: p, q: q) }
+    private var r: Int? { honeycombOrders.contains(storedR) ? storedR : nil }
+    private var honeycombName: String? { r.flatMap { coxeterHoneycombName(p: p, q: q, r: $0) } }
+
+    var body: some View {
+        let r = self.r
+        let orders = honeycombOrders
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(r.map { "{\(p), \(q), \($0)}" } ?? "{\(p), \(q)}")
+                    .font(.title2.monospacedDigit().weight(.semibold))
+                Spacer()
+                Text(honeycombName ?? coxeterSymmetryName(p: p, q: q))
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(.tint.opacity(0.16)))
+                    .foregroundStyle(.tint)
+            }
+            // Coxeter–Dynkin diagram: linear, one node per mirror, labelled edges.
+            Text(r.map { "○—\(p)—○—\(q)—○—\($0)—○" } ?? "○—\(p)—○—\(q)—○")
+                .font(.callout.monospaced())
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+
+            orderStepper("p", value: $p) { value in update { $0.p1 = Float(value) } }
+            orderStepper("q", value: $q) { value in update { $0.p2 = Float(value) } }
+            if !orders.isEmpty {
+                honeycombStepper(orders: orders, current: r)
+            }
+            sizeRow(r: r)
+        }
+    }
+
+    private func orderStepper(_ label: String, value: Binding<Int>,
+                              write: @escaping (Int) -> Void) -> some View {
+        Stepper(value: Binding(
+            get: { value.wrappedValue },
+            set: { newValue in
+                value.wrappedValue = newValue
+                write(newValue)
+                didChangeStructure()
+            }),
+            in: 2...8) {
+            HStack {
+                Text(label).font(.subheadline.weight(.medium))
+                Spacer()
+                Text("\(value.wrappedValue)")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(.tint)
+            }
+        }
+    }
+
+    /// Off, then each r that makes {p,q,r} a flat or hyperbolic honeycomb.
+    private func honeycombStepper(orders: [Int], current: Int?) -> some View {
+        let choices: [Int?] = [nil] + orders.map { Optional($0) }
+        return Stepper(value: Binding(
+            get: { choices.firstIndex(of: current) ?? 0 },
+            set: { index in
+                let chosen = choices[min(max(index, 0), choices.count - 1)] ?? 0
+                storedR = chosen
+                update { $0.axis.x = Float(chosen) }
+                didChangeStructure()
+            }),
+            in: 0...(choices.count - 1)) {
+            HStack {
+                Text("Honeycomb r").font(.subheadline.weight(.medium))
+                Spacer()
+                Text(current.map(String.init) ?? "Off")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(.tint)
+            }
+        }
+    }
+
+    /// Polyhedral groups are scale-free; Size only shapes flat tilings and
+    /// honeycombs, and the hyperbolic Poincaré ball.
+    @ViewBuilder
+    private func sizeRow(r: Int?) -> some View {
+        let isHyperbolic = honeycombName.map { $0.hasPrefix("Hyperbolic") }
+            ?? (coxeterSymmetryName(p: p, q: q) == "Hyperbolic")
+        if let size = sizeSpec, r != nil || 1.0 / Double(p) + 1.0 / Double(q) <= 0.5 + 1e-9 {
+            EffectSliderRow(
+                icon: size.icon,
+                label: isHyperbolic ? "Ball Radius" : (r != nil ? "Cell Size" : "Tile Size"),
+                value: Binding(
+                    get: { read()?[size.field] ?? size.defaultValue },
+                    set: { value in update { $0[size.field] = value } }),
+                range: size.range,
+                enabled: .constant(true), onChanged: {}, showToggle: false,
+                valueFormat: { String(format: "%.2f", $0) })
+        }
     }
 }

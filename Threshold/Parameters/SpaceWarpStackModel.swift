@@ -355,13 +355,19 @@ enum WarpCatalog {
                        amountLabel: "Mirror",
                        defaultStrength: 1.0, strengthRange: 0.0...1.0,
                        params: [WarpParamSpec(slot: 1, label: "p", icon: "hexagon", range: 2.0...8.0, defaultValue: 5.0),
-                                WarpParamSpec(slot: 2, label: "q", icon: "hexagon", range: 2.0...8.0, defaultValue: 3.0)],
+                                WarpParamSpec(slot: 2, label: "q", icon: "hexagon", range: 2.0...8.0, defaultValue: 3.0),
+                                // axis.y: every saved Coxeter op already holds 1 there.
+                                // Polyhedral groups are scale-free and ignore it.
+                                WarpParamSpec(slot: 4, label: "Size", icon: "circle.dashed", range: 0.1...10.0, defaultValue: 1.0)],
                        sourceAngle: WarpAngleSpec(
                            label: "Source Angle", icon: "rotate.3d",
                            range: -Float.pi...Float.pi, defaultValue: 0
                        ),
-                       gpuApplyFn: "warpCoxeter",   // isometric (reflections) → no DE divisor
-                       blurb: "Folds space into a {p,q} reflection group — full 3-D polyhedral mirror symmetry. {5,3}=icosahedral, {4,3}=octahedral, {3,3}=tetrahedral; 1/p+1/q<1/2 goes hyperbolic. Source Angle rotates the complete mirror arrangement around the vertical axis, while Mirror blends between untouched and fully folded space. Contrast: Kaleidoscope is flat N-fold; this is the polyhedral generalization."),
+                       gpuApplyFn: "warpCoxeter",
+                       // Reflections are isometric; a hyperbolic group's sphere
+                       // mirror inverts, which stretches distance.
+                       gpuDEScaleFn: "warpCoxeterDEScale",
+                       blurb: "Folds space into a {p,q} reflection group — full 3-D polyhedral mirror symmetry. {5,3}=icosahedral, {4,3}=octahedral, {3,3}=tetrahedral. 1/p+1/q=1/2 ({4,4}, {3,6}, {6,3}) tiles flat space in prisms; 1/p+1/q<1/2 (e.g. {7,3}, {5,4}) tiles the hyperbolic Poincaré ball inside the unit sphere, using a sphere-inversion mirror. For polyhedral {p,q}, Honeycomb r adds a fourth mirror and fills 3-D space with {p,q} cells: {4,3,4} is the flat cube honeycomb; {4,3,5}, {5,3,4}, {5,3,5} and {3,5,3} are hyperbolic honeycombs in the Poincaré ball. Size sets the flat tile or cell size, or the hyperbolic ball's radius. Source Angle rotates the complete mirror arrangement around the vertical axis, while Mirror blends between untouched and fully folded space. Contrast: Kaleidoscope is flat N-fold; this is the polyhedral generalization."),
         WarpDescriptor(.icosahedralCut, "Icosahedral Space Cut", icon: "hexagon.fill",
                        family: .spaceCutting, tagline: "Cut space into a fixed {5,3} chamber",
                        amountLabel: "Cut",
@@ -993,10 +999,12 @@ private struct WarpBakeInputs: Equatable {
         type = op.type
         switch op.type {
         case SpaceWarpKind.coxeter.rawValue:
-            // Mirror normals depend only on the integer symmetry orders.
+            // Mirror data depends on the integer symmetry orders, the honeycomb
+            // order r (axis.x, 0 = none) and, for Euclidean / hyperbolic groups,
+            // the Size (axis.y).
             p1 = max(op.p1.rounded(), 2)
             p2 = max(op.p2.rounded(), 2)
-            axis = .zero
+            axis = SIMD3<Float>(max(op.axis.x.rounded(), 0), op.axis.y, 0)
         case SpaceWarpKind.icosahedralCut.rawValue:
             p1 = 5
             p2 = 3
@@ -1124,21 +1132,13 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
         p1 = logf(max(v.p1, 1.1))                                // log(scale), float-precision (matches GPU log)
         p2 = v.p2 - v.p2.rounded(.down)                          // zoom phase: fraction of one octave
     case .coxeter, .icosahedralCut:
-        // [p,q] rank-3 reflection group → the 3 mirror normals (through the origin):
-        //   n0 = (1, 0, 0)                            [implicit in the shader]
-        //   n1 = (−cos π/p, sin π/p, 0)               → p1, p2
-        //   n2 = (0, −cos(π/q)/sin(π/p), √(1−a²))      → axisX, axisY
-        //   source angle around Y                       → axisZ (Coxeter only)
-        // Their Gram inner products encode the dihedral orders (n0·n1→p, n1·n2→q,
-        // n0·n2 = 0). Real n2.z needs 1/p+1/q ≥ 1/2 (finite/Euclidean); the hyperbolic
-        // case clamps to 0 and still folds gracefully (just no convergence).
-        let sp = sinf(Float.pi / v.p1)
-        let cp = cosf(Float.pi / v.p1)
-        let cq = cosf(Float.pi / v.p2)
-        let a = -cq / sp
-        let b = (1 - a * a > 0) ? sqrtf(1 - a * a) : 0
+        // The Icosahedral Space Cut bakes axis = 0; it is spherical, so size is unused.
+        let size = v.axis.y > 0 ? v.axis.y : 1
+        let mirrors = coxeterHoneycombMirrors(p: v.p1, q: v.p2, r: v.axis.x, size: size)
+            ?? coxeterMirrors(p: v.p1, q: v.p2, size: size)
         return SpaceWarpOp(type: v.type, strength: 0,
-                           p1: -cp, p2: sp, axisX: a, axisY: b,
+                           p1: mirrors.p1, p2: mirrors.p2,
+                           axisX: mirrors.axisX, axisY: mirrors.axisY,
                            axisZ: 0, groupControl: 0)
     }
     return SpaceWarpOp(type: v.type, strength: 0, p1: p1, p2: p2,
@@ -1317,6 +1317,85 @@ struct SpaceWarpStackPacker {
 func cSpaceWarpStack(from ops: [SpaceWarpOpValue]) -> SpaceWarpStack {
     var packer = SpaceWarpStackPacker()
     return packer.pack(ops)
+}
+
+/// GPU mirror data for the rank-3 Coxeter group [p,q] (see `warpCoxeterFold`).
+/// Mirrors 0 and 1 are planes through the origin meeting at π/p:
+///   n0 = (1, 0, 0) [implicit in the shader], n1 = (−cos π/p, sin π/p, 0) → p1, p2.
+/// The third mirror meets mirror 1 at π/q and mirror 0 at π/2; its form depends
+/// on the geometry, and the sign of `axisY` tells the shader which one it is:
+/// - spherical (1/p+1/q > 1/2): plane through the origin,
+///   n2 = (0, −cos(π/q)/sin(π/p), √(1−a²)) → (axisX, axisY > 0).
+/// - Euclidean (= 1/2): the offset plane y = size → (axisX = size, axisY = 0).
+/// - hyperbolic (< 1/2): Knighty's Poincaré-ball mirror, a sphere centred
+///   (0, c, 0) with radius r, orthogonal to the ball of radius `size`
+///   (c² = r² + size²) and at π/q to mirror 1 (c·sin π/p = r·cos π/q)
+///   → (axisX = c, axisY = −r).
+/// Spherical groups are scale-free, so `size` doesn't affect them.
+struct CoxeterMirrorData: Equatable {
+    let p1: Float
+    let p2: Float
+    let axisX: Float
+    let axisY: Float
+}
+
+func coxeterMirrors(p: Float, q: Float, size: Float = 1) -> CoxeterMirrorData {
+    let size = max(size, 0.01)
+    let sp = sinf(Float.pi / p)
+    let cp = cosf(Float.pi / p)
+    let cq = cosf(Float.pi / q)
+    let excess = 1 / p + 1 / q - 0.5
+    if excess > 1e-4 {
+        let a = -cq / sp
+        let b = sqrtf(max(1 - a * a, 0))
+        return CoxeterMirrorData(p1: -cp, p2: sp, axisX: a, axisY: b)
+    }
+    if excess > -1e-4 {
+        return CoxeterMirrorData(p1: -cp, p2: sp, axisX: size, axisY: 0)
+    }
+    let denominator = sqrtf(cq * cq - sp * sp)
+    return CoxeterMirrorData(p1: -cp, p2: sp,
+                             axisX: size * cq / denominator, axisY: -size * sp / denominator)
+}
+
+/// GPU mirror data for the rank-4 Coxeter group [p,q,r]: the {p,q,r} honeycomb
+/// in Knighty's Poincaré-ball form. One {p,q} cell is centred on the origin, so
+/// its three mirrors are the polyhedral [p,q] planes through the origin, and the
+/// fourth mirror faces the cell's face centre along z: orthogonal to mirrors 0
+/// and 1, at π/r to mirror 2.
+/// - Euclidean (cos π/r = n2.z, e.g. {4,3,4}): the plane z = size.
+/// - hyperbolic (cos π/r > n2.z, e.g. {4,3,5}, {5,3,4}, {5,3,5}, {3,5,3}): a
+///   sphere centred (0, 0, D) with radius R, orthogonal to the ball of radius
+///   `size` (D² = R² + size²) and at π/r to mirror 2 (n2.z·D = R·cos π/r).
+/// Packed with p2 = n2.y, which is negative only here (rank 3 packs sin π/p):
+/// (p1 = n1.x, p2 = n2.y, axisX = D or the plane height, axisY = R or 0).
+/// Nil when {p,q} isn't polyhedral, r < 3, or {p,q,r} is a finite 4D polytope
+/// (spherical), which this fold doesn't build.
+func coxeterHoneycombMirrors(p: Float, q: Float, r: Float, size: Float = 1) -> CoxeterMirrorData? {
+    guard r >= 3, p >= 3, q >= 3, 1 / p + 1 / q - 0.5 > 1e-4 else { return nil }
+    let size = max(size, 0.01)
+    let sp = sinf(Float.pi / p)
+    let cp = cosf(Float.pi / p)
+    let a = -cosf(Float.pi / q) / sp
+    let b = sqrtf(max(1 - a * a, 0))
+    let cr = cosf(Float.pi / r)
+    if b > cr + 1e-4 { return nil }
+    if b > cr - 1e-4 {
+        return CoxeterMirrorData(p1: -cp, p2: a, axisX: size, axisY: 0)
+    }
+    let d = 1 / sqrtf(1 - (b * b) / (cr * cr))
+    return CoxeterMirrorData(p1: -cp, p2: a, axisX: size * d, axisY: size * b * d / cr)
+}
+
+/// Honeycomb orders r (3…8) that make {p,q,r} a Euclidean or hyperbolic honeycomb.
+func coxeterHoneycombOrders(p: Int, q: Int) -> [Int] {
+    (3...8).filter { coxeterHoneycombMirrors(p: Float(p), q: Float(q), r: Float($0)) != nil }
+}
+
+/// Name of the {p,q,r} honeycomb's geometry, or nil when it isn't one we build.
+func coxeterHoneycombName(p: Int, q: Int, r: Int) -> String? {
+    guard let m = coxeterHoneycombMirrors(p: Float(p), q: Float(q), r: Float(r)) else { return nil }
+    return m.axisY == 0 ? "Euclidean Honeycomb" : "Hyperbolic Honeycomb"
 }
 
 /// Traditional name for the rank-3 Coxeter group [p,q] (Schläfli {p,q}). Spherical

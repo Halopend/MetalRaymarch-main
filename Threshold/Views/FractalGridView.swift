@@ -87,6 +87,14 @@ struct FractalGridView: View {
     /// in-content folder menu would only repeat it.
     var showsLibraryScopeMenu = true
     @AppStorage(SceneTagging.customTagsDefaultsKey) private var customTagsRaw = ""
+    /// Tags pinned to the library sidebar instead of the tag strip.
+    @AppStorage(SceneTagging.sidebarTagsDefaultsKey) private var sidebarTagsRaw = ""
+    /// Observed so deleting a built-in tag re-renders the strip.
+    @AppStorage(SceneTagging.deletedBuiltInTagsDefaultsKey) private var deletedBuiltInTagsRaw = ""
+    /// Tag awaiting confirmation from the tag strip's Delete Tag… item.
+    @State private var pendingTagDeletion: String?
+    /// Sidebar tag row when no outer selection binding drives the grid.
+    @SceneStorage("FractalGridView.sidebarTag") private var storedSidebarTag: String?
     @State private var isNewTagPromptPresented = false
     @State private var newTagName = ""
     /// Visible width of the tag area, so the tags wrap at it.
@@ -105,7 +113,6 @@ struct FractalGridView: View {
     /// created under Scenes/ (or the legacy Music Presets/) becomes a category
     /// here — see CONTENT_MODEL_PROPOSAL.md §2.4.
     @SceneStorage("FractalGridView.selectedCategory") private var selectedCategoryPathRaw: String?
-    @SceneStorage("FractalGridView.sceneSourceFilter") private var sceneSourceFilter = "all"
     /// Fractal-type filter, keyed by the label the card subtitle shows (the
     /// embedded formula's name, else the built-in type's name). nil = every type.
     @SceneStorage("FractalGridView.fractalTypeFilter") private var selectedFractalType: String?
@@ -156,6 +163,10 @@ struct FractalGridView: View {
                 if let selection = librarySelection?.wrappedValue {
                     return selection
                 }
+                if let tag = storedSidebarTag,
+                   let kind = LibraryItemKind(rawValue: storedLibraryKindRaw) {
+                    return .tag(kind, tag)
+                }
                 if let kind = LibraryItemKind(rawValue: storedLibraryKindRaw) {
                     return .all(kind)
                 }
@@ -166,9 +177,15 @@ struct FractalGridView: View {
                 case .all(let kind):
                     storedLibraryKindRaw = kind.rawValue
                     selectedCategoryPathRaw = nil
+                    storedSidebarTag = nil
                 case .category(let kind, let path):
                     storedLibraryKindRaw = kind.rawValue
                     selectedCategoryPathRaw = path.joined(separator: "/")
+                    storedSidebarTag = nil
+                case .tag(let kind, let tag):
+                    storedLibraryKindRaw = kind.rawValue
+                    selectedCategoryPathRaw = nil
+                    storedSidebarTag = tag
                 }
                 librarySelection?.wrappedValue = selection
             }
@@ -452,17 +469,12 @@ struct FractalGridView: View {
         let categoryPaths = selectedCategory == nil ? nil : presetManager?.categoryPathsByPresetID
         return allStaticPresets().filter { preset in
             matchesSelectedTag(preset.tags)
+                && matchesSidebarTag(preset.tags)
                 && matchesSelectedFractalType(Self.fractalTypeLabel(for: preset))
                 && (selectedCategory.map { categoryPaths?[preset.id]?.starts(with: $0) ?? false } ?? true)
-                && matchesSceneSource(preset)
         }
     }
 
-    /// All / Built-in / Custom switch.
-    private func matchesSceneSource(_ preset: FractalPreset) -> Bool {
-        sceneSourceFilter == "all"
-            || (sceneSourceFilter == "builtIn") == (presetManager?.isBundledPreset(preset) == true)
-    }
 
 
     @ViewBuilder
@@ -574,6 +586,7 @@ struct FractalGridView: View {
         return animationManager.scenes.filter { scene in
             scene.keyframes.count >= 2
                 && matchesSelectedTag(scene.tags)
+                && matchesSidebarTag(scene.tags)
                 && matchesSelectedFractalType(Self.fractalTypeLabel(for: scene))
                 && (selectedCategory.map { categoryPaths?[scene.id]?.starts(with: $0) ?? false } ?? true)
         }
@@ -583,8 +596,9 @@ struct FractalGridView: View {
         let staticTags = allStaticPresets().flatMap(\.tags)
         let animationTags = (animationManager?.scenes ?? []).flatMap(\.tags)
         let customTags = SceneTagging.knownTags(customRaw: customTagsRaw)
+        let sidebarTags = SceneTagging.decodeSidebarTags(sidebarTagsRaw)
         return Array(Set(SceneTagging.normalized(customTags + staticTags + animationTags, limit: nil)
-            .filter { !SceneTagging.isReserved($0) }))
+            .filter { !SceneTagging.isReserved($0) && !SceneTagging.contains(sidebarTags, tag: $0) }))
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
@@ -605,10 +619,12 @@ struct FractalGridView: View {
         let labels: [String]
         switch currentKind {
         case .scene:
-            labels = allStaticPresets().filter(matchesSceneSource).map(Self.fractalTypeLabel(for:))
+            labels = allStaticPresets()
+                .filter { matchesSidebarTag($0.tags) }
+                .map(Self.fractalTypeLabel(for:))
         case .animation:
             labels = (animationManager?.scenes ?? [])
-                .filter { $0.keyframes.count >= 2 }
+                .filter { $0.keyframes.count >= 2 && matchesSidebarTag($0.tags) }
                 .compactMap(Self.fractalTypeLabel(for:))
         default:
             labels = []
@@ -695,6 +711,109 @@ struct FractalGridView: View {
         return SceneTagging.contains(tags, tag: selectedTag)
     }
 
+    /// The tag row selected in the library sidebar, if any.
+    private func matchesSidebarTag(_ tags: [String]) -> Bool {
+        guard let tag = effectiveLibrarySelection.wrappedValue.sidebarTag else { return true }
+        return SceneTagging.contains(tags, tag: tag)
+    }
+
+    /// Tag menu ▸ Pin to Sidebar: the tag leaves the strip and becomes a
+    /// sidebar row. If it was the active strip filter, the sidebar row takes
+    /// over so the visible scenes don't change. (Not Quick Access pinning.)
+    private func pinTagToSidebar(_ tag: String) {
+        sidebarTagsRaw = SceneTagging.addingSidebarTag(tag, to: sidebarTagsRaw)
+        if let selectedTag, selectedTag.caseInsensitiveCompare(tag) == .orderedSame {
+            self.selectedTag = nil
+            effectiveLibrarySelection.wrappedValue = .tag(currentKind, tag)
+        }
+    }
+
+    /// Removes a tag's sidebar row (back to the strip), leaving the row
+    /// first if it was selected.
+    private func removeTagFromSidebar(_ tag: String) {
+        sidebarTagsRaw = SceneTagging.removingSidebarTag(tag, from: sidebarTagsRaw)
+        if let current = effectiveLibrarySelection.wrappedValue.sidebarTag,
+           current.caseInsensitiveCompare(tag) == .orderedSame {
+            effectiveLibrarySelection.wrappedValue = .all(currentKind)
+        }
+    }
+
+    /// Scenes and animations carrying `tag`, for the delete confirmation.
+    private func itemCount(taggedWith tag: String) -> Int {
+        allStaticPresets().filter { SceneTagging.contains($0.tags, tag: tag) }.count
+            + (animationManager?.scenes ?? []).filter { SceneTagging.contains($0.tags, tag: tag) }.count
+    }
+
+    /// Tag menu ▸ Delete Tag: strips the tag from every scene and animation,
+    /// then drops it from the vocabulary and the sidebar.
+    private func deleteTag(_ tag: String) {
+        for preset in allStaticPresets() where SceneTagging.contains(preset.tags, tag: tag) {
+            setTag(tag, enabled: false, on: .staticPreset(preset.id))
+        }
+        for scene in animationManager?.scenes ?? [] where SceneTagging.contains(scene.tags, tag: tag) {
+            setTag(tag, enabled: false, on: .animation(scene.id))
+        }
+        if let selectedTag, selectedTag.caseInsensitiveCompare(tag) == .orderedSame {
+            self.selectedTag = nil
+        }
+        if let current = effectiveLibrarySelection.wrappedValue.sidebarTag,
+           current.caseInsensitiveCompare(tag) == .orderedSame {
+            effectiveLibrarySelection.wrappedValue = .all(currentKind)
+        }
+        SceneTagging.forgetTag(tag)
+        // Keep the observed copies in step with what forgetTag wrote.
+        sidebarTagsRaw = UserDefaults.standard.string(forKey: SceneTagging.sidebarTagsDefaultsKey) ?? ""
+        customTagsRaw = UserDefaults.standard.string(forKey: SceneTagging.customTagsDefaultsKey) ?? ""
+        deletedBuiltInTagsRaw = UserDefaults.standard.string(forKey: SceneTagging.deletedBuiltInTagsDefaultsKey) ?? ""
+    }
+
+    private var sidebarTagCategories: [LibraryTagCategory] {
+        Self.tagCategories(
+            kind: currentKind,
+            sidebarTagsRaw: sidebarTagsRaw,
+            presetManager: presetManager,
+            animationManager: animationManager
+        )
+    }
+
+    /// Scenes the grid can show under "All Scenes" (bundled and the user's),
+    /// so the All row's count matches the grid. nil for other kinds, which
+    /// keep the library index count.
+    static func catalogItemCount(kind: LibraryItemKind, presetManager: PresetManager?) -> Int? {
+        guard kind == .scene, let presetManager else { return nil }
+        return presetManager.sceneCatalogPresets.filter { $0.name != "__lastState__" }.count
+    }
+
+    /// Sidebar tag rows for one section. Scenes always list every sidebar
+    /// tag; animations only those some animation carries.
+    static func tagCategories(
+        kind: LibraryItemKind,
+        sidebarTagsRaw: String,
+        presetManager: PresetManager?,
+        animationManager: AnimationManager?
+    ) -> [LibraryTagCategory] {
+        let tags = SceneTagging.decodeSidebarTags(sidebarTagsRaw)
+        guard !tags.isEmpty else { return [] }
+        let tagLists: [[String]]
+        switch kind {
+        case .scene:
+            tagLists = (presetManager?.sceneCatalogPresets ?? [])
+                .filter { $0.name != "__lastState__" }
+                .map(\.tags)
+        case .animation:
+            tagLists = (animationManager?.scenes ?? [])
+                .filter { $0.keyframes.count >= 2 }
+                .map(\.tags)
+        default:
+            return []
+        }
+        return tags.compactMap { tag in
+            let count = tagLists.filter { SceneTagging.contains($0, tag: tag) }.count
+            guard kind == .scene || count > 0 else { return nil }
+            return LibraryTagCategory(name: tag, count: count)
+        }
+    }
+
     // MARK: - Folder categories (see CONTENT_MODEL_PROPOSAL.md §2.4)
 
     /// Selected folder category as path components. nil = every category.
@@ -721,16 +840,16 @@ struct FractalGridView: View {
 
     /// The content kind follows Explore's selected folder scope.
     private var currentKind: LibraryItemKind {
-        switch effectiveLibrarySelection.wrappedValue {
-        case .all(let kind), .category(let kind, _): return kind
-        }
+        effectiveLibrarySelection.wrappedValue.kind
     }
 
     /// Folder-derived rows for the current kind (All + every category).
     private var sidebarSection: LibrarySidebarSection {
         LibrarySidebarCatalog.section(
             kind: currentKind,
-            index: libraryStore?.index ?? .empty
+            index: libraryStore?.index ?? .empty,
+            allItemCount: Self.catalogItemCount(kind: currentKind, presetManager: presetManager),
+            tagCategories: sidebarTagCategories
         )
     }
 
@@ -741,6 +860,9 @@ struct FractalGridView: View {
     private var libraryScopeLabel: String {
         if let path = selectedCategoryPath, !path.isEmpty {
             return path.joined(separator: " / ")
+        }
+        if let tag = effectiveLibrarySelection.wrappedValue.sidebarTag {
+            return tag
         }
         return sidebarSection.rows.first?.title ?? "All \(currentKind.displayName)"
     }
@@ -754,26 +876,20 @@ struct FractalGridView: View {
                 }
 
                 if usesStackedFilterLayout {
-                    // iPhone: source switch and type menu share the top row;
-                    // tags take the full width beneath them.
+                    // iPhone: the type menu sits on the top row; tags take
+                    // the full width beneath it.
                     HStack(spacing: 8) {
-                        sceneSourcePicker
                         Spacer(minLength: 0)
                         fractalTypeFilterMenu
                     }
                     tagFilterStrip
                 } else {
                     // Tags wrap onto at most two rows on the left (scrolling
-                    // sideways only if two rows can't hold them); the scene-source
-                    // toggle stays pinned to the right.
+                    // sideways only if two rows can't hold them); the
+                    // fractal-type menu stays pinned to the right.
                     HStack(alignment: .top, spacing: 10) {
                         tagFilterStrip
-
-                        // Source switch on top, fractal-type menu beneath it.
-                        VStack(alignment: .trailing, spacing: 6) {
-                            sceneSourcePicker
-                            fractalTypeFilterMenu
-                        }
+                        fractalTypeFilterMenu
                     }
                 }
             }
@@ -798,28 +914,31 @@ struct FractalGridView: View {
                      ? "Then tag scenes from a scene's context menu: Tags."
                      : "The new tag is added to this scene.")
             }
+            .confirmationDialog(
+                "Delete Tag?",
+                isPresented: Binding(
+                    get: { pendingTagDeletion != nil },
+                    set: { if !$0 { pendingTagDeletion = nil } }
+                ),
+                presenting: pendingTagDeletion
+            ) { tag in
+                Button("Delete \u{201C}\(tag)\u{201D}", role: .destructive) {
+                    deleteTag(tag)
+                    pendingTagDeletion = nil
+                }
+                Button("Cancel", role: .cancel) { pendingTagDeletion = nil }
+            } message: { tag in
+                let count = itemCount(taggedWith: tag)
+                Text(count == 0
+                     ? "\(tag) isn't on any scenes. It will be removed from your tags."
+                     : "\(tag) will be removed from \(count) \(count == 1 ? "scene" : "scenes"). The scenes themselves are kept.")
+            }
         }
     }
 
     /// iPhone is too narrow for the tags and the source/type controls side by side.
     private var usesStackedFilterLayout: Bool {
         usesPhoneLayout
-    }
-
-    @ViewBuilder
-    private var sceneSourcePicker: some View {
-        if currentKind == .scene {
-            Picker("Scene Source", selection: $sceneSourceFilter) {
-                Text("All").tag("all")
-                Text("Built-in").tag("builtIn")
-                Text("Custom").tag("custom")
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-            .fixedSize()
-            .accessibilityLabel("Switch between built-in and custom scenes")
-        }
     }
 
     /// Tags wrap onto at most two rows, scrolling sideways only if two rows
@@ -855,6 +974,20 @@ struct FractalGridView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    // Long-hold, or right-click, manages the tag.
+                    .contextMenu {
+                        Button {
+                            pinTagToSidebar(tag)
+                        } label: {
+                            Label("Pin to Sidebar", systemImage: "sidebar.left")
+                        }
+                        Divider()
+                        Button(role: .destructive) {
+                            pendingTagDeletion = tag
+                        } label: {
+                            Label("Delete Tag…", systemImage: "trash")
+                        }
+                    }
                 }
 
                 Button {
@@ -880,12 +1013,31 @@ struct FractalGridView: View {
             let index = libraryStore?.index ?? .empty
             ForEach([LibraryItemKind.scene, .animation], id: \.rawValue) { kind in
                 Section(kind.displayName) {
-                    ForEach(LibrarySidebarCatalog.section(kind: kind, index: index).rows) { row in
+                    ForEach(LibrarySidebarCatalog.section(
+                        kind: kind,
+                        index: index,
+                        allItemCount: Self.catalogItemCount(kind: kind, presetManager: presetManager),
+                        tagCategories: Self.tagCategories(
+                            kind: kind,
+                            sidebarTagsRaw: sidebarTagsRaw,
+                            presetManager: presetManager,
+                            animationManager: animationManager
+                        )
+                    ).rows) { row in
                         Button {
                             selectLibraryScope(row)
                         } label: {
                             Text(String(repeating: "    ", count: row.depth) + row.title)
                         }
+                    }
+                }
+            }
+            // A menu row can't be long-held, so tags go back from here.
+            let sidebarTags = SceneTagging.decodeSidebarTags(sidebarTagsRaw)
+            if !sidebarTags.isEmpty {
+                Menu("Remove from Sidebar") {
+                    ForEach(sidebarTags, id: \.self) { tag in
+                        Button(tag) { removeTagFromSidebar(tag) }
                     }
                 }
             }
@@ -914,6 +1066,7 @@ struct FractalGridView: View {
         switch effectiveLibrarySelection.wrappedValue {
         case .all(let kind): return "All \(kind.displayName)"
         case .category(_, let path): return path.joined(separator: " / ")
+        case .tag(_, let tag): return tag
         }
     }
 

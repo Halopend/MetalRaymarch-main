@@ -228,7 +228,8 @@ private extension ShaderParameterDrivers {
                 // These derivatives mirror precomputedGPUOp. A mapped ripple
                 // phase, for example, leaves its frequency and axis eligible.
                 if packed.kind == .coxeter || packed.kind == .icosahedralCut {
-                    if field == .param1 { operand(\.p1); operand(\.p2) }
+                    // p and q both feed n1/n2 and, for a honeycomb, p2 = n2.y.
+                    operand(\.p1); operand(\.p2)
                     operand(\.axisX)
                     operand(\.axisY)
                 } else if field == .param1 {
@@ -247,7 +248,13 @@ private extension ShaderParameterDrivers {
                 }
             case .axisX, .axisY, .axisZ:
                 switch packed.kind {
-                case .offsetFold, .translate, .coxeter, .icosahedralCut, .inversion,
+                case .coxeter, .icosahedralCut:
+                    // Size (axis.y) and the honeycomb order (axis.x) are folded into
+                    // the mirror data in p2 / axisX / axisY; axisZ is the source angle.
+                    if field == .axisZ { operand(\.axisZ) } else {
+                        operand(\.p1); operand(\.p2); operand(\.axisX); operand(\.axisY)
+                    }
+                case .offsetFold, .translate, .inversion,
                      .tiling, .boxFold, .mirror:
                     // Raw per-component operands.
                     if field == .axisX { operand(\.axisX) }

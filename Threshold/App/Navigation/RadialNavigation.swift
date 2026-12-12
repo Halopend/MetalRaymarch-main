@@ -355,7 +355,8 @@ enum RadialTransformNodeFactory {
         ))
 
         for spec in kind.params {
-            let isDiscrete = kind == .coxeter
+            // Coxeter's p and q are integer mirror orders; its Size is continuous.
+            let isDiscrete = (kind == .coxeter && spec.slot <= 2)
                 || (kind == .kaleidoscope && spec.slot == 1)
             controls.append(sliderNode(
                 id: "\(idPrefix).param\(spec.slot)",
@@ -370,6 +371,32 @@ enum RadialTransformNodeFactory {
                 },
                 isEnabled: { read(opID)?.isEnabled == true },
                 format: isDiscrete ? { String(Int($0.rounded())) } : valueFormat(for: spec.range)
+            ))
+        }
+
+        if kind == .coxeter {
+            // Fourth mirror order (axis.x, 0 = off). Orders that don't make {p,q,r}
+            // a flat or hyperbolic honeycomb pack as the plain {p,q} group.
+            func honeycombOrder(_ op: SpaceWarpOpValue) -> Int? {
+                let r = Int(op.axis.x.rounded())
+                let orders = coxeterHoneycombOrders(p: max(Int(op.p1.rounded()), 2),
+                                                    q: max(Int(op.p2.rounded()), 2))
+                return orders.contains(r) ? r : nil
+            }
+            controls.append(sliderNode(
+                id: "\(idPrefix).honeycomb",
+                title: "Honeycomb r",
+                systemImage: "cube.transparent",
+                range: 0...8,
+                fallback: snapshot.axis.x,
+                keyboardStep: 1,
+                read: { read(opID)?.axis.x },
+                write: { value in update(opID) { $0.axis.x = value.rounded() } },
+                isEnabled: { read(opID)?.isEnabled == true },
+                format: { value in
+                    guard let op = read(opID) else { return String(Int(value.rounded())) }
+                    return honeycombOrder(op).map(String.init) ?? "Off"
+                }
             ))
         }
 

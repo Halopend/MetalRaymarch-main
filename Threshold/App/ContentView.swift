@@ -80,6 +80,10 @@ struct ContentView: View {
     /// kind plus a folder path rather than as a hard-coded smart-view route.
     @SceneStorage("ContentView.exploreLibraryKind") private var exploreLibraryKindRaw = LibraryItemKind.scene.rawValue
     @SceneStorage("ContentView.exploreLibraryCategory") private var exploreLibraryCategoryRaw: String?
+    /// Selected sidebar tag row (a tag moved out of the tag strip); nil = none.
+    @SceneStorage("ContentView.exploreLibraryTag") private var exploreLibraryTagRaw: String?
+    /// Tags shown as rows in the Explore sidebar rather than in the tag strip.
+    @AppStorage(SceneTagging.sidebarTagsDefaultsKey) private var sidebarTagsRaw = ""
     @AppStorage("hasCompletedIntroOnboarding") var hasCompletedIntroOnboarding = false
     #if os(iOS)
     @State var isWelcomePresented = false
@@ -137,6 +141,10 @@ struct ContentView: View {
         Binding(
             get: {
                 let kind = LibraryItemKind(rawValue: exploreLibraryKindRaw) ?? .scene
+                if let tag = exploreLibraryTagRaw,
+                   SceneTagging.contains(SceneTagging.decodeSidebarTags(sidebarTagsRaw), tag: tag) {
+                    return .tag(kind, tag)
+                }
                 guard let raw = exploreLibraryCategoryRaw, !raw.isEmpty else {
                     return .all(kind)
                 }
@@ -147,9 +155,15 @@ struct ContentView: View {
                 case .all(let kind):
                     exploreLibraryKindRaw = kind.rawValue
                     exploreLibraryCategoryRaw = nil
+                    exploreLibraryTagRaw = nil
                 case .category(let kind, let path):
                     exploreLibraryKindRaw = kind.rawValue
                     exploreLibraryCategoryRaw = path.joined(separator: "/")
+                    exploreLibraryTagRaw = nil
+                case .tag(let kind, let tag):
+                    exploreLibraryKindRaw = kind.rawValue
+                    exploreLibraryCategoryRaw = nil
+                    exploreLibraryTagRaw = tag
                 }
             }
         )
@@ -1437,7 +1451,7 @@ struct ContentView: View {
                         title: node.title,
                         systemImage: node.systemImage,
                         isSelected: isNavigationNodeSelected(node),
-                        isEmphasized: node.target == .route(.quickToggles)
+                        emphasis: utilityEmphasis(for: node)
                     ) {
                         activateNavigationNode(node)
                     }
@@ -1490,7 +1504,7 @@ struct ContentView: View {
                         title: node.title,
                         systemImage: node.systemImage,
                         isSelected: isNavigationNodeSelected(node),
-                        isEmphasized: node.target == .route(.quickToggles)
+                        emphasis: utilityEmphasis(for: node)
                     ) {
                         activateNavigationNode(node)
                     }
@@ -1511,15 +1525,22 @@ struct ContentView: View {
         let index = appModel.library.index
         let selection = exploreLibrarySelectionBinding.wrappedValue
         return Group {
-            libraryRailSection(
-                LibrarySidebarCatalog.section(kind: .scene, index: index),
-                selection: selection
-            )
-
-            libraryRailSection(
-                LibrarySidebarCatalog.section(kind: .animation, index: index),
-                selection: selection
-            )
+            ForEach([LibraryItemKind.scene, .animation], id: \.rawValue) { kind in
+                libraryRailSection(
+                    LibrarySidebarCatalog.section(
+                        kind: kind,
+                        index: index,
+                        allItemCount: FractalGridView.catalogItemCount(kind: kind, presetManager: appModel.presetManager),
+                        tagCategories: FractalGridView.tagCategories(
+                            kind: kind,
+                            sidebarTagsRaw: sidebarTagsRaw,
+                            presetManager: appModel.presetManager,
+                            animationManager: appModel.animationManager
+                        )
+                    ),
+                    selection: selection
+                )
+            }
         }
     }
 
@@ -1536,10 +1557,33 @@ struct ContentView: View {
             .padding(.top, section.kind == .scene ? 2 : 10)
 
         ForEach(section.rows) { row in
-            libraryRailButton(row, isSelected: row.selection == selection) {
-                exploreLibrarySelectionBinding.wrappedValue = row.selection
+            if let tag = row.selection.sidebarTag {
+                libraryRailButton(row, isSelected: row.selection == selection) {
+                    exploreLibrarySelectionBinding.wrappedValue = row.selection
+                }
+                // Long-hold, or right-click, removes the row (the tag itself
+                // stays, back in the tag strip). Separate from Quick Access pins.
+                .contextMenu {
+                    Button {
+                        removeSidebarTag(tag)
+                    } label: {
+                        Label("Remove from Sidebar", systemImage: "sidebar.left")
+                    }
+                }
+            } else {
+                libraryRailButton(row, isSelected: row.selection == selection) {
+                    exploreLibrarySelectionBinding.wrappedValue = row.selection
+                }
             }
         }
+    }
+
+    private func removeSidebarTag(_ tag: String) {
+        let selection = exploreLibrarySelectionBinding.wrappedValue
+        if let current = selection.sidebarTag, current.caseInsensitiveCompare(tag) == .orderedSame {
+            exploreLibrarySelectionBinding.wrappedValue = .all(selection.kind)
+        }
+        sidebarTagsRaw = SceneTagging.removingSidebarTag(tag, from: sidebarTagsRaw)
     }
 
     private func libraryRailButton(
@@ -1634,8 +1678,18 @@ struct ContentView: View {
         }
     }
 
+    /// Utility entries that get a standing accent tint in the rail so people
+    /// notice them: Quick Toggles in orange, Gestures in purple.
+    private func utilityEmphasis(for node: NavigationHierarchy.Node) -> Color? {
+        switch node.target {
+        case .route(.quickToggles): return .orange
+        case .route(.gestures): return .purple
+        default: return nil
+        }
+    }
+
     @ViewBuilder
-    private func railButton(title: String, systemImage: String, isSelected: Bool, isEmphasized: Bool = false, pinControl: AppRoute? = nil, action: @escaping () -> Void) -> some View {
+    private func railButton(title: String, systemImage: String, isSelected: Bool, emphasis: Color? = nil, pinControl: AppRoute? = nil, action: @escaping () -> Void) -> some View {
         let isPinned = pinControl.map { pinnedRailControls.contains($0) } ?? false
 
         HStack(spacing: 2) {
@@ -1680,13 +1734,13 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, minHeight: 44)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(isSelected ? Color.blue.opacity(0.18) : (isEmphasized ? Color.orange.opacity(0.30) : Color.clear))
+                .fill(isSelected ? Color.blue.opacity(0.18) : (emphasis?.opacity(0.30) ?? Color.clear))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(isSelected ? Color.blue.opacity(0.22) : (isEmphasized ? Color.orange.opacity(0.65) : Color.secondary.opacity(0.10)), lineWidth: 1)
+                .strokeBorder(isSelected ? Color.blue.opacity(0.22) : (emphasis?.opacity(0.65) ?? Color.secondary.opacity(0.10)), lineWidth: 1)
         )
-        .foregroundStyle(isSelected || isEmphasized ? .primary : .secondary)
+        .foregroundStyle(isSelected || emphasis != nil ? .primary : .secondary)
     }
 
     private func pinnedRailButton(title: String, systemImage: String, isSelected: Bool, pinControl: AppRoute, action: @escaping () -> Void) -> some View {

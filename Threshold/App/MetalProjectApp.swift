@@ -107,71 +107,98 @@ struct MetalProjectTestApp: App {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
 
+    /// Launch work shared by whichever window the system presents first
+    /// (the Welcome window on first launch, the menu window afterwards).
+    @MainActor private static var didRunLaunchSetup = false
+
+    @MainActor
+    private func runLaunchSetupOnce() {
+        guard !Self.didRunLaunchSetup else { return }
+        Self.didRunLaunchSetup = true
+
+        Task { @MainActor in
+            await appModel.startMicrophoneAtLaunchIfEnabled()
+        }
+
+        // Compile the restored scene's compositor pipeline now, while the
+        // launch window / onboarding is up, instead of behind the loading
+        // clear once the immersive space opens.
+        CompositorPipelinePrewarm.start(appModel: appModel)
+
+        // PGO: if this is an instrumented "Generate Optimization Profile"
+        // build, start periodic counter flushing so the profile survives the
+        // SIGKILL teardown typical of immersive apps. No-op in normal builds.
+        PGOProfile.startPeriodicFlushIfInstrumented()
+
+        // Dismiss any secondary windows that may have been restored by the
+        // system from a previous session. Without this, windows like Music
+        // Library can reappear and block immersive mode entry.
+        dismissWindow(id: AppModel.libraryWindowID)
+        dismissWindow(id: AppModel.fractalBrowserWindowID)
+        dismissWindow(id: AppModel.animationEditorWindowID)
+
+        // Set up handler for gesture-based window control
+        appModel.openMenuWindowHandler = { [appModel, openWindow] in
+            openWindow(id: appModel.menuWindowID)
+        }
+        // Menu requests made before the intro is complete (scene-phase
+        // activation, scene restore, file imports) re-present the Welcome
+        // window instead of the menu.
+        appModel.openOnboardingWindowHandler = { [openWindow] in
+            openWindow(id: AppModel.onboardingWindowID)
+        }
+        // Set up handler to dismiss the menu window for real
+        appModel.dismissMenuWindowHandler = { [appModel, dismissWindow] in
+            dismissWindow(id: appModel.menuWindowID)
+        }
+        // This app-scoped seam remains alive while the main control window is
+        // dismissed in immersive mode.
+        appModel.openAnimationEditorHandler = { [openWindow] in
+            openWindow(id: AppModel.animationEditorWindowID)
+        }
+        // CompositorLayer must remain the direct ImmersiveSpace content.
+        // Without a spatial presentation handler, gesture commands
+        // intentionally use AppModel's existing plain menu-window routes
+        // instead of an unsupported RealityView sibling or a separate
+        // volumetric window.
+    }
+
     var body: some Scene {
         Window(appModel.menuWindowID, id: appModel.menuWindowID) {
-            ContentView()
-                .environment(appModel)
-                .environment(spatialRadialMenu)
-                .environment(\.parameterSliderPreview, sliderPreview)
-                .modifier(ThresholdSliderFocusPresentation(
-                    preview: sliderPreview,
-                    isEnabled: fadeWindowWhileAdjustingSliders
-                ))
-                .background(ImmersiveSpaceAutoOpener().environment(appModel))
+            Group {
+                if hasCompletedIntroOnboarding {
+                    ContentView()
+                        .environment(appModel)
+                        .environment(spatialRadialMenu)
+                        .environment(\.parameterSliderPreview, sliderPreview)
+                        .modifier(ThresholdSliderFocusPresentation(
+                            preview: sliderPreview,
+                            isEnabled: fadeWindowWhileAdjustingSliders
+                        ))
+                        .background(ImmersiveSpaceAutoOpener().environment(appModel))
+                } else {
+                    // Before the intro is complete this window must never be
+                    // usable: if the system restores or presents it anyway
+                    // (e.g. saved state from an older build), it shows nothing
+                    // and is dismissed in favour of the Welcome window below.
+                    Color.clear
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
                 .onAppear { [appModel, openWindow, dismissWindow] in
-                    Task { @MainActor in
-                        await appModel.startMicrophoneAtLaunchIfEnabled()
-                    }
+                    runLaunchSetupOnce()
 
-                    // Compile the restored scene's compositor pipeline now,
-                    // while the launch window / onboarding is up, instead of
-                    // behind the loading clear once the immersive space opens.
-                    CompositorPipelinePrewarm.start(appModel: appModel)
-
-                    // PGO: if this is an instrumented "Generate Optimization
-                    // Profile" build, start periodic counter flushing so the
-                    // profile survives the SIGKILL teardown typical of
-                    // immersive apps. No-op in normal builds.
-                    PGOProfile.startPeriodicFlushIfInstrumented()
-
-                    // Dismiss any secondary windows that may have been restored
-                    // by the system from a previous session. Without this, windows
-                    // like Music Library can reappear and block immersive mode entry.
-                    dismissWindow(id: AppModel.libraryWindowID)
-                    dismissWindow(id: AppModel.fractalBrowserWindowID)
-                    dismissWindow(id: AppModel.animationEditorWindowID)
                     // A restored Welcome window is only stale once the intro
                     // is complete; before that it is the window we want.
                     if hasCompletedIntroOnboarding {
                         dismissWindow(id: AppModel.onboardingWindowID)
                     }
 
-                    // Set up handler for gesture-based window control
-                    appModel.openMenuWindowHandler = {
-                        openWindow(id: appModel.menuWindowID)
-                    }
-                    // Menu requests made before the intro is complete
-                    // (scene-phase activation, scene restore, file imports)
-                    // re-present the Welcome window instead of the menu.
-                    appModel.openOnboardingWindowHandler = { [openWindow] in
-                        openWindow(id: AppModel.onboardingWindowID)
-                    }
-                    // Set up handler to dismiss the menu window for real
-                    appModel.dismissMenuWindowHandler = { [dismissWindow] in
-                        dismissWindow(id: appModel.menuWindowID)
-                    }
-                    // This app-scoped seam remains alive while the main control
-                    // window is dismissed in immersive mode.
-                    appModel.openAnimationEditorHandler = { [openWindow] in
-                        openWindow(id: AppModel.animationEditorWindowID)
-                    }
-                    // CompositorLayer must remain the direct ImmersiveSpace
-                    // content. Without a spatial presentation handler, gesture
-                    // commands intentionally use AppModel's existing plain
-                    // menu-window routes instead of an unsupported RealityView
-                    // sibling or a separate volumetric window.
-
                     if !hasCompletedIntroOnboarding {
+                        // Fallback only: launch behavior below presents the
+                        // Welcome window alone, so normally this never runs.
                         openWindow(id: AppModel.onboardingWindowID)
                         dismissWindow(id: appModel.menuWindowID)
                     } else {
@@ -201,13 +228,32 @@ struct MetalProjectTestApp: App {
         .defaultSize(width: 1460, height: 820)
         .windowStyle(.plain)
         .windowResizability(.contentSize)
+        // Until the intro is complete the system launches the Welcome window
+        // alone; presenting both let people skip the intro via the menu.
+        // `.suppressed` also stops the app icon re-presenting this window.
+        .defaultLaunchBehavior(hasCompletedIntroOnboarding ? .presented : .suppressed)
 
         Window("Welcome", id: AppModel.onboardingWindowID) {
             FirstLaunchWindowView()
                 .environment(appModel)
+                .onAppear { [dismissWindow] in
+                    runLaunchSetupOnce()
+                    // Never let a restored/stray menu window sit beside the
+                    // intro; it is the only route into the fractals.
+                    if !hasCompletedIntroOnboarding {
+                        dismissWindow(id: appModel.menuWindowID)
+                    }
+                }
+                .onOpenURL { url in
+                    // Queued until the intro completes (the auto-opener is
+                    // gated on it), then drained when the menu window mounts.
+                    appModel.openExternalFile(url)
+                }
         }
         .defaultSize(width: 880, height: 660)
         .windowResizability(.contentMinSize)
+        .defaultLaunchBehavior(hasCompletedIntroOnboarding ? .suppressed : .presented)
+        .restorationBehavior(.disabled)
 
         // Music Library pop-out window
         Window("Music Library", id: AppModel.libraryWindowID) {

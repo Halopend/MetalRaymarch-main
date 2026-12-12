@@ -66,15 +66,55 @@ enum SceneTagging {
     /// carries them. The bundled examples are tagged with these.
     static let builtInTags = ["Blackout", "Experimental", "Pure Math", "Traditional"]
 
-    /// Built-in categories plus the user's own vocabulary, deduplicated.
+    /// Built-in categories (minus any the user deleted) plus the user's own
+    /// vocabulary, deduplicated.
     static func knownTags(customRaw: String) -> [String] {
-        normalized(builtInTags + decodeCustomTags(customRaw), limit: nil)
+        let deleted = deletedBuiltInTags
+        let builtIn = builtInTags.filter { !contains(deleted, tag: $0) }
+        return normalized(builtIn + decodeCustomTags(customRaw), limit: nil)
+    }
+
+    /// UserDefaults key for built-in tags the user deleted, so they stop
+    /// being offered (newline-separated).
+    static let deletedBuiltInTagsDefaultsKey = "SceneTagging.deletedBuiltInTags"
+
+    static var deletedBuiltInTags: [String] {
+        normalized(
+            (UserDefaults.standard.string(forKey: deletedBuiltInTagsDefaultsKey) ?? "")
+                .components(separatedBy: "\n"),
+            limit: nil
+        )
+    }
+
+    /// Drops `tag` from the vocabulary: from the user's own tags, from the
+    /// sidebar, and (for a built-in tag) from the built-in offer. Removing it
+    /// from the scenes that carry it is the caller's job.
+    static func forgetTag(_ tag: String) {
+        let defaults = UserDefaults.standard
+        let remaining = customTags.filter { $0.caseInsensitiveCompare(tag) != .orderedSame }
+        defaults.set(remaining.joined(separator: "\n"), forKey: customTagsDefaultsKey)
+
+        let sidebarRaw = defaults.string(forKey: sidebarTagsDefaultsKey) ?? ""
+        defaults.set(removingSidebarTag(tag, from: sidebarRaw), forKey: sidebarTagsDefaultsKey)
+
+        if contains(builtInTags, tag: tag), !contains(deletedBuiltInTags, tag: tag) {
+            defaults.set((deletedBuiltInTags + [tag]).joined(separator: "\n"),
+                         forKey: deletedBuiltInTagsDefaultsKey)
+        }
     }
 
     /// Adds `tag` to the user's vocabulary; returns the cleaned tag, or nil if invalid.
     @discardableResult
     static func registerCustomTag(_ tag: String) -> String? {
         guard let cleaned = normalized(tag), !isReserved(cleaned) else { return nil }
+        // Re-creating a deleted built-in tag brings it back.
+        let deleted = deletedBuiltInTags
+        if contains(deleted, tag: cleaned) {
+            UserDefaults.standard.set(
+                deleted.filter { $0.caseInsensitiveCompare(cleaned) != .orderedSame }.joined(separator: "\n"),
+                forKey: deletedBuiltInTagsDefaultsKey
+            )
+        }
         var tags = customTags
         if !contains(tags, tag: cleaned) {
             tags.append(cleaned)
@@ -111,6 +151,31 @@ enum SceneTagging {
 
     static func contains(_ tags: [String], tag: String) -> Bool {
         tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+    }
+
+    // MARK: Sidebar tags
+
+    /// UserDefaults key for tags shown as rows in the library sidebar instead
+    /// of in the tag strip (newline-separated, in the order they were added).
+    static let sidebarTagsDefaultsKey = "SceneTagging.sidebarTags"
+
+    static func decodeSidebarTags(_ raw: String) -> [String] {
+        normalized(raw.components(separatedBy: "\n"), limit: nil)
+    }
+
+    /// `raw` with `tag` appended (no-op when it is already a sidebar tag).
+    static func addingSidebarTag(_ tag: String, to raw: String) -> String {
+        var tags = decodeSidebarTags(raw)
+        guard let cleaned = normalized(tag), !contains(tags, tag: cleaned) else { return raw }
+        tags.append(cleaned)
+        return tags.joined(separator: "\n")
+    }
+
+    /// `raw` without `tag`, so it returns to the tag strip.
+    static func removingSidebarTag(_ tag: String, from raw: String) -> String {
+        decodeSidebarTags(raw)
+            .filter { $0.caseInsensitiveCompare(tag) != .orderedSame }
+            .joined(separator: "\n")
     }
 }
 

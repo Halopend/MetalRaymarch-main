@@ -87,6 +87,36 @@ struct LibrarySidebarTests {
         #expect(section.rows.last?.itemCount == 0)
     }
 
+    @Test("Sidebar tags become rows after All and before folders")
+    func sidebarTagRows() throws {
+        let root = try makeRoot()
+        defer { teardown(root) }
+        try plant("Scenes/Caverns/Damp.thresh", in: root)
+
+        let section = LibrarySidebarCatalog.section(
+            kind: .scene,
+            index: LibraryIndex.scan(root: root),
+            tagCategories: [LibraryTagCategory(name: "Blackout", count: 5)]
+        )
+        #expect(section.rows.map(\.title) == ["All Scenes", "Blackout", "Caverns"])
+        #expect(section.rows[1].selection == .tag(.scene, "Blackout"))
+        #expect(section.rows[1].itemCount == 5)
+        #expect(section.rows[1].selection.sidebarTag == "Blackout")
+        #expect(section.rows[1].selection.kind == .scene)
+        #expect(LibrarySidebarSelection.all(.scene).sidebarTag == nil)
+    }
+
+    @Test("Moving a tag to the sidebar and back round-trips, ignoring case and duplicates")
+    func sidebarTagStorage() {
+        var raw = SceneTagging.addingSidebarTag("Blackout", to: "")
+        raw = SceneTagging.addingSidebarTag("Pure Math", to: raw)
+        raw = SceneTagging.addingSidebarTag("blackout", to: raw)
+        #expect(SceneTagging.decodeSidebarTags(raw) == ["Blackout", "Pure Math"])
+
+        raw = SceneTagging.removingSidebarTag("BLACKOUT", from: raw)
+        #expect(SceneTagging.decodeSidebarTags(raw) == ["Pure Math"])
+    }
+
     // MARK: Matching
 
     @Test("A category row matches its whole subtree; All matches the kind")

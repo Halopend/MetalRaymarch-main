@@ -337,14 +337,25 @@ FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
 }
 
 // ── Reflection group (Coxeter) ──────────────────────────────────────────────
-FORCE_INLINE float3 warpCoxeter(float3 p, SpaceWarpOp op) {    // 11 — [p,q] mirror group fold
+// Knighty-style fold: reflect into the fundamental domain mirror by mirror until
+// no mirror is behind the point — no matrices, no inverses. Mirrors 0 and 1 are
+// planes through the origin at π/p. The third mirror depends on the geometry,
+// precomputed on the CPU (cSpaceWarpStack) and signalled by the sign of axisY:
+//   axisY > 0  spherical  1/p+1/q > 1/2  plane through the origin, n2 = (0, axisX, axisY)
+//   axisY = 0  Euclidean  1/p+1/q = 1/2  offset plane y = axisX (domain y ≤ axisX)
+//   axisY < 0  hyperbolic 1/p+1/q < 1/2  sphere centred (0, axisX, 0), radius −axisY,
+//              orthogonal to the ball of radius Size: the Poincaré-ball model. Folding into it
+//              is a sphere inversion (conformal, not isometric), so it scales the DE.
+// p2 < 0 instead marks a rank-4 {p,q,r} honeycomb (see coxeterHoneycombMirrors):
+// p1 = n1.x, p2 = n2.y, and a fourth mirror facing +z — the plane z = axisX when
+// axisY = 0 (Euclidean), else a sphere centred (0, 0, axisX) with radius axisY.
+// `deScale` receives the accumulated stretch of the fold (1 unless hyperbolic).
+FORCE_INLINE float3 warpCoxeterFold(float3 p, SpaceWarpOp op, thread float &deScale) {
+    deScale = 1.0f;
     float t = clamp(op.strength, 0.0f, 1.0f);
     if (t <= 0.0f) return p;
-    // Mirror normals precomputed on the CPU (cSpaceWarpStack): n0 fixed, n1/n2
-    // packed. axisZ remains available as the user-authored vertical orientation.
     const float3 n0 = float3(1.0f, 0.0f, 0.0f);
     float3 n1 = float3(op.p1, op.p2, 0.0f);     // (−cos π/p, sin π/p, 0)
-    float3 n2 = float3(0.0f, op.axisX, op.axisY);  // (0, −cos(π/q)/sin(π/p), √…)
 
     // Move the sample into the mirror arrangement's local orientation. Keep the
     // zero-angle path free of trigonometry for legacy Coxeter scenes and the fixed
@@ -358,15 +369,91 @@ FORCE_INLINE float3 warpCoxeter(float3 p, SpaceWarpOp op) {    // 11 — [p,q] m
         localP = float3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
     }
 
-    // Fold into the fundamental Weyl chamber: reflect across any mirror the point is
-    // behind, repeat to convergence. Reflections are isometries → deScale stays 1.
     float3 q = localP;
-    for (int i = 0; i < 16; ++i) {
-        bool folded = false;
-        float d0 = dot(q, n0); if (d0 < 0.0f) { q -= 2.0f * d0 * n0; folded = true; }
-        float d1 = dot(q, n1); if (d1 < 0.0f) { q -= 2.0f * d1 * n1; folded = true; }
-        float d2 = dot(q, n2); if (d2 < 0.0f) { q -= 2.0f * d2 * n2; folded = true; }
-        if (!folded) break;   // inside the fundamental domain
+    if (op.p2 < 0.0f) {
+        // Rank-4 {p,q,r} honeycomb (p2 = n2.y < 0 marks it): the [p,q] planes
+        // through the origin hold one cell; the fourth mirror faces its face
+        // centre along z. Each pass steps one cell inwards, and 3D cells
+        // multiply quickly, hence the larger pass budget.
+        n1 = float3(op.p1, sqrt(max(1.0f - op.p1 * op.p1, 0.0f)), 0.0f);
+        float3 n2 = float3(0.0f, op.p2, sqrt(max(1.0f - op.p2 * op.p2, 0.0f)));
+        if (op.axisY > 0.0f) {
+            // Hyperbolic: sphere mirror centred (0, 0, axisX), radius axisY.
+            float3 centre = float3(0.0f, 0.0f, op.axisX);
+            float radius2 = op.axisY * op.axisY;
+            float stretch = 1.0f;
+            for (int i = 0; i < 64; ++i) {
+                bool folded = false;
+                float d0 = dot(q, n0); if (d0 < 0.0f) { q -= 2.0f * d0 * n0; folded = true; }
+                float d1 = dot(q, n1); if (d1 < 0.0f) { q -= 2.0f * d1 * n1; folded = true; }
+                float d2 = dot(q, n2); if (d2 < 0.0f) { q -= 2.0f * d2 * n2; folded = true; }
+                float3 rel = q - centre;
+                float dist2 = dot(rel, rel);
+                if (dist2 < radius2) {
+                    float k = radius2 / max(dist2, 1e-12f);
+                    q = centre + rel * k;
+                    stretch *= k;
+                    folded = true;
+                }
+                if (!folded) break;
+            }
+            deScale = max(mix(1.0f, stretch, t), 1e-3f);
+        } else {
+            // Euclidean ({4,3,4}): the plane z = axisX. Isometric.
+            float height = op.axisX;
+            for (int i = 0; i < 64; ++i) {
+                bool folded = false;
+                float d0 = dot(q, n0); if (d0 < 0.0f) { q -= 2.0f * d0 * n0; folded = true; }
+                float d1 = dot(q, n1); if (d1 < 0.0f) { q -= 2.0f * d1 * n1; folded = true; }
+                float d2 = dot(q, n2); if (d2 < 0.0f) { q -= 2.0f * d2 * n2; folded = true; }
+                if (q.z > height) { q.z = 2.0f * height - q.z; folded = true; }
+                if (!folded) break;
+            }
+        }
+    } else if (op.axisY > 0.0f) {
+        // Spherical: a finite group, so a few passes always reach the chamber.
+        // Reflections are isometries → deScale stays 1.
+        float3 n2 = float3(0.0f, op.axisX, op.axisY);  // (0, −cos(π/q)/sin(π/p), √…)
+        for (int i = 0; i < 16; ++i) {
+            bool folded = false;
+            float d0 = dot(q, n0); if (d0 < 0.0f) { q -= 2.0f * d0 * n0; folded = true; }
+            float d1 = dot(q, n1); if (d1 < 0.0f) { q -= 2.0f * d1 * n1; folded = true; }
+            float d2 = dot(q, n2); if (d2 < 0.0f) { q -= 2.0f * d2 * n2; folded = true; }
+            if (!folded) break;   // inside the fundamental domain
+        }
+    } else if (op.axisY == 0.0f) {
+        // Euclidean: the third mirror is the plane y = axisX. Each pass walks one
+        // tile towards the origin, so far points need more passes. Isometric.
+        float offset = op.axisX;
+        for (int i = 0; i < 64; ++i) {
+            bool folded = false;
+            float d0 = dot(q, n0); if (d0 < 0.0f) { q -= 2.0f * d0 * n0; folded = true; }
+            float d1 = dot(q, n1); if (d1 < 0.0f) { q -= 2.0f * d1 * n1; folded = true; }
+            if (q.y > offset) { q.y = 2.0f * offset - q.y; folded = true; }
+            if (!folded) break;
+        }
+    } else {
+        // Hyperbolic: invert in the mirror sphere whenever the point is inside it.
+        // Points near the ball's boundary sit many tiles deep, hence more passes.
+        float3 centre = float3(0.0f, op.axisX, 0.0f);
+        float radius2 = op.axisY * op.axisY;
+        float stretch = 1.0f;
+        for (int i = 0; i < 48; ++i) {
+            bool folded = false;
+            float d0 = dot(q, n0); if (d0 < 0.0f) { q -= 2.0f * d0 * n0; folded = true; }
+            float d1 = dot(q, n1); if (d1 < 0.0f) { q -= 2.0f * d1 * n1; folded = true; }
+            float3 rel = q - centre;
+            float dist2 = dot(rel, rel);
+            if (dist2 < radius2) {
+                // |dq'| = (r²/|q−c|²)|dq|: inversion magnifies inside the sphere.
+                float k = radius2 / max(dist2, 1e-12f);
+                q = centre + rel * k;
+                stretch *= k;
+                folded = true;
+            }
+            if (!folded) break;
+        }
+        deScale = max(mix(1.0f, stretch, t), 1e-3f);
     }
 
     // Return the folded point to world orientation before applying the amount blend.
@@ -374,6 +461,24 @@ FORCE_INLINE float3 warpCoxeter(float3 p, SpaceWarpOp op) {    // 11 — [p,q] m
         q = float3(c * q.x + s * q.z, q.y, -s * q.x + c * q.z);
     }
     return mix(p, q, t);
+}
+
+FORCE_INLINE float3 warpCoxeter(float3 p, SpaceWarpOp op) {    // 11 — [p,q] mirror group fold
+    float unusedScale;
+    return warpCoxeterFold(p, op, unusedScale);
+}
+
+/// DE divisor of the Coxeter fold: 1 for spherical / Euclidean groups (pure
+/// reflections); the accumulated inversion stretch for hyperbolic ones,
+/// tilings and honeycombs alike.
+FORCE_INLINE float warpCoxeterDEScale(float3 p, SpaceWarpOp op) {
+    // Only sphere mirrors stretch: rank 3 packs them with axisY < 0, the rank-4
+    // honeycomb (p2 < 0) with axisY > 0.
+    bool inverts = op.p2 < 0.0f ? op.axisY > 0.0f : op.axisY < 0.0f;
+    if (!inverts) return 1.0f;
+    float deScale;
+    (void)warpCoxeterFold(p, op, deScale);
+    return deScale;
 }
 
 // ── Plane fold (Mandelbulber kaleidoscopic IFS) ──────────────────────────────
@@ -540,6 +645,7 @@ FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
         case 10: return WARP_HAS(10) ? warpScaleRepeatDEScale(p, op) : 1.0f;
         case 15: return WARP_HAS(15) ? warpScaleDEScale(p, op) : 1.0f;
         case 19: return WARP_HAS(19) ? warpCompressionShellsDEScale(p, op) : 1.0f;
+        case 11: case 18: return (WARP_HAS(11) || WARP_HAS(18)) ? warpCoxeterDEScale(p, op) : 1.0f;
         default: return 1.0f;
     }
 }
@@ -659,7 +765,13 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             r.point = mix(p, p * scale, t);
             return r;
         }
-        case 11: case 18: if (WARP_HAS(11) || WARP_HAS(18)) r.point = warpCoxeter(p, op); return r;
+        case 11: case 18: {
+            if (!(WARP_HAS(11) || WARP_HAS(18))) return r;
+            float foldScale;
+            r.point = warpCoxeterFold(p, op, foldScale);
+            r.deScale *= foldScale;   // 1 unless a hyperbolic sphere mirror inverted
+            return r;
+        }
         case 12: if (WARP_HAS(12)) r.point = warpPlaneFold(p, op); return r;
         case 13: if (WARP_HAS(13)) r.point = warpMengerFold(p, op); return r;
         case 14: if (WARP_HAS(14)) r.point = warpTiling(p, op); return r;
