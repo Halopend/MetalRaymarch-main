@@ -12,6 +12,7 @@
 import SwiftUI
 import Foundation
 import simd
+import UniformTypeIdentifiers
 
 struct TransformationsSection: View {
 
@@ -35,6 +36,16 @@ struct TransformationsSection: View {
     @State private var expandedGroups: Set<UUID> = []
     @State private var expandedOperationIDs: Set<UUID> = []
     @State private var expandedTechnicalDetailIDs: Set<UUID> = []
+    /// Drag-to-reorder state. The payload is set when a handle's drag starts; the
+    /// gap is where the dragged unit would land, and opens (animated) in the stack
+    /// while a card is hovered. `reorderHoverOwner` is the card whose drop target
+    /// reported the hover, so an exit from one card can't close a gap another
+    /// card has just opened. Card heights size the gap like the dragged card.
+    @State private var activeReorderPayload: TransformReorderPayload?
+    @State private var reorderGap: TransformReorderGap?
+    @State private var reorderHoverOwner: UUID?
+    @State private var reorderGapHeight: CGFloat = 56
+    @State private var reorderCardHeights: [UUID: CGFloat] = [:]
     @SceneStorage("Transformations.educationEquationDrafts.v2")
     private var equationDraftsRaw = ""
     @SceneStorage("Transformations.focusedEquationLessonID.v2")
@@ -533,6 +544,7 @@ struct TransformationsSection: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(
             groupSelection.contains(op.id) && !insideGroup
                 ? Color.indigo.opacity(0.65) : Color.clear, lineWidth: 1))
+        .modifier(reorderSlot(key: op.id))
     }
 
     @ViewBuilder
@@ -642,6 +654,9 @@ struct TransformationsSection: View {
         let revealed = isOpRevealed(op)
         let subject = stackOpSubject(op, index: index)
         HStack(spacing: 8) {
+            if revealed && !isCreatingGroup {
+                reorderHandle(payload: .op(op.id), subject: subject)
+            }
             if isCreatingGroup && !insideGroup && revealed {
                 Button { toggleGroupSelection(op.id) } label: {
                     Image(systemName: groupSelection.contains(op.id)
@@ -819,7 +834,8 @@ struct TransformationsSection: View {
         return VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    groupHeaderIdentity(title: title, stepCount: range.count, mode: mode)
+                    groupHeaderIdentity(title: title, stepCount: range.count, mode: mode,
+                                        dragGroupID: allChildrenRevealed ? groupID : nil)
                     Spacer(minLength: 4)
                     if allChildrenRevealed {
                         groupHeaderActions(
@@ -834,7 +850,8 @@ struct TransformationsSection: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    groupHeaderIdentity(title: title, stepCount: range.count, mode: mode)
+                    groupHeaderIdentity(title: title, stepCount: range.count, mode: mode,
+                                        dragGroupID: allChildrenRevealed ? groupID : nil)
                     HStack(spacing: 8) {
                         Spacer()
                         if allChildrenRevealed {
@@ -951,22 +968,32 @@ struct TransformationsSection: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.09)))
         .overlay(RoundedRectangle(cornerRadius: 10)
             .stroke(Color.indigo.opacity(0.45), lineWidth: 1))
+        .modifier(reorderSlot(key: groupID))
     }
 
     @ViewBuilder
     private func groupHeaderIdentity(title: String, stepCount: Int,
-                                     mode: SpaceWarpGroupMode) -> some View {
+                                     mode: SpaceWarpGroupMode,
+                                     dragGroupID: UUID? = nil) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
+                if let dragGroupID, !isCreatingGroup {
+                    reorderHandle(payload: .group(dragGroupID), subject: title)
+                }
                 Label(title, systemImage: "repeat")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.indigo)
                 groupHeaderBadges(stepCount: stepCount, mode: mode)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Label(title, systemImage: "repeat")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.indigo)
+                HStack(spacing: 8) {
+                    if let dragGroupID, !isCreatingGroup {
+                        reorderHandle(payload: .group(dragGroupID), subject: title)
+                    }
+                    Label(title, systemImage: "repeat")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.indigo)
+                }
                 HStack(spacing: 6) {
                     groupHeaderBadges(stepCount: stepCount, mode: mode)
                 }
@@ -1458,6 +1485,184 @@ struct TransformationsSection: View {
         refresh &+= 1
     }
 
+    // ── Drag to reorder ──────────────────────────────────────────────────────
+    //
+    // The handle on each card (and on each group header) drags that unit; dropping
+    // it on another card puts it in that card's place — after it when moving down,
+    // before it when moving up. Top-level units are ungrouped ops or whole groups,
+    // so groups always stay contiguous; a child transformation only reorders
+    // inside its own group. The chevron buttons remain for keyboard / VoiceOver.
+
+    @ViewBuilder
+    private func reorderHandle(payload: TransformReorderPayload, subject: String) -> some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .transformationActionHitTarget()
+            .contentShape(Rectangle())
+            .onDrag {
+                activeReorderPayload = payload
+                return NSItemProvider(object: payload.encoded as NSString)
+            } preview: {
+                Label(subject, systemImage: "line.3.horizontal")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.mint.opacity(0.25)))
+            }
+            .help("Drag to reorder")
+            // Reordering stays reachable through the Move up / Move down buttons.
+            .accessibilityHidden(true)
+    }
+
+    /// Move the dragged unit into `targetID`'s place. `targetID` is an op's UUID
+    /// or, for a group card, the group's UUID. Returns false (drop rejected) when
+    /// the move would split a group or touch a locked transformation.
+    private func dropTransform(_ payload: TransformReorderPayload, onto targetID: UUID) -> Bool {
+        var arr = cache.spaceWarpStack
+        guard let targetIndex = arr.firstIndex(where: {
+            $0.id == targetID || $0.groupID == targetID
+        }) else { return false }
+
+        let source: Range<Int>
+        switch payload {
+        case .op(let id):
+            guard let index = arr.firstIndex(where: { $0.id == id }) else { return false }
+            if let groupID = arr[index].groupID {
+                // A child: only reorders among its own group's children.
+                guard arr[targetIndex].id == targetID,
+                      arr[targetIndex].groupID == groupID,
+                      index != targetIndex,
+                      isOpRevealed(arr[index]),
+                      isOpRevealed(arr[targetIndex]) else { return false }
+                let moving = arr.remove(at: index)
+                arr.insert(moving, at: targetIndex)
+                cache.replaceSpaceWarpStack(arr)
+                refresh &+= 1
+                return true
+            }
+            source = index..<(index + 1)
+        case .group(let groupID):
+            guard let index = arr.firstIndex(where: { $0.groupID == groupID }) else { return false }
+            source = unitRange(containing: index, in: arr)
+        }
+
+        // A top-level unit dropped anywhere on a group (its card or a child card)
+        // lands relative to the whole group.
+        let target = unitRange(containing: targetIndex, in: arr)
+        guard target != source,
+              source.allSatisfy({ isOpRevealed(arr[$0]) }),
+              target.allSatisfy({ isOpRevealed(arr[$0]) }) else { return false }
+
+        let moving = Array(arr[source])
+        arr.removeSubrange(source)
+        let insertion = source.lowerBound < target.lowerBound
+            ? target.upperBound - source.count   // moving down: after the target
+            : target.lowerBound                  // moving up: before the target
+        arr.insert(contentsOf: moving, at: insertion)
+        cache.replaceSpaceWarpStack(arr)
+        refresh &+= 1
+        return true
+    }
+
+    /// Where the dragged unit would land if dropped on `targetID`'s card — the
+    /// same rules as `dropTransform`, without mutating. The gap opens on the
+    /// landing unit: the target op, or the whole group when a top-level unit is
+    /// over any part of a group. nil = the drop would be rejected.
+    private func reorderGap(for payload: TransformReorderPayload, over targetID: UUID) -> TransformReorderGap? {
+        let arr = cache.spaceWarpStack
+        guard let targetIndex = arr.firstIndex(where: {
+            $0.id == targetID || $0.groupID == targetID
+        }) else { return nil }
+
+        let source: Range<Int>
+        switch payload {
+        case .op(let id):
+            guard let index = arr.firstIndex(where: { $0.id == id }) else { return nil }
+            if let groupID = arr[index].groupID {
+                guard arr[targetIndex].id == targetID,
+                      arr[targetIndex].groupID == groupID,
+                      index != targetIndex,
+                      isOpRevealed(arr[index]),
+                      isOpRevealed(arr[targetIndex]) else { return nil }
+                return TransformReorderGap(key: targetID, edge: index < targetIndex ? .bottom : .top)
+            }
+            source = index..<(index + 1)
+        case .group(let groupID):
+            guard let index = arr.firstIndex(where: { $0.groupID == groupID }) else { return nil }
+            source = unitRange(containing: index, in: arr)
+        }
+
+        let target = unitRange(containing: targetIndex, in: arr)
+        guard target != source,
+              source.allSatisfy({ isOpRevealed(arr[$0]) }),
+              target.allSatisfy({ isOpRevealed(arr[$0]) }) else { return nil }
+        let first = arr[target.lowerBound]
+        return TransformReorderGap(key: first.groupID ?? first.id,
+                                   edge: source.lowerBound < target.lowerBound ? .bottom : .top)
+    }
+
+    private var reorderGapAnimation: Animation {
+        .spring(response: 0.3, dampingFraction: 0.86)
+    }
+
+    /// Drop target + animated gap for one card. `key` is the op's UUID, or the
+    /// group's UUID for a group card (the same key `TransformReorderGap` uses).
+    private func reorderSlot(key: UUID) -> TransformReorderSlot {
+        let isSource = activeReorderPayload?.id == key
+        return TransformReorderSlot(
+            key: key,
+            gap: reorderGap,
+            gapHeight: reorderGapHeight,
+            // Only while the drag is over the stack, so a cancelled drag (which
+            // reports no end) can't leave a card dimmed.
+            isDragSource: isSource && reorderGap != nil,
+            onHeight: { height in
+                if abs((reorderCardHeights[key] ?? 0) - height) > 0.5 {
+                    reorderCardHeights[key] = height
+                }
+            },
+            delegate: TransformReorderDropDelegate(
+                isValid: {
+                    guard let payload = activeReorderPayload else { return false }
+                    return reorderGap(for: payload, over: key) != nil
+                },
+                onEnter: {
+                    guard let payload = activeReorderPayload else { return }
+                    let gap = reorderGap(for: payload, over: key)
+                    let sourceHeight = reorderCardHeights[payload.id] ?? 56
+                    withAnimation(reorderGapAnimation) {
+                        reorderHoverOwner = key
+                        reorderGapHeight = min(max(sourceHeight, 40), 140)
+                        reorderGap = gap
+                    }
+                },
+                onExit: {
+                    guard reorderHoverOwner == key else { return }
+                    withAnimation(reorderGapAnimation) {
+                        reorderHoverOwner = nil
+                        reorderGap = nil
+                    }
+                },
+                onPerform: {
+                    guard let payload = activeReorderPayload else { return false }
+                    // The moved card takes the gap's place in the same frame,
+                    // so drop without animating the gap closed.
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    var moved = false
+                    withTransaction(transaction) {
+                        moved = dropTransform(payload, onto: key)
+                        reorderGap = nil
+                        reorderHoverOwner = nil
+                        activeReorderPayload = nil
+                    }
+                    return moved
+                }
+            )
+        )
+    }
+
     /// One reorderable unit is either an ungrouped op or a whole contiguous group.
     private func unitRange(containing index: Int, in stack: [SpaceWarpOpValue]) -> Range<Int> {
         guard stack.indices.contains(index), let groupID = stack[index].groupID else {
@@ -1495,6 +1700,117 @@ struct TransformationsSection: View {
             $0.isEnabled && $0.target.spaceWarpSlot == index
         }
     }
+}
+
+/// What a reorder drag carries: one transformation, or a whole group. Encoded as
+/// plain text with a private prefix so drops of unrelated text are ignored.
+private enum TransformReorderPayload {
+    case op(UUID)
+    case group(UUID)
+
+    private static let opPrefix = "threshold.transform.op:"
+    private static let groupPrefix = "threshold.transform.group:"
+
+    /// The dragged op's or group's UUID (the reorder slot key of its card).
+    var id: UUID {
+        switch self {
+        case .op(let id), .group(let id): return id
+        }
+    }
+
+    var encoded: String {
+        switch self {
+        case .op(let id): return Self.opPrefix + id.uuidString
+        case .group(let id): return Self.groupPrefix + id.uuidString
+        }
+    }
+
+    init?(encoded: String) {
+        if encoded.hasPrefix(Self.opPrefix),
+           let id = UUID(uuidString: String(encoded.dropFirst(Self.opPrefix.count))) {
+            self = .op(id)
+        } else if encoded.hasPrefix(Self.groupPrefix),
+                  let id = UUID(uuidString: String(encoded.dropFirst(Self.groupPrefix.count))) {
+            self = .group(id)
+        } else {
+            return nil
+        }
+    }
+}
+
+/// Where a reorder drag would land: a gap before (`.top`) or after (`.bottom`)
+/// the card keyed `key` (an op's UUID, or a group's UUID).
+private struct TransformReorderGap: Equatable {
+    let key: UUID
+    let edge: VerticalEdge
+}
+
+/// Wraps a stack card with its drop target and the two collapsible gap slots.
+/// The gap grows from zero height inside the state change's animation, so the
+/// cards around it slide apart instead of the space appearing at once.
+private struct TransformReorderSlot: ViewModifier {
+    let key: UUID
+    let gap: TransformReorderGap?
+    let gapHeight: CGFloat
+    let isDragSource: Bool
+    let onHeight: (CGFloat) -> Void
+    let delegate: TransformReorderDropDelegate
+
+    /// Matches the stack's LazyVStack spacing so an open gap reads as one card slot.
+    private let spacing: CGFloat = 10
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            gapSlot(edge: .top)
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
+                .opacity(isDragSource ? 0.35 : 1)
+            gapSlot(edge: .bottom)
+        }
+        .onDrop(of: [UTType.text], delegate: delegate)
+    }
+
+    private func gapSlot(edge: VerticalEdge) -> some View {
+        let isOpen = gap?.key == key && gap?.edge == edge
+        return RoundedRectangle(cornerRadius: 10)
+            .fill(Color.accentColor.opacity(0.08))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.accentColor.opacity(0.55),
+                                  style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+            )
+            .frame(height: gapHeight)
+            .padding(edge == .top ? .bottom : .top, spacing)
+            // Collapsed to zero height when closed; anchored to the card so the
+            // slot unfolds away from it.
+            .frame(height: isOpen ? gapHeight + spacing : 0,
+                   alignment: edge == .top ? .bottom : .top)
+            .clipped()
+            .opacity(isOpen ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct TransformReorderDropDelegate: DropDelegate {
+    let isValid: () -> Bool
+    let onEnter: () -> Void
+    let onExit: () -> Void
+    let onPerform: () -> Bool
+
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [UTType.text])
+    }
+
+    func dropEntered(info: DropInfo) { onEnter() }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: isValid() ? .move : .forbidden)
+    }
+
+    func dropExited(info: DropInfo) { onExit() }
+
+    func performDrop(info: DropInfo) -> Bool { onPerform() }
 }
 
 private extension View {
