@@ -59,3 +59,4 @@ Context/Archive.zip
 /fastlane/report.xml
 /fastlane/Preview.html
 *.p8
+./WebExport/*
