@@ -807,13 +807,15 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     var groupID: UUID?
     var groupIterations: Int?
     var groupMode: SpaceWarpGroupMode?
+    /// Display name of a saved group instance. Never packed into Metal.
+    var groupName: String?
 
     var kind: SpaceWarpKind { SpaceWarpKind(rawValue: type) ?? .twist }
 
     // These controls occupy a formerly unused GPU slot. Their named scene
     // keys distinguish an authored value from arbitrary p2 data in older files.
     private enum CodingKeys: String, CodingKey {
-        case id, type, strength, p1, isEnabled, groupID, groupIterations, groupMode
+        case id, type, strength, p1, isEnabled, groupID, groupIterations, groupMode, groupName
         case scalar2 = "p2"
         case storedAxis = "axis"
         case reverseTwist, ripplePhaseDegrees, kaleidoscopeRotationDegrees, shellOffset

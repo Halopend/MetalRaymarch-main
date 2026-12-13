@@ -32,6 +32,21 @@ struct NavigationStoreTests {
         #expect(store.currentRoute == .shape(.formula))
     }
 
+    @Test("Finder switches between Lighting and Gradients within the same Color route")
+    func colorPanelSelection() throws {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NavigationStore(profile: .macOS, defaults: defaults)
+        let contrast = try #require(ControlFinderDestination.results(matching: "contrast", on: .macOS).first)
+        let gradient = try #require(ControlFinderDestination.results(matching: "gradient colors", on: .macOS).first)
+        _ = contrast.activate(in: store)
+        #expect(store.currentRoute == .look(.color))
+        #expect(store.colorPanel == .lighting)
+        _ = gradient.activate(in: store)
+        #expect(store.currentRoute == .look(.color))
+        #expect(store.colorPanel == .gradients)
+    }
+
     @Test("Formula is its own Shape section, ahead of Primitives")
     func formulaIsItsOwnSection() {
         let (defaults, name) = isolatedDefaults()

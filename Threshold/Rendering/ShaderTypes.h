@@ -141,7 +141,7 @@ typedef struct
 {
     // Post-processing adjustments
     float saturation;                 // Color saturation multiplier (default 1.5)
-    float contrast;                   // Contrast adjustment (default 1.05)
+    float contrast;                   // Contrast about 0.5 (1.0 = unchanged)
     float gamma;                      // Gamma correction (default 0.5)
     float brightness;                 // Brightness offset (default 0.0)
     float vibrance;                   // Saturation that protects highlights

@@ -83,7 +83,7 @@ struct HierarchyRail: View {
             VStack(spacing: 2) {
                 row(openRoot, depth: 0, isOpen: true, showsChildren: showsChildren)
                 Capsule()
-                    .fill(Color.white.opacity(0.18))
+                    .fill(Color.primary.opacity(0.18))
                     .frame(width: Self.itemWidth - 20, height: 1)
                 backRow
                 if showsChildren {
@@ -94,10 +94,11 @@ struct HierarchyRail: View {
             }
             .padding(.vertical, 4)
             .frame(width: Self.itemWidth + 4)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .controlPanelSurface(in: RoundedRectangle(cornerRadius: 18, style: .continuous),
+                                 system: Material.regular)
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
             .padding(.vertical, 4)
@@ -108,7 +109,7 @@ struct HierarchyRail: View {
                 ForEach(Array(groups.enumerated()), id: \.offset) { index, nodes in
                     if index > 0, !nodes.isEmpty {
                         Capsule()
-                            .fill(Color.white.opacity(0.35))
+                            .fill(Color.primary.opacity(0.35))
                             .frame(width: isBar ? 1 : Self.itemWidth - 24,
                                    height: isBar ? 26 : 1)
                             .padding(isBar ? .horizontal : .vertical, 3)
@@ -120,12 +121,8 @@ struct HierarchyRail: View {
                 }
             }
             .padding(isBar ? .horizontal : .vertical, 6)
-            // A light surface: enough to read the nodes over busy artwork.
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .opacity(0.7)
-            )
+            .controlPanelSurface(in: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                                 system: Material.ultraThin, systemOpacity: 0.7)
             .padding(.vertical, 4)
         }
     }
@@ -140,7 +137,7 @@ struct HierarchyRail: View {
                     .font(.system(size: 9.5, weight: .semibold))
             }
             .frame(width: Self.itemWidth, height: 44)
-            .foregroundStyle(Color.white.opacity(0.9))
+            .foregroundStyle(Color.primary.opacity(0.9))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -191,7 +188,7 @@ struct HierarchyRail: View {
             // Only the destination reads as selected; an open node above it
             // is a heading for its children.
             .foregroundStyle(isDestination ? AnyShapeStyle(Color.accentColor)
-                             : AnyShapeStyle(Color.white.opacity(showsChildren ? 0.55 : (isTopLevel ? 0.95 : 0.72))))
+                             : AnyShapeStyle(Color.primary.opacity(showsChildren ? 0.55 : (isTopLevel ? 0.95 : 0.72))))
             // Idle nodes sit directly on the artwork.
             .shadow(color: .black.opacity(isOpen || !isTopLevel ? 0 : 0.75), radius: 3, y: 1)
             .background(
@@ -210,6 +207,7 @@ struct HierarchyRail: View {
 /// The floating surface a rail node pops out into. The content decides how to
 /// present the node's own children (its next hierarchy level) and controls.
 struct HierarchyPopout<Content: View>: View {
+    private var placement = HandedControlPlacement()
     /// The open nodes, top level first; the last one is the destination.
     let path: [NavigationHierarchy.Node]
     let onClose: () -> Void
@@ -217,13 +215,7 @@ struct HierarchyPopout<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Label(path.map(\.title).joined(separator: " › "),
-                      systemImage: path.last?.systemImage ?? "square")
-                    .font(.headline)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
+            HandedControlRow(spacing: 8) {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 13, weight: .bold))
@@ -233,20 +225,28 @@ struct HierarchyPopout<Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close \(path.first?.title ?? "controls")")
+            } details: {
+                Label(path.map(\.title).joined(separator: " › "),
+                      systemImage: path.last?.systemImage ?? "square")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 10)
+            .padding(.leading, placement.isLeading ? 10 : 16)
+            .padding(.trailing, placement.isLeading ? 16 : 10)
             .padding(.vertical, 8)
 
             Divider()
 
             content
         }
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .controlPanelSurface(in: RoundedRectangle(cornerRadius: 22, style: .continuous),
+                             system: Material.regular)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
     }

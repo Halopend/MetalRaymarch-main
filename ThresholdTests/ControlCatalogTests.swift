@@ -49,6 +49,19 @@ struct ControlCatalogTests {
         }
     }
 
+    @Test("New scenes and Classic share the contrast default and saved contrast wins")
+    func contrastDefault() throws {
+        let contrast = ControlCatalog.colorSchemeContrast.defaultValue
+        #expect(contrast == 1.20)
+        #expect(SceneState().color.colorSchemeContrast == contrast)
+        #expect(FractalPreset(name: "New").colorSchemeContrast == contrast)
+        #expect(GradientPreset.classic.postProcessing.contrast == contrast)
+        let missing = try JSONDecoder().decode(ColorConfig.self, from: Data("{}".utf8))
+        #expect(missing.colorSchemeContrast == contrast)
+        let saved = try JSONDecoder().decode(ColorConfig.self, from: Data(#"{"colorSchemeContrast":1.08}"#.utf8))
+        #expect(saved.colorSchemeContrast == 1.08)
+    }
+
     @Test("Post-processing ranges cover shipped looks and identity/off values")
     func postProcessingRanges() {
         // Built-in gradient presets author contrast as high as 1.4.

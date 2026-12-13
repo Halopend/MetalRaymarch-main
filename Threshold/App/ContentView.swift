@@ -33,6 +33,7 @@ struct ContentView: View {
     @Environment(AppModel.self) var appModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    private var panelBackground = ControlPanelBackground()
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.usesPhoneLayout) private var usesPhoneLayout
     @Environment(\.usesPopoutControls) var usesPopoutControls
@@ -640,7 +641,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var menuSurfaceBackground: some View {
-        if usesSliderFocusPresentation {
+        if usesSliderFocusPresentation || panelBackground.mode == .custom {
             // The host panel (or visionOS glass) owns the continuous background,
             // so slider focus can fade the entire surface together.
             Color.clear
@@ -665,7 +666,6 @@ struct ContentView: View {
         }
     }
 
-    @State var postProcessingShowsFilters = true
     @State var cyclingShowsMotion = true
     @State var orbitAngularSpeed: Float = 0.15
     @State var orbitRandomWander: Float = 0.5
@@ -1406,7 +1406,7 @@ struct ContentView: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.82) : Color.white.opacity(0.72))
+                .fill(panelBackground.customColor ?? (colorScheme == .dark ? Color.black.opacity(0.82) : Color.white.opacity(0.72)))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -1417,7 +1417,7 @@ struct ContentView: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(panelBackground.customColor ?? Color(nsColor: .windowBackgroundColor))
             .overlay(alignment: .bottom) {
                 Divider()
             }
@@ -1646,10 +1646,11 @@ struct ContentView: View {
             return cache.spaceWarpStack.contains { $0.isEnabled } || isSphericalInversionActive
         case .shape(.bounding):
             return cache.quality.boundingSphereSkipEnabled || cache.quality.boundToSpaceEnabled
+        case .look(.color):
+            return cache.color.cellShadingEnabled || cache.color.vignetteStrength > 0
+                || cache.color.tonemapStrength > 0 || cache.color.aoStrength > 0
         case .look(.grading):
             return cache.lighting.edgeDetectionEffect.enabled || cache.lighting.convolutionEffect.enabled
-                || cache.color.cellShadingEnabled || cache.color.vignetteStrength > 0
-                || cache.color.tonemapStrength > 0 || cache.color.aoStrength > 0
         case .look(.surface):
             return cache.display.surfaceEffect?.effect != nil || cache.display.lightingMode == .simple
         case .look(.atmosphere):
@@ -1902,7 +1903,7 @@ struct ContentView: View {
 
     private func navigateFromControlFinder(_ destination: ControlFinderDestination) {
         withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
-            switch appModel.navigationStore.activate(destination.target) {
+            switch destination.activate(in: appModel.navigationStore) {
             case .openAnimationEditor: openAnimationEditor()
             case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
                  .toggleAnimationPlayback, .selectRoute: break

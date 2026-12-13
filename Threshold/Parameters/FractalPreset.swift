@@ -258,7 +258,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var fractalType: FractalModelType = .mandelbox
     var colorScheme: ColorScheme = .classic
     var colorSchemeSaturation: Float = 1.7
-    var colorSchemeContrast: Float = 1.08
+    var colorSchemeContrast: Float = ControlCatalog.colorSchemeContrast.defaultValue
     var colorSchemeGamma: Float = 0.85
     var colorSchemeVibrance: Float? = 0.8
     var colorSchemeCurve: Float? = 0.0

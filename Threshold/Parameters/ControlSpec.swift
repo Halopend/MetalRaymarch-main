@@ -436,7 +436,7 @@ enum ControlCatalog {
         id: "color.contrast", name: "Contrast", icon: "circle.righthalf.filled",
         // Built-in gradient presets already author values up to 1.4. The old
         // 0.95...1.15 slider could not reproduce those shipped looks by hand.
-        range: 0.75...1.5, defaultValue: 1.08)
+        range: 0.75...1.5, defaultValue: 1.20)
 
     static let colorSchemeVibrance = ControlSpec(
         id: "color.vibrance", name: "Vibrance", icon: "drop.fill",

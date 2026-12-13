@@ -13,8 +13,10 @@ extension View {
     @ViewBuilder
     func thresholdGlassBackground(cornerRadius: CGFloat, isEnabled: Bool = true) -> some View {
 #if os(visionOS)
-        glassBackgroundEffect(in: .rect(cornerRadius: cornerRadius),
-                              displayMode: isEnabled ? .always : .never)
+        controlPanelSurface(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+                            system: Color.clear)
+            .glassBackgroundEffect(in: .rect(cornerRadius: cornerRadius),
+                                   displayMode: isEnabled ? .always : .never)
 #else
         self
 #endif

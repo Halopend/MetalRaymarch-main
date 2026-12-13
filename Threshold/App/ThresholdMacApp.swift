@@ -182,7 +182,7 @@ private struct ThresholdControlsWindowView: View {
             .allowsHitTesting(false)
         }
         .frame(minWidth: 980, minHeight: 576)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .controlPanelSurface(in: Rectangle(), system: Color(nsColor: .windowBackgroundColor))
         .onAppear {
             // A Window-menu request (or an in-flight open request) must not
             // punch through recording mode after its hide transition has won.
@@ -848,12 +848,8 @@ private struct ThresholdMacRootView: View {
             .environment(appModel)
             .environment(\.parameterSliderPreview, sliderPreview)
             .frame(maxHeight: .infinity)
-            // An opaque system surface follows the Mac appearance without
-            // sampling the animated viewport behind the controls.
-            .background(
-                Color(nsColor: .windowBackgroundColor),
-                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-            )
+            .controlPanelSurface(in: RoundedRectangle(cornerRadius: 22, style: .continuous),
+                                 system: Color(nsColor: .windowBackgroundColor))
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
@@ -945,7 +941,7 @@ private struct ThresholdMacRootView: View {
         hideRadialTabs(animated: false)
         withAnimation(motionSensitivePanelAnimation) {
             isControlsPinnedOpen = true
-            switch appModel.navigationStore.activate(destination.target) {
+            switch destination.activate(in: appModel.navigationStore) {
             case .openAnimationEditor:
                 if appModel.animationManager?.currentScene == nil {
                     appModel.animationManager?.currentScene = appModel.animationManager?.scenes.first

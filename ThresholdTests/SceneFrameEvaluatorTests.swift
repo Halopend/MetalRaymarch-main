@@ -192,6 +192,125 @@ struct AtomicSceneStateTests {
 
 @Suite("Scene transition and cycling motion")
 struct SceneMotionTests {
+    @Test("The point grabbed on the View sphere tracks horizontal and vertical drags")
+    func sphereDrag() {
+        let front = SIMD3<Float>(0, 0, 1)
+        var horizontal = ViewRotationDrag(start: .zero)
+        let turn = horizontal.delta(to: SIMD2(0.5, 0))
+        #expect(simd_distance(turn.act(front), SIMD3(0.5, 0, sqrt(0.75))) < 1e-5)
+        #expect(simd_distance(ViewRotationDrag.degrees(turn), SIMD3(0, 30, 0)) < 1e-4)
+        let beyondRim = horizontal.delta(to: SIMD2(1.5, 0)) * turn
+        #expect(!horizontal.rolling)
+        #expect(simd_distance(beyondRim.act(front), SIMD3(1, 0, 0)) < 1e-5)
+        var vertical = ViewRotationDrag(start: .zero)
+        let up = vertical.delta(to: SIMD2(0, 1))
+        #expect(simd_distance(up.act(front), SIMD3(0, 1, 0)) < 1e-5)
+        #expect(simd_distance(ViewRotationDrag.degrees(up), SIMD3(-90, 0, 0)) < 1e-4)
+    }
+
+    @Test("The outer ring rolls through the angle seam without changing pitch or yaw")
+    func ringDrag() {
+        var drag = ViewRotationDrag(start: SIMD2(0, 1.2))
+        let quarter = drag.delta(to: SIMD2(-1.2, 0))
+        #expect(simd_distance(ViewRotationDrag.degrees(quarter), SIMD3(0, 0, 90)) < 1e-4)
+        let crossing = drag.delta(to: SIMD2(-0.8, -0.01))
+        #expect(drag.rolling)
+        #expect(crossing.angle > 0 && crossing.angle < 0.02)
+        #expect(drag.delta(to: .zero).angle == 0)
+        #expect(drag.delta(to: SIMD2(0.9, 0)).angle == 0)
+    }
+
+    @Test("The sphere turns the live pose and pauses automatic orbit until release")
+    func sphereAndOrbit() {
+        let settings = RenderSettings()
+        let yaw = simd_quatf(angle: 0.6, axis: SIMD3(0, 1, 0))
+        let roll = simd_quatf(angle: 0.4, axis: SIMD3(0, 0, 1))
+        settings.worldRotation = yaw
+        settings.orbitEnabled = true
+        let rotated = settings.rotateView(by: roll)
+        #expect(simd_distance(rotated.vector, (roll * yaw).vector) < 1e-5)
+        settings.interpolateToTargets(deltaTime: 0.1)
+        #expect(simd_distance(settings.worldRotation.vector, rotated.vector) < 1e-5)
+        #expect(simd_distance(settings.targetWorldRotation.vector, rotated.vector) < 1e-5)
+        settings.endViewRotation()
+        settings.interpolateToTargets(deltaTime: 0.1)
+        #expect(simd_distance(settings.worldRotation.vector, rotated.vector) > 1e-5)
+    }
+
+    @Test("View travel follows stick distance and caps diagonal speed at the rim")
+    func movementPadResponse() {
+        let back = SIMD2<Float>(0, 1)
+        func delta(_ x: Float, _ y: Float) -> SIMD3<Float> {
+            ViewMovement(SIMD2(x, y)).sceneDelta(back: back, detailScale: 1, deltaTime: 1)
+        }
+        #expect(delta(0, 0) == .zero)
+        #expect(delta(0.01, -0.01) == .zero)
+        #expect(delta(.infinity, 0) == .zero)
+        // The scene moves left relative to a viewer strafing right.
+        #expect(delta(1, 0) == SIMD3(-4 * ViewMovement.baseSpeed, 0, 0))
+        #expect(delta(0, -1) == SIMD3(0, 0, 4 * ViewMovement.baseSpeed))
+        #expect(delta(-1, 0) == -delta(1, 0))
+        #expect(delta(0, 1) == -delta(0, -1))
+        #expect(simd_length(delta(0, -0.25)) < simd_length(delta(0, -0.75)))
+        #expect(simd_length(delta(0, -0.75)) < simd_length(delta(0, -1)))
+        #expect(abs(simd_length(delta(2, 2)) - 4 * ViewMovement.baseSpeed) < 0.00001)
+        #expect(delta(2, 2).x == delta(2, 2).z)
+    }
+
+    @Test("Top speed changes travel at the rim while preserving small movements")
+    func movementTopSpeed() {
+        let back = SIMD2<Float>(0, 1)
+        let fine = ViewMovement(SIMD2(0.2, 0), topSpeed: 1)
+        for limit in ViewMovement.speedOptions {
+            #expect(ViewMovement(SIMD2(0.2, 0), topSpeed: limit) == fine)
+            let rim = ViewMovement(SIMD2(3, 4), topSpeed: limit)
+            let delta = rim.sceneDelta(back: back, detailScale: 1, deltaTime: 1)
+            #expect(abs(simd_length(delta) - Float(limit) * ViewMovement.baseSpeed) < 1e-5)
+            #expect(abs(rim.speedMultiplier - Float(limit)) < 1e-5)
+            var previous: Float = 0
+            for step in 1...100 {
+                let input = ViewMovement(SIMD2(0, -Float(step) / 100), topSpeed: limit)
+                #expect(input.speedMultiplier >= previous)
+                previous = input.speedMultiplier
+            }
+        }
+        #expect(ViewMovement(SIMD2(0, -1), topSpeed: 1).speedMultiplier == 1)
+        #expect(ViewMovement(SIMD2(0, -1)).speedMultiplier == 4)
+        #expect(ViewMovement(SIMD2(0, -1), topSpeed: 16).speedMultiplier == 16)
+    }
+
+    @Test("Holding the View pad travels at a steady rate and release has no coast")
+    func movementPadTravel() {
+        for fps in [30, 60, 120] {
+            let settings = RenderSettings()
+            let start = settings.position
+            settings.setViewMovement(ViewMovement(SIMD2(0, -1)))
+            for _ in 0..<fps { settings.interpolateToTargets(deltaTime: 1 / Float(fps)) }
+            let arrival = settings.position
+            #expect(simd_distance(arrival - start, SIMD3(0, 0, 4 * ViewMovement.baseSpeed)) < 0.00001)
+            settings.setViewMovement(.centered)
+            for _ in 0..<20 { settings.interpolateToTargets(deltaTime: 1 / Float(fps)) }
+            #expect(settings.position == arrival)
+            #expect(settings.targetPosition == arrival)
+        }
+    }
+
+    @Test("Movement follows horizontal headset heading and clears when the scene changes")
+    func movementPadHeading() {
+        let settings = RenderSettings()
+        let start = settings.position
+        settings.updateViewPose(position: .zero, back: SIMD2(0.5, 0))
+        settings.updateViewPose(position: .zero, back: .zero)
+        settings.setViewMovement(ViewMovement(SIMD2(0, -1)))
+        settings.interpolateToTargets(deltaTime: 0.05)
+        #expect(settings.position.x > start.x)
+        #expect(settings.position.y == start.y && settings.position.z == start.z)
+        let arrival = settings.position
+        settings.withSceneReplacement {}
+        settings.interpolateToTargets(deltaTime: 0.05)
+        #expect(settings.position == arrival)
+    }
+
     @Test func curvesReachEndpoints() {
         for style in SceneTransitionStyle.allCases where style != .instant {
             #expect(style.progress(0) == 0)

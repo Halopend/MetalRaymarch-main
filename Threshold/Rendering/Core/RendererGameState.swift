@@ -232,7 +232,11 @@ extension Renderer {
         appModel.renderSettings.sceneWorldOffset = sceneWorldOffset
         // The orbit pivots the scene-space position, so hand it the camera in
         // scene space.
-        appModel.renderSettings.orbitCameraPosition = devicePosition - sceneWorldOffset
+        if hasValidDevicePose {
+            let back = deviceTransform.columns.2
+            appModel.renderSettings.updateViewPose(position: devicePosition - sceneWorldOffset,
+                                                   back: SIMD2(back.x, back.z))
+        }
         let worldPosition = smoothedPosition + sceneWorldOffset
         let translationMatrix = matrix4x4_translation(worldPosition.x, worldPosition.y, worldPosition.z)
         let safeScale = max(effectiveScale, 1e-4)

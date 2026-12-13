@@ -57,6 +57,8 @@ struct ControlFinderDestinationTests {
         #expect(hasAnimationEditor)
     }
 
+    // Serialize changes to the shared Mixed preference with NavigationStoreTests.
+    @MainActor
     @Test("Platform filtering hides unsupported routes")
     func platformFiltering() {
         // The Mixed-reality gate is a live user preference stored in the
@@ -87,8 +89,37 @@ struct ControlFinderDestinationTests {
         #expect(iPadOptedIn.count == iPad.count)
     }
 
+    @Test("Lighting controls open Color while image filters stay in Post Processing")
+    func lightingControlRoutes() throws {
+        let lighting = [
+            ControlCatalog.colorSchemeContrast, ControlCatalog.colorSchemeGamma, ControlCatalog.colorSchemeCurve,
+            ControlCatalog.saturation, ControlCatalog.colorSchemeVibrance, ControlCatalog.colorSchemeShadows,
+            ControlCatalog.colorSchemeHighlights, ControlCatalog.lightingSoftness, ControlCatalog.cellShadingLevels,
+            ControlCatalog.aoStrength, ControlCatalog.tonemapStrength, ControlCatalog.vignetteStrength
+        ]
+        for spec in lighting {
+            let result = try #require(ControlFinderDestination.catalog.first { $0.id == "control.\(spec.id)" })
+            #expect(result.target == .route(.look(.color)))
+            #expect(result.colorPanel == .lighting)
+        }
+        for term in ["lighting", "contrast", "midtone curve", "ambient occlusion"] {
+            let results = ControlFinderDestination.results(matching: term, on: .macOS)
+            #expect(results.first?.colorPanel == .lighting)
+            #expect(!results.contains { $0.target == .route(.look(.grading)) })
+        }
+        for term in ["edge detection", "convolution"] {
+            let results = ControlFinderDestination.results(matching: term, on: .iPadOS)
+            #expect(results.first?.target == .route(.look(.grading)))
+        }
+    }
+
     @Test("Search uses titles, descriptions, paths, and synonyms")
     func keywordSearch() {
+        for term in ["strafe", "joystick", "trackball", "pitch yaw roll"] {
+            let view = ControlFinderDestination.results(matching: term, on: .macOS)
+            #expect(view.first?.target == .route(.shape(.space)))
+        }
+
         let fog = ControlFinderDestination.results(matching: "fog", on: .visionOS)
         #expect(fog.contains { $0.target == .route(.look(.atmosphere)) })
 

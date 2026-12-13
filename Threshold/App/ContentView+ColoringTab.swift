@@ -22,11 +22,25 @@ extension ContentView {
     // ═══════════════════════════════════════════════════════════════════════════
     
     var coloringTabContent: some View {
-        VStack(spacing: 0) {
+        @Bindable var navigation = appModel.navigationStore
+        return VStack(spacing: 0) {
+            if currentRoute == .look(.color) {
+                Picker("Color Controls", selection: $navigation.colorPanel) {
+                    ForEach(NavigationStore.ColorPanel.allCases, id: \.self) { panel in
+                        Text(panel.rawValue).tag(panel)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16).padding(.top, 8)
+            }
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 12) {
                     switch currentRoute {
-                    case .look(.color): coloringGradientContent
+                    case .look(.color):
+                        switch navigation.colorPanel {
+                        case .gradients: coloringGradientContent
+                        case .lighting: coloringLightingContent
+                        }
                     case .look(.mapping): coloringMappingContent
                     case .look(.grading): coloringGradingContent
                     default: EmptyView()
@@ -34,6 +48,7 @@ extension ContentView {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
             }
+            .id(navigation.colorPanel)
         }
     }
     
@@ -293,21 +308,11 @@ extension ContentView {
             Label("Post Processing", systemImage: AppIcons.cameraFilters).font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Picker("Post Processing Controls", selection: $postProcessingShowsFilters) {
-                Text("Filters").tag(true)
-                Text("Lighting").tag(false)
-            }
-            .pickerStyle(.segmented)
-
-            if postProcessingShowsFilters {
-                postProcessingFiltersContent
-            } else {
-                postProcessingLightingContent
-            }
+            postProcessingFiltersContent
         }
     }
 
-    private var postProcessingLightingContent: some View {
+    private var coloringLightingContent: some View {
         VStack(spacing: 12) {
             CatalogSliderGroup(rows: [
                 CatalogSliderRow(spec: ControlCatalog.colorSchemeContrast, cache: cache, label: "Contrast", icon: "circle.lefthalf.filled"),

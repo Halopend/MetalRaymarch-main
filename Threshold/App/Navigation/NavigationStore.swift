@@ -210,6 +210,14 @@ final class NavigationStore {
 
     private(set) var state: NavigationState
 
+    /// Shared by the controls and the separate Mac finder. Switching panels
+    /// keeps Color as the current route and doesn't change saved pins.
+    enum ColorPanel: String, CaseIterable {
+        case gradients = "Gradients"
+        case lighting = "Lighting"
+    }
+    var colorPanel: ColorPanel = .gradients
+
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let profile: PlatformProfile
     @ObservationIgnored private let allowsCustomScenes: Bool

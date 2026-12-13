@@ -22,6 +22,7 @@ struct ThresholdiOSApp: App {
 private struct ThresholdiOSRootView: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var placement = HandedControlPlacement()
     @AppStorage("hasCompletedIntroOnboarding") private var hasCompletedIntroOnboarding = false
     @AppStorage("RadialMenu.enabled") private var radialMenuEnabled = false
     // Start phone users on the artwork; iPad keeps its visible side panel.
@@ -245,10 +246,11 @@ private struct ThresholdiOSRootView: View {
                             .padding(.bottom, max(24, safeAreaInsets.bottom + 12))
                     }
                 }
-                .overlay(alignment: .bottomLeading) {
+                .overlay(alignment: placement.isLeading ? .bottomTrailing : .bottomLeading) {
                     LibraryLoadingOverlay(insets: EdgeInsets(
-                        top: 0, leading: max(12, safeAreaInsets.leading + 12),
-                        bottom: max(12, safeAreaInsets.bottom + 8), trailing: 0))
+                        top: 0, leading: placement.isLeading ? 0 : safeAreaInsets.leading + 12,
+                        bottom: max(12, safeAreaInsets.bottom + 8),
+                        trailing: placement.isLeading ? safeAreaInsets.trailing + 12 : 0))
                 }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: appModel.rendererStartupWarmupComplete)
                 .modifier(ThresholdiOSControlsPresentation(
@@ -268,11 +270,11 @@ private struct ThresholdiOSRootView: View {
                 // ignores it but this overlay does not, so adding a safe-area
                 // inset again pushes the control too far down on iPhone and
                 // to mid-screen beside the iPhone Duo's status column.
-                .overlay(alignment: .topTrailing) {
+                .overlay(alignment: placement.isLeading ? .topLeading : .topTrailing) {
                     if !isFormulaEditorPresented && !isShowingControls && !usesSidebarPopouts && !isPhone {
                         controlsToggle
-                            .padding(.top, isPhone ? 4 : 8)
-                            .padding(.trailing, isPhone ? 10 : 16)
+                            .padding(.top, 8)
+                            .padding(placement.edges, 16)
                             .transition(.opacity)
                     }
                 }
@@ -560,6 +562,10 @@ private struct ThresholdiOSRootView: View {
 private struct ThresholdiOSControlsPresentation: ViewModifier {
     @Environment(AppModel.self) private var appModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var placement = HandedControlPlacement()
+    private var controlInset: CGFloat {
+        placement.isLeading ? safeAreaInsets.leading : safeAreaInsets.trailing
+    }
     @State private var sliderPreview = ParameterSliderPreview()
     @State private var phoneControlsExpanded = false
     /// The idle side bar fades away to leave the artwork clear; a tap
@@ -639,19 +645,16 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
         .padding(.horizontal, 8)
         .padding(.bottom, 4)
         .modifier(fading)
-        .environment(\.colorScheme, .dark)
         .opacity(appModel.isAudioReactivityIsolationPreviewActive ? 0 : 1)
     }
 
     @ViewBuilder
     private func sidebarOverlay(_ sidebar: Sidebar) -> some View {
-        // The rail sits in the Duo's status column when there is one (the
-        // trailing safe-area inset), below the status items at its top.
-        let hasStatusColumn = safeAreaInsets.trailing >= HierarchyRail.itemWidth + 8
-        let railColumn = hasStatusColumn ? safeAreaInsets.trailing : HierarchyRail.itemWidth + 12
-        // Without a status column the rail stays clear of the trailing
-        // inset (a landscape iPhone's sensor housing and corners).
-        let edgeInset = hasStatusColumn ? 0 : safeAreaInsets.trailing
+        // Use the Duo's status column only when the rail is on that side.
+        // Otherwise stay inside the safe area, clear of the camera and corners.
+        let hasStatusColumn = !placement.isLeading && controlInset >= HierarchyRail.itemWidth + 8
+        let railColumn = hasStatusColumn ? controlInset : HierarchyRail.itemWidth + 12
+        let edgeInset = hasStatusColumn ? 0 : controlInset
         let popoutWidth = max(1, min(460, sidebar.viewportWidth
                                      - (hasStatusColumn ? 0 : railColumn) - 16))
         let store = appModel.navigationStore
@@ -665,27 +668,7 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
         }
         let openPath = [openRoot, openChild].compactMap { $0 }
 
-        HStack(alignment: .bottom, spacing: 0) {
-            if !openPath.isEmpty {
-                HierarchyPopout(path: openPath, onClose: {
-                    withAnimation(reduceMotion ? nil : MenuChrome.panelSpring) {
-                        isShowingControls = false
-                    }
-                }) {
-                    ThresholdiOSInspectorContent()
-                        .environment(\.parameterSliderPreview, sliderPreview)
-                        // The pop-out is phone-width on both screens.
-                        .environment(\.usesPhoneLayout, true)
-                        .environment(\.usesPopoutControls, true)
-                }
-                .frame(width: popoutWidth)
-                .frame(maxHeight: .infinity)
-                .modifier(ThresholdSliderFocusPresentation(preview: sliderPreview))
-                .padding(.vertical, 8)
-                .padding(.trailing, hasStatusColumn ? 8 : 0)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
-
+        HandedControlRow(alignment: .bottom, spacing: 0) {
             HierarchyRail(
                 groups: [sidebar.hierarchy.workspaceRoots, sidebar.hierarchy.utilityRoots],
                 selectedPath: openPath.map(\.id),
@@ -700,12 +683,31 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
             .padding(.top, hasStatusColumn ? Self.statusItemsClearance : 8)
             .padding(.bottom, 8)
             .modifier(fading)
+        } details: {
+            if !openPath.isEmpty {
+                HierarchyPopout(path: openPath, onClose: {
+                    withAnimation(reduceMotion ? nil : MenuChrome.panelSpring) {
+                        isShowingControls = false
+                    }
+                }) {
+                    ThresholdiOSInspectorContent()
+                        .environment(\.parameterSliderPreview, sliderPreview)
+                        // The pop-out is phone-width on both screens.
+                        .environment(\.usesPhoneLayout, true)
+                        .environment(\.usesPopoutControls, true)
+                }
+                .frame(width: popoutWidth)
+                .frame(maxHeight: .infinity)
+                .padding(.vertical, 8)
+                .padding(placement.edges, hasStatusColumn ? 8 : 0)
+                .transition(.move(edge: placement.edge).combined(with: .opacity))
+            }
         }
-        .padding(.trailing, edgeInset)
-        .environment(\.colorScheme, .dark)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .modifier(ThresholdSliderFocusPresentation(preview: sliderPreview))
+        .padding(placement.edges, edgeInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: placement.isLeading ? .bottomLeading : .bottomTrailing)
         .opacity(appModel.isAudioReactivityIsolationPreviewActive ? 0 : 1)
-        .ignoresSafeArea(.all, edges: .trailing)
+        .ignoresSafeArea(.all, edges: placement.edges)
     }
 
     /// Height the Duo's status items (camera, clock, connectivity) take at
@@ -740,7 +742,7 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                                     }
                                 } label: {
                                     Capsule()
-                                        .fill(Color.white.opacity(0.5))
+                                        .fill(Color.primary.opacity(0.5))
                                         .frame(width: 36, height: 5)
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 24)
@@ -768,20 +770,10 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                             .frame(maxWidth: .infinity)
                             .frame(height: panelHeight, alignment: .top)
                             .padding(.bottom, safeAreaInsets.bottom)
-                            .background {
-                                UnevenRoundedRectangle(
-                                    cornerRadii: RectangleCornerRadii(
-                                        topLeading: 20,
-                                        bottomLeading: 0,
-                                        bottomTrailing: 0,
-                                        topTrailing: 20
-                                    ),
-                                    style: .continuous
-                                )
-                                    .fill(.regularMaterial)
-                                    .ignoresSafeArea(.container, edges: .bottom)
-                            }
-                            .environment(\.colorScheme, .dark)
+                            .controlPanelSurface(
+                                in: UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous),
+                                system: Material.regular, extendsUnder: .bottom
+                            )
                             .shadow(color: .black.opacity(0.18), radius: 16, y: -4)
                             .modifier(ThresholdSliderFocusPresentation(preview: sliderPreview))
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -799,20 +791,16 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                     }
                 }
         } else {
-            content.overlay(alignment: .trailing) {
+            content.overlay(alignment: placement.isLeading ? .leading : .trailing) {
                 if isShowingControls {
                     VStack(spacing: 0) {
-                        HStack {
-                            Text("Controls")
-                                .font(.headline)
-                                .accessibilityAddTraits(.isHeader)
-                            Spacer()
+                        HandedControlRow(spacing: 8) {
                             Button {
                                 withAnimation(reduceMotion ? nil : MenuChrome.panelSpring) {
                                     isShowingControls = false
                                 }
                             } label: {
-                                Image(systemName: "sidebar.right")
+                                Image(systemName: placement.leftHanded ? "sidebar.left" : "sidebar.right")
                                     .font(.system(size: 16, weight: .medium))
                                     .frame(width: 36, height: 36)
                                     .background(.ultraThinMaterial, in: Circle())
@@ -821,9 +809,14 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Hide controls")
                             .help("Hide controls")
+                        } details: {
+                            Text("Controls")
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(.leading, 20)
-                        .padding(.trailing, 8)
+                        .padding(.leading, placement.isLeading ? 8 : 20)
+                        .padding(.trailing, placement.isLeading ? 20 : 8)
                         .padding(.top, max(8, safeAreaInsets.top + 8))
                         .padding(.bottom, 8)
                         Divider()
@@ -833,16 +826,10 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                     .frame(width: widths.ideal)
                     .frame(maxHeight: .infinity)
                     .padding(.bottom, safeAreaInsets.bottom)
-                    // The panel is laid out to the screen edge (see the
-                    // ignoresSafeArea below); inset the controls by hand so
-                    // only the surface runs under trailing chrome such as
-                    // the unfolded iPhone Duo's status column.
-                    .padding(.trailing, safeAreaInsets.trailing)
-                    .background {
-                        Rectangle()
-                            .fill(.regularMaterial)
-                    }
-                    .overlay(alignment: .leading) {
+                    // Extend the material to the edge, keeping controls inside the safe area.
+                    .padding(placement.edges, controlInset)
+                    .controlPanelSurface(in: Rectangle(), system: Material.regular)
+                    .overlay(alignment: placement.isLeading ? .trailing : .leading) {
                         Divider()
                             .ignoresSafeArea(.container, edges: .vertical)
                             .allowsHitTesting(false)
@@ -852,8 +839,8 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                     .ignoresSafeArea(.container, edges: [.top, .bottom])
                     // The iPhone Duo's status column is a trailing inset that
                     // the `.container` region does not cover.
-                    .ignoresSafeArea(.all, edges: .trailing)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .ignoresSafeArea(.all, edges: placement.edges)
+                    .transition(.move(edge: placement.edge).combined(with: .opacity))
                 }
             }
         }

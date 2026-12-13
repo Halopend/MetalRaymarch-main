@@ -540,36 +540,11 @@ extension ContentView {
     }
 
     private var fractalSpaceContent: some View {
-        let rotationEuler = eulerAngles(from: cache.liveWorldRotation)
-
-        return VStack(spacing: 12) {
-#if !os(visionOS)
-            safetyBubbleSection
-#endif
-
-            // (Spherical Inversion + Sphere Projection moved to the Transformations
-            // section → fractalTransformContent, where they show as active cards and
-            // are add-able alongside the warp stack.)
-
-            // ── Detail (Grab Gesture Transform) ──────────────────────────────
-            VStack(spacing: 8) {
-                HStack {
-                    Label("Detail", systemImage: AppIcons.move3d).font(.headline)
-                    Spacer()
-                    Button {
-                        appModel.renderSettings.resetDetailTransform()
-                    } label: {
-                        Label("Reset", systemImage: AppIcons.arrowCounterclockwise)
-                            .font(.caption)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(.orange)
-                    .controlSize(.small)
-                }
-                Text("Orientation and zoom controlled by the grab gesture (both hands pinch).")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                
+        VStack(spacing: 12) {
+            ViewMovementPad()
+            VStack(spacing: 10) {
+                ViewRotationSphere()
+                Divider()
                 HStack {
                     Label("Zoom", systemImage: AppIcons.magnifyingglass).font(.caption)
                     Spacer()
@@ -586,44 +561,33 @@ extension ContentView {
                     enabled: .constant(true),
                     onChanged: {},
                     showToggle: false)
-                
+
                 HStack {
-                    Label("Rotation", systemImage: AppIcons.rotate3d).font(.caption)
-                    Spacer()
-                    Text(String(format: "%.0f° %.0f° %.0f°", rotationEuler.x, rotationEuler.y, rotationEuler.z))
-                        .font(.caption.monospacedDigit())
+                    #if os(visionOS)
+                    Text("Pinch with both hands to rotate and zoom.")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
+                    #endif
+                    Spacer()
+                    Button {
+                        appModel.renderSettings.resetDetailTransform()
+                        cache.liveWorldRotation = appModel.renderSettings.worldRotation
+                        cache.liveDetailScale = 1
+                    } label: {
+                        Label("Reset Rotation & Zoom", systemImage: AppIcons.arrowCounterclockwise)
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.orange)
+                    .controlSize(.small)
                 }
-
-                EffectSliderRow(icon: "arrow.left.and.right", label: "Pitch",
-                    value: Binding(
-                        get: { rotationEuler.x },
-                        set: { newValue in setDetailRotationAxis(0, newValue) }
-                    ), range: -180...180,
-                    enabled: .constant(true),
-                    onChanged: {},
-                    showToggle: false)
-
-                EffectSliderRow(icon: "arrow.clockwise", label: "Yaw",
-                    value: Binding(
-                        get: { rotationEuler.y },
-                        set: { newValue in setDetailRotationAxis(1, newValue) }
-                    ), range: -180...180,
-                    enabled: .constant(true),
-                    onChanged: {},
-                    showToggle: false)
-
-                EffectSliderRow(icon: "arrow.up.and.down", label: "Roll",
-                    value: Binding(
-                        get: { rotationEuler.z },
-                        set: { newValue in setDetailRotationAxis(2, newValue) }
-                    ), range: -180...180,
-                    enabled: .constant(true),
-                    onChanged: {},
-                    showToggle: false)
             }
-            .padding(10)
+            .padding(12)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.06)))
+
+            #if !os(visionOS)
+            safetyBubbleSection
+            #endif
         }
     }
 
@@ -1550,57 +1514,6 @@ extension ContentView {
         appModel.renderSettings.detailScale = clamped
         appModel.renderSettings.targetDetailScale = clamped
         cache.liveDetailScale = clamped
-    }
-
-    private func setDetailRotationEuler(_ eulerDegrees: SIMD3<Float>) {
-        let q = quaternionFromEulerDegrees(eulerDegrees)
-        appModel.renderSettings.worldRotation = q
-        appModel.renderSettings.targetWorldRotation = q
-        cache.liveWorldRotation = q
-    }
-
-    /// Set one Detail-rotation axis. Samples the LIVE quaternion at set-time:
-    /// composing from the 0.5 s-stale `cache.liveWorldRotation` mirror made a
-    /// drag after a grab rotation revert the gesture's yaw/roll with a visible
-    /// snap-back (M32).
-    private func setDetailRotationAxis(_ axis: Int, _ value: Float) {
-        var e = eulerAngles(from: appModel.renderSettings.worldRotation)
-        e[axis] = value
-        setDetailRotationEuler(e)
-    }
-    
-    /// Extract Euler angles (degrees) from a quaternion for display.
-    private func eulerAngles(from q: simd_quatf) -> SIMD3<Float> {
-        let sinP = 2.0 * (q.real * q.imag.y - q.imag.z * q.imag.x)
-        let pitch: Float
-        if abs(sinP) >= 1 {
-            pitch = copysign(.pi / 2, sinP)
-        } else {
-            pitch = asin(sinP)
-        }
-        let sinYCosP = 2.0 * (q.real * q.imag.z + q.imag.x * q.imag.y)
-        let cosYCosP = 1.0 - 2.0 * (q.imag.y * q.imag.y + q.imag.z * q.imag.z)
-        let yaw = atan2(sinYCosP, cosYCosP)
-        let sinRCosP = 2.0 * (q.real * q.imag.x + q.imag.y * q.imag.z)
-        let cosRCosP = 1.0 - 2.0 * (q.imag.x * q.imag.x + q.imag.y * q.imag.y)
-        let roll = atan2(sinRCosP, cosRCosP)
-        let toDeg: Float = 180.0 / .pi
-        return SIMD3<Float>(pitch * toDeg, yaw * toDeg, roll * toDeg)
-    }
-
-    /// Build quaternion from Euler angles in degrees using the same convention
-    /// as eulerAngles(from:): x=pitch(Y-axis), y=yaw(Z-axis), z=roll(X-axis).
-    private func quaternionFromEulerDegrees(_ euler: SIMD3<Float>) -> simd_quatf {
-        let toRad: Float = .pi / 180.0
-        let pitchY = euler.x * toRad
-        let yawZ = euler.y * toRad
-        let rollX = euler.z * toRad
-
-        let qx = simd_quatf(angle: rollX, axis: SIMD3<Float>(1, 0, 0))
-        let qy = simd_quatf(angle: pitchY, axis: SIMD3<Float>(0, 1, 0))
-        let qz = simd_quatf(angle: yawZ, axis: SIMD3<Float>(0, 0, 1))
-
-        return (qz * qy * qx).normalized
     }
 }
 

@@ -17,7 +17,7 @@ struct ColorConfig: Codable, Equatable, Sendable {
     var colorMix: Float = 0.5              // 0.0 - 1.0
     var colorIterations: Float = 8.0   // 4.0 - 16.0 (matches runtime default; was 5.0)
     var colorSchemeSaturation: Float = 1.7 // 0.0 - 3.0
-    var colorSchemeContrast: Float = 1.08  // 0.75 - 1.5
+    var colorSchemeContrast: Float = ControlCatalog.colorSchemeContrast.defaultValue
     var colorSchemeGamma: Float = 0.85     // 0.2 - 2.0
     var colorSchemeVibrance: Float = 0.8   // 0.0 - 1.0
     var colorSchemeCurve: Float = 0.0      // -1.0 - 1.0
@@ -58,7 +58,8 @@ struct ColorConfig: Codable, Equatable, Sendable {
         colorMix = try c.decodeIfPresent(Float.self, forKey: .colorMix) ?? 0.5
         colorIterations = try c.decodeIfPresent(Float.self, forKey: .colorIterations) ?? 8.0
         colorSchemeSaturation = try c.decodeIfPresent(Float.self, forKey: .colorSchemeSaturation) ?? 1.7
-        colorSchemeContrast = try c.decodeIfPresent(Float.self, forKey: .colorSchemeContrast) ?? 1.08
+        colorSchemeContrast = try c.decodeIfPresent(Float.self, forKey: .colorSchemeContrast)
+            ?? ControlCatalog.colorSchemeContrast.defaultValue
         colorSchemeGamma = try c.decodeIfPresent(Float.self, forKey: .colorSchemeGamma) ?? 0.85
         colorSchemeVibrance = try c.decodeIfPresent(Float.self, forKey: .colorSchemeVibrance) ?? 0.8
         colorSchemeCurve = try c.decodeIfPresent(Float.self, forKey: .colorSchemeCurve) ?? 0.0

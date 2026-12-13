@@ -90,6 +90,42 @@ struct AnimationKeyframeBatchTests {
         }
     }
 
+    @Test("A sphere drag stays composed with moving animation keyframes until reset")
+    func sphereDuringPlayback() {
+        let settings = RenderSettings()
+        settings.isAnimationPlaying = true
+        settings.applyAnimationKeyframeBatch(makeBatch())
+        let roll = simd_quatf(angle: 0.7, axis: SIMD3(0, 0, 1))
+        _ = settings.rotateView(by: roll)
+        settings.interpolateToTargets(deltaTime: 0.1)
+        let next = simd_quatf(angle: 0.3, axis: SIMD3(1, 0, 0))
+        settings.applyAnimationKeyframeBatch(makeBatch(worldRotation: next))
+        #expect(simd_distance(settings.worldRotation.vector, (roll * next).vector) < 1e-5)
+        settings.endViewRotation()
+        settings.resetDetailTransform()
+        settings.applyAnimationKeyframeBatch(makeBatch(worldRotation: next))
+        #expect(simd_distance(settings.worldRotation.vector, next.vector) < 1e-5)
+    }
+
+    @Test("The View pad carries travel across keyframes without overwriting position gestures")
+    func movementDuringPlayback() {
+        let settings = RenderSettings()
+        settings.isAnimationPlaying = true
+        let batch = makeBatch(detailScale: 1)
+        settings.setViewMovement(ViewMovement(SIMD2(0, -1)))
+        for _ in 0..<60 {
+            settings.applyAnimationKeyframeBatch(batch)
+            settings.interpolateToTargets(deltaTime: 1.0 / 60)
+        }
+        #expect(abs(settings.position.z - batch.position.z - 4 * ViewMovement.baseSpeed) < 0.00001)
+        #expect(settings.manualOffsetPosition == .zero)
+        settings.setViewMovement(.centered)
+        settings.commitAnimationOffsetsToTargets()
+        #expect(settings.targetPosition == settings.position)
+        settings.applyAnimationKeyframeBatch(batch)
+        #expect(settings.position == batch.position)
+    }
+
     @Test("A grab gesture composes onto animated rotation and zoom instead of being stomped")
     func rotationAndZoomOverrideComposition() {
         let settings = RenderSettings()

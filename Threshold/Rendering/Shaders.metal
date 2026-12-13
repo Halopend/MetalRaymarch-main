@@ -24,4 +24,5 @@
 #include "Shaders/Post/MetalFXResolve.h"
 #include "Shaders/Temporal/MotionVectors.h"
 #include "Shaders/Overlays/SpatialRadialMenu.h"
+#include "Shaders/Overlays/TransformGroupPreview.h"
 #endif

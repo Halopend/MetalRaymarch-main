@@ -58,6 +58,33 @@ extension EnvironmentValues {
     }
 }
 
+/// A dominant hand selects a physical edge, regardless of reading direction.
+struct HandedControlPlacement: DynamicProperty {
+    @AppStorage("leftHandedMode") private(set) var leftHanded = false
+    @Environment(\.layoutDirection) private var direction
+
+    var isLeading: Bool { leftHanded == (direction == .leftToRight) }
+    var edge: Edge { isLeading ? .leading : .trailing }
+    var edges: Edge.Set { isLeading ? .leading : .trailing }
+}
+
+/// Swap only the columns. Preserve text direction and drag coordinates inside them.
+struct HandedControlRow<Control: View, Details: View>: View {
+    private var placement = HandedControlPlacement()
+    var alignment: VerticalAlignment = .center
+    var spacing: CGFloat = 16
+    @ViewBuilder let control: Control
+    @ViewBuilder let details: Details
+
+    var body: some View {
+        HStack(alignment: alignment, spacing: spacing) {
+            if placement.isLeading { control }
+            details
+            if !placement.isLeading { control }
+        }
+    }
+}
+
 /// Whether the window is phone-sized, so the controls use the phone
 /// presentation (bottom sheet, scrolling navigation, stacked rows).
 ///

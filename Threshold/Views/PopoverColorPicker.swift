@@ -331,7 +331,7 @@ private struct HSV: Equatable {
     }
 }
 
-private enum ColorHex {
+enum ColorHex {
     static func string(from rgb: SIMD3<Float>) -> String {
         let c = simd_clamp(rgb, SIMD3(repeating: 0), SIMD3(repeating: 1))
         return String(format: "#%02X%02X%02X",
@@ -348,7 +348,7 @@ private enum ColorHex {
     }
 }
 
-private extension Color {
+extension Color {
     init(rgb: SIMD3<Float>) {
         let c = simd_clamp(rgb, SIMD3(repeating: 0), SIMD3(repeating: 1))
         self.init(red: Double(c.x), green: Double(c.y), blue: Double(c.z))

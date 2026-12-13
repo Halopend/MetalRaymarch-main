@@ -286,7 +286,7 @@ enum ParameterCatalog {
 
         routedDescriptor(
             ControlCatalog.saturation,
-            placement: .presented(route: .look(.grading), section: "Color Grade", order: 0, presentations: .all),
+            placement: .presented(route: .look(.color), section: "Color Grade", order: 0, presentations: .all),
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
             ui: UIBinding.cached({ \.color.colorSchemeSaturation },
                 commit: { $0.commitColorSchemeSaturation() })),
@@ -660,57 +660,57 @@ enum ParameterCatalog {
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeContrast,
-            route: .look(.grading), section: "Color Grade", order: 1,
+            route: .look(.color), section: "Color Grade", order: 1,
             ui: { \.color.colorSchemeContrast }, settings: \.colorSchemeContrast
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeVibrance,
-            route: .look(.grading), section: "Color Grade", order: 2,
+            route: .look(.color), section: "Color Grade", order: 2,
             ui: { \.color.colorSchemeVibrance }, settings: \.colorSchemeVibrance
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeCurve,
-            route: .look(.grading), section: "Color Grade", order: 3,
+            route: .look(.color), section: "Color Grade", order: 3,
             ui: { \.color.colorSchemeCurve }, settings: \.colorSchemeCurve
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeShadows,
-            route: .look(.grading), section: "Color Grade", order: 4,
+            route: .look(.color), section: "Color Grade", order: 4,
             ui: { \.color.colorSchemeShadows }, settings: \.colorSchemeShadows
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeHighlights,
-            route: .look(.grading), section: "Color Grade", order: 5,
+            route: .look(.color), section: "Color Grade", order: 5,
             ui: { \.color.colorSchemeHighlights }, settings: \.colorSchemeHighlights
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeGamma,
-            route: .look(.grading), section: "Color Grade", order: 6,
+            route: .look(.color), section: "Color Grade", order: 6,
             ui: { \.color.colorSchemeGamma }, settings: \.colorSchemeGamma
         ),
         staticDescriptor(
             ControlCatalog.lightingSoftness,
-            route: .look(.grading), section: "Lighting Finish", order: 0,
+            route: .look(.color), section: "Lighting Finish", order: 0,
             ui: { \.color.lightingSoftness }, settings: \.lightingSoftness
         ),
         staticDescriptor(
             ControlCatalog.cellShadingLevels,
-            route: .look(.grading), section: "Lighting Finish", order: 1,
+            route: .look(.color), section: "Lighting Finish", order: 1,
             ui: { \.color.cellShadingLevels }, settings: \.cellShadingLevels
         ),
         staticDescriptor(
             ControlCatalog.aoStrength,
-            route: .look(.grading), section: "Lighting Finish", order: 2,
+            route: .look(.color), section: "Lighting Finish", order: 2,
             ui: { \.color.aoStrength }, settings: \.aoStrength
         ),
         staticDescriptor(
             ControlCatalog.tonemapStrength,
-            route: .look(.grading), section: "Lighting Finish", order: 3,
+            route: .look(.color), section: "Lighting Finish", order: 3,
             ui: { \.color.tonemapStrength }, settings: \.tonemapStrength
         ),
         staticDescriptor(
             ControlCatalog.vignetteStrength,
-            route: .look(.grading), section: "Lighting Finish", order: 4,
+            route: .look(.color), section: "Lighting Finish", order: 4,
             ui: { \.color.vignetteStrength }, settings: \.vignetteStrength
         ),
         staticDescriptor(

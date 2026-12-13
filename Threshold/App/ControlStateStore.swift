@@ -73,11 +73,16 @@ final class ControlStateStore {
     /// the complete Transformations screen (lesson guide, every card, and every
     /// disclosure). Structural edits bump `spaceWarpStructureRevision`; live slider
     /// bindings read this mirror directly and keep their own native interaction state.
-    @ObservationIgnored private(set) var spaceWarpStack: [SpaceWarpOpValue] = []
+    @ObservationIgnored private(set) var spaceWarpStack: [SpaceWarpOpValue] = [] {
+        didSet { spaceWarpPreviewRevision &+= 1 }
+    }
+    /// Only the small grid views subscribe to edits within the current stack.
+    private(set) var spaceWarpPreviewRevision = 0
     private(set) var spaceWarpStructureRevision = 0
 
     // === SAVED CUSTOM GRADIENTS (isolated in GradientLibrary to avoid observation cross-talk) ===
     let gradientLibrary = GradientLibrary()
+    let transformGroupLibrary = TransformGroupLibrary()
 
     func deleteSavedGradient(at index: Int) {
         guard index >= 0 && index < gradientLibrary.savedCustomGradients.count else { return }
@@ -359,7 +364,9 @@ final class ControlStateStore {
     /// `updateSpaceWarpOp` and intentionally avoid the revision bump.
     func replaceSpaceWarpStack(_ updated: [SpaceWarpOpValue]) {
         guard let settings else { return }
-        let old = spaceWarpStack
+        // Map music against the renderer's current order, even if a scene
+        // changed while a menu was open and the editor mirror is still stale.
+        let old = settings.spaceWarpStack
         // Commit through the setter first (it truncates over-cap imports to
         // the GPU ABI) and mirror the POST-TRUNCATION truth, so the cache can
         // never diverge from what the renderer will execute.
@@ -377,10 +384,9 @@ final class ControlStateStore {
         if remapped != settings.musicReactiveMappings {
             settings.musicReactiveMappings = remapped
         }
+        let structureChanged = !Self.hasSameSpaceWarpStructure(spaceWarpStack, committed)
         spaceWarpStack = committed
-        if !Self.hasSameSpaceWarpStructure(old, committed) {
-            spaceWarpStructureRevision &+= 1
-        }
+        if structureChanged { spaceWarpStructureRevision &+= 1 }
     }
 
     /// Follow slot-indexed music mappings across a stack structure edit:
@@ -460,6 +466,7 @@ final class ControlStateStore {
                 && left.groupID == right.groupID
                 && left.groupIterations == right.groupIterations
                 && left.groupMode == right.groupMode
+                && left.groupName == right.groupName
         }
     }
 

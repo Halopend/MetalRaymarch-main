@@ -276,12 +276,8 @@ extension ContentView {
             platformSection
 #endif
 
-            // Phone edge controls work from either side, so handedness is not
-            // a meaningful iPhone setting. It remains available where hand
-            // tracking or asymmetric launchers actually use it.
-            if !usesPhoneWorkspaceLayout {
-                handednessSection
-            }
+            ControlPanelBackgroundSection()
+            handednessSection
 
             // Text size — Dynamic Type for the menu. visionOS only: Mac/iPad
             // already honor the system text-size setting, so an in-app knob would
@@ -529,9 +525,9 @@ extension ContentView {
                 Label("Left",  systemImage: AppIcons.handRaisedFingersSpread).tag(true)
             }
             .pickerStyle(.segmented)
-            Text("Choose your dominant hand.")
+            Text("The movement pad and rotation sphere appear on this side in View.")
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)

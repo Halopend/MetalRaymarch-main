@@ -529,7 +529,6 @@ final class ViewportRenderer {
     private static let mouseRotationSpeed: Float = 0.006
     private static let mousePanSpeed: Float = 0.003
     private static let scrollZoomSpeed: Float = 0.035
-    private static let keyboardMoveSpeed: Float = 1.6
 
     private let device: MTLDevice
     private let metalLayer: CAMetalLayer
@@ -2308,7 +2307,6 @@ final class ViewportRenderer {
         var zoomed = false
 
         let gestureSensitivity = max(GestureDefaults.gestureSensitivity / 10.0, 0.1)
-        let translationSensitivity = GestureDefaults.translationSensitivity
 
         if simd_length_squared(input.orbitDelta) > 0 {
             let yawAngle = -input.orbitDelta.x * Self.mouseRotationSpeed * gestureSensitivity
@@ -2326,14 +2324,14 @@ final class ViewportRenderer {
             zoomed = true
         }
 
-        let zoomCompensation = simd_clamp(1.0 / pow(max(targetDetailScale, 0.01), 0.3), 0.5, 2.0)
+        let translationScale = ViewMovement.translationScale(detailScale: targetDetailScale)
 
         if simd_length_squared(input.panDelta) > 0 {
-            let panScale = Self.mousePanSpeed * translationSensitivity * zoomCompensation
+            let panScale = Self.mousePanSpeed * translationScale
             positionDelta += SIMD3<Float>(input.panDelta.x * panScale, -input.panDelta.y * panScale, 0)
         }
 
-        let moveStep = Float(deltaTime) * Self.keyboardMoveSpeed * translationSensitivity * zoomCompensation
+        let moveStep = Float(deltaTime) * ViewMovement.baseSpeed * translationScale
         if input.isShiftPressed {
             if input.heldKeys.contains(.forward) {
                 positionDelta.y += moveStep

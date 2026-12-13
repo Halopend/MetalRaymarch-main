@@ -45,6 +45,7 @@ struct ControlFinderDestination: Identifiable {
     let searchKeywords: [String]
     let requiredCapabilities: PlatformCapability
     let target: AppNavigationTarget
+    let colorPanel: NavigationStore.ColorPanel?
 
     var path: String { pathComponents.joined(separator: " › ") }
 
@@ -57,7 +58,8 @@ struct ControlFinderDestination: Identifiable {
         icon: String,
         searchKeywords: [String] = [],
         requiredCapabilities: PlatformCapability = [],
-        target: AppNavigationTarget
+        target: AppNavigationTarget,
+        colorPanel: NavigationStore.ColorPanel? = nil
     ) {
         self.id = id ?? target.stableID
         self.title = title
@@ -68,6 +70,13 @@ struct ControlFinderDestination: Identifiable {
         self.searchKeywords = searchKeywords
         self.requiredCapabilities = requiredCapabilities
         self.target = target
+        self.colorPanel = colorPanel
+    }
+
+    @MainActor
+    func activate(in navigation: NavigationStore) -> AppCommand? {
+        if let colorPanel { navigation.colorPanel = colorPanel }
+        return navigation.activate(target)
     }
 
     func isAvailable(on profile: PlatformProfile) -> Bool {
@@ -118,8 +127,8 @@ struct ControlFinderDestination: Identifiable {
         ),
         destination(
             ShapeRailSection.space,
-            description: "Adjust the platform, zoom, orientation, and spatial detail.",
-            keywords: ["platform", "zoom", "rotation", "detail", "view", "space"]
+            description: "Move forward or backward, strafe, zoom, and rotate the view.",
+            keywords: ["move", "movement", "pad", "joystick", "top speed", "travel speed", "camera", "forward", "back", "strafe", "zoom", "rotation", "trackball", "pitch", "yaw", "roll", "detail", "view", "space"]
         ),
         destination(
             ShapeRailSection.transformations,
@@ -150,6 +159,18 @@ struct ControlFinderDestination: Identifiable {
             description: "Choose, save, and edit gradient colors.",
             keywords: ["gradient", "palette", "colour", "color stops", "preset"]
         ),
+        ControlFinderDestination(
+            id: "look.Color.lighting",
+            title: "Lighting",
+            category: .look,
+            pathComponents: [WorkspaceRoot.look.displayName, VisualizationsRailSection.color.title, "Lighting"],
+            description: "Adjust contrast, color grading, shading, and tonemapping.",
+            icon: "sun.max",
+            searchKeywords: ["grade", "contrast", "saturation", "gamma", "midtone curve", "vibrance", "shadows",
+                             "highlights", "softness", "toon", "cell shading", "ambient occlusion", "filmic", "tonemap", "vignette"],
+            target: .route(.look(.color)),
+            colorPanel: .lighting
+        ),
         destination(
             VisualizationsRailSection.mapping,
             description: "Choose how fractal distance and orbit data map into the gradient.",
@@ -157,8 +178,8 @@ struct ControlFinderDestination: Identifiable {
         ),
         destination(
             VisualizationsRailSection.grading,
-            description: "Apply scene-level grading, tonemapping, shading, and Canny-style output-space edge detection.",
-            keywords: ["post processing", "grade", "contrast", "saturation", "gamma", "vibrance", "shadows", "highlights", "toon", "cell shading", "ambient occlusion", "filmic", "tonemap", "vignette", "edge", "outline", "contour"]
+            description: "Apply edge detection or a convolution filter to the rendered image.",
+            keywords: ["post processing", "filter", "canny", "edge", "outline", "contour", "convolution", "kernel"]
         ),
         destination(
             VisualizationsRailSection.motion,
@@ -229,8 +250,8 @@ struct ControlFinderDestination: Identifiable {
         // Settings
         settingsDestination(
             .display,
-            description: "Configure handedness, text, touch feedback, and the platform.",
-            keywords: ["appearance", "handedness", "text size", "touch indicators", "launcher", "custom scenes"]
+            description: "Choose the panel background, handedness, text size, and touch feedback.",
+            keywords: ["appearance", "panel background", "background color", "background colour", "theme", "handedness", "text size", "touch indicators", "launcher", "custom scenes"]
         ),
         settingsDestination(
             .sharing,
@@ -300,16 +321,18 @@ struct ControlFinderDestination: Identifiable {
             metadata = (descriptor.name, descriptor.icon, .command(descriptor.command))
         }
 
+        let colorPanel: NavigationStore.ColorPanel? = route == .look(.color) ? .lighting : nil
         return ControlFinderDestination(
             id: "control.\(semantic.id.rawValue)",
             title: metadata.name,
             category: category(for: route),
-            pathComponents: [route.workspaceRoot?.displayName ?? "Workflow", route.title, section],
+            pathComponents: [route.workspaceRoot?.displayName ?? "Workflow", route.title, colorPanel?.rawValue ?? section],
             description: "Open the full controls for \(metadata.name).",
             icon: metadata.icon,
             searchKeywords: [section, route.title, semantic.id.rawValue],
             requiredCapabilities: semantic.requiredPlatformCapabilities,
-            target: metadata.target
+            target: metadata.target,
+            colorPanel: colorPanel
         )
     }
 
@@ -440,7 +463,8 @@ struct ControlFinderDestination: Identifiable {
             icon: section.icon,
             searchKeywords: keywords,
             requiredCapabilities: requiredCapabilities,
-            target: .route(.look(section))
+            target: .route(.look(section)),
+            colorPanel: section == .color ? .gradients : nil
         )
     }
 

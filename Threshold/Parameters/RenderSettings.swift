@@ -125,6 +125,8 @@ struct RenderPlaybackState: Sendable {
     var manualOffsetSphereRadius: Float = 0.0
     var manualOffsetFractalScale: Float = 0.0
     var manualOffsetPosition: SIMD3<Float> = .zero
+    /// Pad travel is integrated directly. Other position gestures still use the spring.
+    var viewTravel = SIMD3<Float>.zero
     /// Gesture override of zoom during animation, added to the scene's animated base:
     /// effective = animationBaseDetailScale + manualOffsetDetailScale. 0 == no override.
     var manualOffsetDetailScale: Float = 0.0
@@ -162,6 +164,49 @@ struct RenderPlaybackState: Sendable {
     var audioOffsetFormulaParams: [Float] = Array(repeating: 0.0, count: 16)
 }
 
+/// Pad displacement uses screen coordinates. Hold the thumb at its drawn
+/// position while the outer part of the travel progressively adds speed.
+struct ViewMovement: Equatable, Sendable {
+    static let centered = ViewMovement(.zero)
+    static let baseSpeed: Float = 1.6
+    static let speedOptions = [1, 2, 4, 8, 16]
+    static let defaultMultiplier = 4
+
+    let offset: SIMD2<Float>
+    private let gain: Float
+    var speedMultiplier: Float { min(1, simd_length(offset)) * gain }
+
+    init(_ displacement: SIMD2<Float>, topSpeed: Int = Self.defaultMultiplier) {
+        let radius = simd_length(displacement)
+        let deadZone: Float = 0.055
+        guard radius.isFinite, radius > deadZone else {
+            offset = .zero
+            gain = 1
+            return
+        }
+        let travel = (min(1, radius) - deadZone) / (1 - deadZone)
+        offset = displacement * (travel / radius)
+
+        // Keep the first quarter identical at every setting for fine positioning.
+        let ramp = max(0, (travel - 0.25) / 0.75)
+        let limit = Self.speedOptions.contains(topSpeed) ? topSpeed : Self.defaultMultiplier
+        gain = 1 + Float(limit - 1) * ramp * ramp
+    }
+
+    /// Mouse, keyboard and pad travel use the same zoom compensation.
+    static func translationScale(detailScale: Float) -> Float {
+        GestureDefaults.translationSensitivity * simd_clamp(1 / pow(max(detailScale, 0.01), 0.3), 0.5, 2)
+    }
+
+    func sceneDelta(back: SIMD2<Float>, detailScale: Float, deltaTime: Float) -> SIMD3<Float> {
+        // The camera stays fixed. Translate the scene opposite the requested
+        // travel, independent of the fractal's own rotation.
+        let right = SIMD2(back.y, -back.x)
+        let delta = -(offset.x * right + offset.y * back)
+        return SIMD3(delta.x, 0, delta.y) * (Self.baseSpeed * gain * Self.translationScale(detailScale: detailScale) * deltaTime)
+    }
+}
+
 /// Transient per-frame evaluation state: smoothing targets and velocities,
 /// cycle phases, orbit motion, scene-transition easing, audio levels. None of
 /// it is authored or persisted; it is advanced once per frame by the evaluator
@@ -196,6 +241,9 @@ struct FrameDynamics {
     var targetSphereRadius: Float = 0.5
     var targetFractalScale: Float = 2.8
     var targetPosition: SIMD3<Float> = SIMD3<Float>(0.1, 0.1, 0.1)
+    var viewMovement = ViewMovement.centered
+    var isViewRotating = false
+    var viewBack = SIMD2<Float>(0, 1)
     var targetWorldRotation: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
     var targetDetailScale: Float = 1.0
     var velocityMinDistance: Float = 0.0
@@ -347,6 +395,9 @@ final class RenderSettings: @unchecked Sendable {
                     _sceneLoadGeneration &+= 1
                     _orbitEnabled = false
                     dynamics.orbitVelocity = .zero
+                    dynamics.viewMovement = .centered
+                    dynamics.isViewRotating = false
+                    playback.viewTravel = .zero
                 }
             }
             return try body()
@@ -2870,6 +2921,30 @@ final class RenderSettings: @unchecked Sendable {
         set { withLock { dynamics.targetPosition = newValue } }
     }
 
+    func setViewMovement(_ movement: ViewMovement) {
+        withLock { dynamics.viewMovement = movement }
+    }
+
+    /// Compose in screen space against the current renderer pose, even if a
+    /// grab, orbit or keyframe has moved it since the last control refresh.
+    func rotateView(by delta: simd_quatf) -> simd_quatf {
+        withLock {
+            dynamics.isViewRotating = true
+            dynamics.sceneTransitionActive = false
+            let rotation = (delta * authored.geometry.worldRotation).normalized
+            authored.geometry.worldRotation = rotation
+            dynamics.targetWorldRotation = rotation
+            if playback.isAnimationPlaying {
+                playback.manualRotationOffset = (rotation * playback.animationBaseWorldRotation.inverse).normalized
+            }
+            return rotation
+        }
+    }
+
+    func endViewRotation() {
+        withLock { dynamics.isViewRotating = false }
+    }
+
     var animationActivityFactor: Float {
         get { withLock { dynamics.animationActivityFactor } }
     }
@@ -3082,9 +3157,13 @@ final class RenderSettings: @unchecked Sendable {
         set { withLock { _sceneWorldOffset = newValue } }
     }
     private var _orbitCameraPosition = SIMD3<Float>(0, 0, 3)
-    var orbitCameraPosition: SIMD3<Float> {
-        get { withLock { _orbitCameraPosition } }
-        set { withLock { _orbitCameraPosition = newValue } }
+    func updateViewPose(position: SIMD3<Float>, back: SIMD2<Float>) {
+        withLock {
+            _orbitCameraPosition = position
+            // Keep the last horizontal heading while looking straight up or down.
+            let length = simd_length(back)
+            if length.isFinite && length > 0.001 { dynamics.viewBack = back / length }
+        }
     }
     private var _orbitEnabled = false
     private var _orbitSpeed: Float = 0.15
@@ -3337,7 +3416,7 @@ final class RenderSettings: @unchecked Sendable {
             authored.quality.values.baseMaxRaySteps = clamped
             _maxRaySteps = clamped
         }
-        authored.geometry.position = batch.position
+        authored.geometry.position = batch.position + playback.viewTravel
 
         // Rotation/zoom: store the scene value as the base, compose the
         // gesture override on top, write the composed result.
@@ -3413,7 +3492,7 @@ final class RenderSettings: @unchecked Sendable {
         dynamics.targetFoldingLimit = batch.foldingLimit + playback.manualOffsetFoldingLimit + playback.audioOffsetFoldingLimit
         dynamics.targetSphereRadius = batch.sphereRadius + playback.manualOffsetSphereRadius + playback.audioOffsetSphereRadius
         dynamics.targetFractalScale = batch.fractalScale + playback.manualOffsetFractalScale + playback.audioOffsetFractalScale
-        dynamics.targetPosition = batch.position + playback.manualOffsetPosition
+        dynamics.targetPosition = authored.geometry.position + playback.manualOffsetPosition
     }
 
     /// Called by Renderer every frame to smoothly interpolate current values toward targets.
@@ -3442,7 +3521,8 @@ final class RenderSettings: @unchecked Sendable {
                 }
                 // Same centre rotation channel as dragging. Pause while direct
                 // manipulation, playback or a scene transition owns the transform.
-                if _orbitEnabled && !playback.isAnimationPlaying && !dynamics.isGeometryGestureActive && !dynamics.sceneTransitionActive {
+                if _orbitEnabled && !playback.isAnimationPlaying && !dynamics.isGeometryGestureActive
+                    && !dynamics.isViewRotating && !dynamics.sceneTransitionActive {
                     let dt = max(0, min(0.1, deltaTime)) * dynamics.animationActivityFactor
                     if _orbitBeatReactive {
                         if dynamics.beatIntensity < 0.1 { dynamics.orbitBeatLatched = false }
@@ -3480,6 +3560,18 @@ final class RenderSettings: @unchecked Sendable {
             // Guard against bad deltaTime values that could cause instability
             let clampedDT = max(0.001, min(0.1, deltaTime))  // 10ms to 100ms range
 
+            // Integrate a held stick once per scene frame. Moving both ends of
+            // the spring preserves other input without adding coast on release.
+            let moving = dynamics.viewMovement != .centered
+            if moving {
+                let delta = dynamics.viewMovement.sceneDelta(back: dynamics.viewBack,
+                                                            detailScale: dynamics.targetDetailScale,
+                                                            deltaTime: clampedDT)
+                authored.geometry.position += delta
+                dynamics.targetPosition += delta
+                if playback.isAnimationPlaying { playback.viewTravel += delta }
+            }
+
             // ═══════════════════════════════════════════════════════════════════════════
             // INFINITE ZOOM — continuous multiplicative descent on the zoom channel.
             // Advances the detailScale *target*; the smoothing below (exp-lerp when
@@ -3515,13 +3607,14 @@ final class RenderSettings: @unchecked Sendable {
             // as the source of truth. This prevents "sticky" gesture perturbations
             // that cause flickering when the user stops touching.
             // ═══════════════════════════════════════════════════════════════════════════
-            if playback.isAnimationPlaying && !dynamics.isGeometryGestureActive && !_isMenuInteractionActive {
+            if playback.isAnimationPlaying && !dynamics.isGeometryGestureActive && !dynamics.isViewRotating && !_isMenuInteractionActive {
                 let decayRate: Float = 1.0 - exp(-6.0 * clampedDT)  // ~6Hz half-life
                 playback.manualOffsetMinDistance   *= (1.0 - decayRate)
                 playback.manualOffsetFoldingLimit  *= (1.0 - decayRate)
                 playback.manualOffsetSphereRadius  *= (1.0 - decayRate)
                 playback.manualOffsetFractalScale  *= (1.0 - decayRate)
                 playback.manualOffsetPosition      *= (1.0 - decayRate)
+                if !moving { playback.viewTravel *= (1.0 - decayRate) }
                 playback.manualOffsetGlowIntensity *= (1.0 - decayRate)
                 playback.manualOffsetBloomStrength *= (1.0 - decayRate)
                 playback.manualOffsetFogIntensity  *= (1.0 - decayRate)
@@ -3542,6 +3635,7 @@ final class RenderSettings: @unchecked Sendable {
                 if abs(playback.manualOffsetSphereRadius) < 1e-5 { playback.manualOffsetSphereRadius = 0 }
                 if abs(playback.manualOffsetFractalScale) < 1e-5 { playback.manualOffsetFractalScale = 0 }
                 if simd_length_squared(playback.manualOffsetPosition) < 1e-10 { playback.manualOffsetPosition = .zero }
+                if simd_length_squared(playback.viewTravel) < 1e-10 { playback.viewTravel = .zero }
                 if abs(playback.manualOffsetGlowIntensity) < 1e-5 { playback.manualOffsetGlowIntensity = 0 }
                 if abs(playback.manualOffsetBloomStrength) < 1e-5 { playback.manualOffsetBloomStrength = 0 }
                 if abs(playback.manualOffsetFogIntensity) < 1e-5 { playback.manualOffsetFogIntensity = 0 }
@@ -3844,6 +3938,7 @@ final class RenderSettings: @unchecked Sendable {
             playback.manualOffsetSphereRadius = 0.0
             playback.manualOffsetFractalScale = 0.0
             playback.manualOffsetPosition = .zero
+            playback.viewTravel = .zero
             playback.manualOffsetGlowIntensity = 0.0
             playback.manualOffsetBloomStrength = 0.0
             playback.manualOffsetFogIntensity = 0.0
@@ -3880,6 +3975,7 @@ final class RenderSettings: @unchecked Sendable {
             playback.manualOffsetSphereRadius = 0.0
             playback.manualOffsetFractalScale = 0.0
             playback.manualOffsetPosition = .zero
+            playback.viewTravel = .zero
             playback.manualOffsetGlowIntensity = 0.0
             playback.manualOffsetBloomStrength = 0.0
             playback.manualOffsetFogIntensity = 0.0

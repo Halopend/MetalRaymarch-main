@@ -1,0 +1,147 @@
+import Testing
+import simd
+@testable import Threshold
+
+@Suite("Individual and saved group grid previews")
+struct TransformGroupPreviewTests {
+    @Test("Every catalog default has a finite, nontrivial preview matching its new stack entry")
+    func catalog() async throws {
+        let renderer = TransformGroupPreviewRenderer.shared
+        for kind in SpaceWarpKind.allCases {
+            let op = SpaceWarpOpValue(kind: kind)
+            let grid = await renderer.grid(for: .single(op))
+            let preview = try #require(grid, "\(kind)")
+            #expect(!preview.unchanged, "\(kind)")
+            #expect(preview.result.allSatisfy { simd_length_squared($0).isFinite }, "\(kind)")
+            let inserted = await renderer.grid(for: [SpaceWarpOpValue(kind: kind)])
+            #expect(inserted?.result == preview.result, "\(kind)")
+        }
+    }
+
+    @Test("A child shows its own settings exactly once, without its parent's feedback")
+    func childPreview() async throws {
+        let steps = warpGroup([warpOp(.scale, strength: 0.5), warpOp(.twist)], iterations: 4,
+                              mode: .mandelboxRecurrence)
+        var op = steps[0]
+        op.groupName = "Repeated"
+        let original = op
+        let renderer = TransformGroupPreviewRenderer.shared
+        let grid = await renderer.grid(for: .single(op), cacheable: false)
+        let preview = try #require(grid)
+        #expect(preview.result == TransformGroupGrid.input.map { $0 * 0.5 })
+        #expect(op == original)
+        op.strength = -2
+        let edited = await renderer.grid(for: .single(op), cacheable: false)
+        #expect(edited?.result == TransformGroupGrid.input.map { $0 * -2 })
+        op.isEnabled = false
+        let off = await renderer.grid(for: .single(op))
+        #expect(off?.unchanged == true)
+    }
+
+    @Test("Global inversion and shell projection use the live radii and projection blend")
+    func globalSystems() async throws {
+        let renderer = TransformGroupPreviewRenderer.shared
+        var display = DisplayConfig()
+        display.sphericalInversionRadius = 1.4
+        display.sphereProjectionRadius = 0.9
+        display.sphereProjectionBlend = 0.25
+        let inverse = await renderer.grid(for: TransformSpaceSystem.sphericalInversion.preview(display))
+        let shell = await renderer.grid(for: TransformSpaceSystem.sphereProjection.preview(display))
+        let origins = try #require(inverse?.result)
+        let projected = try #require(shell?.result)
+        let errors = TransformGroupGrid.input.enumerated().map { i, p -> Float in
+            let expected = p * (1.4 * 1.4 / max(simd_length_squared(p), 1e-4))
+            let partial = p * 0.75 + simd_normalize(p) * 0.9 * 0.25
+            return max(simd_distance(origins[i], expected), simd_distance(projected[i], partial))
+        }
+        #expect(errors.allSatisfy { $0 < 0.00001 })
+    }
+
+    @Test("Transform thumbnails receive value edits without rebuilding the stack")
+    @MainActor
+    func valueObservation() {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            let step = warpOp(.twist)
+            settings.spaceWarpStack = [step]
+            let cache = ControlStateStore(renderSettings: settings)
+            let structure = cache.spaceWarpStructureRevision
+            let initial = cache.spaceWarpPreviewRevision
+            #expect(cache.updateSpaceWarpOp(id: step.id) { $0.strength = 1.3 })
+            #expect(cache.spaceWarpPreviewRevision > initial)
+            let edited = cache.spaceWarpPreviewRevision
+            settings.spaceWarpStack = [step]
+            cache.loadFromSettings()
+            #expect(cache.spaceWarpPreviewRevision > edited)
+            #expect(cache.spaceWarpStructureRevision == structure)
+        }
+    }
+
+    @Test("Metal evaluates all grid points in order, skipping disabled steps and keeping the original input")
+    func metalGrid() async throws {
+        let move = SIMD3<Float>(0.3, -0.4, 0.7)
+        var ignored = warpOp(.mirror)
+        ignored.isEnabled = false
+        let steps = [warpOp(.translate, axis: move), ignored, warpOp(.scale, strength: -1.5)]
+        for mode in [SpaceWarpGroupMode.repeatOutput, .mandelboxRecurrence] {
+            let ops = warpGroup(steps, iterations: 3, mode: mode)
+            let grid = await TransformGroupPreviewRenderer.shared.grid(for: ops)
+            let result = try #require(grid?.result)
+            let errors = zip(TransformGroupGrid.input, result).map { input, output -> Float in
+                var expected = input
+                for _ in 0..<3 {
+                    expected = (expected + move) * -1.5
+                    if mode == .mandelboxRecurrence { expected += input }
+                }
+                return simd_distance(expected, output)
+            }
+            #expect(errors.count == TransformGroupGrid.input.count)
+            #expect(errors.allSatisfy { $0 < 0.00001 })
+        }
+    }
+
+    @Test("Grid results follow saved parameters and the optimized Mandelbox path")
+    func savedSettings() async throws {
+        var steps = warpGroup([warpOp(.boxFold), warpOp(.sphereFold), warpOp(.scale, strength: -2)],
+                              iterations: 2, mode: .mandelboxRecurrence)
+        let preview = await TransformGroupPreviewRenderer.shared.grid(for: steps)
+        let result = try #require(preview?.result)
+        let index = TransformGroupGrid.samples / 2
+        let input = TransformGroupGrid.input[index]
+        var p = input
+        for _ in 0..<2 {
+            p = simd_clamp(p, SIMD3<Float>(repeating: -1), .one) * 2 - p
+            let r2 = simd_length_squared(p)
+            let scale = r2 < 1 ? 1 / max(r2, steps[1].p1 * steps[1].p1) : 1
+            p = p * scale * -2 + input
+        }
+        #expect(simd_distance(result[index], p) < 0.00001)
+        steps[2].strength = 0.7
+        let changed = await TransformGroupPreviewRenderer.shared.grid(for: steps)
+        let updated = try #require(changed)
+        #expect(updated.result != result)
+    }
+
+    @Test("A zero scale collapses the grid to one visible point")
+    func collapse() async throws {
+        let offset = SIMD3<Float>(0.5, 0.25, 0)
+        let steps = warpGroup([warpOp(.scale, strength: 0), warpOp(.translate, axis: offset)], iterations: 1)
+        let grid = await TransformGroupPreviewRenderer.shared.grid(for: steps)
+        let preview = try #require(grid)
+        #expect(preview.collapsedPoint == offset)
+        #expect(!preview.unchanged)
+    }
+
+    @Test("Disabled and unavailable groups do not get a misleading substitute transform")
+    func inactive() async {
+        var steps = warpGroup([warpOp(.twist), warpOp(.inversion)], iterations: 4)
+        for index in steps.indices { steps[index].isEnabled = false }
+        let grid = await TransformGroupPreviewRenderer.shared.grid(for: steps)
+        #expect(grid?.result == TransformGroupGrid.input)
+        #expect(grid?.unchanged == true)
+        #expect(grid?.collapsedPoint == nil)
+        steps[0].type = Int32.max
+        let unknown = await TransformGroupPreviewRenderer.shared.grid(for: steps)
+        #expect(unknown == nil)
+    }
+}

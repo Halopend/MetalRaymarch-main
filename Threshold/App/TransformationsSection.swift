@@ -28,7 +28,7 @@ struct TransformationsSection: View {
     let cache: ControlStateStore
     /// Input shows live values; Shape retains stack management.
     var parametersOnly: Bool = false
-    /// Renders only the Add menu, labelled "Add Transform" (the Parameters
+    /// Renders only the Add button, labelled "Add Transform" (the Parameters
     /// page header shortcut).
     var addMenuOnly: Bool = false
 
@@ -39,6 +39,13 @@ struct TransformationsSection: View {
     @State private var isCreatingGroup = false
     @State private var groupSelection: Set<UUID> = []
     @State private var expandedGroups: Set<UUID> = []
+    @State private var transformSheet: TransformSheet?
+
+    private struct TransformSheet: Identifiable {
+        let id = UUID()
+        let draft: SavedTransformGroup?
+    }
+
     @State private var expandedOperationIDs: Set<UUID> = []
     @State private var expandedTechnicalDetailIDs: Set<UUID> = []
     /// Cards whose guide diagram (`TransformGuideDiagram`) is showing.
@@ -83,7 +90,6 @@ struct TransformationsSection: View {
         _ = cache.spaceWarpStructureRevision
         return cache.spaceWarpStack
     }
-    private var hasStackCapacity: Bool { ops.count < Int(kMaxSpaceWarpOps) }
     private var experienceMode: TransformationExperienceMode {
         // The Transformations screen is direct-edit only. Keep the persisted
         // lesson state below for compatibility with existing scenes/settings.
@@ -176,18 +182,28 @@ struct TransformationsSection: View {
     // surfaced here so the Transformations section is the one place that shows every
     // space transform currently active. Adding one flips its DisplayConfig flag;
     // removing one turns it off. Their state lives in `cache.display`, not the stack.
-    private enum SpaceSystem { case sphericalInversion, sphereProjection }
 
     private var sphericalInversionActive: Bool { cache.display.sphericalInversionMode != .off }
     private var sphereProjectionActive: Bool { cache.display.sphereProjectionEnabled }
 
     var body: some View {
-        if addMenuOnly {
-            addMenu(title: "Add Transform")
-        } else if parametersOnly {
-            parameterControls
-        } else {
-            managementContent
+        Group {
+            if addMenuOnly {
+                addPicker(title: "Add Transform")
+            } else if parametersOnly {
+                parameterControls
+            } else {
+                managementContent
+            }
+        }
+        .sheet(item: $transformSheet) { sheet in
+            let catalog = TransformCatalogView(cache: cache, kinds: addableLessons.map(\.kind),
+                                               add: add, enable: addSpaceSystem)
+            TransformLibraryView(cache: cache, draft: sheet.draft, catalog: catalog, allows: isOpRevealed) { groupID in
+                cancelGroupCreation()
+                expandedGroups.insert(groupID)
+                refresh &+= 1
+            }
         }
     }
 
@@ -197,7 +213,12 @@ struct TransformationsSection: View {
             if sphereProjectionActive { sphereProjectionCard }
             ForEach(ops) { op in
                 VStack(alignment: .leading, spacing: 8) {
-                    parameterHeader(title: op.kind.displayName, icon: op.kind.icon, opID: op.id)
+                    HStack(spacing: 8) {
+                        if isOpRevealed(op) {
+                            LiveTransformThumbnail(cache: cache, id: op.id)
+                        }
+                        parameterHeader(title: op.kind.displayName, icon: op.kind.icon, opID: op.id)
+                    }
                     if guideOperationIDs.contains(op.id) {
                         guideDiagram(op)
                     }
@@ -373,7 +394,7 @@ struct TransformationsSection: View {
     private var transformationsHeaderActions: some View {
         HStack(spacing: 8) {
             groupCreationControls
-            addMenu()
+            addPicker()
         }
     }
 
@@ -412,51 +433,14 @@ struct TransformationsSection: View {
         }
     }
 
-    // MARK: - Add menu
+    // MARK: - Add picker
 
-    private func addMenu(title: String = "Add") -> some View {
-        Menu {
-            if experienceMode == .education && mappedLessons.isEmpty {
-                Section("Transformations") {
-                    Text("Map an equation below to complete a lesson")
-                }
-            }
-            if !hasStackCapacity {
-                Section("Stack Capacity") {
-                    Text("Remove a transformation before adding another")
-                }
-            }
-            // Standalone space systems (Spherical Inversion + Sphere Projection) —
-            // not stack ops; adding one flips its DisplayConfig flag on.
-            Section("Global Space Systems") {
-                Button { addSpaceSystem(.sphericalInversion) } label: {
-                    Label("Spherical Inversion", systemImage: AppIcons.circleDashedInsetFilled)
-                }
-                .disabled(sphericalInversionActive)
-                Button { addSpaceSystem(.sphereProjection) } label: {
-                    Label("Sphere Projection", systemImage: AppIcons.globeAsiaAustralia)
-                }
-                .disabled(sphereProjectionActive || !cache.fractalType.supports(.sphereProjection))
-            }
-            // Education lists mapped lessons; Just Use lists the whole catalog.
-            ForEach(WarpFamily.allCases, id: \.self) { family in
-                let familyLessons = addableLessons.filter { $0.kind.family == family }
-                if !familyLessons.isEmpty {
-                    Section(family.rawValue) {
-                        ForEach(familyLessons) { lesson in
-                            Button { add(lesson.kind) } label: {
-                                Label(lesson.kind.displayName, systemImage: lesson.kind.icon)
-                            }
-                            .disabled(!hasStackCapacity)
-                        }
-                    }
-                }
-            }
-        } label: {
+    private func addPicker(title: String = "Add") -> some View {
+        Button { transformSheet = TransformSheet(draft: nil) } label: {
             Label(title, systemImage: "plus.circle.fill")
                 .font(.caption.weight(.semibold))
         }
-        .menuStyle(.borderlessButton)
+        .buttonStyle(.borderless)
         .fixedSize()
         .transformationActionHitTarget()
     }
@@ -724,13 +708,16 @@ struct TransformationsSection: View {
                 .font(.caption2.monospacedDigit().weight(.bold))
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
+            if revealed {
+                LiveTransformThumbnail(cache: cache, id: op.id)
+            }
             VStack(alignment: .leading, spacing: 1) {
-                Label(kind.displayName, systemImage: kind.icon)
+                Text(kind.displayName)
                     .font(.subheadline.weight(.medium))
                 Text(revealed ? kind.tagline : "Complete its Learn lesson to edit this scene operation")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
             .layoutPriority(1)
         }
@@ -903,8 +890,9 @@ struct TransformationsSection: View {
         let childKinds = children.map(\.kind)
         let isMandelboxSequence = childKinds == [.boxFold, .sphereFold, .scale]
         let allChildrenRevealed = children.allSatisfy(isOpRevealed)
-        let title = mode == .mandelboxRecurrence && isMandelboxSequence && allChildrenRevealed
-            ? "Mandelbox Recurrence" : "Transformation Group"
+        let savedName = allChildrenRevealed ? first.groupName : nil
+        let title = savedName ?? (mode == .mandelboxRecurrence && isMandelboxSequence && allChildrenRevealed
+            ? "Mandelbox Recurrence" : "Transformation Group")
         let sequence = children.map(\.kind.displayName).joined(separator: "  →  ")
         let transformWork = range.count * passes
         return VStack(alignment: .leading, spacing: 8) {
@@ -1114,6 +1102,16 @@ struct TransformationsSection: View {
         .disabled(!canMoveDown)
         .accessibilityLabel("Move \(title) down")
         Menu {
+            Button {
+                if let draft = SavedTransformGroup(groupID: groupID, firstID: firstID,
+                                                   in: renderSettings.spaceWarpStack),
+                   draft.steps.allSatisfy(isOpRevealed) {
+                    transformSheet = TransformSheet(draft: draft)
+                }
+            } label: {
+                Label("Save Group…", systemImage: "bookmark")
+            }
+            Divider()
             Button { ungroup(groupID) } label: {
                 Label("Dissolve Group", systemImage: "rectangle.split.3x1")
             }
@@ -1127,6 +1125,7 @@ struct TransformationsSection: View {
         .transformationActionHitTarget()
         .fixedSize()
         .accessibilityLabel("\(title) actions")
+        .help("Save, dissolve or delete this group")
     }
 
     private func lockedGroupRemovalAction(groupID: UUID) -> some View {
@@ -1284,9 +1283,7 @@ struct TransformationsSection: View {
     @ViewBuilder
     private var sphericalInversionCard: some View {
         spaceSystemCard(
-            title: "Spherical Inversion",
-            icon: AppIcons.circleDashedInsetFilled,
-            tagline: "Turn space inside-out through a sphere — global ray warp",
+            system: .sphericalInversion, icon: AppIcons.circleDashedInsetFilled,
             remove: {
                 cache.display.sphericalInversionMode = .off
                 cache.commitSphericalInversion()
@@ -1308,9 +1305,7 @@ struct TransformationsSection: View {
     @ViewBuilder
     private var sphereProjectionCard: some View {
         spaceSystemCard(
-            title: "Sphere Projection",
-            icon: AppIcons.globeAsiaAustralia,
-            tagline: "Pull this shape's detail onto a spherical shell — domain warp",
+            system: .sphereProjection, icon: AppIcons.globeAsiaAustralia,
             remove: {
                 cache.display.sphereProjectionEnabled = false
                 cache.commitSphereProjection()
@@ -1340,21 +1335,31 @@ struct TransformationsSection: View {
     /// remove) over the system's own sliders.
     @ViewBuilder
     private func spaceSystemCard<Content: View>(
-        title: String, icon: String, tagline: String,
+        system: TransformSpaceSystem, icon: String,
         remove: @escaping () -> Void,
         @ViewBuilder content: () -> Content) -> some View {
+        let title = system.title
+        let tagline = system.tagline
+        let thumbnail = TransformThumbnail(title: title, source: system.preview(cache.display), side: 44, live: true)
         VStack(alignment: .leading, spacing: 6) {
             if parametersOnly {
-                parameterHeader(title: title, icon: icon)
+                HStack(spacing: 8) {
+                    thumbnail
+                    parameterHeader(title: title, icon: icon)
+                }
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
+                        thumbnail
                         spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
                         Spacer(minLength: 4)
                         spaceSystemHeaderActions(title: title, remove: remove)
                     }
                     VStack(alignment: .leading, spacing: 5) {
-                        spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
+                        HStack(spacing: 8) {
+                            thumbnail
+                            spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
+                        }
                         HStack(spacing: 8) {
                             Spacer()
                             spaceSystemHeaderActions(title: title, remove: remove)
@@ -1379,7 +1384,7 @@ struct TransformationsSection: View {
             Text(tagline)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(2)
         }
         .layoutPriority(1)
     }
@@ -1406,35 +1411,35 @@ struct TransformationsSection: View {
     /// Turn a standalone space system on (its card then appears above the stack).
     /// Adding an already-active system is a no-op; Sphere Projection is gated by
     /// fractal capability.
-    private func addSpaceSystem(_ system: SpaceSystem) {
+    private func addSpaceSystem(_ system: TransformSpaceSystem) -> Bool {
+        guard system.unavailableReason(in: cache) == nil else { return false }
         switch system {
         case .sphericalInversion:
-            guard !sphericalInversionActive else { return }
             cache.display.sphericalInversionMode = .outwardIn
             cache.commitSphericalInversion()
         case .sphereProjection:
-            guard !sphereProjectionActive,
-                  cache.fractalType.supports(.sphereProjection) else { return }
             cache.display.sphereProjectionEnabled = true
             cache.commitSphereProjection()
         }
         refresh &+= 1
+        return true
     }
 
-    private func add(_ kind: SpaceWarpKind,
-                     mappedIDs: Set<Int32>? = nil) {
-        var arr = cache.spaceWarpStack
-        let effectiveMappedIDs = mappedIDs ?? mappedTransformationIDs
-        guard TransformationAccessPolicy.canAdd(
-            kind,
-            mode: experienceMode,
-            mappedIDs: effectiveMappedIDs
-        ), arr.count < Int(kMaxSpaceWarpOps) else { return }
+    private func add(_ kind: SpaceWarpKind) -> Bool {
+        guard TransformationAccessPolicy.canAdd(kind, mode: experienceMode, mappedIDs: mappedTransformationIDs)
+        else { return false }
         let operation = SpaceWarpOpValue(kind: kind)
-        arr.append(operation)
-        cache.replaceSpaceWarpStack(arr)
+        // A scene can be replaced while the picker is open.
+        let added = renderSettings.withSceneTransaction {
+            let live = renderSettings.spaceWarpStack
+            guard live.count < Int(kMaxSpaceWarpOps) else { return false }
+            cache.replaceSpaceWarpStack(live + [operation])
+            return true
+        }
+        guard added else { return false }
         expandedOperationIDs = [operation.id]
         refresh &+= 1
+        return true
     }
 
     private func delete(_ id: UUID) {
@@ -1580,6 +1585,7 @@ struct TransformationsSection: View {
             arr[index].groupID = groupID
             arr[index].groupIterations = 1
             arr[index].groupMode = .repeatOutput
+            arr[index].groupName = nil
         }
         cache.replaceSpaceWarpStack(arr)
         groupSelection.removeAll()
@@ -1596,6 +1602,7 @@ struct TransformationsSection: View {
             arr[index].groupID = nil
             arr[index].groupIterations = nil
             arr[index].groupMode = nil
+            arr[index].groupName = nil
         }
         cache.replaceSpaceWarpStack(arr)
         refresh &+= 1
