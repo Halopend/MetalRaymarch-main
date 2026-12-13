@@ -146,7 +146,34 @@ final class ParameterSliderPreview {
 
     func setEditing(_ editing: Bool, for control: UUID) {
         if editing { activeControls.insert(control) }
-        else { activeControls.remove(control) }
+        else {
+            activeControls.remove(control)
+            setZoomCue(nil, for: control)
+        }
+    }
+
+    /// Views that stay visible beside whatever control is being adjusted (a
+    /// transformation's guide diagram). They never start the fade themselves.
+    private var companions: Set<UUID> = []
+
+    func isCompanion(_ id: UUID) -> Bool { companions.contains(id) }
+
+    func setCompanion(_ isCompanion: Bool, for id: UUID) {
+        if isCompanion { companions.insert(id) } else { companions.remove(id) }
+    }
+
+    /// A zoomed slider being dragged, and where the pointer or finger doing
+    /// it is, in global coordinates.
+    struct ZoomCue: Equatable {
+        var zoom: Double
+        var location: CGPoint
+    }
+
+    private(set) var zoomCues: [UUID: ZoomCue] = [:]
+
+    func setZoomCue(_ cue: ZoomCue?, for control: UUID) {
+        guard zoomCues[control] != cue else { return }
+        zoomCues[control] = cue
     }
 }
 
@@ -197,6 +224,15 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     @State private var isEditing = false
     @State private var isEnteringValue = false
     @State private var entryText = ""
+    /// The part of the range the track spans while zoomed in; nil at full
+    /// range. See `SliderZoomDrag`.
+    @State private var zoomWindow: ClosedRange<Double>?
+    #if !os(iOS)
+    @State private var zoomDrag: SliderZoomDrag?
+    /// Falls back to false when the system cancels the drag, which never
+    /// reaches `onEnded`.
+    @GestureState private var isZoomDragActive = false
+    #endif
     @Binding var value: Value
     /// The built-in range. The range actually travelled is `effectiveRange`.
     let range: ClosedRange<Value>
@@ -273,14 +309,133 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         Binding(get: { Double(value) }, set: { value = Value($0) })
     }
 
+    // MARK: Zoom
+
+    /// Half-thumb inset of the native slider's track.
+    private static var thumbInset: CGFloat {
+        #if os(iOS)
+        return 0
+        #else
+        return 11
+        #endif
+    }
+
+    /// Zoom is set aside while the minimum and maximum fields are showing:
+    /// those edit the slider's whole range, so the track shows all of it.
+    private var allowsZoom: Bool { !tools.showsRanges }
+
+    /// False for sliders whose range is a hard limit: safety-limited
+    /// controls, whole-number counts, and fixed position scales. The rest can
+    /// zoom out past their range and take values beyond it.
+    private var extendsBeyondRange: Bool {
+        guard allowsRangeOverride, entry?.allowsRangeOverride ?? true else { return false }
+        if let step, Double(step) >= 1, Double(step) == Double(step).rounded() { return false }
+        return !ParameterRangeOverrides.isHardLimited(rangeKey ?? musicTargetID)
+    }
+
+    /// Where this slider's value may go.
+    private var zoomLimit: ClosedRange<Double> {
+        let full = effectiveDoubleRange
+        return extendsBeyondRange ? ParameterRangeOverrides.extendedRange(including: full) : full
+    }
+
+    /// What the track spans right now: the zoom, moved along if the value has
+    /// left it, or the whole range, grown to take in a value beyond it.
+    private var displayWindow: ClosedRange<Double> {
+        let full = effectiveDoubleRange
+        let window = SliderZoomDrag.fittedWindow(allowsZoom ? zoomWindow : nil, in: full,
+                                                 limit: zoomLimit, containing: Double(value))
+        // Too fine for this slider's value type to tell the ends apart.
+        guard Value(window.upperBound) > Value(window.lowerBound) else { return full }
+        return window
+    }
+
+    private func isZoomed(_ window: ClosedRange<Double>) -> Bool {
+        SliderZoomDrag.isZoomed(window, in: effectiveDoubleRange)
+    }
+
+    /// On Mac and iOS the zoom also follows the pointer or finger during a
+    /// drag, drawn by the panel that owns `preview`.
+    private var floatsZoomBadge: Bool {
+        #if os(visionOS)
+        return false
+        #else
+        return preview != nil
+        #endif
+    }
+
+    private func makeZoomDrag(grabbedAt point: CGPoint, trackWidth: CGFloat) -> SliderZoomDrag {
+        SliderZoomDrag(value: Double(value), full: effectiveDoubleRange, window: zoomWindow,
+                       limit: zoomLimit, step: step.map { Double($0) }, allowsZoom: allowsZoom,
+                       grabbedAt: point, trackWidth: trackWidth, inset: Self.thumbInset)
+    }
+
+    private func apply(_ drag: SliderZoomDrag, at globalLocation: CGPoint) {
+        if allowsZoom {
+            let window: ClosedRange<Double>? = drag.isZoomed ? drag.window : nil
+            if window != zoomWindow { zoomWindow = window }
+        }
+        // A grab on the thumb reports the value it found; leave that alone.
+        if drag.value != Double(value) { setValue(drag.value) }
+        guard floatsZoomBadge else { return }
+        preview?.setZoomCue(
+            drag.isZoomed ? .init(zoom: drag.zoom, location: globalLocation) : nil, for: controlID
+        )
+    }
+
+    /// Writes a value, snapped to `step` and kept within `zoomLimit`.
+    private func setValue(_ proposed: Double) {
+        let range = zoomLimit
+        var result = proposed
+        if let step, Double(step) > 0 {
+            // Steps count from the built-in minimum, as the native slider's do.
+            let size = Double(step), origin = effectiveDoubleRange.lowerBound
+            result = origin + ((result - origin) / size).rounded() * size
+        }
+        let resolved = Value(min(range.upperBound, max(range.lowerBound, result)))
+        if resolved != value { value = resolved }
+    }
+
+    private func resetZoom() {
+        withAnimation(.easeOut(duration: 0.25)) { zoomWindow = nil }
+        SliderZoomStore.shared.setWindow(nil, for: resolvedRangeKey)
+    }
+
+    @ViewBuilder
+    private var zoomRow: some View {
+        let window = displayWindow
+        if isZoomed(window) {
+            let entry = resolvedEntry
+            let lower = entry.toEntry(window.lowerBound), upper = entry.toEntry(window.upperBound)
+            let decimals = ParameterValueText.decimals(for: min(lower, upper)...max(lower, upper))
+            let full = effectiveDoubleRange
+            SliderZoomRow(
+                lower: ParameterValueText.string(lower, decimals: decimals),
+                upper: ParameterValueText.string(upper, decimals: decimals),
+                zoom: (full.upperBound - full.lowerBound) / (window.upperBound - window.lowerBound),
+                onReset: resetZoom
+            )
+        }
+    }
+
+    private func zoomTicks(for window: ClosedRange<Double>) -> some View {
+        SliderZoomTicks(full: effectiveDoubleRange, window: window, inset: Self.thumbInset)
+            .fill(Color.primary.opacity(0.55))
+            // Showing the range fields zooms out: the marks draw together.
+            .animation(.easeOut(duration: 0.25), value: allowsZoom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     private var resolvedEntry: ParameterValueEntry {
         entry ?? .inferred(display: display, value: Double(value))
     }
 
     private var valueText: String {
+        // Zoomed in, the readout gains decimals so fine changes show.
         display ?? ParameterValueText.string(
             Double(value),
-            decimals: ParameterValueText.decimals(for: effectiveDoubleRange, step: step.map { Double($0) })
+            decimals: ParameterValueText.decimals(for: displayWindow, step: step.map { Double($0) })
         )
     }
 
@@ -289,12 +444,14 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             #if os(iOS)
             VStack(spacing: 4) {
                 scrubField
+                zoomRow
                 rangeBoundsRow
             }
             #else
             HStack(spacing: 8) {
                 VStack(spacing: 2) {
                     nativeSlider
+                    zoomRow
                     rangeBoundsRow
                 }
                 if showsValue {
@@ -302,7 +459,8 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
                         value: doubleValue, range: effectiveDoubleRange,
                         step: step.map { Double($0) }, display: display, entry: entry,
                         rangeKey: resolvedRangeKey, isEntering: $isEnteringValue,
-                        onEditingChanged: onEditingChanged
+                        onEditingChanged: onEditingChanged, readoutRange: displayWindow,
+                        typedRange: zoomLimit
                     )
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
@@ -318,6 +476,9 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             // layout change, more than once per frame when rows resize.
             preview != nil && isEditing ? [controlID: bounds] : [:]
         }
+        .onAppear {
+            if zoomWindow == nil { zoomWindow = SliderZoomStore.shared.window(for: resolvedRangeKey) }
+        }
         .onDisappear { editingChanged(false) }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { editingChanged(false) }
@@ -332,9 +493,20 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     }
 
     #if !os(iOS)
+    /// The native slider draws the track and thumb and keeps keyboard and
+    /// accessibility adjustment; pointer drags go to the layer above it,
+    /// which adds zoom (`SliderZoomDrag`).
     private var nativeSlider: some View {
-        Group {
-            if let step {
+        let window = displayWindow
+        let zoomed = isZoomed(window)
+        return Group {
+            if zoomed {
+                // The track spans the zoom. Steps are applied in the binding,
+                // since the zoom's ends need not fall on one.
+                Slider(value: Binding(get: { value }, set: { setValue(Double($0)) }),
+                       in: Value(window.lowerBound)...Value(window.upperBound),
+                       onEditingChanged: editingChanged)
+            } else if let step {
                 Slider(value: $value, in: effectiveRange, step: step, onEditingChanged: editingChanged)
             } else {
                 Slider(value: $value, in: effectiveRange, onEditingChanged: editingChanged)
@@ -343,18 +515,61 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         .overlay {
             if let musicTargetID {
                 DerivedValueGhost(targetID: musicTargetID,
-                                  range: Float(effectiveRange.lowerBound)...Float(effectiveRange.upperBound))
+                                  range: Float(window.lowerBound)...Float(window.upperBound))
             }
+        }
+        .overlay { zoomTicks(for: window) }
+        .overlay {
+            if isEnabled {
+                GeometryReader { geometry in
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .modifier(SliderZoomHitTarget())
+                        .gesture(zoomDragGesture(trackWidth: geometry.size.width,
+                                                 origin: geometry.frame(in: .global).origin))
+                }
+                .accessibilityHidden(true)
+            }
+        }
+        .onChange(of: isZoomDragActive) { _, active in
+            if !active { endZoomDrag() }
         }
         .accessibilityAction(named: Text("Enter Value")) {
             if showsValue { isEnteringValue = true }
         }
     }
+
+    /// `origin` is the track's position in global coordinates.
+    private func zoomDragGesture(trackWidth: CGFloat, origin: CGPoint) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .updating($isZoomDragActive) { _, active, _ in active = true }
+            .onChanged { gesture in
+                var drag: SliderZoomDrag
+                if let current = zoomDrag {
+                    drag = current
+                } else {
+                    editingChanged(true)
+                    drag = makeZoomDrag(grabbedAt: gesture.startLocation, trackWidth: trackWidth)
+                }
+                drag.update(to: gesture.location, trackWidth: trackWidth, inset: Self.thumbInset)
+                zoomDrag = drag
+                apply(drag, at: CGPoint(x: origin.x + gesture.location.x,
+                                        y: origin.y + gesture.location.y))
+            }
+            .onEnded { _ in endZoomDrag() }
+    }
+
+    private func endZoomDrag() {
+        guard zoomDrag != nil else { return }
+        editingChanged(false)
+    }
     #endif
 
     #if os(iOS)
     private var scrubField: some View {
-        let range = effectiveRange
+        // The field fills across what the track spans: the zoom, if any.
+        let window = displayWindow
+        let range = Value(window.lowerBound)...Value(window.upperBound)
         let fraction = CGFloat(min(1, max(0, (value - range.lowerBound) /
             max(Value.leastNonzeroMagnitude, range.upperBound - range.lowerBound))))
         return HStack(spacing: 6) {
@@ -398,19 +613,22 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
                                   isScrubField: true)
             }
         }
+        .overlay { zoomTicks(for: window) }
         .clipShape(RoundedRectangle(cornerRadius: 9))
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityHidden(true)
         .overlay {
             ParameterScrubInput(
                 value: Binding(get: { Double(value) }, set: { value = Value($0) }),
-                range: Double(range.lowerBound)...Double(range.upperBound),
+                range: effectiveDoubleRange,
                 step: step.map { Double($0) },
                 title: title ?? "Value",
                 display: valueText,
                 onEditingChanged: editingChanged,
                 onDoubleTap: beginValueEntry,
-                isSceneActive: scenePhase == .active
+                isSceneActive: scenePhase == .active,
+                makeDrag: { point, width in makeZoomDrag(grabbedAt: point, trackWidth: width) },
+                onDragChanged: { drag, location in apply(drag, at: location) }
             )
         }
         .alert(title ?? "Value", isPresented: $isEnteringValue) {
@@ -434,7 +652,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
 
     private func commitValueEntry() {
         guard let resolved = ParameterValueText.resolve(
-            entryText, entry: resolvedEntry, range: effectiveDoubleRange, step: step.map { Double($0) }
+            entryText, entry: resolvedEntry, range: zoomLimit, step: step.map { Double($0) }
         ) else { return }
         onEditingChanged(true)
         value = Value(resolved)
@@ -445,8 +663,18 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     private func editingChanged(_ editing: Bool) {
         guard editing != isEditing else { return }
         isEditing = editing
+        if !editing {
+            // Also reached from onDisappear and scene deactivation. The zoom
+            // outlives the drag, and this view.
+            #if !os(iOS)
+            zoomDrag = nil
+            #endif
+            if allowsZoom { SliderZoomStore.shared.setWindow(zoomWindow, for: resolvedRangeKey) }
+        }
         preview?.setEditing(editing, for: controlID)
         if editing {
+            // Picking a slider up ends any typing in a min/max field.
+            if tools.hasFocusedField { tools.dismissFieldFocus() }
             onSliderInteraction()
             menuActions.begin()
         } else { menuActions.end() }
@@ -557,6 +785,7 @@ struct EffectSliderRow: View {
     var rangeKey: String? = nil
     /// Off for rows whose slider travels a fixed position scale.
     var allowsRangeOverride: Bool = true
+    var onEditingChanged: (Bool) -> Void = { _ in }
 
     /// Typed numbers follow the row's own formatter ("35%" accepts 35).
     private var entry: ParameterValueEntry? {
@@ -572,7 +801,8 @@ struct EffectSliderRow: View {
                 ParameterSlider(value: $value, in: range, title: label,
                                 display: formattedValue, icon: icon, musicTargetID: musicTargetID,
                                 rangeKey: rangeKey, entry: entry,
-                                allowsRangeOverride: allowsRangeOverride)
+                                allowsRangeOverride: allowsRangeOverride,
+                                onEditingChanged: onEditingChanged)
                     .disabled(!enabled)
                     .onChange(of: value) { _, _ in onChanged() }
                 pairedColorWell
@@ -651,7 +881,8 @@ struct EffectSliderRow: View {
                         display: valueFormat.map { $0(value) },
                         musicTargetID: musicTargetID, rangeKey: rangeKey, entry: entry,
                         valueWidth: reservesTrailingSpace ? 44 : nil,
-                        allowsRangeOverride: allowsRangeOverride)
+                        allowsRangeOverride: allowsRangeOverride,
+                        onEditingChanged: onEditingChanged)
         .disabled(!enabled)
         .onChange(of: value) { _, _ in onChanged() }
         .accessibilityLabel(label)
@@ -820,8 +1051,12 @@ struct ThresholdSliderFocusPresentation: ViewModifier {
     @State private var lastFocusedFrames: [CGRect] = []
 
     private var focusedFrames: [CGRect] {
-        frames.keys.sorted { $0.uuidString < $1.uuidString }
-            .filter { preview.isEditing($0) }
+        let ids = frames.keys.sorted { $0.uuidString < $1.uuidString }
+        let editing = ids.filter { preview.isEditing($0) }.compactMap { frames[$0] }
+        // Companions (guide diagrams) only ride along with a control that is
+        // already in focus, so they can't start or prolong the fade.
+        guard !editing.isEmpty else { return [] }
+        return editing + ids.filter { preview.isCompanion($0) && !preview.isEditing($0) }
             .compactMap { frames[$0] }
     }
 
@@ -861,5 +1096,9 @@ struct ThresholdSliderFocusPresentation: ViewModifier {
             // replace or disable the slider in the middle of a native drag.
             .allowsHitTesting(true)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isFocused)
+            #if !os(visionOS)
+            // Above the mask: the zoom follows the pointer or finger.
+            .overlay { SliderZoomPointerBadges(preview: preview) }
+            #endif
     }
 }

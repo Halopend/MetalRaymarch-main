@@ -41,6 +41,9 @@ struct TransformationsSection: View {
     @State private var expandedGroups: Set<UUID> = []
     @State private var expandedOperationIDs: Set<UUID> = []
     @State private var expandedTechnicalDetailIDs: Set<UUID> = []
+    /// Cards whose guide diagram (`TransformGuideDiagram`) is showing.
+    @State private var guideOperationIDs: Set<UUID> = []
+    @State private var guideFocus = TransformGuideFocus()
     /// Drag-to-reorder state. The payload is set when a handle's drag starts; the
     /// gap is where the dragged unit would land, and opens (animated) in the stack
     /// while a card is hovered. `reorderHoverOwner` is the card whose drop target
@@ -194,28 +197,39 @@ struct TransformationsSection: View {
             if sphereProjectionActive { sphereProjectionCard }
             ForEach(ops) { op in
                 VStack(alignment: .leading, spacing: 8) {
-                    parameterHeader(title: op.kind.displayName, icon: op.kind.icon)
+                    parameterHeader(title: op.kind.displayName, icon: op.kind.icon, opID: op.id)
+                    if guideOperationIDs.contains(op.id) {
+                        guideDiagram(op)
+                    }
                     operationEditor(op)
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))
             }
-            // Discrete controls (Coxeter p / q / r steppers, toggles) redraw by
-            // bumping `refresh`; RenderSettings isn't Observable, so without this
-            // dependency their numbers kept the old value. Sliders don't bump it,
-            // so drags aren't interrupted.
+            // Toggles rebuild the rows. Slider and order edits keep their
+            // existing controls and the guide's point and camera.
             .id(refresh)
         }
     }
 
-    private func parameterHeader(title: String, icon: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Label(title, systemImage: icon)
-                .font(.headline)
-            Spacer(minLength: 8)
-            Text("Transformations")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    private func parameterHeader(title: String, icon: String, opID: UUID? = nil) -> some View {
+        let heading = Label(title, systemImage: icon).font(.headline)
+        let section = Text("Transformations").font(.caption).foregroundStyle(.secondary)
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                heading
+                Spacer(minLength: 8)
+                if let opID { guideButton(opID, subject: title).font(.caption) }
+                section
+            }
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    heading
+                    section
+                }
+                Spacer(minLength: 8)
+                if let opID { guideButton(opID, subject: title).font(.caption) }
+            }
         }
     }
 
@@ -539,16 +553,17 @@ struct TransformationsSection: View {
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     opHeaderIdentity(op, index: index, insideGroup: insideGroup)
-                    HStack(spacing: 8) {
-                        Spacer()
-                        opHeaderActions(op, index: index, isFirst: isFirst, isLast: isLast,
-                                        insideGroup: insideGroup)
-                    }
+                    opHeaderActions(op, index: index, isFirst: isFirst, isLast: isLast,
+                                    insideGroup: insideGroup)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
             .font(.caption)
 
             if isOpRevealed(op) {
+                if guideOperationIDs.contains(op.id) {
+                    guideDiagram(op)
+                }
                 if insideGroup || expandedOperationIDs.contains(op.id) {
                     operationEditor(op)
                 }
@@ -578,16 +593,21 @@ struct TransformationsSection: View {
         let kind = op.kind
         let enabled = liveOp(op.id)?.isEnabled ?? op.isEnabled
         Group {
+            if kind == .coxeter && !guideOperationIDs.contains(op.id) {
+                CoxeterEditor(op: liveOp(op.id) ?? op, update: coxeterUpdate(op.id))
+            }
+
             EffectSliderRow(
                 icon: kind.icon, label: kind.amountLabel,
                 value: Binding(get: { liveOp(op.id)?.strength ?? op.strength },
                                set: { v in update(op.id) { $0.strength = v } }),
                 range: kind.strengthRange,
                 enabled: .constant(true), onChanged: {}, showToggle: false,
-                valueFormat: { String(format: "%.2f", $0) })
+                valueFormat: { String(format: "%.2f", $0) },
+                onEditingChanged: guideEditing(op, field: .strength))
 
             if kind == .coxeter {
-                coxeterEditor(op)
+                coxeterSizeRow(liveOp(op.id) ?? op)
             } else {
                 ForEach(kind.params) { spec in
                     EffectSliderRow(
@@ -597,7 +617,8 @@ struct TransformationsSection: View {
                             set: { value in update(op.id) { $0[spec.field] = value } }),
                         range: spec.range,
                         enabled: .constant(true), onChanged: {}, showToggle: false,
-                        valueFormat: { String(format: "%.2f", $0) })
+                        valueFormat: { String(format: "%.2f", $0) },
+                        onEditingChanged: guideEditing(op, field: spec.field))
                 }
             }
 
@@ -630,14 +651,15 @@ struct TransformationsSection: View {
                     enabled: .constant(true), onChanged: {}, showToggle: false,
                     valueFormat: {
                         String(format: "%.0f°", $0 * 180 / Float.pi)
-                    }
+                    },
+                    onEditingChanged: guideEditing(op, field: .axisZ)
                 )
             }
 
             if kind.usesAxis {
-                axisRow(op, "\(kind.axisLabel) X", "arrow.left.and.right", \.x)
-                axisRow(op, "\(kind.axisLabel) Y", "arrow.up.and.down", \.y)
-                axisRow(op, "\(kind.axisLabel) Z", "arrow.up.left.and.arrow.down.right", \.z)
+                axisRow(op, "\(kind.axisLabel) X", "arrow.left.and.right", .axisX)
+                axisRow(op, "\(kind.axisLabel) Y", "arrow.up.and.down", .axisY)
+                axisRow(op, "\(kind.axisLabel) Z", "arrow.up.left.and.arrow.down.right", .axisZ)
             }
         }
         .opacity(enabled ? 1.0 : 0.4)
@@ -733,10 +755,30 @@ struct TransformationsSection: View {
         }
     }
 
-    @ViewBuilder
     private func opHeaderActions(_ op: SpaceWarpOpValue, index: Int, isFirst: Bool,
                                  isLast: Bool, insideGroup: Bool) -> some View {
         let subject = stackOpSubject(op, index: index)
+        let controls = HStack(spacing: 8) {
+            opDisplayActions(op, subject: subject, insideGroup: insideGroup)
+        }
+        let actions = HStack(spacing: 8) {
+            opStackActions(op, subject: subject, isFirst: isFirst, isLast: isLast, insideGroup: insideGroup)
+        }
+        // Keep full touch targets when all seven actions cannot fit on one row.
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                controls
+                actions
+            }
+            VStack(alignment: .trailing, spacing: 4) {
+                controls
+                actions
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func opDisplayActions(_ op: SpaceWarpOpValue, subject: String, insideGroup: Bool) -> some View {
         if isOpRevealed(op) {
             if !insideGroup {
                 Button {
@@ -752,6 +794,7 @@ struct TransformationsSection: View {
                 .accessibilityLabel("\(subject) parameters")
                 .accessibilityValue(expandedOperationIDs.contains(op.id) ? "Shown" : "Hidden")
             }
+            guideButton(op.id, subject: subject)
             Button {
                 let binding = technicalDetailExpandedBinding(op.id)
                 binding.wrappedValue.toggle()
@@ -774,6 +817,13 @@ struct TransformationsSection: View {
                 .toggleStyle(.switch)
                 .transformationActionHitTarget()
                 .accessibilityLabel("\(subject) enabled")
+        }
+    }
+
+    @ViewBuilder
+    private func opStackActions(_ op: SpaceWarpOpValue, subject: String, isFirst: Bool,
+                                isLast: Bool, insideGroup: Bool) -> some View {
+        if isOpRevealed(op) {
             Button { moveTransform(op.id, by: -1, insideGroup: insideGroup) } label: {
                 Image(systemName: "chevron.up")
             }
@@ -1126,6 +1176,39 @@ struct TransformationsSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Guide toggle on a transformation's own card: shows / hides a small live
+    /// diagram of what that transformation does with its current values.
+    private func guideButton(_ id: UUID, subject: String) -> some View {
+        let shown = guideOperationIDs.contains(id)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if shown {
+                    guideOperationIDs.remove(id)
+                } else {
+                    guideOperationIDs.insert(id)
+                }
+            }
+        } label: {
+            Image(systemName: shown ? "map.fill" : "map")
+                .foregroundStyle(shown ? Color.accentColor : .secondary)
+        }
+        .buttonStyle(.borderless)
+        .transformationActionHitTarget()
+        .help(shown ? "Hide diagram" : "Show diagram")
+        .accessibilityLabel("\(subject) diagram")
+        .accessibilityValue(shown ? "Shown" : "Hidden")
+    }
+
+    private func guideDiagram(_ op: SpaceWarpOpValue) -> some View {
+        TransformGuideDiagram(kind: op.kind, read: { liveOp(op.id) }, focus: guideFocus,
+                              coxeterUpdate: op.kind == .coxeter ? coxeterUpdate(op.id) : nil)
+            .padding(.vertical, 4)
+    }
+
+    private func guideEditing(_ op: SpaceWarpOpValue, field: SpaceWarpField) -> (Bool) -> Void {
+        { editing in guideFocus.edit(editing, op: liveOp(op.id) ?? op, field: field) }
+    }
+
     private func technicalDetailExpandedBinding(_ id: UUID) -> Binding<Bool> {
         Binding(
             get: { expandedTechnicalDetailIDs.contains(id) },
@@ -1148,27 +1231,46 @@ struct TransformationsSection: View {
     }
 
     private func axisRow(_ op: SpaceWarpOpValue, _ label: String, _ icon: String,
-                         _ comp: WritableKeyPath<SIMD3<Float>, Float>) -> some View {
+                         _ field: SpaceWarpField) -> some View {
         EffectSliderRow(
             icon: icon, label: label,
             value: Binding(
-                get: { (liveOp(op.id) ?? op).axis[keyPath: comp] },
-                set: { v in update(op.id) { $0.axis[keyPath: comp] = v } }),
+                get: { (liveOp(op.id) ?? op)[field] },
+                set: { v in update(op.id) { $0[field] = v } }),
             range: op.kind.axisRange,
             enabled: .constant(true), onChanged: {}, showToggle: false,
-            valueFormat: { String(format: "%.2f", $0) })
+            valueFormat: { String(format: "%.2f", $0) },
+            onEditingChanged: guideEditing(op, field: field))
     }
 
-    /// Dedicated editor for the discrete part of the Coxeter group: Schläfli
-    /// symbol, diagram, integer p / q / r steppers and Size. The common editor
-    /// supplies the continuous Mirror and Source Angle sliders.
-    private func coxeterEditor(_ op: SpaceWarpOpValue) -> some View {
-        CoxeterEditor(
-            op: liveOp(op.id) ?? op,
-            read: { liveOp(op.id) },
-            update: { mutate in update(op.id, mutate) },
-            didChangeStructure: { refresh &+= 1 })
-        .id(op.id)
+    private func coxeterUpdate(_ id: UUID) -> CoxeterEditor.Update {
+        { mutate in
+            update(id, mutate)
+            // Refresh the Size slider without replacing the guide's point or camera.
+            cache.invalidateSpaceWarpPresentation()
+        }
+    }
+
+    /// Polyhedral groups are scale-free. Keep Size with the other sliders
+    /// even when the order controls move into the guide.
+    @ViewBuilder
+    private func coxeterSizeRow(_ op: SpaceWarpOpValue) -> some View {
+        let (p, q) = TransformGuideArt.coxeterOrders(op)
+        let honeycomb = coxeterHoneycombName(p: p, q: q, r: Int(op.axis.x.rounded()))
+        if let size = op.kind.params.first(where: { $0.field == .axisY }),
+           honeycomb != nil || !TransformGuideArt.coxeterIsSpherical(op) {
+            let hyperbolic = (honeycomb ?? coxeterSymmetryName(p: p, q: q)).hasPrefix("Hyperbolic")
+            EffectSliderRow(
+                icon: size.icon,
+                label: hyperbolic ? "Ball Radius" : (honeycomb != nil ? "Cell Size" : "Tile Size"),
+                value: Binding(
+                    get: { liveOp(op.id)?[size.field] ?? size.defaultValue },
+                    set: { value in update(op.id) { $0[size.field] = value } }),
+                range: size.range,
+                enabled: .constant(true), onChanged: {}, showToggle: false,
+                valueFormat: { String(format: "%.2f", $0) },
+                onEditingChanged: guideEditing(op, field: size.field))
+        }
     }
 
     // MARK: - Space-system cards
@@ -2103,126 +2205,483 @@ enum WarpSource {
     }
 }
 
-/// Coxeter card body. RenderSettings isn't Observable, so the integer orders
-/// live in view state: a tap updates the numbers, symbol and diagram at once,
-/// and the next tap steps from the shown value. Every write still goes to the
-/// live op.
-private struct CoxeterEditor: View {
-    let read: () -> SpaceWarpOpValue?
-    let update: ((inout SpaceWarpOpValue) -> Void) -> Void
-    let didChangeStructure: () -> Void
-    private let sizeSpec: WarpParamSpec?
+// MARK: - Coxeter–Dynkin diagram
 
+/// The live stack is not observable. Keep the displayed orders in sync
+/// with each edit and retain the stored r when p or q temporarily rules it out.
+struct CoxeterEditor: View {
+    typealias Update = ((inout SpaceWarpOpValue) -> Void) -> Void
+
+    struct Guide {
+        let selected: CoxeterAngle?
+        let facing: CoxeterAngle?
+        let edit: (CoxeterAngle?) -> Void
+        let view: (CoxeterAngle) -> Void
+    }
+
+    let guide: Guide?
+    let update: Update
     @State private var p: Int
     @State private var q: Int
-    /// Stored honeycomb order (axis.x); 0 = off. Kept while p / q change, and
-    /// only applied when {p,q,r} is a honeycomb.
     @State private var storedR: Int
 
-    init(op: SpaceWarpOpValue,
-         read: @escaping () -> SpaceWarpOpValue?,
-         update: @escaping ((inout SpaceWarpOpValue) -> Void) -> Void,
-         didChangeStructure: @escaping () -> Void) {
-        self.read = read
+    init(op: SpaceWarpOpValue, guide: Guide? = nil, update: @escaping Update) {
+        self.guide = guide
         self.update = update
-        self.didChangeStructure = didChangeStructure
-        sizeSpec = op.kind.params.first { $0.field == .axisY }
-        _p = State(initialValue: max(Int(op.p1.rounded()), 2))
-        _q = State(initialValue: max(Int(op.p2.rounded()), 2))
-        _storedR = State(initialValue: max(Int(op.axis.x.rounded()), 0))
+        let orders = TransformGuideArt.coxeterOrders(op)
+        _p = State(initialValue: orders.p)
+        _q = State(initialValue: orders.q)
+        _storedR = State(initialValue: Int(op.axis.x.rounded()))
     }
 
-    private var honeycombOrders: [Int] { coxeterHoneycombOrders(p: p, q: q) }
-    private var r: Int? { honeycombOrders.contains(storedR) ? storedR : nil }
-    private var honeycombName: String? { r.flatMap { coxeterHoneycombName(p: p, q: q, r: $0) } }
+    private var orders: [Int] {
+        [p, q] + (coxeterHoneycombOrders(p: p, q: q).contains(storedR) ? [storedR] : [])
+    }
 
     var body: some View {
-        let r = self.r
-        let orders = honeycombOrders
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(r.map { "{\(p), \(q), \($0)}" } ?? "{\(p), \(q)}")
-                    .font(.title2.monospacedDigit().weight(.semibold))
-                Spacer()
-                Text(honeycombName ?? coxeterSymmetryName(p: p, q: q))
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Capsule().fill(.tint.opacity(0.16)))
-                    .foregroundStyle(.tint)
+        CoxeterDynkinDiagram(orders: orders, guide: guide, setOrder: setOrder) { angle, increase in
+            // Held buttons repeat the original action. Read the live orders
+            // on each repeat so the next step follows the last one.
+            guard let value = angle.nextOrder(in: orders, increase: increase) else { return }
+            setOrder(angle, value)
+        }
+    }
+
+    private func setOrder(_ angle: CoxeterAngle, _ value: Int) {
+        guide?.edit(value == 0 ? nil : angle)
+        switch angle {
+        case .p:
+            p = value
+            update { $0.p1 = Float(value) }
+        case .q:
+            q = value
+            update { $0.p2 = Float(value) }
+        case .r:
+            storedR = value
+            update { $0.axis.x = Float(value) }
+        }
+    }
+}
+
+/// Each position in the Schläfli symbol joins two consecutive mirrors.
+/// The middle mirrors are shared, even when two orders happen to be equal.
+enum CoxeterAngle: Int, CaseIterable {
+    case p, q, r
+
+    var letter: String { String(describing: self) }
+    var mirrors: ClosedRange<Int> { rawValue...(rawValue + 1) }
+    var pairName: String { "Mirrors \(mirrors.lowerBound + 1) and \(mirrors.upperBound + 1)" }
+
+    func order(in op: SpaceWarpOpValue) -> Int {
+        switch self {
+        case .p: Int(op.p1.rounded())
+        case .q: Int(op.p2.rounded())
+        case .r: Int(op.axis.x.rounded())
+        }
+    }
+
+    /// Zero removes the fourth mirror. Only valid honeycomb orders follow it.
+    func availableOrders(in orders: [Int]) -> [Int] {
+        self == .r ? [0] + coxeterHoneycombOrders(p: orders[0], q: orders[1]) : Array(2...8)
+    }
+
+    func nextOrder(in orders: [Int], increase: Bool) -> Int? {
+        let current = orders.indices.contains(rawValue) ? orders[rawValue] : 0
+        let choices = availableOrders(in: orders)
+        return increase ? choices.first { $0 > current } : choices.last { $0 < current }
+    }
+
+    func color(in scheme: SwiftUI.ColorScheme) -> Color {
+        switch (self, scheme == .dark) {
+        case (.p, false): Color(red: 0.0, green: 0.45, blue: 0.37)
+        case (.p, true):  Color(red: 0.19, green: 0.87, blue: 0.71)
+        case (.q, false): Color(red: 0.44, green: 0.23, blue: 0.78)
+        case (.q, true):  Color(red: 0.75, green: 0.61, blue: 1)
+        case (.r, false): Color(red: 0.79, green: 0.08, blue: 0.31)
+        case (.r, true):  Color(red: 1, green: 0.46, blue: 0.61)
+        }
+    }
+}
+
+/// Each link shows how its order divides a half-turn between adjacent mirrors.
+struct CoxeterDynkinDiagram: View {
+    let orders: [Int]
+    let guide: CoxeterEditor.Guide?
+    let setOrder: (CoxeterAngle, Int) -> Void
+    let stepOrder: (CoxeterAngle, Bool) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hoveredAngle: CoxeterAngle?
+
+    nonisolated static func mirrorAngleRadians(order: Int) -> Double {
+        .pi / Double(max(order, 2))
+    }
+
+    private let nodeSize: CGFloat = 12
+
+    private var name: String {
+        let honeycomb = orders.count == 3 ? coxeterHoneycombName(p: orders[0], q: orders[1], r: orders[2]) : nil
+        return honeycomb ?? coxeterSymmetryName(p: orders[0], q: orders[1])
+    }
+
+    var body: some View {
+        VStack(spacing: guide == nil ? 6 : 4) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(CoxeterAngle.allCases.prefix(orders.count), id: \.self) { angle in
+                    let order = orders[angle.rawValue]
+                    if let guide {
+                        link(angle, order: order, guide: guide)
+                    } else {
+                        orderLabel(angle, order: order)
+                    }
+                }
             }
-            // Coxeter–Dynkin diagram: linear, one node per mirror, labelled edges.
-            Text(r.map { "○—\(p)—○—\(q)—○—\($0)—○" } ?? "○—\(p)—○—\(q)—○")
-                .font(.callout.monospaced())
+            .padding(.horizontal, nodeSize / 2)
+
+            HStack(spacing: 4) {
+                Text(name)
+                    .fontWeight(.medium)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                if orders.count == 2, let first = CoxeterAngle.r.nextOrder(in: orders, increase: true) {
+                    Button {
+                        stepOrder(.r, true)
+                    } label: {
+                        Label("r", systemImage: "plus")
+                            .labelStyle(.titleAndIcon)
+                            .foregroundStyle(CoxeterAngle.r.color(in: scheme))
+                            .padding(.horizontal, 5).frame(height: 22)
+                            .background(Capsule().fill(CoxeterAngle.r.color(in: scheme).opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .accessibilityLabel("Add honeycomb order r")
+                    .help("Add a fourth mirror with order \(first)")
+                }
+            }
+        }
+        .frame(maxWidth: guide == nil ? CGFloat(orders.count) * 72 + nodeSize : 200)
+        .font(guide == nil ? .caption : .caption2)
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(guide == nil ? "Schläfli symbol" : "Schläfli symbol and mirror angles")
+        .onChange(of: orders.count) { _, count in
+            if let hoveredAngle, hoveredAngle.rawValue >= count { self.hoveredAngle = nil }
+        }
+    }
+
+    private func orderLabel(_ angle: CoxeterAngle, order: Int) -> some View {
+        let color = angle.color(in: scheme)
+        return VStack(spacing: guide == nil ? 3 : 0) {
+            Text(angle.letter).fontWeight(.semibold).foregroundStyle(color).accessibilityHidden(true)
+            Group {
+                if guide == nil {
+                    orderMenu(angle, order: order)
+                } else {
+                    Text("\(order)").foregroundStyle(color)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 22)
+            .overlay(alignment: .leading) {
+                if angle == .p { Text("{").offset(x: -nodeSize / 2).accessibilityHidden(true) }
+            }
+            .overlay(alignment: .trailing) {
+                if angle.rawValue == orders.count - 1 { Text("}").offset(x: nodeSize / 2).accessibilityHidden(true) }
+                else { Text(",").offset(x: 2).accessibilityHidden(true) }
+            }
+            .font(.system(size: guide == nil ? 18 : 15, weight: .semibold, design: .rounded).monospacedDigit())
+        }
+    }
+
+    private func orderMenu(_ angle: CoxeterAngle, order: Int) -> some View {
+        let color = angle.color(in: scheme)
+        return Menu {
+            Picker("Order \(angle.letter)", selection: Binding(get: { order }, set: { setOrder(angle, $0) })) {
+                ForEach(angle.availableOrders(in: orders), id: \.self) { value in
+                    if value == 0 { Text("Off").tag(value) }
+                    else { Text("\(value)").tag(value) }
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Text("\(order)")
+                .frame(width: 44, height: 30)
+                .overlay(alignment: .trailing) {
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).padding(.trailing, 4)
+                }
+                .foregroundStyle(color)
+                .background(RoundedRectangle(cornerRadius: 6).fill(color.opacity(0.1)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Choose order \(angle.letter)")
+        .accessibilityLabel("Order \(angle.letter)")
+        .accessibilityValue("\(order)")
+    }
+
+    private func orderButton(_ angle: CoxeterAngle, order: Int, increase: Bool, diameter: CGFloat) -> some View {
+        let next = angle.nextOrder(in: orders, increase: increase)
+        let label = next == 0 ? "Turn off honeycomb r" : "\(increase ? "Increase" : "Decrease") \(angle.letter)"
+        let color = angle.color(in: scheme)
+        return Button {
+            stepOrder(angle, increase)
+        } label: {
+            Image(systemName: increase ? "plus" : "minus")
+                .font(.system(size: diameter * 0.68, weight: .heavy))
+                .foregroundStyle(next == nil ? Color.secondary : color)
+                .frame(width: diameter, height: diameter)
+                .background(Circle().fill(.background))
+                .overlay(Circle().strokeBorder(color.opacity(next == nil ? 0.15 : 0.55), lineWidth: 0.8))
+                .opacity(hoveredAngle == angle ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: hoveredAngle == angle)
+                // Inset the glyph from the curved rim without shrinking its hit area.
+                .offset(x: diameter * (increase ? -0.25 : 0.25), y: diameter * 0.18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .buttonRepeatBehavior(.enabled)
+        .disabled(next == nil || hoveredAngle != angle)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(order)")
+        .help(label)
+    }
+
+    private func fanControls(_ angle: CoxeterAngle, order: Int) -> some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let diameter = min(18, size.width * 0.27)
+            #if !os(macOS)
+            // The first tap reveals the controls without editing or turning the view.
+            Color.clear.contentShape(Rectangle()).onTapGesture {
+                hoveredAngle = hoveredAngle == angle ? nil : angle
+            }
+            #endif
+            HStack(spacing: size.width * 0.12) {
+                orderButton(angle, order: order, increase: false, diameter: diameter)
+                orderButton(angle, order: order, increase: true, diameter: diameter)
+            }
+            .environment(\.layoutDirection, .leftToRight)
+            .allowsHitTesting(hoveredAngle == angle)
+            .accessibilityHidden(hoveredAngle != angle)
+        }
+        // Keep one hover region across both buttons and the gap between them.
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { hoveredAngle = angle }
+            else if hoveredAngle == angle { hoveredAngle = nil }
+        }
+    }
+
+    private func node(_ index: Int) -> some View {
+        let color = guide?.selected.flatMap { $0.mirrors.contains(index) ? $0.color(in: scheme) : nil } ?? Color.secondary
+        return Text("\(index + 1)")
+            .font(.system(size: 8, weight: .bold))
+            .foregroundStyle(color)
+            .frame(width: nodeSize, height: nodeSize)
+            .background(Circle().fill(color.opacity(0.09)))
+            .overlay(Circle().strokeBorder(color, lineWidth: 1.1))
+            .accessibilityHidden(true)
+    }
+
+    private func link(_ angle: CoxeterAngle, order: Int, guide: CoxeterEditor.Guide) -> some View {
+        let radians = Self.mirrorAngleRadians(order: order)
+        let degrees = radians * 180 / .pi
+        let color = angle.color(in: scheme)
+        let active = guide.selected == angle
+        return VStack(spacing: 2) {
+            orderLabel(angle, order: order)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            Rectangle().fill(color)
+                .frame(height: active ? 2 : 1)
+                .padding(.horizontal, nodeSize / 2)
+                .frame(height: nodeSize)
+                .overlay(alignment: .leading) {
+                    if angle == .p { node(0).offset(x: -nodeSize / 2) }
+                }
+                .overlay(alignment: .trailing) {
+                    node(angle.rawValue + 1).offset(x: nodeSize / 2)
+                }
+                .allowsHitTesting(false)
+            Canvas { context, size in
+                let centre = CGPoint(x: size.width / 2, y: size.height - 1)
+                let radius = max(0, size.height - 2)
+                var fan = Path()
+                fan.addArc(center: centre, radius: radius, startAngle: .zero, endAngle: .radians(-.pi), clockwise: true)
+                for i in 0...order {
+                    let a = Double(i) * radians
+                    fan.move(to: centre)
+                    fan.addLine(to: CGPoint(x: centre.x + radius * cos(a), y: centre.y - radius * sin(a)))
+                }
+                context.stroke(fan, with: .color(.secondary), lineWidth: 1)
+                var wedge = Path()
+                wedge.move(to: centre)
+                wedge.addArc(center: centre, radius: radius, startAngle: .zero, endAngle: .radians(-radians), clockwise: true)
+                wedge.closeSubpath()
+                context.fill(wedge, with: .color(color.opacity(active ? 0.46 : 0.22)))
+                context.stroke(wedge, with: .color(color), lineWidth: active ? 2.1 : 1.6)
+            }
+            .aspectRatio(2, contentMode: .fit)
+            .allowsHitTesting(false)
+            .overlay { fanControls(angle, order: order) }
+            .frame(maxWidth: 52)
+            ViewThatFits(in: .horizontal) {
+                Text("\(radians, format: .number.precision(.fractionLength(2))) rad")
+                    .fixedSize()
+                VStack(spacing: 0) {
+                    Text("\(radians, format: .number.precision(.fractionLength(2)))")
+                    Text("rad").foregroundStyle(.secondary)
+                }
+            }
+            .fontWeight(.medium)
+            .padding(.horizontal, 2)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            Text("\(degrees, format: .number.precision(.fractionLength(0...1)))°")
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .center)
-
-            orderStepper("p", value: $p) { value in update { $0.p1 = Float(value) } }
-            orderStepper("q", value: $q) { value in update { $0.p2 = Float(value) } }
-            if !orders.isEmpty {
-                honeycombStepper(orders: orders, current: r)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .padding(.bottom, 3)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .background {
+            // The number and readout turn the camera. The two step buttons never do.
+            Button {
+                #if !os(macOS)
+                hoveredAngle = nil
+                #endif
+                guide.view(angle)
+            } label: {
+                RoundedRectangle(cornerRadius: 6).fill(color.opacity(active ? 0.12 : 0))
+                    .contentShape(Rectangle())
             }
-            sizeRow(r: r)
+            .buttonStyle(.plain)
+            .help(guide.facing == angle ? "Return to the overview" : "View the angle between \(angle.pairName.lowercased()) head-on")
+            .accessibilityLabel("\(angle.letter), order \(order). \(angle.pairName)")
+            .accessibilityValue("\(radians, specifier: "%.2f") radians, \(degrees, specifier: "%.1f") degrees")
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: stepOrder(angle, true)
+                case .decrement: stepOrder(angle, false)
+                @unknown default: break
+                }
+            }
         }
     }
+}
 
-    private func orderStepper(_ label: String, value: Binding<Int>,
-                              write: @escaping (Int) -> Void) -> some View {
-        Stepper(value: Binding(
-            get: { value.wrappedValue },
-            set: { newValue in
-                value.wrappedValue = newValue
-                write(newValue)
-                didChangeStructure()
-            }),
-            in: 2...8) {
-            HStack {
-                Text(label).font(.subheadline.weight(.medium))
-                Spacer()
-                Text("\(value.wrappedValue)")
-                    .font(.subheadline.monospacedDigit().weight(.semibold))
+// MARK: - Coxeter fold preview
+
+/// Tiny picture of the [p,q] mirror arrangement: the same reflections the GPU
+/// fold runs, sampled on a grid. Tiles alternate by reflection parity and the
+/// fundamental chamber (where every sample lands) is tinted. Spherical groups
+/// show the front hemisphere, hyperbolic ones the Poincaré disk, Euclidean ones
+/// a patch of the flat tiling.
+struct CoxeterFoldPreview: View {
+    let p: Int
+    let q: Int
+    let side: CGFloat
+
+    var body: some View {
+        let images = CoxeterFoldPreviewCache.images(p: p, q: q)
+        let isRound = coxeterSymmetryName(p: p, q: q) != "Euclidean"
+        ZStack {
+            if let images {
+                Image(decorative: images.tiling, scale: 1)
+                    .resizable()
+                    .renderingMode(.template)
+                    .interpolation(.medium)
+                    .foregroundStyle(.primary)
+                Image(decorative: images.chamber, scale: 1)
+                    .resizable()
+                    .renderingMode(.template)
+                    .interpolation(.medium)
                     .foregroundStyle(.tint)
             }
-        }
-    }
-
-    /// Off, then each r that makes {p,q,r} a flat or hyperbolic honeycomb.
-    private func honeycombStepper(orders: [Int], current: Int?) -> some View {
-        let choices: [Int?] = [nil] + orders.map { Optional($0) }
-        return Stepper(value: Binding(
-            get: { choices.firstIndex(of: current) ?? 0 },
-            set: { index in
-                let chosen = choices[min(max(index, 0), choices.count - 1)] ?? 0
-                storedR = chosen
-                update { $0.axis.x = Float(chosen) }
-                didChangeStructure()
-            }),
-            in: 0...(choices.count - 1)) {
-            HStack {
-                Text("Honeycomb r").font(.subheadline.weight(.medium))
-                Spacer()
-                Text(current.map(String.init) ?? "Off")
-                    .font(.subheadline.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.tint)
+            if isRound {
+                Circle().strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
             }
         }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: isRound ? side / 2 : 6))
+        .accessibilityHidden(true)
+    }
+}
+
+@MainActor
+enum CoxeterFoldPreviewCache {
+    struct Images {
+        let tiling: CGImage
+        let chamber: CGImage
+    }
+    private struct Key: Hashable { let p: Int; let q: Int }
+    private static var store: [Key: Images] = [:]
+    private static let pixels = 144
+
+    static func images(p: Int, q: Int) -> Images? {
+        let key = Key(p: p, q: q)
+        if let cached = store[key] { return cached }
+        guard let made = render(p: p, q: q) else { return nil }
+        if store.count > 64 { store.removeAll() }
+        store[key] = made
+        return made
     }
 
-    /// Polyhedral groups are scale-free; Size only shapes flat tilings and
-    /// honeycombs, and the hyperbolic Poincaré ball.
-    @ViewBuilder
-    private func sizeRow(r: Int?) -> some View {
-        let isHyperbolic = honeycombName.map { $0.hasPrefix("Hyperbolic") }
-            ?? (coxeterSymmetryName(p: p, q: q) == "Hyperbolic")
-        if let size = sizeSpec, r != nil || 1.0 / Double(p) + 1.0 / Double(q) <= 0.5 + 1e-9 {
-            EffectSliderRow(
-                icon: size.icon,
-                label: isHyperbolic ? "Ball Radius" : (r != nil ? "Cell Size" : "Tile Size"),
-                value: Binding(
-                    get: { read()?[size.field] ?? size.defaultValue },
-                    set: { value in update { $0[size.field] = value } }),
-                range: size.range,
-                enabled: .constant(true), onChanged: {}, showToggle: false,
-                valueFormat: { String(format: "%.2f", $0) })
+    private static func render(p: Int, q: Int) -> Images? {
+        let m = coxeterMirrors(p: Float(p), q: Float(q), size: 1)
+        let isEuclidean = m.axisY == 0
+        let extent: Float = isEuclidean ? 2.6 : 1.0
+        let n = pixels
+        var tiling = [UInt8](repeating: 0, count: n * n * 4)
+        var chamber = [UInt8](repeating: 0, count: n * n * 4)
+        for j in 0..<n {
+            let y = extent * (1 - 2 * (Float(j) + 0.5) / Float(n))
+            for i in 0..<n {
+                let x = extent * (2 * (Float(i) + 0.5) / Float(n) - 1)
+                let start: SIMD3<Float>
+                if isEuclidean {
+                    start = SIMD3(x, y, 0)
+                } else {
+                    let rr = x * x + y * y
+                    if rr >= 1 { continue }
+                    // Spherical: front hemisphere of the unit sphere (orthographic);
+                    // hyperbolic: the z = 0 slice of the Poincaré ball.
+                    start = SIMD3(x, y, m.axisY > 0 ? (1 - rr).squareRoot() : 0)
+                }
+                let o = (j * n + i) * 4
+                guard let count = TransformGuideArt.coxeterFoldCount(start, m) else {
+                    write(&tiling, o, alpha: 0.06)
+                    continue
+                }
+                write(&tiling, o, alpha: count % 2 == 0 ? 0.12 : 0.34)
+                if count == 0 { write(&chamber, o, alpha: 0.85) }
+            }
         }
+        guard let tilingImage = makeImage(tiling, side: n),
+              let chamberImage = makeImage(chamber, side: n) else { return nil }
+        return Images(tiling: tilingImage, chamber: chamberImage)
+    }
+
+    private static func write(_ buffer: inout [UInt8], _ offset: Int, alpha: Float) {
+        let a = UInt8(max(0, min(255, (alpha * 255).rounded())))
+        buffer[offset] = a; buffer[offset + 1] = a; buffer[offset + 2] = a; buffer[offset + 3] = a
+    }
+
+    private static func makeImage(_ bytes: [UInt8], side: Int) -> CGImage? {
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(width: side, height: side,
+                       bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
+                       space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider, decode: nil,
+                       shouldInterpolate: true, intent: .defaultIntent)
     }
 }

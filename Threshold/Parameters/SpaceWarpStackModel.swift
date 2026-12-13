@@ -162,23 +162,23 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .boxFold:      return "p ↦ clamp(p, −L, L)·2 − p,  L = limit · (x, y, z)   — Mandelbox box fold (Hall of Mirrors → triangle-wave mirror tiling, cells 2L wide)"
         case .sphereFold:   return "if |p|<min: p·(max/min)²;  elif |p|<max: p·(max/|p|)²   — inflate the inner region"
         case .inversion:    return "p ↦ c + (p − c) · clamp(R² / |p − c|², 0.05, 20)   — turn space inside-out through a sphere centred at c"
-        case .kaleidoscope: return "fold the polar angle of p around the axis into one wedge of π / segments, turned by the rotation"
+        case .kaleidoscope: return "fold the angle around the axis toward a wedge of width 2π / segments centred on Rotation"
         case .ripple:       return "p ↦ p + axis · strength · sin((p·axis) · frequency + phase)"
         case .circle:       return "sphere fold confined to the plane across the axis (inner/outer radius)"
-        case .shells:       return "r = |p| − o;  p ↦ p · (|r − d·round(r/d)| / |p|)   — fold radius to nearest shell (o = offset · d)"
+        case .shells:       return "r = |p| − o,  o = offset · d. At full strength the new radius is |r − d·round(r/d)|"
         case .scaleRepeat:  return "p ↦ p · s^(−⌊log_s|p| − φ⌋ − φ)   — map |p| into the base octave [1, s); the phase φ zooms through one octave and loops"
-        case .coxeter:      return "rotate by −α; reflect into the {p,q} fundamental domain; rotate back by α; blend by strength"
+        case .coxeter:      return "rotate by −α, fold into the {p,q} or {p,q,r} chamber, rotate back by α, then blend by Mirror"
         case .planeFold:    return "if p·n < d:  p −= 2 (p·n − d) · n · strength   — reflect when behind the plane"
         case .mengerFold:   return "p ↦ abs(p), then sort so |x|≥|y|≥|z|   — fold + permute into one octant (Menger prep)"
         case .tiling:       return "p ↦ p − s · round(p / s),  s = size · cell   — wrap into an infinite lattice, per axis (cell 0 = no repeat); Mirror Cells flips every other cell"
         case .scale:        return "p ↦ p · scale   — uniform domain scale (DE ÷ scale); the fold→scale IFS step"
         case .offsetFold:   return "p ↦ mix(p, |p + c|, strength)   — mirror fold about an off-origin centre c"
         case .mandelboxStep:return "z ↦ scale · sphereFold(boxFold(z)) + p₀   — one Mandelbox recurrence step (sphere fold between Min Radius and Fixed Radius)"
-        case .icosahedralCut:return "reflect p into the fixed {5,3} icosahedral chamber across 3 mirror normals"
+        case .icosahedralCut:return "rotate by −α, fold into the {5,3} icosahedral chamber, rotate back by α, then blend by Cut"
         case .rotate:       return "p ↦ p cos θ + (axis × p) sin θ + axis (axis·p)(1 − cos θ)   — turn space by θ about the axis"
         case .translate:    return "p ↦ p + offset · amount   — shift space; pair two to pivot the ops between them"
         case .compressionShells:
-            return "cᵢ = R·{1−1/√2, φ⁻², φ⁻¹, 1};  bᵢ = 1−smoothstep(½,1,|r−cᵢ|/(wcᵢ));  r′ = r + (s/3)Σ(−1)ⁱwcᵢbᵢ"
+            return "cᵢ = R·{1−1/√2, φ⁻², φ⁻¹, 1},  f = Flat Core,  bᵢ = 1−smoothstep(f,1,|r−cᵢ|/(wcᵢ)),  r′ = max(10⁻⁵, r + s(1−f)/1.5 · Σ(−1)ⁱwcᵢbᵢ)"
         }
     }
 }
@@ -1032,6 +1032,17 @@ private struct WarpBakeInputs: Equatable {
     }
 }
 
+/// The guide and the GPU must use the same pole for the wedge seam.
+func spaceWarpUnitAxis(_ axis: SIMD3<Float>, for kind: SpaceWarpKind) -> SIMD3<Float> {
+    let length = simd_length(axis)
+    let n = length > 1e-6 ? axis / length : SIMD3<Float>(0, 1, 0)
+    if kind == .kaleidoscope && n.y < -0.9999 {
+        // The shortest-arc rotation to +Y is singular at −Y.
+        return simd_normalize(n + SIMD3<Float>(0.02, 0, 0))
+    }
+    return n
+}
+
 /// Convert a model op into a GPU-READY op. All frame-uniform math that the Metal
 /// warp functions used to redo every march step — axis normalization, the `max()`
 /// floor clamps, squared radii, `π/N`, `log(scale)` — runs when that slot's
@@ -1050,8 +1061,7 @@ private struct WarpBakeInputs: Equatable {
 ///          · scaleRepeat zoom phase (fraction) · tiling mirror-cells flag
 /// The clamps MUST stay byte-for-byte identical to the (now-removed) GPU clamps.
 private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
-    let aLen = simd_length(v.axis)
-    let n = aLen > 1e-6 ? v.axis / aLen : SIMD3<Float>(0, 1, 0)   // pre-normalized axis
+    let n = spaceWarpUnitAxis(v.axis, for: v.kind)
     var p1 = v.p1
     var p2 = v.p2
     switch v.kind {
@@ -1110,13 +1120,6 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
     case .kaleidoscope:
         let segments = max(v.p1.rounded(), 2); p1 = Float.pi / segments   // seg
         p2 = v.p2 * (.pi / 180)                                  // wedge rotation
-        if n.y < -0.9999 {
-            // The shader's align-to-Y rotation is singular for an axis pointing
-            // straight down; lean it a hair off the pole.
-            let leaned = simd_normalize(n + SIMD3<Float>(0.02, 0, 0))
-            return SpaceWarpOp(type: v.type, strength: 0, p1: p1, p2: p2,
-                               axisX: leaned.x, axisY: leaned.y, axisZ: leaned.z, groupControl: 0)
-        }
     case .shells:
         p1 = max(v.p1, 0.1)                                      // spacing d
         p2 = (v.p2 - v.p2.rounded(.down)) * p1                   // offset: fraction of d → distance

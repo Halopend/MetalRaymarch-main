@@ -3025,15 +3025,14 @@ final class RenderSettings: @unchecked Sendable {
             return value >= 0.5 ? 1.0 : 0.0
         }
 
-        // A slider range the user widened must hold here too: during playback the
-        // per-frame rebuild clamps every value, and the catalog range alone pulled
-        // a dragged-past-the-default value straight back.
-        var range = param.min...param.max
-        if ParameterRangeOverrides.hasOverrides {
-            let id = ParameterTargetID.formula(fractalType: authored.geometry.fractalType,
-                                               formulaIndex: index, name: param.name)
-            range = ParameterRangeOverrides.clampRange(for: id, default: range)
-        }
+        // A value a slider zoomed out to (or a min/max override) must hold here
+        // too: during playback the per-frame rebuild clamps every value, and the
+        // catalog range alone pulled a dragged-past-the-default value straight back.
+        guard !value.isNaN else { return param.min }
+        let id = ParameterTargetID.formula(fractalType: authored.geometry.fractalType,
+                                           formulaIndex: index, name: param.name)
+        let range = ParameterRangeOverrides.clampRange(forFormula: id, default: param.min...param.max,
+                                                       step: param.step)
         return min(range.upperBound, max(range.lowerBound, value))
     }
     

@@ -14,6 +14,11 @@ struct ParameterScrubInput: UIViewRepresentable {
     let onEditingChanged: (Bool) -> Void
     var onDoubleTap: () -> Void = {}
     let isSceneActive: Bool
+    /// Starts a drag at a point in the view, given the view's width.
+    let makeDrag: (CGPoint, CGFloat) -> SliderZoomDrag
+    /// Reports the drag after every movement, with the finger's position in
+    /// window coordinates. The owner applies its value and zoom.
+    let onDragChanged: (SliderZoomDrag, CGPoint) -> Void
 
     func makeUIView(context: Context) -> ParameterScrubTouchView {
         ParameterScrubTouchView()
@@ -26,6 +31,8 @@ struct ParameterScrubInput: UIViewRepresentable {
         view.valueChanged = { value = $0 }
         view.editingChanged = onEditingChanged
         view.doubleTapped = onDoubleTap
+        view.makeDrag = makeDrag
+        view.dragChanged = onDragChanged
         view.accessibilityLabel = title
         view.accessibilityValue = display
         view.setEnabled(isEnabled && isSceneActive)
@@ -43,6 +50,9 @@ final class ParameterScrubTouchView: UIView, UIGestureRecognizerDelegate {
     var valueChanged: (Double) -> Void = { _ in }
     var editingChanged: (Bool) -> Void = { _ in }
     var doubleTapped: () -> Void = {}
+    var makeDrag: ((CGPoint, CGFloat) -> SliderZoomDrag)?
+    var dragChanged: (SliderZoomDrag, CGPoint) -> Void = { _, _ in }
+    private var drag: SliderZoomDrag?
     private var isEditing = false
     private var enabled = true
     private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(scrub(_:)))
@@ -86,11 +96,15 @@ final class ParameterScrubTouchView: UIView, UIGestureRecognizerDelegate {
         case .began:
             isEditing = true
             editingChanged(true)
-            update(at: gesture.location(in: self).x)
+            let location = gesture.location(in: self)
+            if let started = makeDrag?(location, bounds.width) {
+                drag = started
+                dragChanged(started, convert(location, to: nil))
+            }
         case .changed:
-            update(at: gesture.location(in: self).x)
+            move(to: gesture.location(in: self))
         case .ended:
-            update(at: gesture.location(in: self).x)
+            move(to: gesture.location(in: self))
             finishEditing()
         case .cancelled, .failed:
             finishEditing()
@@ -104,10 +118,11 @@ final class ParameterScrubTouchView: UIView, UIGestureRecognizerDelegate {
         doubleTapped()
     }
 
-    private func update(at x: CGFloat) {
-        guard bounds.width > 0 else { return }
-        let fraction = min(1, max(0, Double(x / bounds.width)))
-        setValue(range.lowerBound + fraction * (range.upperBound - range.lowerBound))
+    private func move(to location: CGPoint) {
+        guard var current = drag else { return }
+        current.update(to: location, trackWidth: bounds.width)
+        drag = current
+        dragChanged(current, convert(location, to: nil))
     }
 
     private func setValue(_ proposed: Double) {
@@ -122,6 +137,7 @@ final class ParameterScrubTouchView: UIView, UIGestureRecognizerDelegate {
     func finishEditing() {
         guard isEditing else { return }
         isEditing = false
+        drag = nil
         editingChanged(false)
     }
 

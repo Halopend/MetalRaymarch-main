@@ -37,6 +37,29 @@ final class ParameterSliderTools {
     private(set) var focusedBoundFields: Set<UUID> = []
     /// Bumped per slider when its range is reset, so open fields drop their typed text.
     private(set) var resetGenerations: [String: Int] = [:]
+    /// Bumped to make every range field give up keyboard focus, which is
+    /// what otherwise keeps the fields on screen.
+    private(set) var focusDismissals = 0
+    @ObservationIgnored private var refusesFieldFocusUntil = Date.distantPast
+
+    /// Takes keyboard focus out of the range fields, so they can hide.
+    ///
+    /// Clears the record directly rather than waiting for each field to
+    /// report that it lost focus, and for a moment refuses new focus: when a
+    /// field gives focus up, the system can hand it straight to the next
+    /// field along (the other end of the same slider), which would keep the
+    /// fields on screen with no way to dismiss them.
+    func dismissFieldFocus() {
+        refusesFieldFocusUntil = Date().addingTimeInterval(0.4)
+        focusedBoundFields.removeAll()
+        focusDismissals += 1
+    }
+
+    /// True just after `dismissFieldFocus()`. A field that gains focus now
+    /// was handed it by the system, not chosen by the user.
+    var isRefusingFieldFocus: Bool { Date() < refusesFieldFocusUntil }
+
+    var hasFocusedField: Bool { !focusedBoundFields.isEmpty }
 
     /// Whether sliders currently show their minimum and maximum fields.
     var showsRanges: Bool { isEditingRanges || isOptionHeld || isOptionLocked || !focusedBoundFields.isEmpty }
@@ -49,6 +72,7 @@ final class ParameterSliderTools {
     @ObservationIgnored private var flagsMonitor: Any?
     @ObservationIgnored private var lockTask: Task<Void, Never>?
     @ObservationIgnored private var pressWasLockedAtStart = false
+    @ObservationIgnored private var pressBeganWithFieldFocused = false
 
     private func installOptionMonitor() {
         flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
@@ -64,6 +88,7 @@ final class ParameterSliderTools {
         lockTask?.cancel()
         if held {
             pressWasLockedAtStart = isOptionLocked
+            pressBeganWithFieldFocused = !focusedBoundFields.isEmpty
             guard !isOptionLocked else { return }
             lockTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: Self.optionLockDelay)
@@ -71,9 +96,16 @@ final class ParameterSliderTools {
                 self.isOptionLocked = true
             }
         } else if pressWasLockedAtStart {
-            // A press that began while pinned unpins on release.
+            // A press that began while pinned unpins on release, and takes
+            // focus out of any field so the fields actually go away.
             isOptionLocked = false
             pressWasLockedAtStart = false
+            dismissFieldFocus()
+        } else if pressBeganWithFieldFocused, !isOptionLocked {
+            // A tap of Option while typing in a field dismisses it. A press
+            // that began before the field was clicked does not: that is the
+            // hold-Option, click, release, type flow.
+            dismissFieldFocus()
         }
     }
     #endif
@@ -308,6 +340,12 @@ struct ParameterValueField: View {
     var rangeKey: String?
     var isEntering: Binding<Bool>?
     var onEditingChanged: (Bool) -> Void = { _ in }
+    /// The span the slider's track currently shows, when it is zoomed in.
+    /// The default readout gains decimals to match, so fine changes show.
+    var readoutRange: ClosedRange<Double>?
+    /// What typed values are clamped to, when wider than `range`: the reach
+    /// of a slider that can zoom out past its range.
+    var typedRange: ClosedRange<Double>?
 
     @State private var localIsEntering = false
     @State private var text = ""
@@ -335,7 +373,9 @@ struct ParameterValueField: View {
     }
 
     private var readout: String {
-        display ?? ParameterValueText.string(value, decimals: ParameterValueText.decimals(for: range, step: step))
+        display ?? ParameterValueText.string(
+            value, decimals: ParameterValueText.decimals(for: readoutRange ?? range, step: step)
+        )
     }
 
     var body: some View {
@@ -404,7 +444,8 @@ struct ParameterValueField: View {
 
     private func commit() {
         guard entering else { return }
-        if let resolved = ParameterValueText.resolve(text, entry: resolvedEntry, range: range, step: step),
+        if let resolved = ParameterValueText.resolve(text, entry: resolvedEntry,
+                                                     range: typedRange ?? range, step: step),
            resolved != value {
             // Mirror a slider drag so controls that commit on release still do.
             onEditingChanged(true)
@@ -457,11 +498,18 @@ struct ParameterRangeBoundsRow: View {
                 Button {
                     tools.reset(rangeKey)
                 } label: {
-                    Image(systemName: "arrow.counterclockwise")
+                    // Spelled out where there is room between the two fields.
+                    ViewThatFits(in: .horizontal) {
+                        Label("Reset min/max", systemImage: "arrow.counterclockwise")
+                            .labelStyle(.titleAndIcon)
+                            .lineLimit(1)
+                            .fixedSize()
+                        Image(systemName: "arrow.counterclockwise")
+                    }
                 }
                 .buttonStyle(.borderless)
-                .help("Restore the built-in range")
-                .accessibilityLabel("Restore built-in range")
+                .help("Reset this slider's minimum and maximum to the built-in range")
+                .accessibilityLabel("Reset minimum and maximum")
             }
             Spacer(minLength: 4)
             ParameterRangeBoundField(rangeKey: rangeKey, bound: .upper, defaultRange: defaultRange,
@@ -527,12 +575,33 @@ private struct ParameterRangeBoundField: View {
                     .stroke(isOverridden ? Color.orange.opacity(0.8) : Color.clear, lineWidth: 1)
             )
             .foregroundStyle(isOverridden ? Color.orange : Color.secondary)
-            .onSubmit { commit() }
+            .onSubmit {
+                // Return applies the bound and leaves the field, so the range
+                // fields can hide again.
+                commit()
+                isFocused = false
+                tools.dismissFieldFocus()
+            }
+            #if os(macOS)
+            .onExitCommand {
+                text = currentText
+                isFocused = false
+                tools.dismissFieldFocus()
+            }
+            #endif
+            .onChange(of: tools.focusDismissals) { _, _ in
+                if isFocused { isFocused = false }
+            }
             .onAppear { text = currentText }
             .onChange(of: currentText) { _, updated in
                 if !isFocused { text = updated }
             }
             .onChange(of: isFocused) { _, focused in
+                if focused, tools.isRefusingFieldFocus {
+                    // Handed on by the system after a dismissal; give it back.
+                    isFocused = false
+                    return
+                }
                 tools.boundFieldFocusChanged(fieldID, focused: focused)
                 if focused {
                     // Caret at the end so Backspace edits without moving it first.

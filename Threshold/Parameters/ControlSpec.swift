@@ -72,9 +72,11 @@ struct ControlSpec: Sendable, Equatable {
         self.motionStrategy = motionStrategy
     }
 
-    /// Clamp a value into this control's range, widened by any slider range
-    /// override the user set, so a value beyond the built-in range survives.
+    /// Clamp a value into what this control allows: its range (widened by
+    /// any min/max override) for safety-limited controls, a wide ceiling for
+    /// the rest. See `ParameterRangeOverrides.clampRange(for:default:)`.
     func clamp(_ v: Float) -> Float {
+        guard !v.isNaN else { return range.lowerBound }
         let allowed = ParameterRangeOverrides.clampRange(for: id, default: range)
         return min(allowed.upperBound, max(allowed.lowerBound, v))
     }
