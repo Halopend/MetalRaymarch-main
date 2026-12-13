@@ -781,9 +781,16 @@ struct DerivedValueGhost: View {
 
 // MARK: - Condensed Effect Slider Row
 
+extension EnvironmentValues {
+    /// Narrow inspectors can move the label above the slider to preserve
+    /// enough space for the track and its numeric readout.
+    @Entry var minimumEffectSliderWidth: CGFloat? = nil
+}
+
 /// Condensed effect row: icon + label | slider | on/off toggle.
 /// Reflows to a two-line layout at accessibility Dynamic Type sizes.
 struct EffectSliderRow: View {
+    @Environment(\.minimumEffectSliderWidth) private var minimumSliderWidth
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let icon: String
     let label: String
@@ -837,26 +844,39 @@ struct EffectSliderRow: View {
             }
             #else
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        visualLabel(condensed: false)
-                        Spacer(minLength: 8)
-                        trailingAccessory(reservesEmptySpace: false)
-                    }
-                    sliderControl
+                stackedRow
+            } else if let minimumSliderWidth {
+                ViewThatFits(in: .horizontal) {
+                    horizontalRow(minimumWidth: minimumSliderWidth)
+                    stackedRow
                 }
-                .padding(.vertical, 4)
             } else {
-                HStack(spacing: 8) {
-                    visualLabel(condensed: true)
-                    sliderControl
-                    trailingAccessory(reservesEmptySpace: reservesTrailingSpace)
-                }
-                .frame(minHeight: 32)
+                horizontalRow(minimumWidth: nil)
             }
             #endif
         }
         .parameterSliderPreviewRegion()
+    }
+
+    private func horizontalRow(minimumWidth: CGFloat?) -> some View {
+        HStack(spacing: 8) {
+            visualLabel(condensed: true)
+            sliderControl.frame(minWidth: minimumWidth, idealWidth: minimumWidth)
+            trailingAccessory(reservesEmptySpace: reservesTrailingSpace)
+        }
+        .frame(minHeight: 32)
+    }
+
+    private var stackedRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                visualLabel(condensed: false)
+                Spacer(minLength: 8)
+                trailingAccessory(reservesEmptySpace: false)
+            }
+            sliderControl
+        }
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder

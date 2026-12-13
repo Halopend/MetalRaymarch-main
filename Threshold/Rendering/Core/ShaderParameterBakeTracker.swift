@@ -59,8 +59,13 @@ struct ShaderParameterBakePlan: Sendable {
 /// Owned by one rendering session. Every draw checks the actual GPU words,
 /// including changes from custom parameters or sources without driver metadata.
 struct ShaderParameterBakeTracker {
+    /// Earlier plans kept as stand-ins. Match the literal pipeline caches.
+    static let planHistoryLimit = 8
+    private static let maxBreaks: UInt8 = 6
+
     private let settleTime: TimeInterval
     private let rebuildInterval: TimeInterval
+    private let calmTime: TimeInterval
     private var lastTime: TimeInterval?
     private var nextBuild: TimeInterval = 0
     private var nextObservation: TimeInterval = 0
@@ -71,10 +76,33 @@ struct ShaderParameterBakeTracker {
     private var capture: [UInt32?] = []
     private var drivers: ShaderParameterDrivers?
     private var dynamicWords = IndexSet()
+    /// How often each word changed while baked. A repeat offender has to hold
+    /// still for longer, so a value that keeps moving without a declared
+    /// driver stays a uniform instead of forcing a recompile on every move.
+    private var breaks: [UInt8] = []
+    /// Newest last. Their pipelines may still be compiled.
+    private var history: [ShaderParameterBakePlan] = []
 
-    init(settleTime: TimeInterval = 0.75, rebuildInterval: TimeInterval = 1) {
+    init(settleTime: TimeInterval = 0.75, rebuildInterval: TimeInterval = 1,
+         calmTime: TimeInterval = 60) {
         self.settleTime = settleTime
         self.rebuildInterval = rebuildInterval
+        self.calmTime = calmTime
+    }
+
+    /// Earlier plans whose every literal equals the bytes of this draw, most
+    /// literals first. While the current plan settles or compiles, a pipeline
+    /// already built for one of them draws the same image as the unbaked variant.
+    func standIns(_ first: Uniforms, second: Uniforms? = nil) -> [ShaderParameterBakePlan] {
+        history.filter { candidate in
+            withUnsafePointer(to: first) { candidate.matchesUniforms($0) }
+                && (second.map { eye in withUnsafePointer(to: eye) { candidate.matchesUniforms($0) } } ?? true)
+        }.sorted { $0.bakedCount > $1.bakedCount }
+    }
+
+    /// The first break is free: one edit re-bakes after the normal settle time.
+    private func requiredSettle(_ index: Int) -> TimeInterval {
+        settleTime * Double(1 << max(0, Int(breaks[index]) - 1))
     }
 
     mutating func observe(_ first: Uniforms, second: Uniforms? = nil,
@@ -104,6 +132,7 @@ struct ShaderParameterBakeTracker {
             // Own a separate buffer so the render loop can refill its capture in place.
             previous = words.map { $0 }
             unchangedSince = Array(repeating: time, count: words.count)
+            breaks = Array(repeating: 0, count: words.count)
             plan = nil
             nextBuild = time + settleTime
             lastTime = time
@@ -119,21 +148,33 @@ struct ShaderParameterBakeTracker {
             let current = words[index]
             if current != nil { eligibleCount += 1 }
             if current != previous[index] {
+                // A long quiet spell forgives earlier breaks.
+                if time - unchangedSince[index] >= calmTime { breaks[index] = 0 }
                 previous[index] = current
                 unchangedSince[index] = time
             }
             let baked = plan?.words[index]
-            if baked != nil && baked != current { invalid = true }
-            if mayBuild && current != nil && current != baked && time - unchangedSince[index] >= settleTime {
+            if baked != nil && baked != current {
+                invalid = true
+                if breaks[index] < Self.maxBreaks { breaks[index] += 1 }
+            }
+            if mayBuild && current != nil && current != baked
+                && time - unchangedSince[index] >= requiredSettle(index) {
                 hasNewConstants = true
             }
         }
         // Invalidate on the very first differing frame, even during the compile cooldown.
         if invalid { plan = nil }
         if mayBuild && (invalid || hasNewConstants) {
-            let eligible = words.indices.map { time - unchangedSince[$0] >= settleTime ? words[$0] : nil }
+            let eligible = words.indices.map {
+                time - unchangedSince[$0] >= requiredSettle($0) ? words[$0] : nil
+            }
             if eligible.contains(where: { $0 != nil }) {
-                plan = ShaderParameterBakePlan(words: eligible)
+                let built = ShaderParameterBakePlan(words: eligible)
+                plan = built
+                history.removeAll { $0.cacheKey == built.cacheKey }
+                history.append(built)
+                if history.count > Self.planHistoryLimit { history.removeFirst() }
                 nextBuild = time + rebuildInterval
             }
         }

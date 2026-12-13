@@ -182,7 +182,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
     private let depthPixelFormat: MTLPixelFormat
     private let vertexDescriptor: MTLVertexDescriptor
     private let cache: ViewportSpecializedPipelineCache
-    let literalCache = ViewportSpecializedPipelineCache(capacity: 2)
+    let literalCache = ViewportSpecializedPipelineCache(capacity: ShaderParameterBakeTracker.planHistoryLimit)
     private let archive: PipelineBinaryArchive?
     private let state = Mutex(State())
     private let buildQueue = DispatchQueue(

@@ -1,9 +1,55 @@
+import Foundation
 import Testing
 import simd
 @testable import Threshold
 
 @Suite("Individual and saved group grid previews")
 struct TransformGroupPreviewTests {
+    @Test("One preview opens at a time, even when a saved group and a stack item share a UUID")
+    @MainActor
+    func inlineSelection() throws {
+        let selection = TransformPreviewSelection()
+        let id = UUID()
+        let original = try #require(TransformGroupGrid(result: TransformGroupGrid.input))
+        let scaled = try #require(TransformGroupGrid(result: TransformGroupGrid.input.map { $0 * 2 }))
+
+        selection.toggle(.operation(id), grid: original)
+        #expect(selection.active == .operation(id))
+        #expect(selection.grid?.unchanged == true)
+        selection.toggle(.saved(id), grid: scaled)
+        #expect(selection.active == .saved(id))
+        #expect(selection.grid?.result == scaled.result)
+        selection.toggle(.saved(id), grid: scaled)
+        #expect(selection.active == nil)
+        #expect(selection.grid == nil)
+    }
+
+    @Test("Only the active preview can refresh or close when a render completes")
+    @MainActor
+    func inlineRenderUpdates() throws {
+        let selection = TransformPreviewSelection()
+        let catalog = TransformPreviewID.catalog(.inversion)
+        let system = TransformPreviewID.system(.sphericalInversion)
+        let original = try #require(TransformGroupGrid(result: TransformGroupGrid.input))
+        let edited = try #require(TransformGroupGrid(result: TransformGroupGrid.input.map { $0 * 0.5 }))
+
+        selection.toggle(catalog, grid: original)
+        selection.toggle(system, grid: original)
+        selection.update(system, grid: edited)
+        #expect(selection.active == system)
+        #expect(selection.grid?.result == edited.result)
+
+        selection.update(catalog, grid: original)
+        selection.update(catalog, grid: nil)
+        #expect(selection.active == system)
+        #expect(selection.grid?.result == edited.result)
+
+        selection.update(system, grid: nil)
+        selection.update(system, grid: original)
+        #expect(selection.active == nil)
+        #expect(selection.grid == nil)
+    }
+
     @Test("Every catalog default has a finite, nontrivial preview matching its new stack entry")
     func catalog() async throws {
         let renderer = TransformGroupPreviewRenderer.shared

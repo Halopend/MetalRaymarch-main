@@ -1871,12 +1871,27 @@ final class ViewportRenderer {
                                                 at: CACurrentMediaTime())
         } : nil
         let structural = specializedPipelineCache.pipeline(for: key)
+        // While the wanted literals settle or compile, an earlier literal
+        // pipeline whose values all still hold draws the same image faster than
+        // the unbaked variant. `usingParameterLiterals` stays false: benchmark
+        // captures wait for the pipeline of their own values.
+        func literalStandIn() -> MTLRenderPipelineState? {
+            guard shouldBake, let uniformBuffer else { return nil }
+            let uniforms = uniformBuffer.contents().assumingMemoryBound(to: UniformsArray.self)
+            let literalCache = specializedPipelineBuilder.literalCache
+            for earlier in parameterBakeTracker.standIns(uniforms.pointee.uniforms.0) {
+                if let pipeline = literalCache.pipeline(for: key + "_LB" + earlier.cacheKey) {
+                    return pipeline
+                }
+            }
+            return nil
+        }
         var buildKey = key
         var buildCache = specializedPipelineCache
         var buildPlan: ShaderParameterBakePlan?
         if let structural {
             appModel.isUsingSpecializedPipeline = true
-            guard let plan else { return structural }
+            guard let plan else { return literalStandIn() ?? structural }
             buildPlan = plan
             buildKey += "_LB" + plan.cacheKey
             buildCache = specializedPipelineBuilder.literalCache
@@ -1909,7 +1924,7 @@ final class ViewportRenderer {
                 bakePlan: buildPlan
             )
         }
-        if let structural { return structural }
+        if let structural { return literalStandIn() ?? structural }
         // Same shader with extra warp kernels compiled in: draws identically
         // and far faster than generic while the exact mask variant compiles.
         if custom.hash == nil, let standIn = specializedPipelineCache.warpMaskSuperset(for: key) {

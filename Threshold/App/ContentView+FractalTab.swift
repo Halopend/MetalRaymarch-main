@@ -92,7 +92,7 @@ extension ContentView {
                 }
 
             case .shape(.transformations):
-                ScrollView(.vertical, showsIndicators: true) {
+                TransformPreviewScroll {
                     fractalTransformContent
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
@@ -120,7 +120,7 @@ extension ContentView {
     /// Parameters are part of the Input workspace so the active scene controls
     /// sit beside the sources and reactivity controls that can drive them.
     var parameterTabContent: some View {
-        ScrollView(.vertical, showsIndicators: true) {
+        TransformPreviewScroll {
             LazyVStack(alignment: .leading, spacing: 20) {
                 fractalShapeContent
                 TransformationsSection(renderSettings: appModel.renderSettings,

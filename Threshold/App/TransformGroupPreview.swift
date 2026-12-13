@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 import simd
 @preconcurrency import Metal
 
@@ -138,22 +141,85 @@ actor TransformGroupPreviewRenderer {
     }
 }
 
+/// Keep selection outside lazy rows. Ordering and slider changes must not
+/// change which operation owns the open preview.
+enum TransformPreviewID: Hashable {
+    case operation(UUID)
+    case system(TransformSpaceSystem)
+    case catalog(SpaceWarpKind)
+    case saved(UUID)
+}
+
+@Observable @MainActor
+final class TransformPreviewSelection {
+    private(set) var active: TransformPreviewID?
+    private(set) var grid: TransformGroupGrid?
+
+    func toggle(_ id: TransformPreviewID, grid: TransformGroupGrid) {
+        if active == id {
+            close()
+        } else {
+            self.grid = grid
+            active = id
+        }
+    }
+
+    func update(_ id: TransformPreviewID, grid: TransformGroupGrid?) {
+        guard active == id else { return }
+        if let grid { self.grid = grid } else { close() }
+    }
+
+    func close() {
+        active = nil
+        grid = nil
+    }
+}
+
+private struct TransformScrollKey: EnvironmentKey {
+    static var defaultValue: ScrollViewProxy? { nil }
+}
+
+private extension EnvironmentValues {
+    var transformScroll: ScrollViewProxy? {
+        get { self[TransformScrollKey.self] }
+        set { self[TransformScrollKey.self] = newValue }
+    }
+}
+
+/// Keep the clicked row in view. Scrolling belongs to the enclosing list,
+/// not to the grid, and is requested only on an explicit change of selection.
+struct TransformPreviewScroll<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: true) {
+                content().environment(\.transformScroll, proxy)
+            }
+        }
+    }
+}
+
 /// Keep continuous slider changes local to these small views. The parent
 /// editor observes only structural changes, including reorders.
 struct LiveTransformThumbnail: View {
     let cache: ControlStateStore
     let id: UUID
+    let selection: TransformPreviewSelection
 
     var body: some View {
         let _ = cache.spaceWarpPreviewRevision
         if let op = cache.spaceWarpStack.first(where: { $0.id == id }) {
-            TransformThumbnail(title: op.kind.displayName, source: .single(op), side: 44, live: true)
+            TransformThumbnail(id: .operation(id), selection: selection, title: op.kind.displayName,
+                               source: .single(op), side: 44, live: true)
                 .opacity(op.isEnabled ? 1 : 0.55)
         }
     }
 }
 
 struct TransformThumbnail: View {
+    let id: TransformPreviewID
+    let selection: TransformPreviewSelection
     let title: String
     let source: TransformPreviewSource
     var side: CGFloat = 72
@@ -161,28 +227,39 @@ struct TransformThumbnail: View {
     @State private var lastRender = 0.0
     @State private var grid: TransformGroupGrid?
     @State private var failed = false
-    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.transformScroll) private var scroll
+    @State private var hovering = false
 
     var body: some View {
+        let expanded = selection.active == id
         ZStack {
             if let grid {
-                Button { expanded = true } label: {
+                Button {
+                    let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.17)
+                    withAnimation(animation) {
+                        selection.toggle(id, grid: grid)
+                    } completion: {
+                        // The expanded height must be part of the scrollable content.
+                        guard selection.active == id else { return }
+                        withAnimation(animation) { scroll?.scrollTo(id) }
+                    }
+                } label: {
                     TransformGroupPlot(grid: grid, progress: 1)
-                        .overlay(alignment: .bottomTrailing) {
-                            if side >= 54 {
-                                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .padding(4).background(.black.opacity(0.62), in: Circle())
-                                    .foregroundStyle(.white).padding(3)
+                        .background(TransformPlotBackground())
+                        .overlay {
+                            if expanded || hovering {
+                                RoundedRectangle(cornerRadius: 9)
+                                    .strokeBorder(.cyan.opacity(expanded ? 0.95 : 0.65), lineWidth: 1.5)
                             }
                         }
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
                 }
                 .buttonStyle(.plain)
+                .onHover { hovering = $0 }
                 .accessibilityLabel("Preview \(title)")
-                .help("Preview the effect of \(title) on a grid")
-                .popover(isPresented: $expanded) {
-                    TransformDetail(title: title, grid: grid)
-                }
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .help(expanded ? "Close preview" : "Preview \(title)")
             } else if failed {
                 Image(systemName: "square.dashed")
                     .foregroundStyle(.secondary)
@@ -205,6 +282,7 @@ struct TransformThumbnail: View {
             guard !Task.isCancelled else { return }
             grid = result
             failed = result == nil
+            selection.update(id, grid: result)
         }
     }
 }
@@ -287,82 +365,143 @@ private struct TransformGroupPlot: View {
                              with: gold)
             }
         }
-        .background(LinearGradient(colors: [Color(red: 0.1, green: 0.14, blue: 0.24),
-                                            Color(red: 0.05, green: 0.06, blue: 0.12)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
         .contentShape(Rectangle())
         .accessibilityHidden(true)
     }
 }
 
+private struct TransformPlotBackground: View {
+    var body: some View {
+        LinearGradient(colors: [Color(red: 0.10, green: 0.14, blue: 0.24),
+                                Color(red: 0.05, green: 0.06, blue: 0.12)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+struct InlineTransformPreview: View {
+    let id: TransformPreviewID
+    let selection: TransformPreviewSelection
+
+    var body: some View {
+        if selection.active == id, let grid = selection.grid {
+            TransformDetail(grid: grid, close: selection.close)
+                .id(id)
+                .transition(.opacity)
+        }
+    }
+}
+
+private struct PreviewButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        #if os(macOS)
+        let minimum: CGFloat = 24
+        #else
+        let minimum: CGFloat = 44
+        #endif
+        configuration.label
+            .frame(minWidth: minimum, minHeight: minimum)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+
 private struct TransformDetail: View {
-    let title: String
     let grid: TransformGroupGrid
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
     @Environment(\.menuAdjustmentActions) private var menuActions
+    @Environment(\.parameterSliderPreview) private var sliderFocus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var focusID = UUID()
     @State private var progress = 1.0
     @State private var playing = false
     @State private var turn = CGSize.zero
     @GestureState private var drag = CGSize.zero
+    @State private var scrubbing = false
+    @State private var holding = false
 
-    private var caption: String {
-        if grid.unchanged { return "The grid is unchanged at these settings." }
-        if grid.collapsedPoint != nil { return "The entire grid collapses to the gold point." }
-        return "Gray shows the start. Gold follows the top edge. Drag to rotate."
+    private var plot: some View {
+        TransformGroupPlot(grid: grid, progress: progress,
+                           yaw: (turn.width + drag.width) * 0.012,
+                           tilt: (turn.height + drag.height) * 0.012)
+            .frame(maxWidth: .infinity)
+            .aspectRatio(1.55, contentMode: .fit)
+            .frame(maxWidth: .infinity, maxHeight: 210)
+            .clipped()
+            .contentShape(Rectangle())
+            #if os(iOS)
+            .gesture(PreviewOrbit { delta in
+                turn.width += delta.width
+                turn.height += delta.height
+            })
+            #else
+            .gesture(DragGesture()
+                .updating($drag) { value, current, _ in current = value.translation }
+                .onEnded { value in
+                    turn.width += value.translation.width
+                    turn.height += value.translation.height
+                })
+            #endif
+            .help("Drag to rotate the grid")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(title).font(.headline).lineLimit(2)
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            }
-            TransformGroupPlot(grid: grid, progress: progress,
-                               yaw: (turn.width + drag.width) * 0.012,
-                               tilt: (turn.height + drag.height) * 0.012)
-                .frame(minHeight: 120, idealHeight: 230, maxHeight: 280)
-                .gesture(DragGesture()
-                    .updating($drag) { value, current, _ in current = value.translation }
-                    .onEnded { value in
-                        turn.width += value.translation.width
-                        turn.height += value.translation.height
-                    })
-            Text(caption)
-                .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Button {
-                    if progress >= 1 { progress = 0 }
-                    playing.toggle()
-                } label: {
-                    Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 16)
+        let adjusting = sliderFocus?.isAdjusting == true
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                if grid.unchanged {
+                    Text("Grid unchanged")
+                } else if grid.collapsedPoint != nil {
+                    Text("Grid collapses to one point")
+                } else {
+                    legend("Original", .white.opacity(0.5))
+                    legend("Top edge", .orange)
                 }
-                .accessibilityLabel(playing ? "Pause" : "Play transformation")
-                Text("Start")
-                Slider(value: Binding(get: { progress }, set: { playing = false; progress = $0 }))
-                    .accessibilityLabel("Grid deformation")
-                Text("Result")
+                Spacer(minLength: 0)
+                if turn != .zero {
+                    Button { turn = .zero } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                    }
+                    .accessibilityLabel("Reset preview angle")
+                    .help("Reset preview angle")
+                }
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.17)) { close() }
+                } label: {
+                    Image(systemName: "xmark").fontWeight(.semibold)
+                }
+                .accessibilityLabel("Close preview")
+                .help("Close preview")
             }
             .font(.caption)
-            .disabled(grid.unchanged)
+            .foregroundStyle(.white.opacity(0.82))
+            .padding(.leading, 10)
+            .padding(.trailing, 5)
+            .padding(.top, 3)
+            plot
+            playback.disabled(grid.unchanged).opacity(grid.unchanged ? 0.4 : 1)
         }
-        .padding(18)
-        #if os(macOS) || os(visionOS)
-        .frame(width: 380, height: 370)
-        #else
-        .presentationDetents([.medium, .large])
-        #endif
+        .buttonStyle(PreviewButtonStyle())
+        .padding(.bottom, 5)
+        .background(TransformPlotBackground())
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .anchorPreference(key: ParameterSliderBoundsKey.self, value: .bounds) { [focusID] bounds in
+            adjusting ? [focusID: bounds] : [:]
+        }
         .onAppear {
-            menuActions.begin()
+            sliderFocus?.setCompanion(true, for: focusID)
             if !reduceMotion && !grid.unchanged {
                 progress = 0
                 playing = true
             }
         }
-        .onDisappear { menuActions.end() }
+        .onChange(of: grid.unchanged) { _, unchanged in
+            if unchanged { playing = false; progress = 1 }
+        }
+        .onChange(of: scrubbing || drag != .zero) { _, active in holdMenu(active) }
+        .onDisappear {
+            sliderFocus?.setCompanion(false, for: focusID)
+            holdMenu(false)
+        }
         .task(id: playing) {
             guard playing else { return }
             let start = CACurrentMediaTime()
@@ -377,4 +516,73 @@ private struct TransformDetail: View {
             }
         }
     }
+
+    private func legend(_ title: String, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Capsule().fill(color).frame(width: 11, height: 2)
+            Text(title)
+        }
+    }
+
+    private var playback: some View {
+        HStack(spacing: 5) {
+            Button {
+                if progress >= 1 { progress = 0 }
+                playing.toggle()
+            } label: {
+                Image(systemName: playing ? "pause.fill" : "play.fill")
+            }
+            .accessibilityLabel(playing ? "Pause" : "Play transformation")
+            Button("Start") { playing = false; progress = 0 }
+            Slider(value: Binding(get: { progress }, set: { playing = false; progress = $0 }),
+                   onEditingChanged: { editing in
+                scrubbing = editing
+                if editing { playing = false }
+            })
+            .tint(.cyan)
+            .accessibilityLabel("Grid deformation")
+            Button("Result") { playing = false; progress = 1 }
+        }
+        .font(.caption)
+        .foregroundStyle(.white)
+        .padding(.leading, 5)
+        .padding(.trailing, 10)
+    }
+
+    private func holdMenu(_ active: Bool) {
+        guard holding != active else { return }
+        holding = active
+        if active { menuActions.begin() } else { menuActions.end() }
+    }
 }
+
+#if os(iOS)
+/// Let vertical swipes scroll the list. Once a horizontal drag starts,
+/// both axes remain available for rotating the grid.
+private struct PreviewOrbit: UIGestureRecognizerRepresentable {
+    let move: (CGSize) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let pan = gesture as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let d = pan.translation(in: pan.view)
+        move(CGSize(width: d.x, height: d.y))
+        pan.setTranslation(.zero, in: pan.view)
+    }
+}
+#endif

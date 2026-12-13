@@ -50,6 +50,7 @@ struct TransformationsSection: View {
     @State private var expandedTechnicalDetailIDs: Set<UUID> = []
     /// Cards whose guide diagram (`TransformGuideDiagram`) is showing.
     @State private var guideOperationIDs: Set<UUID> = []
+    @State private var previews = TransformPreviewSelection()
     @State private var guideFocus = TransformGuideFocus()
     /// Drag-to-reorder state. The payload is set when a handle's drag starts; the
     /// gap is where the dragged unit would land, and opens (animated) in the stack
@@ -196,6 +197,11 @@ struct TransformationsSection: View {
                 managementContent
             }
         }
+        // Leave at least 68 points for the track beside the 44-point value.
+        .environment(\.minimumEffectSliderWidth, 120)
+        .onChange(of: previews.active) { _, current in
+            if case .operation(let id) = current { guideOperationIDs.remove(id) }
+        }
         .sheet(item: $transformSheet) { sheet in
             let catalog = TransformCatalogView(cache: cache, kinds: addableLessons.map(\.kind),
                                                add: add, enable: addSpaceSystem)
@@ -215,9 +221,14 @@ struct TransformationsSection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         if isOpRevealed(op) {
-                            LiveTransformThumbnail(cache: cache, id: op.id)
+                            LiveTransformThumbnail(cache: cache, id: op.id, selection: previews)
                         }
-                        parameterHeader(title: op.kind.displayName, icon: op.kind.icon, opID: op.id)
+                        transformTitle(op.kind.displayName, tagline: op.kind.tagline)
+                        Spacer(minLength: 0)
+                        guideButton(op.id, subject: op.kind.displayName).font(.caption)
+                    }
+                    if isOpRevealed(op) {
+                        InlineTransformPreview(id: .operation(op.id), selection: previews)
                     }
                     if guideOperationIDs.contains(op.id) {
                         guideDiagram(op)
@@ -233,25 +244,12 @@ struct TransformationsSection: View {
         }
     }
 
-    private func parameterHeader(title: String, icon: String, opID: UUID? = nil) -> some View {
-        let heading = Label(title, systemImage: icon).font(.headline)
-        let section = Text("Transformations").font(.caption).foregroundStyle(.secondary)
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline) {
-                heading
-                Spacer(minLength: 8)
-                if let opID { guideButton(opID, subject: title).font(.caption) }
-                section
-            }
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    heading
-                    section
-                }
-                Spacer(minLength: 8)
-                if let opID { guideButton(opID, subject: title).font(.caption) }
-            }
+    private func transformTitle(_ title: String, tagline: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(tagline).font(.caption2).foregroundStyle(.secondary)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var managementContent: some View {
@@ -262,11 +260,6 @@ struct TransformationsSection: View {
         // shader-source scan that used to run per card, per scroll, is now memoized.
         LazyVStack(alignment: .leading, spacing: 10) {
             transformationsHeader
-
-            Text("Direct editing. Transformations run from top to bottom; open a card only when you want to tune it.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
 
             if isCreatingGroup {
                 Label("Select two or more adjacent transformations, then choose Create Group.",
@@ -280,13 +273,15 @@ struct TransformationsSection: View {
             if sphericalInversionActive { sphericalInversionCard }
             if sphereProjectionActive { sphereProjectionCard }
 
-            HStack {
-                Label("Transformation Stack", systemImage: "square.stack.3d.up")
-                    .font(.caption.weight(.semibold))
-                Spacer()
-                Text("TOP → BOTTOM")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.tertiary)
+            if !ops.isEmpty {
+                HStack {
+                    Label("Stack", systemImage: "square.stack.3d.up")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text("Select a grid to preview")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if ops.isEmpty {
@@ -376,6 +371,13 @@ struct TransformationsSection: View {
                 Spacer()
                 transformationsHeaderActions
             }
+            if !isCreatingGroup {
+                HStack(spacing: 8) {
+                    transformationsTitle
+                    Spacer(minLength: 0)
+                    transformationsHeaderActions.labelStyle(.iconOnly)
+                }
+            }
             VStack(alignment: .leading, spacing: 7) {
                 transformationsTitle
                 HStack(spacing: 8) {
@@ -443,6 +445,7 @@ struct TransformationsSection: View {
         .buttonStyle(.borderless)
         .fixedSize()
         .transformationActionHitTarget()
+        .help("Add a transformation or saved group")
     }
 
     // MARK: - Equation mapping
@@ -528,23 +531,29 @@ struct TransformationsSection: View {
     private func opCard(_ op: SpaceWarpOpValue, index: Int, isFirst: Bool, isLast: Bool,
                         insideGroup: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            let order = opOrder(op, index: index, insideGroup: insideGroup)
+            let actions = opHeaderActions(op, index: index, isFirst: isFirst,
+                                          isLast: isLast, insideGroup: insideGroup)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    opHeaderIdentity(op, index: index, insideGroup: insideGroup)
-                    Spacer(minLength: 4)
-                    opHeaderActions(op, index: index, isFirst: isFirst, isLast: isLast,
-                                    insideGroup: insideGroup)
+                HStack(spacing: 12) {
+                    opHeaderIdentity(op, index: index)
+                    Spacer(minLength: 0)
+                    actions.fixedSize(horizontal: true, vertical: false)
+                    order
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    opHeaderIdentity(op, index: index, insideGroup: insideGroup)
-                    opHeaderActions(op, index: index, isFirst: isFirst, isLast: isLast,
-                                    insideGroup: insideGroup)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                VStack(spacing: 5) {
+                    HStack(spacing: 8) {
+                        opHeaderIdentity(op, index: index)
+                        Spacer(minLength: 0)
+                        order
+                    }
+                    actions
                 }
             }
-            .font(.caption)
+            .font(.callout)
 
             if isOpRevealed(op) {
+                InlineTransformPreview(id: .operation(op.id), selection: previews)
                 if guideOperationIDs.contains(op.id) {
                     guideDiagram(op)
                 }
@@ -662,64 +671,47 @@ struct TransformationsSection: View {
     }
 
     @ViewBuilder
-    private func opHeaderIdentity(_ op: SpaceWarpOpValue, index: Int,
-                                  insideGroup: Bool) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                opHeaderPrimary(op, index: index, insideGroup: insideGroup)
-                opMusicBadge(op, index: index)
+    private func opHeaderIdentity(_ op: SpaceWarpOpValue, index: Int) -> some View {
+        let kind = op.kind
+        let revealed = isOpRevealed(op)
+        HStack(spacing: 8) {
+            if revealed {
+                LiveTransformThumbnail(cache: cache, id: op.id, selection: previews)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                opHeaderPrimary(op, index: index, insideGroup: insideGroup)
-                HStack(spacing: 6) {
-                    Spacer()
-                    opMusicBadge(op, index: index)
-                }
+            VStack(alignment: .leading, spacing: 3) {
+                transformTitle(kind.displayName, tagline: revealed ? kind.tagline
+                               : "Complete its Learn lesson to edit this scene operation")
+                opMusicBadge(op, index: index)
             }
         }
     }
 
     @ViewBuilder
-    private func opHeaderPrimary(_ op: SpaceWarpOpValue, index: Int,
-                                 insideGroup: Bool) -> some View {
-        let kind = op.kind
+    private func opOrder(_ op: SpaceWarpOpValue, index: Int, insideGroup: Bool) -> some View {
         let revealed = isOpRevealed(op)
         let subject = stackOpSubject(op, index: index)
-        HStack(spacing: 8) {
-            if revealed && !isCreatingGroup {
-                reorderHandle(payload: .op(op.id), subject: subject)
-            }
-            if isCreatingGroup && !insideGroup && revealed {
-                Button { toggleGroupSelection(op.id) } label: {
-                    Image(systemName: groupSelection.contains(op.id)
-                          ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(groupSelection.contains(op.id) ? .indigo : .secondary)
-                }
-                .buttonStyle(.borderless)
-                .transformationActionHitTarget()
-                .help("Include \(subject) in the new group")
-                .accessibilityLabel(
-                    groupSelection.contains(op.id)
-                        ? "Remove \(subject) from the new group"
-                        : "Include \(subject) in the new group"
-                )
-            }
+        VStack(spacing: 2) {
             Text("\(index + 1)")
                 .font(.caption2.monospacedDigit().weight(.bold))
                 .foregroundStyle(.secondary)
-                .frame(width: 16)
-            if revealed {
-                LiveTransformThumbnail(cache: cache, id: op.id)
+            if revealed && !isCreatingGroup {
+                reorderHandle(payload: .op(op.id), subject: subject)
             }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(kind.displayName)
-                    .font(.subheadline.weight(.medium))
-                Text(revealed ? kind.tagline : "Complete its Learn lesson to edit this scene operation")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+        }
+        if isCreatingGroup && !insideGroup && revealed {
+            Button { toggleGroupSelection(op.id) } label: {
+                Image(systemName: groupSelection.contains(op.id)
+                      ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(groupSelection.contains(op.id) ? .indigo : .secondary)
             }
-            .layoutPriority(1)
+            .buttonStyle(.borderless)
+            .transformationActionHitTarget()
+            .help("Include \(subject) in the new group")
+            .accessibilityLabel(
+                groupSelection.contains(op.id)
+                    ? "Remove \(subject) from the new group"
+                    : "Include \(subject) in the new group"
+            )
         }
     }
 
@@ -745,21 +737,28 @@ struct TransformationsSection: View {
     private func opHeaderActions(_ op: SpaceWarpOpValue, index: Int, isFirst: Bool,
                                  isLast: Bool, insideGroup: Bool) -> some View {
         let subject = stackOpSubject(op, index: index)
-        let controls = HStack(spacing: 8) {
+        #if os(macOS)
+        let spacing: CGFloat = 4
+        #else
+        // Each action already reserves a full 44-point touch target.
+        let spacing: CGFloat = 0
+        #endif
+        let controls = HStack(spacing: spacing) {
             opDisplayActions(op, subject: subject, insideGroup: insideGroup)
         }
-        let actions = HStack(spacing: 8) {
+        let actions = HStack(spacing: spacing) {
             opStackActions(op, subject: subject, isFirst: isFirst, isLast: isLast, insideGroup: insideGroup)
         }
         // Keep full touch targets when all seven actions cannot fit on one row.
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
+            HStack(spacing: spacing) {
                 controls
+                Spacer(minLength: 0)
                 actions
             }
-            VStack(alignment: .trailing, spacing: 4) {
-                controls
-                actions
+            VStack(spacing: 4) {
+                controls.frame(maxWidth: .infinity, alignment: .leading)
+                actions.frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
     }
@@ -802,6 +801,9 @@ struct TransformationsSection: View {
                 }))
                 .labelsHidden()
                 .toggleStyle(.switch)
+                #if os(macOS)
+                .controlSize(.small)
+                #endif
                 .transformationActionHitTarget()
                 .accessibilityLabel("\(subject) enabled")
         }
@@ -1184,6 +1186,7 @@ struct TransformationsSection: View {
                 if shown {
                     guideOperationIDs.remove(id)
                 } else {
+                    if previews.active == .operation(id) { previews.close() }
                     guideOperationIDs.insert(id)
                 }
             }
@@ -1283,7 +1286,7 @@ struct TransformationsSection: View {
     @ViewBuilder
     private var sphericalInversionCard: some View {
         spaceSystemCard(
-            system: .sphericalInversion, icon: AppIcons.circleDashedInsetFilled,
+            system: .sphericalInversion,
             remove: {
                 cache.display.sphericalInversionMode = .off
                 cache.commitSphericalInversion()
@@ -1305,7 +1308,7 @@ struct TransformationsSection: View {
     @ViewBuilder
     private var sphereProjectionCard: some View {
         spaceSystemCard(
-            system: .sphereProjection, icon: AppIcons.globeAsiaAustralia,
+            system: .sphereProjection,
             remove: {
                 cache.display.sphereProjectionEnabled = false
                 cache.commitSphereProjection()
@@ -1335,58 +1338,30 @@ struct TransformationsSection: View {
     /// remove) over the system's own sliders.
     @ViewBuilder
     private func spaceSystemCard<Content: View>(
-        system: TransformSpaceSystem, icon: String,
+        system: TransformSpaceSystem,
         remove: @escaping () -> Void,
         @ViewBuilder content: () -> Content) -> some View {
-        let title = system.title
-        let tagline = system.tagline
-        let thumbnail = TransformThumbnail(title: title, source: system.preview(cache.display), side: 44, live: true)
         VStack(alignment: .leading, spacing: 6) {
-            if parametersOnly {
-                HStack(spacing: 8) {
-                    thumbnail
-                    parameterHeader(title: title, icon: icon)
-                }
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        thumbnail
-                        spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
-                        Spacer(minLength: 4)
-                        spaceSystemHeaderActions(title: title, remove: remove)
-                    }
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
-                            thumbnail
-                            spaceSystemHeaderIdentity(title: title, icon: icon, tagline: tagline)
-                        }
-                        HStack(spacing: 8) {
-                            Spacer()
-                            spaceSystemHeaderActions(title: title, remove: remove)
+            HStack(spacing: 8) {
+                TransformThumbnail(id: .system(system), selection: previews, title: system.title,
+                                   source: system.preview(cache.display), side: 44, live: true)
+                transformTitle(system.title, tagline: system.tagline)
+                Spacer(minLength: 0)
+                if !parametersOnly {
+                    VStack(spacing: 3) {
+                        spaceSystemHeaderActions(title: system.title) {
+                            if previews.active == .system(system) { previews.close() }
+                            remove()
                         }
                     }
                 }
-                .font(.caption)
             }
-
+            .font(.caption)
+            InlineTransformPreview(id: .system(system), selection: previews)
             content()
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.teal.opacity(0.08)))
-    }
-
-    @ViewBuilder
-    private func spaceSystemHeaderIdentity(title: String, icon: String,
-                                           tagline: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Label(title, systemImage: icon)
-                .font(.subheadline.weight(.medium))
-            Text(tagline)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-        }
-        .layoutPriority(1)
     }
 
     @ViewBuilder
@@ -1449,6 +1424,8 @@ struct TransformationsSection: View {
         groupSelection.remove(id)
         expandedOperationIDs.remove(id)
         expandedTechnicalDetailIDs.remove(id)
+        guideOperationIDs.remove(id)
+        if previews.active == .operation(id) { previews.close() }
         refresh &+= 1
     }
 
@@ -1459,6 +1436,8 @@ struct TransformationsSection: View {
         cache.replaceSpaceWarpStack(arr)
         expandedOperationIDs.subtract(removedIDs)
         expandedTechnicalDetailIDs.subtract(removedIDs)
+        guideOperationIDs.subtract(removedIDs)
+        if case .operation(let id) = previews.active, removedIDs.contains(id) { previews.close() }
         expandedGroups.remove(groupID)
         refresh &+= 1
     }
@@ -2153,7 +2132,8 @@ private extension View {
     @ViewBuilder
     func transformationActionHitTarget() -> some View {
         #if os(macOS)
-        self
+        frame(minWidth: 22, minHeight: 22)
+            .contentShape(Rectangle())
         #else
         frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())

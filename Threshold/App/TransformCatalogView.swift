@@ -47,6 +47,7 @@ struct TransformCatalogView: View {
     let add: (SpaceWarpKind) -> Bool
     let enable: (TransformSpaceSystem) -> Bool
     @Environment(\.dismiss) private var dismiss
+    @State private var previews = TransformPreviewSelection()
     @State private var search = ""
     @State private var failed = false
 
@@ -75,6 +76,7 @@ struct TransformCatalogView: View {
         VStack(alignment: .leading, spacing: 10) {
             TextField("Find a transform", text: $search)
                 .textFieldStyle(.roundedBorder)
+                .onChange(of: search) { _, _ in previews.close() }
             if stackFull {
                 Text("Stack full. Remove a transformation to free a slot.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -85,7 +87,7 @@ struct TransformCatalogView: View {
             if visible.isEmpty && systems.isEmpty {
                 ContentUnavailableView.search(text: query)
             } else {
-                ScrollView {
+                TransformPreviewScroll {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(WarpFamily.allCases, id: \.self) { family in
                             let members = visible.filter { $0.family == family }
@@ -93,7 +95,7 @@ struct TransformCatalogView: View {
                                 heading(family.rawValue)
                                 ForEach(members) { kind in
                                     if let source = Self.defaults[kind] {
-                                        row(title: kind.displayName, tagline: kind.tagline,
+                                        row(id: .catalog(kind), title: kind.displayName, tagline: kind.tagline,
                                             source: source, disabled: stackFull) { add(kind) }
                                     }
                                 }
@@ -103,7 +105,7 @@ struct TransformCatalogView: View {
                             heading("Global Space Systems")
                             ForEach(systems, id: \.self) { system in
                                 let reason = system.unavailableReason(in: cache)
-                                row(title: system.title, tagline: reason ?? system.tagline,
+                                row(id: .system(system), title: system.title, tagline: reason ?? system.tagline,
                                     source: system.preview(cache.display), disabled: reason != nil) {
                                     enable(system)
                                 }
@@ -120,23 +122,26 @@ struct TransformCatalogView: View {
             .padding(.top, 4)
     }
 
-    private func row(title: String, tagline: String, source: TransformPreviewSource,
+    private func row(id: TransformPreviewID, title: String, tagline: String, source: TransformPreviewSource,
                      disabled: Bool, action: @escaping () -> Bool) -> some View {
-        HStack(spacing: 12) {
-            TransformThumbnail(title: title, source: source, side: 58)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.body.weight(.semibold))
-                Text(tagline).font(.callout).foregroundStyle(.secondary)
+        VStack(spacing: 7) {
+            HStack(spacing: 12) {
+                TransformThumbnail(id: id, selection: previews, title: title, source: source, side: 54)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.body.weight(.semibold))
+                    Text(tagline).font(.callout).foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Add") {
+                    if action() { dismiss() } else { failed = true }
+                }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .accessibilityLabel("Add \(title)")
+                .disabled(disabled)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button("Add") {
-                if action() { dismiss() } else { failed = true }
-            }
-            .buttonStyle(.bordered)
-            .fixedSize()
-            .accessibilityLabel("Add \(title)")
-            .disabled(disabled)
+            InlineTransformPreview(id: id, selection: previews)
         }
     }
 }

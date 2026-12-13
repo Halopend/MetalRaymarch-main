@@ -131,4 +131,57 @@ struct ShaderParameterBakeTests {
         #expect(plan.words[ripple + phase] == nil)
         #expect(plan.words[ripple + frequency] == uniforms.spaceWarpStack.ops.1.p1.bitPattern)
     }
+
+    @Test("A word that keeps breaking its plan has to hold still for longer, and a quiet spell forgives it")
+    func repeatOffenderBackoff() throws {
+        var tracker = ShaderParameterBakeTracker(settleTime: 0.5, rebuildInterval: 0, calmTime: 2)
+        func words(_ values: [UInt32?], at time: Double) -> [UInt32?]? {
+            tracker.update(values, at: time)?.words
+        }
+        _ = words([1, 7], at: 0)
+        let settled = words([1, 7], at: 0.5)
+        #expect(settled == [1, 7])
+        // First break is free: the neighbour stays baked, the word returns after one settle time.
+        let firstBreak = words([2, 7], at: 1.0)
+        #expect(firstBreak == [nil, 7])
+        let firstReturn = words([2, 7], at: 1.5)
+        #expect(firstReturn == [2, 7])
+        // Second break doubles the wait.
+        let secondBreak = words([3, 7], at: 2.0)
+        #expect(secondBreak == [nil, 7])
+        let stillWaiting = words([3, 7], at: 2.5)
+        #expect(stillWaiting == [nil, 7])
+        let secondReturn = words([3, 7], at: 3.0)
+        #expect(secondReturn == [3, 7])
+        // Quiet for longer than calmTime: the next edit counts as a first break again.
+        let forgivenBreak = words([4, 7], at: 6.0)
+        #expect(forgivenBreak == [nil, 7])
+        let forgivenReturn = words([4, 7], at: 6.5)
+        #expect(forgivenReturn == [4, 7])
+    }
+
+    @Test("Earlier plans whose literals all still hold are offered as stand-ins, most literals first")
+    func standInPlans() throws {
+        var frame = RenderSettings().snapshot()
+        frame.shaderParameterDrivers = ShaderParameterDrivers()
+        var uniforms = Uniforms()
+        uniforms.colorMix = 0.25
+        let mix = try #require(MemoryLayout<Uniforms>.offset(of: \.colorMix)) / 4
+
+        var tracker = ShaderParameterBakeTracker(settleTime: 0.25, rebuildInterval: 0)
+        _ = tracker.observe(uniforms, settings: frame, at: 0)
+        let fullResult = tracker.observe(uniforms, settings: frame, at: 0.25)
+        let full = try #require(fullResult)
+        #expect(full.words[mix] == uniforms.colorMix.bitPattern)
+
+        var edited = uniforms
+        edited.colorMix = 0.5
+        let partialResult = tracker.observe(edited, settings: frame, at: 0.3)
+        let partial = try #require(partialResult)
+        #expect(partial.words[mix] == nil)
+        #expect(tracker.standIns(edited).map(\.cacheKey) == [partial.cacheKey])
+        // Back at the old value before the new one settles: the full plan holds again.
+        #expect(tracker.standIns(uniforms).map(\.cacheKey) == [full.cacheKey, partial.cacheKey])
+        #expect(tracker.standIns(uniforms, second: edited).map(\.cacheKey) == [partial.cacheKey])
+    }
 }

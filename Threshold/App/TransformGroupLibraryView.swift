@@ -12,6 +12,7 @@ struct TransformLibraryView: View {
     @Environment(\.menuAdjustmentActions) private var menuActions
     @State private var renaming: SavedTransformGroup?
     @State private var showSaved = false
+    @State private var previews = TransformPreviewSelection()
     @State private var pendingDeletion: SavedTransformGroup?
     @State private var name = ""
     @State private var error: String?
@@ -24,7 +25,7 @@ struct TransformLibraryView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             if let group = draft ?? renaming, !library.loadFailed {
                 nameEditor(group)
             } else {
@@ -123,17 +124,25 @@ struct TransformLibraryView: View {
         HStack {
             Text(draft == nil ? "Add Transform" : "Save Group").font(.headline)
             Spacer()
+            if draft == nil {
+                Text("\(stackCount)/\(Int(kMaxSpaceWarpOps)) slots")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
             Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
         }
         if draft == nil {
-            Picker("Library", selection: $showSaved) {
-                Text("Transforms").tag(false)
-                Text("Saved Groups").tag(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    tabs
+                    Spacer(minLength: 0)
+                    previewHint
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    tabs
+                    previewHint
+                }
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            Text("Select a grid to preview. \(stackCount) of \(Int(kMaxSpaceWarpOps)) slots used.")
-                .font(.caption).foregroundStyle(.secondary)
+            .onChange(of: showSaved) { _, _ in previews.close() }
         }
         if draft == nil && !showSaved {
             catalog
@@ -147,7 +156,7 @@ struct TransformLibraryView: View {
                 .frame(maxHeight: .infinity)
         } else {
             let count = stackCount
-            ScrollView {
+            TransformPreviewScroll {
                 LazyVStack(spacing: 12) {
                     ForEach(library.groups) { group in
                         row(group, stackCount: count)
@@ -158,13 +167,33 @@ struct TransformLibraryView: View {
         }
     }
 
+    private var tabs: some View {
+        Picker("Library", selection: $showSaved) {
+            Text("Transforms").tag(false)
+            Text("Saved Groups").tag(true)
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+    }
+
+    private var previewHint: some View {
+        Text("Select a grid to preview").font(.caption).foregroundStyle(.secondary)
+    }
+
     private func row(_ group: SavedTransformGroup, stackCount: Int) -> some View {
         let issue = group.insertionIssue(stackCount: stackCount, allows: allows)
-        return HStack(alignment: .top, spacing: 12) {
-            if group.steps.allSatisfy(allows) {
-                TransformThumbnail(title: group.name, source: .stack(group.steps))
+        let available = group.steps.allSatisfy(allows)
+        return VStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                if available {
+                    TransformThumbnail(id: .saved(group.id), selection: previews,
+                                       title: group.name, source: .stack(group.steps), side: 60)
+                }
+                groupInfo(group, issue: issue)
             }
-            groupInfo(group, issue: issue)
+            if available {
+                InlineTransformPreview(id: .saved(group.id), selection: previews)
+            }
         }
     }
 
