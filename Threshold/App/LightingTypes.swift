@@ -31,16 +31,16 @@ enum EffectTag: String, Codable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .hueRotation:   return "Hue Rotation"
-        case .pulse:         return "Pulse"
-        case .glow:          return "Glow"
-        case .bloom:         return "Bloom"
-        case .fog:           return "Fog"
-        case .gradientCycle: return "Gradient Cycle"
-        case .linearRail:    return "Linear Rail"
-        case .polarRotation: return "Polar Rotation"
-        case .beatFlash:     return "Beat Flash"
-        case .juliaDrift:    return "Julia Drift"
+        case .hueRotation:   return String(localized: "Hue Rotation")
+        case .pulse:         return String(localized: "Pulse")
+        case .glow:          return String(localized: "Glow")
+        case .bloom:         return String(localized: "Bloom")
+        case .fog:           return String(localized: "Fog")
+        case .gradientCycle: return String(localized: "Gradient Cycle")
+        case .linearRail:    return String(localized: "Linear Rail")
+        case .polarRotation: return String(localized: "Polar Rotation")
+        case .beatFlash:     return String(localized: "Beat Flash")
+        case .juliaDrift:    return String(localized: "Julia Drift")
         }
     }
 }
@@ -941,9 +941,9 @@ enum PolarRotationDirection: String, Codable, CaseIterable, Equatable {
 
     var label: String {
         switch self {
-        case .off:              return "Off"
-        case .clockwise:        return "CW"
-        case .counterclockwise: return "CCW"
+        case .off:              return String(localized: "Off")
+        case .clockwise:        return String(localized: "CW")
+        case .counterclockwise: return String(localized: "CCW")
         }
     }
 }
@@ -1002,8 +1002,8 @@ enum LinearRailAxis: String, Codable, CaseIterable, Equatable {
         switch self {
         case .x: return "X"
         case .y: return "Y"
-        case .z: return "Depth"
-        case .diagonal: return "Diag"
+        case .z: return String(localized: "Depth")
+        case .diagonal: return String(localized: "Diag")
         }
     }
 }
@@ -1127,7 +1127,7 @@ enum LightingPreset: String, CaseIterable, Codable {
     
     var displayName: String {
         switch self {
-        case .edgeDetection: return "Edge Detection (Canny-style)"
+        case .edgeDetection: return String(localized: "Edge Detection (Canny-style)")
         default: return rawValue
         }
     }

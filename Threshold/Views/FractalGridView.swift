@@ -14,7 +14,8 @@ enum FractalBrowseTab: String, CaseIterable, Sendable {
     case mixed = "Mixed"
     case customScenes = "Custom Scenes"
 
-    var title: String { rawValue }
+    /// The raw value is the saved tab name and the catalog key.
+    var title: String { rawValue.localizedDisplay }
 
     var icon: String {
         switch self {
@@ -647,7 +648,7 @@ struct FractalGridView: View {
         return SceneTagging.contains(tags, tag: tag)
     }
 
-    /// Tag menu ▸ Pin to Sidebar: the tag leaves the strip and becomes a
+    /// Tag menu ▸ Pin to Menu: the tag leaves the strip and becomes a
     /// sidebar row. If it was the active strip filter, the sidebar row takes
     /// over so the visible scenes don't change. (Not Quick Access pinning.)
     private func pinTagToSidebar(_ tag: String) {
@@ -836,7 +837,7 @@ struct FractalGridView: View {
                 ),
                 presenting: pendingTagDeletion
             ) { tag in
-                Button("Delete \u{201C}\(tag)\u{201D}", role: .destructive) {
+                Button("Delete \u{201C}\(SceneTagging.displayName(tag))\u{201D}", role: .destructive) {
                     deleteTag(tag)
                     pendingTagDeletion = nil
                 }
@@ -888,7 +889,7 @@ struct FractalGridView: View {
                         Button {
                             pinTagToSidebar(tag)
                         } label: {
-                            Label("Pin to Sidebar", systemImage: "sidebar.left")
+                            Label("Pin to Menu", systemImage: "pin")
                         }
                         Divider()
                         Button(role: .destructive) {
@@ -944,9 +945,9 @@ struct FractalGridView: View {
             // A menu row can't be long-held, so tags go back from here.
             let sidebarTags = SceneTagging.decodeSidebarTags(sidebarTagsRaw)
             if !sidebarTags.isEmpty {
-                Menu("Remove from Sidebar") {
+                Menu("Remove from Menu") {
                     ForEach(sidebarTags, id: \.self) { tag in
-                        Button(tag) { removeTagFromSidebar(tag) }
+                        Button(SceneTagging.displayName(tag)) { removeTagFromSidebar(tag) }
                     }
                 }
             }
@@ -1344,6 +1345,26 @@ private struct StaticSceneSettingsView: View {
                              : "Copies the current live parameters into this draft. Save overwrites this scene; Cancel discards the draft.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("Inside This Scene") {
+                    let contents = SceneContentsSummary(preset)
+                    // Counts are interpolated into catalog keys, so each
+                    // language supplies its own plural forms.
+                    LabeledContent("Formula") {
+                        Text("\(contents.formula) · \(contents.iterations) iterations")
+                    }
+                    LabeledContent("Transforms") {
+                        if contents.transforms.isEmpty { Text("None") }
+                        else { Text(verbatim: contents.transforms.joined(separator: " → ")) }
+                    }
+                    LabeledContent("Music") {
+                        if contents.musicMappingCount == 0 { Text("None") }
+                        else { Text("\(contents.musicMappingCount) mapped controls") }
+                    }
+                    LabeledContent("Ray Budget") {
+                        Text("Up to \(contents.maxRaySteps) steps per ray")
                     }
                 }
 

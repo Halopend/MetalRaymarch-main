@@ -12,9 +12,9 @@ enum NavigationPresentationStyle: String, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .separateWindow: return "Separate Window"
-        case .radial: return "Radial Menu"
-        case .controlPanel: return "Control Panel"
+        case .separateWindow: return String(localized: "Separate Window")
+        case .radial: return String(localized: "Radial Menu")
+        case .controlPanel: return String(localized: "Control Panel")
         }
     }
 

@@ -61,9 +61,9 @@ enum EffectKind: String, Codable, Equatable, Sendable {
     /// Short human label for provenance captions and pickers.
     var displayName: String {
         switch self {
-        case .fractal: return "Distance Estimator"
-        case .spaceWarp: return "Space Warp"
-        case .surface: return "Surface Effect"
+        case .fractal: return String(localized: "Distance Estimator")
+        case .spaceWarp: return String(localized: "Space Warp")
+        case .surface: return String(localized: "Surface Effect")
         }
     }
 

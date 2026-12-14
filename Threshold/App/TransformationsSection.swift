@@ -290,12 +290,12 @@ struct TransformationsSection: View {
                 HStack {
                     Label("Stack", systemImage: "square.stack.3d.up")
                         .font(.caption.weight(.semibold))
+                    LiveStackWork(cache: cache)
                     Spacer()
                     Text("Select a grid to preview")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                LiveStackWork(cache: cache)
             }
 
             if ops.isEmpty {
@@ -640,7 +640,7 @@ struct TransformationsSection: View {
 
             if let toggle = kind.toggle {
                 HStack(spacing: 8) {
-                    Label(toggle.label, systemImage: toggle.icon)
+                    Label(toggle.label.localizedDisplay, systemImage: toggle.icon)
                         .font(.caption)
                     Spacer()
                     Toggle("", isOn: Binding(
@@ -652,7 +652,7 @@ struct TransformationsSection: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.mini)
-                        .accessibilityLabel("\(kind.displayName), \(toggle.label)")
+                        .accessibilityLabel("\(kind.displayName), \(toggle.label.localizedDisplay)")
                 }
             }
 
@@ -714,7 +714,7 @@ struct TransformationsSection: View {
     private func skippedNote(_ id: UUID) -> some View {
         LiveTransformOperation(cache: cache, id: id) { op in
             if op.isEnabled && SpaceWarpStackSimplifier.isSkipped(op) {
-                Label("No effect at this setting, so the renderer skips it", systemImage: "forward.end")
+                Label("Skipped at this setting", systemImage: "forward.end")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -891,7 +891,7 @@ struct TransformationsSection: View {
     }
 
     private func stackOpSubject(_ op: SpaceWarpOpValue, index: Int) -> String {
-        "\(op.kind.displayName) transformation \(index + 1)"
+        String(localized: "\(op.kind.displayName) transformation \(index + 1)")
     }
 
     /// An explicit super-group in the editor. Its children remain ordinary
@@ -930,7 +930,7 @@ struct TransformationsSection: View {
         let allChildrenRevealed = children.allSatisfy(isOpRevealed)
         let savedName = allChildrenRevealed ? first.groupName : nil
         let title = savedName ?? (mode == .mandelboxRecurrence && isMandelboxSequence && allChildrenRevealed
-            ? "Mandelbox Recurrence" : "Transformation Group")
+            ? String(localized: "Mandelbox Recurrence") : String(localized: "Transformation Group"))
         let sequence = children.map(\.kind.displayName).joined(separator: "  →  ")
         let transformWork = range.count * passes
         return VStack(alignment: .leading, spacing: 8) {
@@ -1197,6 +1197,7 @@ struct TransformationsSection: View {
                 .font(.caption2.monospaced())
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+            // Left in English: long technical notes, not part of the translated interface.
             Text(d.blurb)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -1207,8 +1208,15 @@ struct TransformationsSection: View {
             if let de = d.gpuDEScaleFn, let src = WarpSource.metalFunction(named: de) {
                 Text("Distance-estimator correction")
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Keeps rays from overstepping where this step stretches space.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 codeBlock(src)
             }
+            ScenesUsingTransform(kind: kind)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1893,11 +1901,11 @@ private struct LiveStackWork: View {
     var body: some View {
         let _ = cache.spaceWarpPreviewRevision
         let steps = SpaceWarpStackSimplifier.stepsPerSample(cache.spaceWarpStack)
-        Text(steps == 0 ? "No transform steps reach the renderer at these settings"
-             : "The renderer runs \(steps) transform steps top to bottom on every distance sample")
-            .font(.caption2)
+        Text("\(steps) steps / sample")
+            .font(.caption2.monospacedDigit())
             .foregroundStyle(steps > 32 ? .orange : .secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .lineLimit(1)
+            .help("Transform steps the renderer runs on every distance sample, after skipped steps")
     }
 }
 

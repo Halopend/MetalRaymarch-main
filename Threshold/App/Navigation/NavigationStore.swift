@@ -11,12 +11,12 @@ enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
 
     var displayName: String {
         switch self {
-        case .explore: return "Explore"
-        case .input: return "Input"
-        case .shape: return "Shape"
-        case .bounding: return "Bounding"
-        case .look: return "Look"
-        case .quality: return "Quality"
+        case .explore: return String(localized: "Explore")
+        case .input: return String(localized: "Input")
+        case .shape: return String(localized: "Shape")
+        case .bounding: return String(localized: "Bounding")
+        case .look: return String(localized: "Look")
+        case .quality: return String(localized: "Quality")
         }
     }
 
@@ -89,13 +89,13 @@ enum AppRoute: Codable, Hashable, Sendable {
         switch self {
         case .explore(let section): return section.rawValue
         case .input(let section): return section.canonical.title
-        case .shape(let section): return section == .performance ? "Tuning" : section.title
+        case .shape(let section): return section == .performance ? String(localized: "Tuning") : section.title
         case .look(let section): return section.title
         case .quality(let section): return section.rawValue
-        case .quickToggles: return "Shortcut"
-        case .gestures: return "Gestures"
+        case .quickToggles: return String(localized: "Shortcut")
+        case .gestures: return String(localized: "Gestures")
         case .settings(let section): return section.rawValue
-        case .animationLibrary: return "Animation Library"
+        case .animationLibrary: return String(localized: "Animation Library")
         }
     }
 

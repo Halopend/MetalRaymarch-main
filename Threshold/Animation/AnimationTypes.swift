@@ -899,9 +899,9 @@ enum AnimationPlaybackMode: String, Codable, CaseIterable, Equatable, Sendable {
 
     var displayName: String {
         switch self {
-        case .forward:  return "Forward"
-        case .reverse:  return "Reverse"
-        case .pingPong: return "Ping-Pong"
+        case .forward:  return String(localized: "Forward")
+        case .reverse:  return String(localized: "Reverse")
+        case .pingPong: return String(localized: "Ping-Pong")
         }
     }
 
@@ -944,12 +944,12 @@ enum EasingFunction: String, Codable, CaseIterable {
     
     var displayName: String {
         switch self {
-        case .linear: return "Linear"
-        case .easeIn: return "Ease In"
-        case .easeOut: return "Ease Out"
-        case .easeInOut: return "Ease In/Out"
-        case .smooth: return "Smooth (Spline)"
-        case .bezier: return "Bezier Curve"
+        case .linear: return String(localized: "Linear")
+        case .easeIn: return String(localized: "Ease In")
+        case .easeOut: return String(localized: "Ease Out")
+        case .easeInOut: return String(localized: "Ease In/Out")
+        case .smooth: return String(localized: "Smooth (Spline)")
+        case .bezier: return String(localized: "Bezier Curve")
         }
     }
     

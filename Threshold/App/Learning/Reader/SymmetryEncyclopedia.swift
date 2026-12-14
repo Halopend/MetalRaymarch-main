@@ -37,6 +37,7 @@ struct SymmetryEncyclopedia: View {
                   } else {
                     article
                         .environment(\.learningReader, $study)
+                    RendererNote(topic: topic)
                     Divider()
                     Text("Related concepts", tableName: "Learning").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     VStack(spacing: 0) {

@@ -228,13 +228,20 @@ extension Renderer {
     /// Selection runs after updateGameState has written the acquired ring slot.
     /// Both eyes must agree on every literal in a vertex-amplified draw.
     func literalFragmentPipeline(settings: RenderSettingsSnapshot, eyeCount: Int) -> MTLRenderPipelineState? {
-        guard settings.bakeStableShaderParameters else { return nil }
+        guard settings.bakeStableShaderParameters else {
+            appModel.shaderBakeState = .off
+            return nil
+        }
         let plan = parameterBakeTracker.observe(uniforms.pointee.uniforms.0,
                                                 second: eyeCount > 1 ? uniforms.pointee.uniforms.1 : nil,
                                                 settings: settings, at: CACurrentMediaTime())
+        appModel.shaderBakeState = plan == nil ? .settling : .compiling
         guard lastSelectedVariant == "exact", let identity = lastSelectedIdentity, let plan else { return nil }
         let key = identity.cacheKey + "_LB" + plan.cacheKey
-        if let ready = literalPipelineCache[key] { return ready }
+        if let ready = literalPipelineCache[key] {
+            appModel.shaderBakeState = .baked
+            return ready
+        }
         if pendingPipelineBuildKeys.count == 0 {
             enqueueBackgroundPipelineBuild(cacheKey: key, identity: identity, bakePlan: plan)
         }

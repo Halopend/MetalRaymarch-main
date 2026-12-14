@@ -594,6 +594,12 @@ private struct ThresholdiOSRootView: View {
                     .foregroundStyle(.white.opacity(0.82))
                     .multilineTextAlignment(.center)
             }
+            // Centre on the screen, not on the safe area. The iPhone Duo's
+            // status column is a trailing inset, which would otherwise push
+            // the mark half that column's width off-centre.
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
         }
         // Opaque to touches: the controls beneath are not ready yet.
         .contentShape(Rectangle())

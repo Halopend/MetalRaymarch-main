@@ -279,7 +279,7 @@ struct TransformGuideDiagram: View {
                             }
                         }
                         if kind == .mengerFold {
-                            panel("Result") {
+                            panel(String(localized: "Result")) {
                                 Canvas { context, size in
                                     TransformGuideArt.drawMengerValues(op, initial: initial, point: selected,
                                                                        ctx: context, size: size)
@@ -841,102 +841,103 @@ enum TransformGuideArt {
     static func caption(_ op: SpaceWarpOpValue, point: SIMD3<Double>? = nil, highlight: CoxeterAngle? = nil) -> String {
         if op.kind == .coxeter, let highlight {
             let angle = CoxeterDynkinDiagram.mirrorAngleRadians(order: highlight.order(in: op))
-            return "\(highlight.letter) · \(highlight.pairName) meet at \(String(format: "%.2f", angle)) radians."
+            return String(localized: "\(highlight.letter) · \(highlight.pairName) meet at \(String(format: "%.2f", angle)) radians.")
         }
         let s = Double(op.strength)
         if s <= 0 && op.kind != .inversion && op.kind != .scale && op.kind != .rotate && op.kind != .mandelboxStep
             && op.kind != .vortex && op.kind != .spiralRepeat && op.kind != .helicalRepeat && op.kind != .pinchBulge {
-            return "Every point stays in place at this setting"
+            return String(localized: "Every point stays in place at this setting")
         }
         // A partial fold can stop short of the mirror or target chamber.
         func blend(_ description: String) -> String {
-            s < 1 ? "\(description) · \(String(format: "%.1f", 100 * s))% blend" : description
+            s < 1 ? String(localized: "\(description) · \(String(format: "%.1f", 100 * s))% blend") : description
         }
         switch op.kind {
         case .twist:
-            return "The column turns farther as you move along the axis"
+            return String(localized: "The column turns farther as you move along the axis")
                 + (op.p2 > 0.5 ? " (reversed)" : "")
         case .bend:
-            return "The farther a line is from the shared axis, the more it tilts"
+            return String(localized: "The farther a line is from the shared axis, the more it tilts")
         case .ripple:
-            return "The wave bunches and spreads evenly spaced sheets along the axis"
+            return String(localized: "The wave bunches and spreads evenly spaced sheets along the axis")
         case .rotate:
-            return "The dashed cube turns \(fmt(s))° about the axis"
+            return String(localized: "The dashed cube turns \(fmt(s))° about the axis")
         case .vortex:
-            return s == 0 ? "At zero turn the grid stays straight"
-                : "The turn fades from \(String(format: "%.0f°", s)) at the centre to zero at the circle"
+            return s == 0 ? String(localized: "At zero turn the grid stays straight")
+                : String(localized: "The turn fades from \(String(format: "%.0f°", s)) at the centre to zero at the circle")
         case .spiralRepeat:
-            return "Each smaller copy turns \(String(format: "%.0f°", s)). The arrow maps a point back to the original."
+            return String(localized: "Each smaller copy turns \(String(format: "%.0f°", s)). The arrow maps a point back to the original.")
         case .helicalRepeat:
-            return "Each layer rises \(fmt(max(0.05, Double(op.p1)))) and turns \(String(format: "%.0f°", s)) about Y. The arrow returns to the original."
+            return String(localized: "Each layer rises \(fmt(max(0.05, Double(op.p1)))) and turns \(String(format: "%.0f°", s)) about Y. The arrow returns to the original.")
         case .juliaStep:
-            return juliaCount(op) == 0 ? "At zero iterations every point stays in place"
-                : "The solid outline maps to the dashed circle. Each step squares XY and adds the offset."
+            return juliaCount(op) == 0 ? String(localized: "At zero iterations every point stays in place")
+                : String(localized: "The solid outline maps to the dashed circle. Each step squares XY and adds the offset.")
         case .pinchBulge:
-            if s == 0 { return "At zero the grid stays straight" }
-            return s > 0 ? "Pulling sample points inward makes the shape bulge outward"
-                : "Pushing sample points outward pinches the shape inward"
+            if s == 0 { return String(localized: "At zero the grid stays straight") }
+            return s > 0 ? String(localized: "Pulling sample points inward makes the shape bulge outward")
+                : String(localized: "Pushing sample points outward pinches the shape inward")
         case .translate:
-            return op.axis == .zero ? "Zero offset leaves the cube in place" : "The arrow shows how far the dashed cube moves"
+            return op.axis == .zero ? String(localized: "Zero offset leaves the cube in place") : String(localized: "The arrow shows how far the dashed cube moves")
         case .scale:
-            if s == 0 { return "Every corner of the dashed cube collapses to the centre" }
-            return "The cube scales by ×\(fmt(abs(s)))" + (s < 0 ? " and flips through the centre" : "")
+            if s == 0 { return String(localized: "Every corner of the dashed cube collapses to the centre") }
+            return s < 0 ? String(localized: "The cube scales by ×\(fmt(abs(s))) and flips through the centre")
+                : String(localized: "The cube scales by ×\(fmt(abs(s)))")
         case .mirror:
             let share = mirrorShares(op)
-            if share == .zero { return "All mirror planes are off. The point stays in place" }
-            if share == .one { return "Each mirror flips a negative coordinate to positive" }
-            return String(format: "Mirror amount by axis · X %.1f%%  Y %.1f%%  Z %.1f%%",
-                          100 * share.x, 100 * share.y, 100 * share.z)
+            if share == .zero { return String(localized: "All mirror planes are off. The point stays in place") }
+            if share == .one { return String(localized: "Each mirror flips a negative coordinate to positive") }
+            func percent(_ value: Double) -> String { value.formatted(.percent.precision(.fractionLength(1))) }
+            return String(localized: "Mirror amount by axis · X \(percent(Double(share.x)))  Y \(percent(Double(share.y)))  Z \(percent(Double(share.z)))")
         case .offsetFold:
-            return blend("Add the offset to each coordinate, then drop the minus signs")
+            return blend(String(localized: "Add the offset to each coordinate, then drop the minus signs"))
         case .planeFold:
-            return blend("Only points behind the plane move toward their reflections")
+            return blend(String(localized: "Only points behind the plane move toward their reflections"))
         case .mengerFold:
-            return blend("Drop the signs, then sort the coordinates from largest (X) to smallest (Z)")
+            return blend(String(localized: "Drop the signs, then sort the coordinates from largest (X) to smallest (Z)"))
         case .kaleidoscope:
             let segments = max(Double(op.p1).rounded(), 2)
             let count = String(format: "%.0f", segments)
             let detail = segments > Double(maxKaleidoscopeSpokes)
-                ? "selected edges shown"
-                : "\(String(format: "%.4g", 360 / segments))° each"
-            return blend("\(count) wedges fold toward the tinted wedge · \(detail)")
+                ? String(localized: "selected edges shown")
+                : String(localized: "\(String(format: "%.4g", 360 / segments))° each")
+            return blend(String(localized: "\(count) wedges fold toward the tinted wedge · \(detail)"))
         case .boxFold:
             return op.p2 > 0.5
-                ? blend("Each neighbouring box reflects into the middle one")
-                : blend("Outside points reflect once at each wall they cross")
+                ? blend(String(localized: "Each neighbouring box reflects into the middle one"))
+                : blend(String(localized: "Outside points reflect once at each wall they cross"))
         case .tiling:
             let edges = tilingEdges(op)
-            if edges.x == 0 && edges.y == 0 && edges.z == 0 { return "No repeat along any axis" }
+            if edges.x == 0 && edges.y == 0 && edges.z == 0 { return String(localized: "No repeat along any axis") }
             let axis = edges.x >= max(edges.y, edges.z) ? "X" : edges.y >= edges.z ? "Y" : "Z"
-            let rule = op.p2 > 0.5 ? "Alternate cells flip the point" : "The point keeps its place in each cell"
-            return blend("\(rule) · \(axis) row")
+            let rule = op.p2 > 0.5 ? String(localized: "Alternate cells flip the point") : String(localized: "The point keeps its place in each cell")
+            return blend(String(localized: "\(rule) · \(axis) row"))
         case .sphereFold:
             let r = sphereFoldRadii(op)
-            return blend("Points inside \(fmt(r.max)) move outward. The core inside \(fmt(r.min)) scales uniformly")
+            return blend(String(localized: "Points inside \(fmt(r.max)) move outward. The core inside \(fmt(r.min)) scales uniformly"))
         case .circle:
             let r = sphereFoldRadii(op)
-            return blend("Tube radii \(fmt(r.min)) and \(fmt(r.max)). The fold preserves height along the axis")
+            return blend(String(localized: "Tube radii \(fmt(r.min)) and \(fmt(r.max)). The fold preserves height along the axis"))
         case .inversion:
             let r = max(Double(op.p1), 0.05)
             let p = inversionStart(point, radius: r)
             let out = inversion(axisVector(op) + p, op: op) - axisVector(op)
             let d = simd_length(p), end = simd_length(out)
-            let distances = "Distance from centre  \(fmt(d)) → \(fmt(end))"
-            if s <= 0 { return distances + "\nIncrease Amount to bend the grid" }
-            if d < 1e-6 { return distances + "\nThe centre stays fixed" }
-            if abs(d - r) < r * 0.01 { return distances + "\nPoints on the circle stay fixed" }
-            let change = d < r ? "Inside points move out" : "Outside points move in"
+            let distances = String(localized: "Distance from centre  \(fmt(d)) → \(fmt(end))")
+            if s <= 0 { return distances + String(localized: "\nIncrease Amount to bend the grid") }
+            if d < 1e-6 { return distances + String(localized: "\nThe centre stays fixed") }
+            if abs(d - r) < r * 0.01 { return distances + String(localized: "\nPoints on the circle stay fixed") }
+            let change = d < r ? String(localized: "Inside points move out") : String(localized: "Outside points move in")
             return distances + "\n" + change
         case .shells:
-            return s >= 1 ? "The distance to the nearest ring becomes the new radius" : blend("Move toward the distance to the nearest ring")
+            return s >= 1 ? String(localized: "The distance to the nearest ring becomes the new radius") : blend(String(localized: "Move toward the distance to the nearest ring"))
         case .scaleRepeat:
-            return blend("Each ring grows by ×\(fmt(max(Double(op.p1), 1.1))). Points move toward the shaded band")
+            return blend(String(localized: "Each ring grows by ×\(fmt(max(Double(op.p1), 1.1))). Points move toward the shaded band"))
         case .compressionShells:
             let core = min(max(Double(op.axis.x), 0.05), 0.95)
-            return "Adjacent shells push in opposite directions. The middle \(String(format: "%.0f", 100 * core))% of each shell shifts evenly."
+            return String(localized: "Adjacent shells push in opposite directions. The middle \(String(format: "%.0f", 100 * core))% of each shell shifts evenly.")
         case .mandelboxStep:
-            if s == 0 { return "At zero scale, adding the start puts the point back where it began." }
-            return "The grid shows the full warp. The arrows trace one point."
+            if s == 0 { return String(localized: "At zero scale, adding the start puts the point back where it began.") }
+            return String(localized: "The grid shows the full warp. The arrows trace one point.")
         case .coxeter, .icosahedralCut:
             let guide = CoxeterGuide(op)
             let orders = coxeterOrders(op)
@@ -944,13 +945,13 @@ enum TransformGuideArt {
             let symbol = "{\(orders.p),\(orders.q)\(third)}"
             let start = coxeterHandle(op, time: 2.2, turn: 0, size: .zero, point: point).point
             let sample = guide.sample(time: 2.2, point: start)
-            if !sample.finished { return "\(symbol) reached the fold limit before settling." }
-            if sample.count == 0 { return "\(symbol) · The point is already in the orange chamber." }
+            if !sample.finished { return String(localized: "\(symbol) reached the fold limit before settling.") }
+            if sample.count == 0 { return String(localized: "\(symbol) · The point is already in the orange chamber.") }
             if s < 1 {
-                return "\(symbol) · \(String(format: "%.1f", 100 * s))% of the way to the folded point in orange."
+                return String(localized: "\(symbol) · \(String(format: "%.1f", 100 * s))% of the way to the folded point in orange.")
             }
-            let folds = sample.count == 1 ? "1 fold takes" : "\(sample.count) folds take"
-            return "\(symbol) · \(folds) the point into the orange chamber."
+            // The catalog supplies the singular and plural forms.
+            return String(localized: "\(symbol) · \(sample.count) folds take the point into the orange chamber.")
         }
     }
 
@@ -992,102 +993,103 @@ enum TransformGuideArt {
         }
         switch (op.kind, field) {
         case (.vortex, .strength):
-            return pair(.angle, "The dial shows the full turn near the centre. The outer rim stays fixed.",
-                        overview: "Warped grid", title: "Centre turn")
+            return pair(.angle, String(localized: "The dial shows the full turn near the centre. The outer rim stays fixed."),
+                        overview: String(localized: "Warped grid"), title: String(localized: "Centre turn"))
         case (.vortex, .param1), (.pinchBulge, .param1):
-            return pair(.bounds, "Only points inside the circle can move", overview: "Warped grid")
+            return pair(.bounds, String(localized: "Only points inside the circle can move"), overview: String(localized: "Warped grid"))
         case (.pinchBulge, .strength):
-            return pair(.pinchImage, "The same circle grows when sample points move inward and shrinks when they move out.",
-                        overview: "Sample grid", title: "Visible shape")
+            return pair(.pinchImage, String(localized: "The same circle grows when sample points move inward and shrinks when they move out."),
+                        overview: String(localized: "Sample grid"), title: String(localized: "Visible shape"))
         case (.spiralRepeat, .strength):
-            return pair(.angle, "The angle adds up with each smaller copy", overview: "Nested copies", title: "One turn")
+            return pair(.angle, String(localized: "The angle adds up with each smaller copy"), overview: String(localized: "Nested copies"), title: String(localized: "One turn"))
         case (.helicalRepeat, .strength):
-            return pair(.angle, "Look down the Y axis to see the turn from one layer to the next",
-                        overview: "Layers", title: "Turn from above")
+            return pair(.angle, String(localized: "Look down the Y axis to see the turn from one layer to the next"),
+                        overview: String(localized: "Layers"), title: String(localized: "Turn from above"))
         case (.helicalRepeat, .param1), (.helicalRepeat, .param2):
             let rise = field == .param1
-            return pair(.helixSpacing, rise ? "Rise sets the vertical gap between adjacent layers"
-                        : "Orbit Radius sets the distance from each copy to the vertical axis",
-                        overview: "Layers", title: rise ? "Side view" : "Top view")
+            return pair(.helixSpacing, rise ? String(localized: "Rise sets the vertical gap between adjacent layers")
+                        : String(localized: "Orbit Radius sets the distance from each copy to the vertical axis"),
+                        overview: String(localized: "Layers"), title: rise ? String(localized: "Side view") : String(localized: "Top view"))
         case (.juliaStep, .param1), (.juliaStep, .param2):
-            let offset = field == .param1 ? "Real moves the offset along X" : "Imaginary moves the offset along Y"
-            return pair(.juliaOffset, offset + ". Each step adds it after squaring.",
-                        overview: "Mapped circle", title: "Offset")
+            let offset = field == .param1 ? String(localized: "Real moves the offset along X. Each step adds it after squaring.")
+                : String(localized: "Imaginary moves the offset along Y. Each step adds it after squaring.")
+            return pair(.juliaOffset, offset,
+                        overview: String(localized: "Mapped circle"), title: String(localized: "Offset"))
         case (.inversion, .param1):
-            return pair(.bounds, "The circle marks the radius where points stay fixed", overview: "Warped grid")
+            return pair(.bounds, String(localized: "The circle marks the radius where points stay fixed"), overview: String(localized: "Warped grid"))
         case (.inversion, .axisX), (.inversion, .axisY), (.inversion, .axisZ),
              (.pinchBulge, .axisX), (.pinchBulge, .axisY), (.pinchBulge, .axisZ):
-            return pair(.bounds, "Centre \(axis) shifts the sphere along the \(axis) axis", overview: "Warped grid")
+            return pair(.bounds, String(localized: "Centre \(axis) shifts the sphere along the \(axis) axis"), overview: String(localized: "Warped grid"))
         case (.shells, .param1):
-            return pair(.bounds, "Spacing changes the distance between every pair of rings")
+            return pair(.bounds, String(localized: "Spacing changes the distance between every pair of rings"))
         case (.shells, .param2):
-            return pair(.bounds, "Offset slides the rings together, keeping the gaps equal")
+            return pair(.bounds, String(localized: "Offset slides the rings together, keeping the gaps equal"))
         case (.scaleRepeat, .param1), (.spiralRepeat, .param1):
-            return pair(.bounds, "Each radius is \(fmt(max(Double(op.p1), 1.1))) times the previous radius")
+            return pair(.bounds, String(localized: "Each radius is \(fmt(max(Double(op.p1), 1.1))) times the previous radius"))
         case (.scaleRepeat, .param2), (.spiralRepeat, .param2):
-            return pair(.bounds, "Zoom Phase moves the rings through one cycle")
+            return pair(.bounds, String(localized: "Zoom Phase moves the rings through one cycle"))
         case (.boxFold, .param1), (.tiling, .param1):
             if op.kind == .tiling && tilingEdges(op) == .zero { return nil }
-            return pair(.bounds, op.kind == .boxFold ? "Fold Limit moves all six walls" : "Cell Size scales all repeating directions")
+            return pair(.bounds, op.kind == .boxFold ? String(localized: "Fold Limit moves all six walls") : String(localized: "Cell Size scales all repeating directions"))
         case (.boxFold, .axisX), (.boxFold, .axisY), (.boxFold, .axisZ):
-            return pair(.bounds, "Limit \(axis) moves only the two \(axis) walls")
+            return pair(.bounds, String(localized: "Limit \(axis) moves only the two \(axis) walls"))
         case (.tiling, .axisX), (.tiling, .axisY), (.tiling, .axisZ):
-            return pair(.bounds, op[field] < 0.05 ? "Repeating along \(axis) is off" : "Cell \(axis) changes the spacing along \(axis)")
+            return pair(.bounds, op[field] < 0.05 ? String(localized: "Repeating along \(axis) is off") : String(localized: "Cell \(axis) changes the spacing along \(axis)"))
         case (.rotate, .strength):
-            return pair(.angle, "Look along the axis to see the angle of the turn", title: "Angle")
+            return pair(.angle, String(localized: "Look along the axis to see the angle of the turn"), title: String(localized: "Angle"))
         case (.coxeter, .strength), (.icosahedralCut, .strength):
-            return pair(.chamberBlend, "\(op.kind.amountLabel) blends the start with the fully folded point",
-                        overview: "Result", title: "Blend")
+            return pair(.chamberBlend, String(localized: "\(op.kind.amountLabel.localizedDisplay) blends the start with the fully folded point"),
+                        overview: String(localized: "Result"), title: String(localized: "Blend"))
         case (.coxeter, .axisZ), (.icosahedralCut, .axisZ):
-            return pair(.angle, "The mirrors turn around the vertical axis", overview: "Mirrors")
+            return pair(.angle, String(localized: "The mirrors turn around the vertical axis"), overview: String(localized: "Mirrors"))
         case (.coxeter, .axisY):
             let fold = CoxeterGuide(op).fold
             guard fold.honeycomb || fold.plate else { return nil }
-            if !fold.flat { return pair(.coxeterSize, "Ball Radius sets the outer boundary of the grid", title: "Ball Radius") }
+            if !fold.flat { return pair(.coxeterSize, String(localized: "Ball Radius sets the outer boundary of the grid"), title: String(localized: "Ball Radius")) }
             return fold.honeycomb
-                ? pair(.coxeterSize, "Cell Size measures from the centre to a face", title: "Cell Size")
-                : pair(.coxeterSize, "Tile Size sets the distance to the outer mirror", title: "Tile Size")
+                ? pair(.coxeterSize, String(localized: "Cell Size measures from the centre to a face"), title: String(localized: "Cell Size"))
+                : pair(.coxeterSize, String(localized: "Tile Size sets the distance to the outer mirror"), title: String(localized: "Tile Size"))
         case (.scale, .strength):
-            let caption = op.strength == 0 ? "At zero, every point lands at the centre"
-                : op.strength < 0 ? "Negative scale flips the point through the centre" : "Positive scale keeps the point on the same side"
-            return pair(.signedScale, caption, title: "Signed scale")
+            let caption = op.strength == 0 ? String(localized: "At zero, every point lands at the centre")
+                : op.strength < 0 ? String(localized: "Negative scale flips the point through the centre") : String(localized: "Positive scale keeps the point on the same side")
+            return pair(.signedScale, caption, title: String(localized: "Signed scale"))
         case (.mandelboxStep, _):
             guard let stage = MandelboxStage(field) else { return nil }
             let start = mandelboxHandle(initial ?? op, turn: 0, size: .zero, point: point).point
             let detail = MandelboxDetail(stage, start: start, op: op)
-            return pair(.mandelbox(detail), detail.caption(op, field: field), overview: "All steps", title: stage.title)
+            return pair(.mandelbox(detail), detail.caption(op, field: field), overview: String(localized: "All steps"), title: stage.title)
         case (.mengerFold, .strength):
-            return pair(.sort, op.strength >= 1 ? "At 1 and above, X gets the largest magnitude and Z the smallest"
-                        : "Drop the signs, sort, then blend toward those values", overview: "In 3D", title: "Full fold")
+            return pair(.sort, op.strength >= 1 ? String(localized: "At 1 and above, X gets the largest magnitude and Z the smallest")
+                        : String(localized: "Drop the signs, sort, then blend toward those values"), overview: String(localized: "In 3D"), title: String(localized: "Full fold"))
         case (.compressionShells, .param1):
-            return pair(.compression, "All four shells grow in proportion", overview: "Shells")
+            return pair(.compression, String(localized: "All four shells grow in proportion"), overview: String(localized: "Shells"))
         case (.compressionShells, _):
             let text: String
             switch field {
-            case .strength: text = "The dip shows how far the outer shell moves inward"
-            case .param2: text = "Wider regions move more points farther inward"
-            case .axisX: text = "A wider flat core reduces the peak shift"
+            case .strength: text = String(localized: "The dip shows how far the outer shell moves inward")
+            case .param2: text = String(localized: "Wider regions move more points farther inward")
+            case .axisX: text = String(localized: "A wider flat core reduces the peak shift")
             default: return nil
             }
-            return pair(.compression, text, overview: "Shells", title: "Outer shell")
+            return pair(.compression, text, overview: String(localized: "Shells"), title: String(localized: "Outer shell"))
         case (.translate, _):
-            return pair(.components, "Amount multiplies each offset to give the actual move", title: "Displacement")
+            return pair(.components, String(localized: "Amount multiplies each offset to give the actual move"), title: String(localized: "Displacement"))
         case (.bend, .strength):
-            return pair(.bend, "The side view shows how a straight row bends", title: "Side view")
+            return pair(.bend, String(localized: "The side view shows how a straight row bends"), title: String(localized: "Side view"))
         case (.rotate, _), (.vortex, _), (.spiralRepeat, _),
              (.planeFold, .axisX), (.planeFold, .axisY), (.planeFold, .axisZ),
              (.bend, .axisX), (.bend, .axisY), (.bend, .axisZ):
             let plane = op.kind == .planeFold
-            let text = op.axis == .zero ? "A zero axis defaults to positive Y"
-                : plane ? "The normal points straight out of the plane" : "Only the direction of the axis matters"
-            return pair(.components, text, title: plane ? "Unit normal" : "Unit axis")
+            let text = op.axis == .zero ? String(localized: "A zero axis defaults to positive Y")
+                : plane ? String(localized: "The normal points straight out of the plane") : String(localized: "Only the direction of the axis matters")
+            return pair(.components, text, title: plane ? String(localized: "Unit normal") : String(localized: "Unit axis"))
         case (.mirror, .axisX), (.mirror, .axisY), (.mirror, .axisZ):
-            return pair(.fold, "Only negative \(axis) values move when you change Fold \(axis)")
+            return pair(.fold, String(localized: "Only negative \(axis) values move when you change Fold \(axis)"))
         case (.offsetFold, .axisX), (.offsetFold, .axisY), (.offsetFold, .axisZ):
-            return pair(.fold, "The crease moves opposite to Offset \(axis)")
+            return pair(.fold, String(localized: "The crease moves opposite to Offset \(axis)"))
         case (.planeFold, .param1), (.planeFold, .strength):
-            return pair(.fold, field == .param1 ? "The corner of the graph marks the plane"
-                        : "At half fold, points behind the plane land on it", title: "Across plane")
+            return pair(.fold, field == .param1 ? String(localized: "The corner of the graph marks the plane")
+                        : String(localized: "At half fold, points behind the plane land on it"), title: String(localized: "Across plane"))
         default:
             return nil
         }
@@ -2368,9 +2370,9 @@ enum TransformGuideArt {
 
         var title: String {
             switch self {
-            case .box: "Box fold"
-            case .sphere: "Sphere fold"
-            case .scale: "Scale"
+            case .box: String(localized: "Box fold")
+            case .sphere: String(localized: "Sphere fold")
+            case .scale: String(localized: "Scale")
             }
         }
     }
@@ -2396,23 +2398,25 @@ enum TransformGuideArt {
             case .box:
                 let names = ["X", "Y", "Z"]
                 let moved = names.indices.filter { abs(input[$0]) > map.limit }.map { names[$0] }
-                if moved.isEmpty { return "The point stays put. Only the grid beyond a wall folds back." }
-                let axes = moved.count == 3 ? "X, Y and Z" : moved.joined(separator: " and ")
-                return "\(axes) \(moved.count == 1 ? "reflects" : "reflect") across the box wall\(moved.count == 1 ? "" : "s")."
+                if moved.isEmpty { return String(localized: "The point stays put. Only the grid beyond a wall folds back.") }
+                // One whole sentence per case, so a translation can order it freely.
+                if moved.count == 1 { return String(localized: "\(moved[0]) reflects across the box wall.") }
+                if moved.count == 2 { return String(localized: "\(moved[0]) and \(moved[1]) reflect across the box walls.") }
+                return String(localized: "X, Y and Z reflect across the box walls.")
             case .sphere:
-                if Double(op.p2) > map.inner { return "Min Radius stops at \(String(format: "%.3f", map.inner)), 99% of Fixed Radius." }
+                if Double(op.p2) > map.inner { return String(localized: "Min Radius stops at \(String(format: "%.3f", map.inner)), 99% of Fixed Radius.") }
                 let radius = simd_length(input)
-                if radius >= map.fixed { return "The sphere leaves radii of \(fmt(map.fixed)) and above unchanged." }
+                if radius >= map.fixed { return String(localized: "The sphere leaves radii of \(fmt(map.fixed)) and above unchanged.") }
                 if radius <= map.inner {
                     let factor = map.fixed / map.inner
-                    return "Inside radius \(fmt(map.inner)), distances grow by ×\(fmt(factor * factor))."
+                    return String(localized: "Inside radius \(fmt(map.inner)), distances grow by ×\(fmt(factor * factor)).")
                 }
-                if field == .param2 { return "Min Radius changes the core. This point lies outside it." }
-                return "Between the rings, points closer to the centre move farther out."
+                if field == .param2 { return String(localized: "Min Radius changes the core. This point lies outside it.") }
+                return String(localized: "Between the rings, points closer to the centre move farther out.")
             case .scale:
-                if map.scale == 0 { return "The grid collapses to zero. Adding the start restores the point." }
-                return map.scale < 0 ? "Negative scale flips the grid through the centre."
-                    : "Scale multiplies distances from the centre and keeps each direction."
+                if map.scale == 0 { return String(localized: "The grid collapses to zero. Adding the start restores the point.") }
+                return map.scale < 0 ? String(localized: "Negative scale flips the grid through the centre.")
+                    : String(localized: "Scale multiplies distances from the centre and keeps each direction.")
             }
         }
     }

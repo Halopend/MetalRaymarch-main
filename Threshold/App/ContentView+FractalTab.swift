@@ -608,30 +608,34 @@ extension ContentView {
                                     value: Float,
                                     range: ClosedRange<Float>,
                                     display: String,
-                                    help: String,
+                                    help: LocalizedStringResource,
                                     onChange: @escaping (Float) -> Void) -> some View {
-        CompactValueSlider(
-            title: title,
-            value: Binding(get: { value }, set: { newValue in onChange(newValue) }),
-            range: range,
-            display: display,
-            tint: .cyan,
-            helpText: help
-        )
+        Explained(help: help) {
+            CompactValueSlider(
+                title: title,
+                value: Binding(get: { value }, set: { newValue in onChange(newValue) }),
+                range: range,
+                display: display,
+                tint: .cyan
+            )
+        }
     }
 
-    /// Compact toggle for the horizontal toggle grid. Explanation in a tooltip.
-    private func accelToggleCompact(_ title: String,
+    /// Compact toggle for the horizontal toggle grid. Its explanation is a
+    /// tooltip, and appears in place when the section's info button is on.
+    private func accelToggleCompact(_ title: LocalizedStringResource,
                                     isOn: Bool,
-                                    help: String,
+                                    help: LocalizedStringResource,
+                                    status: AnyView? = nil,
                                     onChange: @escaping (Bool) -> Void) -> some View {
-        Toggle(isOn: Binding(get: { isOn }, set: { newValue in onChange(newValue) })) {
-            Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.85)
+        Explained(help: help, status: status) {
+            Toggle(isOn: Binding(get: { isOn }, set: { newValue in onChange(newValue) })) {
+                Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .tint(.cyan)
         }
-        .toggleStyle(.switch)
-        .controlSize(.mini)
-        .tint(.cyan)
-        .help(help)
     }
 
     /// Controls used by the shared fragment render path. Distance Falloff is
@@ -642,24 +646,28 @@ extension ContentView {
         let baking = ParameterCatalog.bakeStableShaderParameters
         let sceneAllowsCone = cache.quality.coneMarchingEnabled
         let coneOn = ConeMarchingSwitch.shared.enabled && sceneAllowsCone
-        return VStack(alignment: .leading, spacing: 12) {
+        return ExplanationScope { explained in
+          VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Image(systemName: AppIcons.boltFill).foregroundStyle(.cyan)
                 Text("Acceleration").font(.headline)
+                Spacer(minLength: 0)
+                ExplanationsToggle(isOn: explained)
             }
 
             // ── Cone marching: the switch and everything it governs. ──
             VStack(alignment: .leading, spacing: 8) {
-                Toggle(isOn: Binding(
-                    get: { ConeMarchingSwitch.shared.enabled },
-                    set: { ConeMarchingSwitch.shared.enabled = $0 }
-                )) {
-                    Label("Cone Marching", systemImage: "triangle")
-                        .font(.subheadline.weight(.semibold))
+                Explained(help: "Each ray is treated as a cone that widens with distance, and stops once the surface detail is smaller than the pixel it lands on. Applies to every scene. A scene can still turn cone marching off for itself in Edit Scene.") {
+                    Toggle(isOn: Binding(
+                        get: { ConeMarchingSwitch.shared.enabled },
+                        set: { ConeMarchingSwitch.shared.enabled = $0 }
+                    )) {
+                        Label("Cone Marching", systemImage: "triangle")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .toggleStyle(.switch)
+                    .tint(.cyan)
                 }
-                .toggleStyle(.switch)
-                .tint(.cyan)
-                .help("Applies to every scene. A scene can still turn cone marching off for itself in Edit Scene.")
 
                 if !sceneAllowsCone {
                     HStack(spacing: 8) {
@@ -677,17 +685,20 @@ extension ContentView {
                 }
 
                 Group {
-                    CompactValueSlider(
-                        title: "Strength",
-                        value: Binding(
-                            get: { cache.quality.coneMarchStrength },
-                            set: { cache.quality.coneMarchStrength = $0; cache.push(\.coneMarchStrength, value: $0) }
-                        ),
-                        range: ControlCatalog.coneMarchStrength.range,
-                        display: cache.quality.coneMarchStrength < 0.01 ? "Off" : "\(Int((cache.quality.coneMarchStrength * 100).rounded()))%",
-                        tint: .cyan,
-                        helpText: "Stops each ray once the distance field fits inside its on-screen pixel footprint, so distant geometry resolves in far fewer steps. Faster in deep scenes; inflates distant silhouettes."
-                    )
+                    Explained(help: "Stops each ray once the distance field fits inside its on-screen pixel footprint, so distant geometry resolves in far fewer steps. Faster in deep scenes; inflates distant silhouettes.") {
+                        CompactValueSlider(
+                            title: "Strength",
+                            value: Binding(
+                                get: { cache.quality.coneMarchStrength },
+                                set: { cache.quality.coneMarchStrength = $0; cache.push(\.coneMarchStrength, value: $0) }
+                            ),
+                            range: ControlCatalog.coneMarchStrength.range,
+                            display: cache.quality.coneMarchStrength < 0.01 ? String(localized: "Off")
+                                : (Double(cache.quality.coneMarchStrength)).formatted(.percent.precision(.fractionLength(0))),
+                            tint: .cyan,
+                            valueIsOff: cache.quality.coneMarchStrength < 0.01
+                        )
+                    }
                     accelToggleCompact("Edge Coverage AA",
                                 isOn: cache.quality.coneCoverageAAEnabled,
                                 help: "Blends partial coverage at silhouette edges using the pixel footprint. Softens outer edges; adds shading work at edges.") { v in
@@ -716,13 +727,15 @@ extension ContentView {
 
                 accelToggleCompact("Bake Parameters",
                             isOn: baking.read(cache),
-                            help: "Compiles settled values directly into the shader. Off uses the original uniform reads and floating-point rounding.") { v in
+                            help: "Compiles settled values directly into the shader as constants. After an edit, a value has to hold still before it is baked again. Until then the renderer reads live values, or uses an earlier bake whose values still match. Off uses the original uniform reads and floating-point rounding.",
+                            status: AnyView(ShaderBakeStatusLabel(appModel: appModel))) { v in
                     baking.write(cache, v)
                 }
             }
+          }
+          .padding()
+          .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
         }
-        .padding()
-        .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: - Shape tab (rail sub-tab: Bounding)

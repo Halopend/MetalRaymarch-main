@@ -272,7 +272,7 @@ enum RadialMenuProjectionFactory {
             let range = descriptor.spec.range
             return RadialNavigationNode(
                 id: "control.\(id.rawValue)",
-                title: descriptor.spec.name,
+                title: descriptor.spec.name.localizedDisplay,
                 systemImage: descriptor.spec.icon,
                 slider: RadialSliderBinding(
                     range: range,

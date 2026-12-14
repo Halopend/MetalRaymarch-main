@@ -214,12 +214,12 @@ enum PerFingerTapAction: Int32, CaseIterable, Codable, Hashable, Sendable {
 
     var displayName: String {
         switch self {
-        case .none:         return "None"
-        case .toggleMenu:   return "Toggle Menu"
-        case .toggleAnimationPlayer: return "Toggle Video Playback"
-        case .openShapeMenu: return "Open Shape Menu"
-        case .openRenderMenu: return "Open Render Menu"
-        case .openQuickToggles: return "Open Shortcut"
+        case .none:         return String(localized: "None")
+        case .toggleMenu:   return String(localized: "Toggle Menu")
+        case .toggleAnimationPlayer: return String(localized: "Toggle Video Playback")
+        case .openShapeMenu: return String(localized: "Open Shape Menu")
+        case .openRenderMenu: return String(localized: "Open Render Menu")
+        case .openQuickToggles: return String(localized: "Open Shortcut")
         }
     }
 

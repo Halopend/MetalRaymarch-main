@@ -17,6 +17,28 @@
 import Foundation
 import simd
 
+/// English display text that also works as an identifier: a slider title that
+/// keys a saved range override, a transform label, a scene tag stored in a
+/// file, a render path compared in code. The identifier stays exactly as
+/// written. Only what is shown goes through the catalog, so a translation can
+/// never change it.
+///
+/// A value held in a variable is not extracted at build time. Its English text
+/// is listed in `Localizable.xcstrings` as a manual key:
+/// `Scripts/collect_display_keys.py` adds the ones it can find.
+///
+/// Declared here, not in its own file, because this file is also compiled into
+/// the Quick Look and preview-render targets, which list their sources one by
+/// one. There the lookup finds no catalog and returns the English text.
+extension String {
+    /// The catalog's text for this string, or the string itself when the
+    /// catalog has no entry. A plain lookup: a percent sign or an asterisk in
+    /// the text is shown as written, never read as a format or as Markdown.
+    var localizedDisplay: String {
+        Bundle.main.localizedString(forKey: self, value: self, table: nil)
+    }
+}
+
 /// The built-in domain-warp catalog. Raw values MUST match the GPU `applyWarpOp`
 /// switch + `warp<Name>` functions in Shaders.metal.
 enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
@@ -58,7 +80,11 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     var descriptor: WarpDescriptor { WarpCatalog.descriptor(for: self) }
 
     // Thin delegating accessors so call sites read `kind.displayName` etc.
-    var displayName: String { descriptor.displayName }
+    // Names and taglines read through the catalog. The descriptor keeps the
+    // English text, which is the catalog key. Slider and toggle labels stay in
+    // English here because they also key saved ranges; the views that show
+    // them use `displayKey`.
+    var displayName: String { descriptor.displayName.localizedDisplay }
     var icon: String { descriptor.icon }
     var amountLabel: String { descriptor.amountLabel }
     var usesAxis: Bool { descriptor.usesAxis }
@@ -69,7 +95,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     var params: [WarpParamSpec] { descriptor.params }
     var toggle: WarpToggleSpec? { descriptor.toggle }
     var sourceAngle: WarpAngleSpec? { descriptor.sourceAngle }
-    var tagline: String { descriptor.tagline }
+    var tagline: String { descriptor.tagline.localizedDisplay }
     var family: WarpFamily { descriptor.family }
 
     /// Preserve the same units and iteration count in the editor and quick controls.
@@ -152,7 +178,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     /// Human label for one music-drivable field, using this transform's own naming
     /// (e.g. `.strength` → "Twist", `.param1` → "Fold Limit", `.axisX` → "Offset X").
     func musicFieldLabel(_ field: SpaceWarpField) -> String {
-        musicFieldDescriptor(field)?.label ?? field.displayName
+        (musicFieldDescriptor(field)?.label ?? field.displayName).localizedDisplay
     }
 
     /// Valid range for a music-driven field (used to clamp the audio-folded value).
@@ -289,6 +315,9 @@ enum WarpFamily: String, CaseIterable {
     case selfSimilar = "Self-Similar Repeats"
     case distortion  = "Bend & Wave"
     case rigid       = "Move & Turn"
+
+    /// The raw value is the catalog key.
+    var title: String { rawValue.localizedDisplay }
 }
 
 /// Everything about one transform kind — the single source of truth bridging the

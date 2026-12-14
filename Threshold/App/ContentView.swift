@@ -1063,7 +1063,7 @@ struct ContentView: View {
             Button {
                 removeSidebarTag(tag)
             } label: {
-                Label("Remove from Sidebar", systemImage: "sidebar.left")
+                Label("Remove from Menu", systemImage: "pin.slash")
             }
         }
     }
@@ -1668,7 +1668,7 @@ struct ContentView: View {
                     Button {
                         removeSidebarTag(tag)
                     } label: {
-                        Label("Remove from Sidebar", systemImage: "sidebar.left")
+                        Label("Remove from Menu", systemImage: "pin.slash")
                     }
                 }
             } else {

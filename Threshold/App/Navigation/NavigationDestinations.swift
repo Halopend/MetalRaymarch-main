@@ -72,9 +72,10 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     /// (platform, zoom, and orientation) easier to recognize.
     var title: String {
         switch self {
-        case .space: "View"
+        case .space: String(localized: "View")
         case .encyclopedia: String(localized: "Encyclopedia", table: "Learning")
-        default: rawValue
+        // The raw value is the saved route name and the catalog key.
+        default: rawValue.localizedDisplay
         }
     }
 }
@@ -132,11 +133,11 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
         case .grading:
             // Keep the raw value "Grading" stable for existing @AppStorage
             // navigation state while presenting the broader scene-control home.
-            return "Post Processing"
+            return String(localized: "Post Processing")
         case .reactive:
-            return "Audio Reactive"
+            return String(localized: "Audio Reactive")
         default:
-            return rawValue
+            return rawValue.localizedDisplay
         }
     }
 
@@ -179,13 +180,13 @@ enum MusicRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     var title: String {
         switch self {
         case .parameters:
-            return rawValue
+            return rawValue.localizedDisplay
         case .playback:
-            return "Sources"
+            return String(localized: "Sources")
         case .reactive:
-            return "Reactivity"
+            return String(localized: "Reactivity")
         case .mappings, .presets, .songs, .playlists, .albums:
-            return rawValue
+            return rawValue.localizedDisplay
         }
     }
 
@@ -317,8 +318,8 @@ enum QualityGoalPreference: Int, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .simplified: return "Simplified"
-        case .advanced: return "Advanced"
+        case .simplified: return String(localized: "Simplified")
+        case .advanced: return String(localized: "Advanced")
         }
     }
 }

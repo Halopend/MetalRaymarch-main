@@ -1,6 +1,48 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "{%lld,%lld} · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "{%1$lld,%2$lld} · %3$@"
+          }
+        }
+      }
+    },
+    "**%@** means %lld. Greek *hédra* means a seat or base." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "**%1$@** means %2$lld. Greek *hédra* means a seat or base."
+          }
+        }
+      }
+    },
+    "**≅** means *isomorphic*. The two descriptions match move for move. Combining reflections has the same effect as combining the corresponding swaps." : {
+      "comment" : "Keep the ≅ symbol. It means an isomorphism, preserving group composition."
+    },
+    "**A** is the Coxeter label for regular simplices. The small number, or **rank**, counts the mirrors around one region called a chamber." : {
+
+    },
+    "**Poly** means many. **%@** means %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "**Poly** means many. **%1$@** means %2$lld."
+          }
+        }
+      }
+    },
+    "**S** stands for *symmetric group*. Its number counts the corner labels you can rearrange." : {
+
+    },
+    "**S₁** is the symmetric group on one object. One point can only stay where it is, so the group has one move. It needs no mirrors." : {
+
+    },
     "%@  %@" : {
       "localizations" : {
         "en" : {
@@ -17,19 +59,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@  %2$@  ·  %3$lld vertices"
-          }
-        }
-      }
-    },
-    "%@ mirror chambers" : {
-
-    },
-    "%@ sides per face · %@ faces at each vertex" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ sides per face · %2$@ faces at each vertex"
           }
         }
       }
@@ -94,6 +123,19 @@
         }
       }
     },
+    "%@ mirror chambers" : {
+
+    },
+    "%@ sides per face · %@ faces at each vertex" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ sides per face · %2$@ faces at each vertex"
+          }
+        }
+      }
+    },
     "%@, clockwise from the top, %@" : {
       "localizations" : {
         "en" : {
@@ -116,22 +158,22 @@
     "%lld faces" : {
 
     },
-    "%lld faces with %lld triangles each give %lld chambers." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld faces with %2$lld triangles each give %3$lld chambers."
-          }
-        }
-      }
-    },
     "%lld faces × %lld pieces = %lld chambers" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$lld faces × %2$lld pieces = %3$lld chambers"
+          }
+        }
+      }
+    },
+    "%lld faces with %lld triangles each give %lld chambers." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld faces with %2$lld triangles each give %3$lld chambers."
           }
         }
       }
@@ -199,38 +241,6 @@
         }
       }
     },
-    "**%@** means %lld. Greek *hédra* means a seat or base." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "**%1$@** means %2$lld. Greek *hédra* means a seat or base."
-          }
-        }
-      }
-    },
-    "**A** is the Coxeter label for regular simplices. The small number, or **rank**, counts the mirrors around one region called a chamber." : {
-
-    },
-    "**Poly** means many. **%@** means %lld." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "**Poly** means many. **%1$@** means %2$lld."
-          }
-        }
-      }
-    },
-    "**S** stands for *symmetric group*. Its number counts the corner labels you can rearrange." : {
-
-    },
-    "**S₁** is the symmetric group on one object. One point can only stay where it is, so the group has one move. It needs no mirrors." : {
-
-    },
-    "**≅** means *isomorphic*. The two descriptions match move for move. Combining reflections has the same effect as combining the corresponding swaps." : {
-      "comment" : "Keep the ≅ symbol. It means an isomorphism, preserving group composition."
-    },
     "1 basic mirror" : {
 
     },
@@ -238,9 +248,6 @@
 
     },
     "1 vertex" : {
-
-    },
-    "16-cell" : {
 
     },
     "2 vertices · 1 edge" : {
@@ -253,6 +260,9 @@
       "comment" : "The regular simplex in four dimensions."
     },
     "5-cell projected from 4D" : {
+
+    },
+    "16-cell" : {
 
     },
     "90° + %@° + %@°" : {
@@ -285,6 +295,10 @@
     },
     "A can only stay in place." : {
 
+    },
+    "A fold transform uses a symmetry in reverse. It sends every point to one representative position, so the fractal is measured once and appears everywhere the symmetry reaches." : {
+      "comment" : "A description of how a fold transform works.",
+      "isCommentAutoGenerated" : true
     },
     "A half-turn is **180°**, or **π radians**. Divide it into %lld equal parts to get the angle between the mirrors. A bigger number gives a narrower wedge." : {
 
@@ -543,6 +557,10 @@
     "Imagine two mirrors meeting at a corner. Their reflections repeat a single wedge all the way around. The wedge is called a **chamber**." : {
 
     },
+    "In the renderer" : {
+      "comment" : "A label describing the content of the renderer.",
+      "isCommentAutoGenerated" : true
+    },
     "In the Schläfli symbol **%@**, %lld counts sides on one face and %lld counts faces meeting at a corner." : {
       "localizations" : {
         "en" : {
@@ -552,6 +570,9 @@
           }
         }
       }
+    },
+    "is isomorphic to" : {
+
     },
     "Join each edge of the square to either Z tip to make a triangle. The octahedron has 8 triangular faces." : {
 
@@ -620,13 +641,17 @@
     "On a **regular simplex**, every pair of corners is the same distance apart. Any rearrangement of the corners fits the original shape." : {
 
     },
-    "One X tip and one Y tip form an edge. Four edges enclose a square." : {
-
+    "On a sphere or a plane the fold only reflects, so distances stay the same. In the hyperbolic disk the third mirror is a sphere. Folding across it changes lengths, and the renderer rescales the distance estimate to match." : {
+      "comment" : "A description of how a hyperbolic fold transform works.",
+      "isCommentAutoGenerated" : true
     },
     "One face" : {
 
     },
     "One triangle connects the face centre, a corner and the midpoint of an edge." : {
+
+    },
+    "One X tip and one Y tip form an edge. Four edges enclose a square." : {
 
     },
     "Order  **%@**" : {
@@ -680,6 +705,10 @@
     },
     "Rest on face" : {
 
+    },
+    "Scenes that use it: %@" : {
+      "comment" : "A list of scenes that use a given space warp kind.",
+      "isCommentAutoGenerated" : true
     },
     "Segment" : {
       "comment" : "A line segment with two ends."
@@ -758,6 +787,12 @@
     "Tetrahedron cell" : {
 
     },
+    "The **3** counts the three basic mirrors around one chamber. The letters **A**, **B** and **H** are family names. They distinguish how the mirrors meet." : {
+
+    },
+    "The **Coxeter** transform folds points into one mirror chamber. Drag the hollow circle. The filled dot shows where that point lands after folding." : {
+
+    },
     "The %lld faces of the first solid become the %lld vertices of its dual. Both share the same mirrors and all %lld symmetries." : {
       "localizations" : {
         "en" : {
@@ -768,17 +803,15 @@
         }
       }
     },
-    "The **3** counts the three basic mirrors around one chamber. The letters **A**, **B** and **H** are family names. They distinguish how the mirrors meet." : {
-
-    },
-    "The **Coxeter** transform folds points into one mirror chamber. Drag the hollow circle. The filled dot shows where that point lands after folding." : {
-
-    },
     "The chamber leaves a triangular footprint, a 2D simplex. This solid has %lld corners. A 3D simplex has only four." : {
 
     },
     "The coloured triangle is one chamber. The two shades show whether an even or odd number of reflections takes it to each copy." : {
 
+    },
+    "The Coxeter transform reflects each sample point across the mirrors until no mirror is behind it. The point is then in one chamber, and the fractal is measured there. One measurement fills every chamber." : {
+      "comment" : "A description of how a Coxeter fold transforms a point.",
+      "isCommentAutoGenerated" : true
     },
     "The dashed mirror line cuts the highlighted edge in half and passes through the corner that stays put." : {
 
@@ -804,6 +837,10 @@
     },
     "The letter A has two uses. In Coxeter notation **A₄** names the mirror family of the 4D simplex. Writing **W(A₃) ≅ S₄** makes the Coxeter meaning explicit for the tetrahedron." : {
 
+    },
+    "The numbers on a Coxeter transform are these divisions. Order n places two of its mirrors π ÷ n apart." : {
+      "comment" : "A description of the numbers on a Coxeter transform.",
+      "isCommentAutoGenerated" : true
     },
     "The only move is to leave the point where it is. This is the identity." : {
 
@@ -845,6 +882,10 @@
     },
     "These controls only change the example." : {
 
+    },
+    "This fold runs on every distance sample, before the formula. A ray takes many samples, so each added mirror pass costs time across the whole image." : {
+      "comment" : "A description of how a Coxeter transform works.",
+      "isCommentAutoGenerated" : true
     },
     "This is the simplex group **A₃** again. Counting triangles gives the same 24 as arranging four corners in 4 × 3 × 2 × 1 ways." : {
 
@@ -895,19 +936,6 @@
     "Why do rotations get called A₄?" : {
 
     },
-    "is isomorphic to" : {
-
-    },
-    "{%lld,%lld} · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "{%1$lld,%2$lld} · %3$@"
-          }
-        }
-      }
-    },
     "π ÷ %lld ≈ %@ rad · %@°" : {
       "localizations" : {
         "en" : {
@@ -919,5 +947,5 @@
       }
     }
   },
-  "version" : "1.0"
+  "version" : "1.1"
 }

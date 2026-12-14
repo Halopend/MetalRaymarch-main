@@ -8,9 +8,9 @@ enum GestureDirection: String, CaseIterable, Codable, Hashable, Sendable {
 
     var displayName: String {
         switch self {
-        case .vertical:   return "Vertical"
-        case .horizontal: return "Horizontal"
-        case .depth:      return "Depth"
+        case .vertical:   return String(localized: "Vertical")
+        case .horizontal: return String(localized: "Horizontal")
+        case .depth:      return String(localized: "Depth")
         }
     }
 
@@ -34,13 +34,13 @@ enum FingerGestureAction: Int32, CaseIterable, Codable, Hashable {
 
     var displayName: String {
         switch self {
-        case .none: return "None"
-        case .grab: return "Grab (Scale/Rotate)"
-        case .minDistance: return "Min Distance"
-        case .foldingLimit: return "Folding Limit"
-        case .sphereRadius: return "Sphere Radius"
-        case .fractalScale: return "Fractal Scale"
-        case .translate: return "Translate (Position)"
+        case .none: return String(localized: "None")
+        case .grab: return String(localized: "Grab (Scale/Rotate)")
+        case .minDistance: return String(localized: "Min Distance")
+        case .foldingLimit: return String(localized: "Folding Limit")
+        case .sphereRadius: return String(localized: "Sphere Radius")
+        case .fractalScale: return String(localized: "Fractal Scale")
+        case .translate: return String(localized: "Translate (Position)")
         }
     }
 
@@ -66,9 +66,9 @@ enum GestureHandMode: String, CaseIterable, Codable, Hashable, Sendable {
 
     var displayName: String {
         switch self {
-        case .left:  return "Left Hand"
-        case .right: return "Right Hand"
-        case .both:  return "Both Hands"
+        case .left:  return String(localized: "Left Hand")
+        case .right: return String(localized: "Right Hand")
+        case .both:  return String(localized: "Both Hands")
         }
     }
 
@@ -88,9 +88,9 @@ enum FingerDigit: Int, CaseIterable, Codable, Hashable, Sendable {
 
     var displayName: String {
         switch self {
-        case .index:  return "Index"
-        case .middle: return "Middle"
-        case .ring:   return "Ring"
+        case .index:  return String(localized: "Index")
+        case .middle: return String(localized: "Middle")
+        case .ring:   return String(localized: "Ring")
         }
     }
 

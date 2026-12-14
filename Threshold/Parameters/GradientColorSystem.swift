@@ -50,12 +50,12 @@ enum ColorMappingMode: Int, Codable, CaseIterable {
     
     var displayName: String {
         switch self {
-        case .orbitTrap:  return "Orbit Trap"
-        case .iterations: return "Iterations"
-        case .zDepth:     return "Z-Depth"
-        case .angle:      return "Angle"
-        case .normal:     return "Normal"
-        case .blended:    return "Blended"
+        case .orbitTrap:  return String(localized: "Orbit Trap")
+        case .iterations: return String(localized: "Iterations")
+        case .zDepth:     return String(localized: "Z-Depth")
+        case .angle:      return String(localized: "Angle")
+        case .normal:     return String(localized: "Normal")
+        case .blended:    return String(localized: "Blended")
         }
     }
 }
@@ -167,20 +167,20 @@ enum GradientPreset: String, CaseIterable, Codable {
     
     var displayName: String {
         switch self {
-        case .classic:    return "Classic"
-        case .ocean:      return "Ocean"
-        case .fire:       return "Fire"
-        case .forest:     return "Forest"
-        case .nebula:     return "Nebula"
-        case .mono:       return "Mono"
-        case .aurora:     return "Aurora"
-        case .volcanic:   return "Volcanic"
-        case .neonCyber:  return "Neon Cyber"
-        case .neonSunset: return "Neon Sunset"
-        case .neonMatrix: return "Neon Matrix"
-        case .rainbow:    return "Rainbow"
-        case .infrared:   return "Infrared"
-        case .twilight:   return "Twilight"
+        case .classic:    return String(localized: "Classic")
+        case .ocean:      return String(localized: "Ocean")
+        case .fire:       return String(localized: "Fire")
+        case .forest:     return String(localized: "Forest")
+        case .nebula:     return String(localized: "Nebula")
+        case .mono:       return String(localized: "Mono")
+        case .aurora:     return String(localized: "Aurora")
+        case .volcanic:   return String(localized: "Volcanic")
+        case .neonCyber:  return String(localized: "Neon Cyber")
+        case .neonSunset: return String(localized: "Neon Sunset")
+        case .neonMatrix: return String(localized: "Neon Matrix")
+        case .rainbow:    return String(localized: "Rainbow")
+        case .infrared:   return String(localized: "Infrared")
+        case .twilight:   return String(localized: "Twilight")
         }
     }
     

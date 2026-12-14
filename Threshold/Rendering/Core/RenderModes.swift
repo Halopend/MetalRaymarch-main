@@ -24,11 +24,11 @@ enum LightingMode: Int32, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .staticLight: return "Static"
-        case .animated: return "Animated"
-        case .audioReactive: return "Audio Reactive"
-        case .visualizer: return "Visualizer"
-        case .simple: return "Simple"
+        case .staticLight: return String(localized: "Static")
+        case .animated: return String(localized: "Animated")
+        case .audioReactive: return String(localized: "Audio Reactive")
+        case .visualizer: return String(localized: "Visualizer")
+        case .simple: return String(localized: "Simple")
         }
     }
 
@@ -54,8 +54,8 @@ enum SphericalInversionMode: Int32, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .off: return "Off"
-        case .outwardIn: return "Outward In"
+        case .off: return String(localized: "Off")
+        case .outwardIn: return String(localized: "Outward In")
         }
     }
 }

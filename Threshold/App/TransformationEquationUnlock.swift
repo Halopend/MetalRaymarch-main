@@ -99,8 +99,8 @@ enum TransformationExperienceMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var displayName: String {
         switch self {
-        case .education: return "Learn"
-        case .justUse: return "Edit"
+        case .education: return String(localized: "Learn")
+        case .justUse: return String(localized: "Edit")
         }
     }
 

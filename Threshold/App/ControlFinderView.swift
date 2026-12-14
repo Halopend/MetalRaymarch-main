@@ -321,7 +321,7 @@ struct ControlFinderDestination: Identifiable {
         let metadata: (name: String, icon: String, target: AppNavigationTarget)
         switch semantic {
         case .scalar(let descriptor):
-            metadata = (descriptor.spec.name, descriptor.spec.icon, .route(route))
+            metadata = (descriptor.spec.name.localizedDisplay, descriptor.spec.icon, .route(route))
         case .toggle(let descriptor):
             metadata = (descriptor.name, descriptor.icon, .route(route))
         case .action(let descriptor):

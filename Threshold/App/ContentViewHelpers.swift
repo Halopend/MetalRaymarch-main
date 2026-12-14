@@ -664,7 +664,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
                 Image(systemName: icon).font(.caption).foregroundStyle(.secondary)
             }
             if let title {
-                Text(title)
+                Text(title.localizedDisplay)
                     .font(.subheadline)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
             }
@@ -950,7 +950,7 @@ struct EffectSliderRow: View {
                 .accessibilityHidden(true)
             if condensed {
                 HStack(spacing: 6) {
-                    Text(label)
+                    Text(label.localizedDisplay)
                         .font(.subheadline)
                         .foregroundStyle(enabled ? .primary : .secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -960,7 +960,7 @@ struct EffectSliderRow: View {
                 }
                 .frame(width: compactLabelWidth)
             } else {
-                Text(label)
+                Text(label.localizedDisplay)
                     .font(.subheadline)
                     .foregroundStyle(enabled ? .primary : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -993,7 +993,7 @@ struct EffectSliderRow: View {
                         onEditingChanged: onEditingChanged)
         .disabled(!enabled)
         .onChange(of: value) { _, _ in onChanged() }
-        .accessibilityLabel(label)
+        .accessibilityLabel(Text(label.localizedDisplay))
         .accessibilityValue(formattedValue)
     }
 
@@ -1025,9 +1025,13 @@ struct CompactValueSlider: View {
     let display: String
     var tint: Color = .accentColor
     var helpText: String?
+    /// Dims the readout. Set from the value, never by comparing `display`.
+    var valueIsOff = false
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     /// Shared by the slider and the readout above it so both see one override.
+    /// Built from the English title, which is why `title` is never translated
+    /// in place: the readout shows `title.localizedDisplay`.
     private var rangeKey: String { "\(title)|\(Double(range.lowerBound))...\(Double(range.upperBound))" }
 
     var body: some View {
@@ -1039,7 +1043,7 @@ struct CompactValueSlider: View {
         #else
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Text(title)
+                Text(title.localizedDisplay)
                     .font(.caption)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -1048,14 +1052,14 @@ struct CompactValueSlider: View {
                                     rangeKey: rangeKey, onEditingChanged: onEditingChanged)
                     .font(.caption.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(display == "Off" ? Color.secondary : tint)
+                    .foregroundStyle(valueIsOff ? Color.secondary : tint)
             }
 
             ParameterSlider(value: $value, in: range, step: step, title: title, display: display,
                             rangeKey: rangeKey, showsValue: false, onEditingChanged: onEditingChanged)
             .tint(tint)
             .controlSize(.small)
-            .accessibilityLabel(title)
+            .accessibilityLabel(Text(title.localizedDisplay))
             .accessibilityValue(display)
         }
         .parameterSliderPreviewRegion()
@@ -1128,7 +1132,7 @@ struct StatBox: View {
                 .font(.title3.monospacedDigit())
                 .fontWeight(.semibold)
                 .foregroundStyle(color)
-            Text(label)
+            Text(label.localizedDisplay)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }

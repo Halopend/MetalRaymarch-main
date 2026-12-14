@@ -404,7 +404,8 @@ struct FPSIndicatorView: View {
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
             }
-            Label(appModel.renderMetrics.upscalerPath,
+            // The path name is compared as written and shown through the catalog.
+            Label(appModel.renderMetrics.upscalerPath.localizedDisplay,
                   systemImage: appModel.renderMetrics.upscalerPath == "Direct"
                       ? "rectangle"
                       : "arrow.up.left.and.arrow.down.right")

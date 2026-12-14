@@ -37,7 +37,9 @@ enum FractalModelType: Int32, CaseIterable {
     /// Descriptor from the registry — all metadata is defined there.
     var descriptor: FractalTypeDescriptor { FormulaCatalog.shared.definition(for: self).metadata }
 
-    var displayName: String { descriptor.displayName }
+    /// A built-in formula's name through the catalog. A custom formula's own
+    /// name has no entry and is shown as its author wrote it.
+    var displayName: String { descriptor.displayName.localizedDisplay }
     
     var supportedCoreGestureActions: [FingerGestureAction] { descriptor.supportedCoreGestureActions }
     var icon: String { descriptor.icon }

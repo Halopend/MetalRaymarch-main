@@ -20,9 +20,9 @@ enum BoundingFogMode: Int, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .off: return "Off"
-        case .ghostFade: return "Ghost Fade"
-        case .innerShadow: return "Inner Shadow"
+        case .off: return String(localized: "Off")
+        case .ghostFade: return String(localized: "Ghost Fade")
+        case .innerShadow: return String(localized: "Inner Shadow")
         }
     }
 
@@ -49,9 +49,9 @@ enum BoundToSpaceMode: Int, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .matchSpace: return "Match Space"
-        case .ceilingOpen: return "Ceiling Open"
-        case .wallsOpen: return "Walls Open"
+        case .matchSpace: return String(localized: "Match Space")
+        case .ceilingOpen: return String(localized: "Ceiling Open")
+        case .wallsOpen: return String(localized: "Walls Open")
         }
     }
 
@@ -89,12 +89,12 @@ enum DetailBudgetPreset: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .minimum: "Minimum"
-        case .veryLow: "Very Low"
-        case .low: "Low"
-        case .medium: "Medium"
-        case .high: "High"
-        case .full: "Full"
+        case .minimum: String(localized: "Minimum")
+        case .veryLow: String(localized: "Very Low")
+        case .low: String(localized: "Low")
+        case .medium: String(localized: "Medium")
+        case .high: String(localized: "High")
+        case .full: String(localized: "Full")
         }
     }
 

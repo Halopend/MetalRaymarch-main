@@ -11,9 +11,9 @@ enum MenuToggleGestureMode: Int32, CaseIterable, Codable, Sendable {
 
     var displayName: String {
         switch self {
-        case .middleAndRingToPalm: return "Middle + Ring to Palm"
-        case .wristTap: return "Wrist Tap"
-        case .middleOrRingToPalm: return "Middle or Ring to Palm"
+        case .middleAndRingToPalm: return String(localized: "Middle + Ring to Palm")
+        case .wristTap: return String(localized: "Wrist Tap")
+        case .middleOrRingToPalm: return String(localized: "Middle or Ring to Palm")
         }
     }
 
@@ -83,9 +83,9 @@ enum MenuGestureStarterStyle: Int32, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .webslinger: return "The Webslinger"
-        case .palmer:     return "The Palmer"
-        case .wristTap:   return "Wrist Tap"
+        case .webslinger: return String(localized: "The Webslinger")
+        case .palmer:     return String(localized: "The Palmer")
+        case .wristTap:   return String(localized: "Wrist Tap")
         }
     }
 

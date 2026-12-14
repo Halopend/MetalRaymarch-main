@@ -36,19 +36,19 @@ enum SafetyBubbleShapePreset: Int, CaseIterable, Identifiable, Sendable {
     var displayName: String {
         switch self {
         case .sphere:
-            return "Sphere"
+            return String(localized: "Sphere")
         case .cube:
-            return "Cube"
+            return String(localized: "Cube")
         case .tetrahedral:
-            return "Tetrahedral"
+            return String(localized: "Tetrahedral")
         case .negativeCube:
-            return "Negative Cube"
+            return String(localized: "Negative Cube")
         case .octahedron:
-            return "Octahedron"
+            return String(localized: "Octahedron")
         case .icosahedron:
-            return "Icosahedron"
+            return String(localized: "Icosahedron")
         case .dodecahedron:
-            return "Dodecahedron"
+            return String(localized: "Dodecahedron")
         }
     }
 

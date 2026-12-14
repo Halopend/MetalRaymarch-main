@@ -94,9 +94,9 @@ enum ThresholdExportFormat: CaseIterable, Sendable {
     /// Human-facing name for the format.
     var displayName: String {
         switch self {
-        case .scenePreset:     return "Threshold Scene"
-        case .animationScene:  return "Animation"
-        case .customFormula:   return "Custom Effect"
+        case .scenePreset:     return String(localized: "Threshold Scene")
+        case .animationScene:  return String(localized: "Animation")
+        case .customFormula:   return String(localized: "Custom Effect")
         }
     }
 

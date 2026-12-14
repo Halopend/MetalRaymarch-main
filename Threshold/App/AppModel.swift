@@ -393,6 +393,9 @@ class AppModel {
 
     /// Whether the renderer is currently using a specialized (compiled) pipeline vs generic fallback
     @ObservationIgnored nonisolated(unsafe) var isUsingSpecializedPipeline: Bool = false
+
+    /// What Bake Parameters did for the last drawn frame. Shown on the Acceleration page.
+    @ObservationIgnored nonisolated(unsafe) var shaderBakeState: ShaderBakeState = .off
     
     nonisolated let renderSettings = RenderSettings()
     nonisolated let parameterPipeline = ParameterPipeline()

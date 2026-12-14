@@ -6,15 +6,15 @@ enum TransformSpaceSystem: CaseIterable {
 
     var title: String {
         switch self {
-        case .sphericalInversion: "Spherical Inversion"
-        case .sphereProjection: "Sphere Projection"
+        case .sphericalInversion: String(localized: "Spherical Inversion")
+        case .sphereProjection: String(localized: "Sphere Projection")
         }
     }
 
     var tagline: String {
         switch self {
-        case .sphericalInversion: "Invert ray origins through a sphere"
-        case .sphereProjection: "Pull folded points onto a spherical shell"
+        case .sphericalInversion: String(localized: "Invert ray origins through a sphere")
+        case .sphereProjection: String(localized: "Pull folded points onto a spherical shell")
         }
     }
 
@@ -31,10 +31,12 @@ enum TransformSpaceSystem: CaseIterable {
     func unavailableReason(in cache: ControlStateStore) -> String? {
         switch self {
         case .sphericalInversion:
-            return cache.display.sphericalInversionMode == .off ? nil : "Already active"
+            return cache.display.sphericalInversionMode == .off ? nil : String(localized: "Already active")
         case .sphereProjection:
-            guard cache.fractalType.supports(.sphereProjection) else { return "Unavailable for this formula" }
-            return cache.display.sphereProjectionEnabled ? "Already active" : nil
+            guard cache.fractalType.supports(.sphereProjection) else {
+                return String(localized: "Unavailable for this formula")
+            }
+            return cache.display.sphereProjectionEnabled ? String(localized: "Already active") : nil
         }
     }
 }
@@ -66,7 +68,7 @@ struct TransformCatalogView: View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let visible = kinds.filter {
             query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query)
-                || $0.family.rawValue.localizedCaseInsensitiveContains(query)
+                || $0.family.title.localizedCaseInsensitiveContains(query)
         }
         let systems = TransformSpaceSystem.allCases.filter {
             query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)
@@ -92,7 +94,7 @@ struct TransformCatalogView: View {
                         ForEach(WarpFamily.allCases, id: \.self) { family in
                             let members = visible.filter { $0.family == family }
                             if !members.isEmpty {
-                                heading(family.rawValue)
+                                heading(family.title)
                                 ForEach(members) { kind in
                                     if let source = Self.defaults[kind] {
                                         row(id: .catalog(kind), title: kind.displayName, tagline: kind.tagline,
@@ -102,7 +104,7 @@ struct TransformCatalogView: View {
                             }
                         }
                         if !systems.isEmpty {
-                            heading("Global Space Systems")
+                            heading(String(localized: "Global Space Systems"))
                             ForEach(systems, id: \.self) { system in
                                 let reason = system.unavailableReason(in: cache)
                                 row(id: .system(system), title: system.title, tagline: reason ?? system.tagline,

@@ -490,6 +490,7 @@ private struct TransformDetail: View {
     @GestureState private var drag = CGSize.zero
     @State private var scrubbing = false
     @State private var holding = false
+    @State private var explained = false
 
     private var plot: some View {
         TransformGroupPlot(grid: grid, progress: progress,
@@ -528,6 +529,14 @@ private struct TransformDetail: View {
                     legend("Top edge", .orange)
                 }
                 Spacer(minLength: 0)
+                if !grid.unchanged && grid.collapsedPoint == nil {
+                    Button { explained.toggle() } label: {
+                        Image(systemName: explained ? "info.circle.fill" : "info.circle")
+                    }
+                    .accessibilityLabel("How to read the grid")
+                    .accessibilityValue(explained ? "Shown" : "Hidden")
+                    .help("How to read the grid")
+                }
                 if turn != .zero {
                     Button { turn = .zero } label: {
                         Image(systemName: "arrow.counterclockwise")
@@ -550,9 +559,9 @@ private struct TransformDetail: View {
             .padding(.top, 3)
             plot
             playback.disabled(grid.unchanged).opacity(grid.unchanged ? 0.4 : 1)
-            if !grid.unchanged && grid.collapsedPoint == nil {
+            if explained && !grid.unchanged && grid.collapsedPoint == nil {
                 // The stack warps the point being measured, not the surface.
-                Text("The grid shows where sample points go before the fractal is measured. Shapes shift the opposite way, and folds appear as copies.")
+                Text("The grid shows where sample points go. Shapes shift the opposite way, and folds appear as copies.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
@@ -592,7 +601,7 @@ private struct TransformDetail: View {
         }
     }
 
-    private func legend(_ title: String, _ color: Color) -> some View {
+    private func legend(_ title: LocalizedStringKey, _ color: Color) -> some View {
         HStack(spacing: 4) {
             Capsule().fill(color).frame(width: 11, height: 2)
             Text(title)

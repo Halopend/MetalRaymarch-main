@@ -19,9 +19,9 @@ enum MusicCueSceneSource: String, CaseIterable, Identifiable, Hashable, Sendable
 
     var displayName: String {
         switch self {
-        case .configuredGroup: return "Configured Group"
-        case .animationLibrary: return "Animation Library"
-        case .staticSceneLibrary: return "Static Scene Library"
+        case .configuredGroup: return String(localized: "Configured Group")
+        case .animationLibrary: return String(localized: "Animation Library")
+        case .staticSceneLibrary: return String(localized: "Static Scene Library")
         }
     }
 
@@ -61,9 +61,9 @@ enum MusicCueSceneTraversalMode: String, CaseIterable, Identifiable, Hashable, S
 
     var displayName: String {
         switch self {
-        case .ordered: return "In Order"
-        case .shuffleBag: return "Shuffle Bag"
-        case .random: return "Random"
+        case .ordered: return String(localized: "In Order")
+        case .shuffleBag: return String(localized: "Shuffle Bag")
+        case .random: return String(localized: "Random")
         }
     }
 
@@ -97,8 +97,8 @@ struct MusicCueSceneTarget: Identifiable, Equatable {
 
         var displayName: String {
             switch self {
-            case .animation: return "Animation"
-            case .staticScene: return "Static Scene"
+            case .animation: return String(localized: "Animation")
+            case .staticScene: return String(localized: "Static Scene")
             }
         }
 

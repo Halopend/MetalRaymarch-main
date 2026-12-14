@@ -66,6 +66,12 @@ enum SceneTagging {
     /// carries them. The bundled examples are tagged with these.
     static let builtInTags = ["Blackout", "Experimental", "Pure Math", "Traditional"]
 
+    /// Scene files store a built-in tag in English. Show it in the reader's
+    /// language, and show a tag the user typed exactly as typed.
+    static func displayName(_ tag: String) -> String {
+        builtInTags.first { $0.caseInsensitiveCompare(tag) == .orderedSame }?.localizedDisplay ?? tag
+    }
+
     /// Built-in categories (minus any the user deleted) plus the user's own
     /// vocabulary, deduplicated.
     static func knownTags(customRaw: String) -> [String] {
@@ -215,7 +221,7 @@ struct SceneTagPill: View {
                     label
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Remove tag \(tag)")
+                .accessibilityLabel("Remove tag \(SceneTagging.displayName(tag))")
             } else {
                 label
             }
@@ -226,7 +232,7 @@ struct SceneTagPill: View {
         HStack(spacing: 4) {
             Image(systemName: "tag.fill")
                 .font(.system(size: 9, weight: .semibold))
-            Text(tag)
+            Text(verbatim: SceneTagging.displayName(tag))
                 .font(.caption2.weight(.medium))
                 .lineLimit(1)
             if onRemove != nil {
@@ -315,7 +321,7 @@ struct SceneTagEditor: View {
                                 SceneTagPill(tag: tag)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Add tag \(tag)")
+                            .accessibilityLabel("Add tag \(SceneTagging.displayName(tag))")
                         }
                     }
                 }

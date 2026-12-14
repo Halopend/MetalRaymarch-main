@@ -470,18 +470,18 @@ private extension ScenePrimitiveKind {
 
     var displayName: String {
         switch self {
-        case .sphere: return "Sphere"
-        case .box: return "Box"
-        case .torus: return "Torus"
-        case .octahedron: return "Octahedron"
-        case .capsule: return "Capsule"
-        case .cylinder: return "Cylinder"
-        case .cone: return "Cone"
-        case .hexagonalPrism: return "Hex Prism"
-        case .pyramid: return "Pyramid"
-        case .tetrahedron: return "Tetrahedron"
-        case .icosahedron: return "Icosahedron"
-        case .dodecahedron: return "Dodecahedron"
+        case .sphere: return String(localized: "Sphere")
+        case .box: return String(localized: "Box")
+        case .torus: return String(localized: "Torus")
+        case .octahedron: return String(localized: "Octahedron")
+        case .capsule: return String(localized: "Capsule")
+        case .cylinder: return String(localized: "Cylinder")
+        case .cone: return String(localized: "Cone")
+        case .hexagonalPrism: return String(localized: "Hex Prism")
+        case .pyramid: return String(localized: "Pyramid")
+        case .tetrahedron: return String(localized: "Tetrahedron")
+        case .icosahedron: return String(localized: "Icosahedron")
+        case .dodecahedron: return String(localized: "Dodecahedron")
         }
     }
 

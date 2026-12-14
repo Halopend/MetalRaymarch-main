@@ -1870,6 +1870,9 @@ final class ViewportRenderer {
             return parameterBakeTracker.observe(uniforms.pointee.uniforms.0, settings: settings,
                                                 at: CACurrentMediaTime())
         } : nil
+        // A prewarm call draws nothing, so it leaves the reported state alone.
+        var bakeState: ShaderBakeState = !shouldBake ? .off : (plan == nil ? .settling : .compiling)
+        defer { if uniformBuffer != nil { appModel.shaderBakeState = bakeState } }
         let structural = specializedPipelineCache.pipeline(for: key)
         // While the wanted literals settle or compile, an earlier literal
         // pipeline whose values all still hold draws the same image faster than
@@ -1881,6 +1884,7 @@ final class ViewportRenderer {
             let literalCache = specializedPipelineBuilder.literalCache
             for earlier in parameterBakeTracker.standIns(uniforms.pointee.uniforms.0) {
                 if let pipeline = literalCache.pipeline(for: key + "_LB" + earlier.cacheKey) {
+                    bakeState = .standIn
                     return pipeline
                 }
             }
@@ -1897,6 +1901,7 @@ final class ViewportRenderer {
             buildCache = specializedPipelineBuilder.literalCache
             if let baked = buildCache.pipeline(for: buildKey) {
                 usingParameterLiterals = true
+                bakeState = .baked
                 return baked
             }
         }

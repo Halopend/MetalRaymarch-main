@@ -29,8 +29,8 @@ enum StorageMode: String, Codable, CaseIterable, Sendable {
 
     var displayName: String {
         switch self {
-        case .local:  return "On This Device"
-        case .iCloud: return "iCloud Drive"
+        case .local:  return String(localized: "On This Device")
+        case .iCloud: return String(localized: "iCloud Drive")
         }
     }
 

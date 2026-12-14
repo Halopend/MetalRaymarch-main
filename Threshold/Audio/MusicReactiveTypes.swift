@@ -27,10 +27,10 @@ enum ResponseCurve: String, CaseIterable, Codable, Sendable {
 
     var displayName: String {
         switch self {
-        case .sinusoidal: return "Wave"
-        case .pulse:      return "Pulse"
-        case .drift:      return "Follow"
-        case .hybrid:     return "Living"
+        case .sinusoidal: return String(localized: "Wave")
+        case .pulse:      return String(localized: "Pulse")
+        case .drift:      return String(localized: "Follow")
+        case .hybrid:     return String(localized: "Living")
         }
     }
 
@@ -118,18 +118,18 @@ enum MusicReactiveSource: String, CaseIterable, Codable, Sendable {
 
     var displayName: String {
         switch self {
-        case .composite: return "Energy"
-        case .bass: return "Bass"
-        case .mid: return "Mid"
-        case .treble: return "Treble"
-        case .beat: return "Drop"
-        case .overall: return "Energy"   // legacy alias; behaves like wideband but reads as Energy
-        case .leftIndexPinch: return "L Index"
-        case .leftMiddlePinch: return "L Middle"
-        case .leftRingPinch: return "L Ring"
-        case .rightIndexPinch: return "R Index"
-        case .rightMiddlePinch: return "R Middle"
-        case .rightRingPinch: return "R Ring"
+        case .composite: return String(localized: "Energy")
+        case .bass: return String(localized: "Bass")
+        case .mid: return String(localized: "Mid")
+        case .treble: return String(localized: "Treble")
+        case .beat: return String(localized: "Drop")
+        case .overall: return String(localized: "Energy")   // legacy alias; behaves like wideband but reads as Energy
+        case .leftIndexPinch: return String(localized: "L Index")
+        case .leftMiddlePinch: return String(localized: "L Middle")
+        case .leftRingPinch: return String(localized: "L Ring")
+        case .rightIndexPinch: return String(localized: "R Index")
+        case .rightMiddlePinch: return String(localized: "R Middle")
+        case .rightRingPinch: return String(localized: "R Ring")
         }
     }
 
@@ -331,12 +331,12 @@ enum MusicReactiveTarget: String, CaseIterable, Codable, Sendable {
     var displayName: String {
         // Canonical core/effect controls source their label from ControlCatalog
         // (single source of truth). Formula slots + legacy targets fall through.
-        if let slot = spaceWarpSlot { return "Transform \(slot + 1)" }
-        if let id = parameterTargetID, let spec = ControlCatalog.spec(id) { return spec.name }
-        if let slot = formulaParamSlot { return "Formula Param \(slot + 1)" }
+        if let slot = spaceWarpSlot { return String(localized: "Transform \(slot + 1)") }
+        if let id = parameterTargetID, let spec = ControlCatalog.spec(id) { return spec.name.localizedDisplay }
+        if let slot = formulaParamSlot { return String(localized: "Formula Param \(slot + 1)") }
         switch self {
-        case .foldingLimit: return "Folding Limit"
-        case .sphereRadius: return "Sphere Radius"
+        case .foldingLimit: return String(localized: "Folding Limit")
+        case .sphereRadius: return String(localized: "Sphere Radius")
         default: return ""   // unreachable: core/effect handled above
         }
     }
