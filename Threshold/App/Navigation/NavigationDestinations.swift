@@ -50,8 +50,10 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     /// below and never exposes it; NavigationStore redirects it to Quality.
     case performance = "Performance"
 
+    /// Display order. The Encyclopedia leads the Shape list; opening the
+    /// Shape workspace still lands on Formula (`WorkspaceRoot.defaultRoute`).
     static let allCases: [ShapeRailSection] = [
-        .formula, .primitives, .transformations, .space, .hands, .bounding, .encyclopedia,
+        .encyclopedia, .formula, .primitives, .transformations, .space, .hands, .bounding,
     ]
 
     var icon: String {

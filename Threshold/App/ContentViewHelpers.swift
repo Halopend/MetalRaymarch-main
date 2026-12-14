@@ -1132,6 +1132,8 @@ struct StatBox: View {
                 .font(.title3.monospacedDigit())
                 .fontWeight(.semibold)
                 .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
             Text(label.localizedDisplay)
                 .font(.caption2)
                 .foregroundStyle(.secondary)

@@ -537,6 +537,7 @@ struct PerformanceMetricsView: View {
     // Force Recompile — embedded in this card (developer/debug).
     @State private var isRecompilingShaders = false
     @State private var shaderRecompileStatus: String?
+    @State private var showsDiagnostics = false
 
     private func fpsColor(_ fps: Double) -> Color {
         if fps >= 85 { return .green }
@@ -589,104 +590,112 @@ struct PerformanceMetricsView: View {
                 StatBox(label: "Quality",
                         value: m.renderQuality > 0 ? "\(Int((m.renderQuality * 100).rounded()))%" : "—",
                         color: .blue)
+                #if os(visionOS)
                 StatBox(label: "Foveation",
                         value: m.foveationEnabled ? "On" : "Off",
                         color: m.foveationEnabled ? .green : .gray)
+                #else
+                // Only Vision Pro foveates; elsewhere the slot shows the
+                // render target the GPU actually draws into.
+                StatBox(label: "Drawable",
+                        value: m.drawableWidth > 0 ? "\(m.drawableWidth)×\(m.drawableHeight)" : "—",
+                        color: .blue)
+                #endif
             }
 
-            // Foveation decode dims — the coordinate spaces the compute ray
-            // reconstruction works in. Always shown (no console needed) to diagnose
-            // the compute distortion / black-square holes. Most relevant in Adaptive
-            // Compute mode; in Fragment it just reports the current drawable state.
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Foveation decode (eye 0)")
-                    .font(.caption2).foregroundStyle(.secondary)
-                Text(m.foveationDecode)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(m.foveationDecode.contains("MISMATCH") ? .orange : .secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            // Measured cost — the headline benchmark: how many march steps a
-            // converged pixel actually took to reach the surface, averaged over
-            // the frame's hit rays. This is what you weigh against visual quality;
-            // "Ray Steps" above is only the budget/ceiling, not what happened.
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Avg steps to converge")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Toggle("Profile", isOn: stepProfilingBinding)
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .labelsHidden()
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(m.stepProfilingEnabled
-                         ? (m.avgStepsPerPixel > 0 ? String(format: "%.1f", m.avgStepsPerPixel) : "…")
-                         : "—")
-                        .font(.system(size: 30, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.orange)
-                    Text("/ \(cache.liveMaxRaySteps) budget")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                Text(m.stepProfilingEnabled
-                     ? "Live GPU step count — adds per-ray atomic overhead, so the frame-time above is inflated while profiling is on."
-                     : "Off. Enable to measure the real march steps per converged pixel.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(10)
-            .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-
-            // Drawable resolution — the actual per-eye/window render-target size.
-            HStack {
-                Text("Drawable").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Text(m.drawableWidth > 0 ? "\(m.drawableWidth) × \(m.drawableHeight) px" : "—")
-                    .font(.caption.monospacedDigit())
-            }
-
-            Divider()
-
-            // Force Recompile — developer/debug, embedded in the dashboard card.
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: AppIcons.wrenchAndScrewdriver).foregroundStyle(.cyan)
-                    Text("Shaders").font(.headline)
-                }
-                Button {
-                    isRecompilingShaders = true; shaderRecompileStatus = nil
-                    Task {
-                        let result = await appModel.forceShaderRecompile()
-                        await MainActor.run { shaderRecompileStatus = result; isRecompilingShaders = false }
-                    }
-                } label: {
-                    HStack {
-                        if isRecompilingShaders {
-                            ProgressView().scaleEffect(0.7).frame(width: 16, height: 16)
-                        } else {
-                            Image(systemName: AppIcons.arrowTriangle2Circlepath)
+            // Measurement and developer tools stay folded away until needed.
+            DisclosureGroup(isExpanded: $showsDiagnostics) {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Measured cost: how many march steps a converged pixel
+                    // actually took, averaged over the frame's hit rays. "Ray
+                    // Steps" above is only the budget.
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Avg steps to converge")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Toggle("Profile", isOn: stepProfilingBinding)
+                                .toggleStyle(.switch)
+                                .controlSize(.mini)
+                                .labelsHidden()
                         }
-                        Text(isRecompilingShaders ? "Recompiling..." : "Force Recompile")
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(m.stepProfilingEnabled
+                                 ? (m.avgStepsPerPixel > 0 ? String(format: "%.1f", m.avgStepsPerPixel) : "…")
+                                 : "—")
+                                .font(.system(size: 30, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.orange)
+                            Text("/ \(cache.liveMaxRaySteps) budget")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                        }
+                        Text(m.stepProfilingEnabled
+                             ? "Live GPU step count — adds per-ray atomic overhead, so the frame-time above is inflated while profiling is on."
+                             : "Off. Enable to measure the real march steps per converged pixel.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+
+                    #if os(visionOS)
+                    HStack {
+                        Text("Drawable").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(m.drawableWidth > 0 ? "\(m.drawableWidth) × \(m.drawableHeight) px" : "—")
+                            .font(.caption.monospacedDigit())
+                    }
+
+                    // The coordinate spaces the compute ray reconstruction
+                    // works in, for diagnosing foveated distortion.
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Foveation decode (eye 0)")
+                            .font(.caption2).foregroundStyle(.secondary)
+                        Text(m.foveationDecode)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(m.foveationDecode.contains("MISMATCH") ? .orange : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    #endif
+
+                    HStack(alignment: .firstTextBaseline) {
+                        Button {
+                            isRecompilingShaders = true; shaderRecompileStatus = nil
+                            Task {
+                                let result = await appModel.forceShaderRecompile()
+                                await MainActor.run { shaderRecompileStatus = result; isRecompilingShaders = false }
+                            }
+                        } label: {
+                            HStack {
+                                if isRecompilingShaders {
+                                    ProgressView().scaleEffect(0.7).frame(width: 16, height: 16)
+                                } else {
+                                    Image(systemName: AppIcons.arrowTriangle2Circlepath)
+                                }
+                                Text(isRecompilingShaders ? "Recompiling..." : "Force Recompile")
+                            }
+                        }
+                        .buttonStyle(.bordered).tint(.cyan).disabled(isRecompilingShaders)
+                        .help("Rebuilds pipeline states and recompiles the active custom .threshfx formula from source.")
+                        Spacer(minLength: 0)
+                    }
+
+                    if let status = shaderRecompileStatus {
+                        Text(status).font(.caption2).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .buttonStyle(.borderedProminent).tint(.cyan).disabled(isRecompilingShaders)
-
-                if let status = shaderRecompileStatus {
-                    Text(status).font(.caption2).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text("Rebuilds pipeline states and recompiles the active custom .threshfx formula from source.")
-                    .font(.caption2).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+            } label: {
+                Label("Diagnostics", systemImage: AppIcons.wrenchAndScrewdriver)
+                    .font(.subheadline.weight(.semibold))
             }
+            .tint(.cyan)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding()

@@ -54,7 +54,7 @@ struct NavigationStoreTests {
         let store = NavigationStore(profile: .visionOS, defaults: defaults, allowsCustomScenes: true)
         store.select(.shape(.formula))
         #expect(store.currentRoute == .shape(.formula))
-        #expect(Array(ShapeRailSection.allCases.prefix(3)) == [.formula, .primitives, .transformations])
+        #expect(Array(ShapeRailSection.allCases.prefix(3)) == [.encyclopedia, .formula, .primitives])
     }
 
     @Test("Encyclopedia opens from Shape and restores as a pinned destination on every platform")

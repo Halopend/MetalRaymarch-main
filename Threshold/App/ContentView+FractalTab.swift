@@ -249,16 +249,6 @@ extension ContentView {
                 .fixedSize()
                 .layoutPriority(1)
                 .help("Open the Metal DE Studio")
-                if activeCustom != nil {
-                    Button {
-                        openDistanceEstimatorStudio()
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .controlSize(.small)
-                    .accessibilityLabel("New formula")
-                    .help("Start a new formula in the Metal DE Studio")
-                }
                 Spacer(minLength: 4)
                 Text(activeCustom?.name ?? cache.fractalType.displayName)
                     .font(.caption.weight(.semibold))
@@ -277,9 +267,20 @@ extension ContentView {
                 cache: cache,
                 presetManager: appModel.presetManager,
                 formulaLibrary: appModel.formulaLibrary,
-                activeEmbeddedFormula: appModel.activeEmbeddedFormula
+                activeEmbeddedFormula: appModel.activeEmbeddedFormula,
+                onAdd: formulaAddAction
             )
         }
+    }
+
+    /// The Add card opens the editor where one exists: a sheet on iPhone and
+    /// iPad, a window on the Mac. Vision Pro has no formula editor.
+    private var formulaAddAction: (() -> Void)? {
+        #if os(iOS) || os(macOS)
+        return { openDistanceEstimatorStudio() }
+        #else
+        return nil
+        #endif
     }
 
     private func openDistanceEstimatorStudio(
@@ -1047,8 +1048,8 @@ extension ContentView {
         performanceTuningContent
     }
 
-    /// On iPhone the header drops the FPS headline, which then reappears beside
-    /// the live diagnostics at the tail of the page. iPad and Mac keep it in the
+    /// On iPhone the header drops the FPS headline; the live metrics card at
+    /// the end of the page leads with it instead. iPad and Mac keep it in the
     /// section header.
     private var usesPhonePerformanceOrdering: Bool {
         usesPhoneWorkspaceLayout
@@ -1138,11 +1139,7 @@ extension ContentView {
                 showsFPSIndicator: !usesPhonePerformanceOrdering
             ))
 
-            #if os(macOS)
-            AnyView(performanceReportCard)
-            #endif
-
-            // ── Budget card: iteration budget + detail budget, with the
+            // ── Budget card: formula iterations and ray steps, with the
             //    Simplified/Advanced goal picker in the header. ──
             AnyView(perfCard {
                 HStack(spacing: 6) {
@@ -1166,11 +1163,6 @@ extension ContentView {
 
                 // Formula and raymarch budgets. Transform-group passes are surfaced
                 // alongside them because they also run inside every distance sample.
-                Text("Raymarch & Formula Budget")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
                 if cache.fractalType == .constructionPrimitive {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
@@ -1267,24 +1259,33 @@ extension ContentView {
                     }
                 }
 
-                Divider().padding(.vertical, 2)
+            })
 
-                // Detail budget (Mac/iOS resolution scale) / Priority (visionOS).
-                performanceQualityControls
+            // ── Resolution card: how many pixels are drawn (MetalFX on Mac
+            //    and iOS, render quality and upscaling on Vision Pro). ──
+            AnyView(ExplanationScope { explained in
+                perfCard {
+                    HStack(spacing: 6) {
+                        Image(systemName: "aspectratio").foregroundStyle(.cyan)
+                        Text("Resolution").font(.headline)
+                        Spacer(minLength: 0)
+                        ExplanationsToggle(isOn: explained)
+                    }
+                    performanceQualityControls(explained: explained.wrappedValue)
+                }
             })
 
             // ── Acceleration card (already carries its own card chrome) ──
             AnyView(fractalAccelerationSection)
 
             // Live performance dashboard sits last so the actionable controls —
-            // Budget, Acceleration — lead the page on every device.
-            #if os(iOS)
-            if usesPhonePerformanceOrdering {
-                AnyView(FPSIndicatorView())
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            #endif
+            // Budget, Resolution, Acceleration — lead the page on every device.
+            // It carries its own FPS headline, so the phone needs no second one.
             AnyView(PerformanceMetricsView(cache: cache))
+
+            #if os(macOS)
+            AnyView(performanceReportCard)
+            #endif
         }
     }
 
@@ -1345,7 +1346,7 @@ extension ContentView {
     /// Render-quality controls — compositor drawable quality plus optional MetalFX
     /// raymarch input scale where supported.
     @ViewBuilder
-    private var performanceQualityControls: some View {
+    private func performanceQualityControls(explained: Bool) -> some View {
         // Every control here reads the same way: left = faster, right = sharper.
         #if os(macOS) || os(iOS)
         // ── MetalFX (Mac/iOS): pick the path, then how many pixels to render. ──
@@ -1368,22 +1369,26 @@ extension ContentView {
             .pickerStyle(.segmented)
             .labelsHidden()
 
-            Text(mode.help)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if explained {
+                Text(mode.help)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if mode != .off {
                 Toggle("Antialiasing", isOn: Binding(
                     get: { MetalFXModeSetting.shared.antialiases },
                     set: { MetalFXModeSetting.shared.antialiases = $0 }
                 ))
-                Text(mode == .temporal
-                     ? "Smooths stair-stepped edges before a Spatial upscale. Temporal smooths edges itself, so this applies only while it falls back to a single-frame upscale."
-                     : "Smooths stair-stepped edges and softens single-pixel specks in the rendered image before it is upscaled.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if explained {
+                    Text(mode == .temporal
+                         ? "Smooths stair-stepped edges before a Spatial upscale. Temporal smooths edges itself, so this applies only while it falls back to a single-frame upscale."
+                         : "Smooths stair-stepped edges and softens single-pixel specks in the rendered image before it is upscaled.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             HStack {
@@ -1488,10 +1493,12 @@ extension ContentView {
                 .accessibilityLabel(Text("Upscaling"))
                 qualityEndLabel("Sharper")
             }
-            Text("Renders a fraction of the pixels and reconstructs the rest. Off renders every pixel.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if explained {
+                Text("Renders a fraction of the pixels and reconstructs the rest. Off renders every pixel.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             // The control shows the stored setting; say so when the renderer
             // is using the developer override instead.
             if let override = QualityConfig.visionUpscaleOverrideScale() {

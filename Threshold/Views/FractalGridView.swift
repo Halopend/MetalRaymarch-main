@@ -122,6 +122,16 @@ struct FractalGridView: View {
     @State private var sceneDeletionPresentationTask: Task<Void, Never>?
     private let sceneColumns = [GridItem(.adaptive(minimum: 170, maximum: 280), spacing: 12)]
 
+    /// iPhone and iPad grid: three short lines per card with the rating
+    /// inside, so more scenes fit on screen. The Mac keeps the taller card.
+    private var usesCompactCards: Bool {
+        #if os(iOS)
+        !usesListLayout
+        #else
+        false
+        #endif
+    }
+
     init(
         animationManager: AnimationManager?,
         presetManager: PresetManager?,
@@ -195,7 +205,7 @@ struct FractalGridView: View {
             tagFilterBar
 
             ScrollView(.vertical, showsIndicators: true) {
-                LazyVStack(alignment: .leading, spacing: usesListLayout ? 10 : 18) {
+                LazyVStack(alignment: .leading, spacing: usesListLayout ? 10 : (usesCompactCards ? 12 : 18)) {
                     switch currentKind {
                     case .scene:
                         libraryScenesGrid(animationManager)
@@ -470,7 +480,7 @@ struct FractalGridView: View {
                 content()
             }
         } else {
-            LazyVGrid(columns: sceneColumns, spacing: 12) {
+            LazyVGrid(columns: sceneColumns, spacing: usesCompactCards ? 8 : 12) {
                 content()
             }
         }
@@ -1115,6 +1125,13 @@ struct FractalGridView: View {
                         }
                         Spacer(minLength: 0)
                     }
+                } else if usesCompactCards {
+                    compactCardContent(title: title, subtitle: subtitle, detail: detail,
+                                       systemImage: systemImage, tags: tags,
+                                       showsFlashingWarning: showsFlashingWarning,
+                                       hasCustomDistanceEstimator: hasCustomDistanceEstimator,
+                                       reservesRating: rating != nil && onRate != nil,
+                                       isSelected: isSelected)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 8) {
@@ -1155,8 +1172,8 @@ struct FractalGridView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: usesListLayout ? 88 : 116, alignment: .leading)
-            .padding(usesListLayout ? 8 : 12)
+            .frame(maxWidth: .infinity, minHeight: usesListLayout ? 88 : (usesCompactCards ? 0 : 116), alignment: .leading)
+            .padding(usesListLayout ? 8 : (usesCompactCards ? 10 : 12))
             .background(
                 RoundedRectangle(cornerRadius: 12)
                     .fill(isSelected ? Color.blue.opacity(0.2) : Color.white.opacity(0.06))
@@ -1169,6 +1186,15 @@ struct FractalGridView: View {
         .buttonStyle(.plain)
         .contentShape(Rectangle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        // Over the card, not inside its label: a button inside a button's
+        // label does not reliably get its own taps.
+        .overlay(alignment: .bottomTrailing) {
+            if usesCompactCards, let rating, let onRate {
+                ratingStars(rating, compact: true, onRate: onRate)
+                    .padding(.trailing, 6)
+                    .padding(.bottom, 10)
+            }
+        }
 
         VStack(alignment: .leading, spacing: 5) {
             if onEdit != nil || onDelete != nil || onShare != nil || tagTarget != nil {
@@ -1204,26 +1230,76 @@ struct FractalGridView: View {
             } else {
                 card
             }
-            if let rating, let onRate {
-                HStack(spacing: 2) {
-                    ForEach(1...5, id: \.self) { value in
-                        Button {
-                            onRate(value)
-                        } label: {
-                            Image(systemName: value <= min(5, max(0, rating)) ? "star.fill" : "star")
-                                .font(.caption)
-                                .foregroundStyle(value <= rating ? Color.yellow : Color.secondary.opacity(0.65))
-                                .frame(minWidth: 22, minHeight: 24)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Rate \(value) out of 5 stars")
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Scene rating")
+            if !usesCompactCards, let rating, let onRate {
+                ratingStars(rating, compact: false, onRate: onRate)
             }
         }
+    }
+
+    /// Width of the compact rating, reserved at the end of the tag line.
+    private static let compactStarWidth: CGFloat = 20
+    private static let compactRowHeight: CGFloat = 26
+
+    /// Name and warning; formula and origin; tags beside the rating.
+    private func compactCardContent(title: String, subtitle: String, detail: String, systemImage: String,
+                                    tags: [String], showsFlashingWarning: Bool, hasCustomDistanceEstimator: Bool,
+                                    reservesRating: Bool, isSelected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                sceneCardIcon(systemImage: systemImage)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                if showsFlashingWarning {
+                    FlashingLightIndicator()
+                        .help("Contains flashing or rapidly changing light.")
+                }
+                Spacer(minLength: 0)
+                // The tinted card already marks the selection; the check
+                // replaces the old "Selected" line.
+                if isSelected {
+                    Image(systemName: AppIcons.checkmarkCircleFill)
+                        .font(.caption)
+                        .foregroundStyle(.blue)
+                        .accessibilityHidden(true)
+                }
+            }
+            Text(verbatim: "\(subtitle) · \(cardDetail(detail, hasCustomDistanceEstimator: hasCustomDistanceEstimator))")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            if reservesRating {
+                HStack(spacing: 0) {
+                    SceneTagRow(tags: tags)
+                    Spacer(minLength: 0)
+                }
+                .padding(.trailing, Self.compactStarWidth * 5 + 4)
+                .frame(height: Self.compactRowHeight)
+            } else {
+                SceneTagRow(tags: tags)
+            }
+        }
+    }
+
+    private func ratingStars(_ rating: Int, compact: Bool, onRate: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: compact ? 0 : 2) {
+            ForEach(1...5, id: \.self) { value in
+                Button {
+                    onRate(value)
+                } label: {
+                    Image(systemName: value <= min(5, max(0, rating)) ? "star.fill" : "star")
+                        .font(compact ? .caption2 : .caption)
+                        .foregroundStyle(value <= rating ? Color.yellow : Color.secondary.opacity(0.65))
+                        .frame(minWidth: compact ? Self.compactStarWidth : 22,
+                               minHeight: compact ? Self.compactRowHeight : 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Rate \(value) out of 5 stars")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Scene rating")
     }
 
     // MARK: - Quick tagging (scene card context menu)
@@ -1596,6 +1672,53 @@ struct FractalGridCell: View {
     }
 }
 
+/// First card of the formula grid: opens the formula editor on a new
+/// formula. Same size as the formula cards beside it.
+struct FormulaAddCell: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                        .font(.caption.weight(.semibold))
+                        .frame(width: 14)
+                    Text("Add")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.tint)
+                Text("New formula")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                // Matches the author line of the other cards.
+                Text(verbatim: " ")
+                    .font(.system(size: 9))
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.accentColor.opacity(0.06))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color.accentColor.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add formula")
+        .accessibilityHint("Opens the formula editor on a new formula.")
+        .help("Start a new formula in the formula editor")
+    }
+}
+
 // MARK: - Formula Grid
 
 /// Reusable formula picker grid. Used both inside the Browse tab's Formulas
@@ -1612,6 +1735,9 @@ struct FractalFormulaGrid: View {
     let presetManager: PresetManager?
     let formulaLibrary: FormulaLibraryStore?
     var activeEmbeddedFormula: EmbeddedFormula? = nil
+    /// Starts a new formula in the formula editor. Nil where there is no
+    /// editor (Vision Pro), which leaves the Add card out.
+    var onAdd: (() -> Void)? = nil
 
     @State private var exportShareItem: ExportShareItem?
     @State private var extractError: String?
@@ -1645,6 +1771,9 @@ struct FractalFormulaGrid: View {
             VStack(alignment: .leading, spacing: 8) {
                 formulaSectionLabel("Built-in")
                 LazyVGrid(columns: columns, spacing: 8) {
+                    if let onAdd {
+                        FormulaAddCell(action: onAdd)
+                    }
                     ForEach(orderedTypes, id: \.self) { type in
                         FractalGridCell(
                             type: type,

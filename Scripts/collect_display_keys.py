@@ -13,6 +13,10 @@ Run from the repository root:  python3 Scripts/collect_display_keys.py
 import json
 import pathlib
 import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import xcstrings_format  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "Threshold" / "Resources" / "Localizable.xcstrings"
@@ -88,10 +92,8 @@ def main():
     for key in added:
         strings[key] = {"extractionState": "manual"}
     CATALOG.parent.mkdir(parents=True, exist_ok=True)
-    CATALOG.write_text(
-        json.dumps(catalog, ensure_ascii=False, indent=2, sort_keys=True, separators=(",", " : ")) + "\n",
-        encoding="utf-8",
-    )
+    # Xcode's own layout, so the diff shows only the added keys.
+    xcstrings_format.save(CATALOG, catalog)
     print(f"{len(added)} keys added, {len(strings)} in the catalog")
 
 
