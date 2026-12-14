@@ -1,0 +1,923 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@  %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@  %2$@"
+          }
+        }
+      }
+    },
+    "%@  %@  ·  %lld vertices" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@  %2$@  ·  %3$lld vertices"
+          }
+        }
+      }
+    },
+    "%@ mirror chambers" : {
+
+    },
+    "%@ sides per face · %@ faces at each vertex" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ sides per face · %2$@ faces at each vertex"
+          }
+        }
+      }
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ · %lld symmetries" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$lld symmetries"
+          }
+        }
+      }
+    },
+    "%@ · Why %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Why %2$@?"
+          }
+        }
+      }
+    },
+    "%@ ↔ %@ · %@ stay put." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ ↔ %2$@ · %3$@ stay put."
+          }
+        }
+      }
+    },
+    "%@ ↔ %@ · %@ stays put." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ ↔ %2$@ · %3$@ stays put."
+          }
+        }
+      }
+    },
+    "%@ ↔ %@ · Both ends swap." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ ↔ %2$@ · Both ends swap."
+          }
+        }
+      }
+    },
+    "%@, clockwise from the top, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, clockwise from the top, %2$@"
+          }
+        }
+      }
+    },
+    "%@° in total" : {
+
+    },
+    "%lld basic mirrors" : {
+
+    },
+    "%lld corners" : {
+
+    },
+    "%lld faces" : {
+
+    },
+    "%lld faces with %lld triangles each give %lld chambers." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld faces with %2$lld triangles each give %3$lld chambers."
+          }
+        }
+      }
+    },
+    "%lld faces × %lld pieces = %lld chambers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld faces × %2$lld pieces = %3$lld chambers"
+          }
+        }
+      }
+    },
+    "%lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "%lld pentagons" : {
+
+    },
+    "%lld per face" : {
+
+    },
+    "%lld sides" : {
+
+    },
+    "%lld squares" : {
+
+    },
+    "%lld total" : {
+
+    },
+    "%lld triangles" : {
+
+    },
+    "%lld triangles fill one face." : {
+
+    },
+    "%lld vertices" : {
+
+    },
+    "%lld vertices · %lld edges" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld vertices · %2$lld edges"
+          }
+        }
+      }
+    },
+    "%lld wedges per half-turn" : {
+
+    },
+    "%lld wedges. The first two mirrors enclose the highlighted wedge." : {
+
+    },
+    "%lldD" : {
+
+    },
+    "%lldD · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lldD · %2$@"
+          }
+        }
+      }
+    },
+    "**%@** means %lld. Greek *hédra* means a seat or base." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "**%1$@** means %2$lld. Greek *hédra* means a seat or base."
+          }
+        }
+      }
+    },
+    "**A** is the Coxeter label for regular simplices. The small number, or **rank**, counts the mirrors around one region called a chamber." : {
+
+    },
+    "**Poly** means many. **%@** means %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "**Poly** means many. **%1$@** means %2$lld."
+          }
+        }
+      }
+    },
+    "**S** stands for *symmetric group*. Its number counts the corner labels you can rearrange." : {
+
+    },
+    "**S₁** is the symmetric group on one object. One point can only stay where it is, so the group has one move. It needs no mirrors." : {
+
+    },
+    "**≅** means *isomorphic*. The two descriptions match move for move. Combining reflections has the same effect as combining the corresponding swaps." : {
+      "comment" : "Keep the ≅ symbol. It means an isomorphism, preserving group composition."
+    },
+    "1 basic mirror" : {
+
+    },
+    "1 piece" : {
+
+    },
+    "1 vertex" : {
+
+    },
+    "16-cell" : {
+
+    },
+    "2 vertices · 1 edge" : {
+
+    },
+    "3D · %@" : {
+
+    },
+    "5-cell" : {
+      "comment" : "The regular simplex in four dimensions."
+    },
+    "5-cell projected from 4D" : {
+
+    },
+    "90° + %@° + %@°" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "90° + %1$@° + %2$@°"
+          }
+        }
+      }
+    },
+    "A **cross-polytope** starts with a pair of opposite points on each axis. Each time you add a dimension, you add two points. A simplex adds one." : {
+
+    },
+    "A **mirror chamber** is one region between mirrors. On a regular solid, mark the centre of a face, the middle of an edge and a corner on that edge. The triangle they make is one chamber’s footprint." : {
+
+    },
+    "A **polygon** has many corners, from Greek *gōnía*. A **polyhedron** has many faces. The Greek word *hédra* means a seat or base." : {
+
+    },
+    "A **simplex reflection group** gets its name from the chamber. Imagine projecting the triangle onto a sphere around the solid. Its three curved sides mark where the mirrors cut the sphere." : {
+
+    },
+    "A **simplex** is the simplest shape that fills out a dimension. Start with a point. Add a corner in a new direction, join it to every old corner and fill in the space between them." : {
+
+    },
+    "A **symmetry** is a move that makes a shape fit its original outline exactly. Follow the letters to see which corners move." : {
+
+    },
+    "A can only stay in place." : {
+
+    },
+    "A half-turn is **180°**, or **π radians**. Divide it into %lld equal parts to get the angle between the mirrors. A bigger number gives a narrower wedge." : {
+
+    },
+    "A regular hexahedron is a cube. Set Box roundness to zero to make one." : {
+
+    },
+    "A regular tetragon is a square." : {
+
+    },
+    "A regular tetrahedron has four triangular faces. Hold one corner fixed and the other three can still trade places in all six ways a triangle can." : {
+
+    },
+    "A symmetry must keep opposite tips opposite. Try swapping the X and Y axes in your head. Then try reversing just one axis. Both moves preserve the whole shape." : {
+
+    },
+    "After" : {
+
+    },
+    "All six together form a **group**. Combine any two moves and you get another move in the set. Each has an undo, and staying still counts too." : {
+
+    },
+    "An equilateral triangle has **six symmetries**. The first row keeps the corners in clockwise order. The three flips reverse that order." : {
+
+    },
+    "An equilateral triangle has three turns, counting the starting position, and three flips. Two different swaps in a row give a turn." : {
+
+    },
+    "An even number of swaps gives a rotation. The **12 rotations**, including doing nothing, form the alternating group **A₄**. The other 12 symmetries reverse orientation." : {
+
+    },
+    "An order of 2 puts two mirrors at right angles. Here the mirrors give dihedral symmetry around an axis." : {
+
+    },
+    "Angles & faces" : {
+
+    },
+    "Both names count the same **%lld symmetries**, including the starting arrangement." : {
+
+    },
+    "Building a simplex" : {
+
+    },
+    "Cell %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cell %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Choose a home for the first letter. There are **%lld choices**. The next has one fewer, until the last letter has just one." : {
+
+    },
+    "Choose a pattern to compare three triangles. Each has a right angle and a 45° angle. Only the third angle changes." : {
+
+    },
+    "Choose a shape" : {
+
+    },
+    "Choose a shape to try its symmetries." : {
+
+    },
+    "Choose two letters to swap." : {
+
+    },
+    "Collapsed" : {
+
+    },
+    "Compare names" : {
+
+    },
+    "Contents" : {
+
+    },
+    "Count the choices for each position. Each time you place a letter, you have one fewer choice left." : {
+
+    },
+    "Coxeter folds" : {
+
+    },
+    "Cross-polytopes" : {
+
+    },
+    "Cube" : {
+
+    },
+    "Cube cell" : {
+
+    },
+    "Dihedral symmetry" : {
+
+    },
+    "Dimension" : {
+
+    },
+    "Disk" : {
+
+    },
+    "Divisions in a half-turn" : {
+
+    },
+    "Dodeca" : {
+
+    },
+    "Dodecagon" : {
+
+    },
+    "Dodecahedron" : {
+
+    },
+    "Dodecahedron cell" : {
+
+    },
+    "Done" : {
+
+    },
+    "Dots mark the face centres." : {
+
+    },
+    "Dual solids" : {
+
+    },
+    "Each step adds **one vertex**. A triangle needs three corners in a plane. Lift a fourth point out of that plane to make a tetrahedron. The 5-cell needs a fourth dimension, so its drawing is a projection." : {
+
+    },
+    "Each tile has %lld sides, and %lld tiles meet at every corner. The pattern continues across the flat plane." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Each tile has %1$lld sides, and %2$lld tiles meet at every corner. The pattern continues across the flat plane."
+          }
+        }
+      }
+    },
+    "Each tile has %lld sides, and %lld tiles meet at every corner. The pattern continues across the hyperbolic plane." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Each tile has %1$lld sides, and %2$lld tiles meet at every corner. The pattern continues across the hyperbolic plane."
+          }
+        }
+      }
+    },
+    "Each vertex comes from the centre of a face on the original solid." : {
+
+    },
+    "Edge %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Edge %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Encyclopedia" : {
+
+    },
+    "Encyclopedia · %@" : {
+
+    },
+    "Euclidean tiling" : {
+
+    },
+    "Every pair of corners is the same distance apart. So every rearrangement preserves all distances and gives exactly one symmetry." : {
+
+    },
+    "Exactly 180° gives an ordinary triangle on a **flat plane**. You could keep reflecting it across a sheet of paper forever." : {
+
+    },
+    "Exactly one symmetry takes the first triangle to each piece. That gives %lld symmetries, including reflections." : {
+
+    },
+    "Expanded" : {
+
+    },
+    "Explore" : {
+
+    },
+    "Explore polygons, polyhedra and cross-polytopes" : {
+
+    },
+    "Explore simplices and see how mirrors generate symmetry groups." : {
+
+    },
+    "Face %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Face %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Flip A" : {
+      "comment" : "Reflect the triangle through the axis containing corner A."
+    },
+    "Flip B" : {
+
+    },
+    "Flip C" : {
+
+    },
+    "Follow the large dot from a face centre to a new corner. The dual is enlarged so you can see it." : {
+
+    },
+    "For the cube and octahedron, **B₃** changes one 60° angle to 45°. Both shapes have the same mirror planes." : {
+
+    },
+    "For the icosahedron and dodecahedron, **H₃** changes one 60° angle to 36°. Both shapes have the same mirror planes." : {
+
+    },
+    "Greek *dōdeka* combines two and ten. You can rest this solid on any of its 12 pentagons." : {
+
+    },
+    "Group notation" : {
+
+    },
+    "Hexa" : {
+
+    },
+    "Hexagon" : {
+
+    },
+    "Hexahedron" : {
+
+    },
+    "Hover over a half-circle to change its number." : {
+
+    },
+    "Hyperbolic tiling" : {
+
+    },
+    "Icosa" : {
+
+    },
+    "Icosagon" : {
+
+    },
+    "Icosahedral group" : {
+
+    },
+    "Icosahedron" : {
+
+    },
+    "Icosahedron cell" : {
+
+    },
+    "Imagine two mirrors meeting at a corner. Their reflections repeat a single wedge all the way around. The wedge is called a **chamber**." : {
+
+    },
+    "In the Schläfli symbol **%@**, %lld counts sides on one face and %lld counts faces meeting at a corner." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "In the Schläfli symbol **%1$@**, %2$lld counts sides on one face and %3$lld counts faces meeting at a corner."
+          }
+        }
+      }
+    },
+    "Join each edge of the square to either Z tip to make a triangle. The octahedron has 8 triangular faces." : {
+
+    },
+    "Join each triangle to either W tip to make a tetrahedron. This is a projection of a 4D polychoron, from Greek for “many spaces”. Its 16 cells are tetrahedra." : {
+
+    },
+    "Join the centres of its faces to make another tetrahedron." : {
+
+    },
+    "Keep both ends in place or reflect the segment across its midpoint. That gives two ways to match the original." : {
+
+    },
+    "Less than 180° gives a **hyperbolic** triangle. The disk shows an infinite plane. Equally sized chambers look smaller as they approach its rim." : {
+
+    },
+    "Lift solid" : {
+
+    },
+    "Mark both ends of each axis equally far from the centre. Join every pair except opposites. Choose one tip per axis below." : {
+
+    },
+    "Mirror %lld, swap %@ and %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mirror %1$lld, swap %2$@ and %3$@"
+          }
+        }
+      }
+    },
+    "Mirror angles" : {
+
+    },
+    "Mirror chambers" : {
+
+    },
+    "More than 180° gives a **spherical** triangle. The mirrors cut a sphere into a finite number of chambers. You see the front half here." : {
+
+    },
+    "Negative %@" : {
+
+    },
+    "Next topic, %@" : {
+
+    },
+    "Number of corners or faces" : {
+
+    },
+    "Octa" : {
+
+    },
+    "Octagon" : {
+
+    },
+    "Octahedral group" : {
+
+    },
+    "Octahedron" : {
+
+    },
+    "Octahedron cell" : {
+
+    },
+    "On a **regular simplex**, every pair of corners is the same distance apart. Any rearrangement of the corners fits the original shape." : {
+
+    },
+    "One X tip and one Y tip form an edge. Four edges enclose a square." : {
+
+    },
+    "One face" : {
+
+    },
+    "One triangle connects the face centre, a corner and the midpoint of an edge." : {
+
+    },
+    "Order  **%@**" : {
+
+    },
+    "Original" : {
+
+    },
+    "Pentagon" : {
+
+    },
+    "Plane" : {
+
+    },
+    "Point" : {
+
+    },
+    "Point · 1 symmetry" : {
+
+    },
+    "Positive %@" : {
+
+    },
+    "Previous topic, %@" : {
+
+    },
+    "Put a point at the centre of every face. Join the points on faces that share an edge. The new solid is the **dual**." : {
+
+    },
+    "Read the Schläfli symbol" : {
+
+    },
+    "Reflect across one mirror, then the other. Together the two flips make a **%@° turn**. The %lld turns and %lld flipped copies form a *dihedral group*." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Reflect across one mirror, then the other. Together the two flips make a **%1$@° turn**. The %2$lld turns and %3$lld flipped copies form a *dihedral group*."
+          }
+        }
+      }
+    },
+    "Regular solid" : {
+
+    },
+    "Related concepts" : {
+
+    },
+    "Reset vertex labels" : {
+
+    },
+    "Rest on face" : {
+
+    },
+    "Segment" : {
+      "comment" : "A line segment with two ends."
+    },
+    "Select a number to face its mirror angle. The first number sets the angle between mirrors 1 and 2. The second sets the angle between 2 and 3." : {
+
+    },
+    "Shape names" : {
+
+    },
+    "Show mirror chambers" : {
+
+    },
+    "Show one face" : {
+
+    },
+    "Simplex dimension" : {
+
+    },
+    "Simplex groups" : {
+
+    },
+    "Sphere" : {
+
+    },
+    "Square" : {
+
+    },
+    "Start" : {
+      "comment" : "Show the triangle before any move."
+    },
+    "Staying still also counts. This symmetry is called the identity." : {
+
+    },
+    "Swap %@ and %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Swap %1$@ and %2$@"
+          }
+        }
+      }
+    },
+    "Swap %@ with another letter." : {
+
+    },
+    "Swap the numbers to find the dual, %@ %@. Both solids share the same mirrors." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Swap the numbers to find the dual, %1$@ %2$@. Both solids share the same mirrors."
+          }
+        }
+      }
+    },
+    "Symmetry groups" : {
+
+    },
+    "Tap a half-circle to change its number." : {
+
+    },
+    "Tetra" : {
+
+    },
+    "Tetragon" : {
+
+    },
+    "Tetrahedral group" : {
+
+    },
+    "Tetrahedron" : {
+
+    },
+    "Tetrahedron cell" : {
+
+    },
+    "The %lld faces of the first solid become the %lld vertices of its dual. Both share the same mirrors and all %lld symmetries." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The %1$lld faces of the first solid become the %2$lld vertices of its dual. Both share the same mirrors and all %3$lld symmetries."
+          }
+        }
+      }
+    },
+    "The **3** counts the three basic mirrors around one chamber. The letters **A**, **B** and **H** are family names. They distinguish how the mirrors meet." : {
+
+    },
+    "The **Coxeter** transform folds points into one mirror chamber. Drag the hollow circle. The filled dot shows where that point lands after folding." : {
+
+    },
+    "The chamber leaves a triangular footprint, a 2D simplex. This solid has %lld corners. A 3D simplex has only four." : {
+
+    },
+    "The coloured triangle is one chamber. The two shades show whether an even or odd number of reflections takes it to each copy." : {
+
+    },
+    "The dashed mirror line cuts the highlighted edge in half and passes through the corner that stays put." : {
+
+    },
+    "The dashed mirror passes through %@. The other two corners trade places." : {
+
+    },
+    "The examples are **regular** simplices. All their edges have the same length, even when they look different in the drawing." : {
+
+    },
+    "The first two numbers describe one cell, %@. The last number tells you that %lld cells meet along each edge." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The first two numbers describe one cell, %1$@. The last number tells you that %2$lld cells meet along each edge."
+          }
+        }
+      }
+    },
+    "The five boundary pieces of a regular 5-cell are tetrahedra. Fix one corner and the other four form a tetrahedron with 24 symmetries. There are five choices for that first corner." : {
+
+    },
+    "The letter A has two uses. In Coxeter notation **A₄** names the mirror family of the 4D simplex. Writing **W(A₃) ≅ S₄** makes the Coxeter meaning explicit for the tetrahedron." : {
+
+    },
+    "The only move is to leave the point where it is. This is the identity." : {
+
+    },
+    "The shaded triangle shows the mirror inside the tetrahedron. It cuts the highlighted edge in half and passes through the two corners that stay put." : {
+
+    },
+    "The tetrahedron is its own dual. Its four faces give four new vertices, and swapping the two 3s leaves its symbol unchanged." : {
+
+    },
+    "The tetrahedron’s **A₃** mirrors meet at 60°, 60° and 90°." : {
+
+    },
+    "The third number adds a fourth mirror. Its reflections repeat entire cells through space. This pattern is called a **honeycomb**." : {
+
+    },
+    "The three basic reflections generate **%lld symmetries**. Altogether there are %lld mirror planes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The three basic reflections generate **%1$lld symmetries**. Altogether there are %2$lld mirror planes."
+          }
+        }
+      }
+    },
+    "There are **%lld mirrors** in all, one for each pair of corners. Just **%lld** are enough because swapping neighbours can put the letters in any order." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "There are **%1$lld mirrors** in all, one for each pair of corners. Just **%2$lld** are enough because swapping neighbours can put the letters in any order."
+          }
+        }
+      }
+    },
+    "These are the six moves of the equilateral triangle. Its two basic mirrors meet at 60°." : {
+
+    },
+    "These controls only change the example." : {
+
+    },
+    "This is the simplex group **A₃** again. Counting triangles gives the same 24 as arranging four corners in 4 × 3 × 2 × 1 ways." : {
+
+    },
+    "This regular icosahedron has 20 triangles. The app’s irregular seed has 8 triangles and 12 heptagons." : {
+
+    },
+    "Three mirrors can enclose a triangle. Repeated reflections place a copy across each edge. The angles decide **where the copies fit**." : {
+
+    },
+    "Triangle" : {
+
+    },
+    "Triangle tilings" : {
+
+    },
+    "Try **+ r** to add a fourth mirror and see how whole cells repeat through space." : {
+
+    },
+    "Try the **M** buttons in order. Each mirror swaps two neighbours in the list. Watch the letter A travel from first to last." : {
+      "comment" : "M labels the mirror buttons. A is a vertex label, not the Coxeter family here."
+    },
+    "Turn clockwise by %@. %@ now sits at the top and the outline still fits." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Turn clockwise by %1$@. %2$@ now sits at the top and the outline still fits."
+          }
+        }
+      }
+    },
+    "Use **M₁** to swap the ends. Use it again to undo the swap. These are the only two arrangements." : {
+
+    },
+    "Vertex %@" : {
+
+    },
+    "Vertex order, %@" : {
+
+    },
+    "Why %@?" : {
+      "comment" : "A relationship between symmetry group symbols, such as A₃ ≅ S₄."
+    },
+    "Why can’t we rearrange the corners freely here? Neighbours must stay neighbours. Swapping just any two corners can break an edge connection." : {
+
+    },
+    "Why do rotations get called A₄?" : {
+
+    },
+    "is isomorphic to" : {
+
+    },
+    "{%lld,%lld} · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "{%1$lld,%2$lld} · %3$@"
+          }
+        }
+      }
+    },
+    "π ÷ %lld ≈ %@ rad · %@°" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "π ÷ %1$lld ≈ %2$@ rad · %3$@°"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

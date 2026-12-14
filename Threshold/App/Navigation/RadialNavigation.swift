@@ -349,9 +349,11 @@ enum RadialTransformNodeFactory {
             systemImage: kind.icon,
             range: kind.strengthRange,
             fallback: snapshot.strength,
+            keyboardStep: kind == .juliaStep ? 1 : nil,
             read: { read(opID)?.strength },
-            write: { value in update(opID) { $0.strength = value } },
-            isEnabled: { read(opID)?.isEnabled == true }
+            write: { value in update(opID) { $0.strength = kind == .juliaStep ? value.rounded() : value } },
+            isEnabled: { read(opID)?.isEnabled == true },
+            format: kind.strengthFormat
         ))
 
         for spec in kind.params {
@@ -370,7 +372,8 @@ enum RadialTransformNodeFactory {
                     update(opID) { $0[spec.field] = isDiscrete ? value.rounded() : value }
                 },
                 isEnabled: { read(opID)?.isEnabled == true },
-                format: isDiscrete ? { String(Int($0.rounded())) } : valueFormat(for: spec.range)
+                format: isDiscrete ? { String(Int($0.rounded())) }
+                    : kind == .juliaStep ? { String(format: "%.3f", $0) } : valueFormat(for: spec.range)
             ))
         }
 

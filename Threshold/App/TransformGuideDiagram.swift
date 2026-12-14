@@ -40,16 +40,11 @@ struct TransformGuideDiagram: View {
     let focus: TransformGuideFocus
     var coxeterUpdate: CoxeterEditor.Update? = nil
 
-    /// While a slider is dragged the rest of the controls fade so the fractal
-    /// shows; a diagram that is on stays visible with the slider. It reports
-    /// its bounds to the host's slider-focus presentation only during a drag.
-    @Environment(\.parameterSliderPreview) private var sliderFocus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(macOS)
     @Environment(\.menuAdjustmentActions) private var menuActions
     @State private var holdingMenu = false
     #endif
-    @State private var focusID = UUID()
     @State private var turn = 0.0
     @State private var sample: SIMD3<Double>?
     @State private var framing = CoxeterCamera.Framing()
@@ -71,13 +66,12 @@ struct TransformGuideDiagram: View {
 
     private var canTurn: Bool {
         switch kind {
-        case .inversion, .shells, .scaleRepeat, .compressionShells: false
+        case .inversion, .pinchBulge, .juliaStep, .shells, .scaleRepeat, .compressionShells: false
         default: !autoRotates
         }
     }
 
     var body: some View {
-        let isAdjusting = sliderFocus?.isAdjusting == true
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             if let op = read() {
                 // A fixed pose lets the user compare points while editing a value.
@@ -89,16 +83,13 @@ struct TransformGuideDiagram: View {
                 // Only the lattice moves. The point always shows the current
                 // shader result. Slider edits take over the deformation directly.
                 let animateGrid = kind == .coxeter || kind == .icosahedralCut || kind == .mandelboxStep
+                    || kind == .vortex || kind == .pinchBulge || kind == .spiralRepeat || kind == .helicalRepeat
                 let warp = animateGrid && !reduceMotion && sample == nil && turn == 0 && focus.initial?.id != op.id
                     ? TransformGuideArt.gridProgress(at: timeline.date.timeIntervalSinceReferenceDate) : 1
                 content(op, time: time, warp: warp, date: timeline.date)
             }
         }
-        .anchorPreference(key: ParameterSliderBoundsKey.self, value: .bounds) { [focusID] bounds in
-            isAdjusting ? [focusID: bounds] : [:]
-        }
-        .onAppear { sliderFocus?.setCompanion(true, for: focusID) }
-        .onDisappear { sliderFocus?.setCompanion(false, for: focusID) }
+        .modifier(SliderCompanion())
         #if !os(iOS)
         .onChange(of: dragging) { _, active in
             if !active { origin = nil }
@@ -853,7 +844,8 @@ enum TransformGuideArt {
             return "\(highlight.letter) · \(highlight.pairName) meet at \(String(format: "%.2f", angle)) radians."
         }
         let s = Double(op.strength)
-        if s <= 0 && op.kind != .inversion && op.kind != .scale && op.kind != .rotate && op.kind != .mandelboxStep {
+        if s <= 0 && op.kind != .inversion && op.kind != .scale && op.kind != .rotate && op.kind != .mandelboxStep
+            && op.kind != .vortex && op.kind != .spiralRepeat && op.kind != .helicalRepeat && op.kind != .pinchBulge {
             return "Every point stays in place at this setting"
         }
         // A partial fold can stop short of the mirror or target chamber.
@@ -870,6 +862,20 @@ enum TransformGuideArt {
             return "The wave bunches and spreads evenly spaced sheets along the axis"
         case .rotate:
             return "The dashed cube turns \(fmt(s))° about the axis"
+        case .vortex:
+            return s == 0 ? "At zero turn the grid stays straight"
+                : "The turn fades from \(String(format: "%.0f°", s)) at the centre to zero at the circle"
+        case .spiralRepeat:
+            return "Each smaller copy turns \(String(format: "%.0f°", s)). The arrow maps a point back to the original."
+        case .helicalRepeat:
+            return "Each layer rises \(fmt(max(0.05, Double(op.p1)))) and turns \(String(format: "%.0f°", s)) about Y. The arrow returns to the original."
+        case .juliaStep:
+            return juliaCount(op) == 0 ? "At zero iterations every point stays in place"
+                : "The solid outline maps to the dashed circle. Each step squares XY and adds the offset."
+        case .pinchBulge:
+            if s == 0 { return "At zero the grid stays straight" }
+            return s > 0 ? "Pulling sample points inward makes the shape bulge outward"
+                : "Pushing sample points outward pinches the shape inward"
         case .translate:
             return op.axis == .zero ? "Zero offset leaves the cube in place" : "The arrow shows how far the dashed cube moves"
         case .scale:
@@ -954,7 +960,7 @@ enum TransformGuideArt {
         enum Detail {
             case bounds, angle, components, signedScale, fold, bend, sort, compression
             case mandelbox(MandelboxDetail)
-            case coxeterSize, chamberBlend
+            case coxeterSize, chamberBlend, juliaOffset, pinchImage, helixSpacing
         }
         let detail: Detail
         let overview: String
@@ -962,11 +968,13 @@ enum TransformGuideArt {
         let caption: String
 
         func value(_ op: SpaceWarpOpValue, _ field: SpaceWarpField) -> String {
+            if field == .strength, let format = op.kind.strengthFormat { return format(op.strength) }
+            if op.kind == .juliaStep { return String(format: "%.3f", op[field]) }
             // Source Angle is stored in radians but edited in degrees. Rotate
             // already stores degrees. Display the same units as the slider.
             if case .angle = detail {
-                let degrees = op.kind == .rotate ? op.strength : op.axis.z * 180 / .pi
-                return String(format: op.kind == .rotate ? "%.2f°" : "%.0f°", degrees)
+                let source = op.kind == .coxeter || op.kind == .icosahedralCut
+                return String(format: source ? "%.0f°" : "%.2f°", source ? op.axis.z * 180 / .pi : op.strength)
             }
             return fmt(Double(op[field]))
         }
@@ -983,17 +991,40 @@ enum TransformGuideArt {
                        title: title ?? op.kind.musicFieldLabel(field), caption: text)
         }
         switch (op.kind, field) {
+        case (.vortex, .strength):
+            return pair(.angle, "The dial shows the full turn near the centre. The outer rim stays fixed.",
+                        overview: "Warped grid", title: "Centre turn")
+        case (.vortex, .param1), (.pinchBulge, .param1):
+            return pair(.bounds, "Only points inside the circle can move", overview: "Warped grid")
+        case (.pinchBulge, .strength):
+            return pair(.pinchImage, "The same circle grows when sample points move inward and shrinks when they move out.",
+                        overview: "Sample grid", title: "Visible shape")
+        case (.spiralRepeat, .strength):
+            return pair(.angle, "The angle adds up with each smaller copy", overview: "Nested copies", title: "One turn")
+        case (.helicalRepeat, .strength):
+            return pair(.angle, "Look down the Y axis to see the turn from one layer to the next",
+                        overview: "Layers", title: "Turn from above")
+        case (.helicalRepeat, .param1), (.helicalRepeat, .param2):
+            let rise = field == .param1
+            return pair(.helixSpacing, rise ? "Rise sets the vertical gap between adjacent layers"
+                        : "Orbit Radius sets the distance from each copy to the vertical axis",
+                        overview: "Layers", title: rise ? "Side view" : "Top view")
+        case (.juliaStep, .param1), (.juliaStep, .param2):
+            let offset = field == .param1 ? "Real moves the offset along X" : "Imaginary moves the offset along Y"
+            return pair(.juliaOffset, offset + ". Each step adds it after squaring.",
+                        overview: "Mapped circle", title: "Offset")
         case (.inversion, .param1):
             return pair(.bounds, "The circle marks the radius where points stay fixed", overview: "Warped grid")
-        case (.inversion, .axisX), (.inversion, .axisY), (.inversion, .axisZ):
+        case (.inversion, .axisX), (.inversion, .axisY), (.inversion, .axisZ),
+             (.pinchBulge, .axisX), (.pinchBulge, .axisY), (.pinchBulge, .axisZ):
             return pair(.bounds, "Centre \(axis) shifts the sphere along the \(axis) axis", overview: "Warped grid")
         case (.shells, .param1):
             return pair(.bounds, "Spacing changes the distance between every pair of rings")
         case (.shells, .param2):
             return pair(.bounds, "Offset slides the rings together, keeping the gaps equal")
-        case (.scaleRepeat, .param1):
+        case (.scaleRepeat, .param1), (.spiralRepeat, .param1):
             return pair(.bounds, "Each radius is \(fmt(max(Double(op.p1), 1.1))) times the previous radius")
-        case (.scaleRepeat, .param2):
+        case (.scaleRepeat, .param2), (.spiralRepeat, .param2):
             return pair(.bounds, "Zoom Phase moves the rings through one cycle")
         case (.boxFold, .param1), (.tiling, .param1):
             if op.kind == .tiling && tilingEdges(op) == .zero { return nil }
@@ -1043,7 +1074,8 @@ enum TransformGuideArt {
             return pair(.components, "Amount multiplies each offset to give the actual move", title: "Displacement")
         case (.bend, .strength):
             return pair(.bend, "The side view shows how a straight row bends", title: "Side view")
-        case (.rotate, _), (.planeFold, .axisX), (.planeFold, .axisY), (.planeFold, .axisZ),
+        case (.rotate, _), (.vortex, _), (.spiralRepeat, _),
+             (.planeFold, .axisX), (.planeFold, .axisY), (.planeFold, .axisZ),
              (.bend, .axisX), (.bend, .axisY), (.bend, .axisZ):
             let plane = op.kind == .planeFold
             let text = op.axis == .zero ? "A zero axis defaults to positive Y"
@@ -1093,6 +1125,14 @@ enum TransformGuideArt {
             let travel = Double(op.kind.range(for: field).upperBound)
             let reach = field == .param1 ? travel : r + abs(Double(initial[field])) + travel
             camera.extent = max(camera.extent, 1.1 * reach)
+        } else if op.kind == .pinchBulge && (field == .axisX || field == .axisY || field == .axisZ) {
+            let reach = max(Double(op.p1), 0.05) + abs(Double(op[field] - initial[field]))
+            camera.extent = max(camera.extent, 1.1 * reach)
+        } else if op.kind == .spiralRepeat && field == .param2 {
+            // Hold the camera through a complete zoom so the copies grow
+            // relative to the grid rather than zooming the camera with them.
+            let factor = max(Double(op.p1), 1.1)
+            camera.extent = 1.1 * factor * factor
         } else if let live = handle(op, time: 2.2, turn: turn, size: size, point: base.point) {
             camera.extent = max(camera.extent, live.projection.extent)
         }
@@ -1127,13 +1167,19 @@ enum TransformGuideArt {
         case .coxeterSize: drawCoxeterSize(op, initial: initial, ctx: ctx, size: size)
         case .chamberBlend: drawChamberBlend(op, initial: initial, ctx: ctx, size: size)
         case .bounds: drawBounds(op, initial: initial, field: field, ctx: ctx, size: size)
+        case .juliaOffset: drawJuliaOffset(op, initial: initial, ctx: ctx, size: size)
+        case .pinchImage: drawPinchImage(op, initial: initial, ctx: ctx, size: size)
+        case .helixSpacing: drawHelixSpacing(op, initial: initial, field: field, ctx: ctx, size: size)
         }
     }
 
     // The dial looks down the positive rotation axis. For Source Angle,
     // screen right/up correspond to world +X/−Z, as in CoxeterGuide.world.
     static func guideAngle(_ op: SpaceWarpOpValue) -> Double {
-        op.kind == .rotate ? Double(op.strength) * .pi / 180 : Double(op.axis.z)
+        switch op.kind {
+        case .rotate, .vortex, .spiralRepeat, .helicalRepeat: Double(op.strength) * .pi / 180
+        default: Double(op.axis.z)
+        }
     }
 
     private static func drawAngle(_ op: SpaceWarpOpValue, initial: SpaceWarpOpValue,
@@ -1300,12 +1346,12 @@ enum TransformGuideArt {
         let upper = Double(op.kind.range(for: field).upperBound)
         let extent: Double
         switch op.kind {
-        case .inversion:
+        case .inversion, .vortex, .pinchBulge:
             extent = changingAxis ? 1.12 * (max(Double(initial.p1), 0.05) + upper)
                 : 1.1 * max(upper, Double(initial.p1))
         case .shells:
             extent = max(upper * 1.1, Double(initial.p1) * 3.25)
-        case .scaleRepeat:
+        case .scaleRepeat, .spiralRepeat:
             extent = max(4.25, Double(initial.p1) * 1.15)
         default:
             var maximum = initial
@@ -1327,7 +1373,7 @@ enum TransformGuideArt {
                 ctx.stroke(Path(ellipseIn: bounds), with: .color(color), style: StrokeStyle(lineWidth: weight, dash: dash))
             }
             switch op.kind {
-            case .inversion:
+            case .inversion, .vortex, .pinchBulge:
                 // Take a slice along the edited axis through the other two
                 // centre components so the outline is always a great circle.
                 let direction = axis == 1 ? y : x
@@ -1343,7 +1389,7 @@ enum TransformGuideArt {
                         view.line(.zero, x * r, GuidePen.tint, width: 1.5)
                     }
                 }
-            case .shells, .scaleRepeat:
+            case .shells, .scaleRepeat, .spiralRepeat:
                 for r in repeatRings(value, extent: extent, scale: view.scale) {
                     ring(.zero, r)
                 }
@@ -1427,6 +1473,25 @@ enum TransformGuideArt {
             let r = max(Double(op.p1), 0.05)
             camera = GuideProjection(size: size, extent: r * 2.5, tilt: 0)
             example = inversionStart(point, radius: r)
+        case .vortex, .pinchBulge:
+            let r = max(Double(op.p1), 0.05)
+            camera = GuideProjection(size: size, extent: r * 1.2, yaw: op.kind == .vortex ? turn : 0, tilt: 0)
+            example = V(0.4, 0.2, 0) * r
+        case .spiralRepeat:
+            let factor = max(Double(op.p1), 1.1)
+            let outer = factor * pow(factor, fraction(Double(op.p2)))
+            camera = GuideProjection(size: size, extent: outer * 1.1, yaw: turn, tilt: 0)
+            example = V(0.8, 0.6, 0) / sqrt(factor)
+        case .juliaStep:
+            // Every preimage of the unit circle lies inside R² − |c| = R.
+            let bound = 0.5 + sqrt(0.25 + hypot(Double(op.p1), Double(op.p2)))
+            camera = GuideProjection(size: size, extent: max(1.85, bound * 1.1), tilt: 0)
+            example = V(0.55, 0.2, 0)
+        case .helicalRepeat:
+            let rise = max(Double(op.p1), 0.05), orbit = max(Double(op.p2), 0)
+            camera = GuideProjection(size: size, extent: max(1.2 * orbit, 2.6 * rise) + 0.4,
+                                     yaw: turn - 0.28, tilt: 0.48)
+            example = rotated(V(orbit + 0.18, rise, 0), about: V(0, 1, 0), angle: guideAngle(op))
         case .shells, .scaleRepeat:
             let shells = op.kind == .shells
             let step = max(Double(op.p1), shells ? 0.1 : 1.1)
@@ -1704,6 +1769,15 @@ enum TransformGuideArt {
         case .inversion:
             drawInversion(op, initial: initial, field: field, pen: pen)
 
+        case .vortex, .pinchBulge:
+            drawLocalWarp(op, initial: initial, field: field, warp: warp, pen: pen)
+        case .spiralRepeat:
+            drawSpiral(op, warp: warp, zooming: field == .param2, pen: pen)
+        case .juliaStep:
+            drawJulia(op, pen: pen)
+        case .helicalRepeat:
+            drawHelix(op, warp: warp, pen: pen)
+
         case .shells, .scaleRepeat:
             drawRepeats(op, pen: pen)
 
@@ -1716,6 +1790,233 @@ enum TransformGuideArt {
         case .coxeter, .icosahedralCut:
             drawCoxeter(op, time: time, tiling: tiling, chamber: chamber, warp: warp, highlight: highlight, pen: &pen)
         }
+    }
+
+    // MARK: Local distortions and repeated patterns
+
+    private static func rotated(_ p: V, about axis: V, angle: Double) -> V {
+        let c = cos(angle)
+        return p * c + simd_cross(axis, p) * sin(angle) + axis * (simd_dot(axis, p) * (1 - c))
+    }
+
+    static func vortex(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        let t = simd_length(p) / max(0.05, Double(op.p1))
+        guard t < 1 else { return p }
+        let angle = guideAngle(op) * (1 - t * t * (3 - 2 * t))
+        return rotated(p, about: V(spaceWarpUnitAxis(op.axis, for: .vortex)), angle: angle)
+    }
+
+    static func pinchBulge(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        let q = p - axisVector(op)
+        let t = max(0, 1 - simd_length(q) / max(0.05, Double(op.p1)))
+        return p - q * (Double(op.strength) * t * t)
+    }
+
+    static func spiralRepeat(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        let r = simd_length(p)
+        guard r >= 1e-5 else { return p }
+        let phase = fraction(Double(op.p2))
+        let logScale = log(max(1.1, Double(op.p1)))
+        let k = floor(log(r) / logScale - phase) + phase
+        let axis = V(spaceWarpUnitAxis(op.axis, for: .spiralRepeat))
+        return rotated(p, about: axis, angle: k * guideAngle(op)) * exp(-k * logScale)
+    }
+
+    static func helicalRepeat(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        let rise = max(0.05, Double(op.p1))
+        let layer = floor(p.y / rise + 0.5)
+        let turned = rotated(p, about: V(0, 1, 0), angle: -layer * guideAngle(op))
+        return turned - V(max(0, Double(op.p2)), layer * rise, 0)
+    }
+
+    private static func juliaCount(_ op: SpaceWarpOpValue) -> Int {
+        Int(min(7, max(0, op.strength.rounded())))
+    }
+
+    static func juliaStep(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        var z = p
+        for _ in 0..<juliaCount(op) {
+            if z.x * z.x + z.y * z.y > 16 { break }
+            z = V(z.x * z.x - z.y * z.y + Double(op.p1), 2 * z.x * z.y + Double(op.p2), z.z)
+        }
+        return z
+    }
+
+    private static func drawLocalWarp(_ op: SpaceWarpOpValue, initial: SpaceWarpOpValue?,
+                                      field: SpaceWarpField?, warp: Double, pen: GuidePen) {
+        guard let p = pen.start else { return }
+        let swirl = op.kind == .vortex
+        let radius = max(0.05, Double(op.p1))
+        // Use the same centre-relative section and Z control as inversion.
+        let slice = InversionSlice(op, initial: initial, field: field)
+        let centre = swirl ? V.zero : slice.centre
+        func map(_ start: V, _ value: SpaceWarpOpValue) -> V {
+            swirl ? vortex(start, op: value) : slice.local(pinchBulge(slice.world(start), op: value))
+        }
+        // Vary the turn itself so a 180° swirl never flattens into a line.
+        var animated = op
+        animated.strength *= Float(warp)
+        // Both distortions use the same spacing. Hold the original grid
+        // through a radius edit until the lines would become subpixel.
+        let spacing = max(0.05, Double(initial?.p1 ?? op.p1)) / 5
+        pen.warpedGrid(step: max(spacing, pen.extent / 12), samples: 12) { map($0, animated) }
+        pen.ring(centre, V(1, 0, 0), V(0, 1, 0), radius, GuidePen.ink, width: 1.4)
+        if swirl {
+            let axis = V(spaceWarpUnitAxis(op.axis, for: .vortex))
+            pen.line(-axis * radius, axis * radius, GuidePen.ink, dash: [3, 3])
+        }
+        pen.dot(centre, GuidePen.ink, radius: 2)
+        pen.mappedPoint(p, map(p, op), halo: true)
+    }
+
+    /// Solve the sample warp in reverse for the visible edge of a circle.
+    /// The radial map is monotone throughout the signed slider range.
+    private static func drawPinchImage(_ op: SpaceWarpOpValue, initial: SpaceWarpOpValue,
+                                       ctx: GraphicsContext, size: CGSize) {
+        let view = GuidePen(ctx: ctx, projection: GuideProjection(size: size, extent: 0.6, tilt: 0))
+        view.grid(step: 0.12, flat: true)
+        for before in [true, false] {
+            let amount = Double(before ? initial.strength : op.strength)
+            var lo = 0.0, hi = 1.0
+            for _ in 0..<16 {
+                let r = (lo + hi) / 2
+                if r * (1 - amount * (1 - r) * (1 - r)) < 0.3 { lo = r } else { hi = r }
+            }
+            let r = hi * view.scale
+            let circle = Path(ellipseIn: CGRect(x: size.width / 2 - r, y: size.height / 2 - r,
+                                                width: 2 * r, height: 2 * r))
+            if !before { ctx.fill(circle, with: .color(GuidePen.wash)) }
+            ctx.stroke(circle, with: .color(before ? GuidePen.ink : GuidePen.tint),
+                       style: StrokeStyle(lineWidth: 1.6, dash: before ? [3, 3] : []))
+        }
+    }
+
+    /// Show the actual inverse copies of a rounded square within the base
+    /// band. Each copy maps back to the same outline with no seam chords.
+    private static func drawSpiral(_ op: SpaceWarpOpValue, warp: Double, zooming: Bool, pen: GuidePen) {
+        guard let p = pen.start else { return }
+        let factor = max(1.1, Double(op.p1)), phase = fraction(Double(op.p2))
+        let n = V(spaceWarpUnitAxis(op.axis, for: .spiralRepeat))
+        // Keep even the corners inside one band. Narrow bands need a
+        // rounder outline, while wide ones can hold a full superellipse.
+        let innerRadius = max(1 + 0.06 * (factor - 1), 0.74 * factor)
+        let squareness = min(1.0, (factor - 1) * 3.2)
+        let outline: [V] = (0..<64).map { index in
+            let theta = Double(index) * .pi / 32
+            let x = cos(theta), y = sin(theta)
+            let square = pow(pow(x, 6) + pow(y, 6), -1.0 / 6)
+            let r = innerRadius * (1 + squareness * (square - 1))
+            return V(x, y, 0) * r
+        }
+        pen.grid(step: pen.extent / 5, flat: true)
+        pen.path(outline, GuidePen.ink, width: 1.4, closed: true, dash: [3, 3])
+        // Keep the preceding copy as it expands out of the fixed zoom
+        // frame. At the cycle boundary it replaces the first copy.
+        let first = zooming ? -1 : 0
+        for i in first...32 {
+            let k = Double(i) - phase
+            let scale = pow(factor, -k)
+            if scale * factor * pen.scale < 3 { break }
+            let a = k * guideAngle(op) * warp
+            let copy = outline.map { rotated($0, about: n, angle: a) * scale }
+            let color = i < 0 ? GuidePen.tint.opacity(1 - phase) : GuidePen.tint
+            pen.path(copy, color, width: i < 3 ? 1.5 : 1, closed: true)
+        }
+        pen.mappedPoint(p, spiralRepeat(p, op: op), halo: true)
+    }
+
+    private static func drawHelix(_ op: SpaceWarpOpValue, warp: Double, pen: GuidePen) {
+        guard let p = pen.start else { return }
+        let rise = max(0.05, Double(op.p1)), orbit = max(0, Double(op.p2))
+        let axis = V(0, 1, 0)
+        let angle = guideAngle(op) * warp
+        func layer(_ i: Double, _ local: V = .zero) -> V {
+            rotated(local + V(orbit, i * rise, 0), about: axis, angle: i * angle)
+        }
+        pen.line(-axis * pen.extent, axis * pen.extent, GuidePen.ink, dash: [3, 3])
+        let count = min(10, max(2, Int(pen.extent / rise)))
+        let trail = (-count*20...count*20).map { layer(Double($0) / 20) }
+        pen.path(trail, GuidePen.ink)
+        // The short edge points around the orbit, showing each layer's turn
+        // even when the orbit radius is zero.
+        let tile = [V(-0.42, 0, -0.23), V(0.42, 0, -0.23), V(0.42, 0, 0.23), V(-0.42, 0, 0.23)]
+        pen.path(tile, GuidePen.ink, closed: true, dash: [3, 3])
+        for i in -count...count {
+            let copy = tile.map { layer(Double(i), $0) }
+            pen.area(copy, GuidePen.fill)
+            pen.path(copy, GuidePen.tint, width: 1.5, closed: true)
+        }
+        pen.mappedPoint(p, helicalRepeat(p, op: op), halo: true)
+    }
+
+    private static func drawHelixSpacing(_ op: SpaceWarpOpValue, initial: SpaceWarpOpValue,
+                                         field: SpaceWarpField, ctx: GraphicsContext, size: CGSize) {
+        let side = field == .param1
+        let extent = 1.25 * max(0.5, Double(initial[field]), Double(op[field]))
+        let pen = GuidePen(ctx: ctx, projection: GuideProjection(size: size, extent: extent, tilt: 0))
+        pen.grid(step: extent / 4, flat: true)
+        for before in [true, false] {
+            let span = Double(before ? initial[field] : op[field])
+            let color = before ? GuidePen.ink : GuidePen.tint
+            let dash: [CGFloat] = before ? [3, 3] : []
+            if side {
+                let edge = V(extent * 0.7, 0, 0)
+                for i in -1...1 {
+                    let y = V(0, span * Double(i), 0)
+                    pen.line(y - edge, y + edge, color, width: 1.5, dash: dash)
+                }
+                if !before { pen.arrow(.zero, V(0, span, 0)) }
+            } else {
+                pen.ring(.zero, V(1, 0, 0), V(0, 1, 0), span, color, width: 1.5, dash: dash)
+                if !before { pen.arrow(.zero, V(span, 0, 0)) }
+            }
+        }
+    }
+
+    private static func drawJuliaOffset(_ op: SpaceWarpOpValue, initial: SpaceWarpOpValue,
+                                        ctx: GraphicsContext, size: CGSize) {
+        let pen = GuidePen(ctx: ctx, projection: GuideProjection(size: size, extent: 2.35, tilt: 0))
+        pen.grid(step: 0.5, flat: true)
+        pen.label("X", at: V(2, 0.24, 0))
+        pen.label("Y", at: V(-0.24, 2, 0))
+        pen.line(.zero, V(Double(initial.p1), Double(initial.p2), 0), GuidePen.ink, width: 1.4, dash: [3, 3])
+        pen.arrow(.zero, V(Double(op.p1), Double(op.p2), 0))
+    }
+
+    /// Pull an XY unit circle back through both square-root branches. Choose
+    /// the root nearest the previous endpoint to avoid a false line across
+    /// the branch cut, including when a loop splits into disconnected lobes.
+    private static func drawJulia(_ op: SpaceWarpOpValue, pen: GuidePen) {
+        guard let p = pen.start else { return }
+        pen.grid(step: 0.4, flat: true)
+        pen.ring(.zero, V(1, 0, 0), V(0, 1, 0), 1, GuidePen.ink, dash: [3, 3])
+        var contour = Path()
+        func root(_ z: V) -> V {
+            let x = z.x - Double(op.p1), y = z.y - Double(op.p2)
+            let r = hypot(x, y)
+            return V(sqrt(max(0, (r + x) / 2)), (y < 0 ? -1 : 1) * sqrt(max(0, (r - x) / 2)), 0)
+        }
+        func edge(_ a: V, _ b: V, _ remaining: Int) {
+            guard remaining > 0 else {
+                contour.move(to: pen.pt(a))
+                contour.addLine(to: pen.pt(b))
+                return
+            }
+            let u = root(a), v = root(b)
+            let end = simd_dot(u, v) < 0 ? -v : v
+            edge(u, end, remaining - 1)
+            edge(-u, -end, remaining - 1)
+        }
+        let count = juliaCount(op)
+        var last = V(1, 0, 0)
+        for i in 1...48 {
+            let theta = Double(i) * .pi / 24
+            let next = V(cos(theta), sin(theta), 0)
+            edge(last, next, count)
+            last = next
+        }
+        pen.ctx.stroke(contour, with: .color(GuidePen.tint), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+        pen.mappedPoint(p, juliaStep(p, op: op), halo: true)
     }
 
     // MARK: Coordinate folds

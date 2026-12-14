@@ -260,8 +260,15 @@ extension Renderer {
         // Mixed immersion — the real floor is visible there, so a virtual
         // platform floating over passthrough is just clutter. Radius <= 0
         // disables the circle in makeFloorCircleUniforms/the shader.
+        // The platform is a headset floor: iOS and macOS never draw it, whatever
+        // the scene says. The scene's own setting is left alone so a scene saved
+        // on a flat display still shows its platform on Vision Pro.
+        #if os(visionOS)
         let platformVisible = settingsSnapshot.platformEnabled
             && appModel.immersionStyleForRenderer != .mixed
+        #else
+        let platformVisible = false
+        #endif
         let floorCircle = Self.makeFloorCircleUniforms(
             modelMatrix: modelMatrix,
             effectiveScale: effectiveScale,

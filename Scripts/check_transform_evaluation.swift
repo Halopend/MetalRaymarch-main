@@ -33,6 +33,8 @@ let opEnd = header.range(of: "} SpaceWarpOp;")!.upperBound
 let opStart = header[..<opEnd].range(of: "typedef struct", options: .backwards)!.lowerBound
 let start = shader.range(of: "FORCE_INLINE float3 warpAxisNorm")!.lowerBound
 let end = shader.range(of: "// The deconstructed Mandelbox")!.lowerBound
+let builtInCount = 27
+let sampledKinds = builtInCount + 2 // Include two unknown identity adapters.
 let source = """
 #include <metal_stdlib>
 using namespace metal;
@@ -42,8 +44,8 @@ using namespace metal;
 \(shader[start..<end])
 kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position_in_grid]]) {
     SpaceWarpOp op = {};
-    op.type = int(id % 24); // All built-ins and unknown identity adapters.
-    uint sample = id / 24;
+    op.type = int(id % \(sampledKinds));
+    uint sample = id / \(sampledKinds);
     op.strength = float(sample % 9) * 0.31f - 0.31f;
     op.p1 = 0.25f; op.p2 = 1.0f;
     if (op.type == 0) op.p2 = (sample % 2 == 0) ? 1.0f : -1.0f;
@@ -58,6 +60,11 @@ kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position
     if (op.type == 17) op.axisX = 2.25f;
     if (op.type == 19) { op.axisX = 0.3f; op.axisY = 1.5f / 0.7f; }
     if (op.type == 20) { op.p1 = cos(op.strength); op.p2 = sin(op.strength); }
+    if (op.type == 22) { op.strength = float(int(sample % 9) - 4) * 90; op.p1 = 1.8f; }
+    if (op.type == 23) { op.strength = -35; op.p1 = log(1.6f); op.p2 = float(sample % 4) * 0.25f; }
+    if (op.type == 24) { op.strength = float(sample % 8); op.p1 = -0.78f; op.p2 = 0.156f; }
+    if (op.type == 25) { op.strength = float(int(sample % 7) - 3) * 0.3f; op.p1 = 2.0f; }
+    if (op.type == 26) { op.strength = float(int(sample % 7) - 3) * 60; op.p1 = 1.2f; }
     float3 p = float3(sin(float(sample)*0.71f), cos(float(sample)*0.37f),
                       sin(float(sample)*0.13f)) * float(sample % 17) * 0.23f;
     if (sample % 31 == 0) p = float3(0.0f);
@@ -112,7 +119,7 @@ func warpPipeline(_ library: MTLLibrary, name: String) throws -> MTLComputePipel
     return try device.makeComputePipelineState(function: function)
 }
 let pipeline = try warpPipeline(library, name: "check")
-let count = 24 * 4096
+let count = sampledKinds * 4096
 let buffer = device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared)!
 let queue = device.makeCommandQueue()!
 let command = queue.makeCommandBuffer()!
@@ -337,6 +344,11 @@ func makeOp(_ type: Int32, _ strength: Float = 0.7) -> WarpUniform {
     case 19: op.p1 = 1; op.p2 = 0.08; op.axisX = 0.5; op.axisY = 3
     case 20: op.p1 = cos(strength); op.p2 = sin(strength)
     case 21: op.axisX = 0.4; op.axisY = -0.3; op.axisZ = 0.2
+    case 22: op.p1 = 1.8
+    case 23: op.p1 = log(1.6); op.p2 = 0.25
+    case 24: op.p1 = -0.78; op.p2 = 0.156
+    case 25: op.p1 = 2; op.axisX = 0.2; op.axisY = -0.4
+    case 26: op.p1 = 1.2
     default: break
     }
     return op
@@ -355,11 +367,21 @@ struct StackCase {
         self.name = name; self.ops = ops; self.count = count ?? Int32(ops.count); self.exact = exact
     }
 }
-var stackCases = [StackCase("disabled", [], exact: true), StackCase("unknown identity", [makeOp(23)], exact: true)]
-for kind in 0..<24 {
-    for strength: Float in [-0.31, 0, 0.001, 0.37, 1, 1.7] {
+let unknownOp = makeOp(Int32(builtInCount))
+var stackCases = [StackCase("disabled", [], exact: true), StackCase("unknown identity", [unknownOp], exact: true)]
+for kind in 0..<sampledKinds {
+    let strengths: [Float]
+    switch kind {
+    case 22, 23, 26: strengths = [-180, -30, 0, 0.001, 45, 135]
+    case 24: strengths = [0, 1, 2, 3, 5, 7]
+    case 25: strengths = [-0.9, -0.3, 0, 0.001, 0.3, 0.9]
+    default: strengths = [-0.31, 0, 0.001, 0.37, 1, 1.7]
+    }
+    for strength in strengths {
+        let identity = strength <= 0 && ![15, 17, 20, 23, 26].contains(kind)
+            && (strength == 0 || (kind != 22 && kind != 25))
         stackCases.append(StackCase("live kind \(kind), strength \(strength)", [makeOp(Int32(kind), strength)],
-                                    exact: strength <= 0 && kind != 15 && kind != 17 && kind != 20))
+                                    exact: identity))
     }
 }
 for logScale: Float in [log(1.1), log(1.5), log(3.5)] {
@@ -393,7 +415,7 @@ for activeCount in [8, 3, 0, 1, 6, 8, 9, 0, 8] {
 stackCases.append(StackCase("live reversed order", Array(mixed.reversed())))
 for index in mixed.indices {
     var changed = mixed
-    changed[index] = makeOp(Int32((index + 10) % 22), 0.35)
+    changed[index] = makeOp(Int32((index + 10) % builtInCount), 0.35)
     stackCases.append(StackCase("live child type \(index)", changed))
 }
 var adjustedAxis = mixed
@@ -443,7 +465,7 @@ let stackValues = stackOutput.contents().bindMemory(to: SIMD4<Float>.self, capac
 var stackWorst = SIMD4<Float>(repeating: 0)
 var exactResults = [Int](repeating: 0, count: 4)
 for test in stackCases {
-    let padded = test.ops + Array(repeating: makeOp(23), count: 8 - test.ops.count)
+    let padded = test.ops + Array(repeating: unknownOp, count: 8 - test.ops.count)
     padded.withUnsafeBytes { stackOps.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
     var activeCount = test.count
     let cb = queue.makeCommandBuffer()!
@@ -504,8 +526,14 @@ if let baselineSource = baselineRuntimeSource {
     }
     var maximum = SIMD4<Float>(repeating: 0)
     var exact = [Int](repeating: 0, count: 4)
-    for test in stackCases {
-        let padded = test.ops + Array(repeating: makeOp(23), count: 8 - test.ops.count)
+    // Older baselines have no implementation for the newly introduced kinds.
+    let comparable = stackCases.filter { test in
+        test.ops.allSatisfy { op in
+            op.type < 22 || op.type >= builtInCount || baselineSource.contains("case \(op.type):")
+        }
+    }
+    for test in comparable {
+        let padded = test.ops + Array(repeating: unknownOp, count: 8 - test.ops.count)
         padded.withUnsafeBytes { stackOps.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         var baselineValues = [SIMD4<Float>]()
         for lane in 0..<2 {
@@ -547,8 +575,9 @@ if let baselineSource = baselineRuntimeSource {
             }
         }
     }
-    print("Production fast-math baseline comparison: \(stackTotal) samples; max relative errors \(maximum)")
-    print("Production bitwise-equal baseline outputs: \(exact) / \(stackTotal); cached normal divisors bitwise equal in every state")
+    let baselineTotal = comparable.count * stackSampleCount
+    print("Production fast-math baseline comparison: \(baselineTotal) samples; max relative errors \(maximum)")
+    print("Production bitwise-equal baseline outputs: \(exact) / \(baselineTotal); cached normal divisors bitwise equal in every state")
 }
 
 // Optional microbenchmark, not an end-to-end frame-rate prediction. Unlike a

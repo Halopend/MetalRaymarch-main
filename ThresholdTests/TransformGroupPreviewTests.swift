@@ -84,6 +84,47 @@ struct TransformGroupPreviewTests {
         #expect(off?.unchanged == true)
     }
 
+    @Test("Julia iteration counts agree with repeated steps and stop when a sample escapes")
+    func juliaGrid() async throws {
+        let renderer = TransformGroupPreviewRenderer.shared
+        let once = warpOp(.juliaStep, strength: 1, p1: -0.75, p2: 0.125)
+        var iterated = once
+        iterated.strength = 7
+        let single = await renderer.grid(for: .single(iterated))
+        let group = await renderer.grid(for: warpGroup([once], iterations: 7))
+        let points = try #require(single?.result)
+        let repeated = try #require(group?.result)
+        #expect(zip(points, repeated).allSatisfy { simd_distance($0, $1) < 2e-4 })
+        #expect(points.allSatisfy { simd_length_squared($0).isFinite })
+        #expect(points.map(\.z) == TransformGroupGrid.input.map(\.z))
+        #expect(points.contains { $0.x * $0.x + $0.y * $0.y > 16 })
+    }
+
+    @Test("Turning a repeat through zero keeps its grid and reverses its winding")
+    func zeroTurnGrids() async throws {
+        let renderer = TransformGroupPreviewRenderer.shared
+        for kind in [SpaceWarpKind.spiralRepeat, .helicalRepeat] {
+            var op = warpOp(kind, strength: 0, p1: 1.5, p2: 0)
+            let straight = await renderer.grid(for: .single(op))
+            let neutral = try #require(straight)
+            #expect(!neutral.unchanged)
+            if kind == .spiralRepeat {
+                let scaled = await renderer.grid(for: [warpOp(.scaleRepeat, strength: 1, p1: 1.5)])
+                let reference = try #require(scaled?.result)
+                #expect(zip(neutral.result, reference).allSatisfy { simd_distance($0, $1) < 1e-5 })
+            } else {
+                #expect(neutral.result.allSatisfy { abs($0.y) <= 0.75 })
+            }
+            op.strength = -60
+            let left = await renderer.grid(for: .single(op))
+            op.strength = 60
+            let right = await renderer.grid(for: .single(op))
+            let a = try #require(left?.result)
+            let b = try #require(right?.result)
+            #expect(a != b && a != neutral.result && b != neutral.result)
+        }
+    }
+
     @Test("Global inversion and shell projection use the live radii and projection blend")
     func globalSystems() async throws {
         let renderer = TransformGroupPreviewRenderer.shared

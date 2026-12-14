@@ -45,12 +45,13 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     case space = "Space"
     case transformations = "Transform"
     case bounding = "Bounding"
+    case encyclopedia = "Encyclopedia"
     /// Legacy decode-only value. Current presentation enumeration is authored
     /// below and never exposes it; NavigationStore redirects it to Quality.
     case performance = "Performance"
 
     static let allCases: [ShapeRailSection] = [
-        .formula, .primitives, .transformations, .space, .hands, .bounding,
+        .formula, .primitives, .transformations, .space, .hands, .bounding, .encyclopedia,
     ]
 
     var icon: String {
@@ -62,6 +63,7 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
         case .space: return "rotate.3d"
         case .transformations: return "square.stack.3d.up"
         case .bounding: return "circle.dashed"
+        case .encyclopedia: return "books.vertical"
         case .performance: return "speedometer"
         }
     }
@@ -69,7 +71,11 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     /// Preserve the saved route name while making the remaining page contents
     /// (platform, zoom, and orientation) easier to recognize.
     var title: String {
-        self == .space ? "View" : rawValue
+        switch self {
+        case .space: "View"
+        case .encyclopedia: String(localized: "Encyclopedia", table: "Learning")
+        default: rawValue
+        }
     }
 }
 

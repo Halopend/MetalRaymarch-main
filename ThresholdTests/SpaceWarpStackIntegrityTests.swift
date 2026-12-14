@@ -53,6 +53,36 @@ struct SpaceWarpStackIntegrityTests {
 
     // MARK: - Shader-preserving simplification
 
+    @Test("Signed warps and zero-turn repeats keep their operands, grouping, and shader bits")
+    func signedWarpsAndRepeats() throws {
+        let steps = warpGroup([
+            warpOp(.vortex, strength: -120, p1: 1.5, axis: SIMD3(0, 0, 0.25)),
+            warpOp(.spiralRepeat, strength: 0, p1: 2, p2: -0.25, axis: SIMD3(0, -0.5, 0)),
+            warpOp(.juliaStep, strength: 3, p1: -0.5, p2: 0.25),
+            warpOp(.pinchBulge, strength: -0.8, p1: 2, axis: SIMD3(0.5, -1, 1.5)),
+            warpOp(.helicalRepeat, strength: 0, p1: 1.25, p2: 0.75)
+        ], iterations: 2)
+        let restored = try JSONDecoder().decode([SpaceWarpOpValue].self, from: JSONEncoder().encode(steps))
+        #expect(restored == steps)
+        let stack = cSpaceWarpStack(from: restored)
+        let ops = packedOps(stack)
+        try #require(ops.map(\.type) == [22, 23, 24, 25, 26])
+        #expect(ops.map(\.strength) == steps.map(\.strength))
+        #expect(ops[0].groupControl == (5 | (2 << 8)))
+        #expect(ops[0].axisZ == 1)
+        #expect(ops[1].axisY == -1)
+        #expect(abs(ops[1].p1 - logf(2)) < 1e-6 && ops[1].p2 == 0.75)
+        #expect(ops[2].p1 == -0.5 && ops[2].p2 == 0.25)
+        #expect(SIMD3(ops[3].axisX, ops[3].axisY, ops[3].axisZ) == steps[3].axis)
+        #expect(ops[4].p1 == 1.25 && ops[4].p2 == 0.75)
+        let mask: Int32 = (0b11111 << 22) | (1 << kSpaceWarpTypeMaskGroupBit)
+        #expect(spaceWarpTypeMask(restored) == mask)
+        #expect(spaceWarpTypeMask(packed: stack) == mask)
+
+        let zero = steps.map { warpOp($0.kind, strength: 0) }
+        #expect(SpaceWarpStackSimplifier.simplify(zero).map(\.kind) == [.spiralRepeat, .helicalRepeat])
+    }
+
     @Test("Signed scales preserve zero and tiny factors; only one is identity")
     func signedScaleIdentityMatchesShader() {
         let strengths: [Float] = [-0.00005, 0, 0.00005, Float(1).nextDown, 1, Float(1).nextUp]

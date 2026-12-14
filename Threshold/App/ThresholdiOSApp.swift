@@ -35,6 +35,8 @@ private struct ThresholdiOSRootView: View {
     @State private var isStartupCoverVisible = true
     private let controlsAnimation = MenuChrome.panelSpring
     @State private var windowSize: CGSize = .zero
+    /// Counts taps on the artwork; the scene card fades when it changes.
+    @State private var artworkTapCount = 0
 
     /// True once the startup work is done; the viewport may draw.
     @State private var isStartupWorkDone = false
@@ -333,8 +335,18 @@ private struct ThresholdiOSRootView: View {
                         || isFormulaEditorPresented
                         || isAnimationEditorPresented,
                     instruction: "Three-finger swipe · Swipe card",
-                    bottomPadding: max(24, safeAreaInsets.bottom + 12)
+                    // On the phone the card sits above the bottom bar, whether
+                    // or not the bar is showing, so the two never overlap.
+                    bottomPadding: isPhone && !usesSidebarPopouts
+                        ? HierarchyRail.barHeight + 4 + 12
+                        : max(24, safeAreaInsets.bottom + 12),
+                    dismissalTrigger: artworkTapCount
                 )
+                .background {
+                    WindowTapObserver { isOnArtwork in
+                        if isOnArtwork { artworkTapCount += 1 }
+                    }
+                }
                 .onDisappear(perform: dismissRadialMenu)
         }
     }

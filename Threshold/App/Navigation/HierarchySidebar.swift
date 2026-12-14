@@ -40,6 +40,8 @@ struct HierarchyRail: View {
     let onBack: () -> Void
 
     static let itemWidth: CGFloat = 60
+    /// Height of the horizontal bar: a top-level row plus the bar's own padding.
+    static let barHeight: CGFloat = 44 + 8
 
     @ViewBuilder
     var body: some View {

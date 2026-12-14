@@ -37,6 +37,7 @@ enum PrimitiveTransformSuggestions {
 struct PrimitivesSection: View {
     let cache: ControlStateStore
     @State private var recipeVariations: [WarpRecipeID: UInt64] = [:]
+    @State private var showsShapeNames = false
 
     private var hasEmptyTransformStack: Bool {
         _ = cache.spaceWarpStructureRevision
@@ -55,12 +56,34 @@ struct PrimitivesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
-                Label("Primitives", systemImage: "cube.transparent")
-                    .font(.headline)
-                Text("Choose an analytic base solid, or assemble several independently placed SDF objects below. Your transformation stack is preserved when you switch the base.")
+                HStack {
+                    Label("Primitives", systemImage: "cube.transparent")
+                        .font(.headline)
+                    Spacer(minLength: 4)
+                    Button {
+                        showsShapeNames.toggle()
+                    } label: {
+                        // Icon only: the title stays as the accessibility label.
+                        // A filled book marks the open guide.
+                        Label(String(localized: "Shape names", table: "Learning"),
+                              systemImage: showsShapeNames ? "book.fill" : "book")
+                            .labelStyle(.iconOnly)
+                            .font(.subheadline.weight(.medium))
+                            .frame(minWidth: 26, minHeight: 26)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityValue(showsShapeNames ? Text("Expanded", tableName: "Learning") : Text("Collapsed", tableName: "Learning"))
+                    .help(Text("Explore polygons, polyhedra and cross-polytopes", tableName: "Learning"))
+                }
+                Text("Choose a base solid or add individual objects below. Switching the base keeps your transformations.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if showsShapeNames {
+                ShapeNameGuide(primitive: selectedPrimitive)
             }
 
             LazyVGrid(

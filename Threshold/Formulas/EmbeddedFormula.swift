@@ -605,17 +605,17 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
     var summary: String {
         switch self {
         case .sphere: return "A smooth radial solid with one radius."
-        case .box: return "A cube that can soften continuously into a rounded box."
+        case .box: return "A cube with 6 square faces at zero roundness."
         case .torus: return "A ring with independent major and tube radii."
-        case .octahedron: return "A sharp eight-faced Platonic solid."
+        case .octahedron: return "8 triangles, 4 at each vertex. The 3D cross-polytope."
         case .capsule: return "A line segment swept by a sphere."
         case .cylinder: return "A flat-capped round column."
         case .cone: return "A centered, flat-based pointed solid."
-        case .hexagonalPrism: return "A six-sided column with a controllable height."
-        case .pyramid: return "A centered square-based pyramid with a sharp apex."
-        case .tetrahedron: return "A four-faced Platonic seed matched to the Bounding system."
-        case .icosahedron: return "A twenty-faced Platonic seed matched to the Bounding system."
-        case .dodecahedron: return "A twelve-faced Platonic seed matched to the Bounding system."
+        case .hexagonalPrism: return "2 hexagons joined by 6 rectangles."
+        case .pyramid: return "4 triangles and a square base."
+        case .tetrahedron: return "4 triangles, 3 at each vertex."
+        case .icosahedron: return "Irregular solid with 8 triangles and 12 heptagons."
+        case .dodecahedron: return "12 pentagons, 3 at each vertex."
         case .mandelboxSeed: return "The terminal sphere used by the Mandelbox construction recipe."
         }
     }

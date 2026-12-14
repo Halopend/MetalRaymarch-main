@@ -78,10 +78,14 @@ enum SpaceWarpStackSimplifier {
         switch SpaceWarpKind(rawValue: op.type) {
         case .scale:
             return op.strength == 1
+        case .spiralRepeat, .helicalRepeat:
+            return false // At zero turn, the copies still repeat.
         case .mandelboxStep, nil:
             return false
-        case .rotate:
-            return op.strength == 0   // a negative angle turns the other way
+        case .rotate, .vortex, .pinchBulge:
+            return op.strength == 0
+        case .juliaStep:
+            return op.strength < 0.5 // Metal rounds to a whole number of iterations.
         default:
             return op.strength <= 0.0
         }

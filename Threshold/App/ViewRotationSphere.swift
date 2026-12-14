@@ -1,10 +1,14 @@
 import SwiftUI
 import simd
+#if os(macOS)
+import AppKit
+#endif
 
 /// Coordinates are in sphere radii, with +Y up and +Z toward the viewer.
 /// Lock the gesture to its starting surface so crossing the rim never changes modes.
 struct ViewRotationDrag {
     let rolling: Bool
+    var mode: RenderSettings.OrbitMode = .origin
     private var previous: SIMD2<Float>
 
     init(start: SIMD2<Float>) {
@@ -48,6 +52,11 @@ struct ViewRotationSphere: View {
 
     private let side = ViewControlDrag.side
     private let radius: CGFloat = 46
+    #if os(macOS)
+    private let instructions: LocalizedStringKey = "Drag the sphere to turn or the ring to roll. Hold Option to rotate in place."
+    #else
+    private let instructions: LocalizedStringKey = "Drag the sphere to turn or the ring to roll."
+    #endif
 
     var body: some View {
         let rotation = appModel.controlStateStore.liveWorldRotation
@@ -66,7 +75,7 @@ struct ViewRotationSphere: View {
             }))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Rotate view")
-            .accessibilityHint("Drag the sphere to turn, or the outer ring to roll.")
+            .accessibilityHint(instructions)
         } details: {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Rotate").font(.headline)
@@ -85,13 +94,16 @@ struct ViewRotationSphere: View {
                     .font(.caption)
                     .accessibilityElement(children: .combine)
                 }
-                Text("Drag the sphere to turn or the ring to roll.")
+                Text(instructions)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         } readout: {
             VStack(alignment: .leading, spacing: 5) {
+                if drag?.mode == .inPlace {
+                    Text("In place").font(.caption2.weight(.semibold))
+                }
                 ForEach(RotationAxis.allCases, id: \.self) { axis in
                     if drag?.rolling != true || axis == .roll {
                         VStack(alignment: .leading, spacing: 0) {
@@ -136,9 +148,15 @@ struct ViewRotationSphere: View {
             SIMD2(Float((location.x - side / 2) / radius), Float((side / 2 - location.y) / radius))
         }
         var state = drag ?? ViewRotationDrag(start: position(value.startLocation))
+        #if os(macOS)
+        // Apply Option to just this increment. Changing the pivot during a
+        // drag must not replay the turn already made or change Auto Rotation.
+        let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        state.mode = flags.contains(.option) ? .inPlace : .origin
+        #endif
         let delta = state.delta(to: position(value.location))
         drag = state
-        appModel.controlStateStore.liveWorldRotation = appModel.renderSettings.rotateView(by: delta)
+        appModel.controlStateStore.liveWorldRotation = appModel.renderSettings.rotateView(by: delta, mode: state.mode)
     }
 }
 

@@ -237,6 +237,53 @@ struct SceneMotionTests {
         #expect(simd_distance(settings.worldRotation.vector, rotated.vector) > 1e-5)
     }
 
+    @Test("In-place sphere and ring turns preserve the viewing point until Option is released")
+    func sphereInPlace() {
+        let settings = RenderSettings()
+        let eye = SIMD3<Float>(0, 0, 3)
+        let start = SIMD3<Float>(0.7, -0.4, 1.2)
+        settings.position = start
+        settings.targetPosition = start
+        settings.worldRotation = simd_quatf(angle: 0.35, axis: SIMD3(1, 0, 0))
+        let originalEye = settings.worldRotation.inverse.act(eye - start)
+        var sphere = ViewRotationDrag(start: .zero)
+        var ring = ViewRotationDrag(start: SIMD2(1.2, 0))
+        for delta in [sphere.delta(to: SIMD2(0.45, -0.3)), ring.delta(to: SIMD2(0, 1.2))] {
+            let rotation = settings.rotateView(by: delta, mode: .inPlace)
+            settings.interpolateToTargets(deltaTime: 1.0 / 60)
+            #expect(simd_distance(rotation.inverse.act(eye - settings.position), originalEye) < 1e-5)
+            #expect(settings.targetPosition == settings.position)
+            #expect(settings.orbitMode == .origin)
+        }
+        let after = settings.position
+        #expect(simd_distance(after, start) > 0.1)
+        _ = settings.rotateView(by: sphere.delta(to: SIMD2(0.6, -0.3)))
+        #expect(settings.position == after)
+        settings.endViewRotation()
+        settings.interpolateToTargets(deltaTime: 0.1)
+        #expect(settings.position == after)
+    }
+
+    @Test("An in-place turn accounts for the rail and preserves a pending pan")
+    func sphereWithRail() {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.linearRailEffect = LinearRailEffect(enabled: true, orbitAmount: 1)
+            let eye = SIMD3<Float>(1, 2, -0.5)
+            settings.updateViewPose(position: eye, back: SIMD2(0, 1))
+            let pending = SIMD3<Float>(0.6, -0.1, 0.2)
+            settings.targetPosition = settings.position + pending
+            let before = settings.snapshot()
+            #expect(simd_distance(before.position, settings.position) > 0.1)
+            let delta = simd_quatf(angle: 0.7, axis: SIMD3(0, 1, 0))
+            _ = settings.rotateView(by: delta, mode: .inPlace)
+            let after = settings.snapshot()
+            #expect(simd_distance(eye - after.position, delta.act(eye - before.position)) < 1e-5)
+            #expect(simd_distance(settings.targetPosition - settings.position, delta.act(pending)) < 1e-5)
+            settings.endViewRotation()
+        }
+    }
+
     @Test("View travel follows stick distance and caps diagonal speed at the rim")
     func movementPadResponse() {
         let back = SIMD2<Float>(0, 1)

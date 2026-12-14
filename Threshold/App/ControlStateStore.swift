@@ -76,7 +76,7 @@ final class ControlStateStore {
     @ObservationIgnored private(set) var spaceWarpStack: [SpaceWarpOpValue] = [] {
         didSet { spaceWarpPreviewRevision &+= 1 }
     }
-    /// Only the small grid views subscribe to edits within the current stack.
+    /// Only live transform grids and parameter rows subscribe to continuous edits.
     private(set) var spaceWarpPreviewRevision = 0
     private(set) var spaceWarpStructureRevision = 0
 

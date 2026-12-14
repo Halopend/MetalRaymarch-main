@@ -174,7 +174,21 @@ WARPS = {5: emit_inversion, 11: emit_coxeter, 14: emit_tiling, 16: emit_offset_f
 WARP_NAMES = {0: 'Twist', 1: 'Bend', 2: 'Mirror Fold', 3: 'Box Fold', 4: 'Sphere Fold', 6: 'Kaleidoscope',
               7: 'Ripple', 8: 'Tube Fold', 9: 'Shells', 10: 'Scale Repeat', 12: 'Plane Fold', 13: 'Menger Fold',
               14: 'Tiling', 15: 'Scale', 17: 'Mandelbox Step', 18: 'Icosahedral Cut', 19: 'Compression Shells',
-              20: 'Rotate', 21: 'Move'}
+              20: 'Rotate', 21: 'Move', 22: 'Vortex', 23: 'Spiral Repeat', 24: 'Julia Step',
+              25: 'Pinch & Bulge', 26: 'Helical Repeat'}
+
+
+def warp_is_active(op):
+    # Mirror SpaceWarpStackSimplifier. A reversed turn or a straight stack of
+    # copies must still reach the unsupported-transform check below.
+    kind, amount = op['type'], op['strength']
+    if kind in (15, 17, 23, 26):
+        return True
+    if kind in (20, 22, 25):
+        return amount != 0
+    if kind == 24:
+        return amount >= 0.5
+    return amount > 0
 
 # ── Formulas ───────────────────────────────────────────────────────────────
 # min(max()) rather than clamp(): scenes author Mins > Maxs on some axes, where
@@ -295,7 +309,7 @@ def build(scene, music_scale=0.4):
         missing.append('formula "%s"%s' % (ftype, ' (embedded Metal source needs an MSL to GLSL translation)' if ftype == 'custom' else ''))
     all_ops = space.get('warpStack', [])
     ops = [(i, o) for i, o in enumerate(all_ops) if o.get('isEnabled', True)]
-    ops = [(i, o) for i, o in ops if not (o['type'] != 15 and o['type'] != 17 and o['type'] != 20 and o['strength'] <= 0)]
+    ops = [(i, o) for i, o in ops if warp_is_active(o)]
     for _, o in ops:
         if o['type'] not in WARPS:
             missing.append('transform %d (%s)' % (o['type'], WARP_NAMES.get(o['type'], '?')))

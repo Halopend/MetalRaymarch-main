@@ -295,7 +295,7 @@ private extension ShaderParameterDrivers {
                     if field == .axisZ { operand(\.axisZ) } else {
                         operand(\.p1); operand(\.p2); operand(\.axisX); operand(\.axisY)
                     }
-                case .offsetFold, .translate, .inversion,
+                case .offsetFold, .translate, .inversion, .pinchBulge,
                      .tiling, .boxFold, .mirror:
                     // Raw per-component operands.
                     if field == .axisX { operand(\.axisX) }

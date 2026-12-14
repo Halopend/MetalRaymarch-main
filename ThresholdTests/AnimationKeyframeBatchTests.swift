@@ -107,6 +107,29 @@ struct AnimationKeyframeBatchTests {
         #expect(simd_distance(settings.worldRotation.vector, next.vector) < 1e-5)
     }
 
+    @Test("In-place turns survive a keyframe refresh without double-counting travel or pan")
+    func inPlaceDuringPlayback() {
+        let settings = RenderSettings()
+        let batch = makeBatch()
+        settings.isAnimationPlaying = true
+        settings.viewTravel = SIMD3(0.2, 0.3, -0.5)
+        settings.manualOffsetPosition = SIMD3(0.1, -0.3, 0.2)
+        settings.applyAnimationKeyframeBatch(batch)
+        let position = settings.position
+        let target = settings.targetPosition
+        let eye = SIMD3<Float>(0, 0, 3)
+        let delta = simd_quatf(angle: 0.6, axis: SIMD3(0, 1, 0))
+        let rotation = settings.rotateView(by: delta, mode: .inPlace)
+        settings.applyAnimationKeyframeBatch(batch)
+        #expect(simd_distance(settings.worldRotation.vector, rotation.vector) < 1e-5)
+        #expect(simd_distance(settings.position, eye + delta.act(position - eye)) < 1e-5)
+        #expect(simd_distance(settings.targetPosition, eye + delta.act(target - eye)) < 1e-5)
+        settings.endViewRotation()
+        settings.commitAnimationOffsetsToTargets()
+        #expect(settings.targetPosition == settings.position)
+        #expect(settings.viewTravel == .zero)
+    }
+
     @Test("The View pad carries travel across keyframes without overwriting position gestures")
     func movementDuringPlayback() {
         let settings = RenderSettings()

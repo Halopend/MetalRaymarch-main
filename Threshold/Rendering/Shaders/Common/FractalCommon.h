@@ -53,8 +53,8 @@ static_assert(sizeof(FractalParams) <= 160,
 
 // ── Per-type domain transforms ──────────────────────────────────────────────
 // One function per warp kind so a generated (codegen) stack can call them
-// directly — no runtime switch. Each handles strength internally (identity at
-// strength 0). type/param semantics:
+// directly — no runtime switch. Strength is specific to each kind. For
+// example, a zero angle still repeats the spiral and helical layers.
 //   0 Twist · 1 Bend · 2 Mirror Fold · 3 Box Fold · 4 Sphere Fold
 //   5 Spherical Inversion · 6 Kaleidoscope · 7 Ripple
 FORCE_INLINE float3 warpAxisNorm(SpaceWarpOp op) {
@@ -224,6 +224,14 @@ FORCE_INLINE float3 warpRipple(float3 p, SpaceWarpOp op) {      // 7
     float3 axis = warpAxisNorm(op);
     float freq = op.p1;   // precomputed max(freq, 0.01)
     return p + axis * (strength * sin(dot(p, axis) * freq + op.p2));
+}
+// The ripple stretches distance along its axis by 1 + strength·freq·cos(…), so
+// its largest stretch anywhere is 1 + strength·freq. The bound is the global
+// one, not the local slope: the slope swings from its minimum to its maximum
+// within half a wavelength, so a step sized by a flat spot can land past a crest.
+FORCE_INLINE float warpRippleDEScale(float3 p, SpaceWarpOp op) {
+    (void)p;
+    return op.strength > 0.0f ? 1.0f + op.strength * op.p1 : 1.0f;
 }
 
 // ── Radial / nested / self-similar family ───────────────────────────────────
@@ -592,6 +600,100 @@ FORCE_INLINE float3 warpTranslate(float3 p, SpaceWarpOp op) {   // 21
     return p + float3(op.axisX, op.axisY, op.axisZ) * clamp(op.strength, 0.0f, 1.0f);
 }
 
+// The march needs point and distance divisor together. The two-argument
+// overloads below let point-only and divisor-only paths discard unused work.
+struct SpaceTransform { float3 point; float deScale; };
+
+FORCE_INLINE SpaceTransform warpVortex(float3 p, SpaceWarpOp op, float deScale) { // 22
+    float t = length(p) / op.p1;
+    if (t >= 1.0f) return {p, deScale};
+    float3 axis = warpAxisNorm(op);
+    float turn = op.strength * (M_PI_F / 180.0f);
+    float angle = turn * (1.0f - smoothstep(0.0f, 1.0f, t));
+    float c; float s = sincos(angle, c);
+    float3 tangent = cross(axis, p);
+    float3 rotated = p * c + tangent * s + axis * (dot(axis, p) * (1.0f - c));
+    // Rotation followed by a shear. Its magnitude is the angular slope
+    // times the distance to the axis, even when p is outside the equator.
+    float k = 6.0f * abs(turn) * t * (1.0f - t) * length(tangent) / op.p1;
+    float stretch = 0.5f * (k + sqrt(k * k + 4.0f));
+    return {rotated, deScale * stretch};
+}
+FORCE_INLINE float3 warpVortex(float3 p, SpaceWarpOp op) {
+    return warpVortex(p, op, 1.0f).point;
+}
+FORCE_INLINE float warpVortexDEScale(float3 p, SpaceWarpOp op) {
+    return warpVortex(p, op, 1.0f).deScale;
+}
+
+FORCE_INLINE SpaceTransform warpSpiralRepeat(float3 p, SpaceWarpOp op, float deScale) { // 23
+    float radius = length(p);
+    if (radius < 1e-5f) return {p, deScale};
+    // Fold into the base octave as in Scale Repeat. Each octave has its
+    // own constant rotation, so only the uniform scale stretches distances.
+    float octave = floor(log(radius) / op.p1 - op.p2) + op.p2;
+    float scale = exp(-octave * op.p1);
+    float3 axis = warpAxisNorm(op);
+    float angle = octave * (op.strength * (M_PI_F / 180.0f));
+    float c; float s = sincos(angle, c);
+    float3 rotated = p * c + cross(axis, p) * s + axis * (dot(axis, p) * (1.0f - c));
+    return {rotated * scale, deScale * max(scale, 1e-3f)};
+}
+FORCE_INLINE float3 warpSpiralRepeat(float3 p, SpaceWarpOp op) {
+    return warpSpiralRepeat(p, op, 1.0f).point;
+}
+FORCE_INLINE float warpSpiralRepeatDEScale(float3 p, SpaceWarpOp op) {
+    return warpSpiralRepeat(p, op, 1.0f).deScale;
+}
+
+FORCE_INLINE SpaceTransform warpJuliaStep(float3 p, SpaceWarpOp op, float deScale) { // 24
+    int count = int(clamp(floor(op.strength + 0.5f), 0.0f, 7.0f));
+    float2 z = p.xy;
+    float2 offset = float2(op.p1, op.p2);
+    float stretch2 = 1.0f;
+    for (int i = 0; i < count; ++i) {
+        float radius2 = dot(z, z);
+        if (radius2 > 16.0f) break;   // Stop before squaring an escaped point.
+        // Each complex square stretches both planar directions by 2|z|.
+        stretch2 *= 4.0f * radius2;
+        z = float2(z.x * z.x - z.y * z.y, 2.0f * z.x * z.y) + offset;
+    }
+    // The untouched depth direction always has unit stretch.
+    return {float3(z, p.z), deScale * max(1.0f, sqrt(stretch2))};
+}
+FORCE_INLINE float3 warpJuliaStep(float3 p, SpaceWarpOp op) {
+    return warpJuliaStep(p, op, 1.0f).point;
+}
+FORCE_INLINE float warpJuliaStepDEScale(float3 p, SpaceWarpOp op) {
+    return warpJuliaStep(p, op, 1.0f).deScale;
+}
+
+FORCE_INLINE SpaceTransform warpPinchBulge(float3 p, SpaceWarpOp op, float deScale) { // 25
+    float3 q = p - float3(op.axisX, op.axisY, op.axisZ);
+    float t = max(0.0f, 1.0f - length(q) / op.p1);
+    float pull = op.strength * t * t;
+    // The tangential scale is f(r), the radial scale f(r) + r f'(r).
+    float tangent = 1.0f - pull;
+    float radial = tangent + 2.0f * op.strength * t * (1.0f - t);
+    float stretch = max(1.0f, max(abs(tangent), abs(radial)));
+    return {p - q * pull, deScale * stretch};
+}
+FORCE_INLINE float3 warpPinchBulge(float3 p, SpaceWarpOp op) {
+    return warpPinchBulge(p, op, 1.0f).point;
+}
+FORCE_INLINE float warpPinchBulgeDEScale(float3 p, SpaceWarpOp op) {
+    return warpPinchBulge(p, op, 1.0f).deScale;
+}
+
+// Map the nearest layer back to its seed by undoing its rise, rotation
+// about +Y and orbit offset. These rigid motions preserve distance.
+FORCE_INLINE float3 warpHelicalRepeat(float3 p, SpaceWarpOp op) { // 26
+    float layer = floor(p.y / op.p1 + 0.5f);
+    float angle = -layer * (op.strength * (M_PI_F / 180.0f));
+    float c; float s = sincos(angle, c);
+    return float3(c * p.x + s * p.z - op.p2, p.y - layer * op.p1, c * p.z - s * p.x);
+}
+
 // Dispatch discriminator. When the baked mask names exactly one warp kind, every
 // packed op is of that kind (the mask is a superset of the packed stack's
 // types), so the kind is a compile-time constant and the switches below fold to
@@ -630,6 +732,11 @@ FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
         case 19: return WARP_HAS(19) ? warpCompressionShells(p, op) : p;
         case 20: return WARP_HAS(20) ? warpRotate(p, op) : p;
         case 21: return WARP_HAS(21) ? warpTranslate(p, op) : p;
+        case 22: return WARP_HAS(22) ? warpVortex(p, op) : p;
+        case 23: return WARP_HAS(23) ? warpSpiralRepeat(p, op) : p;
+        case 24: return WARP_HAS(24) ? warpJuliaStep(p, op) : p;
+        case 25: return WARP_HAS(25) ? warpPinchBulge(p, op) : p;
+        case 26: return WARP_HAS(26) ? warpHelicalRepeat(p, op) : p;
     }
 }
 // Conservative DE divisor for one op (radial / scaling warps stretch distance;
@@ -640,11 +747,16 @@ FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
         case 1:  return WARP_HAS(1) ? warpBendDEScale(p, op) : 1.0f;
         case 4:  return WARP_HAS(4) ? warpSphereFoldDEScale(p, op) : 1.0f;
         case 5:  return WARP_HAS(5) ? warpInversionDEScale(p, op) : 1.0f;
+        case 7:  return WARP_HAS(7) ? warpRippleDEScale(p, op) : 1.0f;
         case 8:  return WARP_HAS(8) ? warpCircleDEScale(p, op) : 1.0f;
         case 9:  return WARP_HAS(9) ? warpShellsDEScale(p, op) : 1.0f;
         case 10: return WARP_HAS(10) ? warpScaleRepeatDEScale(p, op) : 1.0f;
         case 15: return WARP_HAS(15) ? warpScaleDEScale(p, op) : 1.0f;
         case 19: return WARP_HAS(19) ? warpCompressionShellsDEScale(p, op) : 1.0f;
+        case 22: return WARP_HAS(22) ? warpVortexDEScale(p, op) : 1.0f;
+        case 23: return WARP_HAS(23) ? warpSpiralRepeatDEScale(p, op) : 1.0f;
+        case 24: return WARP_HAS(24) ? warpJuliaStepDEScale(p, op) : 1.0f;
+        case 25: return WARP_HAS(25) ? warpPinchBulgeDEScale(p, op) : 1.0f;
         case 11: case 18: return (WARP_HAS(11) || WARP_HAS(18)) ? warpCoxeterDEScale(p, op) : 1.0f;
         default: return 1.0f;
     }
@@ -655,10 +767,6 @@ FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, Spa
     if (WARP_HAS(17) && warpOpType(op) == 17) return warpMandelboxDEUpdate(p, currentDE, originDE, op);
     return currentDE * warpOpDEScale(p, op);
 }
-
-// Warped sample point + its combined DE divisor. Declared here (above the codegen
-// marker) so the injected codegen stack can return it too.
-struct SpaceTransform { float3 point; float deScale; };
 
 // Explicit kind allows known group sequences to bypass runtime dispatch entirely.
 FORCE_INLINE SpaceTransform transformRadialWarpOp(SpaceTransform input,
@@ -733,7 +841,11 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
         case 2: if (WARP_HAS(2)) r.point = warpMirror(p, op); return r;
         case 3: if (WARP_HAS(3)) r.point = warpBoxFold(p, op); return r;
         case 6: if (WARP_HAS(6)) r.point = warpKaleido(p, op); return r;
-        case 7: if (WARP_HAS(7)) r.point = warpRipple(p, op); return r;
+        case 7:
+            if (!WARP_HAS(7)) return r;
+            r.deScale *= warpRippleDEScale(p, op);
+            r.point = warpRipple(p, op);
+            return r;
         case 9: {
             if (!WARP_HAS(9)) return r;
             // The point and the divisor share the radius and the folded radius.
@@ -783,6 +895,11 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
         case 16: if (WARP_HAS(16)) r.point = warpOffsetFold(p, op); return r;
         case 20: if (WARP_HAS(20)) r.point = warpRotate(p, op); return r;
         case 21: if (WARP_HAS(21)) r.point = warpTranslate(p, op); return r;
+        case 22: return WARP_HAS(22) ? warpVortex(p, op, r.deScale) : r;
+        case 23: return WARP_HAS(23) ? warpSpiralRepeat(p, op, r.deScale) : r;
+        case 24: return WARP_HAS(24) ? warpJuliaStep(p, op, r.deScale) : r;
+        case 25: return WARP_HAS(25) ? warpPinchBulge(p, op, r.deScale) : r;
+        case 26: if (WARP_HAS(26)) r.point = warpHelicalRepeat(p, op); return r;
         case 19:
             if (!WARP_HAS(19)) return r;
             r.deScale *= warpCompressionShellsDEScale(p, op);

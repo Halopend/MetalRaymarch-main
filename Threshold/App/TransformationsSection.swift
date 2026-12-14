@@ -221,7 +221,7 @@ struct TransformationsSection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         if isOpRevealed(op) {
-                            LiveTransformThumbnail(cache: cache, id: op.id, selection: previews)
+                            liveThumbnail(op.id)
                         }
                         transformTitle(op.kind.displayName, tagline: op.kind.tagline)
                         Spacer(minLength: 0)
@@ -235,6 +235,7 @@ struct TransformationsSection: View {
                     }
                     operationEditor(op)
                 }
+                .modifier(SliderCompanionScope())
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))
             }
@@ -242,6 +243,18 @@ struct TransformationsSection: View {
             // existing controls and the guide's point and camera.
             .id(refresh)
         }
+    }
+
+    /// Show the small grid with the slider unless the same card already
+    /// has a full grid or teaching diagram to show the effect.
+    private func liveThumbnail(_ id: UUID) -> some View {
+        LiveTransformOperation(cache: cache, id: id) { op in
+            TransformThumbnail(id: .operation(id), selection: previews, title: op.kind.displayName,
+                               source: .single(op), side: 44, live: true)
+                .opacity(op.isEnabled ? 1 : 0.55)
+        }
+        .modifier(SliderCompanion(isEnabled: previews.active != .operation(id)
+                                  && !guideOperationIDs.contains(id)))
     }
 
     private func transformTitle(_ title: String, tagline: String) -> some View {
@@ -571,6 +584,7 @@ struct TransformationsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .modifier(SliderCompanionScope())
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(
             groupSelection.contains(op.id) && !insideGroup
@@ -581,8 +595,14 @@ struct TransformationsSection: View {
         .modifier(reorderSlot(key: op.id))
     }
 
-    @ViewBuilder
     private func operationEditor(_ op: SpaceWarpOpValue) -> some View {
+        LiveTransformOperation(cache: cache, id: op.id) { live in
+            operationControls(live)
+        }
+    }
+
+    @ViewBuilder
+    private func operationControls(_ op: SpaceWarpOpValue) -> some View {
         let kind = op.kind
         let enabled = liveOp(op.id)?.isEnabled ?? op.isEnabled
         Group {
@@ -596,7 +616,9 @@ struct TransformationsSection: View {
                                set: { v in update(op.id) { $0.strength = v } }),
                 range: kind.strengthRange,
                 enabled: .constant(true), onChanged: {}, showToggle: false,
-                valueFormat: { String(format: "%.2f", $0) },
+                valueFormat: kind.strengthFormat ?? { String(format: "%.2f", $0) },
+                allowsRangeOverride: kind != .juliaStep,
+                step: kind == .juliaStep ? 1 : nil,
                 onEditingChanged: guideEditing(op, field: .strength))
 
             if kind == .coxeter {
@@ -610,7 +632,7 @@ struct TransformationsSection: View {
                             set: { value in update(op.id) { $0[spec.field] = value } }),
                         range: spec.range,
                         enabled: .constant(true), onChanged: {}, showToggle: false,
-                        valueFormat: { String(format: "%.2f", $0) },
+                        valueFormat: { String(format: kind == .juliaStep ? "%.3f" : "%.2f", $0) },
                         onEditingChanged: guideEditing(op, field: spec.field))
                 }
             }
@@ -676,7 +698,7 @@ struct TransformationsSection: View {
         let revealed = isOpRevealed(op)
         HStack(spacing: 8) {
             if revealed {
-                LiveTransformThumbnail(cache: cache, id: op.id, selection: previews)
+                liveThumbnail(op.id)
             }
             VStack(alignment: .leading, spacing: 3) {
                 transformTitle(kind.displayName, tagline: revealed ? kind.tagline
@@ -1201,10 +1223,16 @@ struct TransformationsSection: View {
         .accessibilityValue(shown ? "Shown" : "Hidden")
     }
 
+    @ViewBuilder
     private func guideDiagram(_ op: SpaceWarpOpValue) -> some View {
         TransformGuideDiagram(kind: op.kind, read: { liveOp(op.id) }, focus: guideFocus,
                               coxeterUpdate: op.kind == .coxeter ? coxeterUpdate(op.id) : nil)
             .padding(.vertical, 4)
+        if op.kind == .coxeter || op.kind == .icosahedralCut {
+            LiveTransformOperation(cache: cache, id: op.id) { live in
+                SchlafliGuide(reading: SchlafliReading(live))
+            }
+        }
     }
 
     private func guideEditing(_ op: SpaceWarpOpValue, field: SpaceWarpField) -> (Bool) -> Void {
@@ -1345,6 +1373,7 @@ struct TransformationsSection: View {
             HStack(spacing: 8) {
                 TransformThumbnail(id: .system(system), selection: previews, title: system.title,
                                    source: system.preview(cache.display), side: 44, live: true)
+                    .modifier(SliderCompanion(isEnabled: previews.active != .system(system)))
                 transformTitle(system.title, tagline: system.tagline)
                 Spacer(minLength: 0)
                 if !parametersOnly {
@@ -1360,6 +1389,7 @@ struct TransformationsSection: View {
             InlineTransformPreview(id: .system(system), selection: previews)
             content()
         }
+        .modifier(SliderCompanionScope())
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.teal.opacity(0.08)))
     }
@@ -1836,6 +1866,21 @@ struct TransformationsSection: View {
     private func musicMappings(forSlot index: Int) -> [MusicReactiveMapping] {
         renderSettings.musicReactiveMappings.filter {
             $0.isEnabled && $0.target.spaceWarpSlot == index
+        }
+    }
+}
+
+/// The grid and formatted slider values share the same live operation.
+/// Keep updates local so a drag never rebuilds the stack or its diagrams.
+private struct LiveTransformOperation<Content: View>: View {
+    let cache: ControlStateStore
+    let id: UUID
+    @ViewBuilder let content: (SpaceWarpOpValue) -> Content
+
+    var body: some View {
+        let _ = cache.spaceWarpPreviewRevision
+        if let op = cache.spaceWarpStack.first(where: { $0.id == id }) {
+            content(op)
         }
     }
 }

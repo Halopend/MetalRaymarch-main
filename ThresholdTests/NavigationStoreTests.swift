@@ -57,6 +57,28 @@ struct NavigationStoreTests {
         #expect(Array(ShapeRailSection.allCases.prefix(3)) == [.formula, .primitives, .transformations])
     }
 
+    @Test("Encyclopedia opens from Shape and restores as a pinned destination on every platform")
+    func encyclopediaRoute() throws {
+        let route = AppRoute.shape(.encyclopedia)
+        for profile in PlatformProfile.all {
+            let hierarchy = NavigationHierarchy.application(availability: .resolve(
+                profile: profile, allowsCustomScenes: false,
+                includesGestureEditing: false, includesMixedRealityScenes: false
+            ))
+            let entry = try #require(hierarchy.children(ofWorkspace: .shape).last)
+            #expect(entry.target == .route(route))
+            #expect(!entry.isBranch)
+            let (defaults, name) = isolatedDefaults()
+            defer { defaults.removePersistentDomain(forName: name) }
+            let store = NavigationStore(profile: profile, defaults: defaults)
+            store.activate(entry.target)
+            store.dispatch(.togglePin(route))
+            let restored = NavigationStore(profile: profile, defaults: defaults)
+            #expect(restored.currentRoute == route)
+            #expect(restored.pinnedRouteIDs == [route.stableID])
+        }
+    }
+
     @Test("Saved pins for retired sections migrate instead of disappearing")
     func retiredPinsSurviveRestore() throws {
         let (defaults, name) = isolatedDefaults()

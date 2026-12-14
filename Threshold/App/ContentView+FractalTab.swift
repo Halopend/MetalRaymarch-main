@@ -36,7 +36,7 @@ extension ContentView {
                     activeStaticSceneID: appModel.activeResetPreset?.id,
                     libraryStore: appModel.library,
                     librarySelection: exploreLibrarySelectionBinding,
-                    showsLibraryScopeMenu: !showsOuterNavigation,
+                    showsLibraryScopeMenu: !showsSectionRail,
                     usesListLayout: usesPortraitIPadLayout,
                     captureCurrentScene: { original in
                         var updated = FractalPreset.fromSettings(
@@ -83,6 +83,9 @@ extension ContentView {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                 }
+
+            case .shape(.encyclopedia):
+                SymmetryEncyclopedia()
 
             case .shape(.space):
                 ScrollView(.vertical, showsIndicators: true) {
@@ -766,8 +769,8 @@ extension ContentView {
     }
 
     /// Bounding page: one row of colour-coded icon tiles, the edge fade, then
-    /// settings for whatever is on. Passthrough and Room need a headset, so
-    /// those two are Vision Pro only.
+    /// settings for whatever is on. Passthrough, Room and Platform need a
+    /// headset, so those three are Vision Pro only.
     /// "Override Scene" (top right) holds this setup across scene loads.
     private var boundingContent: some View {
         @Bindable var appModel = appModel
@@ -802,11 +805,11 @@ extension ContentView {
                                 isOn: cache.quality.boundToSpaceEnabled, tint: Self.boundingRoomColor) {
                     cache.setBoundToSpaceEnabled(!cache.quality.boundToSpaceEnabled)
                 }
-                #endif
                 ControlIconTile(title: "Platform", systemImage: AppIcons.circleHexagongridFill,
                                 isOn: cache.display.platformEnabled, tint: Self.boundingPlatformColor) {
                     cache.setPlatformEnabled(!cache.display.platformEnabled)
                 }
+                #endif
                 ControlIconTile(title: "Safety", systemImage: "shield.lefthalf.filled",
                                 isOn: cache.safetyBubble.enabled, tint: Self.boundingSafetyColor) {
                     cache.safetyBubble.enabled.toggle()
@@ -847,20 +850,18 @@ extension ContentView {
                     roomFallbackAndAmbientSliders
                 }
             }
-            #endif
 
             if cache.display.platformEnabled {
                 visionBoundingGroup("Platform", systemImage: AppIcons.circleHexagongridFill, color: Self.boundingPlatformColor) {
                     CatalogSliderRow(spec: ControlCatalog.platformRadius, cache: cache, label: "Radius", icon: "circle.dotted")
-                    #if os(visionOS)
                     if appModel.immersionStylePreference == .mixed {
                         Text("Hidden while Passthrough is on.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
-                    #endif
                 }
             }
+            #endif
 
             if cache.safetyBubble.enabled {
                 visionBoundingGroup("Safety", systemImage: "shield.lefthalf.filled", color: Self.boundingSafetyColor) {

@@ -152,6 +152,13 @@ struct ControlFinderDestination: Identifiable {
                 #endif
             }()
         ),
+        destination(
+            ShapeRailSection.encyclopedia,
+            description: String(localized: "Explore simplices and see how mirrors generate symmetry groups.", table: "Learning"),
+            keywords: ["simplex", "simplices", "symmetry", "symmetries", "groups", "reflection", "mirror",
+                       "Coxeter", "Schläfli", "geometry", "learn", "notation", "A3", "S4", "B3", "H3",
+                       "A₃", "S₄", "B₃", "H₃"] + SymmetryTopic.allCases.map(\.title)
+        ),
 
         // Visualizations
         destination(

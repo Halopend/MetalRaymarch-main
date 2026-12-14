@@ -11,7 +11,8 @@ struct TransformGuideDiagramTests {
     func guideHandles() throws {
         let interactive: Set<SpaceWarpKind> = [
             .mirror, .offsetFold, .mengerFold, .boxFold, .planeFold, .tiling,
-            .inversion, .shells, .scaleRepeat, .scale, .rotate, .mandelboxStep, .coxeter, .icosahedralCut
+            .inversion, .shells, .scaleRepeat, .scale, .rotate, .mandelboxStep, .coxeter, .icosahedralCut,
+            .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat
         ]
         for kind in SpaceWarpKind.allCases {
             let op = SpaceWarpOpValue(kind: kind)
@@ -468,6 +469,55 @@ struct TransformGuideDiagramTests {
         }
     }
 
+    @Test("The vortex fades in three dimensions and pinch and bulge fix their centre and rim")
+    func localDeformation() {
+        let swirl = warpOp(.vortex, strength: -180, p1: 2)
+        let x = V(1, 0, 0)
+        #expect(simd_distance(TransformGuideArt.vortex(x, op: swirl), V(0, -1, 0)) < 1e-6)
+        let above = V(1, 0, 2)
+        #expect(TransformGuideArt.vortex(above, op: swirl) == above)
+        let centre = V(0.25, -0.5, 1.5)
+        for strength: Float in [-0.8, 0.8] {
+            let op = warpOp(.pinchBulge, strength: strength, p1: 2, axis: SIMD3<Float>(centre))
+            for p in [centre, centre + 2 * x, centre + 3 * x] {
+                #expect(TransformGuideArt.pinchBulge(p, op: op) == p)
+            }
+            let expected = centre + x * (1 - Double(strength) / 4)
+            #expect(simd_distance(TransformGuideArt.pinchBulge(centre + x, op: op), expected) < 1e-6)
+        }
+    }
+
+    @Test("Spiral and helical copies on either side of the seed map back to it")
+    func repeatLandmarks() {
+        let spiral = warpOp(.spiralRepeat, strength: 90, p1: 2)
+        let helix = warpOp(.helicalRepeat, strength: 90, p1: 2, p2: 1)
+        for sign in [-1.0, 1.0] {
+            let copy = V(0, -sign * 1.25 * pow(2, sign), 0)
+            let step = V(0, 2 * sign, -sign)
+            #expect(simd_distance(TransformGuideArt.spiralRepeat(copy, op: spiral), V(1.25, 0, 0)) < 1e-6)
+            #expect(simd_length(TransformGuideArt.helicalRepeat(step, op: helix)) < 1e-6)
+        }
+        let straight = warpOp(.helicalRepeat, strength: 0, p1: 2, p2: 0)
+        // Exactly halfway up belongs to the higher layer on either side of the origin.
+        for y in [-1.0, 1.0] {
+            #expect(TransformGuideArt.helicalRepeat(V(0, y, 0), op: straight) == V(0, -1, 0))
+        }
+    }
+
+    @Test("Julia iterations round to whole steps, keep depth and stop after escaping")
+    func juliaOrbit() {
+        let p = V(1, 1, 6)
+        func result(_ steps: Float) -> V {
+            TransformGuideArt.juliaStep(p, op: warpOp(.juliaStep, strength: steps, p1: -1, p2: 0))
+        }
+        #expect(result(0) == p)
+        #expect(result(1.49) == V(-1, 2, 6))
+        #expect(result(1.5) == V(-4, -4, 6))
+        #expect(result(7) == result(2))
+        let square = warpOp(.juliaStep, strength: 7, p1: 0, p2: 0)
+        #expect(TransformGuideArt.juliaStep(V(4, 0, 0), op: square) == V(16, 0, 0))
+    }
+
     @Test("The same input distinguishes sign changes, offsets and sorting")
     func coordinateFolds() {
         let p = V(-0.4, -0.85, -0.2)
@@ -521,7 +571,9 @@ struct TransformGuideDiagramTests {
         var ops = [SpaceWarpOp]()
         var inputs = [SIMD3<Float>]()
         var expected = [SIMD3<Float>]()
-        func sample(_ op: SpaceWarpOpValue, _ input: V, _ output: V) {
+        var divisors = [Int: Float]()
+        func sample(_ op: SpaceWarpOpValue, _ input: V, _ output: V, divisor: Float? = nil) {
+            if let divisor { divisors[inputs.count] = divisor }
             ops.append(cSpaceWarpStack(from: [op]).ops.0)
             inputs.append(SIMD3<Float>(input))
             expected.append(SIMD3<Float>(output))
@@ -623,6 +675,57 @@ struct TransformGuideDiagramTests {
             }
         }
 
+        // Compare both the plotted endpoint and the local distance divisor
+        // at landmarks with known stretch, including zero-turn repeats.
+        let swirl = warpOp(.vortex, strength: -180, p1: 2)
+        let equator = V(1, 0, 0)
+        let shear = 0.75 * Float.pi
+        sample(swirl, equator, TransformGuideArt.vortex(equator, op: swirl),
+               divisor: 0.5 * (shear + sqrt(shear * shear + 4)))
+        let tilted = warpOp(.vortex, strength: 240, p1: 1.5, axis: SIMD3(-0.25, 0.7, 0.8))
+        for p in [V.zero, V(0.7, 0.2, -0.3), V(-0.1, 0.2, 1.6)] {
+            sample(tilted, p, TransformGuideArt.vortex(p, op: tilted))
+        }
+        for strength: Float in [-0.8, 0.8] {
+            let op = warpOp(.pinchBulge, strength: strength, p1: 2, axis: SIMD3(1, -0.25, 0.5))
+            let centre = V(op.axis)
+            for p in [centre, centre + V(0.4, -0.2, 0.1), centre + V(2, 0, 0)] {
+                sample(op, p, TransformGuideArt.pinchBulge(p, op: op))
+            }
+            let p = centre + equator
+            sample(op, p, TransformGuideArt.pinchBulge(p, op: op), divisor: 1.2)
+        }
+        for turn: Float in [-90, 0, 90] {
+            let spiral = warpOp(.spiralRepeat, strength: turn, p1: 2)
+            let bands: [(Double, Float)] = [(0, 1), (0.6, 2), (1.2, 1), (2.4, 0.5)]
+            for (radius, factor) in bands {
+                let p = V(radius, 0, 0)
+                sample(spiral, p, TransformGuideArt.spiralRepeat(p, op: spiral), divisor: factor)
+            }
+            let phased = warpOp(.spiralRepeat, strength: turn, p1: 1.6, p2: 0.25, axis: SIMD3(-1, 1, 0))
+            let ray = V(-0.35, 0.7, 0.9)
+            sample(phased, ray, TransformGuideArt.spiralRepeat(ray, op: phased))
+            let helix = warpOp(.helicalRepeat, strength: turn, p1: 2, p2: 0.75)
+            for y in [-4.5, -1, -0.75, 1, 2.5] {
+                let p = V(0.03, y, -0.65)
+                sample(helix, p, TransformGuideArt.helicalRepeat(p, op: helix), divisor: 1)
+            }
+        }
+        for count: Float in [1, 1.5, 7] {
+            let op = warpOp(.juliaStep, strength: count, p1: -1, p2: 0)
+            for p in [V.zero, V(1, 1, 6), V(4, 0, 0), V(-4.1, 0, 1)] {
+                sample(op, p, TransformGuideArt.juliaStep(p, op: op))
+            }
+        }
+        let julia = warpOp(.juliaStep, strength: 7, p1: 0, p2: 0)
+        let orbits: [(V, Float)] = [(.zero, 1), (V(1, 0, 0), 128), (V(4, 0, 1), 8), (V(5, 0, 1), 1)]
+        for (p, factor) in orbits {
+            sample(julia, p, TransformGuideArt.juliaStep(p, op: julia), divisor: factor)
+        }
+        let offset = warpOp(.juliaStep, strength: 4)
+        let initialPoint = V(0.3, 0.15, -0.4)
+        sample(offset, initialPoint, TransformGuideArt.juliaStep(initialPoint, op: offset))
+
         // Compile the app's ABI and warp functions without building the entire
         // fragment renderer. A single-operation guide starts with p₀ = p.
         let shader = try CustomShaderCompiler.synthesizeSource(fractal: nil, spaceWarp: nil, profile: .fragment)
@@ -634,16 +737,17 @@ struct TransformGuideDiagramTests {
         \(shader[start.lowerBound..<end.lowerBound])
         kernel void checkGuide(device const SpaceWarpOp *ops [[buffer(0)]],
                                  device const float3 *input [[buffer(1)]],
-                                 device float3 *output [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+                                 device float4 *output [[buffer(2)]], uint i [[thread_position_in_grid]]) {
             float3 p = input[i];
-            output[i] = transformWarpOp({p, 1.0f}, p, 1.0f, ops[i]).point;
+            SpaceTransform result = transformWarpOp({p, 1.0f}, p, 1.0f, ops[i]);
+            output[i] = float4(result.point, result.deScale);
         }
         """
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try device.makeLibrary(source: source, options: nil)
         let function = try library.makeFunction(name: "checkGuide", constantValues: MTLFunctionConstantValues())
         let pipeline = try device.makeComputePipelineState(function: function)
-        let output = try #require(device.makeBuffer(length: inputs.count * MemoryLayout<SIMD3<Float>>.stride,
+        let output = try #require(device.makeBuffer(length: inputs.count * MemoryLayout<SIMD4<Float>>.stride,
                                                     options: .storageModeShared))
         let queue = try #require(device.makeCommandQueue())
         let command = try #require(queue.makeCommandBuffer())
@@ -661,10 +765,16 @@ struct TransformGuideDiagramTests {
         command.commit()
         command.waitUntilCompleted()
         try #require(command.status == .completed)
-        let actual = output.contents().bindMemory(to: SIMD3<Float>.self, capacity: inputs.count)
+        let actual = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: inputs.count)
         for i in inputs.indices {
-            #expect(simd_distance(expected[i], actual[i]) < 2e-4,
-                    "Transform \(ops[i].type) at \(inputs[i]) showed \(expected[i]), Metal returned \(actual[i])")
+            let combined = actual[i]
+            let point = SIMD3(combined.x, combined.y, combined.z)
+            #expect(simd_distance(expected[i], point) < 2e-4,
+                    "Transform \(ops[i].type) at \(inputs[i]) showed \(expected[i]), Metal returned \(point)")
+            #expect(combined.w.isFinite && combined.w > 0)
+            if let divisor = divisors[i] {
+                #expect(abs(combined.w - divisor) < 2e-4, "Transform \(ops[i].type) at \(inputs[i])")
+            }
         }
     }
 }

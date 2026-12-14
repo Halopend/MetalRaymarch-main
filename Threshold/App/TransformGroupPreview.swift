@@ -196,23 +196,9 @@ struct TransformPreviewScroll<Content: View>: View {
             ScrollView(.vertical, showsIndicators: true) {
                 content().environment(\.transformScroll, proxy)
             }
-        }
-    }
-}
-
-/// Keep continuous slider changes local to these small views. The parent
-/// editor observes only structural changes, including reorders.
-struct LiveTransformThumbnail: View {
-    let cache: ControlStateStore
-    let id: UUID
-    let selection: TransformPreviewSelection
-
-    var body: some View {
-        let _ = cache.spaceWarpPreviewRevision
-        if let op = cache.spaceWarpStack.first(where: { $0.id == id }) {
-            TransformThumbnail(id: .operation(id), selection: selection, title: op.kind.displayName,
-                               source: .single(op), side: 44, live: true)
-                .opacity(op.isEnabled ? 1 : 0.55)
+            .transformAnchorPreference(key: TransformSliderGridKey.self, value: .bounds) { grids, viewport in
+                for id in grids.keys { grids[id]?.viewport = viewport }
+            }
         }
     }
 }
@@ -229,7 +215,14 @@ struct TransformThumbnail: View {
     @State private var failed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.transformScroll) private var scroll
-    @State private var hovering = false
+    @State private var hoverStart: Date?
+    @Environment(\.sliderCompanionID) private var companionID
+    @Environment(\.parameterSliderPreview) private var sliderFocus
+
+    private var activeGrid: TransformSliderGridKey.Value {
+        guard let companionID, sliderFocus?.isCompanion(companionID) == true, let grid else { return [:] }
+        return [companionID: .init(grid: grid, side: side)]
+    }
 
     var body: some View {
         let expanded = selection.active == id
@@ -245,10 +238,10 @@ struct TransformThumbnail: View {
                         withAnimation(animation) { scroll?.scrollTo(id) }
                     }
                 } label: {
-                    TransformGroupPlot(grid: grid, progress: 1)
+                    thumbnail(grid, expanded: expanded)
                         .background(TransformPlotBackground())
                         .overlay {
-                            if expanded || hovering {
+                            if expanded || hoverStart != nil {
                                 RoundedRectangle(cornerRadius: 9)
                                     .strokeBorder(.cyan.opacity(expanded ? 0.95 : 0.65), lineWidth: 1.5)
                             }
@@ -256,7 +249,8 @@ struct TransformThumbnail: View {
                         .clipShape(RoundedRectangle(cornerRadius: 9))
                 }
                 .buttonStyle(.plain)
-                .onHover { hovering = $0 }
+                .onHover { inside in hoverStart = inside ? Date() : nil }
+                .onDisappear { hoverStart = nil }
                 .accessibilityLabel("Preview \(title)")
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 .help(expanded ? "Close preview" : "Preview \(title)")
@@ -270,6 +264,7 @@ struct TransformThumbnail: View {
             }
         }
         .frame(width: side, height: side)
+        .preference(key: TransformSliderGridKey.self, value: activeGrid)
         .task(id: source) {
             // Coalesce drag samples, preserving the most recent position.
             if live {
@@ -283,6 +278,20 @@ struct TransformThumbnail: View {
             grid = result
             failed = result == nil
             selection.update(id, grid: result)
+        }
+    }
+
+    /// Reuse the sampled endpoints. Only the hovered grid needs a clock.
+    @ViewBuilder
+    private func thumbnail(_ grid: TransformGroupGrid, expanded: Bool) -> some View {
+        if let hoverStart, !expanded, !reduceMotion, !grid.unchanged {
+            TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
+                // Play the guide's deformation at double speed for a quick glance.
+                let elapsed = max(0, tick.date.timeIntervalSince(hoverStart))
+                TransformGroupPlot(grid: grid, progress: TransformGuideArt.gridProgress(at: elapsed * 2))
+            }
+        } else {
+            TransformGroupPlot(grid: grid, progress: 1)
         }
     }
 }
@@ -378,6 +387,65 @@ private struct TransformPlotBackground: View {
     }
 }
 
+/// Carry the already sampled grid above the panel mask without moving the
+/// original button, starting another Metal render, or resizing the row.
+struct TransformSliderGridKey: PreferenceKey {
+    struct Sample {
+        let grid: TransformGroupGrid
+        let side: CGFloat
+        var viewport: Anchor<CGRect>?
+    }
+
+    static var defaultValue: [UUID: Sample] { [:] }
+
+    static func reduce(value: inout [UUID: Sample], nextValue: () -> [UUID: Sample]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
+struct FloatingTransformGrids: View {
+    let grids: TransformSliderGridKey.Value
+    let rows: [UUID: CGRect]
+    let occupied: [CGRect]
+
+    var body: some View {
+        GeometryReader { geometry in
+            ForEach(rows.keys.sorted { $0.uuidString < $1.uuidString }, id: \.self) { id in
+                if let sample = grids[id], let row = rows[id] {
+                    let panel = CGRect(origin: .zero, size: geometry.size)
+                    let viewport = sample.viewport.map { geometry[$0].intersection(panel) } ?? panel
+                    if let frame = Self.placement(for: row, side: sample.side, in: viewport, avoiding: occupied) {
+                        TransformGroupPlot(grid: sample.grid, progress: 1)
+                            .frame(width: frame.width, height: frame.height)
+                            .background(TransformPlotBackground())
+                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                            .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+                            .position(x: frame.midX, y: frame.midY)
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Align to the label, away from the track and numeric field. Flip
+    /// below the row when the upper edge or another active control blocks it.
+    static func placement(for row: CGRect, side: CGFloat, in viewport: CGRect,
+                          avoiding occupied: [CGRect]) -> CGRect? {
+        guard viewport.intersects(row) else { return nil }
+        let bounds = viewport.insetBy(dx: 4, dy: 4)
+        let x = min(max(bounds.minX, row.minX), bounds.maxX - side)
+        for y in [row.minY - 12 - side, row.maxY + 12] {
+            let frame = CGRect(x: x, y: y, width: side, height: side)
+            if bounds.contains(frame), !occupied.contains(where: { $0.insetBy(dx: -8, dy: -6).intersects(frame) }) {
+                return frame
+            }
+        }
+        return nil
+    }
+}
+
 struct InlineTransformPreview: View {
     let id: TransformPreviewID
     let selection: TransformPreviewSelection
@@ -409,9 +477,7 @@ private struct TransformDetail: View {
     let grid: TransformGroupGrid
     let close: () -> Void
     @Environment(\.menuAdjustmentActions) private var menuActions
-    @Environment(\.parameterSliderPreview) private var sliderFocus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var focusID = UUID()
     @State private var progress = 1.0
     @State private var playing = false
     @State private var turn = CGSize.zero
@@ -445,7 +511,6 @@ private struct TransformDetail: View {
     }
 
     var body: some View {
-        let adjusting = sliderFocus?.isAdjusting == true
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if grid.unchanged {
@@ -484,11 +549,8 @@ private struct TransformDetail: View {
         .padding(.bottom, 5)
         .background(TransformPlotBackground())
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .anchorPreference(key: ParameterSliderBoundsKey.self, value: .bounds) { [focusID] bounds in
-            adjusting ? [focusID: bounds] : [:]
-        }
+        .modifier(SliderCompanion())
         .onAppear {
-            sliderFocus?.setCompanion(true, for: focusID)
             if !reduceMotion && !grid.unchanged {
                 progress = 0
                 playing = true
@@ -498,10 +560,7 @@ private struct TransformDetail: View {
             if unchanged { playing = false; progress = 1 }
         }
         .onChange(of: scrubbing || drag != .zero) { _, active in holdMenu(active) }
-        .onDisappear {
-            sliderFocus?.setCompanion(false, for: focusID)
-            holdMenu(false)
-        }
+        .onDisappear { holdMenu(false) }
         .task(id: playing) {
             guard playing else { return }
             let start = CACurrentMediaTime()

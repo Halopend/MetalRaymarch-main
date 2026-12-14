@@ -298,8 +298,14 @@ typedef struct
 {
     // p1/p2/axis are GPU-READY (precomputed when the stack or audio offsets change so the
     // per-step Metal warp fns never redo normalize / log / π÷N / squares / clamps).
-    int   type;       // SpaceWarpKind raw; 0...21 (20 = Rotate, 21 = Move)
-    float strength;   // Fold blend or warp magnitude; signed factor for Scale/Mandelbox Step (zero is meaningful for those two); Rotate's angle in degrees (the shader reads p1/p2).
+    // Additional packed operands by type (strength, p1, p2, axis):
+    // 22 Vortex          turn in degrees, radius, unused, unit axis
+    // 23 Spiral Repeat   degrees per octave, log(scale), zoom phase, unit axis
+    // 24 Julia Step      iteration count, real offset, imaginary offset, unused
+    // 25 Pinch & Bulge   signed amount, radius, unused, raw centre
+    // 26 Helical Repeat  degrees per layer, rise, orbit radius, unused
+    int   type;       // SpaceWarpKind raw; 0...26
+    float strength;   // Fold blend or warp magnitude; signed factor for Scale/Mandelbox Step; Rotate's angle in degrees (the shader reads p1/p2).
     float p1;         // PRECOMPUTED: boxFold L · sphere/circle minR² · inversion R² · kaleido seg(π/N) · ripple freq · shell/base spacing · scaleRepeat log(scale) · Rotate cos θ
     float p2;         // Sphere/circle maxR², Twist handedness (+1 or -1), Ripple phase (radians), Kaleidoscope rotation (radians), Shells offset (distance), Scale Repeat zoom phase (fraction), Tiling mirror-cells flag, Rotate sin θ
     float axisX;      // PRE-NORMALIZED axis (Twist/Bend/Ripple/Kaleidoscope/Tube Fold/Rotate) · RAW vector (Offset Fold and Move offset, Sphere Inversion centre) · per-axis Tiling cell edge, Box Fold limit, Mirror Fold share · Mandelbox Step fixed radius² · Compression Shells flat core

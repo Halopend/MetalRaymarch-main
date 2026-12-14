@@ -231,6 +231,14 @@ struct ContentView: View {
         usesPhoneLayout
     }
 
+    /// Only the regular layout has the second-level rail, where Explore lists
+    /// its folders and pinned tags. Every other layout shows them in the
+    /// library's own folder menu instead.
+    var showsSectionRail: Bool {
+        showsOuterNavigation && !usesPopoutControls
+            && !usesPhoneWorkspaceLayout && !usesCompactWorkspaceLayout
+    }
+
     var usesPortraitIPadLayout: Bool {
         appModel.platformProfile.platform == .iPadOS
             && workspaceSize != .zero
@@ -452,7 +460,7 @@ struct ContentView: View {
             appModel.isShapeMenuActiveHandler = {
                 if case .input(.parameters) = appModel.navigationStore.currentRoute { return true }
                 guard case .shape(let section) = appModel.navigationStore.currentRoute else { return false }
-                return [.formula, .primitives, .hands].contains(section)
+                return [.formula, .primitives, .hands, .encyclopedia].contains(section)
             }
             appModel.openRenderMenuHandler = {
                 withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
@@ -1711,9 +1719,12 @@ struct ContentView: View {
                     Text(title)
                         .font(.footnote.weight(.semibold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
 
-                    Spacer(minLength: 0)
-                    if isFilterActive(pinControl) { filterIndicator(isActive: true) }
+                    if isFilterActive(pinControl) {
+                        Spacer(minLength: 0)
+                        filterIndicator(isActive: true)
+                    }
                 }
                 .padding(.leading, 10)
                 .padding(.vertical, 10)

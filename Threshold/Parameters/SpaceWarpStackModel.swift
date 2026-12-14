@@ -46,6 +46,11 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     case compressionShells = 19 // alternating signed radial regions at proportional scales
     case rotate = 20       // rigid rotation about an aimed axis (strength = angle in degrees)
     case translate = 21    // rigid shift by an offset vector — a pivot for the ops around it
+    case vortex = 22
+    case spiralRepeat = 23
+    case juliaStep = 24
+    case pinchBulge = 25
+    case helicalRepeat = 26
 
     var id: Int32 { rawValue }
 
@@ -66,6 +71,15 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     var sourceAngle: WarpAngleSpec? { descriptor.sourceAngle }
     var tagline: String { descriptor.tagline }
     var family: WarpFamily { descriptor.family }
+
+    /// Preserve the same units and iteration count in the editor and quick controls.
+    var strengthFormat: ((Float) -> String)? {
+        switch self {
+        case .juliaStep: return { String(format: "%.0f", $0.rounded()) }
+        case .vortex, .spiralRepeat, .helicalRepeat: return { String(format: "%.0f°", $0) }
+        default: return nil
+        }
+    }
 
     /// Every field this transform can expose to audio, generated from the same
     /// descriptor that builds its editor. Adding a scalar parameter, an axis, or a
@@ -177,6 +191,11 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .icosahedralCut:return "rotate by −α, fold into the {5,3} icosahedral chamber, rotate back by α, then blend by Cut"
         case .rotate:       return "p ↦ p cos θ + (axis × p) sin θ + axis (axis·p)(1 − cos θ)   — turn space by θ about the axis"
         case .translate:    return "p ↦ p + offset · amount   — shift space; pair two to pivot the ops between them"
+        case .vortex:       return "θ = Turn · (1 − smoothstep(0, Radius, |p|)). Rotate p about the axis by θ."
+        case .spiralRepeat: return "k = ⌊logₛ|p| − Phase⌋ + Phase. Rotate p by k · Turn, then multiply by s⁻ᵏ."
+        case .juliaStep:    return "(x, y) ↦ (x² − y² + Real, 2xy + Imaginary). Keep z fixed. Stop when the XY radius exceeds 4."
+        case .pinchBulge:   return "q = p − Centre, t = max(0, 1 − |q| / Radius). Map p to p − Amount · t² · q."
+        case .helicalRepeat: return "k = ⌊y / Rise + ½⌋. Subtract k · Rise from y, turn by −k · Turn about Y, then subtract Orbit Radius from x."
         case .compressionShells:
             return "cᵢ = R·{1−1/√2, φ⁻², φ⁻¹, 1},  f = Flat Core,  bᵢ = 1−smoothstep(f,1,|r−cᵢ|/(wcᵢ)),  r′ = max(10⁻⁵, r + s(1−f)/1.5 · Σ(−1)ⁱwcᵢbᵢ)"
         }
@@ -377,7 +396,7 @@ enum WarpCatalog {
                            range: -Float.pi...Float.pi, defaultValue: 0
                        ),
                        gpuApplyFn: "warpCoxeter",   // fixed {5,3}; shares the reflection kernel
-                       blurb: "Folds the entire domain into one fundamental chamber of icosahedral {5,3} symmetry. Its three mirror planes create twenty-face spatial repetition without exposing Coxeter notation. Cut blends from the untouched domain to the fully reflected chamber, and Source Angle rotates the mirror arrangement around the vertical axis; use the general Coxeter option when you want tetrahedral, octahedral, Euclidean, or hyperbolic groups."),
+                       blurb: "Three mirrors fold space into one chamber. The dodecahedron {5,3} and icosahedron {3,5} share these mirrors. Cut controls how far each point travels toward the chamber. Source Angle turns the mirrors around the vertical axis. Use Coxeter to edit the mirror angles."),
         WarpDescriptor(.mengerFold, "Menger Fold", icon: "square.grid.3x3",
                        family: .mirror, tagline: "Fold + sort into one octant (Menger)",
                        gpuApplyFn: "warpMengerFold",   // abs + permutation → isometric, no DE divisor
@@ -438,12 +457,34 @@ enum WarpCatalog {
                        gpuDEScaleFn: "warpCompressionShellsDEScale",
                        blurb: "Places four flat-core radial regions at proportional radii: the outer size, two nested golden/Fibonacci scales (φ⁻¹ and φ⁻²), and 1−1/√2 ≈ 0.292893. Their signs alternate positive/negative, so one shell compresses while the next releases. Flat Core is the share of each region that moves as one piece; lower it for softer shoulders. Space between the regions is untouched; this is not a continuous ripple."),
         // ── Self-Similar Repeats ────────────────────────────────────────────
+        WarpDescriptor(.juliaStep, "Julia Step", icon: "point.3.connected.trianglepath.dotted",
+                       family: .selfSimilar, tagline: "Branch a shape by squaring its XY coordinates",
+                       amountLabel: "Iterations", defaultStrength: 1, strengthRange: 0...7,
+                       params: [WarpParamSpec(slot: 1, label: "Real", icon: "arrow.left.and.right", range: -2...2, defaultValue: -0.78),
+                                WarpParamSpec(slot: 2, label: "Imaginary", icon: "arrow.up.and.down", range: -2...2, defaultValue: 0.156)],
+                       gpuApplyFn: "warpJuliaStep", gpuDEScaleFn: "warpJuliaStepDEScale",
+                       blurb: "Treat X and Y as one complex number. Each step squares it and adds the same offset. Try a sphere and raise Iterations to see the outline branch. To change the plane between steps, group a single iteration with Rotate and repeat the group."),
         WarpDescriptor(.scaleRepeat, "Scale Repeat", icon: "infinity",
                        family: .selfSimilar, tagline: "Self-similar copies at growing scale",
                        params: [WarpParamSpec(slot: 1, label: "Scale Factor", icon: "infinity", range: 1.1...4.0, defaultValue: 2.0),
                                 WarpParamSpec(slot: 2, label: "Zoom Phase", icon: "arrow.up.left.and.arrow.down.right", range: 0.0...1.0, defaultValue: 0)],
                        gpuApplyFn: "warpScaleRepeat", gpuDEScaleFn: "warpScaleRepeatDEScale",
                        blurb: "Repeats the fractal self-similarly at exponentially GROWING scales (log-radial Droste) — each ring ×Scale-Factor bigger than the last, an infinite-zoom nesting. Zoom Phase slides through one octave and lands back where it started, so sweeping it is an endless zoom. Contrast: Shells repeat at a FIXED spacing; this one grows."),
+        WarpDescriptor(.spiralRepeat, "Spiral Repeat", icon: "arrow.triangle.2.circlepath",
+                       family: .selfSimilar, tagline: "Turn each nested copy as its size changes",
+                       amountLabel: "Turn per Copy", usesAxis: true, defaultAxis: SIMD3<Float>(0, 0, 1),
+                       defaultStrength: 25, strengthRange: -180...180,
+                       params: [WarpParamSpec(slot: 1, label: "Scale Factor", icon: "infinity", range: 1.1...4, defaultValue: 1.6),
+                                WarpParamSpec(slot: 2, label: "Zoom Phase", icon: "arrow.up.left.and.arrow.down.right", range: 0...1, defaultValue: 0)],
+                       gpuApplyFn: "warpSpiralRepeat", gpuDEScaleFn: "warpSpiralRepeatDEScale",
+                       blurb: "Each concentric band samples the same shape at a new scale and angle. Set the turn to zero for ordinary Scale Repeat. Try a box, then turn successive copies to make the corners trace a spiral. Zoom Phase travels through one complete cycle."),
+        WarpDescriptor(.helicalRepeat, "Helical Repeat", icon: "stairs",
+                       family: .selfSimilar, tagline: "Stack copies up a spiral staircase",
+                       amountLabel: "Turn per Layer", defaultStrength: 60, strengthRange: -180...180,
+                       params: [WarpParamSpec(slot: 1, label: "Rise", icon: "arrow.up.and.down", range: 0.05...6, defaultValue: 1.2),
+                                WarpParamSpec(slot: 2, label: "Orbit Radius", icon: "circle.dashed", range: 0...4, defaultValue: 1)],
+                       gpuApplyFn: "warpHelicalRepeat",
+                       blurb: "Each layer places the shape one rise higher and turns it around Y. A 60° turn makes six layers per revolution. Orbit Radius moves the copies away from the axis. Increase Rise if the layer boundaries cut through the shape."),
         WarpDescriptor(.tiling, "Tiling", icon: "grid",
                        family: .selfSimilar, tagline: "Repeat space into an infinite lattice",
                        usesAxis: true, axisLabel: "Cell", defaultAxis: SIMD3<Float>(1, 1, 1),
@@ -458,6 +499,20 @@ enum WarpCatalog {
                        gpuApplyFn: "warpScale", gpuDEScaleFn: "warpScaleDEScale",
                        blurb: "A plain uniform scale of the domain (the master slider IS the factor). On its own it just zooms; its real job is BETWEEN folds — a fold then a Scale then another fold is the Iterated-Function-System step that grows Sierpinski / Menger structure. Stack fold→Scale→fold→Scale for a few levels of true self-similarity. Contrast: Scale Repeat bakes infinite growing copies in one op; this is the single, composable scale you place by hand."),
         // ── Bend & Wave (non-fold distortions) ──────────────────────────────
+        WarpDescriptor(.vortex, "Vortex", icon: "hurricane",
+                       family: .distortion, tagline: "Swirl the centre and keep the outside still",
+                       amountLabel: "Centre Turn", usesAxis: true, defaultAxis: SIMD3<Float>(0, 0, 1),
+                       defaultStrength: 210, strengthRange: -360...360,
+                       params: [WarpParamSpec(slot: 1, label: "Radius", icon: "circle", range: 0.05...6, defaultValue: 1.8)],
+                       gpuApplyFn: "warpVortex", gpuDEScaleFn: "warpVortexDEScale",
+                       blurb: "The turn is strongest near the origin and fades smoothly to zero at the radius. Choose the axis to aim the swirl. Put Move before Vortex and its opposite after it to shift the centre."),
+        WarpDescriptor(.pinchBulge, "Pinch & Bulge", icon: "arrow.up.left.and.down.right.and.arrow.up.right.and.down.left",
+                       family: .distortion, tagline: "Narrow or inflate a region around a point",
+                       amountLabel: "Pinch / Bulge", usesAxis: true, axisLabel: "Centre",
+                       defaultAxis: .zero, axisRange: -3...3, defaultStrength: 0.8, strengthRange: -0.9...0.9,
+                       params: [WarpParamSpec(slot: 1, label: "Radius", icon: "circle", range: 0.05...6, defaultValue: 2)],
+                       gpuApplyFn: "warpPinchBulge", gpuDEScaleFn: "warpPinchBulgeDEScale",
+                       blurb: "Drag left of zero to pinch the shape or right to make it bulge. A bulge pulls the grid of sample points inward, making the rendered shape expand. The centre and everything outside the radius stay fixed."),
         WarpDescriptor(.twist, "Twist", icon: "tornado",
                        family: .distortion, tagline: "Screw space around an axis",
                        amountLabel: "Twist", usesAxis: true, defaultStrength: 0.6,
@@ -474,7 +529,7 @@ enum WarpCatalog {
                        amountLabel: "Ripple", usesAxis: true, defaultStrength: 0.6,
                        params: [WarpParamSpec(slot: 1, label: "Frequency", icon: "waveform.path", range: 0.1...8.0, defaultValue: 2.0),
                                 WarpParamSpec(slot: 2, label: "Phase (°)", icon: "angle", range: -180...180, defaultValue: 0)],
-                       gpuApplyFn: "warpRipple",
+                       gpuApplyFn: "warpRipple", gpuDEScaleFn: "warpRippleDEScale",
                        blurb: "Displaces space along an axis in a sine wave. Phase slides the crests along the axis while keeping their spacing and height."),
         // ── Move & Turn (rigid motions between the other steps) ─────────────
         WarpDescriptor(.rotate, "Rotate", icon: "rotate.3d",
@@ -588,7 +643,7 @@ enum WarpCatalog {
     static let randomPalette: [SpaceWarpKind] = [
             .mirror, .boxFold, .sphereFold, .inversion, .kaleidoscope, .mengerFold,
             .tiling, .scaleRepeat, .shells, .compressionShells, .coxeter, .twist,
-            .offsetFold, .circle,
+            .offsetFold, .circle, .vortex, .spiralRepeat, .pinchBulge, .helicalRepeat,
         ]
 
     /// Eligibility is mandatory so a future pack UI cannot accidentally construct
@@ -1069,6 +1124,17 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
     switch v.kind {
     case .twist:
         p2 = v.p2 > 0.5 ? -1 : 1                                // handedness of the rotation
+    case .vortex:
+        p1 = max(v.p1, 0.05)
+    case .pinchBulge:
+        // The centre is a position, so preserve its magnitude.
+        return SpaceWarpOp(type: v.type, strength: 0, p1: max(v.p1, 0.05), p2: 0,
+                           axisX: v.axis.x, axisY: v.axis.y, axisZ: v.axis.z, groupControl: 0)
+    case .helicalRepeat:
+        p1 = max(v.p1, 0.05)
+        p2 = max(v.p2, 0)
+    case .juliaStep:
+        break // The real and imaginary offsets are passed through unchanged.
     case .bend, .planeFold, .mengerFold, .scale, .rotate:
         break                  // axis pre-normalized at top; planeFold p1 = plane distance;
                                // mengerFold uses no fields; scale reads strength as the factor;
@@ -1133,7 +1199,7 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
         let core = min(max(v.axis.x, 0.05), 0.95)
         return SpaceWarpOp(type: v.type, strength: 0, p1: p1, p2: p2,
                            axisX: core, axisY: 1.5 / (1 - core), axisZ: 0, groupControl: 0)
-    case .scaleRepeat:
+    case .scaleRepeat, .spiralRepeat:
         p1 = logf(max(v.p1, 1.1))                                // log(scale), float-precision (matches GPU log)
         p2 = v.p2 - v.p2.rounded(.down)                          // zoom phase: fraction of one octave
     case .coxeter, .icosahedralCut:

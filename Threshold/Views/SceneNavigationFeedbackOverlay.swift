@@ -195,6 +195,9 @@ private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
     let isObscured: Bool
     let instruction: String
     let bottomPadding: CGFloat
+    /// Changes when the user taps the artwork. The card then leaves at once
+    /// instead of waiting out its timer, clearing the way for the menu.
+    let dismissalTrigger: Int
 
     @State private var presentedFeedback: SceneNavigationFeedback?
     @State private var interactionGeneration: UInt64 = 0
@@ -291,6 +294,12 @@ private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
                     presentedFeedback = feedback
                 }
             }
+            .onChange(of: dismissalTrigger) {
+                guard presentedFeedback != nil, !isInteracting else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                    presentedFeedback = nil
+                }
+            }
             .onChange(of: isEnabled) { _, enabled in
                 guard !enabled else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
@@ -346,12 +355,14 @@ extension View {
     func sceneNavigationFeedbackOverlay(
         isObscured: Bool,
         instruction: String,
-        bottomPadding: CGFloat
+        bottomPadding: CGFloat,
+        dismissalTrigger: Int = 0
     ) -> some View {
         modifier(SceneNavigationFeedbackOverlayModifier(
             isObscured: isObscured,
             instruction: instruction,
-            bottomPadding: bottomPadding
+            bottomPadding: bottomPadding,
+            dismissalTrigger: dismissalTrigger
         ))
     }
 }

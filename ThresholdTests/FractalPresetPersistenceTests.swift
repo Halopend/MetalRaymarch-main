@@ -209,10 +209,19 @@ struct FractalPresetPersistenceTests {
         let normalizedOff = settings.edgeDetectionEffect
         #expect(normalizedOff.enabled == false)
         #expect(normalizedOff.strength == 0)
-        #expect(normalizedOff.threshold == ControlCatalog.edgeThreshold.range.upperBound)
-        #expect(normalizedOff.softness == ControlCatalog.edgeSoftness.range.lowerBound)
+        // Continuous settings retain typed values beyond the starting slider
+        // range. Window radius is a hard-limited GPU loop count.
+        #expect(normalizedOff.threshold == 9)
+        #expect(normalizedOff.softness == -2)
         #expect(normalizedOff.windowRadius == Int(ControlCatalog.edgeWindowRadius.range.upperBound))
         #expect(settings.snapshot().colorSchemeParams.edgeDetectionEnabled == 0)
+
+        let ceiling = Float(ParameterRangeOverrides.extendedMagnitude)
+        edge.threshold = 2 * ceiling
+        edge.softness = -2 * ceiling
+        settings.edgeDetectionEffect = edge
+        #expect(settings.edgeDetectionEffect.threshold == ceiling)
+        #expect(settings.edgeDetectionEffect.softness == -ceiling)
 
         edge = normalizedOff
         edge.setStrength(0.6)
@@ -1348,9 +1357,15 @@ struct SpaceWarpMusicFieldTests {
         #expect(SpaceWarpKind.mengerFold.musicFields == [.strength])                   // no params, no axis
         #expect(SpaceWarpKind.sphereFold.musicFields == [.strength, .param1, .param2]) // two slots, no axis
         #expect(!SpaceWarpKind.twist.musicFields.contains(.param2)) // discrete handedness
-        #expect(SpaceWarpKind.coxeter.musicFields == [.strength, .param1, .param2, .axisZ])
+        #expect(SpaceWarpKind.coxeter.musicFields == [.strength, .param1, .param2, .axisY, .axisZ])
+        #expect(SpaceWarpKind.coxeter.musicFieldLabel(.axisY) == "Size")
         #expect(SpaceWarpKind.coxeter.musicFieldLabel(.axisZ) == "Source Angle")
         #expect(SpaceWarpKind.coxeter.range(for: .axisZ) == (-Float.pi...Float.pi))
+        #expect(SpaceWarpKind.vortex.musicFields == [.strength, .param1, .axisX, .axisY, .axisZ])
+        #expect(SpaceWarpKind.pinchBulge.musicFieldLabel(.axisZ) == "Centre Z")
+        #expect(SpaceWarpKind.spiralRepeat.musicFields == [.strength, .param1, .param2, .axisX, .axisY, .axisZ])
+        #expect(SpaceWarpKind.juliaStep.musicFields == [.strength, .param1, .param2])
+        #expect(SpaceWarpKind.helicalRepeat.musicFieldLabel(.param2) == "Orbit Radius")
 
         // The UI projects this descriptor list directly, so field labels/ranges
         // cannot drift from a transform's authored WarpDescriptor.

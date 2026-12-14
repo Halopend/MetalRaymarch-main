@@ -166,27 +166,48 @@ extension EnvironmentValues {
 @Observable
 @MainActor
 final class ParameterSliderPreview {
-    private var activeControls: Set<UUID> = []
+    private struct Adjustment {
+        let companion: UUID?
+    }
+
+    private var activeControls: [UUID: Adjustment] = [:]
     var isAdjusting: Bool { !activeControls.isEmpty }
 
-    func isEditing(_ control: UUID) -> Bool { activeControls.contains(control) }
-
-    func setEditing(_ editing: Bool, for control: UUID) {
-        if editing { activeControls.insert(control) }
-        else {
-            activeControls.remove(control)
+    func setEditing(_ editing: Bool, for control: UUID, companion: UUID? = nil) {
+        if editing {
+            activeControls[control] = Adjustment(companion: companion)
+        } else {
+            activeControls.removeValue(forKey: control)
             setZoomCue(nil, for: control)
         }
     }
 
-    /// Views that stay visible beside whatever control is being adjusted (a
-    /// transformation's guide diagram). They never start the fade themselves.
-    private var companions: Set<UUID> = []
+    func isCompanion(_ id: UUID) -> Bool {
+        activeControls.values.contains { $0.companion == id }
+    }
 
-    func isCompanion(_ id: UUID) -> Bool { companions.contains(id) }
+    /// A companion can only join its own slider in this panel. Missing
+    /// slider bounds (during removal or scrolling) cannot leave a preview alone.
+    func focusedFrames(in frames: [UUID: CGRect]) -> [CGRect] {
+        var ids = Set<UUID>()
+        for (control, adjustment) in activeControls where frames[control] != nil {
+            ids.insert(control)
+            if let companion = adjustment.companion { ids.insert(companion) }
+        }
+        return ids.sorted { $0.uuidString < $1.uuidString }.compactMap { frames[$0] }
+    }
 
-    func setCompanion(_ isCompanion: Bool, for id: UUID) {
-        if isCompanion { companions.insert(id) } else { companions.remove(id) }
+    /// Use the slider's own row only when its companion has no visible frame.
+    /// Two fingers on one transform still share a single grid.
+    func fallbackRows(in frames: [UUID: CGRect]) -> [UUID: CGRect] {
+        var rows = [UUID: CGRect]()
+        for (control, adjustment) in activeControls {
+            guard let id = adjustment.companion, frames[id] == nil,
+                  let row = frames[control] else { continue }
+            if let earlier = rows[id], earlier.minY <= row.minY { continue }
+            rows[id] = row
+        }
+        return rows
     }
 
     /// A zoomed slider being dragged, and where the pointer or finger doing
@@ -235,12 +256,51 @@ extension EnvironmentValues {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var sliderCompanionID: UUID? = nil
+}
+
+/// Each mounted card has its own identity, even when the same operation
+/// is also visible in a second inspector.
+struct SliderCompanionScope: ViewModifier {
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content.environment(\.sliderCompanionID, id)
+    }
+}
+
+struct SliderCompanion: ViewModifier {
+    var isEnabled = true
+    @Environment(\.sliderCompanionID) private var id
+    @Environment(\.parameterSliderPreview) private var preview
+
+    func body(content: Content) -> some View {
+        let activeID = id.flatMap { isEnabled && preview?.isCompanion($0) == true ? $0 : nil }
+        content.overlay {
+            if let activeID {
+                GeometryReader { geometry in
+                    let rect = CGRect(origin: .zero, size: geometry.size)
+                    let viewport = geometry.bounds(of: .scrollView) ?? rect
+                    // A clipped guide should not leave a sliver in the fade mask.
+                    if viewport.contains(rect.insetBy(dx: 0.5, dy: 0.5)) {
+                        Color.clear.anchorPreference(key: ParameterSliderBoundsKey.self,
+                                                     value: .bounds) { [activeID: $0] }
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 /// Shares editing ownership between the mobile scrub field and native sliders.
 ///
 /// Every slider also carries the shared tools from `ParameterSliderTools`: a
 /// value readout that can be double-clicked to type a number, and, while range
 /// editing is on, fields for overriding its minimum and maximum.
 struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: BinaryFloatingPoint {
+    @Environment(\.sliderCompanionID) private var companionID
     @Environment(\.parameterSliderPreview) private var preview
     @Environment(\.menuAdjustmentActions) private var menuActions
     @Environment(\.onParameterSliderInteraction) private var onSliderInteraction
@@ -698,7 +758,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             #endif
             if allowsZoom { SliderZoomStore.shared.setWindow(zoomWindow, for: resolvedRangeKey) }
         }
-        preview?.setEditing(editing, for: controlID)
+        preview?.setEditing(editing, for: controlID, companion: companionID)
         if editing {
             // Picking a slider up ends any typing in a min/max field.
             if tools.hasFocusedField { tools.dismissFieldFocus() }
@@ -819,6 +879,7 @@ struct EffectSliderRow: View {
     var rangeKey: String? = nil
     /// Off for rows whose slider travels a fixed position scale.
     var allowsRangeOverride: Bool = true
+    var step: Float? = nil
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     /// Typed numbers follow the row's own formatter ("35%" accepts 35).
@@ -832,7 +893,7 @@ struct EffectSliderRow: View {
         Group {
             #if os(iOS)
             HStack(spacing: 6) {
-                ParameterSlider(value: $value, in: range, title: label,
+                ParameterSlider(value: $value, in: range, step: step, title: label,
                                 display: formattedValue, icon: icon, musicTargetID: musicTargetID,
                                 rangeKey: rangeKey, entry: entry,
                                 allowsRangeOverride: allowsRangeOverride,
@@ -924,7 +985,7 @@ struct EffectSliderRow: View {
     }
 
     private var sliderControl: some View {
-        ParameterSlider(value: $value, in: range, title: label,
+        ParameterSlider(value: $value, in: range, step: step, title: label,
                         display: valueFormat.map { $0(value) },
                         musicTargetID: musicTargetID, rangeKey: rangeKey, entry: entry,
                         valueWidth: reservesTrailingSpace ? 44 : nil,
@@ -1097,18 +1158,8 @@ struct ThresholdSliderFocusPresentation: ViewModifier {
     @State private var frames: [UUID: CGRect] = [:]
     @State private var lastFocusedFrames: [CGRect] = []
 
-    private var focusedFrames: [CGRect] {
-        let ids = frames.keys.sorted { $0.uuidString < $1.uuidString }
-        let editing = ids.filter { preview.isEditing($0) }.compactMap { frames[$0] }
-        // Companions (guide diagrams) only ride along with a control that is
-        // already in focus, so they can't start or prolong the fade.
-        guard !editing.isEmpty else { return [] }
-        return editing + ids.filter { preview.isCompanion($0) && !preview.isEditing($0) }
-            .compactMap { frames[$0] }
-    }
-
     func body(content: Content) -> some View {
-        let activeFrames = focusedFrames
+        let activeFrames = preview.focusedFrames(in: frames)
         // Fail open until this control's current, scroll-resolved bounds arrive.
         let isFocused = isEnabled && !activeFrames.isEmpty
         content
@@ -1143,6 +1194,12 @@ struct ThresholdSliderFocusPresentation: ViewModifier {
             // replace or disable the slider in the middle of a native drag.
             .allowsHitTesting(true)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isFocused)
+            .overlayPreferenceValue(TransformSliderGridKey.self) { grids in
+                if !grids.isEmpty {
+                    FloatingTransformGrids(grids: grids, rows: preview.fallbackRows(in: frames),
+                                           occupied: activeFrames)
+                }
+            }
             #if !os(visionOS)
             // Above the mask: the zoom follows the pointer or finger.
             .overlay { SliderZoomPointerBadges(preview: preview) }

@@ -730,6 +730,7 @@ struct RadialNavigationProjectionTests {
                 + (kind.toggle == nil ? 0 : 1)
                 + (kind.sourceAngle == nil ? 0 : 1)
                 + (kind.usesAxis ? 3 : 0)
+                + (kind == .coxeter ? 1 : 0) // Fourth mirror order
 
             #expect(branch.children.count == expectedCount)
             #expect(branch.title == "1 · \(kind.displayName)")
@@ -739,6 +740,9 @@ struct RadialNavigationProjectionTests {
 
             let strength = branch.children.first(where: { $0.title == kind.amountLabel })
             #expect(strength?.slider?.range == kind.strengthRange)
+            if kind == .coxeter {
+                #expect(branch.children.first { $0.title == "Honeycomb r" }?.slider?.keyboardStep == 1)
+            }
             if let sourceAngle = kind.sourceAngle {
                 let angle = branch.children.first(where: { $0.title == sourceAngle.label })
                 #expect(angle?.slider?.range == sourceAngle.range)
@@ -757,6 +761,30 @@ struct RadialNavigationProjectionTests {
                 #expect(branch.children.contains(where: { $0.title == "\(kind.axisLabel) Y" }))
                 #expect(branch.children.contains(where: { $0.title == "\(kind.axisLabel) Z" }))
             }
+        }
+    }
+
+    @Test("Julia counts whole steps and the repeating transforms allow a negative turn")
+    func iterationAndAngleControls() throws {
+        let julia = warpOp(.juliaStep)
+        let state = TransformStackState([julia])
+        let controls = transformBranch(julia, state: state).children
+        let iterations = try #require(controls.first { $0.title == "Iterations" }?.slider)
+        iterations.writeIfEnabled(3.55)
+        #expect(iterations.read() == 4)
+        iterations.step(by: 1)
+        #expect(iterations.format(iterations.read()) == "5")
+        iterations.writeIfEnabled(12)
+        #expect(iterations.read() == 7)
+        let imaginary = try #require(controls.first { $0.title == "Imaginary" }?.slider)
+        #expect(imaginary.format(imaginary.read()) == "0.156")
+        for kind in [SpaceWarpKind.vortex, .spiralRepeat, .helicalRepeat] {
+            let op = warpOp(kind)
+            state.ops = [op]
+            let branch = transformBranch(op, state: state)
+            let turn = try #require(branch.children.first { $0.title == kind.amountLabel }?.slider)
+            turn.writeIfEnabled(-60)
+            #expect(turn.format(turn.read()) == "-60°")
         }
     }
 

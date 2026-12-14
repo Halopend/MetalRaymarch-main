@@ -47,6 +47,11 @@ struct TransformationLessonID: RawRepresentable, Hashable, Codable, Comparable {
         case .compressionShells: slug = "compression-shells"
         case .rotate: slug = "rotate"
         case .translate: slug = "translate"
+        case .vortex: slug = "vortex"
+        case .spiralRepeat: slug = "spiral-repeat"
+        case .juliaStep: slug = "julia-step"
+        case .pinchBulge: slug = "pinch-bulge"
+        case .helicalRepeat: slug = "helical-repeat"
         }
         return TransformationLessonID(rawValue: "core.\(slug)")
     }
@@ -79,7 +84,7 @@ enum TransformationEquationCatalog {
         .circle, .shells, .compressionShells, .scaleRepeat,
         .coxeter, .planeFold, .mengerFold, .tiling,
         .scale, .offsetFold, .mandelboxStep, .icosahedralCut,
-        .rotate, .translate,
+        .rotate, .translate, .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
     ] as [SpaceWarpKind]).map { kind in TransformationEquationLesson(id: .core(kind), kind: kind) }
 }
 
@@ -158,7 +163,7 @@ enum TransformationEducationPath {
             title: "Curved & Repeating Space",
             subtitle: "Work with radii, angles, shells, and logarithmic repetition.",
             kinds: [.sphereFold, .inversion, .shells, .compressionShells,
-                    .kaleidoscope, .circle, .scaleRepeat],
+                    .kaleidoscope, .circle, .scaleRepeat, .spiralRepeat, .pinchBulge],
             requiredToAdvance: 4
         ),
         .init(
@@ -166,15 +171,15 @@ enum TransformationEducationPath {
             numeral: "IV",
             title: "Composition & Motion",
             subtitle: "Combine coordinate ordering with axis-driven motion.",
-            kinds: [.mengerFold, .twist, .bend, .rotate],
+            kinds: [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat],
             requiredToAdvance: 2
         ),
         .init(
             id: 5,
             numeral: "V",
             title: "Systems & Recurrence",
-            subtitle: "Assemble reflection systems and a full recurrence step.",
-            kinds: [.coxeter, .icosahedralCut, .mandelboxStep],
+            subtitle: "Assemble reflection systems and repeat fractal steps.",
+            kinds: [.coxeter, .icosahedralCut, .mandelboxStep, .juliaStep],
             requiredToAdvance: nil
         ),
     ]

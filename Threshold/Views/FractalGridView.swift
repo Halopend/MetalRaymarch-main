@@ -113,9 +113,6 @@ struct FractalGridView: View {
     /// created under Scenes/ (or the legacy Music Presets/) becomes a category
     /// here — see CONTENT_MODEL_PROPOSAL.md §2.4.
     @SceneStorage("FractalGridView.selectedCategory") private var selectedCategoryPathRaw: String?
-    /// Fractal-type filter, keyed by the label the card subtitle shows (the
-    /// embedded formula's name, else the built-in type's name). nil = every type.
-    @SceneStorage("FractalGridView.fractalTypeFilter") private var selectedFractalType: String?
     @State private var selectedStaticSceneForEdit: FractalPreset?
     @State private var pendingSceneDeletion: FractalPreset?
     @State private var sceneShareItem: ExportShareItem?
@@ -229,19 +226,6 @@ struct FractalGridView: View {
         .onChange(of: availableTags) { _, tags in
             if let selectedTag, !tags.contains(where: { $0.caseInsensitiveCompare(selectedTag) == .orderedSame }) {
                 self.selectedTag = nil
-            }
-        }
-        .onChange(of: selectedTag) { _, _ in
-            // A new tag that leaves nothing under the current folder, source
-            // and type falls back to All Types rather than an empty grid.
-            if selectedFractalType != nil, currentKindFilteredResultsAreEmpty {
-                selectedFractalType = nil
-            }
-        }
-        .onChange(of: availableFractalTypes) { _, types in
-            // Drop a type filter that no scene in this kind uses anymore.
-            if let selectedFractalType, !types.contains(selectedFractalType) {
-                self.selectedFractalType = nil
             }
         }
         .onChange(of: sidebarSection.rows.map(\.id)) { _, rowIDs in
@@ -470,7 +454,6 @@ struct FractalGridView: View {
         return allStaticPresets().filter { preset in
             matchesSelectedTag(preset.tags)
                 && matchesSidebarTag(preset.tags)
-                && matchesSelectedFractalType(Self.fractalTypeLabel(for: preset))
                 && (selectedCategory.map { categoryPaths?[preset.id]?.starts(with: $0) ?? false } ?? true)
         }
     }
@@ -587,7 +570,6 @@ struct FractalGridView: View {
             scene.keyframes.count >= 2
                 && matchesSelectedTag(scene.tags)
                 && matchesSidebarTag(scene.tags)
-                && matchesSelectedFractalType(Self.fractalTypeLabel(for: scene))
                 && (selectedCategory.map { categoryPaths?[scene.id]?.starts(with: $0) ?? false } ?? true)
         }
     }
@@ -602,7 +584,7 @@ struct FractalGridView: View {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    // MARK: - Fractal type filter
+    // MARK: - Fractal type label
 
     static func fractalTypeLabel(for preset: FractalPreset) -> String {
         preset.embeddedFormula?.name ?? preset.fractalType.displayName
@@ -611,25 +593,6 @@ struct FractalGridView: View {
     /// nil for an animation that runs on whatever fractal is active.
     static func fractalTypeLabel(for scene: AnimationScene) -> String? {
         scene.embeddedFormula?.name ?? scene.fractalType?.displayName
-    }
-
-    /// Types present in the current kind's scenes (for scenes, within the
-    /// selected source), so the menu never offers an empty result.
-    private var availableFractalTypes: [String] {
-        let labels: [String]
-        switch currentKind {
-        case .scene:
-            labels = allStaticPresets()
-                .filter { matchesSidebarTag($0.tags) }
-                .map(Self.fractalTypeLabel(for:))
-        case .animation:
-            labels = (animationManager?.scenes ?? [])
-                .filter { $0.keyframes.count >= 2 && matchesSidebarTag($0.tags) }
-                .compactMap(Self.fractalTypeLabel(for:))
-        default:
-            labels = []
-        }
-        return Array(Set(labels)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     /// Whether every active filter together leaves the current kind's grid empty.
@@ -645,21 +608,10 @@ struct FractalGridView: View {
         }
     }
 
-    private func matchesSelectedFractalType(_ label: String?) -> Bool {
-        guard let selectedFractalType else { return true }
-        // nil = an animation that runs on whatever fractal is active; it fits
-        // every type filter.
-        guard let label else { return true }
-        return label == selectedFractalType
-    }
-
-    /// Drops a type or tag filter the current kind can't satisfy, then any
-    /// filter still leaving the grid empty — so switching kinds never shows
-    /// an empty library just because of a filter chosen elsewhere.
+    /// Drops a tag filter that leaves the current kind's grid empty, so
+    /// switching kinds never shows an empty library just because of a filter
+    /// chosen elsewhere.
     private func dropFiltersThatHideEverything() {
-        if let type = selectedFractalType, !availableFractalTypes.contains(type) {
-            selectedFractalType = nil
-        }
         // While the library is still loading everything is empty; keep filters.
         let hasUnfilteredItems: Bool = switch currentKind {
         case .scene: !allStaticPresets().isEmpty
@@ -667,12 +619,11 @@ struct FractalGridView: View {
         case .effect: false
         }
         guard hasUnfilteredItems, currentKindFilteredResultsAreEmpty else { return }
-        if selectedFractalType != nil { selectedFractalType = nil }
-        if currentKindFilteredResultsAreEmpty, selectedTag != nil { selectedTag = nil }
+        if selectedTag != nil { selectedTag = nil }
     }
 
     private var hasActiveFilters: Bool {
-        selectedTag != nil || selectedFractalType != nil
+        selectedTag != nil
     }
 
     @ViewBuilder
@@ -680,30 +631,9 @@ struct FractalGridView: View {
         if hasActiveFilters {
             Button("Clear Filters") {
                 selectedTag = nil
-                selectedFractalType = nil
             }
             .buttonStyle(.bordered)
         }
-    }
-
-    private var fractalTypeFilterMenu: some View {
-        let types = availableFractalTypes
-        return Picker("Fractal Type", selection: Binding(
-            get: { selectedFractalType ?? "" },
-            set: { selectedFractalType = $0.isEmpty ? nil : $0 }
-        )) {
-            Text("All Types").tag("")
-            if !types.isEmpty { Divider() }
-            ForEach(types, id: \.self) { type in
-                Text(type).tag(type)
-            }
-        }
-        .pickerStyle(.menu)
-        .labelsHidden()
-        .controlSize(.small)
-        .fixedSize()
-        .help("Show only scenes built on one fractal type")
-        .accessibilityLabel("Filter by fractal type")
     }
 
     private func matchesSelectedTag(_ tags: [String]) -> Bool {
@@ -875,23 +805,7 @@ struct FractalGridView: View {
                     libraryScopeMenuButton
                 }
 
-                if usesStackedFilterLayout {
-                    // iPhone: the type menu sits on the top row; tags take
-                    // the full width beneath it.
-                    HStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        fractalTypeFilterMenu
-                    }
-                    tagFilterStrip
-                } else {
-                    // Tags wrap onto at most two rows on the left (scrolling
-                    // sideways only if two rows can't hold them); the
-                    // fractal-type menu stays pinned to the right.
-                    HStack(alignment: .top, spacing: 10) {
-                        tagFilterStrip
-                        fractalTypeFilterMenu
-                    }
-                }
+                tagFilterStrip
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -934,11 +848,6 @@ struct FractalGridView: View {
                      : "\(tag) will be removed from \(count) \(count == 1 ? "scene" : "scenes"). The scenes themselves are kept.")
             }
         }
-    }
-
-    /// iPhone is too narrow for the tags and the source/type controls side by side.
-    private var usesStackedFilterLayout: Bool {
-        usesPhoneLayout
     }
 
     /// Tags wrap onto at most two rows, scrolling sideways only if two rows

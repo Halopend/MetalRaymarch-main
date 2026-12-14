@@ -2927,10 +2927,28 @@ final class RenderSettings: @unchecked Sendable {
 
     /// Compose in screen space against the current renderer pose, even if a
     /// grab, orbit or keyframe has moved it since the last control refresh.
-    func rotateView(by delta: simd_quatf) -> simd_quatf {
+    func rotateView(by delta: simd_quatf, mode: OrbitMode = .origin) -> simd_quatf {
         withLock {
             dynamics.isViewRotating = true
             dynamics.sceneTransitionActive = false
+            if mode == .inPlace {
+                // The renderer adds the rail translation after the authored
+                // position. Remove it from the eye to pivot the visible pose.
+                let eye = _orbitCameraPosition - linearRailPositionLocked(from: .zero)
+                func turned(_ point: SIMD3<Float>) -> SIMD3<Float> {
+                    eye + delta.act(point - eye)
+                }
+                authored.geometry.position = turned(authored.geometry.position)
+                dynamics.targetPosition = turned(dynamics.targetPosition)
+                dynamics.velocityPosition = delta.act(dynamics.velocityPosition)
+                if playback.isAnimationPlaying {
+                    // The next batch rebuilds the live position from the base
+                    // plus travel. Pending pan belongs only to its spring target.
+                    let base = playback.animationBasePosition
+                    playback.viewTravel = turned(base + playback.viewTravel) - base
+                    playback.manualOffsetPosition = delta.act(playback.manualOffsetPosition)
+                }
+            }
             let rotation = (delta * authored.geometry.worldRotation).normalized
             authored.geometry.worldRotation = rotation
             dynamics.targetWorldRotation = rotation

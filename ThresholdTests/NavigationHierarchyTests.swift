@@ -99,7 +99,7 @@ struct NavigationHierarchyTests {
     @Test("Keyboard projection is stable preorder with ancestor paths")
     func keyboardProjection() {
         let hierarchy = makeHierarchy(
-            shapeSections: [.formula],
+            shapeSections: [.formula, .encyclopedia],
             musicSections: [.parameters]
         )
         let targets = hierarchy.flattenedKeyboardTargets()
@@ -108,7 +108,15 @@ struct NavigationHierarchyTests {
         #expect(targets.first(where: {
             $0.id == "input.\(MusicRailSection.parameters.rawValue)"
         })?.ancestorPath == [NavigationHierarchy.rootID(for: .input)])
-        #expect(targets.last?.id == "utility.settings")
+        #expect(targets.first(where: {
+            $0.id == AppRoute.shape(.encyclopedia).stableID
+        })?.ancestorPath == [NavigationHierarchy.rootID(for: .shape)])
+        // Settings is the final root. Preorder also includes each page below it.
+        let settings = [NavigationHierarchy.KeyboardTarget(id: "utility.settings", ancestorPath: [])]
+            + SettingsSubTab.visibleCases.map {
+                NavigationHierarchy.KeyboardTarget(id: AppRoute.settings($0).stableID, ancestorPath: ["utility.settings"])
+            }
+        #expect(Array(targets.suffix(settings.count)) == settings)
     }
 
     @Test("Keyboard traversal wraps independently of presentation")
