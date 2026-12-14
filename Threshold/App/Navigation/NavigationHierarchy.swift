@@ -190,7 +190,7 @@ struct NavigationHierarchy: Sendable {
         var utilities = [
             Node(
                 id: "utility.quickToggles",
-                title: "Quick Toggles",
+                title: AppRoute.quickToggles.title,
                 systemImage: "switch.2",
                 target: .route(.quickToggles),
                 rootPlacement: .utility,

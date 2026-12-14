@@ -82,7 +82,7 @@ extension ContentView {
         }
     }
 
-    // MARK: - Quick Toggles pane
+    // MARK: - Shortcut pane
 
     /// A standalone pane (selected from the section rail) holding a flat,
     /// scannable page of master on/off switches for feature categories whose
@@ -94,7 +94,7 @@ extension ContentView {
         let sections = quickToggleSections
         return ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 18) {
-                Label("Quick Toggles", systemImage: "switch.2")
+                Label(AppRoute.quickToggles.title, systemImage: "switch.2")
                     .font(.headline)
                 Text("Tap a tile to flip a feature on or off. Lit tiles are on. Each tile is resolved from the same semantic control catalog as radial and spatial controls.")
                     .font(.caption2)
@@ -442,7 +442,7 @@ extension ContentView {
                 set: { VisionSliderFocusSwitch.shared.enabled = $0 }
             ))
                 .font(.headline)
-            Text("Hides the surrounding window and navigation while you adjust a slider, keeping the active slider visible. The window returns when you release it. Also on Quick Toggles.")
+            Text("Hides the surrounding window and navigation while you adjust a slider, keeping the active slider visible. The window returns when you release it. Also available in the \(AppRoute.quickToggles.title) tab.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

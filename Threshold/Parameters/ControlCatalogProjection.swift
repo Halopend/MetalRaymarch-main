@@ -3,7 +3,7 @@ import Foundation
 struct ControlCatalogProjectionKey: Hashable, Sendable {
     let profile: PlatformProfile
     /// A concrete route for full/radial projections. `nil` projects a
-    /// presentation-wide surface such as Quick Toggles across all home routes.
+    /// presentation-wide surface such as Shortcut across all home routes.
     let route: AppRoute?
     let presentation: ControlPresentation
     let fractalType: FractalModelType

@@ -35,6 +35,12 @@ private struct ThresholdiOSRootView: View {
     @State private var isStartupCoverVisible = true
     private let controlsAnimation = MenuChrome.panelSpring
     @State private var windowSize: CGSize = .zero
+    // Explore's library selection, shared with ContentView through the same
+    // scene-storage keys, so the side bar can list and select its rows.
+    @SceneStorage("ContentView.exploreLibraryKind") private var exploreLibraryKindRaw = LibraryItemKind.scene.rawValue
+    @SceneStorage("ContentView.exploreLibraryCategory") private var exploreLibraryCategoryRaw: String?
+    @SceneStorage("ContentView.exploreLibraryTag") private var exploreLibraryTagRaw: String?
+    @AppStorage(SceneTagging.sidebarTagsDefaultsKey) private var sidebarTagsRaw = ""
     /// Counts taps on the artwork; the scene card fades when it changes.
     @State private var artworkTapCount = 0
 
@@ -106,17 +112,65 @@ private struct ThresholdiOSRootView: View {
     }
 
     private var sidebarHierarchy: NavigationHierarchy {
-        NavigationHierarchy.application(availability: .resolve(
+        let base = NavigationHierarchy.application(availability: .resolve(
             profile: appModel.platformProfile,
             allowsCustomScenes: true,
             includesGestureEditing: appModel.platformProfile.supports(.gestureEditing),
             includesMixedRealityScenes: MixedRealitySceneCatalogSettings.includesScenes
         ))
+        // The phone's bottom bar shows the top level only.
+        guard usesSidebarPopouts else { return base }
+        // The shared tree leaves Explore's second level to the presentation:
+        // here it is the library's rows, listed like any other workspace's.
+        let rows = librarySidebarRows
+        return NavigationHierarchy(roots: base.roots.map { root in
+            guard case .workspace(.explore) = root.target else { return root }
+            return NavigationHierarchy.Node(
+                id: root.id, title: root.title, systemImage: root.systemImage,
+                target: root.target, rootPlacement: root.rootPlacement,
+                children: rows.map { row in
+                    NavigationHierarchy.Node(
+                        id: row.selection.railNodeID, title: row.title, systemImage: row.icon,
+                        target: .workspace(.explore), rootPlacement: .workspace, children: []
+                    )
+                }
+            )
+        })
+    }
+
+    /// All, pinned tags and folders; Scenes then Animations.
+    private var librarySidebarRows: [LibrarySidebarRow] {
+        [LibraryItemKind.scene, .animation].flatMap { kind in
+            LibrarySidebarCatalog.section(
+                kind: kind,
+                index: appModel.library.index,
+                allItemCount: FractalGridView.catalogItemCount(kind: kind, presetManager: appModel.presetManager),
+                tagCategories: FractalGridView.tagCategories(
+                    kind: kind,
+                    sidebarTagsRaw: sidebarTagsRaw,
+                    presetManager: appModel.presetManager,
+                    animationManager: appModel.animationManager
+                )
+            ).rows
+        }
+    }
+
+    private var librarySelection: LibrarySidebarSelection {
+        .stored(kindRaw: exploreLibraryKindRaw, categoryRaw: exploreLibraryCategoryRaw,
+                tagRaw: exploreLibraryTagRaw, sidebarTagsRaw: sidebarTagsRaw)
     }
 
     /// Tapping the open top-level node closes it; any other node opens its
     /// pop-out.
     private func activateSidebarNode(_ node: NavigationHierarchy.Node) {
+        if let row = librarySidebarRows.first(where: { $0.selection.railNodeID == node.id }) {
+            exploreLibraryKindRaw = row.selection.kind.rawValue
+            exploreLibraryCategoryRaw = row.selection.storedCategory
+            exploreLibraryTagRaw = row.selection.sidebarTag
+            appModel.navigationStore.activate(.workspace(.explore))
+            setControlsVisible(true)
+            return
+        }
         let currentID = sidebarHierarchy.root(for: appModel.navigationStore.currentRoute)?.id
         if isShowingControls, currentID == node.id {
             setControlsVisible(false)
@@ -265,6 +319,7 @@ private struct ThresholdiOSRootView: View {
                         usesPopouts: usesSidebarPopouts,
                         viewportWidth: proxy.size.width,
                         isRailVisible: isStartupWorkDone && !isFormulaEditorPresented && !radialMenu.isPresented,
+                        selectedLibraryNodeID: librarySelection.railNodeID,
                         onActivate: activateSidebarNode
                     ) : nil
                 ))
@@ -601,6 +656,8 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
         /// Width of the viewport's safe area.
         let viewportWidth: CGFloat
         let isRailVisible: Bool
+        /// The library row on show under Explore.
+        let selectedLibraryNodeID: String
         let onActivate: (NavigationHierarchy.Node) -> Void
     }
 
@@ -675,6 +732,7 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                 ?? sidebar.hierarchy.workspaceRoots.first
             : nil
         let openChild = openRoot?.children.first { child in
+            if child.id == sidebar.selectedLibraryNodeID { return true }
             guard case .route(let route) = child.target else { return false }
             return store.canonical(route) == store.currentRoute
         }

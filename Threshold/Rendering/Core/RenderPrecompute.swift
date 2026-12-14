@@ -288,7 +288,7 @@ enum RenderPrecompute {
 /// while off the renderer marches as if strength were 0. A scene can also
 /// opt out on its own (`SceneQualityValues.coneMarchingEnabled`); either
 /// one being off disables it. Persisted and
-/// observable (Acceleration card + Quick Toggles); the render thread reads
+/// observable (Acceleration card + Shortcut tab); the render thread reads
 /// the plain `isEnabled` mirror.
 @Observable
 final class ConeMarchingSwitch {

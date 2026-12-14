@@ -1069,10 +1069,10 @@ class AppModel {
     /// Returns true when the Fractal > Render tab is already active.
     var isRenderMenuActiveHandler: (() -> Bool)?
 
-    /// Callback to navigate directly to the Quick Toggles tab.
+    /// Callback to navigate directly to the Shortcut tab.
     var openQuickTogglesHandler: (() -> Void)?
 
-    /// Returns true when the Quick Toggles tab is already active.
+    /// Returns true when the Shortcut tab is already active.
     var isQuickTogglesActiveHandler: (() -> Bool)?
 
     /// Callback to present the save preset sheet from the active content view.
@@ -1200,7 +1200,7 @@ class AppModel {
         toggleFractalMenuFromGesture(
             isRequestedTabAlreadyOpen: isQuickTogglesActiveHandler?() ?? false,
             openRequestedTab: openQuickTogglesHandler,
-            label: "Quick Toggles"
+            label: AppRoute.quickToggles.title
         )
     }
 

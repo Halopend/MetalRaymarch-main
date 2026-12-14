@@ -37,7 +37,7 @@
     }
 
     var currentTitle: String {
-      if isShowingQuickControls { return "Quick Toggles" }
+      if isShowingQuickControls { return AppRoute.quickToggles.title }
       if isShowingGestureMap { return "Gesture Map" }
       return navigation.currentBranch(in: hierarchy)?.title ?? "Spatial Controls"
     }

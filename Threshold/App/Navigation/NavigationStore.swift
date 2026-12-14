@@ -92,7 +92,7 @@ enum AppRoute: Codable, Hashable, Sendable {
         case .shape(let section): return section == .performance ? "Tuning" : section.title
         case .look(let section): return section.title
         case .quality(let section): return section.rawValue
-        case .quickToggles: return "Quick Toggles"
+        case .quickToggles: return "Shortcut"
         case .gestures: return "Gestures"
         case .settings(let section): return section.rawValue
         case .animationLibrary: return "Animation Library"

@@ -295,6 +295,7 @@ struct TransformationsSection: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                LiveStackWork(cache: cache)
             }
 
             if ops.isEmpty {
@@ -704,6 +705,19 @@ struct TransformationsSection: View {
                 transformTitle(kind.displayName, tagline: revealed ? kind.tagline
                                : "Complete its Learn lesson to edit this scene operation")
                 opMusicBadge(op, index: index)
+                if revealed { skippedNote(op.id) }
+            }
+        }
+    }
+
+    /// A step that changes nothing at its current values never reaches the GPU.
+    private func skippedNote(_ id: UUID) -> some View {
+        LiveTransformOperation(cache: cache, id: id) { op in
+            if op.isEnabled && SpaceWarpStackSimplifier.isSkipped(op) {
+                Label("No effect at this setting, so the renderer skips it", systemImage: "forward.end")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1872,6 +1886,21 @@ struct TransformationsSection: View {
 
 /// The grid and formatted slider values share the same live operation.
 /// Keep updates local so a drag never rebuilds the stack or its diagrams.
+/// What the whole stack costs as the GPU receives it, after skipped steps.
+private struct LiveStackWork: View {
+    let cache: ControlStateStore
+
+    var body: some View {
+        let _ = cache.spaceWarpPreviewRevision
+        let steps = SpaceWarpStackSimplifier.stepsPerSample(cache.spaceWarpStack)
+        Text(steps == 0 ? "No transform steps reach the renderer at these settings"
+             : "The renderer runs \(steps) transform steps top to bottom on every distance sample")
+            .font(.caption2)
+            .foregroundStyle(steps > 32 ? .orange : .secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct LiveTransformOperation<Content: View>: View {
     let cache: ControlStateStore
     let id: UUID

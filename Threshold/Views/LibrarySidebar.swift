@@ -31,6 +31,34 @@ enum LibrarySidebarSelection: Hashable, Sendable {
 
 }
 
+extension LibrarySidebarSelection {
+    /// Explore's selection as its three stored values (kind, folder path, tag).
+    /// A stored tag that is no longer pinned to the sidebar falls back to All.
+    static func stored(kindRaw: String, categoryRaw: String?, tagRaw: String?,
+                       sidebarTagsRaw: String) -> LibrarySidebarSelection {
+        let kind = LibraryItemKind(rawValue: kindRaw) ?? .scene
+        if let tagRaw, SceneTagging.contains(SceneTagging.decodeSidebarTags(sidebarTagsRaw), tag: tagRaw) {
+            return .tag(kind, tagRaw)
+        }
+        guard let categoryRaw, !categoryRaw.isEmpty else { return .all(kind) }
+        return .category(kind, path: categoryRaw.components(separatedBy: "/"))
+    }
+
+    var storedCategory: String? {
+        if case .category(_, let path) = self { return path.joined(separator: "/") }
+        return nil
+    }
+
+    /// Identifies this row where the library is presented as hierarchy nodes.
+    var railNodeID: String {
+        switch self {
+        case .all(let kind): return "library.\(kind.rawValue).all"
+        case .category(let kind, let path): return "library.\(kind.rawValue).folder.\(path.joined(separator: "/"))"
+        case .tag(let kind, let tag): return "library.\(kind.rawValue).tag.\(tag)"
+        }
+    }
+}
+
 /// A tag shown as a sidebar row, with how many items of the section carry it.
 struct LibraryTagCategory: Hashable, Sendable {
     let name: String

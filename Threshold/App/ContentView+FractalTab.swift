@@ -36,7 +36,7 @@ extension ContentView {
                     activeStaticSceneID: appModel.activeResetPreset?.id,
                     libraryStore: appModel.library,
                     librarySelection: exploreLibrarySelectionBinding,
-                    showsLibraryScopeMenu: !showsSectionRail,
+                    showsLibraryScopeMenu: !showsOuterNavigation,
                     usesListLayout: usesPortraitIPadLayout,
                     captureCurrentScene: { original in
                         var updated = FractalPreset.fromSettings(

@@ -112,18 +112,24 @@ actor TransformGroupPreviewRenderer {
         }
 
         let input = TransformGroupGrid.input
-        let bytes = input.count * MemoryLayout<SIMD3<Float>>.stride
-        guard let gpu, !Task.isCancelled,
-              let points = gpu.queue.device.makeBuffer(bytes: input, length: bytes, options: .storageModeShared),
+        let stride = MemoryLayout<SIMD3<Float>>.stride
+        guard let gpu, !Task.isCancelled else { return nil }
+        // Whole threadgroups only: the iOS Simulator's Metal device rejects
+        // `dispatchThreads` with a partial group. Pad the buffer so the
+        // overshoot threads write to slack that is never read back.
+        let groupWidth = gpu.pipeline.threadExecutionWidth
+        let groupCount = (input.count + groupWidth - 1) / groupWidth
+        guard let points = gpu.queue.device.makeBuffer(length: groupCount * groupWidth * stride,
+                                                       options: .storageModeShared),
               let command = gpu.queue.makeCommandBuffer(),
               let encoder = command.makeComputeCommandEncoder() else { return nil }
+        points.contents().copyMemory(from: input, byteCount: input.count * stride)
         encoder.setComputePipelineState(gpu.pipeline)
         encoder.setBytes(&stack, length: MemoryLayout<SpaceWarpStack>.stride, index: 0)
         encoder.setBuffer(points, offset: 0, index: 1)
         encoder.setBytes(&space, length: MemoryLayout<SIMD3<Float>>.stride, index: 2)
-        encoder.dispatchThreads(MTLSize(width: input.count, height: 1, depth: 1),
-                                threadsPerThreadgroup: MTLSize(width: gpu.pipeline.threadExecutionWidth,
-                                                                height: 1, depth: 1))
+        encoder.dispatchThreadgroups(MTLSize(width: groupCount, height: 1, depth: 1),
+                                     threadsPerThreadgroup: MTLSize(width: groupWidth, height: 1, depth: 1))
         encoder.endEncoding()
         let completed = await withCheckedContinuation { continuation in
             command.addCompletedHandler { continuation.resume(returning: $0.status == .completed) }
@@ -544,6 +550,16 @@ private struct TransformDetail: View {
             .padding(.top, 3)
             plot
             playback.disabled(grid.unchanged).opacity(grid.unchanged ? 0.4 : 1)
+            if !grid.unchanged && grid.collapsedPoint == nil {
+                // The stack warps the point being measured, not the surface.
+                Text("The grid shows where sample points go before the fractal is measured. Shapes shift the opposite way, and folds appear as copies.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 3)
+            }
         }
         .buttonStyle(PreviewButtonStyle())
         .padding(.bottom, 5)

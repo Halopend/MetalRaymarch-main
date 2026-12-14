@@ -288,12 +288,12 @@ struct ControlFinderDestination: Identifiable {
 
         // Workflow shortcuts
         ControlFinderDestination(
-            title: "Quick Toggles",
+            title: AppRoute.quickToggles.title,
             category: .workflow,
-            pathComponents: ["Workflow", "Quick Toggles"],
+            pathComponents: ["Workflow", AppRoute.quickToggles.title],
             description: "See important feature switches together in one scannable grid.",
             icon: "switch.2",
-            searchKeywords: ["switch", "enable", "disable", "effects", "space", "audio", "performance"],
+            searchKeywords: ["quick", "toggles", "switch", "enable", "disable", "effects", "space", "audio", "performance"],
             target: .route(.quickToggles)
         ),
         ControlFinderDestination(

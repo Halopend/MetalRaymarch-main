@@ -24,7 +24,7 @@ enum VisionSliderFocusSettings {
     static let defaultValue = true
 }
 
-/// Observable handle on the slider-fade setting for the Quick Toggles tile.
+/// Observable handle on the slider-fade setting for the Shortcut tile.
 /// Writes go to UserDefaults, which the views' `@AppStorage` copies observe.
 @Observable
 final class VisionSliderFocusSwitch {

@@ -115,6 +115,13 @@ struct ControlFinderDestinationTests {
 
     @Test("Search uses titles, descriptions, paths, and synonyms")
     func keywordSearch() {
+        for term in ["shortcut", "quick toggles"] {
+            let result = ControlFinderDestination.results(matching: term, on: .macOS).first
+            #expect(result?.target == .route(.quickToggles))
+            #expect(result?.title == "Shortcut")
+            #expect(result?.pathComponents == ["Workflow", "Shortcut"])
+        }
+
         for term in ["simplex", "simplices", "symmetries", "symmetry groups", "schlafli",
                      "group notation", "A3", "S4", "B3", "H3"] {
             let results = ControlFinderDestination.results(matching: term, on: .macOS)

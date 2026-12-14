@@ -56,11 +56,25 @@ enum SpaceWarpStackSimplifier {
             let op = ops[index]
             if enabledOnly && !op.isEnabled { continue }
             // In a +p₀ recurrence an identity child still carries the group's feedback.
-            let recurrence = op.groupID != nil && op.effectiveGroupMode == .mandelboxRecurrence
-            if !recurrence && isIdentity(op) { continue }
+            if isSkipped(op) { continue }
             if let last = indices.last, canDropAfter(ops[last], op) { continue }
             indices.append(index)
         }
+    }
+
+    /// The packed stack omits this step at its current values. The card for
+    /// the step says so, using the same test that removes it here.
+    static func isSkipped(_ op: SpaceWarpOpValue) -> Bool {
+        let recurrence = op.groupID != nil && op.effectiveGroupMode == .mandelboxRecurrence
+        return !recurrence && isIdentity(op)
+    }
+
+    /// Transform evaluations per distance sample for the stack the GPU runs:
+    /// enabled steps that survive simplification, times their group passes.
+    static func stepsPerSample(_ ops: [SpaceWarpOpValue]) -> Int {
+        var indices: [Int] = []
+        collectIndices(in: ops, enabledOnly: true, into: &indices)
+        return indices.reduce(0) { $0 + (ops[$1].groupID == nil ? 1 : ops[$1].effectiveGroupIterations) }
     }
 
     /// A full mirror fold is idempotent, abs(abs(p)) == abs(p), with unit DE.

@@ -231,14 +231,6 @@ struct ContentView: View {
         usesPhoneLayout
     }
 
-    /// Only the regular layout has the second-level rail, where Explore lists
-    /// its folders and pinned tags. Every other layout shows them in the
-    /// library's own folder menu instead.
-    var showsSectionRail: Bool {
-        showsOuterNavigation && !usesPopoutControls
-            && !usesPhoneWorkspaceLayout && !usesCompactWorkspaceLayout
-    }
-
     var usesPortraitIPadLayout: Bool {
         appModel.platformProfile.platform == .iPadOS
             && workspaceSize != .zero
@@ -956,10 +948,12 @@ struct ContentView: View {
             Divider()
 
             if isPrimaryWorkspaceSelection {
-                if activeWorkspaceRoot != .explore {
+                if activeWorkspaceRoot == .explore {
+                    phoneExploreTabs
+                } else {
                     phoneSectionTabs
-                    Divider()
                 }
+                Divider()
             }
 
             phoneWorkspaceTabs
@@ -1041,6 +1035,88 @@ struct ContentView: View {
             .padding(.vertical, 5)
         }
         .frame(minHeight: 48)
+    }
+
+    /// Explore's second level (All, pinned tags, folders; Scenes then
+    /// Animations) for the layouts without the side rail.
+    private var exploreLibraryRows: [LibrarySidebarRow] {
+        let index = appModel.library.index
+        return [LibraryItemKind.scene, .animation].flatMap { kind in
+            LibrarySidebarCatalog.section(
+                kind: kind,
+                index: index,
+                allItemCount: FractalGridView.catalogItemCount(kind: kind, presetManager: appModel.presetManager),
+                tagCategories: FractalGridView.tagCategories(
+                    kind: kind,
+                    sidebarTagsRaw: sidebarTagsRaw,
+                    presetManager: appModel.presetManager,
+                    animationManager: appModel.animationManager
+                )
+            ).rows
+        }
+    }
+
+    /// Long-hold on a pinned tag sends it back to the tag strip.
+    @ViewBuilder
+    private func exploreRowMenu(_ row: LibrarySidebarRow) -> some View {
+        if let tag = row.selection.sidebarTag {
+            Button {
+                removeSidebarTag(tag)
+            } label: {
+                Label("Remove from Sidebar", systemImage: "sidebar.left")
+            }
+        }
+    }
+
+    /// The phone's second-level row for Explore, styled as `phoneSectionTabs`.
+    private var phoneExploreTabs: some View {
+        let selection = exploreLibrarySelectionBinding.wrappedValue
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(exploreLibraryRows) { row in
+                    let isSelected = row.selection == selection
+                    Button {
+                        withMotionSensitiveAnimation(.easeInOut(duration: 0.16)) {
+                            exploreLibrarySelectionBinding.wrappedValue = row.selection
+                        }
+                    } label: {
+                        Label(row.title, systemImage: row.icon)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 38)
+                            .background(
+                                Capsule().fill(
+                                    isSelected
+                                        ? Color.accentColor.opacity(0.20)
+                                        : Color.secondary.opacity(0.08)
+                                )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .contextMenu { exploreRowMenu(row) }
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+        }
+        .frame(minHeight: 48)
+    }
+
+    /// The compact bar's second-level buttons for Explore.
+    @ViewBuilder
+    private var compactExploreButtons: some View {
+        let selection = exploreLibrarySelectionBinding.wrappedValue
+        ForEach(exploreLibraryRows) { row in
+            compactSectionButton(
+                title: row.title,
+                systemImage: row.icon,
+                isSelected: row.selection == selection
+            ) { exploreLibrarySelectionBinding.wrappedValue = row.selection }
+            .contextMenu { exploreRowMenu(row) }
+        }
     }
 
     private var phoneWorkspaceTabs: some View {
@@ -1156,7 +1232,9 @@ struct ContentView: View {
 
     private var compactSectionBar: some View {
         Group {
-            if usesPortraitIPadLayout && !usesPhoneWorkspaceLayout {
+            // Explore's folders and tags can outnumber a two-row grid, so it
+            // always takes the scrolling row.
+            if usesPortraitIPadLayout && !usesPhoneWorkspaceLayout && activeWorkspaceRoot != .explore {
                 VStack(spacing: 8) {
                     LazyVGrid(
                         columns: secondLevelColumns(for: activeWorkspaceNavigationNodes.count),
@@ -1177,25 +1255,32 @@ struct ContentView: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(activeWorkspaceNavigationNodes) { node in
-                            compactSectionButton(
-                                title: node.title,
-                                systemImage: node.systemImage,
-                                isSelected: isNavigationNodeSelected(node),
-                                isActive: isFilterActiveNode(node)
-                            ) { activateNavigationNode(node) }
+                        if activeWorkspaceRoot == .explore {
+                            compactExploreButtons
+                        } else {
+                            ForEach(activeWorkspaceNavigationNodes) { node in
+                                compactSectionButton(
+                                    title: node.title,
+                                    systemImage: node.systemImage,
+                                    isSelected: isNavigationNodeSelected(node),
+                                    isActive: isFilterActiveNode(node)
+                                ) { activateNavigationNode(node) }
+                            }
                         }
 
-                        Divider()
-                            .frame(height: 28)
+                        // The portrait iPad bar never lists the utilities.
+                        if !(usesPortraitIPadLayout && !usesPhoneWorkspaceLayout) {
+                            Divider()
+                                .frame(height: 28)
 
-                        ForEach(navigationHierarchy.utilityRoots) { node in
-                            compactSectionButton(
-                                title: node.title,
-                                systemImage: node.systemImage,
-                                isSelected: isNavigationNodeSelected(node),
-                                isActive: isFilterActiveNode(node)
-                            ) { activateNavigationNode(node) }
+                            ForEach(navigationHierarchy.utilityRoots) { node in
+                                compactSectionButton(
+                                    title: node.title,
+                                    systemImage: node.systemImage,
+                                    isSelected: isNavigationNodeSelected(node),
+                                    isActive: isFilterActiveNode(node)
+                                ) { activateNavigationNode(node) }
+                            }
                         }
                     }
                     .padding(.horizontal, 2)
@@ -1251,7 +1336,7 @@ struct ContentView: View {
                 compactUtilityButton("Find", systemImage: AppIcons.magnifyingglass) {
                     presentControlFinder()
                 }
-                compactUtilityButton("Quick Toggles", systemImage: "switch.2", isEmphasized: true) {
+                compactUtilityButton(AppRoute.quickToggles.title, systemImage: "switch.2", isEmphasized: true) {
                     withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
                         appModel.navigationStore.select(.quickToggles)
                     }
@@ -1696,7 +1781,7 @@ struct ContentView: View {
     }
 
     /// Utility entries that get a standing accent tint in the rail so people
-    /// notice them: Quick Toggles in orange, Gestures in purple.
+    /// notice them: Shortcut in orange, Gestures in purple.
     private func utilityEmphasis(for node: NavigationHierarchy.Node) -> Color? {
         switch node.target {
         case .route(.quickToggles): return .orange
@@ -1936,7 +2021,7 @@ struct ContentView: View {
         }
     }
 
-    /// Navigate from a Quick Toggles tile to the catalog-authored full-controls
+    /// Navigate from a Shortcut tile to the catalog-authored full-controls
     /// destination through the same canonical route reducer as every other
     /// presentation.
     func openQuickToggleRoute(_ route: AppRoute) {

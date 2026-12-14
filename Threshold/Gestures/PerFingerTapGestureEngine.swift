@@ -219,7 +219,7 @@ enum PerFingerTapAction: Int32, CaseIterable, Codable, Hashable, Sendable {
         case .toggleAnimationPlayer: return "Toggle Video Playback"
         case .openShapeMenu: return "Open Shape Menu"
         case .openRenderMenu: return "Open Render Menu"
-        case .openQuickToggles: return "Open Quick Toggles"
+        case .openQuickToggles: return "Open Shortcut"
         }
     }
 

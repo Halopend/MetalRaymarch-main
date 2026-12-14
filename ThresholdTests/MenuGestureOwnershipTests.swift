@@ -206,7 +206,7 @@ struct MenuGestureOwnershipTests {
         tapEngine.rightHandActions = GestureDefaults.perFingerTapRightActions
         tapEngine.activateThreshold = GestureDefaults.perFingerTapActivateThreshold
         tapEngine.releaseThreshold = GestureDefaults.perFingerTapReleaseThreshold
-        // Deliberately diverge from the recovery hold so Quick Toggles would
+        // Deliberately diverge from the recovery hold so Open Shortcut would
         // otherwise leak several frames after Toggle Menu has already fired.
         tapEngine.holdDuration = 0.14
         tapEngine.cooldown = GestureDefaults.perFingerTapCooldown
