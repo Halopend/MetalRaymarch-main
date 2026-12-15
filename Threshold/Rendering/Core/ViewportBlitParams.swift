@@ -14,7 +14,7 @@ struct ViewportBlitParams {
     /// x = enabled window radius (0 means off), y = strength,
     /// z = threshold, w = softness.
     var edge: SIMD4<Float> = .zero
-    /// x = enabled, y = blend amount, z = kernel dimension, w = unused.
+    /// x = enabled, y = blend amount, z = kernel dimension, w = mono edge smoothing.
     var convolution: SIMD4<Float> = .zero
     var kernel0: SIMD4<Float> = .zero
     var kernel1: SIMD4<Float> = .zero
@@ -23,6 +23,12 @@ struct ViewportBlitParams {
     var kernel4: SIMD4<Float> = .zero
     var kernel5: SIMD4<Float> = .zero
     var kernel6: SIMD4<Float> = .zero
+
+    // Slot 33 follows the 25 convolution coefficients in the shared buffer.
+    var edgeAA: Float {
+        get { kernel6.y }
+        set { kernel6.y = newValue }
+    }
 
     /// The scene's uniforms for a frame whose outline a later pass draws.
     /// The tuning values go too: the scene no longer reads them, and left in
@@ -45,6 +51,6 @@ struct ViewportBlitParams {
         kernel3 = SIMD4(padded[12], padded[13], padded[14], padded[15])
         kernel4 = SIMD4(padded[16], padded[17], padded[18], padded[19])
         kernel5 = SIMD4(padded[20], padded[21], padded[22], padded[23])
-        kernel6 = SIMD4(padded[24], 0, 0, 0)
+        kernel6.x = padded[24]
     }
 }

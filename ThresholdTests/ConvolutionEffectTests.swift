@@ -116,7 +116,7 @@ struct ConvolutionEffectTests {
         #expect(effect.taps.map(\.weight) == scaled)
         let program = ConvolutionTapProgram(effect)
         #expect(program?.params == ConvolutionTapParams(blend: 1, count: 4, combine: 1))
-        #expect(MemoryLayout<ConvolutionTapParams>.stride == 12)
+        #expect(MemoryLayout<ConvolutionTapParams>.stride == 24)
     }
 
     @Test("Scenes saved before the new fields load unchanged, and unused fields are not written")
@@ -133,6 +133,9 @@ struct ConvolutionEffectTests {
         modern.setSymmetric(true)
         modern.normalizeWeights = true
         modern.combine = .brightest
+        modern.sampleSpacing = 1.5
+        modern.smoothing = 0.35
+        modern.antiAliasing = 0.8
         #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: encoder.encode(modern)) == modern)
         let future = #"{"enabled":true,"kernelSize":3,"kernelText":"1","strength":1,"combine":"median"}"#
         #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(future.utf8)).combine == .sum)
@@ -303,6 +306,39 @@ struct ConvolutionEffectTests {
         func at(_ x: Int, _ y: Int) -> Float {
             pixels[min(max(y, 0), size - 1) * size + min(max(x, 0), size - 1)]
         }
+
+        // An asymmetric compact kernel must move by a fractional texel.
+        var shift = ConvolutionEffect(enabled: true, strength: 1, kernelSize: 3,
+                                      kernelText: "0 0 0 0 0 1 0 0 0")
+        shift.sampleSpacing = 1.5
+        let shifted = try await render(shift)
+        #expect(abs(shifted[0] - (at(1, 0) + at(2, 0)) / 2) < 0.002)
+
+        // For a single unit tap at the corner, clamp-to-edge makes the
+        // expected bilinear weights separable for both sampling controls.
+        var identity = ConvolutionEffect(enabled: true, strength: 1, kernelSize: 1, kernelText: "1")
+        for smoothing in [true, false] {
+            identity.smoothing = smoothing ? 1 : 0
+            identity.antiAliasing = smoothing ? 0 : 1
+            let image = try await render(identity)
+            let t: Float = smoothing ? 0.25 : 0.125
+            let cross = at(1, 0) + at(0, 1)
+            let expected = cross * t * (1 - t) + at(1, 1) * t * t
+            #expect(abs(image[0] - expected) < 0.002)
+        }
+
+        var sharpen = ConvolutionEffect.sharpen
+        sharpen.strength = 1
+        for mode in [ConvolutionEffect.Combine.brightest, .darkest] {
+            sharpen.combine = mode
+            #expect(sharpen.taps.count == 5)
+            let image = try await render(sharpen)
+            let neighbors = [at(1, 1), at(0, 1), at(2, 1), at(1, 0), at(1, 2)]
+            let expected = mode == .brightest ? neighbors.max()! : neighbors.min()!
+            #expect(abs(image[size + 1] - expected) < 0.002)
+        }
+        sharpen.combine = .sum
+        #expect(sharpen.resolvedWeights == [0, -1, 0, -1, 5, -1, 0, -1, 0])
 
         var sum = ConvolutionEffect(enabled: true, strength: 0.75, kernelSize: 3,
                                     kernelText: "0.5 -1 0.25 -1 3.5 -1 0 -1 0.75")

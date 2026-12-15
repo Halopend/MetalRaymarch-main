@@ -80,7 +80,7 @@ enum ParameterRangeOverrides {
     /// Controls whose built-in range is a hard limit: GPU loop counts and
     /// budgets that can hang or exhaust the GPU, Vision Pro comfort limits,
     /// and timers that must stay positive. Their values never leave the
-    /// built-in range (or a min/max override that widens it).
+    /// built-in range, even with a saved override from an earlier version.
     static let hardLimitedIDs: Set<String> = [
         ControlCatalog.colorMix.id,
         ControlCatalog.sphereProjectionBlend.id,
@@ -109,6 +109,12 @@ enum ParameterRangeOverrides {
         ControlCatalog.resolutionScale.id,
         ControlCatalog.cellShadingLevels.id,
         ControlCatalog.edgeWindowRadius.id,
+        ControlCatalog.edgeStrength.id,
+        ControlCatalog.edgeThreshold.id,
+        ControlCatalog.edgeSoftness.id,
+        ControlCatalog.edgeSampleSpacing.id,
+        ControlCatalog.edgeSmoothing.id,
+        ControlCatalog.edgeAntiAliasing.id,
         ControlCatalog.linearRailMultiplier.id,
         ControlCatalog.safetyBubbleRadius.id,
         ControlCatalog.safetyBubbleMixedRadius.id,
@@ -128,28 +134,18 @@ enum ParameterRangeOverrides {
         min(-extendedMagnitude, base.lowerBound)...max(extendedMagnitude, base.upperBound)
     }
 
-    /// The range value layers should clamp to for `id`. A safety-limited
-    /// control keeps `base`, widened by any min/max override; narrowing a
-    /// slider gives it finer travel, it does not stop gestures, music or
-    /// saved scenes from using the built-in range. Every other control may
-    /// go anywhere within `extendedMagnitude`, as its slider can by zooming out.
+    /// A previously saved slider override cannot expand a hard cap.
     static func clampRange(for id: String, default base: ClosedRange<Float>) -> ClosedRange<Float> {
-        guard hardLimitedIDs.contains(id) else {
-            let wide = extendedRange(including: Double(base.lowerBound)...Double(base.upperBound))
-            return Float(wide.lowerBound)...Float(wide.upperBound)
-        }
-        guard let override = snapshot.withLock({ $0.isEmpty ? nil : $0[id] }) else { return base }
-        return clampRange(base, widenedBy: override)
+        guard !isHardLimited(id) else { return base }
+        let wide = extendedRange(including: Double(base.lowerBound)...Double(base.upperBound))
+        return Float(wide.lowerBound)...Float(wide.upperBound)
     }
 
     /// Formula parameters have no catalog entry. Whole-number steps mark
     /// counts (iterations, folds), which keep their range as a hard limit.
     static func clampRange(forFormula id: String, default base: ClosedRange<Float>,
                            step: Float) -> ClosedRange<Float> {
-        if step >= 1, step == step.rounded() {
-            guard let override = snapshot.withLock({ $0.isEmpty ? nil : $0[id] }) else { return base }
-            return clampRange(base, widenedBy: override)
-        }
+        if step >= 1, step == step.rounded() { return base }
         let wide = extendedRange(including: Double(base.lowerBound)...Double(base.upperBound))
         return Float(wide.lowerBound)...Float(wide.upperBound)
     }

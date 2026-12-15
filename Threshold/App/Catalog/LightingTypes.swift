@@ -268,6 +268,9 @@ struct EdgeDetectionEffect: LightingEffect {
     var threshold: Float = 0.12
     var softness: Float = 0.08
     var windowRadius: Int = 1
+    var sampleSpacing: Float = 1
+    var smoothing: Float = 0.5
+    var antiAliasing: Float = 0
 
     var isActive: Bool {
         enabled && strength > Self.activationEpsilon
@@ -297,6 +300,9 @@ struct EdgeDetectionEffect: LightingEffect {
         softness = ControlCatalog.edgeSoftness.clamp(softness)
         let radius = ControlCatalog.edgeWindowRadius.clamp(Float(windowRadius))
         windowRadius = Int(radius.rounded())
+        sampleSpacing = ControlCatalog.edgeSampleSpacing.clamp(sampleSpacing)
+        smoothing = ControlCatalog.edgeSmoothing.clamp(smoothing)
+        antiAliasing = ControlCatalog.edgeAntiAliasing.clamp(antiAliasing)
         if !enabled || strength <= Self.activationEpsilon {
             enabled = false
             strength = 0
@@ -309,6 +315,22 @@ struct EdgeDetectionEffect: LightingEffect {
 
     static var outline: EdgeDetectionEffect {
         EdgeDetectionEffect(enabled: true, strength: 0.8, threshold: 0.10, softness: 0.06, windowRadius: 1)
+    }
+}
+
+extension EdgeDetectionEffect {
+    // Scenes saved before the centered filter use its original tap positions.
+    init(from decoder: Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try values.decode(Bool.self, forKey: .enabled)
+        strength = try values.decode(Float.self, forKey: .strength)
+        threshold = try values.decode(Float.self, forKey: .threshold)
+        softness = try values.decode(Float.self, forKey: .softness)
+        windowRadius = try values.decode(Int.self, forKey: .windowRadius)
+        sampleSpacing = try values.decodeIfPresent(Float.self, forKey: .sampleSpacing) ?? sampleSpacing
+        smoothing = try values.decodeIfPresent(Float.self, forKey: .smoothing) ?? smoothing
+        antiAliasing = try values.decodeIfPresent(Float.self, forKey: .antiAliasing) ?? antiAliasing
     }
 }
 
@@ -346,6 +368,9 @@ struct ConvolutionEffect: LightingEffect {
     /// can be typed without changing overall brightness.
     var normalizeWeights: Bool = false
     var combine: Combine = .sum
+    var sampleSpacing: Float = 1
+    var smoothing: Float = 0
+    var antiAliasing: Float = 0
 
     var primaryValue: Float {
         get { strength }
@@ -367,9 +392,10 @@ struct ConvolutionEffect: LightingEffect {
         enabled && strength > Self.activationEpsilon && parsedKernel.isValid
     }
 
-    /// False while the kernel fits the fixed blit parameters.
+    /// Custom sampling uses the same fractional taps at every kernel size.
     var usesTapList: Bool {
         kernelSize > Self.maxCompactKernelDimension || combine != .sum
+            || sampleSpacing != 1 || smoothing != 0 || antiAliasing != 0
     }
 
     mutating func setStrength(_ value: Float) {
@@ -379,6 +405,9 @@ struct ConvolutionEffect: LightingEffect {
 
     mutating func normalize() {
         strength = min(1.0, max(0.0, strength.isFinite ? strength : 0.0))
+        sampleSpacing = min(2, max(0.5, sampleSpacing.isFinite ? sampleSpacing : 1))
+        smoothing = min(1, max(0, smoothing.isFinite ? smoothing : 0))
+        antiAliasing = min(1, max(0, antiAliasing.isFinite ? antiAliasing : 0))
         if !Self.supportedKernelSizes.contains(kernelSize) { kernelSize = 3 }
         if kernelText.count > Self.maxKernelTextLength {
             kernelText = String(kernelText.prefix(Self.maxKernelTextLength))
@@ -442,6 +471,7 @@ struct ConvolutionEffect: LightingEffect {
 extension ConvolutionEffect {
     private enum CodingKeys: String, CodingKey {
         case enabled, strength, kernelSize, kernelText, symmetric, normalizeWeights, combine
+        case sampleSpacing, smoothing, antiAliasing
     }
 
     /// Scenes saved before a field existed load with its default.
@@ -454,6 +484,9 @@ extension ConvolutionEffect {
         kernelText = try container.decodeIfPresent(String.self, forKey: .kernelText) ?? kernelText
         symmetric = try container.decodeIfPresent(Bool.self, forKey: .symmetric) ?? symmetric
         normalizeWeights = try container.decodeIfPresent(Bool.self, forKey: .normalizeWeights) ?? normalizeWeights
+        sampleSpacing = try container.decodeIfPresent(Float.self, forKey: .sampleSpacing) ?? sampleSpacing
+        smoothing = try container.decodeIfPresent(Float.self, forKey: .smoothing) ?? smoothing
+        antiAliasing = try container.decodeIfPresent(Float.self, forKey: .antiAliasing) ?? antiAliasing
         // A combine written by a later version reads as the default.
         combine = (try? container.decodeIfPresent(Combine.self, forKey: .combine)) ?? combine
     }
@@ -467,6 +500,9 @@ extension ConvolutionEffect {
         // Written only when set, so scenes that do not use them keep their bytes.
         if symmetric { try container.encode(symmetric, forKey: .symmetric) }
         if normalizeWeights { try container.encode(normalizeWeights, forKey: .normalizeWeights) }
+        if sampleSpacing != 1 { try container.encode(sampleSpacing, forKey: .sampleSpacing) }
+        if smoothing != 0 { try container.encode(smoothing, forKey: .smoothing) }
+        if antiAliasing != 0 { try container.encode(antiAliasing, forKey: .antiAliasing) }
         if combine != .sum { try container.encode(combine, forKey: .combine) }
     }
 }
@@ -705,6 +741,14 @@ extension ConvolutionEffect {
         var weight: Float
     }
 
+    /// Sharpen and outline can have a positive center surrounded entirely
+    /// by negative weights. Ignoring those neighbors would return the input.
+    static func usesFlatFootprint(_ kernel: ParsedKernel) -> Bool {
+        guard kernel.isValid, kernel.values[kernel.values.count / 2] > 0 else { return false }
+        return kernel.values.contains { $0 < 0 }
+            && !kernel.values.enumerated().contains { $0.offset != kernel.values.count / 2 && $0.element > 0 }
+    }
+
     /// The weights the renderer applies. A summed kernel is divided by its
     /// total when normalizing (unless the total is zero). A brightest/darkest
     /// kernel is scaled so its largest weight is 1: there the weights only
@@ -716,6 +760,7 @@ extension ConvolutionEffect {
             divisor = normalize ? kernel.values.reduce(0, +) : 1
             guard abs(divisor) > 1e-6 else { return kernel.values }
         } else {
+            if usesFlatFootprint(kernel) { return kernel.values.map { $0 == 0 ? 0 : 1 } }
             // Only a positive largest weight can be scaled to 1; with none,
             // no tap contributes.
             divisor = kernel.values.max() ?? 0

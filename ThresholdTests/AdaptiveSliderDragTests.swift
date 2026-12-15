@@ -1,9 +1,59 @@
-import CoreGraphics
+import SwiftUI
 import Testing
 @testable import Threshold
 
 @Suite("Slider zoom drag")
 struct SliderZoomDragTests {
+    @Test("The sensitivity cue requires an enabled gesture and room to zoom")
+    func sensitivityEligibility() {
+        #expect(!SliderZoomDrag.supportsZoom(enabled: false, span: 1, step: nil, canExtend: true))
+        #expect(SliderZoomDrag.supportsZoom(enabled: true, span: 1, step: nil, canExtend: true))
+        #expect(!SliderZoomDrag.supportsZoom(enabled: true, span: 1, step: nil, canExtend: false))
+        #expect(!SliderZoomDrag.supportsZoom(enabled: true, span: 2, step: 1, canExtend: false))
+        #expect(!SliderZoomDrag.supportsZoom(enabled: true, span: 9, step: 1, canExtend: true))
+        #expect(!SliderZoomDrag.supportsZoom(enabled: true, span: 1, step: 0.01, canExtend: true))
+    }
+
+    @Test("Transform blend limits match the shader and preserve open strengths")
+    func transformStrengthLimits() {
+        let blends: Set<SpaceWarpKind> = [
+            .mirror, .boxFold, .sphereFold, .inversion, .kaleidoscope, .circle, .shells,
+            .scaleRepeat, .coxeter, .planeFold, .mengerFold, .tiling, .offsetFold,
+            .icosahedralCut, .translate
+        ]
+        for kind in SpaceWarpKind.allCases {
+            #expect(kind.mixesByStrength == blends.contains(kind))
+            if blends.contains(kind) {
+                #expect(kind.strengthRange == 0...1)
+                #expect(kind.sliderStrength(2) == 1)
+                #expect(kind.sliderStrength(-1) == 0)
+            }
+        }
+        #expect(SpaceWarpKind.scale.sliderStrength(-4) == -4)
+        #expect(SpaceWarpKind.ripple.sliderStrength(3) == 3)
+        #expect(SpaceWarpKind.juliaStep.sliderStrength(16.8) == 16)
+        #expect(SpaceWarpKind.juliaStep.sliderStrength(3.6) == 4)
+        #expect(SpaceWarpKind.kaleidoscope.isDiscreteParameter(1))
+        #expect(!SpaceWarpKind.kaleidoscope.isDiscreteParameter(2))
+    }
+
+    @Test("Transform sliders respect one-sided and dependent limits")
+    func transformParameterLimits() throws {
+        #expect(SpaceWarpKind.twist.sliderStrength(-1) == 0)
+        var sphere = SpaceWarpOpValue(kind: .sphereFold)
+        sphere.p1 = 2
+        let outer = try #require(sphere.kind.params.first { $0.slot == 2 })
+        #expect(sphere.parameterSliderRange(outer).lowerBound == 2.01)
+        #expect(sphere.sliderParameter(8, spec: outer) == 8)
+        var box = SpaceWarpOpValue(kind: .mandelboxStep)
+        box.axis.x = 2
+        let inner = try #require(box.kind.params.first { $0.slot == 2 })
+        #expect(box.sliderParameter(5, spec: inner) == 1.98)
+        let shells = SpaceWarpOpValue(kind: .compressionShells)
+        let core = try #require(shells.kind.params.first { $0.slot == 3 })
+        #expect(shells.sliderParameter(1, spec: core) == 0.95)
+    }
+
     private let width: CGFloat = 200
     private let unit: ClosedRange<Double> = 0...1
 
@@ -26,6 +76,20 @@ struct SliderZoomDragTests {
     }
 
     private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-6 }
+
+    @Test("The render scale notch follows 50% of the budget, including thumb insets")
+    func renderScaleNotch() {
+        let rect = CGRect(x: 0, y: 0, width: 222, height: 24)
+        let scale = Double(QualityConfig.halfResolutionScale)
+        let full = Double(QualityConfig.minimumResolutionScale)...Double(QualityConfig.maximumResolutionScale)
+        let ticks = SliderZoomTicks(full: full, window: full, inset: 11, notch: scale)
+        let expected = 11 + 200 * (scale - full.lowerBound) / (full.upperBound - full.lowerBound)
+        #expect(abs(ticks.path(in: rect).boundingRect.midX - expected) < 0.01)
+        #expect(SliderZoomTicks(full: full, window: full).path(in: rect).isEmpty)
+        let zoomed = (scale - 0.1)...(scale + 0.1)
+        let marker = SliderZoomTicks(full: full, window: zoomed, inset: 11, notch: scale)
+        #expect(marker.path(in: rect).contains(CGPoint(x: 111, y: 18.5)))
+    }
 
     @Test("A grab on the thumb holds the value; a grab elsewhere jumps to it")
     func grab() {
@@ -96,10 +160,13 @@ struct SliderZoomDragTests {
 
     @Test("Zoom is off while the whole range must show")
     func zoomSuspended() {
-        var drag = makeDrag(window: 0.25...0.75, allowsZoom: false)
+        var drag = makeDrag(window: 0.25...0.75, limit: -2...2, allowsZoom: false)
         #expect(drag.window == unit)
         sweep(&drag, from: CGPoint(x: 100, y: 0), to: CGPoint(x: 100, y: -120))
         #expect(!drag.isZoomed)
+        sweep(&drag, from: CGPoint(x: 100, y: -120), to: CGPoint(x: 250, y: -120))
+        #expect(drag.window == unit)
+        #expect(drag.value == 1)
     }
 
     @Test("A stepped slider keeps at least eight steps across the track")

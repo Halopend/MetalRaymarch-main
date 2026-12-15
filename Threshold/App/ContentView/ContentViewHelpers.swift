@@ -155,6 +155,9 @@ private struct ParameterSliderInteractionKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    @Entry var sliderSensitivityEnabled: Bool = true
+    @Entry var sliderMinimum: Float? = nil
+
     var onParameterSliderInteraction: @Sendable @MainActor () -> Void {
         get { self[ParameterSliderInteractionKey.self] }
         set { self[ParameterSliderInteractionKey.self] = newValue }
@@ -302,6 +305,8 @@ struct SliderCompanion: ViewModifier {
 struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: BinaryFloatingPoint {
     @Environment(\.sliderCompanionID) private var companionID
     @Environment(\.parameterSliderPreview) private var preview
+    @Environment(\.sliderMinimum) private var sliderMinimum
+    @Environment(\.sliderSensitivityEnabled) private var sensitivityEnabled
     @Environment(\.menuAdjustmentActions) private var menuActions
     @Environment(\.onParameterSliderInteraction) private var onSliderInteraction
     @Environment(\.scenePhase) private var scenePhase
@@ -344,6 +349,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     /// Off for sliders whose travel is a fixed position scale rather than a
     /// parameter range.
     var allowsRangeOverride = true
+    private let notch: Value?
     /// Only ordinary drags snap. Zoom, typed values and accessibility adjustments stay precise.
     private let dragSnap: ((Value) -> Value)?
 
@@ -353,6 +359,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
          rangeKey: String? = nil, entry: ParameterValueEntry? = nil,
          showsValue: Bool = true, valueWidth: CGFloat? = 44,
          allowsRangeOverride: Bool = false,
+         notch: Value? = nil,
          dragSnap: ((Value) -> Value)? = nil,
          onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
         self._value = value
@@ -368,6 +375,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         self.entry = entry
         self.showsValue = showsValue
         self.valueWidth = valueWidth
+        self.notch = notch
         self.dragSnap = dragSnap
         self.allowsRangeOverride = allowsRangeOverride
     }
@@ -391,7 +399,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     }
 
     private var effectiveDoubleRange: ClosedRange<Double> {
-        tools.effectiveRange(for: resolvedRangeKey, default: defaultRange)
+        tools.effectiveRange(for: resolvedRangeKey, default: defaultRange, minimum: sliderMinimum)
     }
 
     private var effectiveRange: ClosedRange<Value> {
@@ -416,21 +424,43 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
 
     /// Zoom is set aside while the minimum and maximum fields are showing:
     /// those edit the slider's whole range, so the track shows all of it.
-    private var allowsZoom: Bool { resolvedRangeKey == nil || !tools.showsRanges }
+    private var allowsZoom: Bool {
+        guard resolvedRangeKey == nil || !tools.showsRanges else { return false }
+        let full = effectiveDoubleRange
+        return SliderZoomDrag.supportsZoom(enabled: sensitivityEnabled,
+                                           span: full.upperBound - full.lowerBound,
+                                           step: step.map { Double($0) }, canExtend: extendsBeyondRange)
+    }
+
+    private var sensitivityHint: Text {
+        Text("Drag up for finer adjustments or down for coarser adjustments.")
+    }
+
+    @ViewBuilder private var sensitivityIndicator: some View {
+        if allowsZoom {
+            Image(systemName: "arrow.up.and.down")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(isEditing ? Color.accentColor : Color.secondary)
+                .help(sensitivityHint)
+                .accessibilityHidden(true)
+        }
+    }
 
     /// False for sliders whose range is a hard limit: safety-limited
     /// controls, whole-number counts, and fixed position scales. The rest can
     /// zoom out past their range and take values beyond it.
     private var extendsBeyondRange: Bool {
-        guard allowsRangeOverride, entry?.allowsRangeOverride ?? true else { return false }
-        if let step, Double(step) >= 1, Double(step) == Double(step).rounded() { return false }
+        guard sensitivityEnabled, step == nil, allowsRangeOverride, entry?.allowsRangeOverride ?? true else { return false }
         return !ParameterRangeOverrides.isHardLimited(rangeKey ?? musicTargetID)
     }
 
     /// Where this slider's value may go.
     private var zoomLimit: ClosedRange<Double> {
         let full = effectiveDoubleRange
-        return extendsBeyondRange ? ParameterRangeOverrides.extendedRange(including: full) : full
+        guard extendsBeyondRange else { return full }
+        let wide = ParameterRangeOverrides.extendedRange(including: full)
+        guard let sliderMinimum else { return wide }
+        return max(Double(sliderMinimum), wide.lowerBound)...wide.upperBound
     }
 
     /// What the track spans right now: the zoom, moved along if the value has
@@ -519,7 +549,8 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     }
 
     private func zoomTicks(for window: ClosedRange<Double>) -> some View {
-        SliderZoomTicks(full: effectiveDoubleRange, window: window, inset: Self.thumbInset)
+        SliderZoomTicks(full: effectiveDoubleRange, window: window, inset: Self.thumbInset,
+                        notch: notch.map { Double($0) })
             .fill(Color.primary.opacity(0.55))
             // Showing the range fields zooms out: the marks draw together.
             .animation(.easeOut(duration: 0.25), value: allowsZoom)
@@ -549,8 +580,10 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             }
             #else
             HStack(spacing: 8) {
+                sensitivityIndicator
                 VStack(spacing: 2) {
                     nativeSlider
+                        .accessibilityHint(allowsZoom ? sensitivityHint : Text(""))
                     zoomRow
                     rangeBoundsRow
                 }
@@ -577,7 +610,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             preview != nil && isEditing ? [controlID: bounds] : [:]
         }
         .onAppear {
-            if zoomWindow == nil { zoomWindow = SliderZoomStore.shared.window(for: zoomKey) }
+            if extendsBeyondRange, zoomWindow == nil { zoomWindow = SliderZoomStore.shared.window(for: zoomKey) }
         }
         .onDisappear { editingChanged(false) }
         .onChange(of: scenePhase) { _, phase in
@@ -673,6 +706,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         let fraction = CGFloat(min(1, max(0, (value - range.lowerBound) /
             max(Value.leastNonzeroMagnitude, range.upperBound - range.lowerBound))))
         return HStack(spacing: 6) {
+            sensitivityIndicator
             if let icon {
                 Image(systemName: icon).font(.caption).foregroundStyle(.secondary)
             }
@@ -730,6 +764,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
                 makeDrag: { point, width in makeZoomDrag(grabbedAt: point, trackWidth: width) },
                 onDragChanged: { drag, location in apply(drag, at: location) }
             )
+            .accessibilityHint(allowsZoom ? sensitivityHint : Text(""))
         }
         .alert(title ?? "Value", isPresented: $isEnteringValue) {
             TextField("Value", text: $entryText)
@@ -1049,7 +1084,7 @@ struct CompactValueSlider: View {
     /// Built from the English title, which is why `title` is never translated
     /// in place: the readout shows `title.localizedDisplay`.
     private var rangeKey: String? {
-        guard allowsRangeOverride else { return nil }
+        guard allowsRangeOverride, step == nil else { return nil }
         return "\(rangeTitle ?? title)|\(Double(range.lowerBound))...\(Double(range.upperBound))"
     }
 

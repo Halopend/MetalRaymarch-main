@@ -92,7 +92,41 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     var axisLabel: String { descriptor.axisLabel }
     var axisRange: ClosedRange<Float> { descriptor.axisRange }
     var defaultStrength: Float { descriptor.defaultStrength }
+    /// These operations interpolate with saturate(strength) in FractalCommon.h.
+    /// The remaining strengths are factors, angles, powers or iteration counts.
+    var mixesByStrength: Bool {
+        switch self {
+        case .mirror, .boxFold, .planeFold, .kaleidoscope, .coxeter, .icosahedralCut,
+             .mengerFold, .offsetFold, .sphereFold, .inversion, .circle, .shells,
+             .scaleRepeat, .tiling, .translate:
+            return true
+        case .twist, .bend, .ripple, .scale, .mandelboxStep, .compressionShells,
+             .rotate, .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
+             .mandelbulbStep:
+            return false
+        }
+    }
+
     var strengthRange: ClosedRange<Float> { descriptor.strengthRange }
+
+    var strengthMinimum: Float? {
+        switch self {
+        case .twist, .bend, .ripple, .compressionShells: return 0
+        default: return nil
+        }
+    }
+
+    func isDiscreteParameter(_ slot: Int) -> Bool {
+        (self == .coxeter && slot <= 2) || (self == .kaleidoscope && slot == 1)
+    }
+
+    /// Clamp the displayed value of older scenes without rewriting them on load.
+    func sliderStrength(_ value: Float) -> Float {
+        if let strengthMinimum { return max(strengthMinimum, value) }
+        if mixesByStrength { return min(1, max(0, value)) }
+        if self == .juliaStep { return min(16, max(0, value.rounded())) }
+        return value
+    }
     var params: [WarpParamSpec] { descriptor.params }
     var toggle: WarpToggleSpec? { descriptor.toggle }
     var sourceAngle: WarpAngleSpec? { descriptor.sourceAngle }
@@ -360,7 +394,8 @@ struct WarpDescriptor {
         for spec in params where spec.slot >= 3 { seedAxis[spec.slot - 3] = spec.defaultValue }
         self.defaultAxis = seedAxis
         self.axisRange = axisRange
-        self.defaultStrength = defaultStrength; self.strengthRange = strengthRange
+        self.defaultStrength = defaultStrength
+        self.strengthRange = kind.mixesByStrength ? 0...1 : strengthRange
         self.params = params; self.toggle = toggle; self.sourceAngle = sourceAngle
         self.gpuApplyFn = gpuApplyFn; self.gpuDEScaleFn = gpuDEScaleFn
         self.blurb = blurb
@@ -493,7 +528,7 @@ enum WarpCatalog {
                        params: [
                            WarpParamSpec(slot: 1, label: "Outer Radius", icon: "circle", range: 0.1...4.0, defaultValue: 1.0),
                            WarpParamSpec(slot: 2, label: "Region Width", icon: "arrow.left.and.right", range: 0.02...0.12, defaultValue: 0.08),
-                           WarpParamSpec(slot: 3, label: "Flat Core", icon: "circle.dashed", range: 0.1...0.9, defaultValue: 0.5),
+                           WarpParamSpec(slot: 3, label: "Flat Core", icon: "circle.dashed", range: 0.05...0.95, defaultValue: 0.5),
                        ],
                        gpuApplyFn: "warpCompressionShells",
                        gpuDEScaleFn: "warpCompressionShellsDEScale",
@@ -970,6 +1005,46 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     }
 
     /// A fresh op seeded with sensible defaults for `kind` (from its descriptor).
+    /// Match precomputedGPUOp, including radii that depend on a sibling field.
+    /// A lower bound alone still leaves room to zoom out above the design range.
+    func parameterMinimum(_ slot: Int) -> Float? {
+        switch (kind, slot) {
+        case (.vortex, 1), (.pinchBulge, 1), (.helicalRepeat, 1), (.tiling, 1),
+             (.mandelboxStep, 3), (.circle, 1), (.inversion, 1): return 0.05
+        case (.helicalRepeat, 2): return 0
+        case (.mandelbulbStep, 1): return 1.5
+        case (.mandelboxStep, 1), (.mandelboxStep, 2), (.ripple, 1),
+             (.boxFold, 1), (.sphereFold, 1): return 0.01
+        case (.sphereFold, 2): return max(p1, 0.01) + 0.01
+        case (.circle, 2): return max(p1, 0.05) + 0.05
+        case (.shells, 1), (.compressionShells, 1): return 0.1
+        case (.scaleRepeat, 1), (.spiralRepeat, 1): return 1.1
+        default: return nil
+        }
+    }
+
+    func parameterIsFixed(_ slot: Int) -> Bool {
+        kind.isDiscreteParameter(slot) || (kind == .compressionShells && (slot == 2 || slot == 3))
+            || (kind == .mandelboxStep && slot == 2)
+    }
+
+    func parameterSliderRange(_ spec: WarpParamSpec) -> ClosedRange<Float> {
+        if kind == .mandelboxStep && spec.slot == 2 {
+            return 0.01...(0.99 * max(axis.x, 0.05))
+        }
+        guard let floor = parameterMinimum(spec.slot), floor > spec.range.lowerBound else { return spec.range }
+        return floor...max(spec.range.upperBound, floor + 1)
+    }
+
+    func sliderParameter(_ value: Float, spec: WarpParamSpec) -> Float {
+        if parameterIsFixed(spec.slot) {
+            let range = parameterSliderRange(spec)
+            let v = kind.isDiscreteParameter(spec.slot) ? value.rounded() : value
+            return min(range.upperBound, max(range.lowerBound, v))
+        }
+        return max(parameterMinimum(spec.slot) ?? -Float.greatestFiniteMagnitude, value)
+    }
+
     init(kind: SpaceWarpKind) {
         let d = kind.descriptor
         self.id = UUID()

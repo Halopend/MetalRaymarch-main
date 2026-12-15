@@ -168,9 +168,11 @@ struct QualityConfig: Codable, Equatable, Sendable {
         #endif
     }
 
+    static var halfResolutionScale: Float { maximumResolutionScale / 2 }
+
     /// Snap within two displayed percentage points of half the platform budget.
     static func snapResolutionDrag(_ scale: Float) -> Float {
-        (48...52).contains(displayedResolutionPercent(scale)) ? maximumResolutionScale / 2 : scale
+        (48...52).contains(displayedResolutionPercent(scale)) ? halfResolutionScale : scale
     }
 
     /// Display resolution as a percentage of the platform's available budget.

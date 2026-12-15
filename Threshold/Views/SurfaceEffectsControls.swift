@@ -166,19 +166,19 @@ struct SurfaceEffectParameters: View {
                     }))
                 } else if parameter.min < parameter.max {
                     let step = parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil
-                    let key = step == nil ? "surface.\(effect.id).\(parameter.index)" : nil
+                    let key = step == nil && effect.id != BundledSurfaceEffects.simple.id ? "surface.\(effect.id).\(parameter.index)" : nil
                     VStack(alignment: .leading) {
                         HStack {
                             Text(parameter.name)
                             Spacer()
                             ParameterValueField(surfaceParameterBinding(parameter.index),
                                                 in: parameter.min...parameter.max, step: step,
-                                                rangeKey: key, allowsExtendedValues: step == nil)
+                                                rangeKey: key, allowsExtendedValues: key != nil)
                                 .monospacedDigit()
                         }.font(.caption)
                         ParameterSlider(value: surfaceParameterBinding(parameter.index),
                                         in: parameter.min...parameter.max, step: step,
-                                        rangeKey: key, showsValue: false, allowsRangeOverride: step == nil)
+                                        rangeKey: key, showsValue: false, allowsRangeOverride: key != nil)
                     }
                 }
             }

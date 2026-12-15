@@ -628,28 +628,37 @@ struct TransformationsSection: View {
 
             EffectSliderRow(
                 icon: kind.icon, label: kind.amountLabel,
-                value: Binding(get: { liveOp(op.id)?.strength ?? op.strength },
-                               set: { v in update(op.id) { $0.strength = v } }),
+                value: Binding(get: { kind.sliderStrength(liveOp(op.id)?.strength ?? op.strength) },
+                               set: { v in update(op.id) { $0.strength = kind.sliderStrength(v) } }),
                 range: kind.strengthRange,
                 enabled: .constant(true), onChanged: {}, showToggle: false,
                 valueFormat: kind.strengthFormat ?? { String(format: "%.2f", $0) },
-                allowsRangeOverride: kind != .juliaStep,
+                allowsRangeOverride: !kind.mixesByStrength && kind != .juliaStep,
                 step: kind == .juliaStep ? 1 : nil,
                 onEditingChanged: guideEditing(op, field: .strength))
+                .environment(\.sliderMinimum, kind.strengthMinimum)
 
             if kind == .coxeter {
                 coxeterSizeRow(liveOp(op.id) ?? op)
             } else {
                 ForEach(kind.params) { spec in
+                    let discrete = kind.isDiscreteParameter(spec.slot)
+                    let current = liveOp(op.id) ?? op
                     EffectSliderRow(
                         icon: spec.icon, label: spec.label,
                         value: Binding(
-                            get: { (liveOp(op.id) ?? op)[spec.field] },
-                            set: { value in update(op.id) { $0[spec.field] = value } }),
-                        range: spec.range,
+                            get: {
+                                let live = liveOp(op.id) ?? op
+                                return live.sliderParameter(live[spec.field], spec: spec)
+                            },
+                            set: { value in update(op.id) { $0[spec.field] = $0.sliderParameter(value, spec: spec) } }),
+                        range: current.parameterSliderRange(spec),
                         enabled: .constant(true), onChanged: {}, showToggle: false,
-                        valueFormat: { String(format: kind == .juliaStep ? "%.3f" : "%.2f", $0) },
+                        valueFormat: { String(format: discrete ? "%.0f" : (kind == .juliaStep ? "%.3f" : "%.2f"), $0) },
+                        allowsRangeOverride: !current.parameterIsFixed(spec.slot),
+                        step: discrete ? 1 : nil,
                         onEditingChanged: guideEditing(op, field: spec.field))
+                        .environment(\.sliderMinimum, current.parameterMinimum(spec.slot))
                 }
             }
 
@@ -1171,6 +1180,9 @@ struct TransformationsSection: View {
         TransformGuideDiagram(kind: op.kind, read: { liveOp(op.id) }, focus: guideFocus,
                               coxeterUpdate: op.kind == .coxeter ? coxeterUpdate(op.id) : nil)
             .padding(.vertical, 4)
+        if op.kind == .scale {
+            EncyclopediaLink(topic: .lipschitz)
+        }
         if op.kind == .coxeter || op.kind == .icosahedralCut {
             LiveTransformOperation(cache: cache, id: op.id) { live in
                 SchlafliGuide(reading: SchlafliReading(live))
@@ -1208,11 +1220,15 @@ struct TransformationsSection: View {
         EffectSliderRow(
             icon: icon, label: label,
             value: Binding(
-                get: { (liveOp(op.id) ?? op)[field] },
+                get: {
+                    let v = (liveOp(op.id) ?? op)[field]
+                    return op.kind == .mirror ? min(1, max(0, v)) : v
+                },
                 set: { v in update(op.id) { $0[field] = v } }),
             range: op.kind.axisRange,
             enabled: .constant(true), onChanged: {}, showToggle: false,
             valueFormat: { String(format: "%.2f", $0) },
+            allowsRangeOverride: op.kind != .mirror,
             onEditingChanged: guideEditing(op, field: field))
     }
 

@@ -749,7 +749,7 @@ struct RadialNavigationProjectionTests {
             }
             for spec in kind.params {
                 let parameter = branch.children.first(where: { $0.title == spec.label })
-                #expect(parameter?.slider?.range == spec.range)
+                #expect(parameter?.slider?.range == op.parameterSliderRange(spec))
             }
             if let toggle = kind.toggle {
                 let binary = branch.children.first(where: { $0.title == toggle.label })

@@ -136,6 +136,7 @@ struct RenderSettingsSnapshot: Sendable {
     let linearRailWorldOffset: SIMD3<Float>
     let fractalIterations: Int
     let maxRaySteps: Int
+    let edgeDetectionEffect: EdgeDetectionEffect
     let convolutionEffect: ConvolutionEffect
     let spaceWarpStack: SpaceWarpStack
     /// `spaceWarpTypeMask` of the authored stack (FC_WARP_TYPE_MASK); always a

@@ -2,7 +2,7 @@
 //  AdaptiveSliderSensitivity.swift
 //  Threshold
 //
-//  Slider zoom for every `ParameterSlider`. While a slider is held, moving up
+//  Slider zoom for continuous, open-ended `ParameterSlider`. While a slider is held, moving up
 //  zooms its track in around the thumb for fine control, and moving down
 //  widens creative tracks up to four times their normal span. The thumb
 //  always stays under the pointer; what changes is how much of the value
@@ -31,6 +31,11 @@ import SwiftUI
 ///   can be set without nudging the value.
 /// - Pushing past either end of the track pans it, within `limit`.
 struct SliderZoomDrag: Equatable {
+    /// The gesture and its indicator share the same eligibility rules.
+    static func supportsZoom(enabled: Bool, span: Double, step: Double?, canExtend: Bool) -> Bool {
+        enabled && canExtend && span > 0 && step == nil
+    }
+
     struct Tuning: Equatable {
         /// Horizontal points absorbed before the value starts to follow.
         var deadZone: CGFloat = 8
@@ -111,7 +116,8 @@ struct SliderZoomDrag: Equatable {
         self.full = full
         self.tuning = tuning
         self.allowsZoom = allowsZoom
-        let limit = limit.map { min($0.lowerBound, full.lowerBound)...max($0.upperBound, full.upperBound) } ?? full
+        // A fixed track cannot pan beyond its endpoints during a drag.
+        let limit = (allowsZoom ? limit : nil).map { min($0.lowerBound, full.lowerBound)...max($0.upperBound, full.upperBound) } ?? full
         self.limit = limit
         let fitted = Self.fittedWindow(allowsZoom ? window : nil, in: full, limit: limit, containing: value)
         self.window = fitted
@@ -341,7 +347,11 @@ struct SliderZoomTicks: Shape {
     /// Gap between the track's edges and the thumb's centre at either end.
     var inset: CGFloat = 0
 
-    init(full: ClosedRange<Double>, window: ClosedRange<Double>, inset: CGFloat = 0) {
+    let notch: Double?
+
+    init(full: ClosedRange<Double>, window: ClosedRange<Double>, inset: CGFloat = 0,
+         notch: Double? = nil) {
+        self.notch = notch
         self.full = full
         self.lower = window.lowerBound
         self.upper = window.upperBound
@@ -362,13 +372,22 @@ struct SliderZoomTicks: Shape {
         let span = upper - lower
         let travel = rect.width - inset * 2
         guard fullSpan > 0, span > 0, fullSpan.isFinite, span.isFinite,
-              travel > Self.spacing * 2 else { return path }
-        // Nothing at 1x: the marks are only there to show a zoom.
-        guard SliderZoomDrag.isZoomed(lower...upper, in: full) else { return path }
+              travel > 0 else { return path }
 
         func x(for value: Double) -> CGFloat {
             rect.minX + inset + CGFloat((value - lower) / span) * travel
         }
+
+        // Keep the snap point visible at normal scale and pan it with the ruler.
+        if let notch, (lower...upper).contains(notch) {
+            let center = x(for: notch)
+            path.move(to: CGPoint(x: center - 4, y: rect.maxY))
+            path.addLine(to: CGPoint(x: center, y: rect.maxY - 7))
+            path.addLine(to: CGPoint(x: center + 4, y: rect.maxY))
+            path.closeSubpath()
+        }
+        guard travel > Self.spacing * 2,
+              SliderZoomDrag.isZoomed(lower...upper, in: full) else { return path }
 
         // Each doubling in adds a mark between every pair; each doubling out
         // drops every other one. Neighbours stay 10 to 20 points apart.

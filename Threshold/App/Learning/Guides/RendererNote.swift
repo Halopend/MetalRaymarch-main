@@ -34,6 +34,12 @@ struct RendererNote: View {
 
     static func text(_ topic: SymmetryTopic) -> Text? {
         switch topic {
+        case .marching:
+            Text("Threshold samples a fractal distance estimate along each ray. A smaller hit threshold asks the ray to get closer, which can take more steps.", tableName: "Learning")
+        case .lipschitz:
+            Text("The Scale transform multiplies sample coordinates by s. Threshold divides the distance estimate by |s|, with a minimum divisor of 0.001 near zero. A mirror fold alone needs no correction.", tableName: "Learning")
+        case .normals:
+            Text("Threshold can estimate a normal by comparing distance samples around a hit. The direction of steepest increase points out of the surface and sets the angle used for shading.", tableName: "Learning")
         case .symmetry:
             Text("A fold transform uses a symmetry in reverse. It sends every point to one representative position, so the fractal is measured once and appears everywhere the symmetry reaches.", tableName: "Learning")
         case .angles:

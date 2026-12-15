@@ -49,10 +49,12 @@ struct ShaderParameterLayoutTests {
         let device = try #require(MTLCreateSystemDefaultDevice())
         var params = ViewportBlitParams()
         params.convolution = SIMD4(1, 0.5, 5, 0)
+        params.edgeAA = 0.75
         params.setKernel(Array(repeating: 1 / 25, count: 25))
         for pass in [BlitParameterSpecializer.Pass.mono, .stereo] {
             var words = [UInt32?](repeating: nil, count: BlitParameterSpecializer.wordCount)
             params.capture(for: pass, into: &words)
+            #expect(words[33] == (pass == .mono ? Float(0.75).bitPattern : nil))
             let complete = words
             words[32] = nil // The final coefficient of a 5x5 kernel is still live.
             for capture in [Array(repeating: nil, count: words.count), words, complete] {

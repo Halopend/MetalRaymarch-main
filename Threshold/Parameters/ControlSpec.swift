@@ -72,8 +72,8 @@ struct ControlSpec: Sendable, Equatable {
         self.motionStrategy = motionStrategy
     }
 
-    /// Clamp a value into what this control allows: its range (widened by
-    /// any min/max override) for safety-limited controls, a wide ceiling for
+    /// Clamp a value into what this control allows: its built-in range
+    /// for hard-limited controls, a wide ceiling for
     /// the rest. See `ParameterRangeOverrides.clampRange(for:default:)`.
     func clamp(_ v: Float) -> Float {
         guard !v.isNaN else { return range.lowerBound }
@@ -509,6 +509,18 @@ enum ControlCatalog {
         id: "post.edge.windowRadius", name: "Edge Window Size", icon: "square.grid.3x3",
         range: 1.0...3.0, defaultValue: 1.0)
 
+    static let edgeSampleSpacing = ControlSpec(
+        id: "post.edge.sampleSpacing", name: "Edge Sample Spacing", icon: "arrow.left.and.right",
+        range: 0.5...2.0, defaultValue: 1.0)
+
+    static let edgeSmoothing = ControlSpec(
+        id: "post.edge.smoothing", name: "Edge Smoothing", icon: "waveform",
+        range: 0.0...1.0, defaultValue: 0.5)
+
+    static let edgeAntiAliasing = ControlSpec(
+        id: "post.edge.antiAliasing", name: "Edge Anti-Aliasing", icon: "circle.dotted",
+        range: 0.0...1.0, defaultValue: 0.0)
+
     static let colorSchemeAutoInterval = ControlSpec(
         id: "color.autoInterval", name: "Auto Transition Interval", icon: "timer",
         range: 5.0...120.0, defaultValue: 30.0)
@@ -557,7 +569,7 @@ enum ControlCatalog {
         colorSchemeGamma, lightingSoftness, cellShadingLevels,
         colorSchemeAutoInterval, colorSchemeTransitionDuration,
         aoStrength, tonemapStrength, vignetteStrength,
-        edgeStrength, edgeThreshold, edgeSoftness, edgeWindowRadius,
+        edgeStrength, edgeThreshold, edgeSoftness, edgeWindowRadius, edgeSampleSpacing, edgeSmoothing, edgeAntiAliasing,
     ]
 
     /// Routed + long-tail. Every spec the catalog declares.

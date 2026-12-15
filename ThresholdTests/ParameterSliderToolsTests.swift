@@ -11,6 +11,19 @@ struct ParameterSliderToolsTests {
         return (ParameterSliderTools(defaults: defaults), defaults, suite)
     }
 
+    @Test("Stored slider ranges respect hard limits and one-sided shader floors")
+    @MainActor
+    func shaderLimits() {
+        let (tools, defaults, suite) = makeTools()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = ControlCatalog.edgeAntiAliasing.id
+        #expect(!tools.setBound(.upper, to: 2, for: key, default: 0...1))
+        #expect(tools.setBound(.lower, to: -2, for: "twist", default: 0...2))
+        #expect(tools.setBound(.upper, to: 8, for: "twist", default: 0...2))
+        #expect(tools.effectiveRange(for: "twist", default: 0...2, minimum: 0) == 0...8)
+        #expect(tools.effectiveRange(for: "twist", default: 0...2) == -2...8)
+    }
+
     @Test("Overriding one bound keeps the other built-in")
     @MainActor
     func overrideOneBound() {

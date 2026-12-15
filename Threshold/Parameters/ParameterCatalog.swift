@@ -777,6 +777,24 @@ enum ParameterCatalog {
             settingsRead: { Float($0.edgeDetectionEffect.windowRadius) },
             settingsWrite: { settings, value in var effect = settings.edgeDetectionEffect; effect.windowRadius = Int(value.rounded()); settings.edgeDetectionEffect = effect }
         ),
+        staticDescriptor(
+            ControlCatalog.edgeSampleSpacing,
+            route: .look(.grading), section: "Edge Detection (Canny-style)", order: 4,
+            ui: { \.lighting.edgeDetectionEffect.sampleSpacing }, settings: \.edgeDetectionEffect.sampleSpacing,
+            commit: { $0.commitEdgeDetectionEffect() }
+        ),
+        staticDescriptor(
+            ControlCatalog.edgeSmoothing,
+            route: .look(.grading), section: "Edge Detection (Canny-style)", order: 5,
+            ui: { \.lighting.edgeDetectionEffect.smoothing }, settings: \.edgeDetectionEffect.smoothing,
+            commit: { $0.commitEdgeDetectionEffect() }
+        ),
+        staticDescriptor(
+            ControlCatalog.edgeAntiAliasing,
+            route: .look(.grading), section: "Edge Detection (Canny-style)", order: 6,
+            ui: { \.lighting.edgeDetectionEffect.antiAliasing }, settings: \.edgeDetectionEffect.antiAliasing,
+            commit: { $0.commitEdgeDetectionEffect() }
+        ),
 
     ]
 

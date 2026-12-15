@@ -325,6 +325,12 @@ struct SymmetryEncyclopedia: View {
             TilingLesson(sample: $study.sample)
         case .coxeter:
             CoxeterLesson(sample: $study.sample)
+        case .marching:
+            MarchingLesson()
+        case .lipschitz:
+            LipschitzLesson()
+        case .normals:
+            NormalLightLesson()
         }
     }
 }

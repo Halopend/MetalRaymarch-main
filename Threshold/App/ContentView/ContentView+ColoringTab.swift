@@ -384,6 +384,7 @@ extension ContentView {
                     convolutionFilterControls
                 }
             }
+            .environment(\.sliderSensitivityEnabled, false)
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.06)))
 
@@ -453,11 +454,35 @@ extension ContentView {
             valueFormat: { String(Int($0.rounded())) },
             allowsRangeOverride: false, step: 1
         )
+        #if !os(visionOS)
+        Divider().padding(.leading, 159)
+        CatalogSliderRow(spec: ControlCatalog.edgeSampleSpacing, cache: cache, label: "Sample Spacing", icon: ControlCatalog.edgeSampleSpacing.icon)
+            .help("Multiply the window radius to sample closer together or farther apart.")
+        Divider().padding(.leading, 159)
+        CatalogSliderRow(spec: ControlCatalog.edgeSmoothing, cache: cache, label: "Smoothing", icon: ControlCatalog.edgeSmoothing.icon)
+            .help("Average neighboring pixels along the outline. At 0.5 the filter uses standard Sobel weights.")
+        Divider().padding(.leading, 159)
+        CatalogSliderRow(spec: ControlCatalog.edgeAntiAliasing, cache: cache, label: "Edge Anti-Aliasing", icon: ControlCatalog.edgeAntiAliasing.icon)
+            .help("Blend in four subpixel samples to smooth outline stair steps. Set to zero to skip the extra samples.")
+        #endif
     }
 
     private func editConvolution(_ change: (inout ConvolutionEffect) -> Void) {
         change(&cache.lighting.convolutionEffect)
         cache.commitConvolutionEffect()
+    }
+
+    private func convolutionSlider(_ label: String, icon: String,
+                                   key: WritableKeyPath<ConvolutionEffect, Float>,
+                                   range: ClosedRange<Float> = 0...1) -> some View {
+        EffectSliderRow(
+            icon: icon, label: label,
+            value: Binding(get: { cache.lighting.convolutionEffect[keyPath: key] },
+                           set: { cache.lighting.convolutionEffect[keyPath: key] = $0 }),
+            range: range, enabled: .constant(true),
+            onChanged: { cache.commitConvolutionEffect() },
+            showToggle: false, allowsRangeOverride: false
+        )
     }
 
     @ViewBuilder
@@ -477,6 +502,13 @@ extension ContentView {
             onChanged: { cache.commitConvolutionEffect() },
             showToggle: false, allowsRangeOverride: false
         )
+
+        convolutionSlider("Sample Spacing", icon: "arrow.left.and.right", key: \.sampleSpacing, range: 0.5...2)
+            .help("Set the distance between kernel samples in source pixels.")
+        convolutionSlider("Smoothing", icon: "waveform", key: \.smoothing)
+            .help("Soften each sample before combining the kernel.")
+        convolutionSlider("Anti-Aliasing", icon: "circle.dotted", key: \.antiAliasing)
+            .help("Average four subpixel results. Higher values spread the samples farther apart. Zero skips the extra work.")
 
         HStack {
             Text("Kernel Size")
@@ -512,11 +544,22 @@ extension ContentView {
             .frame(maxWidth: 240)
         }
         if effect.combine != .sum {
+            let flat = ConvolutionEffect.usesFlatFootprint(effect.parsedKernel)
             Text(effect.combine == .brightest
-                 ? "Each pixel takes the brightest pixel under the kernel, which fills dark gaps in a noisy pattern. Values above 0 mark the neighbours that count; smaller values count for less."
-                 : "Each pixel takes the darkest pixel under the kernel, which removes bright specks. Values above 0 mark the neighbours that count; smaller values count for less.")
+                 ? "Expands bright details and fills dark gaps."
+                 : "Expands dark details and removes bright specks.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+            if !effect.taps.contains(where: { $0.x != 0 || $0.y != 0 }) {
+                Text("No neighboring pixels selected. Try a 3×3 Box Blur kernel.")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            } else {
+                Text(flat ? "Only the center is positive, so every nonzero cell counts equally."
+                          : "Positive cells select neighbors. Larger weights give them more influence.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
 
         Toggle(isOn: Binding(
@@ -591,7 +634,8 @@ extension ContentView {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             if size > 1 {
-                ConvolutionKernelPreview(values: kernel.values, size: size,
+                ConvolutionKernelPreview(values: effect.combine == .sum ? kernel.values : effect.resolvedWeights.map { max(0, $0) },
+                                         size: size,
                                          typedCorner: effect.symmetric ? entry : nil)
                     .frame(width: 108, height: 108)
                     .frame(maxWidth: .infinity, alignment: .center)

@@ -1432,6 +1432,7 @@ extension ContentView {
                 ), in: ControlCatalog.resolutionScale.range, step: 0.01,
                    display: "\(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale))%",
                    entry: .percent, allowsRangeOverride: false,
+                   notch: QualityConfig.halfResolutionScale,
                    dragSnap: QualityConfig.snapResolutionDrag)
                 .accessibilityLabel(Text("Render Scale"))
                 qualityEndLabel("Sharper")

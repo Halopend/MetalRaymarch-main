@@ -21,6 +21,12 @@ import simd
 
 @Suite("FractalPreset — previously-dropped scene state round-trips")
 struct FractalPresetPersistenceTests {
+    @Test func legacyEdgeSamplingDefaults() throws {
+        let data = Data(#"{"enabled":true,"strength":0.8,"threshold":0.1,"softness":0.06,"windowRadius":1}"#.utf8)
+        let effect = try JSONDecoder().decode(EdgeDetectionEffect.self, from: data)
+        #expect(effect == .outline)
+    }
+
 
     @Test("User scene tags survive Codable and remain backward-compatible")
     func tagsRoundTrip() throws {
@@ -127,6 +133,9 @@ struct FractalPresetPersistenceTests {
         edge.threshold = 0.09
         edge.softness = 0.04
         edge.windowRadius = 3
+        edge.sampleSpacing = 1.25
+        edge.smoothing = 0.75
+        edge.antiAliasing = 0.65
         settings.edgeDetectionEffect = edge
 
         // Safety bubble edge fade — get-only on RenderSettings, set via the config.
@@ -191,6 +200,9 @@ struct FractalPresetPersistenceTests {
         #expect(abs(fresh.edgeDetectionEffect.threshold - 0.09) < 1e-5)
         #expect(abs(fresh.edgeDetectionEffect.softness - 0.04) < 1e-5)
         #expect(fresh.edgeDetectionEffect.windowRadius == 3)
+        #expect(fresh.edgeDetectionEffect.sampleSpacing == 1.25)
+        #expect(fresh.edgeDetectionEffect.smoothing == 0.75)
+        #expect(fresh.edgeDetectionEffect.antiAliasing == 0.65)
         #expect(fresh.safetyBubbleFadeEnabled == false)
         #expect(abs(fresh.safetyBubbleFadeWidth - 0.4) < 1e-5)
     }

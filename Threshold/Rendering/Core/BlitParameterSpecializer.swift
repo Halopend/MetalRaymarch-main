@@ -6,16 +6,17 @@ import Synchronization
 /// Compilation holds at most one pending PSO and one completed specialization.
 final class BlitParameterSpecializer: @unchecked Sendable {
     static let wordCount = MemoryLayout<ViewportBlitParams>.stride / 4
-    fileprivate static let coefficientSlots = 8..<33
     private static let constantBase = 768  // Matches Post/MetalFXResolve.h.
 
     enum Pass: String {
         case mono = "macBlitFragment"
         case stereo = "stereoConvolutionFragment"
 
-        /// Both passes read the edge scalars and the three convolution
-        /// scalars; slot 7 (convolution.w) is unused.
-        var scalarSlots: Range<Int> { 0..<7 }
+        // Mono also reads smoothing (7) and edge anti-aliasing (33).
+        func uses(_ slot: Int) -> Bool {
+            (0..<7).contains(slot) || (8..<33).contains(slot)
+                || (self == .mono && (slot == 7 || slot == 33))
+        }
     }
 
     struct Selection {
@@ -63,8 +64,7 @@ final class BlitParameterSpecializer: @unchecked Sendable {
             let device = fallback.device
             queue.async { [self] in
                 let pipeline = try? Self.build(device: device, format: format, pass: pass, plan: plan)
-                let complete = pass.scalarSlots.allSatisfy { plan.words[$0] != nil }
-                    && Self.coefficientSlots.allSatisfy { plan.words[$0] != nil }
+                let complete = plan.words.indices.allSatisfy { !pass.uses($0) || plan.words[$0] != nil }
                 state.withLock { s in
                     s.building = false
                     if let pipeline {
@@ -117,7 +117,7 @@ extension ViewportBlitParams {
         precondition(words.count == BlitParameterSpecializer.wordCount && MemoryLayout<Self>.stride == 144)
         withUnsafeBytes(of: self) { bytes in
             for slot in words.indices {
-                words[slot] = pass.scalarSlots.contains(slot) || BlitParameterSpecializer.coefficientSlots.contains(slot)
+                words[slot] = pass.uses(slot)
                     ? bytes.load(fromByteOffset: slot * 4, as: UInt32.self) : nil
             }
         }

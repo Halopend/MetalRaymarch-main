@@ -8,6 +8,9 @@ struct ConvolutionTapParams: Equatable {
     var count: UInt32 = 0
     /// 0 = weighted sum, 1 = brightest weighted tap, 2 = darkest tap.
     var combine: UInt32 = 0
+    var sampleSpacing: Float = 1
+    var smoothing: Float = 0
+    var antiAliasing: Float = 0
 }
 
 /// Mirrors EdgeAntialiasParams in Shaders/Post/MetalFXResolve.h.
@@ -35,7 +38,9 @@ struct ConvolutionTapProgram {
         case .brightest: 1
         case .darkest: 2
         }
-        params = ConvolutionTapParams(blend: effect.strength, count: UInt32(taps.count), combine: combine)
+        params = ConvolutionTapParams(blend: effect.strength, count: UInt32(taps.count), combine: combine,
+                                      sampleSpacing: effect.sampleSpacing, smoothing: effect.smoothing,
+                                      antiAliasing: effect.antiAliasing)
     }
 }
 

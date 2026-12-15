@@ -127,9 +127,13 @@ final class ParameterSliderTools {
 
     func isOverridden(_ key: String) -> Bool { overrides[key] != nil }
 
-    func effectiveRange(for key: String?, default base: ClosedRange<Double>) -> ClosedRange<Double> {
-        guard let key, let override = overrides[key] else { return base }
-        return override.applied(to: base)
+    func effectiveRange(for key: String?, default base: ClosedRange<Double>,
+                        minimum: Float? = nil) -> ClosedRange<Double> {
+        guard let key, !ParameterRangeOverrides.isHardLimited(key), let override = overrides[key] else { return base }
+        let range = override.applied(to: base)
+        guard let minimum else { return range }
+        let lower = max(range.lowerBound, Double(minimum))
+        return lower < range.upperBound ? lower...range.upperBound : base
     }
 
     /// Sets one end of a slider's range. Passing `nil`, or the built-in bound,
@@ -138,6 +142,7 @@ final class ParameterSliderTools {
     @discardableResult
     func setBound(_ bound: Bound, to value: Double?, for key: String,
                   default base: ClosedRange<Double>) -> Bool {
+        guard !ParameterRangeOverrides.isHardLimited(key) else { return false }
         var override = overrides[key] ?? ParameterRangeOverride()
         var proposed = value
         if let candidate = proposed {
@@ -521,6 +526,7 @@ struct ParameterRangeBoundsRow: View {
 }
 
 private struct ParameterRangeBoundField: View {
+    @Environment(\.sliderMinimum) private var sliderMinimum
     let rangeKey: String
     let bound: ParameterSliderTools.Bound
     let defaultRange: ClosedRange<Double>
@@ -535,7 +541,7 @@ private struct ParameterRangeBoundField: View {
     private var tools: ParameterSliderTools { .shared }
 
     private var current: Double {
-        let range = tools.effectiveRange(for: rangeKey, default: defaultRange)
+        let range = tools.effectiveRange(for: rangeKey, default: defaultRange, minimum: sliderMinimum)
         return bound == .lower ? range.lowerBound : range.upperBound
     }
 
@@ -635,7 +641,9 @@ private struct ParameterRangeBoundField: View {
             return
         }
         guard let typed = ParameterValueText.parse(text) else { return }
-        tools.setBound(bound, to: entry.fromEntry(typed), for: rangeKey, default: defaultRange)
+        let value = entry.fromEntry(typed)
+        if let sliderMinimum, value < Double(sliderMinimum) { return }
+        tools.setBound(bound, to: value, for: rangeKey, default: defaultRange)
     }
 }
 

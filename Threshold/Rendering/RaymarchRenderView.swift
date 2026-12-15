@@ -1072,7 +1072,7 @@ final class ViewportRenderer {
         let jitterPixels = temporal != nil ? nextTemporalJitter() : .zero
         var blitParams = writeUniforms(to: uniformBuffer, appModel: appModel,
                                        frame: sceneFrame, jitterPixels: jitterPixels,
-                                       deferEdgeDetection: !direct,
+                                       deferEdgeDetection: true,
                                        resolveUsesTaps: tapConvolution != nil)
         let benchBuffer = benchCounterBuffers[frameSlot]
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil,
@@ -1441,9 +1441,10 @@ final class ViewportRenderer {
         // up firing.
         RenderTrace.traceGPU("GPU Frame", commandBuffer: commandBuffer)
 
-        // Convolution needs a readable source; other native frames draw directly.
+        // Convolution and centered edge samples need a readable source; other native frames draw directly.
         let convolutionEffect = sceneFrame.settings.convolutionEffect
-        let needsOutputFilter = resolved(convolutionEffect).isActive && blitPipelineState != nil
+        let needsOutputFilter = blitPipelineState != nil
+            && (resolved(convolutionEffect).isActive || sceneFrame.settings.colorSchemeParams.edgeDetectionEnabled != 0)
         let blitDestination = drawable.texture
 
         // The direct (native-resolution) path renders straight into the drawable
@@ -1459,9 +1460,6 @@ final class ViewportRenderer {
             directPassDescriptor = nil
         }
 
-        // Edge detection is deferred only for frames that actually upscale. The
-        // direct path keeps the inline derivative version in fragmentMain.
-        let didUpscale = temporalPass != nil || spatialPass != nil
         publishUpscalerPath(
             sceneFunction != nil ? "Tiled" : temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
             appModel: appModel
@@ -1512,7 +1510,7 @@ final class ViewportRenderer {
             appModel: appModel,
             frame: sceneFrame,
             jitterPixels: jitterPixels,
-            deferEdgeDetection: didUpscale,
+            deferEdgeDetection: directPassDescriptor == nil,
             resolveUsesTaps: tapConvolution != nil
         )
 
@@ -2397,6 +2395,9 @@ final class ViewportRenderer {
             blitParams.setKernel(resolvedConvolution.compactWeights)
         }
         if edgeEnabled {
+            blitParams.edge.x *= snapshot.edgeDetectionEffect.sampleSpacing
+            blitParams.convolution.w = snapshot.edgeDetectionEffect.smoothing
+            blitParams.edgeAA = snapshot.edgeDetectionEffect.antiAliasing
             // Do not burn the synthetic outline into MetalFX color/history.
             // The existing full-resolution blit pass applies it after upscale.
             uniforms.colorScheme = ViewportBlitParams.omittingEdge(uniforms.colorScheme)

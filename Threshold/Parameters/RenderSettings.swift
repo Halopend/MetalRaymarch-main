@@ -2871,6 +2871,7 @@ final class RenderSettings: @unchecked Sendable {
                 linearRailWorldOffset: railOffset,
                 fractalIterations: _fractalIterations,
                 maxRaySteps: _maxRaySteps,
+                edgeDetectionEffect: authored.lighting.edgeDetectionEffect,
                 convolutionEffect: authored.lighting.convolutionEffect,
                 spaceWarpStack: packedWarps,
                 spaceWarpTypeMask: _authoredWarpTypeMask,

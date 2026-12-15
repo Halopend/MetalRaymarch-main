@@ -140,7 +140,7 @@ struct MacBlitParams {
     // x = enabled window radius (0 means off), y = strength,
     // z = threshold, w = softness.
     float4 edge;
-    // x = enabled, y = blend amount, z = kernel dimension, w = unused.
+    // x = enabled, y = blend amount, z = kernel dimension, w = mono edge smoothing.
     float4 convolution;
     // Row-major coefficients, padded to 28 values for a stable ABI.
     float4 convolutionWeights[7];
@@ -149,7 +149,7 @@ struct MacBlitParams {
 // Post-process constants are separate from the raymarch Uniforms ABI. The
 // indices mirror the float slots of ViewportBlitParams, including its padding.
 #define POST_SCALARS(M) M(edgeRadius, 0) M(edgeStrength, 1) M(edgeThreshold, 2) M(edgeSoftness, 3) \
-                        M(convolutionEnabled, 4) M(convolutionBlend, 5) M(convolutionSize, 6)
+                        M(convolutionEnabled, 4) M(convolutionBlend, 5) M(convolutionSize, 6) M(edgeSmoothing, 7) M(edgeAA, 33)
 #define POST_WEIGHTS(M) M(0) M(1) M(2) M(3) M(4) M(5) M(6) M(7) M(8) M(9) M(10) M(11) M(12) \
                         M(13) M(14) M(15) M(16) M(17) M(18) M(19) M(20) M(21) M(22) M(23) M(24)
 #define POST_DECLARE(name, slot) constant uint post_##name [[function_constant(768 + slot)]];
@@ -242,9 +242,29 @@ fragment float4 stereoConvolutionFragment(MacBlitVertexOut in [[stage_in]],
     return float4(color, center.a);
 }
 
+inline float monoEdgeMask(texture2d<float> source, float2 uv, float2 dx, float2 dy,
+                          float radius, float smoothing, float threshold, float softness) {
+    constexpr sampler linearSampler(filter::linear, address::clamp_to_edge);
+    float2 gradientXY = 0.0f;
+    for (int side = -1; side <= 1; side += 2) {
+        float2 x = uv + float(side) * radius * dx;
+        float2 y = uv + float(side) * radius * dy;
+        float3 column = source.sample(linearSampler, x - smoothing * dy).rgb
+                      + source.sample(linearSampler, x + smoothing * dy).rgb;
+        float3 row = source.sample(linearSampler, y - smoothing * dx).rgb
+                   + source.sample(linearSampler, y + smoothing * dx).rgb;
+        gradientXY += float(side) * float2(dot(column, postLumaWeights), dot(row, postLumaWeights));
+    }
+    float gradient = 0.25f * length(gradientXY);
+    return smoothstep(threshold, threshold + max(softness, 0.001f), gradient);
+}
+
+constant bool readsMonoParams = readsBlitParams || !is_function_constant_defined(post_edgeSmoothing)
+    || !is_function_constant_defined(post_edgeAA);
+
 fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
                                 texture2d<float> source [[texture(0)]],
-                                constant MacBlitParams& params [[buffer(0), function_constant(readsBlitParams)]]) {
+                                constant MacBlitParams& params [[buffer(0), function_constant(readsMonoParams)]]) {
     constexpr sampler s(mag_filter::nearest, min_filter::nearest, address::clamp_to_edge);
     float3 color = source.sample(s, in.texCoord).rgb;
 
@@ -263,27 +283,27 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
         color = mix(color, max(filtered, float3(0.0f)), POST_PARAM(convolutionBlend, params.convolution.y));
     }
 
-    if (POST_PARAM(edgeRadius, params.edge.x) > 0.0f) {
-        const float3 lumaWeights = postLumaWeights;
-        float gradient;
-        if (POST_PARAM(edgeRadius, params.edge.x) < 1.5f) {
-            // Default radius: quad derivatives reuse the one center fetch, so
-            // post-upscale edge enhancement adds no texture samples or pass.
-            float luma = dot(color, lumaWeights);
-            gradient = length(float2(dfdx(luma), dfdy(luma)));
-        } else {
-            // Wider user-selected windows opt into four taps. The common radius
-            // 1 path above remains the performant one-fetch implementation.
-            float2 offset = POST_PARAM(edgeRadius, params.edge.x)
-                / float2(source.get_width(), source.get_height());
-            float left = dot(source.sample(s, in.texCoord - float2(offset.x, 0.0f)).rgb, lumaWeights);
-            float right = dot(source.sample(s, in.texCoord + float2(offset.x, 0.0f)).rgb, lumaWeights);
-            float top = dot(source.sample(s, in.texCoord - float2(0.0f, offset.y)).rgb, lumaWeights);
-            float bottom = dot(source.sample(s, in.texCoord + float2(0.0f, offset.y)).rgb, lumaWeights);
-            gradient = 0.5f * length(float2(right - left, bottom - top));
+    float radius = POST_PARAM(edgeRadius, params.edge.x);
+    if (radius > 0.0f) {
+        // Offsets are in drawable pixels, including when the source is scaled.
+        float2 dx = dfdx(in.texCoord);
+        float2 dy = dfdy(in.texCoord);
+        float smoothing = POST_PARAM(edgeSmoothing, params.convolution.w);
+        float threshold = POST_PARAM(edgeThreshold, params.edge.z);
+        float softness = POST_PARAM(edgeSoftness, params.edge.w);
+        float aa = POST_PARAM(edgeAA, params.convolutionWeights[6].y);
+        float mask = monoEdgeMask(source, in.texCoord, dx, dy, radius, smoothing, threshold, softness);
+        if (aa > 0.0f) {
+            // Integrate coverage after thresholding. Only the outline is supersampled.
+            float coverage = 0.0f;
+            for (int i = 0; i < 4; ++i) {
+                float2 uv = in.texCoord + ((i & 1) ? 0.25f : -0.25f) * dx
+                                       + ((i & 2) ? 0.25f : -0.25f) * dy;
+                coverage += monoEdgeMask(source, uv, dx, dy, radius, smoothing, threshold, softness);
+            }
+            mask = mix(mask, coverage * 0.25f, aa);
         }
-        color = postEdgeOutline(color, gradient, POST_PARAM(edgeThreshold, params.edge.z),
-                                POST_PARAM(edgeSoftness, params.edge.w), POST_PARAM(edgeStrength, params.edge.y));
+        color *= 1.0f - mask * POST_PARAM(edgeStrength, params.edge.y);
     }
 
     return float4(color, 1.0);
@@ -299,6 +319,9 @@ struct ConvolutionTapParams {
     uint count;
     // 0 = weighted sum, 1 = brightest weighted tap, 2 = darkest tap.
     uint combine;
+    float sampleSpacing;
+    float smoothing;
+    float antiAliasing;
 };
 
 // xy = offset from the centre in pixels, z = weight.
@@ -314,6 +337,50 @@ inline float3 convolutionTapStart(uint combine) {
     return combine == 2u ? float3(MAXFLOAT) : float3(0.0f);
 }
 
+// Pixel coordinates use half-integer centers. Keep stereo samples inside the
+// drawn region, including the subpixel samples at the boundary of each eye.
+inline float3 convolutionRead(texture2d<float> source, uint eye, float2 p, float2 lo, float2 hi) {
+    constexpr sampler linearFilter(coord::pixel, filter::linear, address::clamp_to_edge);
+    return source.sample(linearFilter, p).rgb;
+}
+
+inline float3 convolutionRead(texture2d_array<float> source, uint eye, float2 p, float2 lo, float2 hi) {
+    constexpr sampler linearFilter(coord::pixel, filter::linear, address::clamp_to_edge);
+    return source.sample(linearFilter, clamp(p, lo, hi), eye).rgb;
+}
+
+template<typename Source>
+inline float3 convolutionResult(Source source, uint eye, float2 center, float2 lo, float2 hi,
+                                constant ConvolutionTapParams& params,
+                                const device ConvolutionTap* taps) {
+    // Smoothing filters each input tap. AA integrates the finished kernel,
+    // including its nonlinear min/max and negative-value clipping.
+    float3 total = 0.0f;
+    uint samples = params.antiAliasing > 0.0f ? 4u : 1u;
+    for (uint j = 0; j < samples; ++j) {
+        float2 offset = float2((j & 1u) ? 1 : -1, (j & 2u) ? 1 : -1) * (0.25f * params.antiAliasing);
+        float3 result = convolutionTapStart(params.combine);
+        for (uint i = 0; i < params.count; ++i) {
+            ConvolutionTap tap = taps[i];
+            float2 p = center + offset + tap.xy * params.sampleSpacing;
+            float3 color;
+            if (params.smoothing > 0.0f) {
+                float2 a = float2(0.5f, 0.5f) * params.smoothing;
+                float2 b = float2(a.x, -a.y);
+                color = 0.25f * (convolutionRead(source, eye, p-a, lo, hi)
+                               + convolutionRead(source, eye, p+a, lo, hi)
+                               + convolutionRead(source, eye, p-b, lo, hi)
+                               + convolutionRead(source, eye, p+b, lo, hi));
+            } else {
+                color = convolutionRead(source, eye, p, lo, hi);
+            }
+            result = convolutionTapCombine(result, color, tap.z, params.combine);
+        }
+        total += max(result, float3(0.0f));
+    }
+    return total / float(samples);
+}
+
 fragment float4 stereoTapConvolutionFragment(MacBlitVertexOut in [[stage_in]],
                                              texture2d_array<float> source [[texture(0)]],
                                              constant ConvolutionTapParams& params [[buffer(0)]],
@@ -326,35 +393,22 @@ fragment float4 stereoTapConvolutionFragment(MacBlitVertexOut in [[stage_in]],
     float4 center = source.read(uint2(p), eye);
     // No taps: brightest/darkest pass the picture through; an empty sum is black.
     if (params.count == 0u && params.combine != 0u) return center;
-    float3 filtered = convolutionTapStart(params.combine);
-    for (uint i = 0u; i < params.count; ++i) {
-        ConvolutionTap tap = taps[i];
-        filtered = convolutionTapCombine(
-            filtered,
-            stereoConvolutionTap(source, eye, p, int2(tap.xy), lo, hi),
-            tap.z, params.combine);
-    }
-    return float4(mix(center.rgb, max(filtered, float3(0.0f)), params.blend), center.a);
+    float3 filtered = convolutionResult(source, eye, float2(p) + 0.5f, float2(lo) + 0.5f,
+                                        float2(hi) + 0.5f, params, taps);
+    return float4(mix(center.rgb, filtered, params.blend), center.a);
 }
 
 fragment float4 macTapConvolutionFragment(MacBlitVertexOut in [[stage_in]],
                                           texture2d<float> source [[texture(0)]],
                                           constant ConvolutionTapParams& params [[buffer(0)]],
                                           const device ConvolutionTap* taps [[buffer(3)]]) {
-    // Taps are one source pixel apart. After a scaler the source is the
-    // destination's size and each lands on a pixel centre; the Basic upscale
-    // hands over the rendered image, which this filter enlarges as it reads.
-    constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
     float3 center = source.sample(s, in.texCoord).rgb;
     if (params.count == 0u && params.combine != 0u) return float4(center, 1.0f);
-    float2 texel = 1.0f / float2(source.get_width(), source.get_height());
-    float3 filtered = convolutionTapStart(params.combine);
-    for (uint i = 0u; i < params.count; ++i) {
-        ConvolutionTap tap = taps[i];
-        filtered = convolutionTapCombine(filtered, source.sample(s, in.texCoord + tap.xy * texel).rgb,
-                                         tap.z, params.combine);
-    }
-    return float4(mix(center, max(filtered, float3(0.0f)), params.blend), 1.0f);
+    float2 size = float2(source.get_width(), source.get_height());
+    float3 filtered = convolutionResult(source, 0u, in.texCoord * size, float2(0.5f),
+                                        size - 0.5f, params, taps);
+    return float4(mix(center, filtered, params.blend), 1.0f);
 }
 
 

@@ -352,28 +352,27 @@ enum RadialTransformNodeFactory {
             title: kind.amountLabel,
             systemImage: kind.icon,
             range: kind.strengthRange,
-            fallback: snapshot.strength,
+            fallback: kind.sliderStrength(snapshot.strength),
             keyboardStep: kind == .juliaStep ? 1 : nil,
-            read: { read(opID)?.strength },
-            write: { value in update(opID) { $0.strength = kind == .juliaStep ? value.rounded() : value } },
+            read: { read(opID).map { kind.sliderStrength($0.strength) } },
+            write: { value in update(opID) { $0.strength = kind.sliderStrength(value) } },
             isEnabled: { read(opID)?.isEnabled == true },
             format: kind.strengthFormat
         ))
 
         for spec in kind.params {
             // Coxeter's p and q are integer mirror orders; its Size is continuous.
-            let isDiscrete = (kind == .coxeter && spec.slot <= 2)
-                || (kind == .kaleidoscope && spec.slot == 1)
+            let isDiscrete = kind.isDiscreteParameter(spec.slot)
             controls.append(sliderNode(
                 id: "\(idPrefix).param\(spec.slot)",
                 title: spec.label,
                 systemImage: spec.icon,
-                range: spec.range,
-                fallback: snapshot[spec.field],
+                range: snapshot.parameterSliderRange(spec),
+                fallback: snapshot.sliderParameter(snapshot[spec.field], spec: spec),
                 keyboardStep: isDiscrete ? 1 : nil,
-                read: { read(opID)?[spec.field] },
+                read: { read(opID).map { $0.sliderParameter($0[spec.field], spec: spec) } },
                 write: { value in
-                    update(opID) { $0[spec.field] = isDiscrete ? value.rounded() : value }
+                    update(opID) { $0[spec.field] = $0.sliderParameter(value, spec: spec) }
                 },
                 isEnabled: { read(opID)?.isEnabled == true },
                 format: isDiscrete ? { String(Int($0.rounded())) }
