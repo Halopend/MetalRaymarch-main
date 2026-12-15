@@ -167,28 +167,45 @@ struct PendingSceneEditsView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .navigation) {
                     Button("Done") { dismiss() }
                 }
                 if !edits.isEmpty {
                     ToolbarItem(placement: .primaryAction) {
-                        Menu {
-                            Button("Save All") { appModel.saveAllSceneEdits() }
-                            Button("Discard All…", role: .destructive) { isConfirmingDiscardAll = true }
-                        } label: {
-                            Label("All Scenes", systemImage: "ellipsis.circle")
+                        Button("Discard All…", role: .destructive) {
+                            isConfirmingDiscardAll = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .confirmationDialog(
+                            "Discard changes to all scenes?",
+                            isPresented: $isConfirmingDiscardAll,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Discard All", role: .destructive) {
+                                appModel.discardAllSceneEdits()
+                            }
+                        } message: {
+                            Text("This cannot be undone.")
                         }
                     }
                 }
             }
-            .confirmationDialog(
-                "Discard changes to all scenes?",
-                isPresented: $isConfirmingDiscardAll,
-                titleVisibility: .visible
-            ) {
-                Button("Discard All", role: .destructive) { appModel.discardAllSceneEdits() }
-            } message: {
-                Text("This cannot be undone.")
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !edits.isEmpty {
+                    VStack(spacing: 0) {
+                        Divider()
+                        HStack {
+                            Spacer()
+                            Button("Save All") { appModel.saveAllSceneEdits() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.blue)
+                        .padding(.horizontal)
+                        .padding(.vertical, 10)
+                    }
+                    .background(.bar)
+                }
             }
         }
         #if os(macOS)

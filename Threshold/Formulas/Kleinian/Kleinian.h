@@ -24,6 +24,10 @@
 #ifndef DE_Kleinian_h
 #define DE_Kleinian_h
 
+// Empirical step cap for reversed box limits. In the Space Ring Odyssey
+// rotation sweep, 0.52 started opening holes in secondary rings.
+constant float kKleinianFoldStepFactor = 0.5f;
+
 // ---------------------------------------------------------------------------
 // Full orbit-tracking version (coloring + normals)
 // ---------------------------------------------------------------------------
@@ -39,6 +43,11 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
     // float4 packing: q.xyz = position, q.w = accumulated scale — the sphere
     // fold's ×k hits all four lanes in one SIMD multiply.
     float4 q = float4(pos, 1.0f);
+    // With reversed limits the fold can jump between separated centres.
+    // The terminal cylinder alone then overstates clearance near an earlier
+    // inversion. Track its approach in input units, before applying k.
+    const bool guardFolds = any(mins > maxs) && sphFold > 0.0f;
+    float nearestFold = 1e20f;
 
     float trap = 1e20f;
     int trapIter = 0;
@@ -55,6 +64,7 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
 
             // Sphere fold
             float r2 = dot(q.xyz, q.xyz);
+            if (guardFolds) nearestFold = min(nearestFold, sqrt(r2) / q.w);
             float k = max(sphFold / max(r2, 1e-6f), 1.0f);
             q *= k;
 
@@ -73,6 +83,7 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
             q.xyz = fma(clamp(q.xyz, mins, maxs), float3(2.0f), -q.xyz);
 
             float r2 = dot(q.xyz, q.xyz);
+            if (guardFolds) nearestFold = min(nearestFold, sqrt(r2) / q.w);
             float k = max(sphFold / max(r2, 1e-6f), 1.0f);
             q *= k;
 
@@ -100,7 +111,7 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
     orbit.finalP = q.xyz;
     orbit.iterationsUsed = i;
 
-    return de;
+    return guardFolds ? min(de, kKleinianFoldStepFactor * nearestFold) : de;
 }
 
 // ---------------------------------------------------------------------------
@@ -114,12 +125,18 @@ FORCE_INLINE float DE_Kleinian_Dist(float3 pos, FormulaParams fp, float3x3 rot, 
     bool hasRotation = hasRot1Precomputed(fp);
 
     float4 q = float4(pos, 1.0f);
+    // With reversed limits the fold can jump between separated centres.
+    // The terminal cylinder alone then overstates clearance near an earlier
+    // inversion. Track its approach in input units, before applying k.
+    const bool guardFolds = any(mins > maxs) && sphFold > 0.0f;
+    float nearestFold = 1e20f;
 
     if (hasRotation) {
         for (int i = 0; i < iterations; ++i) {
             q.xyz = rot * q.xyz;
             q.xyz = fma(clamp(q.xyz, mins, maxs), float3(2.0f), -q.xyz);
             float r2 = dot(q.xyz, q.xyz);
+            if (guardFolds) nearestFold = min(nearestFold, sqrt(r2) / q.w);
             float k = max(sphFold / max(r2, 1e-6f), 1.0f);
             q *= k;
         }
@@ -127,6 +144,7 @@ FORCE_INLINE float DE_Kleinian_Dist(float3 pos, FormulaParams fp, float3x3 rot, 
         for (int i = 0; i < iterations; ++i) {
             q.xyz = fma(clamp(q.xyz, mins, maxs), float3(2.0f), -q.xyz);
             float r2 = dot(q.xyz, q.xyz);
+            if (guardFolds) nearestFold = min(nearestFold, sqrt(r2) / q.w);
             float k = max(sphFold / max(r2, 1e-6f), 1.0f);
             q *= k;
         }
@@ -136,7 +154,8 @@ FORCE_INLINE float DE_Kleinian_Dist(float3 pos, FormulaParams fp, float3x3 rot, 
     float rxy = sqrt(rxy2);
     float invLen = rsqrt(max(fma(q.z, q.z, rxy2), 1e-12f));
     float invScale = 1.0f / max(q.w, 1e-6f);
-    return 0.7f * max(rxy - crossR, rxy * q.z * invLen) * invScale;
+    float de = 0.7f * max(rxy - crossR, rxy * q.z * invLen) * invScale;
+    return guardFolds ? min(de, kKleinianFoldStepFactor * nearestFold) : de;
 }
 
 #endif /* DE_Kleinian_h */
