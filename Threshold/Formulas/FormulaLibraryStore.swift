@@ -28,9 +28,14 @@ struct FormulaLibraryEntry: Identifiable, Equatable, @unchecked Sendable {
 
 // MARK: - Picker provenance (library vs embedded)
 
-/// Where an effect definition physically lives. Library effects are reusable
-/// `.threshfx` files; embedded effects are private to the document carrying
-/// them (see CONTENT_MODEL_PROPOSAL.md §2.7).
+extension EmbeddedFormula {
+    /// Warps, surfaces and construction primitives have their own controls.
+    var canAppearInFractalMenu: Bool {
+        effectKind == .fractal && !isBundledConstructionPrimitive && !isUserPrimitive
+    }
+}
+
+/// Listing a scene's DE leaves the definition in the document that owns it.
 enum EffectProvenance: Equatable {
     case library(URL)
     case embedded
@@ -57,8 +62,7 @@ struct EffectPickerEntry: Identifiable, Equatable {
         }
     }
 
-    /// Library effects wear their kind's glyph; embedded ones wear a link, so a
-    /// private non-reusable payload is unmistakable.
+    /// Embedded entries use a link to distinguish them from standalone files.
     var provenanceIcon: String {
         switch provenance {
         case .library: return formula.effectKind.icon
@@ -76,14 +80,27 @@ struct EffectPickerSection: Identifiable, Equatable {
     var title: String { kind.librarySectionTitle }
 }
 
-/// Builds the effects picker from **library files only**. Embedded payloads are
-/// deliberately excluded from the reusable set: they belong to the single
-/// document that carries them and must not be offered for another scene.
+/// Builds the picker from library files and visible scenes that opt in.
 enum EffectPickerCatalog {
 
     /// Reusable rows: every library `.threshfx` file.
     static func libraryEntries(_ entries: [FormulaLibraryEntry]) -> [EffectPickerEntry] {
         entries.map { EffectPickerEntry(formula: $0.formula, provenance: .library($0.url)) }
+    }
+
+    /// Prefer a standalone library copy and list shared scene sources only once.
+    static func menuEntries(library: [FormulaLibraryEntry], presets: [FractalPreset],
+                            animations: [AnimationScene]) -> [EffectPickerEntry] {
+        var entries = libraryEntries(library)
+        var seen = Set(entries.map(\.id))
+        func add(_ formula: EmbeddedFormula?) {
+            guard let formula, formula.canAppearInFractalMenu,
+                  seen.insert(formula.shortHash).inserted else { return }
+            entries.append(EffectPickerEntry(formula: formula, provenance: .embedded))
+        }
+        for preset in presets where preset.showFormulaInFractalMenu == true { add(preset.embeddedFormula) }
+        for animation in animations where animation.showFormulaInFractalMenu == true { add(animation.embeddedFormula) }
+        return entries
     }
 
     /// Kinds present, in a stable display order, each with its entries sorted
@@ -106,8 +123,7 @@ enum EffectPickerCatalog {
         }
     }
 
-    /// True when `hash` is NOT backed by a library file — i.e. the active effect
-    /// was embedded in a scene and is not reusable elsewhere.
+    /// An embedded effect may be listed without a standalone library file.
     static func isEmbeddedOnly(hash: String?, libraryHashes: Set<String>) -> Bool {
         guard let hash else { return false }
         return !libraryHashes.contains(hash)

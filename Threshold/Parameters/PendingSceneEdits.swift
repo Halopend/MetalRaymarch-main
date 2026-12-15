@@ -248,6 +248,7 @@ extension FractalPreset {
         preset.platformVisibility = original.platformVisibility
         preset.categoryPath = original.categoryPath
         preset.jumpingOff = original.jumpingOff
+        preset.showFormulaInFractalMenu = original.showFormulaInFractalMenu
         preset.rating = original.rating
         preset.mixedModeScene = original.mixedModeScene
         return preset

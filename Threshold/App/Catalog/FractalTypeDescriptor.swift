@@ -167,8 +167,10 @@ struct FractalTypeDescriptor: Sendable {
 
     /// Preserves sparse slots, normalized rotation flags, and custom ABI gates.
     static func custom(_ formula: EmbeddedFormula) -> Self {
+        // The active DE occupies a runtime slot. Only a library file can
+        // supply a reusable picker entry, even on first launch into a scene.
         var result = Self(rawValue: 1000, displayName: formula.name, icon: "scroll",
-                          category: formula.category ?? "Custom", codableString: "custom")
+                          category: formula.category ?? "Custom", codableString: "custom", isSelectableInUI: false)
         result.geometryBindings = formula.shaderContract?.geometryBindings
         result.declaredMarchProfile = formula.shaderContract?.marchProfile
         result.polarRotation = formula.shaderContract?.polarRotation

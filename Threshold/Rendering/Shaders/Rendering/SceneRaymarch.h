@@ -27,6 +27,13 @@ struct SceneResult {
 FORCE_INLINE float2 marchRadialRepeat(FractalParams params, int type)
 {
 #ifndef THRESHOLD_CUSTOM_SPACE_WARP
+#ifdef THRESHOLD_CUSTOM_RADIAL_REPEAT
+    // A DE can bake in its own leading repeat. Its (log scale, phase)
+    // describes model-space spheres only when nothing warps the input first.
+    if (type == FractalTypeCustom && params.spaceWarpCount == 0
+        && !(FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f))
+        return THRESHOLD_CUSTOM_RADIAL_REPEAT;
+#endif
     if (FC_HAS_SPACEWARP_ON && (WARP_HAS(10) || WARP_HAS(23)) && params.spaceWarpCount > 0
         && !(FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f && !formulaUsesContext(type))) {
         SpaceWarpOp op = bakedWarpOp(params.spaceWarpOps, 0);

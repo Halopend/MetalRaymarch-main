@@ -307,19 +307,56 @@ class PresetManager {
         bundledCatalogLoaded = true
     }
 
-    /// Store copies of bundled scenes are seeded once and never rewritten, so
-    /// a cone-marching opt-out added to the bundled file later would never
-    /// reach them. A copy that has not recorded its own choice (no flat
-    /// `coneMarchingEnabled` key, which every save that touches the flag
-    /// writes) takes the bundled scene's opt-out, in memory only.
-    private func applyBundledConeMarchingDefaults() {
+    /// Seeded files belong to the user. Apply bundle fixes in memory only.
+    private func applyBundledSceneUpdates() {
         guard let bundled = Self.bundledPresetsCache else { return }
+        if let scene = bundled.first(where: { $0.embeddedFormula?.id == "com.puppypower.threshold.clowningAround" }),
+           let index = presets.firstIndex(where: { $0.id == scene.id }),
+           let updated = Self.upgradingClowningAround(presets[index], from: scene) {
+            presets[index] = updated
+        }
         let updated = Self.inheritingBundledConeMarchingDefaults(presets, bundled: bundled)
         if updated.changed { presets = updated.presets }
         let fallbacks = Self.inheritingBundledConeMarchingDefaults(bundledPlaceholderFallbacks, bundled: bundled)
         if fallbacks.changed { bundledPlaceholderFallbacks = fallbacks.presets }
     }
 
+    /// The original seed used the old signed Kaleidoscope wrap. Only replace
+    /// that stack on untouched copies. A user save advances updatedAt.
+    nonisolated static func upgradingClowningAround(
+        _ stored: FractalPreset, from bundled: FractalPreset
+    ) -> FractalPreset? {
+        guard stored.id == bundled.id, stored.createdAt == bundled.createdAt,
+              stored.updatedAt == stored.createdAt, stored.embeddedFormula == nil,
+              stored.fractalType == .kleinian, stored.sceneState?.geometry.fractalType == .kleinian,
+              let stack = stored.spaceWarpOps, stored.sceneState?.space.warpStack == stack,
+              stack.map(\.kind) == [.scaleRepeat, .kaleidoscope, .boxFold, .inversion],
+              stack.map(\.p1) == [2.0659227, 7.9882812, 1.938062, 2.2428055],
+              stack.map(\.strength) == [0.15138534, 2, 1, 0.80227697],
+              stack.allSatisfy({ $0.isEnabled && $0.groupID == nil && $0.p2 == 0
+                  && $0.axis == $0.kind.descriptor.defaultAxis }),
+              let formula = bundled.embeddedFormula else { return nil }
+        var updated = stored
+        updated.embeddedFormula = formula
+        updated.showFormulaInFractalMenu = bundled.showFormulaInFractalMenu
+        updated.fractalType = .custom
+        updated.sceneState?.geometry.fractalType = .custom
+        // The built-in Kleinian used an 88-step floor when loading this scene.
+        updated.maxRaySteps = bundled.maxRaySteps
+        updated.sceneState?.quality.baseMaxRaySteps = bundled.maxRaySteps
+        updated.spaceWarpOps = []
+        updated.sceneState?.space.warpStack = []
+        // Built-in Kleinian ignored this multiplier. Custom DEs honor it.
+        updated.audioReactiveConfig?.tripletMusicGains["Mins"] = nil
+        updated.sceneState?.audioReactive.tripletMusicGains["Mins"] = nil
+        return updated
+    }
+
+    /// Store copies of bundled scenes are seeded once and never rewritten, so
+    /// a cone-marching opt-out added to the bundled file later would never
+    /// reach them. A copy that has not recorded its own choice (no flat
+    /// `coneMarchingEnabled` key, which every save that touches the flag
+    /// writes) takes the bundled scene's opt-out, in memory only.
     nonisolated static func inheritingBundledConeMarchingDefaults(
         _ presets: [FractalPreset], bundled: [FractalPreset]
     ) -> (presets: [FractalPreset], changed: Bool) {
@@ -835,7 +872,7 @@ class PresetManager {
         if cacheChanged || presets.map(\.id) != result.records.map(\.id) {
             presets = result.records
         }
-        applyBundledConeMarchingDefaults()
+        applyBundledSceneUpdates()
         print(
             "📂 Preset scan [\(reason)]: files=\(result.fileCount), " +
             "decoded=\(result.decodedCount), reused=\(result.reusedCount), " +
@@ -848,7 +885,7 @@ class PresetManager {
         // Never synchronously decode the bundle if a watcher beats startup.
         await ensureBundledPresetsLoaded()
         guard !Task.isCancelled, generation == presetReloadGeneration, storeRoot == root else { return }
-        applyBundledConeMarchingDefaults()
+        applyBundledSceneUpdates()
         let bundled = Self.bundledPresetsCache ?? []
         reportLoadingStatus(.init(title: "Preparing scene library…"), root: root)
         let worker = Task.detached(priority: .utility) {

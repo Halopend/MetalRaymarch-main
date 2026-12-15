@@ -721,6 +721,12 @@ struct SceneEditorView: View {
                     SceneTagEditor(tags: $scene.tags)
                 }
                 ScreenOnlySceneToggle(visibility: $scene.platformVisibility)
+                if scene.embeddedFormula?.canAppearInFractalMenu == true {
+                    SceneFormulaMenuToggle(isOn: Binding(
+                        get: { scene.showFormulaInFractalMenu == true },
+                        set: { scene.showFormulaInFractalMenu = $0 }
+                    ))
+                }
                 Toggle("Loop Animation", isOn: $scene.isLooping)
                 HStack {
                     Text("Playback")

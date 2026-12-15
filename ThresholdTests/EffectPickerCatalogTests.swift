@@ -2,9 +2,7 @@
 //  EffectPickerCatalogTests.swift
 //  ThresholdTests
 //
-//  Pins the effects-picker provenance contract: reusable rows come from the
-//  `.threshfx` library only, grouped by effect kind, and a scene-embedded
-//  payload is never advertised as reusable (see CONTENT_MODEL_PROPOSAL.md §2.7).
+//  Picker entries come from library files and explicit scene opt-ins.
 //
 
 import Foundation
@@ -34,7 +32,64 @@ struct EffectPickerCatalogTests {
         )
     }
 
-    // MARK: Reusable rows come from the library
+    @Test("Scene menu choices survive JSON, recapture and animation edits")
+    func sceneMenuPreference() throws {
+        let de = try #require(EmbeddedFormula.studioDraft(for: .kleinian,
+            parameterValues: FractalModelType.kleinian.defaultFormulaParams(), mandelboxScale: 2.8))
+        var preset = FractalPreset(name: "Static")
+        preset.embeddedFormula = de
+        var animation = AnimationScene(name: "Animated")
+        animation.embeddedFormula = de
+        for choice: Bool? in [nil, false, true] {
+            preset.showFormulaInFractalMenu = choice
+            animation.showFormulaInFractalMenu = choice
+            let saved = try JSONEncoder().encode(preset)
+            let json = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+            #expect(json["showFormulaInFractalMenu"] as? Bool == choice)
+            let restored = try JSONDecoder().decode(FractalPreset.self, from: saved)
+            let animated = try JSONDecoder().decode(AnimationScene.self, from: JSONEncoder().encode(animation))
+            #expect(restored.embeddedFormula == de)
+            #expect(restored.showFormulaInFractalMenu == choice)
+            #expect(FractalPreset(name: "Recaptured").carryingMetadata(from: restored).showFormulaInFractalMenu == choice)
+            #expect(animated.showFormulaInFractalMenu == choice)
+            let expected = choice == true ? [de.shortHash] : []
+            #expect(EffectPickerCatalog.menuEntries(library: [], presets: [restored], animations: []).map(\.id) == expected)
+            #expect(EffectPickerCatalog.menuEntries(library: [], presets: [], animations: [animated]).map(\.id) == expected)
+        }
+    }
+
+    @Test("Opted-in DEs appear once and never displace a standalone library copy")
+    func menuSources() {
+        let file = libraryEntry("One DE", stem: "One")
+        var preset = FractalPreset(name: "Scene")
+        preset.embeddedFormula = file.formula
+        preset.showFormulaInFractalMenu = true
+        var animation = AnimationScene()
+        animation.embeddedFormula = file.formula
+        animation.showFormulaInFractalMenu = true
+        let embedded = EffectPickerCatalog.menuEntries(library: [], presets: [preset], animations: [animation])
+        #expect(embedded.map(\.provenance) == [.embedded])
+        let backed = EffectPickerCatalog.menuEntries(library: [file], presets: [preset], animations: [animation])
+        #expect(backed.map(\.provenance) == [.library(file.url)])
+        preset.showFormulaInFractalMenu = false
+        #expect(EffectPickerCatalog.menuEntries(library: [file], presets: [preset], animations: []).count == 1)
+    }
+
+    @Test("The scene toggle applies only to distance estimators")
+    func menuEligibility() {
+        var preset = FractalPreset(name: "Scene")
+        preset.showFormulaInFractalMenu = true
+        var userPrimitive = formula("Ball", stem: "Ball")
+        userPrimitive.metalSource = EmbeddedFormula.primitivePragma + "\n" + userPrimitive.metalSource
+        for other in [formula("Warp", kind: .spaceWarp, stem: "Warp"),
+                      formula("Surface", kind: .surface, stem: "Surface"),
+                      FractalPrimitiveKind.sphere.formula, userPrimitive] {
+            preset.embeddedFormula = other
+            #expect(EffectPickerCatalog.menuEntries(library: [], presets: [preset], animations: []).isEmpty)
+        }
+    }
+
+    // MARK: Library rows
 
     @Test("Library entries become reusable rows tagged as library")
     func libraryEntriesBecomeReusableRows() {

@@ -557,6 +557,15 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             if (warpedPrimitive) gradient /= e;
             return gradient * rsqrt(dot(gradient, gradient) + (warpedPrimitive ? kPowEpsilon : gradientGuard));
         }
+#ifdef THRESHOLD_CUSTOM_NORMAL_GRADIENT
+        // A formula with baked transforms can reproduce its original normal
+        // probes in the unscaled domain. External warps need composed probes.
+        if (type == FractalTypeCustom && params.spaceWarpCount == 0
+            && params.spaceWarpStrength <= 0.0f && blend <= 0.0f) {
+            float3 gradient = THRESHOLD_CUSTOM_NORMAL_GRADIENT(pos, fp, normalIters, e, cache.distance);
+            return gradient * rsqrt(dot(gradient, gradient) + gradientGuard);
+        }
+#endif
         float d0;
         if (type == FractalTypeCustom) {
             // Custom embedded DEs often run at low iteration counts (e.g. ported

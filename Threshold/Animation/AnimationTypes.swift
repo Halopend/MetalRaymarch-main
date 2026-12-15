@@ -689,6 +689,8 @@ struct AnimationScene: Codable, Identifiable, Equatable, Sendable {
     /// Metal source at load time and renders via `FractalModelType.custom` instead of
     /// a built-in formula. Older app versions ignore this field.
     var embeddedFormula: EmbeddedFormula?
+    /// Matches the opt-in on static scenes. Older documents keep their DE private.
+    var showFormulaInFractalMenu: Bool?
 
     /// Transient back-compat flag (NOT persisted — omitted from CodingKeys). True
     /// when this scene was authored as the folded-away "mandelboxSphereProjection"
@@ -711,7 +713,7 @@ struct AnimationScene: Codable, Identifiable, Equatable, Sendable {
         case safetyBubbleEnabled, safetyBubbleRadius, safetyBubbleShape, safetyBubbleBlend
         case spaceWarpOps, mixedModeScene
         case attachedSong, playbackSpeedOverride, songFadeOutDuration, songFadeOutOffset
-        case embeddedFormula
+        case embeddedFormula, showFormulaInFractalMenu
     }
 
     /// Total duration of the scene (sum of all keyframe durations)
@@ -830,6 +832,7 @@ struct AnimationScene: Codable, Identifiable, Equatable, Sendable {
         spaceWarpOps          = try c.decodeIfPresent([SpaceWarpOpValue].self, forKey: .spaceWarpOps)?
             .normalizingGroupContiguity()
         mixedModeScene        = try c.decodeIfPresent(Bool.self, forKey: .mixedModeScene)
+        showFormulaInFractalMenu = try c.decodeIfPresent(Bool.self, forKey: .showFormulaInFractalMenu)
         attachedSong          = try c.decodeIfPresent(SongAttachment.self, forKey: .attachedSong)
         playbackSpeedOverride = try c.decodeIfPresent(Double.self, forKey: .playbackSpeedOverride)
         songFadeOutDuration   = try c.decodeIfPresent(TimeInterval.self, forKey: .songFadeOutDuration)

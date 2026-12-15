@@ -247,6 +247,8 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     /// music-reactive scene opts back in). Optional so older files decode to
     /// `nil`, meaning "classify by content".
     var jumpingOff: Bool?
+    /// Only opted-in scenes offer their embedded DE in the formula picker.
+    var showFormulaInFractalMenu: Bool?
     var createdAt: Date
     /// Last time this preset's content was created or modified. Drives newest-wins
     /// conflict resolution in the iCloud merge. Decodes to `createdAt` for presets
@@ -414,7 +416,8 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var safetyBubbleFadeWidth: Float?     // SafetyBubbleConfig — edge fade width
 
     enum CodingKeys: String, CodingKey {
-        case id, name, tags, platformVisibility, categoryPath, jumpingOff, createdAt, updatedAt, rating
+        case id, name, tags, platformVisibility, categoryPath, jumpingOff, showFormulaInFractalMenu
+        case createdAt, updatedAt, rating
         case fractalIterations, maxRaySteps, colorMix, colorIterations, position, scale
         case fractalType, colorScheme, colorSchemeSaturation, colorSchemeContrast, colorSchemeGamma
         case colorSchemeVibrance, colorSchemeCurve, colorSchemeShadows, colorSchemeHighlights
@@ -648,6 +651,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         platformVisibility = decodedPlatformVisibility
         categoryPath = decodedCategoryPath
         jumpingOff = decodedJumpingOff
+        showFormulaInFractalMenu = try container.decodeIfPresent(Bool.self, forKey: .showFormulaInFractalMenu)
         rating = decodedRating
         for field in Self.legacySceneFields {
             try field.decode(&self, container, decodedSceneState)
@@ -819,6 +823,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         try container.encodeIfPresent(platformVisibility, forKey: .platformVisibility)
         try container.encodeIfPresent(categoryPath, forKey: .categoryPath)
         try container.encodeIfPresent(jumpingOff, forKey: .jumpingOff)
+        try container.encodeIfPresent(showFormulaInFractalMenu, forKey: .showFormulaInFractalMenu)
         try container.encode(createdAt, forKey: .createdAt)
         try container.encode(updatedAt, forKey: .updatedAt)
         try container.encode(rating, forKey: .rating)

@@ -40,6 +40,18 @@ struct FormulaBatchInvalidationTests {
         )
     }
 
+    @Test("Opening an embedded DE before the formula picker keeps it out of the built-in types")
+    func embeddedFormulaStaysOutOfTypePicker() {
+        defer { FormulaCatalog.shared.unregisterEphemeral() }
+        let formula = makeFormula(id: "test.picker.embedded", params: [])
+        FormulaCatalog.shared.registerEphemeral(formula)
+        #expect(FractalModelType.custom.displayName == formula.name)
+        #expect(!FractalModelType.custom.descriptor.isSelectableInUI)
+        #expect(!FractalModelType.selectableCases.contains(.custom))
+        #expect(!FractalFormulaOrder.orderedTypes.contains(.custom))
+        #expect(FractalFormulaOrder.orderedTypes.contains(.kleinian))
+    }
+
     @Test("Re-registering the same formula id with edited params rebuilds the node batch")
     func sameIDReRegistrationRebuildsBatch() {
         defer { FormulaCatalog.shared.unregisterEphemeral() }

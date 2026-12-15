@@ -106,15 +106,14 @@ struct ExampleSceneDecodeTests {
         }
     }
 
+    private func clowningAround() throws -> FractalPreset {
+        let url = Self.examplesDir.appendingPathComponent("Music Presets/CLOWNING_AROUND.thresh")
+        return try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: Self.iso8601Decoder())
+    }
+
     @Test("CLOWNING AROUND carries no Mac requirement — it ships on every platform")
     func clowningAroundIsUnrestricted() throws {
-        let decoder = Self.iso8601Decoder()
-        let files = Self.files(withExtension: "thresh", in: "Music Presets")
-        guard let url = files.first(where: { $0.lastPathComponent == "CLOWNING_AROUND.thresh" }) else {
-            Issue.record("CLOWNING_AROUND.thresh is missing from the bundled Music Presets")
-            return
-        }
-        let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)
+        let preset = try clowningAround()
         #expect(
             PlatformVisibility.resolved(preset.platformVisibility) == .all,
             "CLOWNING AROUND must not be classified Mac-only"
@@ -123,6 +122,67 @@ struct ExampleSceneDecodeTests {
             !preset.tags.contains(where: SceneTagging.isReserved),
             "the legacy Mac-only tag must not ride along as a user tag"
         )
+    }
+
+    @Test("Clowning Around owns its transforms and keeps the original music slots")
+    func clowningAroundDE() throws {
+        let preset = try clowningAround()
+        let de = try #require(preset.embeddedFormula)
+        #expect(preset.showFormulaInFractalMenu == false)
+        #expect(preset.fractalType == .custom)
+        #expect(preset.maxRaySteps == 88)
+        #expect(preset.sceneState?.geometry.fractalType == .custom)
+        #expect(preset.spaceWarpOps?.isEmpty == true)
+        #expect(preset.sceneState?.space.warpStack.isEmpty == true)
+        #expect(de.shaderContract?.dependencies == [.kleinian])
+        #expect(de.params.map(\.index) == Array(0..<8))
+        let values = try #require(preset.formulaParamValues)
+        #expect(de.params.map(\.default) == Array(values.prefix(8)))
+        let audio = try #require(preset.audioReactiveConfig)
+        #expect(audio.musicReactiveMappings.map(\.target) == [
+            .fractalScale, .formulaParam0, .formulaParam1, .formulaParam2, .formulaParam3,
+            .glow, .fog, .bloom, .gradientOffset
+        ])
+        #expect(audio.tripletMusicGains["Mins"] == nil)
+        #expect(preset.sceneState?.audioReactive == audio)
+        let source = try CustomShaderCompiler.synthesizeSource(fractal: de, spaceWarp: nil)
+        #expect(source.contains("float DE_Kleinian_Dist("))
+    }
+
+    @Test("Only an untouched Clowning Around seed adopts the embedded formula")
+    func clowningAroundSeed() throws {
+        let bundled = try clowningAround()
+        var old = bundled
+        old.updatedAt = old.createdAt
+        old.embeddedFormula = nil
+        old.showFormulaInFractalMenu = nil
+        old.fractalType = .kleinian
+        old.sceneState?.geometry.fractalType = .kleinian
+        old.maxRaySteps = 68
+        old.sceneState?.quality.baseMaxRaySteps = 68
+        let stack = [
+            warpOp(.scaleRepeat, strength: 0.15138534, p1: 2.0659227),
+            warpOp(.kaleidoscope, strength: 2, p1: 7.9882812),
+            warpOp(.boxFold, strength: 1, p1: 1.938062),
+            warpOp(.inversion, strength: 0.80227697, p1: 2.2428055)
+        ]
+        old.spaceWarpOps = stack
+        old.sceneState?.space.warpStack = stack
+        old.audioReactiveConfig?.tripletMusicGains["Mins"] = 2
+        old.sceneState?.audioReactive.tripletMusicGains["Mins"] = 2
+        let updated = try #require(PresetManager.upgradingClowningAround(old, from: bundled))
+        #expect(updated.embeddedFormula == bundled.embeddedFormula)
+        #expect(updated.showFormulaInFractalMenu == false)
+        #expect(updated.spaceWarpOps?.isEmpty == true)
+        #expect(updated.sceneState == bundled.sceneState)
+        #expect(updated.audioReactiveConfig == bundled.audioReactiveConfig)
+        #expect(PresetManager.upgradingClowningAround(updated, from: bundled) == nil)
+        var tweaked = old
+        tweaked.spaceWarpOps?[1].p1 = 6
+        tweaked.sceneState?.space.warpStack[1].p1 = 6
+        #expect(PresetManager.upgradingClowningAround(tweaked, from: bundled) == nil)
+        old.updatedAt = old.createdAt.addingTimeInterval(1)
+        #expect(PresetManager.upgradingClowningAround(old, from: bundled) == nil)
     }
 
     @Test("Every .threshanim decodes as an AnimationScene (animation import path)")

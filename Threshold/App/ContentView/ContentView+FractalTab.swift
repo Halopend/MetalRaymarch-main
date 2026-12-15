@@ -269,6 +269,7 @@ extension ContentView {
             FractalFormulaGrid(
                 cache: cache,
                 presetManager: appModel.presetManager,
+                animationManager: appModel.animationManager,
                 formulaLibrary: appModel.formulaLibrary,
                 activeEmbeddedFormula: appModel.activeEmbeddedFormula,
                 onAdd: formulaAddAction

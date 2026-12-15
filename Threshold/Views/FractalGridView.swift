@@ -1443,6 +1443,14 @@ private struct StaticSceneSettingsView: View {
                     LabeledContent("Formula") {
                         Text("\(contents.formula) · \(contents.iterations) iterations")
                     }
+                    if preset.embeddedFormula?.canAppearInFractalMenu == true {
+                        SceneFormulaMenuToggle(isOn: Binding(
+                            get: { preset.showFormulaInFractalMenu == true },
+                            set: { enabled in
+                                updateParameterDraft { $0.showFormulaInFractalMenu = enabled }
+                            }
+                        ))
+                    }
                     LabeledContent("Transforms") {
                         if contents.transforms.isEmpty { Text("None") }
                         else { Text(verbatim: contents.transforms.joined(separator: " → ")) }
@@ -1517,7 +1525,12 @@ private struct StaticSceneSettingsView: View {
                 Section("Rendering") {
                     Toggle("Cone Marching", isOn: Binding(
                         get: { preset.sceneState?.quality.coneMarchingEnabled ?? preset.coneMarchingEnabled ?? true },
-                        set: { setConeMarchingEnabled($0) }
+                        set: { enabled in
+                            updateParameterDraft {
+                                $0.coneMarchingEnabled = enabled
+                                $0.sceneState?.quality.coneMarchingEnabled = enabled
+                            }
+                        }
                     ))
                     .help("Turn off for scenes whose thin or distant detail cone marching inflates.")
 
@@ -1561,14 +1574,12 @@ private struct StaticSceneSettingsView: View {
         }
     }
 
-    /// The flag lives in the scene document (sceneState plus its flat mirror,
-    /// the only copy in flat-format scenes), which the JSON draft owns: fold pending
-    /// JSON edits in first, then rewrite the draft so it shows the new value.
-    private func setConeMarchingEnabled(_ enabled: Bool) {
+    /// Preserve pending JSON edits and keep the displayed document in sync
+    /// with controls whose values can also be edited in the draft.
+    private func updateParameterDraft(_ edit: (inout FractalPreset) -> Void) {
         do {
             try applyParameterDraft()
-            preset.coneMarchingEnabled = enabled
-            preset.sceneState?.quality.coneMarchingEnabled = enabled
+            edit(&preset)
             try refreshParameterDraft()
             currentTweaksApplied = false
         } catch {
@@ -1733,18 +1744,11 @@ struct FormulaAddCell: View {
 
 // MARK: - Formula Grid
 
-/// Reusable formula picker grid. Used both inside the Browse tab's Formulas
-/// section and inside the Shape tab's Formula sub-tab. Built-in formulas are
-/// always shown; reusable custom effects come from the **library**
-/// (`Formulas/*.threshfx`), grouped by `EffectKind`.
-///
-/// Formulas embedded in a scene are deliberately *not* listed as reusable —
-/// they are private to that document. When the active effect is embedded, a
-/// provenance row explains that and offers "Extract to Effects…"
-/// (see CONTENT_MODEL_PROPOSAL.md §2.7).
+/// Built-in formulas, library effects and embedded DEs from opted-in scenes.
 struct FractalFormulaGrid: View {
     var cache: ControlStateStore
     let presetManager: PresetManager?
+    let animationManager: AnimationManager?
     let formulaLibrary: FormulaLibraryStore?
     var activeEmbeddedFormula: EmbeddedFormula? = nil
     /// Starts a new formula in the formula editor. Nil where there is no
@@ -1757,27 +1761,26 @@ struct FractalFormulaGrid: View {
     private let columns = [GridItem(.adaptive(minimum: 132, maximum: 220), spacing: 8)]
     private let orderedTypes: [FractalModelType] = FractalFormulaOrder.orderedTypes
 
-    /// Reusable effects: library files only.
-    private var libraryEntries: [EffectPickerEntry] {
+    private var libraryEntries: [FormulaLibraryEntry] {
         // Studio primitives are listed in the Primitives section instead.
-        EffectPickerCatalog.libraryEntries((formulaLibrary?.entries ?? []).filter {
+        (formulaLibrary?.entries ?? []).filter {
             $0.formula.effectKind != .surface && !$0.formula.isUserPrimitive
-        })
+        }
     }
 
     private var sections: [EffectPickerSection] {
-        EffectPickerCatalog.sections(libraryEntries)
-    }
-
-    private var libraryHashes: Set<String> {
-        Set(libraryEntries.map(\.id))
+        EffectPickerCatalog.sections(EffectPickerCatalog.menuEntries(
+            library: libraryEntries,
+            presets: presetManager?.sceneCatalogPresets ?? [],
+            animations: animationManager?.scenes ?? []
+        ))
     }
 
     /// The active effect came from a scene, not a library file.
     private var isActiveEmbeddedOnly: Bool {
         EffectPickerCatalog.isEmbeddedOnly(
             hash: cache.activeCustomFormulaHash,
-            libraryHashes: libraryHashes
+            libraryHashes: Set(libraryEntries.map(\.formula.shortHash))
         ) && activeEmbeddedFormula != nil
             // A Studio primitive is in the library, just listed under Primitives.
             && activeEmbeddedFormula?.isUserPrimitive != true
@@ -1803,47 +1806,22 @@ struct FractalFormulaGrid: View {
                 }
             }
 
-            if isActiveEmbeddedOnly, let formula = activeEmbeddedFormula {
-                VStack(alignment: .leading, spacing: 8) {
-                    formulaSectionLabel("Embedded")
-                    HStack(spacing: 8) {
-                        Image(systemName: "link")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(formula.name)
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(1)
-                            Text("Embedded — not shared. Extract it to reuse across scenes.")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.tertiary)
-                        }
-                        Spacer(minLength: 0)
-                        Button("Extract to Effects…") { extractEmbedded(formula) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(formulaLibrary == nil)
-                    }
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
-                }
-            }
-
+            let sections = self.sections
             ForEach(sections) { section in
                 VStack(alignment: .leading, spacing: 8) {
                     formulaSectionLabel(section.title)
                     LazyVGrid(columns: columns, spacing: 8) {
                         ForEach(section.entries) { entry in
                             FractalCustomFormulaCell(
-                                formula: entry.formula,
+                                entry: entry,
                                 isSelected: cache.fractalType == .custom
                                     && cache.activeCustomFormulaHash == entry.formula.shortHash,
                                 action: {
                                     cache.pushCustomFormula(entry.formula)
                                 },
-                                onReveal: {
+                                onReveal: entry.isLibrary ? {
                                     revealFormulaFile(entry.formula)
-                                }
+                                } : nil
                             )
                         }
                     }
@@ -1853,10 +1831,17 @@ struct FractalFormulaGrid: View {
             if sections.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     formulaSectionLabel("Effects")
-                    Text("No library effects yet. Save a formula in Metal DE Studio, or extract an embedded one, to reuse it across scenes.")
+                    Text("Save a formula in Metal DE Studio or enable Show Formula in Fractal Type Menu when editing a scene.")
                         .font(.system(size: 9))
                         .foregroundStyle(.tertiary)
                 }
+            }
+            if isActiveEmbeddedOnly, let formula = activeEmbeddedFormula {
+                Button("Extract Active Formula to Effects…") { extractEmbedded(formula) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(formulaLibrary == nil)
+                    .help("Save a separate copy of the active formula in your library.")
             }
         }
         .sheet(item: $exportShareItem) { item in
@@ -1904,11 +1889,10 @@ struct FractalFormulaGrid: View {
     }
 }
 
-/// Grid cell for a custom (`.threshfx`-embedded) formula — mirrors
-/// `FractalGridCell` but keys off the formula's own name/category/author
-/// rather than a `FractalModelType` descriptor.
+/// A reusable formula backed by a library file or a scene.
 struct FractalCustomFormulaCell: View {
-    let formula: EmbeddedFormula
+    let entry: EffectPickerEntry
+    private var formula: EmbeddedFormula { entry.formula }
     let isSelected: Bool
     let action: () -> Void
     var onReveal: (() -> Void)? = nil
@@ -1918,7 +1902,7 @@ struct FractalCustomFormulaCell: View {
         let cell = Button(action: action) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
-                    Image(systemName: AppIcons.chevronLeftForwardslashChevronRight)
+                    Image(systemName: entry.provenanceIcon)
                         .font(.caption)
                         .frame(width: 14)
                         .foregroundStyle(isSelected ? Color.blue : .secondary)
@@ -1932,7 +1916,7 @@ struct FractalCustomFormulaCell: View {
                             .foregroundStyle(.blue)
                     }
                 }
-                Text(formula.category.map { "Library · \($0)" } ?? "Library")
+                Text(formula.category.map { "\(entry.provenanceLabel) · \($0)" } ?? entry.provenanceLabel)
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
