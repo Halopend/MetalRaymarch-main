@@ -521,9 +521,25 @@ final class RenderSettings: @unchecked Sendable {
         set { authored.display = newValue.scene; device.showMusicShortcuts = newValue.showMusicShortcuts }
     }
 
-    func captureSceneState(immersionStyle: String? = nil) -> SceneState {
+    /// `settled` reports eased geometry at the value it is heading for instead
+    /// of where it is this frame. A scene transition, a reset or gesture
+    /// smoothing moves `authored.geometry` toward the targets over many
+    /// frames; a snapshot taken mid-ease describes neither the scene that was
+    /// loaded nor an edit. Comparisons and reset targets must use it.
+    func captureSceneState(immersionStyle: String? = nil, settled: Bool = false) -> SceneState {
         withLock {
             var state = authored
+            // During playback the animation owns the displayed values and the
+            // targets are not where the scene is heading.
+            if settled && !playback.isAnimationPlaying {
+                state.geometry.minDistance = dynamics.targetMinDistance
+                state.geometry.foldingLimit = dynamics.targetFoldingLimit
+                state.geometry.sphereRadius = dynamics.targetSphereRadius
+                state.geometry.fractalScale = dynamics.targetFractalScale
+                state.geometry.position = dynamics.targetPosition
+                state.geometry.worldRotation = dynamics.targetWorldRotation
+                state.geometry.detailScale = dynamics.targetDetailScale
+            }
             state.quality.resolutionScale = device.quality.resolutionScale
             state.quality.tileSize = device.quality.tileSize
             state.quality.coneMarchStrength = device.quality.coneMarchStrength

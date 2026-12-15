@@ -139,6 +139,31 @@ final class PendingSceneEdits {
         return normalized != then
     }
 
+    /// The parts of the scene `differs` found changed, for diagnostics.
+    nonisolated static func differingParts(_ current: FractalPreset, from baseline: FractalPreset) -> [String] {
+        var parts: [String] = []
+        if current.embeddedFormula?.shortHash != baseline.embeddedFormula?.shortHash { parts.append("formula") }
+        guard let now = current.sceneState, let then = baseline.sceneState else {
+            return parts + ["no scene state to compare"]
+        }
+        if now.geometry != then.geometry { parts.append("geometry") }
+        if now.color != then.color { parts.append("color") }
+        if now.lighting != then.lighting { parts.append("lighting") }
+        var quality = now.quality
+        quality.resolutionScale = then.quality.resolutionScale
+        quality.tileSize = then.quality.tileSize
+        quality.coneMarchStrength = then.quality.coneMarchStrength
+        if quality != then.quality { parts.append("quality") }
+        if now.display != then.display { parts.append("display") }
+        if now.safetyBubble != then.safetyBubble { parts.append("safety bubble") }
+        if now.handAttraction != then.handAttraction { parts.append("hand attraction") }
+        if now.audioReactive != then.audioReactive { parts.append("audio") }
+        if now.space != then.space { parts.append("transformations") }
+        if now.motion != then.motion { parts.append("motion") }
+        if now.schemaVersion != then.schemaVersion { parts.append("schema version") }
+        return parts
+    }
+
     // MARK: Temporary backup
 
     private struct Backup: Codable {

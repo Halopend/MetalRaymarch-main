@@ -44,9 +44,16 @@ extension AppModel {
             name: context.source.name,
             id: context.source.id,
             createdAt: context.source.createdAt,
-            embeddedFormula: activeEmbeddedFormula
+            embeddedFormula: activeEmbeddedFormula,
+            settled: true
         )
         if PendingSceneEdits.differs(current, from: context.baseline) {
+            if pendingSceneEdits.entry(for: context.source.id) == nil {
+                // Names the parts that changed, to trace a scene that is
+                // listed as edited without having been touched.
+                let parts = PendingSceneEdits.differingParts(current, from: context.baseline)
+                print("📝 [SceneEdits] '\(context.source.name)' counts as edited: \(parts.joined(separator: ", "))")
+            }
             pendingSceneEdits.record(PendingSceneEdit(
                 source: context.source,
                 baseline: context.baseline,
@@ -181,7 +188,7 @@ extension AppModel {
         context.source = preset
         let current = FractalPreset.fromSettings(
             renderSettings, name: preset.name, id: preset.id,
-            createdAt: preset.createdAt, embeddedFormula: activeEmbeddedFormula)
+            createdAt: preset.createdAt, embeddedFormula: activeEmbeddedFormula, settled: true)
         if !PendingSceneEdits.differs(current, from: preset) {
             context.baseline = current
             restoreActiveResetPreset(current)

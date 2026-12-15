@@ -898,7 +898,8 @@ class AppModel {
             activeResetPreset = FractalPreset.fromSettings(
                 renderSettings,
                 name: "__typeDefault__",
-                embeddedFormula: restoredPreset?.embeddedFormula
+                embeddedFormula: restoredPreset?.embeddedFormula,
+                settled: true
             )
         }
         // Bring back scene edits a previous session left unsaved and resume
@@ -1517,12 +1518,15 @@ class AppModel {
     }
 
     func rememberActiveResetPreset(_ preset: FractalPreset) {
+        // Settled: this runs right after the load starts easing toward the
+        // scene, and Reset must return to the scene, not to a frame of the ease.
         activeResetPreset = FractalPreset.fromSettings(
             renderSettings,
             name: preset.name,
             id: preset.id,
             createdAt: preset.createdAt,
-            embeddedFormula: activeEmbeddedFormula
+            embeddedFormula: activeEmbeddedFormula,
+            settled: true
         )
     }
 
@@ -1541,7 +1545,8 @@ class AppModel {
         activeResetPreset = FractalPreset.fromSettings(
             renderSettings,
             name: name,
-            embeddedFormula: activeEmbeddedFormula
+            embeddedFormula: activeEmbeddedFormula,
+            settled: true
         )
     }
 

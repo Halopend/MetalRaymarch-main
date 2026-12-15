@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import Testing
 @testable import Threshold
 
@@ -33,6 +34,41 @@ struct PendingSceneEditsTests {
         changed.sceneState?.color.colorMix = 0.9
         #expect(PendingSceneEdits.differs(changed, from: base))
         #expect(!PendingSceneEdits.differs(base, from: base))
+    }
+
+    @Test("A scene still easing in after a switch is not edited")
+    func easingAfterASwitchIsNotAnEdit() {
+        let settings = RenderSettings()
+        let turned = simd_quatf(angle: 1, axis: SIMD3<Float>(0, 1, 0))
+        settings.withPersistenceSuppressed {
+            settings.sceneTransitionStyle = .linear
+            settings.sceneTransitionDuration = 2
+            // The outgoing scene is turned; the incoming one is not.
+            settings.worldRotation = turned
+            settings.targetWorldRotation = turned
+            settings.beginSceneTransitionSnapshot()
+            SceneState().apply(to: settings, includePerformance: false, scope: .scene)
+            settings.commitSceneTransition()
+        }
+        // The load has only started: the view still shows the old rotation.
+        #expect(settings.worldRotation.vector == turned.vector)
+        let baseline = FractalPreset.fromSettings(settings, name: "Incoming", settled: true)
+        #expect(baseline.sceneState?.geometry.worldRotation.vector == SceneState().geometry.worldRotation.vector)
+
+        for _ in 0..<10 { settings.interpolateToTargets(deltaTime: 0.05) }
+        let midEase = FractalPreset.fromSettings(settings, name: "Incoming", settled: true)
+        #expect(!PendingSceneEdits.differs(midEase, from: baseline))
+
+        for _ in 0..<60 { settings.interpolateToTargets(deltaTime: 0.05) }
+        let arrived = FractalPreset.fromSettings(settings, name: "Incoming", settled: true)
+        #expect(!PendingSceneEdits.differs(arrived, from: baseline))
+        #expect(PendingSceneEdits.differingParts(arrived, from: baseline).isEmpty)
+
+        // A real edit moves the target and still counts.
+        settings.withPersistenceSuppressed { settings.targetPosition = SIMD3<Float>(1, 2, 3) }
+        let moved = FractalPreset.fromSettings(settings, name: "Incoming", settled: true)
+        #expect(PendingSceneEdits.differs(moved, from: baseline))
+        #expect(PendingSceneEdits.differingParts(moved, from: baseline) == ["geometry"])
     }
 
     @Test("Device quality and presentation are not scene edits")

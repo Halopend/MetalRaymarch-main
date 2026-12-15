@@ -73,8 +73,8 @@ struct SceneState: Codable, Equatable {
 
     init() {}
 
-    init(capturing settings: RenderSettings, immersionStyle: String? = nil) {
-        self = settings.captureSceneState(immersionStyle: immersionStyle)
+    init(capturing settings: RenderSettings, immersionStyle: String? = nil, settled: Bool = false) {
+        self = settings.captureSceneState(immersionStyle: immersionStyle, settled: settled)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -925,9 +925,11 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         surfaceEffect ?? sceneState?.display.surfaceEffect ?? ((lightingMode ?? sceneState?.display.lightingMode) == .simple ? .simple(ambient: simpleAmbientFill ?? sceneState?.display.simpleAmbientFill ?? 0.16) : .standard)
     }
 
-    static func fromSettings(_ settings: RenderSettings, name: String, id: UUID = UUID(), createdAt: Date = Date(), embeddedFormula: EmbeddedFormula? = nil) -> FractalPreset {
+    /// `settled`: see `RenderSettings.captureSceneState`. Pass true for a
+    /// snapshot that will be compared with another or used as a reset target.
+    static func fromSettings(_ settings: RenderSettings, name: String, id: UUID = UUID(), createdAt: Date = Date(), embeddedFormula: EmbeddedFormula? = nil, settled: Bool = false) -> FractalPreset {
         var preset = FractalPreset(id: id, name: name, createdAt: createdAt)
-        let state = SceneState(capturing: settings)
+        let state = SceneState(capturing: settings, settled: settled)
         for field in Self.legacySceneFields { field.capture(&preset, state) }
 
         // Shape conversion and legacy migration are explicit; scalar domain
