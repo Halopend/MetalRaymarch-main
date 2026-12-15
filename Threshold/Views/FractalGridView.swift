@@ -77,6 +77,7 @@ struct FractalGridView: View {
     let libraryStore: LibraryStore?
     let usesListLayout: Bool
     var captureCurrentScene: ((FractalPreset) -> FractalPreset)? = nil
+    var onCreateScene: (() -> Void)? = nil
     var onCreateAnimation: (() -> Void)? = nil
     var onEditScene: ((AnimationScene) -> Void)? = nil
     var onLoadAnimationScene: ((AnimationScene) -> Void)? = nil
@@ -144,6 +145,7 @@ struct FractalGridView: View {
         showsLibraryScopeMenu: Bool = true,
         usesListLayout: Bool = false,
         captureCurrentScene: ((FractalPreset) -> FractalPreset)? = nil,
+        onCreateScene: (() -> Void)? = nil,
         onCreateAnimation: (() -> Void)? = nil,
         onEditScene: ((AnimationScene) -> Void)? = nil,
         onLoadAnimationScene: ((AnimationScene) -> Void)? = nil,
@@ -154,6 +156,7 @@ struct FractalGridView: View {
         self.activeStaticSceneID = activeStaticSceneID
         self.libraryStore = libraryStore
         self.captureCurrentScene = captureCurrentScene
+        self.onCreateScene = onCreateScene
         self.usesListLayout = usesListLayout
         self.librarySelection = librarySelection
         self.showsLibraryScopeMenu = showsLibraryScopeMenu
@@ -370,24 +373,78 @@ struct FractalGridView: View {
                         }
                     }
                 }
+            sceneCollectionLayout {
+                if let onCreateScene {
+                    newSceneCard(action: onCreateScene)
+                }
+                ForEach(Array(presets.enumerated()), id: \.offset) { _, preset in
+                    sceneCard(
+                        title: preset.name,
+                        subtitle: preset.embeddedFormula?.name ?? preset.fractalType.displayName,
+                        detail: staticSceneDetail(for: preset),
+                        systemImage: "photo",
+                        tags: preset.tags,
+                        hasCustomDistanceEstimator: preset.embeddedFormula != nil,
+                        rating: preset.rating,
+                        onRate: { value in
+                            var rated = preset
+                            rated.rating = value
+                            _ = presetManager?.updatePreset(rated)
+                        },
+                        isSelected: activeSelection == .staticPreset(preset.id),
+                        onEdit: staticSceneEditAction(for: preset),
+                        deleteTitle: sceneDeleteTitle(for: preset),
+                        onDelete: { requestSceneDeletion(preset) },
+                        onShare: {
+                            // Share a clean copy: the rating and folder are
+                            // this library's bookkeeping, not the scene's.
+                            var shared = preset
+                            shared.rating = 0
+                            shared.categoryPath = nil
+                            shareScene { PresetManager.exportPresetFile(shared) }
+                        },
+                        revealURL: storedFileURLs[preset.id],
+                        tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
+                        hasPendingEdits: appModel.pendingSceneEdits.entry(for: preset.id) != nil
+                    ) {
+                        onLoadStaticScene?(preset)
+                    }
+                }
+            }
+
+            if presets.isEmpty, let status = presetManager?.loadingStatus {
+                LibraryLoadingBanner(status: status)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+            } else if presets.isEmpty {
+                ContentUnavailableView {
+                    Label("No Scenes Here", systemImage: "folder")
+                } description: {
+                    Text(hasActiveFilters
+                         ? "The tag or type filter hides every scene in this folder."
+                         : "Save or import scenes into this folder to see them here.")
+                } actions: {
+                    clearFiltersButton
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
             }
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.teal.opacity(0.08)))
     }
 
-    /// Create a fresh identity on each tap. The draft stays out of the library
-    /// and keyboard scene rotation until the user saves it.
-    static func newScenePreset() -> FractalPreset {
-        var preset = PresetManager.mandelboxDefaultPreset()
-        preset.name = String(localized: "New Scene")
-        return preset
+    /// Capture manual edits at tap time, excluding transient music modulation.
+    /// The draft gets its own identity and stays out of the library until saved.
+    static func newScenePreset(from settings: RenderSettings, pipeline: ParameterPipeline,
+                               embeddedFormula: EmbeddedFormula?) -> FractalPreset {
+        FractalPreset.fromState(pipeline.settledSceneState(in: settings),
+                                name: "",
+                                embeddedFormula: embeddedFormula)
     }
 
-    private func newSceneCard(load: @escaping (FractalPreset) -> Void) -> some View {
-        Button {
-            load(Self.newScenePreset())
-        } label: {
+    private func newSceneCard(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             VStack(spacing: usesCompactCards ? 3 : 6) {
                 Image(systemName: AppIcons.plusCircle)
                     .font(.title2)
@@ -395,7 +452,7 @@ struct FractalGridView: View {
                     .accessibilityHidden(true)
                 Text("New Scene")
                     .font(.subheadline.weight(.semibold))
-                Text(FractalModelType.mandelbox.displayName)
+                Text("Use Current Tweaks")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -1427,32 +1484,41 @@ enum SceneTagTarget: Hashable {
 
 // MARK: - Static Scene Settings
 
-/// Scene editor reached from a scene card’s context menu or long press.
-private struct StaticSceneSettingsView: View {
+/// Shared by New Scene and the Edit Scene action on an existing card.
+struct StaticSceneSettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State var preset: FractalPreset
     let presetManager: PresetManager
-    var captureCurrentScene: ((FractalPreset) -> FractalPreset)?
+    var captureCurrentScene: ((FractalPreset) -> FractalPreset)? = nil
+    var onCreated: ((FractalPreset) -> Void)? = nil
+    @FocusState private var nameFocused: Bool
     @State private var parameterJSON = ""
     @State private var saveError: String?
     @State private var currentTweaksApplied = false
+    private var isCreating: Bool { onCreated != nil }
+    private var trimmedName: String { preset.name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Scene") {
                     TextField("Name", text: $preset.name)
-                    LabeledContent("Source", value: presetManager.isBundledPreset(preset) ? "Built-in" : "External / Personal")
+                        .focused($nameFocused)
+                    if !isCreating {
+                        LabeledContent("Source", value: presetManager.isBundledPreset(preset) ? String(localized: "Built-in") : String(localized: "External / Personal"))
+                    }
                     Picker("Rating", selection: $preset.rating) {
                         Text("Unrated").tag(0)
                         ForEach(1...5, id: \.self) { value in
                             Text(String(repeating: "★", count: value)).tag(value)
                         }
                     }
-                    Text("Changes to built-in scenes are saved in your library.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if !isCreating && presetManager.isBundledPreset(preset) {
+                        Text("Changes to built-in scenes are saved in your library.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     if let captureCurrentScene {
                         Button(currentTweaksApplied ? "Current Tweaks Applied" : "Use Current Tweaks",
                                systemImage: currentTweaksApplied ? "checkmark.circle.fill" : "arrow.down.doc") {
@@ -1582,13 +1648,14 @@ private struct StaticSceneSettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(preset.name)
+            .navigationTitle(isCreating ? String(localized: "New Scene") : preset.name)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
+                        .disabled(trimmedName.isEmpty)
                 }
             }
         }
@@ -1596,6 +1663,8 @@ private struct StaticSceneSettingsView: View {
         .frame(width: 680, height: 720)
         #endif
         .onAppear {
+            guard parameterJSON.isEmpty else { return }
+            nameFocused = isCreating
             do { try refreshParameterDraft() }
             catch { saveError = error.localizedDescription }
         }
@@ -1662,12 +1731,16 @@ private struct StaticSceneSettingsView: View {
             saveError = error.localizedDescription
             return
         }
-        guard !preset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !trimmedName.isEmpty else {
             saveError = "Enter a scene name."
             return
         }
+        preset.name = trimmedName
         switch presetManager.updatePreset(preset) {
         case .saved, .queuedForStorage:
+            if let onCreated {
+                onCreated(presetManager.presets.first { $0.id == preset.id } ?? preset)
+            }
             dismiss()
         case .failed(let detail):
             saveError = detail

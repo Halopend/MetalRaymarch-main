@@ -995,7 +995,7 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     static func leadingRepeatSlot(in stack: [SpaceWarpOpValue]) -> Int? {
-        guard let slot = stack.firstIndex(where: { $0.isEnabled && !SpaceWarpStackSimplifier.isSkipped($0) }),
+        guard let slot = stack.firstIndex(where: { $0.isEffectivelyEnabled && !SpaceWarpStackSimplifier.isSkipped($0) }),
               stack[slot].groupID == nil,
               stack[slot].kind == .scaleRepeat || stack[slot].kind == .spiralRepeat else { return nil }
         return slot

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct CrossPolytopeGuide: View {
-    @State private var shape: CrossPolytope = .octahedron
+    @Binding var shape: CrossPolytope
     @State private var selection = 0
     @Environment(\.colorScheme) private var scheme
 

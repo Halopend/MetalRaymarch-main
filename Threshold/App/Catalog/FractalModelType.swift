@@ -8,6 +8,10 @@
 import Foundation
 import simd
 
+/// Selects the base distance estimator. A type may evaluate a single seed
+/// or implement a seed and an ordered transform sequence as one optimized
+/// formula. Additional editable steps live in the scene’s space-warp stack.
+/// See “What is a fractal type?” in README.md for the equivalence rules.
 enum FractalModelType: Int32, CaseIterable {
     case mandelbox         = 0
     case mandelbulb        = 1

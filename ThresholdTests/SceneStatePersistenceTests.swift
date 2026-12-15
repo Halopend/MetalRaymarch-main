@@ -279,23 +279,57 @@ struct SceneStatePersistenceTests {
     }
 
     @MainActor
-    @Test("New Scene starts a fresh Mandelbox without the previous scene’s objects or groups")
+    @Test("New Scene makes an independent draft from the current edits and camera targets")
     func newSceneFromGrid() {
-        let scene = FractalGridView.newScenePreset()
-        #expect(scene.id != FractalGridView.newScenePreset().id)
-        #expect(scene.embeddedFormula == nil)
-
         let settings = RenderSettings()
+        let pipeline = ParameterPipeline()
+        let formula = FractalPrimitiveKind.sphere.formula
+        let objects = [ScenePrimitive(kind: .box)]
+        let stack = warpGroup([warpOp(.mengerFold)], iterations: 6)
         settings.withPersistenceSuppressed {
             settings.fractalType = .constructionPrimitive
             settings.formulaParams = FractalPrimitiveKind.sphere.bundledFormulaParams
-            settings.scenePrimitives = [ScenePrimitive(kind: .box)]
-            settings.spaceWarpStack = warpGroup([warpOp(.mengerFold)], iterations: 6)
-            scene.apply(to: settings, includePerformance: false, resetEnvironment: true)
+            settings.scenePrimitives = objects
+            settings.spaceWarpStack = stack
+            settings.colorMix = 0.73
+            settings.targetDetailScale = 3.5
+            settings.targetPosition = SIMD3(1, 2, 3)
         }
-        #expect(settings.fractalType == .mandelbox)
-        #expect(settings.scenePrimitives.isEmpty)
-        #expect(settings.spaceWarpStack.isEmpty)
+        let draft = FractalGridView.newScenePreset(from: settings, pipeline: pipeline, embeddedFormula: formula)
+        settings.withPersistenceSuppressed {
+            settings.colorMix = 0.2
+            settings.spaceWarpStack = []
+        }
+        let second = FractalGridView.newScenePreset(from: settings, pipeline: pipeline, embeddedFormula: formula)
+        #expect(draft.id != second.id)
+        #expect(second.colorMix == 0.2)
+        #expect(draft.embeddedFormula == formula)
+
+        let restored = RenderSettings()
+        draft.apply(to: restored, includePerformance: false, resetEnvironment: true,
+                    scope: AppModel.StaticSceneLoadOptions.currentSceneDraft.restoreScope)
+        #expect(restored.fractalType == .constructionPrimitive)
+        #expect(restored.scenePrimitives == objects)
+        #expect(restored.spaceWarpStack == stack)
+        #expect(restored.colorMix == 0.73)
+        #expect(restored.detailScale == 3.5)
+        #expect(restored.position == SIMD3(1, 2, 3))
+    }
+
+    @MainActor
+    @Test("New Scene preserves manual ray steps without changing library load defaults")
+    func newSceneKeepsManualQuality() {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.fractalType = .mandelbox
+            settings.baseMaxRaySteps = 64
+        }
+        let draft = FractalGridView.newScenePreset(from: settings, pipeline: ParameterPipeline(), embeddedFormula: nil)
+        #expect(draft.embeddedFormula == nil)
+        draft.apply(to: settings, scope: AppModel.StaticSceneLoadOptions.currentSceneDraft.restoreScope)
+        #expect(settings.baseMaxRaySteps == 64)
+        draft.apply(to: settings, scope: AppModel.StaticSceneLoadOptions().restoreScope)
+        #expect(settings.baseMaxRaySteps == 88)
     }
 
     @Test("legacy scenes clear state lanes they could not encode")

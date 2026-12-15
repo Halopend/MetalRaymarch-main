@@ -187,7 +187,8 @@ struct TransformLibraryView: View {
             HStack(alignment: .top, spacing: 12) {
                 if available {
                     TransformThumbnail(id: .saved(group.id), selection: previews,
-                                       title: group.name, source: .stack(group.steps), side: 60)
+                                       title: group.name, source: .configuredGroup(group.steps), side: 60)
+                        .opacity(group.steps.first?.effectiveGroupEnabled == false ? 0.5 : 1)
                 }
                 groupInfo(group, issue: issue)
             }
@@ -243,11 +244,9 @@ struct TransformLibraryView: View {
             let title = SpaceWarpKind(rawValue: step.type)?.displayName ?? "Unavailable"
             return step.isEnabled ? title : "\(title) (off)"
         }.joined(separator: " → ")
-        let passes = group.passes == 1 ? "1 pass" : "\(group.passes) passes"
-        let feedback = group.mode == .mandelboxRecurrence ? " · Add input after each pass" : ""
         return VStack(alignment: .leading, spacing: 4) {
             Text(sequence)
-            Text(passes + feedback).foregroundStyle(.secondary)
+            TransformGroupSummary(steps: group.steps)
         }
         .font(.callout)
     }

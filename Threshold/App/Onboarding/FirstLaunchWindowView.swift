@@ -455,7 +455,7 @@ struct FirstLaunchWindowView: View {
                     title: "Animation Editor",
                     detail: "Capture parameter states as keyframes and preview the result."
                 )
-                Text("Use Find to jump to any control. Save a preset you like; Reset returns to its saved baseline.")
+                Text("Use Find to jump to any control. Choose New Scene in Explore to name and save your current edits.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

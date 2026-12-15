@@ -140,11 +140,11 @@ struct ThresholdMacApp: App {
             }
 
             CommandGroup(replacing: .saveItem) {
-                Button("Save Preset…") {
-                    appModel.openSavePresetMenuHandler?()
+                Button("Save as New Scene…") {
+                    appModel.openNewSceneEditorHandler?()
                 }
                 .keyboardShortcut("s", modifiers: .command)
-                    .disabled(appModel.openSavePresetMenuHandler == nil)
+                    .disabled(appModel.openNewSceneEditorHandler == nil)
             }
 
             CommandMenu("Navigate") {

@@ -41,7 +41,7 @@ extension AppModel {
         staticSceneLoadGeneration &+= 1
         let generation = staticSceneLoadGeneration
         staticSceneLoadTask?.cancel()
-        let source = options.isEmpty ? "keyboard" : "external"
+        let source = options.contains(.currentSceneDraft) ? "draft" : (options.isEmpty ? "keyboard" : "external")
         staticSceneLoadTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
@@ -256,7 +256,8 @@ extension AppModel {
                 preset,
                 into: renderSettings,
                 includePerformance: false,
-                resetEnvironment: true
+                resetEnvironment: true,
+                scope: options.restoreScope
             )
             heldBounding?.restore(into: renderSettings)
             // The preset is now authoritative. Discard layer-stack history from

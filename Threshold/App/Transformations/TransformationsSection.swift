@@ -253,7 +253,7 @@ struct TransformationsSection: View {
         LiveTransformOperation(cache: cache, id: id) { op in
             TransformThumbnail(id: .operation(id), selection: previews, title: op.kind.displayName,
                                source: .single(op), side: 44, live: true)
-                .opacity(op.isEnabled ? 1 : 0.55)
+                .opacity(op.isEffectivelyEnabled ? 1 : 0.55)
         }
         .modifier(SliderCompanion(isEnabled: previews.active != .operation(id)
                                   && !guideOperationIDs.contains(id)))
@@ -620,7 +620,7 @@ struct TransformationsSection: View {
     @ViewBuilder
     private func operationControls(_ op: SpaceWarpOpValue) -> some View {
         let kind = op.kind
-        let enabled = liveOp(op.id)?.isEnabled ?? op.isEnabled
+        let enabled = (liveOp(op.id) ?? op).isEffectivelyEnabled
         Group {
             if kind == .coxeter && !guideOperationIDs.contains(op.id) {
                 CoxeterEditor(op: liveOp(op.id) ?? op, update: coxeterUpdate(op.id))
@@ -728,7 +728,7 @@ struct TransformationsSection: View {
     /// A step that changes nothing at its current values never reaches the GPU.
     private func skippedNote(_ id: UUID) -> some View {
         LiveTransformOperation(cache: cache, id: id) { op in
-            if op.isEnabled && SpaceWarpStackSimplifier.isSkipped(op) {
+            if op.isEffectivelyEnabled && SpaceWarpStackSimplifier.isSkipped(op) {
                 Label("Skipped at this setting", systemImage: "forward.end")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -937,6 +937,7 @@ struct TransformationsSection: View {
     private func groupCardBody(groupID: UUID, range: Range<Int>,
                                snapshot: [SpaceWarpOpValue]) -> some View {
         let first = snapshot[range.lowerBound]
+        let enabled = first.effectiveGroupEnabled
         let passes = first.effectiveGroupIterations
         let mode = first.effectiveGroupMode
         let children = range.map { snapshot[$0] }
@@ -946,215 +947,129 @@ struct TransformationsSection: View {
         let savedName = allChildrenRevealed ? first.groupName : nil
         let title = savedName ?? (mode == .mandelboxRecurrence && isMandelboxSequence && allChildrenRevealed
             ? String(localized: "Mandelbox Recurrence") : String(localized: "Transformation Group"))
-        let sequence = children.map(\.kind.displayName).joined(separator: "  →  ")
-        let transformWork = range.count * passes
-        return VStack(alignment: .leading, spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    groupHeaderIdentity(title: title, stepCount: range.count, mode: mode,
-                                        dragGroupID: allChildrenRevealed ? groupID : nil)
-                    Spacer(minLength: 4)
-                    if allChildrenRevealed {
-                        groupHeaderActions(
-                            firstID: first.id,
-                            groupID: groupID,
-                            title: title,
-                            canMoveUp: canMoveTransform(first.id, by: -1, insideGroup: false),
-                            canMoveDown: canMoveTransform(first.id, by: 1, insideGroup: false)
-                        )
-                    } else {
-                        lockedGroupRemovalAction(groupID: groupID)
-                    }
+        let expanded = expandedGroups.contains(groupID)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                if allChildrenRevealed && !isCreatingGroup {
+                    reorderHandle(payload: .group(groupID), subject: title)
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    groupHeaderIdentity(title: title, stepCount: range.count, mode: mode,
-                                        dragGroupID: allChildrenRevealed ? groupID : nil)
-                    HStack(spacing: 8) {
-                        Spacer()
-                        if allChildrenRevealed {
-                            groupHeaderActions(
-                                firstID: first.id,
-                                groupID: groupID,
-                                title: title,
-                                canMoveUp: canMoveTransform(first.id, by: -1, insideGroup: false),
-                                canMoveDown: canMoveTransform(first.id, by: 1, insideGroup: false)
-                            )
-                        } else {
-                            lockedGroupRemovalAction(groupID: groupID)
+                Button {
+                    if let active = previews.active,
+                       active == .groupResult(groupID) || children.contains(where: {
+                           active == .groupStep($0.id) || active == .operation($0.id)
+                       }) {
+                        previews.close()
+                    }
+                    if expanded { expandedGroups.remove(groupID) }
+                    else { expandedGroups.insert(groupID) }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 12)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(title)
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                            TransformGroupSummary(steps: children, showsIterations: !allChildrenRevealed)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transformationActionHitTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
+                .help(expanded ? Text("Collapse group") : Text("Edit child transformations"))
+                if allChildrenRevealed {
+                    groupHeaderActions(firstID: first.id, groupID: groupID, title: title)
+                } else {
+                    lockedGroupRemovalAction(groupID: groupID)
                 }
             }
 
-            Text(sequence)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-
             if allChildrenRevealed {
-                HStack(spacing: 8) {
-                    Text("Passes")
-                        .font(.caption.weight(.semibold))
-                    Stepper(value: Binding(
-                        get: {
-                            cache.spaceWarpStack.first(where: { $0.groupID == groupID })?
-                                .effectiveGroupIterations ?? passes
-                        },
-                        set: { count in
-                            updateGroup(groupID) { $0.groupIterations = count }
-                        }),
-                        in: 1...Int(kMaxSpaceWarpGroupIterations)) {
-                        Text("\(passes)")
-                            .font(.caption.monospacedDigit().weight(.semibold))
-                    }
-                    .fixedSize()
-                    .help("Repeat the complete child pipeline this many times")
-                    Spacer()
-                    Text("\(transformWork) transform steps / distance sample")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(transformWork > 32 ? .orange : .secondary)
-                }
-                Toggle("Add group input after each pass", isOn: Binding(
-                    get: {
-                        let live = cache.spaceWarpStack.first { $0.groupID == groupID }
-                        return (live?.effectiveGroupMode ?? mode) == .mandelboxRecurrence
-                    },
-                    set: { addInput in
-                        updateGroup(groupID) {
-                            $0.groupMode = addInput ? .mandelboxRecurrence : .repeatOutput
-                        }
-                    }
-                ))
-                .font(.caption)
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                groupIterationControl(groupID: groupID, passes: passes)
             } else {
                 Label("Map every unknown step to edit this group", systemImage: "lock")
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-
-            if mode == .mandelboxRecurrence {
-                Text(allChildrenRevealed && isMandelboxSequence
-                     ? "After each complete pass, the point that entered the group is added back (+p₀). That feedback is what makes this the Mandelbox recurrence."
-                     : "After each complete pass, the point that entered the group is added back as recurrence feedback (+p₀).")
-                    .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("One pass runs every child top → bottom. The next pass receives the previous pass’s output.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            if cache.baseIsPrimitive {
-                Text("The primitive is evaluated once after this loop. You can also adjust these passes in Quality under Transform Group Iterations.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            } else {
-                Text("This group runs before the formula. In Quality, adjust Transform Group Iterations and Fractal Formula Iterations separately.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            DisclosureGroup(isExpanded: groupExpandedBinding(groupID)) {
-                // DisclosureGroup still evaluates its content builder while closed.
-                // Gate the heavy slider cards explicitly so a collapsed group is
-                // genuinely cheap to open/scroll on a cold launch.
-                if expandedGroups.contains(groupID) {
-                    ForEach(Array(range), id: \.self) { index in
-                        if ops.indices.contains(index) {
-                            opCard(ops[index], index: index,
-                                   isFirst: index == range.lowerBound,
-                                   isLast: index == range.upperBound - 1,
-                                   insideGroup: true)
-                                .padding(.leading, 8)
-                        }
-                    }
+            if expanded {
+                if allChildrenRevealed {
+                    groupFeedbackToggle(groupID: groupID, mode: mode)
                 }
-            } label: {
-                Label("Edit child transformations", systemImage: "slider.horizontal.3")
-                    .font(.caption.weight(.semibold))
-                    .transformationActionHitTarget()
+                ForEach(Array(range), id: \.self) { index in
+                    opCard(snapshot[index], index: index,
+                           isFirst: index == range.lowerBound,
+                           isLast: index == range.upperBound - 1,
+                           insideGroup: true)
+                }
+            } else if allChildrenRevealed {
+                TransformGroupFlow(groupID: groupID, cache: cache, selection: previews)
             }
-            .tint(.indigo)
         }
-        .padding(9)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.09)))
-        .overlay(RoundedRectangle(cornerRadius: 10)
-            .stroke(Color.indigo.opacity(0.45), lineWidth: 1))
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.indigo.opacity(enabled ? 0.08 : 0.03)))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .strokeBorder(enabled ? Color.indigo.opacity(0.3) : Color.secondary.opacity(0.2)))
         .modifier(reorderSlot(key: groupID))
     }
 
-    @ViewBuilder
-    private func groupHeaderIdentity(title: String, stepCount: Int,
-                                     mode: SpaceWarpGroupMode,
-                                     dragGroupID: UUID? = nil) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                if let dragGroupID, !isCreatingGroup {
-                    reorderHandle(payload: .group(dragGroupID), subject: title)
-                }
-                Label(title, systemImage: "repeat")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.indigo)
-                groupHeaderBadges(stepCount: stepCount, mode: mode)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    if let dragGroupID, !isCreatingGroup {
-                        reorderHandle(payload: .group(dragGroupID), subject: title)
-                    }
-                    Label(title, systemImage: "repeat")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.indigo)
-                }
+    private func groupIterationControl(groupID: UUID, passes: Int) -> some View {
+        HStack(spacing: 8) {
+            Stepper(value: Binding(
+                get: { cache.spaceWarpStack.first { $0.groupID == groupID }?.effectiveGroupIterations ?? passes },
+                set: { count in updateGroup(groupID) { $0.groupIterations = count } }
+            ), in: 1...Int(kMaxSpaceWarpGroupIterations)) {
                 HStack(spacing: 6) {
-                    groupHeaderBadges(stepCount: stepCount, mode: mode)
+                    Text("Iterations")
+                    Text("\(passes)").monospacedDigit().fontWeight(.semibold)
                 }
             }
+            .fixedSize()
+            .help("Repeat the complete child pipeline this many times")
+            Spacer(minLength: 0)
+            LiveStackWork(cache: cache, groupID: groupID)
         }
+        .font(.caption)
+    }
+
+    private func groupFeedbackToggle(groupID: UUID, mode: SpaceWarpGroupMode) -> some View {
+        Toggle("Add group input after each pass", isOn: Binding(
+            get: {
+                let live = cache.spaceWarpStack.first { $0.groupID == groupID }
+                return (live?.effectiveGroupMode ?? mode) == .mandelboxRecurrence
+            },
+            set: { addInput in
+                updateGroup(groupID) { $0.groupMode = addInput ? .mandelboxRecurrence : .repeatOutput }
+            }
+        ))
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .font(.caption)
     }
 
     @ViewBuilder
-    private func groupHeaderBadges(stepCount: Int, mode: SpaceWarpGroupMode) -> some View {
-        Text("\(stepCount) STEPS")
-            .font(.caption2.weight(.heavy))
-            .padding(.horizontal, 5).padding(.vertical, 2)
-            .background(Capsule().fill(.indigo.opacity(0.16)))
-            .foregroundStyle(.indigo)
-        if mode == .mandelboxRecurrence {
-            Text("+ p₀ FEEDBACK")
-                .font(.caption2.weight(.heavy))
-                .padding(.horizontal, 5).padding(.vertical, 2)
-                .background(Capsule().fill(.orange.opacity(0.17)))
-                .foregroundStyle(.orange)
-                .accessibilityLabel("Adds the group input after every pass")
-        }
-    }
-
-    @ViewBuilder
-    private func groupHeaderActions(firstID: UUID, groupID: UUID, title: String,
-                                    canMoveUp: Bool, canMoveDown: Bool) -> some View {
-        // Resolve by stable UUIDs captured at render time. The live stack can be
-        // replaced before a click arrives, and every mutation safely no-ops then.
-        Button { move(firstID, by: -1) } label: {
-            Image(systemName: "chevron.up")
-        }
-        .buttonStyle(.borderless)
+    private func groupHeaderActions(firstID: UUID, groupID: UUID, title: String) -> some View {
+        Toggle("", isOn: Binding(
+            get: { liveOp(firstID)?.effectiveGroupEnabled ?? true },
+            set: { enabled in updateGroup(groupID) { $0.groupEnabled = enabled ? nil : false } }
+        ))
+        .labelsHidden()
+        .toggleStyle(.switch)
+        #if os(macOS)
+        .controlSize(.small)
+        #endif
         .transformationActionHitTarget()
-        .disabled(!canMoveUp)
-        .accessibilityLabel("Move \(title) up")
-        Button { move(firstID, by: 1) } label: {
-            Image(systemName: "chevron.down")
-        }
-        .buttonStyle(.borderless)
-        .transformationActionHitTarget()
-        .disabled(!canMoveDown)
-        .accessibilityLabel("Move \(title) down")
+        .accessibilityLabel("\(title) enabled")
+        .help("Toggle the group without changing individual steps")
         Menu {
+            Button("Move Up", systemImage: "arrow.up") { move(firstID, by: -1) }
+                .disabled(!canMoveTransform(firstID, by: -1, insideGroup: false))
+            Button("Move Down", systemImage: "arrow.down") { move(firstID, by: 1) }
+                .disabled(!canMoveTransform(firstID, by: 1, insideGroup: false))
+            Divider()
             Button {
                 if let draft = SavedTransformGroup(groupID: groupID, firstID: firstID,
                                                    in: renderSettings.spaceWarpStack),
@@ -1175,10 +1090,11 @@ struct TransformationsSection: View {
             Image(systemName: "ellipsis.circle")
         }
         .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
         .transformationActionHitTarget()
         .fixedSize()
         .accessibilityLabel("\(title) actions")
-        .help("Save, dissolve or delete this group")
+        .help("Move, save, dissolve or delete this group")
     }
 
     private func lockedGroupRemovalAction(groupID: UUID) -> some View {
@@ -1189,16 +1105,6 @@ struct TransformationsSection: View {
         .transformationActionHitTarget()
         .accessibilityLabel("Remove locked transformation group")
         .help("Remove this locked group from the scene")
-    }
-
-    private func groupExpandedBinding(_ groupID: UUID) -> Binding<Bool> {
-        Binding(
-            get: { expandedGroups.contains(groupID) },
-            set: { isExpanded in
-                if isExpanded { expandedGroups.insert(groupID) }
-                else { expandedGroups.remove(groupID) }
-            }
-        )
     }
 
     /// Self-documenting panel: what this transform does, the math, and the EXACT
@@ -1631,6 +1537,7 @@ struct TransformationsSection: View {
         let groupID = UUID()
         for index in selectedGroupIndices {
             arr[index].groupID = groupID
+            arr[index].groupEnabled = nil
             arr[index].groupIterations = 1
             arr[index].groupMode = .repeatOutput
             arr[index].groupName = nil
@@ -1648,6 +1555,7 @@ struct TransformationsSection: View {
               members.allSatisfy(isOpRevealed) else { return }
         for index in arr.indices where arr[index].groupID == groupID {
             arr[index].groupID = nil
+            arr[index].groupEnabled = nil
             arr[index].groupIterations = nil
             arr[index].groupMode = nil
             arr[index].groupName = nil
@@ -1665,7 +1573,6 @@ struct TransformationsSection: View {
             mutate(&arr[index])
         }
         cache.replaceSpaceWarpStack(arr)
-        refresh &+= 1
     }
 
     // ── Drag to reorder ──────────────────────────────────────────────────────
@@ -1756,6 +1663,7 @@ struct TransformationsSection: View {
                       arr.allSatisfy({ $0.groupID != groupID || isOpRevealed($0) }) else { return nil }
                 var moving = arr.remove(at: index)
                 moving.groupID = groupID
+                moving.groupEnabled = target.groupEnabled
                 moving.groupIterations = target.groupIterations
                 moving.groupMode = target.groupMode
                 moving.groupName = target.groupName
@@ -1786,6 +1694,7 @@ struct TransformationsSection: View {
         if leavesGroup {
             for index in moving.indices {
                 moving[index].groupID = nil
+                moving[index].groupEnabled = nil
                 moving[index].groupIterations = nil
                 moving[index].groupMode = nil
                 moving[index].groupName = nil
@@ -1920,15 +1829,43 @@ struct TransformationsSection: View {
     }
 }
 
-/// The grid and formatted slider values share the same live operation.
-/// Keep updates local so a drag never rebuilds the stack or its diagrams.
-/// What the whole stack costs as the GPU receives it, after skipped steps.
+struct TransformGroupSummary: View {
+    let steps: [SpaceWarpOpValue]
+    var showsIterations = true
+
+    var body: some View {
+        let count = steps.count
+        let passes = steps.first?.effectiveGroupIterations ?? 1
+        HStack(spacing: 5) {
+            if steps.first?.effectiveGroupEnabled == false {
+                Text("Off").fontWeight(.semibold)
+                Text("·").accessibilityHidden(true)
+            }
+            (count == 1 ? Text("1 step") : Text("\(count) steps"))
+            if showsIterations {
+                Text("·").accessibilityHidden(true)
+                (passes == 1 ? Text("1 iteration") : Text("\(passes) iterations"))
+            }
+            if steps.first?.effectiveGroupMode == .mandelboxRecurrence {
+                Text("+p₀")
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("Adds the group input after every pass")
+            }
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// What a group or the entire stack costs after skipped steps.
 private struct LiveStackWork: View {
     let cache: ControlStateStore
+    var groupID: UUID? = nil
 
     var body: some View {
         let _ = cache.spaceWarpPreviewRevision
-        let steps = SpaceWarpStackSimplifier.stepsPerSample(cache.spaceWarpStack)
+        let ops = groupID.map { id in cache.spaceWarpStack.filter { $0.groupID == id } } ?? cache.spaceWarpStack
+        let steps = SpaceWarpStackSimplifier.stepsPerSample(ops)
         Text("\(steps) steps / sample")
             .font(.caption2.monospacedDigit())
             .foregroundStyle(steps > 32 ? .orange : .secondary)
@@ -1937,6 +1874,7 @@ private struct LiveStackWork: View {
     }
 }
 
+/// Keep updates local so a drag never rebuilds the stack or its diagrams.
 private struct LiveTransformOperation<Content: View>: View {
     let cache: ControlStateStore
     let id: UUID

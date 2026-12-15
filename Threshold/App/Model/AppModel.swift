@@ -1109,8 +1109,8 @@ class AppModel {
     /// Returns true when the Shortcut tab is already active.
     var isQuickTogglesActiveHandler: (() -> Bool)?
 
-    /// Callback to present the save preset sheet from the active content view.
-    var openSavePresetMenuHandler: (() -> Void)?
+    /// Present the same New Scene editor as the first card in Explore.
+    var openNewSceneEditorHandler: (() -> Void)?
 
     /// Native presentation edge for the typed animation-editor command.
     var openAnimationEditorHandler: (() -> Void)?
@@ -1554,6 +1554,11 @@ class AppModel {
         /// A file being previewed before import: shown as is, never matched
         /// with kept scene edits and never tracked for edits.
         static let externalPreview = StaticSceneLoadOptions(rawValue: 1 << 3)
+        /// A local draft should retain the user's exact settings, including
+        /// ray budgets below the minimum normally applied to shared scenes.
+        static let currentSceneDraft = StaticSceneLoadOptions(rawValue: 1 << 4)
+
+        var restoreScope: SceneRestoreScope { contains(.currentSceneDraft) ? .session : .scene }
     }
 
     // Static-scene / preset loading (loadStaticScene + the formula-activation

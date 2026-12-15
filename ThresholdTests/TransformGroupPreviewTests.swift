@@ -84,6 +84,71 @@ struct TransformGroupPreviewTests {
         #expect(off?.unchanged == true)
     }
 
+    @Test("Collapsed previews accumulate one pass in order, then show the entire repeated group")
+    func collapsedFlow() async throws {
+        let move = SIMD3<Float>(0.25, -0.5, 0.75)
+        var group = warpGroup([warpOp(.translate, axis: move), warpOp(.mirror), warpOp(.scale, strength: 2)],
+                              iterations: 3, mode: .mandelboxRecurrence)
+        group[1].isEnabled = false
+        let stages = TransformGroupStage.sequence(for: group)
+        let id = try #require(group.first?.groupID)
+        #expect(stages.map(\.id) == group.map { .groupStep($0.id) } + [.groupResult(id)])
+        #expect(stages.map(\.enabled) == [true, false, true, true])
+
+        let renderer = TransformGroupPreviewRenderer.shared
+        let first = await renderer.grid(for: stages[0].source)
+        let skipped = await renderer.grid(for: stages[1].source)
+        let scaled = await renderer.grid(for: stages[2].source)
+        let final = await renderer.grid(for: stages[3].source)
+        let actual = await renderer.grid(for: group)
+        #expect(first?.result == TransformGroupGrid.input.map { $0 + move })
+        #expect(skipped?.result == first?.result)
+        #expect(scaled?.result == TransformGroupGrid.input.map { ($0 + move) * 2 })
+        #expect(final?.result == actual?.result)
+        #expect(final?.result != scaled?.result)
+
+        for index in group.indices { group[index].groupEnabled = false }
+        let muted = TransformGroupStage.sequence(for: group)
+        #expect(muted.map(\.source) == stages.map(\.source))
+        let bypassed = await renderer.grid(for: group)
+        #expect(bypassed?.unchanged == true)
+    }
+
+    @Test("Changing iterations keeps the collapsed steps stable and updates the final preview")
+    func collapsedIterationEdit() async throws {
+        var steps = warpGroup([warpOp(.scale, strength: 0.5)], iterations: 1)
+        let before = TransformGroupStage.sequence(for: steps)
+        steps[0].groupIterations = 3
+        let after = TransformGroupStage.sequence(for: steps)
+        #expect(before.map(\.id) == after.map(\.id))
+        #expect(before.first?.source == after.first?.source)
+        let final = try #require(after.last)
+        #expect(final.source != before.last?.source)
+        let grid = await TransformGroupPreviewRenderer.shared.grid(for: final.source)
+        #expect(grid?.result == TransformGroupGrid.input.map { $0 * 0.125 })
+    }
+
+    @Test("Even a single pass ends with a separate preview of the complete group")
+    func collapsedSinglePass() {
+        let steps = [warpOp(.scale, strength: 0.5), warpOp(.twist)]
+        let simple = warpGroup(steps, iterations: 1)
+        let recurrence = warpGroup(steps, iterations: 1, mode: .mandelboxRecurrence)
+        let flow = TransformGroupStage.sequence(for: simple)
+        #expect(flow.map(\.source) == [.single(steps[0]), .stack(steps), .stack(simple)])
+        #expect(TransformGroupStage.sequence(for: recurrence).last?.source == .stack(recurrence))
+        #expect(TransformGroupStage.sequence(for: []).isEmpty)
+    }
+
+    @Test("Three steps and their final preview fit together in a narrow group card")
+    @MainActor
+    func flowWidth() {
+        #expect(TransformGroupFlow.columns(count: 4, width: 270) == 4)
+        #expect(TransformGroupFlow.columns(count: 4, width: 240) == 4)
+        #expect(TransformGroupFlow.columns(count: 4, width: 239) == 2)
+        #expect(TransformGroupFlow.columns(count: 6, width: 270) == 3)
+        #expect(TransformGroupFlow.columns(count: 6, width: 460) == 6)
+    }
+
     @Test("Julia iteration counts agree with repeated steps and stop when a sample escapes")
     func juliaGrid() async throws {
         let renderer = TransformGroupPreviewRenderer.shared

@@ -902,6 +902,8 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     /// Contiguous ops sharing an id execute as one repeat group. Optional fields
     /// make pre-group scene files decode as the original flat, one-pass stack.
     var groupID: UUID?
+    /// Omitted means on. Bypassing a group preserves each child's own switch.
+    var groupEnabled: Bool?
     var groupIterations: Int?
     var groupMode: SpaceWarpGroupMode?
     /// Display name of a saved group instance. Never packed into Metal.
@@ -912,7 +914,7 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     // These controls occupy a formerly unused GPU slot. Their named scene
     // keys distinguish an authored value from arbitrary p2 data in older files.
     private enum CodingKeys: String, CodingKey {
-        case id, type, strength, p1, isEnabled, groupID, groupIterations, groupMode, groupName
+        case id, type, strength, p1, isEnabled, groupID, groupEnabled, groupIterations, groupMode, groupName
         case scalar2 = "p2"
         case storedAxis = "axis"
         case reverseTwist, ripplePhaseDegrees, kaleidoscopeRotationDegrees, shellOffset
@@ -1012,13 +1014,18 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
 
     init(id: UUID = UUID(), type: Int32, strength: Float, p1: Float, p2: Float,
          axis: SIMD3<Float>, isEnabled: Bool, groupID: UUID? = nil,
-         groupIterations: Int? = nil, groupMode: SpaceWarpGroupMode? = nil) {
+         groupEnabled: Bool? = nil, groupIterations: Int? = nil, groupMode: SpaceWarpGroupMode? = nil) {
         self.id = id; self.type = type; self.strength = strength
         self.p1 = p1; self.storedAxis = axis; self.isEnabled = isEnabled
-        self.groupID = groupID; self.groupIterations = groupIterations
+        self.groupID = groupID; self.groupEnabled = groupEnabled
+        self.groupIterations = groupIterations
         self.groupMode = groupMode
         self.p2 = p2
     }
+
+    var effectiveGroupEnabled: Bool { groupID == nil || groupEnabled != false }
+
+    var isEffectivelyEnabled: Bool { isEnabled && effectiveGroupEnabled }
 
     var effectiveGroupIterations: Int {
         min(max(groupIterations ?? 1, 1), Int(kMaxSpaceWarpGroupIterations))
@@ -1053,11 +1060,14 @@ extension Array where Element == SpaceWarpOpValue {
         var closedGroups: Set<UUID> = []  // ids whose contiguous run has already ended
         var currentRun: UUID?             // groupID of the run being walked (nil = ungrouped)
         var replacementID: UUID?          // fresh id while the current run re-uses a closed id
+        var groupEnabled: Bool?
         for var op in self {
             if op.groupID != currentRun {
                 // Run boundary: the group that just ended can never legally continue.
                 if let finished = currentRun { closedGroups.insert(finished) }
                 currentRun = op.groupID
+                // The first step owns the switch even if that step is disabled.
+                groupEnabled = currentRun == nil ? nil : op.groupEnabled
                 // Per-FRAGMENT replacement (not a per-groupID map): [G, x, G, y, G]
                 // must yield THREE distinct groups, or the heal re-splits itself.
                 replacementID = nil
@@ -1066,6 +1076,7 @@ extension Array where Element == SpaceWarpOpValue {
                 }
             }
             if let replacementID { op.groupID = replacementID }
+            op.groupEnabled = groupEnabled
             healed.append(op)
         }
         return healed
@@ -1299,7 +1310,7 @@ let kSpaceWarpTypeMaskGroupBit: Int32 = 30
 /// covered by its authored mask (asserted in `cSpaceWarpStack`).
 func spaceWarpTypeMask(_ ops: [SpaceWarpOpValue]) -> Int32 {
     var mask: Int32 = 0
-    for op in ops where op.isEnabled {
+    for op in ops where op.isEffectivelyEnabled {
         if SpaceWarpKind(rawValue: op.type) != nil { mask |= 1 << op.type }
         if op.groupID != nil { mask |= 1 << kSpaceWarpTypeMaskGroupBit }
     }

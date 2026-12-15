@@ -94,6 +94,22 @@ or [Polychora 24-Cell](<Threshold/Examples/Custom%20Scene%20Example/Polychora%20
 
 > **Runtime safety:** Custom scenes are available by default. User-authored Metal source is validated before local compilation; malformed or expensive formulas can still fail to compile or render poorly.
 
+## What is a fractal type?
+
+A fractal type selects the rule Threshold uses to estimate the distance from a sample point to a surface. A type can be a simple seed shape, such as a sphere, or an optimized formula that combines a seed with an ordered sequence of transformations. A scene also stores the chosen parameters, any additional transformations, the camera and the appearance settings.
+
+To build a variation, choose a primitive, add a mirror fold and a scale, then group the steps. Increase the group’s **Iterations** to feed each result into the next pass. **Add group input after each pass** adds the point that entered the group back to each result. This feedback changes the rule itself. Changing the seed leaves the editable steps in place.
+
+### How a sequence becomes a cheaper calculation
+
+A ray can sample the same formula many times. Even a small saving per sample adds up.
+
+- **Specialize a formula.** A dedicated implementation can combine the steps in one loop, reuse intermediate values and precompute constants such as rotation coefficients. When the type and iteration count are known at compile time, Metal can remove unused branches and unroll loops.
+- **Simplify the live stack.** Threshold omits disabled steps and can skip operations such as a scale of 1. Two adjacent full-strength mirror folds on all axes in the same group collapse to one because taking an absolute value twice gives the same result. The GPU receives the shorter sequence while the editor retains both steps.
+- **Preserve the distance estimate.** Matching the final point alone is insufficient. Combining two twists can change the distance bound used to advance the ray. A seemingly idle step can also carry group feedback. Threshold keeps those steps when removing them would change the calculation.
+
+Selecting a built-in type uses its dedicated formula. Simplifying an editable stack does not automatically convert it into a named type.
+
 ## What Threshold does around the scene
 - **Performance:** Threshold is built for responsive, real-time fractal rendering. Rendering quality and performance work are measured on the target device rather than inferred from a simulator.
 - **Scene data that travels:** Manage scenes, animations, music presets, and formulas on-device or in **iCloud Drive**. Exported files use the native share sheet, including **AirDrop** wherever it is available.

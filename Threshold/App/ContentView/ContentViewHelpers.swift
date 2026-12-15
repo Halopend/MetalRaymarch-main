@@ -344,6 +344,8 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     /// Off for sliders whose travel is a fixed position scale rather than a
     /// parameter range.
     var allowsRangeOverride = true
+    /// Only ordinary drags snap. Zoom, typed values and accessibility adjustments stay precise.
+    private let dragSnap: ((Value) -> Value)?
 
     init(value: Binding<Value>, in range: ClosedRange<Value>, step: Value.Stride? = nil,
          title: String? = nil, display: String? = nil, icon: String? = nil,
@@ -351,6 +353,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
          rangeKey: String? = nil, entry: ParameterValueEntry? = nil,
          showsValue: Bool = true, valueWidth: CGFloat? = 44,
          allowsRangeOverride: Bool = true,
+         dragSnap: ((Value) -> Value)? = nil,
          onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
         self._value = value
         self.range = range
@@ -365,6 +368,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         self.entry = entry
         self.showsValue = showsValue
         self.valueWidth = valueWidth
+        self.dragSnap = dragSnap
         self.allowsRangeOverride = allowsRangeOverride
     }
 
@@ -463,7 +467,13 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             if window != zoomWindow { zoomWindow = window }
         }
         // A grab on the thumb reports the value it found; leave that alone.
-        if drag.value != Double(value) { setValue(drag.value) }
+        if drag.value != Double(value) {
+            if let dragSnap, !drag.isZoomed {
+                setValue(Double(dragSnap(Value(drag.value))))
+            } else {
+                setValue(drag.value)
+            }
+        }
         guard floatsZoomBadge else { return }
         preview?.setZoomCue(
             drag.isZoomed ? .init(zoom: drag.zoom, location: globalLocation) : nil, for: controlID

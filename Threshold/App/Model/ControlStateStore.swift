@@ -504,6 +504,7 @@ final class ControlStateStore {
             left.id == right.id
                 && left.type == right.type
                 && left.groupID == right.groupID
+                && left.groupEnabled == right.groupEnabled
                 && left.groupIterations == right.groupIterations
                 && left.groupMode == right.groupMode
                 && left.groupName == right.groupName

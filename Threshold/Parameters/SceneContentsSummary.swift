@@ -32,7 +32,7 @@ struct SceneContentsSummary: Equatable {
     }
 
     static func sequence(_ ops: [SpaceWarpOpValue]) -> [String] {
-        let enabled = ops.filter(\.isEnabled)
+        let enabled = ops.filter(\.isEffectivelyEnabled)
         var result: [String] = []
         var index = 0
         while index < enabled.count {
@@ -55,7 +55,7 @@ struct SceneContentsSummary: Equatable {
     /// Scenes with an enabled step of this kind, by name.
     static func sceneNames(using kind: SpaceWarpKind, in presets: [FractalPreset], limit: Int = 6) -> [String] {
         let names = presets.filter { preset in
-            warpOps(preset).contains { $0.isEnabled && $0.type == kind.rawValue }
+            warpOps(preset).contains { $0.isEffectivelyEnabled && $0.type == kind.rawValue }
         }.map(\.name)
         return Array(Set(names).sorted { $0.localizedStandardCompare($1) == .orderedAscending }.prefix(limit))
     }

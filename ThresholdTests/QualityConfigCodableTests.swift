@@ -16,6 +16,16 @@ import Foundation
 
 @Suite("QualityConfig — raymarch accelerator persistence")
 struct QualityConfigCodableTests {
+    @Test("Render scale sticks to half the displayed budget and releases on either side")
+    func resolutionDragSnap() {
+        let maximum = QualityConfig.maximumResolutionScale
+        for percent in 47...53 {
+            let scale = Float(percent) / 100 * maximum
+            let expected = (48...52).contains(percent) ? maximum / 2 : scale
+            #expect(QualityConfig.snapResolutionDrag(scale) == expected)
+        }
+    }
+
 
     @Test("Stable shader baking defaults on and the device's choice survives restoration")
     func shaderBakingPreference() throws {

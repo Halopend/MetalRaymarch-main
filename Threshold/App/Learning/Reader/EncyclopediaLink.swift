@@ -90,11 +90,11 @@ private struct LearningSheetLink<Label: View>: View {
             SymmetryEncyclopedia(study: study)
                 .multilineTextAlignment(.leading)
                 .font(.body)
-                #if os(macOS)
-                .frame(width: 430, height: 620)
-                #elseif os(visionOS)
-                .frame(width: 510, height: 680)
+                #if os(macOS) || os(visionOS)
+                .frame(minWidth: 430, idealWidth: 880, maxWidth: 960,
+                       minHeight: 480, idealHeight: 680, maxHeight: 840)
                 #else
+                .presentationSizing(.page)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 #endif

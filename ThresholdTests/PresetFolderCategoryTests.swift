@@ -131,6 +131,47 @@ struct PresetFolderCategoryTests {
         #expect(manager.categoryPathsByPresetID[surface.id] == [])
     }
 
+    @Test("New Scene saves the named draft separately and leaves the source file unchanged")
+    func newSceneSavesIndependentDraft() async throws {
+        let root = makeStoreRoot()
+        defer { teardown(root) }
+        try markSeeded(root)
+
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed { settings.colorMix = 0.2 }
+        let source = FractalPreset.fromSettings(settings, name: "Damp")
+        let sourceURL = try plant(source, at: "Scenes/Caverns/Damp.thresh", in: root)
+        let original = try Data(contentsOf: sourceURL)
+        let manager = PresetManager()
+        await manager.loadPresetsNow()
+
+        settings.withPersistenceSuppressed { settings.colorMix = 0.75 }
+        var draft = FractalGridView.newScenePreset(from: settings, pipeline: ParameterPipeline(), embeddedFormula: nil)
+        #expect(draft.name.isEmpty)
+        #expect(draft.id != source.id)
+        #expect(!manager.presets.contains { $0.id == draft.id })
+        #expect(storedURLs(id: draft.id, under: root).isEmpty)
+
+        draft.name = "Sunlit"
+        draft.rating = 4
+        draft.tags = [" Bright ", "bright"]
+        settings.withPersistenceSuppressed { settings.colorMix = 0.5 }
+        guard case .saved = manager.updatePreset(draft) else {
+            Issue.record("Failed to save the new scene")
+            return
+        }
+
+        let url = try #require(storedURLs(id: draft.id, under: root).first)
+        #expect(url.deletingLastPathComponent().lastPathComponent == "Scenes")
+        let saved = try manager.decodePreset(from: url)
+        #expect(saved.id == draft.id)
+        #expect(saved.name == "Sunlit")
+        #expect(saved.rating == 4)
+        #expect(saved.tags == ["Bright"])
+        #expect(saved.sceneState?.color.colorMix == 0.75)
+        #expect(try Data(contentsOf: sourceURL) == original)
+    }
+
     @Test("The legacy Music Presets/ root surfaces as an ordinary category")
     func legacyMusicRootBecomesCategory() async throws {
         let root = makeStoreRoot()

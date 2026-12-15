@@ -45,6 +45,19 @@ struct TransformGroupLibraryTests {
         #expect(copy.allSatisfy { $0.groupName == "Spiral" })
     }
 
+    @Test("A saved group keeps its bypass and independent child switches when inserted")
+    func bypassedCopy() throws {
+        var steps = try sample().steps
+        for index in steps.indices { steps[index].groupEnabled = false }
+        let id = try #require(steps[0].groupID)
+        let group = try #require(SavedTransformGroup(groupID: id, firstID: steps[0].id, in: steps))
+        let copy = try JSONDecoder().decode(SavedTransformGroup.self, from: JSONEncoder().encode(group)).makeCopy()
+        #expect(copy.first?.groupID != id)
+        #expect(copy.allSatisfy { !$0.effectiveGroupEnabled })
+        #expect(copy.map(\.isEnabled) == [true, false, true])
+        #expect(SpaceWarpStackSimplifier.stepsPerSample(copy) == 0)
+    }
+
     @Test("Capture the clicked run, including edits after the card rendered")
     func captureLiveSteps() throws {
         let group = try sample()

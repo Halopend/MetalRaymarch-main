@@ -54,7 +54,7 @@ enum SpaceWarpStackSimplifier {
         indices.removeAll(keepingCapacity: true)
         for index in ops.indices {
             let op = ops[index]
-            if enabledOnly && !op.isEnabled { continue }
+            if enabledOnly && !op.isEffectivelyEnabled { continue }
             // In a +p₀ recurrence an identity child still carries the group's feedback.
             if isSkipped(op) { continue }
             if let last = indices.last, canDropAfter(ops[last], op) { continue }

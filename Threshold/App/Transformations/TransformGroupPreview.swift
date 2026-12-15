@@ -64,12 +64,24 @@ enum TransformPreviewSource: Hashable, Sendable {
 
     /// Inspect just this operation, even from inside a repeated group.
     static func single(_ op: SpaceWarpOpValue) -> Self {
+        .stack([ungrouped(op)])
+    }
+
+    /// Inspect the saved mapping of a bypassed group. Child switches still apply.
+    static func configuredGroup(_ steps: [SpaceWarpOpValue]) -> Self {
+        var configured = steps
+        for index in configured.indices { configured[index].groupEnabled = nil }
+        return .stack(configured)
+    }
+
+    fileprivate static func ungrouped(_ op: SpaceWarpOpValue) -> SpaceWarpOpValue {
         var step = op
         step.groupID = nil
+        step.groupEnabled = nil
         step.groupIterations = nil
         step.groupMode = nil
         step.groupName = nil
-        return .stack([step])
+        return step
     }
 }
 
@@ -151,9 +163,106 @@ actor TransformGroupPreviewRenderer {
 /// change which operation owns the open preview.
 enum TransformPreviewID: Hashable {
     case operation(UUID)
+    case groupStep(UUID)
+    case groupResult(UUID)
     case system(TransformSpaceSystem)
     case catalog(SpaceWarpKind)
     case saved(UUID)
+}
+
+/// Each thumbnail shows the grid up to that point in the first pass.
+/// Repeating a partial group would feed the wrong coordinates to its next step.
+struct TransformGroupStage: Identifiable {
+    let id: TransformPreviewID
+    let title: String
+    let source: TransformPreviewSource
+    let enabled: Bool
+
+    static func sequence(for steps: [SpaceWarpOpValue]) -> [Self] {
+        guard let first = steps.first, let groupID = first.groupID else { return [] }
+        var stages: [Self] = []
+        var prefix: [SpaceWarpOpValue] = []
+        for step in steps {
+            prefix.append(TransformPreviewSource.ungrouped(step))
+            stages.append(Self(id: .groupStep(step.id), title: step.kind.displayName,
+                               source: .stack(prefix), enabled: step.isEnabled))
+        }
+        // The final box always shows the full configured group, including
+        // iterations and feedback. A bypassed card shows this chain dimmed.
+        stages.append(Self(id: .groupResult(groupID), title: String(localized: "Final preview"),
+                           source: .configuredGroup(steps), enabled: true))
+        return stages
+    }
+}
+
+/// Read live values locally so only the changed stage and its successors
+/// need new samples. Wrap the chain on narrow panels to keep all steps visible.
+struct TransformGroupFlow: View {
+    let groupID: UUID
+    let cache: ControlStateStore
+    let selection: TransformPreviewSelection
+    @State private var width: CGFloat = 0
+    private static let side: CGFloat = 48
+    private static let gap: CGFloat = 16
+
+    /// Reserve one arrow at the end of wrapped rows, then balance the rows.
+    static func columns(count: Int, width: CGFloat) -> Int {
+        guard count > 0 else { return 1 }
+        if CGFloat(count) * (side + gap) - gap <= width { return count }
+        let capacity = max(1, Int(width / (side + gap)))
+        let rows = (count + capacity - 1) / capacity
+        return (count + rows - 1) / rows
+    }
+
+    var body: some View {
+        let _ = cache.spaceWarpPreviewRevision
+        let steps = cache.spaceWarpStack.filter { $0.groupID == groupID }
+        let stages = TransformGroupStage.sequence(for: steps)
+        let columns = Self.columns(count: stages.count, width: width)
+        let item = GridItem(.flexible(minimum: Self.side, maximum: 88), spacing: Self.gap, alignment: .top)
+        LazyVGrid(columns: Array(repeating: item, count: columns), alignment: .leading, spacing: 8) {
+            ForEach(Array(stages.enumerated()), id: \.element.id) { index, stage in
+                let final = stage.id == .groupResult(groupID)
+                VStack(spacing: 4) {
+                    TransformThumbnail(id: stage.id, selection: selection, title: stage.title,
+                                       source: stage.source, side: Self.side, live: true)
+                        .overlay {
+                            if final {
+                                RoundedRectangle(cornerRadius: 9).strokeBorder(.cyan.opacity(0.65))
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .opacity(stage.enabled ? 1 : 0.45)
+                    Text(stage.title)
+                        .font(.caption2.weight(final ? .semibold : .medium))
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .strikethrough(!stage.enabled)
+                        .foregroundStyle(stage.enabled ? Color.primary : .secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .topTrailing) {
+                    if !final {
+                        let wrap = (index + 1).isMultiple(of: columns)
+                        Image(systemName: wrap ? "arrow.turn.down.left" : "arrow.forward")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: Self.gap, height: Self.side)
+                            .offset(x: Self.gap)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+        .padding(.trailing, columns < stages.count ? Self.gap : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .opacity(steps.first?.effectiveGroupEnabled == false ? 0.5 : 1)
+        if let active = selection.active, stages.contains(where: { $0.id == active }) {
+            InlineTransformPreview(id: active, selection: selection)
+        }
+    }
 }
 
 @Observable @MainActor
@@ -642,8 +751,8 @@ private struct TransformDetail: View {
 
 #if os(iOS)
 /// Let vertical swipes scroll the list. Once a horizontal drag starts,
-/// both axes remain available for rotating the grid.
-private struct PreviewOrbit: UIGestureRecognizerRepresentable {
+/// both axes remain available for rotating the grid or a learning diagram.
+struct PreviewOrbit: UIGestureRecognizerRepresentable {
     let move: (CGSize) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {

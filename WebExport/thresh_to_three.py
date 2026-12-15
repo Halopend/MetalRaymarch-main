@@ -178,6 +178,10 @@ WARP_NAMES = {0: 'Twist', 1: 'Bend', 2: 'Mirror Fold', 3: 'Box Fold', 4: 'Sphere
               25: 'Pinch & Bulge', 26: 'Helical Repeat', 27: 'Mandelbulb Step'}
 
 
+def warp_is_enabled(op):
+    return op.get('isEnabled', True) and (not op.get('groupID') or op.get('groupEnabled') is not False)
+
+
 def warp_is_active(op):
     # Mirror SpaceWarpStackSimplifier. A reversed turn or a straight stack of
     # copies must still reach the unsupported-transform check below.
@@ -268,7 +272,8 @@ def music_mappings(st, ftype, all_ops, params, ignored):
             target = dict(kind='grad', span=1.0)
         elif t.startswith('spaceWarp'):
             slot = int(t[len('spaceWarp'):])
-            if slot < len(all_ops) and all_ops[slot]['type'] == 11 and m.get('spaceWarpField') == 'axisZ':
+            if (0 <= slot < len(all_ops) and warp_is_enabled(all_ops[slot])
+                    and all_ops[slot]['type'] == 11 and m.get('spaceWarpField') == 'axisZ'):
                 target = dict(kind='cox', slot=slot, span=2 * math.pi, lo=-math.pi, hi=math.pi)
         if m.get('source') not in ('composite', 'bass', 'mid', 'treble', 'beat', 'overall'):
             target = None
@@ -308,7 +313,7 @@ def build(scene, music_scale=0.4):
     if ftype not in FORMULAS:
         missing.append('formula "%s"%s' % (ftype, ' (embedded Metal source needs an MSL to GLSL translation)' if ftype == 'custom' else ''))
     all_ops = space.get('warpStack', [])
-    ops = [(i, o) for i, o in enumerate(all_ops) if o.get('isEnabled', True)]
+    ops = [(i, o) for i, o in enumerate(all_ops) if warp_is_enabled(o)]
     ops = [(i, o) for i, o in ops if warp_is_active(o)]
     for _, o in ops:
         if o['type'] not in WARPS:

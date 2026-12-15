@@ -167,7 +167,9 @@ struct ControlFinderDestination: Identifiable {
             description: String(localized: "Explore simplices and see how mirrors generate symmetry groups.", table: "Learning"),
             keywords: ["simplex", "simplices", "symmetry", "symmetries", "groups", "reflection", "mirror",
                        "Coxeter", "Schläfli", "geometry", "learn", "notation", "A3", "S4", "B3", "H3",
-                       "A₃", "S₄", "B₃", "H₃"] + SymmetryTopic.allCases.map(\.title)
+                       "A₃", "S₄", "B₃", "H₃", "hypercube", "tesseract", "polychoron", "rotation planes",
+                       "5-cell", "8-cell", "16-cell", "24-cell", "120-cell", "600-cell"]
+                + CellFigure.dimensions.map { "\($0)D" } + SymmetryTopic.allCases.map(\.title)
         ),
 
         // Visualizations

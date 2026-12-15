@@ -26,6 +26,8 @@ enum GroupExample: Hashable {
 struct SymmetryStudy {
     private(set) var topic: SymmetryTopic
     var simplex: RegularSimplex
+    var cellFigure: CellFigure = .regular(.tesseract)
+    var cross: CrossPolytope = .octahedron
     var solid: PlatonicSolid
     var sample: SpaceWarpOpValue
     var notation: GroupExample
@@ -49,6 +51,16 @@ struct SymmetryStudy {
         case (.symmetry, .simplexes): simplex = .triangle
         case (.chambers, .simplexes): simplex = .tetrahedron
         case (.simplexes, .chambers): solid = .tetrahedron
+        case (.simplexes, .cells): cellFigure = .regular(.fiveCell)
+        case (.cross, .cells): cellFigure = .regular(.sixteenCell)
+        case (.cells, .simplexes): simplex = .fiveCell
+        case (.cells, .cross): cross = .sixteenCell
+        case (.cellChambers, .chambers): solid = cellFigure.solid
+        case (.chambers, .cellChambers):
+            if cellFigure.solid != solid,
+               let shape = RegularPolychoron.allCases.first(where: { $0.cellShape == solid }) {
+                cellFigure = .regular(shape)
+            }
         case (.simplexes, .notation), (.building, .notation): notation = .simplex(simplex)
         case (.chambers, .notation), (.duals, .notation): notation = GroupExample(solid: solid)
         case (.notation, .simplexes):

@@ -102,7 +102,7 @@ struct PrimitivesSection: View {
                     .accessibilityValue(showsShapeNames ? Text("Expanded", tableName: "Learning") : Text("Collapsed", tableName: "Learning"))
                     .help(Text("Explore polygons, polyhedra and cross-polytopes", tableName: "Learning"))
                 }
-                Text("A primitive is measured once. To add detail, repeat a transform group and adjust its iterations in Quality. Switching the base keeps your transformations.")
+                Text("Choose a seed shape. Switching seeds keeps your transformations.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -214,7 +214,17 @@ struct PrimitivesSection: View {
                             Text(variationSummary(for: recipe, ops: ops))
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
-                            Text("\(variation == 0 ? "Curated" : "Variation \(variation)") · \(WarpRecipe.operationCount(ops)) transform steps")
+                            let variant = variation == 0 ? Text("Curated") : Text("Variation \(variation.formatted())")
+                            let steps = WarpRecipe.operationCount(ops)
+                            HStack {
+                                variant
+                                Text("·")
+                                if steps == 1 {
+                                    Text("1 step")
+                                } else {
+                                    Text("\(steps) steps")
+                                }
+                            }
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
                         }

@@ -81,7 +81,9 @@ struct ContentView: View {
     @AppStorage(SceneNavigationFeedbackSettings.defaultsKey)
     var showSceneNavigationFeedback: Bool = SceneNavigationFeedbackSettings.defaultValue
     @State var showStopsPopover = false
-    @State private var showSaveDestinationSheet = false
+    @State private var newSceneDraft: FractalPreset?
+    @State private var createdSceneToLoad: FractalPreset?
+    @State private var isConfirmingResetReplacement = false
     @State private var saveConfirmationMessage: String?
     @State private var isControlFinderPresented = false
     @State private var workspaceSize: CGSize = .zero
@@ -100,7 +102,7 @@ struct ContentView: View {
     /// One-time first-run prompt to choose local vs iCloud storage.
     @State private var showStorageChoice = false
     #if os(macOS)
-    @State var isHoldingSaveSheetAdjustment = false
+    @State var isHoldingNewSceneAdjustment = false
     @State var isHoldingImportSheetAdjustment = false
     @State var isHoldingExportSheetAdjustment = false
     #endif
@@ -195,14 +197,6 @@ struct ContentView: View {
     var settingsSubTabBinding: Binding<SettingsSubTab> {
         Binding(get: { settingsSubTab }, set: { settingsSubTab = $0 })
     }
-
-    private static let presetDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
-        f.dateFormat = "yyyy-MM-dd HH-mm"
-        return f
-    }()
 
     private var sectionRailWidth: CGFloat {
         switch appModel.platformProfile.platform {
@@ -457,9 +451,7 @@ struct ContentView: View {
             appModel.isQuickTogglesActiveHandler = {
                 appModel.navigationStore.currentRoute == .quickToggles
             }
-            appModel.openSavePresetMenuHandler = {
-                showSaveDestinationSheet = true
-            }
+            appModel.openNewSceneEditorHandler = openNewSceneEditor
             // iPadOS: the always-mounted renderer root owns this handler so the
             // radial menu can open the editor after the inspector collapses.
             #if os(macOS)
@@ -480,7 +472,7 @@ struct ContentView: View {
         }
         .onDisappear {
             cache.stopSync()
-            appModel.openSavePresetMenuHandler = nil
+            appModel.openNewSceneEditorHandler = nil
             #if os(macOS)
             appModel.openAnimationEditorHandler = nil
             #endif
@@ -526,23 +518,17 @@ struct ContentView: View {
             }
             .interactiveDismissDisabled(true)
         }
-        .sheet(isPresented: $showSaveDestinationSheet) {
-            SaveDestinationSheet(
-                onSave: { choice, customName in
-                    switch choice {
-                    case .resetLocation:
-                        saveCurrentAsResetDefaults()
-                    case .presetCustomName:
-                        saveCurrentAsPreset(named: customName)
-                    }
-                    showSaveDestinationSheet = false
-                },
-                onCancel: {
-                    showSaveDestinationSheet = false
-                }
-            )
-            .presentationDetents([.height(430), .height(500)])
-            .presentationDragIndicator(.visible)
+        .sheet(item: $newSceneDraft, onDismiss: finishNewSceneEditor) { draft in
+            StaticSceneSettingsView(preset: draft, presetManager: appModel.presetManager,
+                                    onCreated: { createdSceneToLoad = $0 })
+        }
+        .alert("Replace the reset point?", isPresented: $isConfirmingResetReplacement) {
+            Button("Cancel", role: .cancel) {}
+            Button("Replace Reset Point", role: .destructive) {
+                saveCurrentAsResetDefaults()
+            }
+        } message: {
+            Text("Reset will return to the current settings instead of the previous saved baseline.")
         }
         .sheet(isPresented: $isControlFinderPresented) {
             ControlFinderView(
@@ -587,8 +573,8 @@ struct ContentView: View {
         // Sheets present as child windows on Mac, so the pointer leaves the
         // sidebar's hover region while they're open. Hold the panel open for
         // their lifetime the same way MusicTabView holds it for its popover.
-        .onChange(of: showSaveDestinationSheet) { _, isPresented in
-            updateMacSheetMenuAdjustment(isPresented, holding: &isHoldingSaveSheetAdjustment)
+        .onChange(of: newSceneDraft != nil) { _, isPresented in
+            updateMacSheetMenuAdjustment(isPresented, holding: &isHoldingNewSceneAdjustment)
         }
         .onChange(of: appModel.pendingExternalImport != nil) { _, isPresented in
             updateMacSheetMenuAdjustment(isPresented, holding: &isHoldingImportSheetAdjustment)
@@ -677,6 +663,18 @@ struct ContentView: View {
         }
     }
 
+    private var updateResetPointAction: some View {
+        Button("Update Reset Point") { isConfirmingResetReplacement = true }
+    }
+
+    private var resetControl: some View {
+        ResetControl(onReset: resetCurrentFractalSettings)
+            .contextMenu { updateResetPointAction }
+            .accessibilityAction(named: Text("Update Reset Point")) {
+                isConfirmingResetReplacement = true
+            }
+    }
+
     private func resetCurrentFractalSettings() {
         // Tween the reset the same way scene switching does: snapshot the current
         // displayed values, apply the reset target, then ease back to it (rather
@@ -714,23 +712,20 @@ struct ContentView: View {
         showSaveConfirmation("Reset point updated")
     }
 
-    private func saveCurrentAsPreset(named providedName: String? = nil) {
-        let autoName = "Preset \(Self.presetDateFormatter.string(from: Date()))"
-        let presetName = providedName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let finalName = (presetName?.isEmpty == false) ? (presetName ?? autoName) : autoName
-        let result = appModel.presetManager.savePreset(
-            name: finalName,
-            settings: appModel.renderSettings,
-            embeddedFormula: appModel.activeEmbeddedFormula
-        )
-        switch result {
-        case .saved:
-            showSaveConfirmation("Saved \"\(finalName)\"")
-        case .queuedForStorage:
-            showSaveConfirmation("Save queued — waiting for iCloud")
-        case .failed(let detail):
-            appModel.errorReporter.report(.preset(.saveFailed(detail)))
-        }
+    func openNewSceneEditor() {
+        guard newSceneDraft == nil, createdSceneToLoad == nil else { return }
+        newSceneDraft = FractalGridView.newScenePreset(from: appModel.renderSettings,
+                                                       pipeline: appModel.parameterPipeline,
+                                                       embeddedFormula: appModel.activeEmbeddedFormula)
+    }
+
+    /// Closing the editor without saving must leave the original scene active.
+    /// Wait for sheet dismissal because loading a scene also hides the menu.
+    private func finishNewSceneEditor() {
+        guard let saved = createdSceneToLoad else { return }
+        createdSceneToLoad = nil
+        appModel.loadStaticScene(saved, options: .currentSceneDraft)
+        appModel.dismissMenuWindowForSceneLoad()
     }
 
     private func showSaveConfirmation(_ message: String) {
@@ -966,7 +961,7 @@ struct ContentView: View {
             Divider()
 
             HStack(spacing: 10) {
-                ResetControl(onReset: resetCurrentFractalSettings)
+                resetControl
 
                 Spacer(minLength: 8)
 
@@ -983,10 +978,6 @@ struct ContentView: View {
                 }
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("More actions")
-
-                SaveControl {
-                    showSaveDestinationSheet = true
-                }
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 4)
@@ -1183,11 +1174,7 @@ struct ContentView: View {
                 Label("Reset", systemImage: AppIcons.arrowCounterclockwise)
             }
 
-            Button {
-                showSaveDestinationSheet = true
-            } label: {
-                Label("Save", systemImage: AppIcons.plus)
-            }
+            updateResetPointAction
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: "ellipsis.circle")
@@ -1323,7 +1310,7 @@ struct ContentView: View {
 
     private var compactBottomBar: some View {
         HStack(spacing: 10) {
-            ResetControl(onReset: resetCurrentFractalSettings)
+            resetControl
 
             Spacer(minLength: 8)
 
@@ -1341,10 +1328,6 @@ struct ContentView: View {
                         appModel.navigationStore.select(.settings(.display))
                     }
                 }
-            }
-
-            SaveControl {
-                showSaveDestinationSheet = true
             }
         }
         .padding(.horizontal, 4)
@@ -2038,7 +2021,7 @@ struct ContentView: View {
     private var bottomBar: some View {
         HStack(spacing: 14) {
             HStack(spacing: 10) {
-                ResetControl(onReset: resetCurrentFractalSettings)
+                resetControl
                 #if os(iOS)
                 if !usesPhoneWorkspaceLayout {
                     Menu {
@@ -2053,27 +2036,19 @@ struct ContentView: View {
                 }
                 #endif
             }
-            .frame(minWidth: 220, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             #if !os(iOS)
-            HStack(spacing: 10) {
-                ToggleImmersiveSpaceButton()
-                    .frame(width: 132, alignment: .center)
-
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
+            ToggleImmersiveSpaceButton()
+                .frame(width: 132)
             #endif
 
-            if showPerformanceInMenu {
-                BottomPerformanceStripView()
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                if showPerformanceInMenu {
+                    BottomPerformanceStripView()
+                }
             }
-
-            HStack(spacing: 12) {
-                SaveControl(onAdd: {
-                    showSaveDestinationSheet = true
-                })
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -2108,7 +2083,7 @@ struct ContentView: View {
 
 // MARK: - Extracted Components
 //
-// ResetControl, SaveControl, SaveDestinationSheet, ExternalFileImportSheet, and
+// ResetControl, ExternalFileImportSheet, and
 // FPSIndicatorView moved to ContentViewComponents.swift (Phase 3 refactor).
 // The platform-gated View helpers (thresholdGlassBackground, etc.) moved to
 // ContentViewModifiers.swift.

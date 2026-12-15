@@ -8,7 +8,7 @@ extension ControlStateStore {
             return hasActivePrimitives
         case .route(.shape(.transformations)):
             _ = spaceWarpStructureRevision
-            return spaceWarpStack.contains { $0.isEnabled } || isSphericalInversionActive
+            return spaceWarpStack.contains { $0.isEffectivelyEnabled } || isSphericalInversionActive
         case .route(.shape(.space)):
             return safetyBubble.enabled
         case .route(.shape(.bounding)):

@@ -44,7 +44,7 @@ struct RendererNote: View {
             Text("On a sphere or a plane the fold only reflects, so distances stay the same. In the hyperbolic disk the third mirror is a sphere. Folding across it changes lengths, and the renderer rescales the distance estimate to match.", tableName: "Learning")
         case .coxeter:
             Text("This fold runs on every distance sample, before the formula. A ray takes many samples, so each added mirror pass costs time across the whole image.", tableName: "Learning")
-        case .building, .simplexes, .notation, .duals, .cross:
+        case .building, .simplexes, .notation, .duals, .cross, .cells, .cellChambers:
             nil
         }
     }

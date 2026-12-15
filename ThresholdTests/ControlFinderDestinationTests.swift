@@ -130,7 +130,8 @@ struct ControlFinderDestinationTests {
         }
 
         for term in ["simplex", "simplices", "symmetries", "symmetry groups", "schlafli",
-                     "group notation", "A3", "S4", "B3", "H3"] {
+                     "group notation", "A3", "S4", "B3", "H3", "tesseract", "24-cell", "hypercube",
+                     "8D", "rotation planes"] {
             let results = ControlFinderDestination.results(matching: term, on: .macOS)
             #expect(results.first?.target == .route(.shape(.encyclopedia)))
         }

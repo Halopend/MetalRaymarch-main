@@ -1141,10 +1141,12 @@ class PresetManager {
     func loadPreset(_ preset: FractalPreset,
                     into settings: RenderSettings,
                     includePerformance: Bool = true,
-                    resetEnvironment: Bool = false) {
+                    resetEnvironment: Bool = false,
+                    scope: SceneRestoreScope = .scene) {
         preset.apply(to: settings,
                      includePerformance: includePerformance,
-                     resetEnvironment: resetEnvironment)
+                     resetEnvironment: resetEnvironment,
+                     scope: scope)
         // Track for analytics
         UsageAnalytics.shared.trackPresetLoaded(name: preset.name)
     }

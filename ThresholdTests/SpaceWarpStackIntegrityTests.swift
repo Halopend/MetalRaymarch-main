@@ -153,6 +153,77 @@ struct SpaceWarpStackIntegrityTests {
     }
 
     @MainActor
+    @Test("Bypassing a group removes its work and preserves its child switches across a scene reload")
+    func bypassGroup() throws {
+        let settings = RenderSettings()
+        var group = warpGroup([warpOp(.mirror), warpOp(.scale, strength: 1), warpOp(.twist)],
+                              iterations: 3, mode: .mandelboxRecurrence)
+        group[0].isEnabled = false
+        let cache = ControlStateStore(renderSettings: settings)
+        try settings.withPersistenceSuppressed {
+            cache.replaceSpaceWarpStack(group)
+            let budget = try #require(cache.transformGroupBudgets.first)
+            let initial = settings.snapshot()
+            #expect(initial.spaceWarpStack.count == 2)
+            #expect(budget.workPerSample == 6)
+            let revision = cache.spaceWarpStructureRevision
+
+            var off = group
+            for index in off.indices { off[index].groupEnabled = false }
+            cache.replaceSpaceWarpStack(off)
+            #expect(cache.spaceWarpStructureRevision > revision)
+            #expect(!cache.showsActivityDot(for: .route(.shape(.transformations))))
+            #expect(cache.transformGroupBudgets.isEmpty)
+            #expect(settings.snapshot().spaceWarpTypeMask == 0)
+            #expect(settings.snapshot().spaceWarpStack.count == 0)
+            cache.setTransformGroupIterations(8, for: budget)
+            #expect(settings.spaceWarpStack == off)
+
+            let preset = FractalPreset.fromSettings(settings, name: "Bypass")
+            let decoded = try JSONDecoder().decode(FractalPreset.self, from: JSONEncoder().encode(preset))
+            #expect(decoded.spaceWarpOps == off)
+            #expect(decoded.sceneState?.space.warpStack == off)
+            #expect(SceneContentsSummary(decoded).transforms.isEmpty)
+            #expect(SceneContentsSummary(decoded).stepsPerSample == 0)
+            #expect(SceneContentsSummary.sceneNames(using: .twist, in: [decoded]).isEmpty)
+            var restored = try #require(decoded.sceneState?.space.warpStack)
+            for index in restored.indices { restored[index].groupEnabled = nil }
+            cache.replaceSpaceWarpStack(restored)
+            #expect(settings.spaceWarpStack == group)
+            #expect(cache.showsActivityDot(for: .route(.shape(.transformations))))
+            #expect(cache.transformGroupBudgets.first?.workPerSample == 6)
+            let packed = settings.snapshot().spaceWarpStack
+            #expect(packedOps(packed).map(\.type) == [SpaceWarpKind.scale.rawValue, SpaceWarpKind.twist.rawValue])
+            #expect(packed.ops.0.groupControl == initial.spaceWarpStack.ops.0.groupControl)
+        }
+    }
+
+    @Test("A bypassed group exposes a leading repeat without changing its authored slot")
+    func bypassBeforeRepeat() throws {
+        let steps = warpGroup([warpOp(.mirror), warpOp(.twist)], iterations: 3) + [warpOp(.scaleRepeat)]
+        let data = try JSONEncoder().encode(steps)
+        #expect(!String(decoding: data, as: UTF8.self).contains("groupEnabled"))
+        var stack = try JSONDecoder().decode([SpaceWarpOpValue].self, from: data)
+        #expect(stack.allSatisfy { $0.isEffectivelyEnabled })
+        #expect(RenderSettings.leadingRepeatSlot(in: stack) == nil)
+        // An external scene might specify the switch only on the first
+        // member or accidentally leave a switch on an ungrouped step.
+        stack[0].groupEnabled = false
+        stack[2].groupEnabled = false
+        stack = stack.normalizingGroupContiguity()
+        #expect(stack.map(\.groupEnabled) == [false, false, nil])
+        #expect(RenderSettings.leadingRepeatSlot(in: stack) == 2)
+        #expect(spaceWarpTypeMask(stack) == 1 << SpaceWarpKind.scaleRepeat.rawValue)
+        var packer = SpaceWarpStackPacker()
+        let packed = packer.pack(stack)
+        #expect(packed.count == 1)
+        #expect(packed.ops.0.groupControl == 0)
+        #expect(packer.packedSlotMap[0]?.index == nil)
+        #expect(packer.packedSlotMap[1]?.index == nil)
+        #expect(packer.packedSlotMap[2]?.index == 0)
+    }
+
+    @MainActor
     @Test("Quality exposes only groups with work, including one-pass feedback")
     func activeGroupBudgets() throws {
         let settings = RenderSettings()

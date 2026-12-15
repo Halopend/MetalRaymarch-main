@@ -3,6 +3,21 @@ import Testing
 
 @Suite("Symmetry encyclopedia")
 struct SymmetryConceptTests {
+    @Test("The reader uses its panel width and keeps large accessibility text in one column")
+    func readerLayout() {
+        typealias Layout = SymmetryEncyclopedia.Layout
+        let phone = Layout(available: 350, accessibilityText: false)
+        #expect(phone.contentsWidth == nil)
+        #expect(phone.width == 350)
+        let inspector = Layout(available: 720, accessibilityText: false)
+        #expect(inspector.contentsWidth != nil)
+        #expect(inspector.width - (inspector.contentsWidth ?? 0) >= 490)
+        let desktop = Layout(available: 1440, accessibilityText: false)
+        #expect(desktop.contentsWidth != nil)
+        #expect(desktop.width == Layout(available: 1920, accessibilityText: false).width)
+        #expect(Layout(available: 960, accessibilityText: true).contentsWidth == nil)
+    }
+
     @Test("The tetrahedron has three basic mirrors and six mirror planes")
     func notation() {
         let example = GroupExample(solid: .tetrahedron)
@@ -41,6 +56,33 @@ struct SymmetryConceptTests {
             study.open(.notation)
             #expect(study.notation == GroupExample(solid: solid))
         }
+    }
+
+    @Test("Related lessons lead to their four-dimensional examples")
+    func cells() {
+        var study = SymmetryStudy(topic: .cells)
+        #expect(study.cellFigure == .regular(.tesseract))
+        study.open(.simplexes)
+        #expect(study.simplex == .fiveCell)
+        study.open(.cells)
+        #expect(study.cellFigure == .regular(.fiveCell))
+        study.open(.cross)
+        #expect(study.cross == .sixteenCell)
+        study.open(.cells)
+        #expect(study.cellFigure == .regular(.sixteenCell))
+    }
+
+    @Test("Chamber lessons follow the chosen figure and the solid inside it", arguments: CellFigure.allCases)
+    func chamberContext(_ figure: CellFigure) {
+        var study = SymmetryStudy(topic: .cells)
+        study.cellFigure = figure
+        study.open(.cellChambers)
+        #expect(study.cellFigure == figure)
+        study.open(.chambers)
+        #expect(study.solid == figure.solid)
+        study.open(.cellChambers)
+        study.open(.cells)
+        #expect(study.cellFigure == figure)
     }
 
     @Test("Cycling in either direction wraps and visits every article exactly once")

@@ -62,6 +62,28 @@ extension CrossPolytope {
     }
 }
 
+extension CellFigure {
+    var name: String {
+        switch self {
+        case .regular(.fiveCell): RegularSimplex.fiveCell.name
+        case .regular(.tesseract): String(localized: "Tesseract (8-cell)", table: "Learning")
+        case .regular(.sixteenCell): CrossPolytope.sixteenCell.name
+        case .regular(.twentyFourCell): String(localized: "24-cell", table: "Learning")
+        case .regular(.oneHundredTwentyCell): String(localized: "120-cell", table: "Learning")
+        case .regular(.sixHundredCell): String(localized: "600-cell", table: "Learning")
+        case .higher(.simplex, let d): String(localized: "\(d)D simplex", table: "Learning")
+        case .higher(.hypercube, let d): String(localized: "\(d)D hypercube", table: "Learning")
+        case .higher(.cross, let d): String(localized: "\(d)D cross-polytope", table: "Learning")
+        }
+    }
+}
+
+extension CellPlane {
+    private static let axes = ["X", "Y", "Z", "W", "U", "V", "S", "T"]
+
+    var name: String { Self.axes[first] + Self.axes[second] }
+}
+
 extension SchlafliReading {
     var title: String {
         switch pattern {

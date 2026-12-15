@@ -49,6 +49,7 @@ struct SolidDiagram: View, Animatable {
     let tint: Color
     let corner: Color
     var rest: Double
+    var rotation = DiagramRotation()
 
     nonisolated var animatableData: Double {
         get { rest }
@@ -59,7 +60,9 @@ struct SolidDiagram: View, Animatable {
         Canvas { ctx, size in
             // Show more than one face even on the two lowest-order solids.
             let yaw = solid == .tetrahedron || solid == .cube ? 0.88 : 0.33
-            let camera = GuideProjection(size: size, extent: 1.16, yaw: yaw + (0.18 - yaw) * rest, tilt: 0.29)
+            let camera = GuideProjection(size: size, extent: 1.16,
+                                         yaw: yaw + (0.18 - yaw) * rest + rotation.yaw,
+                                         tilt: 0.29 + rotation.tilt)
             let mesh = solid.mesh
             let points = mesh.posed(rest: rest)
             let screen = points.map(camera.pt)
@@ -92,6 +95,7 @@ struct SolidDiagram: View, Animatable {
             }
             // Keep the underside visible through the model as it lands.
             let face = outline(front.map { screen[$0] })
+            if rotation != DiagramRotation(), normals[0].z < 0 { ctx.opacity *= 0.35 }
             ctx.fill(face, with: .color(tint.opacity(0.48)))
             ctx.stroke(face, with: .color(tint), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
             ctx.fill(marker(screen[0], radius: 3.5), with: .color(corner))

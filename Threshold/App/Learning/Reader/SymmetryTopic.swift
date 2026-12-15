@@ -3,7 +3,7 @@ import Foundation
 /// Case names are independent of the displayed language. Declaration
 /// order is the reading loop, while related links jump across the loop.
 enum SymmetryTopic: CaseIterable {
-    case symmetry, building, simplexes, notation, angles, chambers, duals, cross, tilings, coxeter
+    case symmetry, building, simplexes, notation, angles, chambers, duals, cross, cells, cellChambers, tilings, coxeter
 
     var title: String {
         switch self {
@@ -15,6 +15,8 @@ enum SymmetryTopic: CaseIterable {
         case .chambers: String(localized: "Mirror chambers", table: "Learning")
         case .duals: String(localized: "Dual solids", table: "Learning")
         case .cross: String(localized: "Cross-polytopes", table: "Learning")
+        case .cells: String(localized: "Cells in 4D and beyond", table: "Learning")
+        case .cellChambers: String(localized: "Chambers inside cells", table: "Learning")
         case .tilings: String(localized: "Triangle tilings", table: "Learning")
         case .coxeter: String(localized: "Coxeter folds", table: "Learning")
         }
@@ -28,12 +30,14 @@ enum SymmetryTopic: CaseIterable {
         switch self {
         case .symmetry: [.simplexes, .angles]
         case .building: [.simplexes, .cross]
-        case .simplexes: [.symmetry, .chambers]
+        case .simplexes: [.cells, .chambers]
         case .notation: [.simplexes, .chambers]
         case .angles: [.symmetry, .tilings]
         case .chambers: [.simplexes, .coxeter]
         case .duals: [.chambers, .cross]
-        case .cross: [.building, .duals]
+        case .cross: [.cells, .duals]
+        case .cells: [.simplexes, .cross]
+        case .cellChambers: [.cells, .chambers]
         case .tilings: [.angles, .coxeter]
         case .coxeter: [.chambers, .tilings]
         }

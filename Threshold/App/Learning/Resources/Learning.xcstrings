@@ -63,6 +63,15 @@
         }
       }
     },
+    "%@ chambers" : {
+
+    },
+    "%@ radians" : {
+
+    },
+    "%@ with one tetrahedral piece highlighted" : {
+
+    },
     "%@ · %@" : {
       "localizations" : {
         "en" : {
@@ -123,7 +132,16 @@
         }
       }
     },
+    "%@ angle" : {
+
+    },
     "%@ mirror chambers" : {
+
+    },
+    "%@ rad/s" : {
+
+    },
+    "%@ radians per second" : {
 
     },
     "%@ sides per face · %@ faces at each vertex" : {
@@ -132,6 +150,19 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ sides per face · %2$@ faces at each vertex"
+          }
+        }
+      }
+    },
+    "%@ speed" : {
+
+    },
+    "%@ with one %@ highlighted" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ with one %2$@ highlighted"
           }
         }
       }
@@ -150,6 +181,15 @@
 
     },
     "%lld basic mirrors" : {
+
+    },
+    "%lld cells · %@" : {
+
+    },
+    "%lld cells × %lld pieces per cell" : {
+
+    },
+    "%lld cells × %lld pieces × %lld chambers per piece" : {
 
     },
     "%lld corners" : {
@@ -231,6 +271,15 @@
     "%lldD" : {
 
     },
+    "%lldD cross-polytope" : {
+
+    },
+    "%lldD hypercube" : {
+
+    },
+    "%lldD simplex" : {
+
+    },
     "%lldD · %@" : {
       "localizations" : {
         "en" : {
@@ -265,6 +314,9 @@
     "16-cell" : {
 
     },
+    "24-cell" : {
+
+    },
     "90° + %@° + %@°" : {
       "localizations" : {
         "en" : {
@@ -274,6 +326,12 @@
           }
         }
       }
+    },
+    "120-cell" : {
+
+    },
+    "600-cell" : {
+
     },
     "A **cross-polytope** starts with a pair of opposite points on each axis. Each time you add a dimension, you add two points. A simplex adds one." : {
 
@@ -315,6 +373,9 @@
     "A symmetry must keep opposite tips opposite. Try swapping the X and Y axes in your head. Then try reversing just one axis. Both moves preserve the whole shape." : {
 
     },
+    "Add plane" : {
+
+    },
     "After" : {
 
     },
@@ -352,6 +413,21 @@
         }
       }
     },
+    "Cell centre" : {
+
+    },
+    "Cells in 4D and beyond" : {
+
+    },
+    "Chambers inside cells" : {
+
+    },
+    "Change one point" : {
+
+    },
+    "Choose a 4D face containing the cell, then a 5D face containing that face. Continue up to the %lldD faces. Multiplying the choices at each step gives **%@ = %lld chambers** that share this piece." : {
+
+    },
     "Choose a home for the first letter. There are **%lld choices**. The next has one fewer, until the last letter has just one." : {
 
     },
@@ -363,6 +439,29 @@
     },
     "Choose a shape to try its symmetries." : {
 
+    },
+    "Choose any four of the %lld vertices of this simplex. They form a tetrahedron. There are **%lld tetrahedral cells** in total." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Choose any four of the %1$lld vertices of this simplex. They form a tetrahedron. There are **%2$lld tetrahedral cells** in total."
+          }
+        }
+      }
+    },
+    "Choose four axes and pick one tip on each. The four tips form a tetrahedron. This cross-polytope has **%lld tetrahedral cells**." : {
+
+    },
+    "Choose three axes for a cube and fix each remaining axis at either end. There are %lld choices of axes and %lld positions for each, giving **%lld cubes**." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Choose three axes for a cube and fix each remaining axis at either end. There are %1$lld choices of axes and %2$lld positions for each, giving **%3$lld cubes**."
+          }
+        }
+      }
     },
     "Choose two letters to swap." : {
 
@@ -377,6 +476,9 @@
 
     },
     "Count the choices for each position. Each time you place a letter, you have one fewer choice left." : {
+
+    },
+    "Counting chambers" : {
 
     },
     "Coxeter folds" : {
@@ -421,7 +523,26 @@
     "Dots mark the face centres." : {
 
     },
+    "Drag sideways to turn in %@, then up or down to turn in %@. Each pair of letters names the two axes of a rotation plane. Drag the smaller cell to inspect it separately." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Drag sideways to turn in %1$@, then up or down to turn in %2$@. Each pair of letters names the two axes of a rotation plane. Drag the smaller cell to inspect it separately."
+          }
+        }
+      }
+    },
+    "Drag the cell to turn it. Choose a point to reflect the gold piece across the wall formed by the other three points." : {
+
+    },
+    "Drag to rotate" : {
+
+    },
     "Dual solids" : {
+
+    },
+    "Each of the %lld faces has %lld edges. Choose either end of an edge as the vertex. That gives **%lld pieces per cell**." : {
 
     },
     "Each step adds **one vertex**. A triangle needs three corners in a plane. Lift a fourth point out of that plane to make a tetrahedron. The 5-cell needs a fourth dimension, so its drawing is a projection." : {
@@ -450,6 +571,9 @@
     "Each vertex comes from the centre of a face on the original solid." : {
 
     },
+    "Edge" : {
+
+    },
     "Edge %lld of %lld" : {
       "localizations" : {
         "en" : {
@@ -459,6 +583,9 @@
           }
         }
       }
+    },
+    "Edge midpoint" : {
+
     },
     "Encyclopedia" : {
 
@@ -490,6 +617,9 @@
     "Explore simplices and see how mirrors generate symmetry groups." : {
 
     },
+    "Face" : {
+
+    },
     "Face %lld of %lld" : {
       "localizations" : {
         "en" : {
@@ -499,6 +629,9 @@
           }
         }
       }
+    },
+    "Face centre" : {
+
     },
     "Flip A" : {
       "comment" : "Reflect the triangle through the axis containing corner A."
@@ -518,6 +651,9 @@
     "For the icosahedron and dodecahedron, **H₃** changes one 60° angle to 36°. Both shapes have the same mirror planes." : {
 
     },
+    "Forward" : {
+
+    },
     "Greek *dōdeka* combines two and ten. You can rest this solid on any of its 12 pentagons." : {
 
     },
@@ -531,6 +667,9 @@
 
     },
     "Hexahedron" : {
+
+    },
+    "Horizontal drag" : {
 
     },
     "Hover over a half-circle to change its number." : {
@@ -555,6 +694,22 @@
 
     },
     "Imagine two mirrors meeting at a corner. Their reflections repeat a single wedge all the way around. The wedge is called a **chamber**." : {
+
+    },
+    "In **%@**, the first two numbers describe one cell, %@. The last number counts how many cells meet along each edge." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "In **%1$@**, the first two numbers describe one cell, %2$@. The last number counts how many cells meet along each edge."
+          }
+        }
+      }
+    },
+    "In 4D, each piece marks one chamber. Join its four points to the centre of the whole figure to complete the chamber." : {
+
+    },
+    "In 5D, each cell belongs to two 4D faces. Two chambers share the gold piece, one for each choice of face." : {
 
     },
     "In the renderer" : {
@@ -611,6 +766,9 @@
     "Mirror chambers" : {
 
     },
+    "Mirrors divide a regular figure into **chambers**. The gold tetrahedron shows the part of one chamber that lies in this 3D cell." : {
+
+    },
     "More than 180° gives a **spherical** triangle. The mirrors cut a sphere into a finite number of chambers. You see the front half here." : {
 
     },
@@ -660,10 +818,22 @@
     "Original" : {
 
     },
+    "Pause %@" : {
+
+    },
+    "Pause all" : {
+
+    },
     "Pentagon" : {
 
     },
     "Plane" : {
+
+    },
+    "Play %@" : {
+
+    },
+    "Play all" : {
 
     },
     "Point" : {
@@ -700,10 +870,31 @@
     "Related concepts" : {
 
     },
+    "Remove %@" : {
+
+    },
+    "Reset" : {
+
+    },
+    "Reset rotation" : {
+
+    },
     "Reset vertex labels" : {
 
     },
     "Rest on face" : {
+
+    },
+    "Reverse" : {
+
+    },
+    "Reverse %@" : {
+
+    },
+    "Rotation plane" : {
+
+    },
+    "Rotation planes" : {
 
     },
     "Scenes that use it: %@" : {
@@ -714,6 +905,9 @@
       "comment" : "A line segment with two ends."
     },
     "Select a number to face its mirror angle. The first number sets the angle between mirrors 1 and 2. The second sets the angle between 2 and 3." : {
+
+    },
+    "Shape" : {
 
     },
     "Shape names" : {
@@ -729,6 +923,9 @@
 
     },
     "Simplex groups" : {
+
+    },
+    "Six squares form the surface of a cube. Eight cubes form the boundary of a tesseract. Each of those cubes is a **cell**, a three-dimensional face." : {
 
     },
     "Sphere" : {
@@ -770,6 +967,9 @@
 
     },
     "Tap a half-circle to change its number." : {
+
+    },
+    "Tesseract (8-cell)" : {
 
     },
     "Tetra" : {
@@ -822,6 +1022,9 @@
     "The examples are **regular** simplices. All their edges have the same length, even when they look different in the drawing." : {
 
     },
+    "The face centre moves to the neighbouring face across the same edge. The dashed outline shows the previous piece." : {
+
+    },
     "The first two numbers describe one cell, %@. The last number tells you that %lld cells meet along each edge." : {
       "localizations" : {
         "en" : {
@@ -836,6 +1039,9 @@
 
     },
     "The letter A has two uses. In Coxeter notation **A₄** names the mirror family of the 4D simplex. Writing **W(A₃) ≅ S₄** makes the Coxeter meaning explicit for the tetrahedron." : {
+
+    },
+    "The midpoint moves to the other edge at this vertex on the same face. The dashed outline shows the previous piece." : {
 
     },
     "The numbers on a Coxeter transform are these divisions. Order n places two of its mirrors π ÷ n apart." : {
@@ -866,6 +1072,9 @@
           }
         }
       }
+    },
+    "The vertex moves to the other end of the same edge. The dashed outline shows the previous piece." : {
+
     },
     "There are **%lld mirrors** in all, one for each pair of corners. Just **%lld** are enough because swapping neighbours can put the letters in any order." : {
       "localizations" : {
@@ -921,10 +1130,16 @@
     "Use **M₁** to swap the ends. Use it again to undo the swap. These are the only two arrangements." : {
 
     },
+    "Vertex" : {
+
+    },
     "Vertex %@" : {
 
     },
     "Vertex order, %@" : {
+
+    },
+    "Vertical drag" : {
 
     },
     "Why %@?" : {

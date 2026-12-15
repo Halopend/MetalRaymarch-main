@@ -300,14 +300,6 @@ enum SettingsSubTab: String, CaseIterable, Identifiable, Codable, Hashable, Send
 
 }
 
-// Used by SaveDestinationSheet (ContentViewComponents.swift); kept internal.
-// Plain enum: cases are referenced directly and compared for equality; the
-// rawValues/allCases were never read (UI labels are hardcoded at the call site).
-enum SaveChoice {
-    case resetLocation
-    case presetCustomName
-}
-
 // RendererModeOption was removed with the Renderer Mode picker: the product
 // renders with a single fragment path on every platform, so there is no
 // renderer "mode" left to pick. The old 8×8 compute opt-in (tileSize == 8)

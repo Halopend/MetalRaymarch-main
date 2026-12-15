@@ -5,6 +5,7 @@ import SwiftUI
 struct ShapeNameGuide: View {
     let primitive: FractalPrimitiveKind?
     @State private var cross = false
+    @State private var crossShape: CrossPolytope = .octahedron
     @State private var example: PlatonicSolid?
 
     var body: some View {
@@ -20,7 +21,7 @@ struct ShapeNameGuide: View {
             .labelsHidden()
             .controlSize(.small)
             if cross {
-                CrossPolytopeGuide()
+                CrossPolytopeGuide(shape: $crossShape)
             } else {
                 Text("**Poly** means many. **\(solid.numberRoot)** means \(solid.faceCount).", tableName: "Learning")
                 Picker(selection: Binding(get: { solid }, set: { example = $0 })) {

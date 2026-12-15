@@ -81,6 +81,7 @@ extension ContentView {
                         appModel.snapshotForSceneEdits(original)
                             .carryingMetadata(from: original)
                     },
+                    onCreateScene: openNewSceneEditor,
                     onCreateAnimation: { openAnimationEditor() },
                     onEditScene: openAnimationEditor,
                     onLoadAnimationScene: { _ in
@@ -117,7 +118,7 @@ extension ContentView {
                 }
 
             case .shape(.encyclopedia):
-                SymmetryEncyclopedia()
+                SymmetryEncyclopedia(showsTitle: !showsOuterNavigation)
 
             case .shape(.space):
                 ScrollViewReader { proxy in
@@ -1430,7 +1431,8 @@ extension ContentView {
                     }
                 ), in: ControlCatalog.resolutionScale.range, step: 0.01,
                    display: "\(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale))%",
-                   entry: .percent, allowsRangeOverride: false)
+                   entry: .percent, allowsRangeOverride: false,
+                   dragSnap: QualityConfig.snapResolutionDrag)
                 .accessibilityLabel(Text("Render Scale"))
                 qualityEndLabel("Sharper")
             }

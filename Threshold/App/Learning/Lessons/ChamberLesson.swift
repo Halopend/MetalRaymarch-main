@@ -18,5 +18,8 @@ struct ChamberLesson: View {
             Text("The chamber leaves a triangular footprint, a 2D simplex. This solid has \(solid.mesh.vertices.count) corners. A 3D simplex has only four.", tableName: "Learning")
         }
         Text("A **simplex reflection group** gets its name from the chamber. Imagine projecting the triangle onto a sphere around the solid. Its three curved sides mark where the mirrors cut the sphere.", tableName: "Learning")
+        if RegularPolychoron.allCases.contains(where: { $0.cellShape == solid }) {
+            CellChambersLink()
+        }
     }
 }
