@@ -115,6 +115,13 @@ struct ControlFinderDestinationTests {
 
     @Test("Search uses titles, descriptions, paths, and synonyms")
     func keywordSearch() {
+        for term in ["infinite zoom", "recursive zoom", "spiral repeat", "scale repeat"] {
+            let result = ControlFinderDestination.results(matching: term, on: .macOS).first
+            #expect(result?.title == "Infinite Zoom")
+            #expect(result?.target == .route(.shape(.space)))
+            #expect(result?.pathComponents == ["Bounding", "View", "Infinite Zoom"])
+        }
+
         for term in ["shortcut", "quick toggles"] {
             let result = ControlFinderDestination.results(matching: term, on: .macOS).first
             #expect(result?.target == .route(.quickToggles))

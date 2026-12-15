@@ -1,18 +1,17 @@
 // === macOS temporal-upscaling motion vectors (Stage B) ===
-// Separate Mac-only pass that reconstructs each pixel's world position from the
-// raymarch's offscreen depth (clipPos.z/clipPos.w, standard 0..1) and reprojects
-// it through the previous frame's view-projection to produce a screen-space
+// The Mac/iPad pass reconstructs each pixel's current eye-space position from
+// offscreen depth (clipPos.z/clipPos.w, standard 0..1) and reprojects it
+// into the previous frame to produce a screen-space
 // motion vector for MTLFXTemporalScaler. Deliberately avoids touching the shared
 // `Uniforms`/`fragmentMain` — the matrices arrive in a dedicated small buffer.
 //
-// `currentInvViewProj` is the inverse of the JITTERED current view-projection
-// (matching the jittered depth), so the recovered world point is exact. Motion
-// is then computed from the UN-jittered current/previous view-projections so the
-// vector carries pure geometric motion (MetalFX handles jitter separately).
+// All matrices use a common frame. The viewport rebases both projections
+// to the current eye on the CPU, avoiding cancellation at deep zoom. Only
+// reconstruction includes jitter (MetalFX handles jitter separately).
 struct MacMotionParams {
-    float4x4 currentInvViewProj;        // inverse(jittered P*MV) — depth → world
-    float4x4 currentViewProjNoJitter;   // un-jittered current P*MV
-    float4x4 previousViewProjNoJitter;  // un-jittered previous P*MV
+    float4x4 currentInvViewProj;        // inverse(jittered P)
+    float4x4 currentViewProjNoJitter;   // P
+    float4x4 previousViewProjNoJitter;  // previous P*MV relative to current MV
 };
 
 fragment float2 macMotionFragment(MacBlitVertexOut in [[stage_in]],

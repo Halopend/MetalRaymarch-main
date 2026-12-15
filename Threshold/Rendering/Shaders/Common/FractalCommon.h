@@ -323,11 +323,15 @@ FORCE_INLINE float warpCompressionShellsDEScale(float3 p, SpaceWarpOp op) {
     (void)p;
     return op.strength > 0.0f ? 1.0f + op.strength : 1.0f;
 }
+// Keep log(0) out of the warp without punching a visible hole in the
+// innermost copies. At 65,536× a 1e-5 model radius spans 0.655 world units.
+constant float kRepeatMinRadius = 1e-10f;
+
 FORCE_INLINE float3 warpScaleRepeat(float3 p, SpaceWarpOp op) { // 10 — log-radial Droste (growing scales)
     float t = clamp(op.strength, 0.0f, 1.0f);
     float logS = op.p1;   // precomputed log(max(scale, 1.1))
     float r = length(p);
-    if (r < 1e-5f) return p;
+    if (r < kRepeatMinRadius) return p;
     // op.p2 = zoom phase, a fraction of one octave: the octave boundaries and the
     // output shrink together, so the result is periodic in the phase.
     float octave = floor(log(r) / logS - op.p2);
@@ -338,7 +342,7 @@ FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
     if (op.strength <= 0.0f) return 1.0f;
     float t = clamp(op.strength, 0.0f, 1.0f);
     float logS = op.p1;   // precomputed log(max(scale, 1.1))
-    float r = max(length(p), 1e-5f);
+    float r = max(length(p), kRepeatMinRadius);
     float octave = floor(log(r) / logS - op.p2);
     float scale = exp(-(octave + op.p2) * logS);   // within an octave the map is a uniform scale → Lipschitz = scale
     return max(mix(1.0f, scale, t), 1e-3f);
@@ -628,7 +632,7 @@ FORCE_INLINE float warpVortexDEScale(float3 p, SpaceWarpOp op) {
 
 FORCE_INLINE SpaceTransform warpSpiralRepeat(float3 p, SpaceWarpOp op, float deScale) { // 23
     float radius = length(p);
-    if (radius < 1e-5f) return {p, deScale};
+    if (radius < kRepeatMinRadius) return {p, deScale};
     // Fold into the base octave as in Scale Repeat. Each octave has its
     // own constant rotation, so only the uniform scale stretches distances.
     float octave = floor(log(radius) / op.p1 - op.p2) + op.p2;
@@ -911,15 +915,14 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
         case 10: {
             if (!WARP_HAS(10)) return r;
             // The point and derivative share the log-radial octave. Preserve
-            // the legacy near-origin contract: the point stays unchanged below
-            // 1e-5, while the derivative evaluates the clamped radius.
+            // the point-only and derivative-only paths' behavior at the origin.
             float radius = length(p);
             float t = clamp(op.strength, 0.0f, 1.0f);
-            float octave = floor(log(max(radius, 1e-5f)) / op.p1 - op.p2);
+            float octave = floor(log(max(radius, kRepeatMinRadius)) / op.p1 - op.p2);
             float scale = exp(-(octave + op.p2) * op.p1);
             if (op.strength > 0.0f)
                 r.deScale *= max(mix(1.0f, scale, t), 1e-3f);
-            if (radius < 1e-5f) return r;
+            if (radius < kRepeatMinRadius) return r;
             r.point = mix(p, p * scale, t);
             return r;
         }

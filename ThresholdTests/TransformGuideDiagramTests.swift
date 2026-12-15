@@ -657,6 +657,12 @@ struct TransformGuideDiagramTests {
                 sample(op, ray * radius, ray * TransformGuideArt.repeatRadius(radius, op: op))
             }
         }
+        // A repeat one quarter the size of the view at 65,536× still
+        // spans many pixels. Both transforms should map it to the seed.
+        for kind in [SpaceWarpKind.scaleRepeat, .spiralRepeat] {
+            let op = warpOp(kind, strength: kind == .scaleRepeat ? 1 : 0, p1: 2)
+            sample(op, V(1.25 / 262_144, 0, 0), V(1.25, 0, 0))
+        }
         for scale: Float in [-1.5, 0, 3] {
             let op = warpOp(.mandelboxStep, strength: scale)
             for p in [V(1.5, 0, 0), V(0.25, 0, 0), V(0.6, 0, 0.2), V(1.6, 0.95, 0)] {

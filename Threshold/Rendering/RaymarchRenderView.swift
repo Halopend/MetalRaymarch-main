@@ -350,13 +350,97 @@ final class ViewportRenderer {
         let offset: Int
     }
 
-    /// Mirrors the motion-parameter struct in Shaders.metal (Stage B temporal
-    /// upscaling). Bound only to the motion-vector pass — never the shared
-    /// `Uniforms`.
-    private struct ViewportMotionParams {
-        var currentInvViewProj: matrix_float4x4
-        var currentViewProjNoJitter: matrix_float4x4
-        var previousViewProjNoJitter: matrix_float4x4
+    /// Mirrors MacMotionParams in MotionVectors.h.
+    struct ViewportMotionParams {
+        var currentInvViewProj = matrix_identity_float4x4
+        var currentViewProjNoJitter = matrix_identity_float4x4
+        var previousViewProjNoJitter = matrix_identity_float4x4
+    }
+
+    /// The first radial repeat moves its contents even when the eye is still.
+    /// Use the packed phase, including any audio offsets, just as Metal does.
+    enum RepeatMotion {
+        case inactive
+        case active(SpaceWarpOp, canReproject: Bool)
+
+        init(_ settings: RenderSettingsSnapshot) {
+            let drivers = settings.shaderParameterDrivers
+            guard let slot = drivers.animatedRepeatSlot,
+                  drivers.packedWarpSlots[slot]?.index == 0, settings.spaceWarpStack.count > 0
+            else { self = .inactive; return }
+            let op = settings.spaceWarpStack.ops.0
+            let fullRepeat = op.type == SpaceWarpKind.spiralRepeat.rawValue ||
+                (op.type == SpaceWarpKind.scaleRepeat.rawValue && op.strength >= 1)
+            let canReproject = fullRepeat && op.groupControl == 0 &&
+                settings.sphericalInversionMode == .off &&
+                (!settings.sphereProjectionEnabled || settings.sphereProjectionBlend <= 0) &&
+                settings.shaderBinding == nil && !settings.hasScenePrimitives
+            self = .active(op, canReproject: canReproject)
+        }
+
+        /// Map a current point to the same folded coordinates last frame.
+        /// Advancing the phase grows the copy and turns it by the negative
+        /// angle in warpSpiralRepeat, so reprojection applies the inverse.
+        func previousFromCurrent(_ previous: Self) -> simd_double4x4? {
+            if case .inactive = self, case .inactive = previous { return matrix_identity_double4x4 }
+            guard case let .active(now, canReproject) = self,
+                  case let .active(old, couldReproject) = previous, canReproject == couldReproject,
+                  now.type == old.type, now.p1 == old.p1, now.strength == old.strength,
+                  now.axisX == old.axisX, now.axisY == old.axisY, now.axisZ == old.axisZ
+            else { return nil }
+            // A paused repeat needs only ordinary camera motion, even for
+            // nonlinear warps whose phase changes would invalidate history.
+            if now.p2 == old.p2 { return matrix_identity_double4x4 }
+            guard canReproject else { return nil }
+            let delta = Double(now.p2) - Double(old.p2)
+            let cycles = delta - delta.rounded()
+            let scale = exp(-cycles * Double(now.p1))
+            let size = simd_double4x4(diagonal: SIMD4(scale, scale, scale, 1))
+            guard now.type == SpaceWarpKind.spiralRepeat.rawValue else { return size }
+            let axis = SIMD3<Double>(Double(now.axisX), Double(now.axisY), Double(now.axisZ))
+            let turn = cycles * Double(now.strength) * .pi / 180
+            return simd_double4x4(simd_quatd(angle: turn, axis: axis)) * size
+        }
+    }
+
+    /// Reconstruct depth in the current eye frame. Inverting P·MV in Float
+    /// loses the near-plane offset when zoom and translation are large.
+    /// Cancel those transforms in Double once per frame, leaving the GPU
+    /// only the relative motion between frames.
+    struct MotionProjection {
+        private var previousViewProjection: simd_double4x4?
+        private var previousRepeat: RepeatMotion = .inactive
+        private(set) var params = ViewportMotionParams()
+
+        mutating func reset() {
+            previousViewProjection = nil
+        }
+
+        /// True when the warp changed in a way a single matrix cannot track.
+        @discardableResult
+        mutating func update(projection: simd_float4x4, jitteredProjection: simd_float4x4,
+                             modelView: simd_float4x4, repeatMotion: RepeatMotion = .inactive) -> Bool {
+            func double(_ m: simd_float4x4) -> simd_double4x4 {
+                simd_double4x4(SIMD4<Double>(m.columns.0), SIMD4<Double>(m.columns.1),
+                               SIMD4<Double>(m.columns.2), SIMD4<Double>(m.columns.3))
+            }
+            let view = double(modelView)
+            params.currentInvViewProj = jitteredProjection.inverse
+            params.currentViewProjNoJitter = projection
+            let transform = repeatMotion.previousFromCurrent(previousRepeat)
+            let resetHistory = previousViewProjection != nil && transform == nil
+            if let previousViewProjection, let transform {
+                let relative = previousViewProjection * transform * view.inverse
+                params.previousViewProjNoJitter = simd_float4x4(
+                    SIMD4<Float>(relative.columns.0), SIMD4<Float>(relative.columns.1),
+                    SIMD4<Float>(relative.columns.2), SIMD4<Float>(relative.columns.3))
+            } else {
+                params.previousViewProjNoJitter = projection
+            }
+            previousViewProjection = double(projection) * view
+            previousRepeat = repeatMotion
+            return resetHistory
+        }
     }
 
     private struct TemporalInvalidationKey: Equatable {
@@ -522,10 +606,7 @@ final class ViewportRenderer {
         true
         #endif
     }()
-    // Manual scroll/pinch zoom ceiling. Raised for infinite-zoom: lets manual zoom
-    // dive as deep as the auto driver (RenderSettings.infiniteZoomMaxScale). The
-    // fp32-safe band ends ~4096× before the Phase 2 octave-rebase is needed.
-    private static let maxDetailScale: Float = 4096.0
+    private static let maxDetailScale = RenderSettings.infiniteZoomMaxScale
     private static let mouseRotationSpeed: Float = 0.006
     private static let mousePanSpeed: Float = 0.003
     private static let scrollZoomSpeed: Float = 0.035
@@ -667,14 +748,8 @@ final class ViewportRenderer {
     private let gpuErrorRecovery = OSAllocatedUnfairLock<Int>(initialState: 0)
     private static let gpuErrorRecoveryFrameCount = 4
 
-    // Stage B temporal-upscaling state. Motion vectors reproject world positions
-    // (reconstructed from the offscreen depth) through the previous frame's
-    // un-jittered view-projection; the projection is sub-pixel jittered per frame
-    // so the temporal scaler can resolve detail below native resolution.
-    private var motionCurrentInvViewProj = matrix_identity_float4x4
-    private var motionCurrentViewProjNoJitter = matrix_identity_float4x4
-    private var motionPreviousViewProjNoJitter = matrix_identity_float4x4
-    private var hasPreviousMotionMatrices = false
+    // Stage B temporal-upscaling state.
+    private var motionProjection = MotionProjection()
     private var haltonIndex: UInt32 = 0
     private var wasTemporalActive = false
     /// Last value published to the UI; avoids scheduling a MainActor task every
@@ -1017,9 +1092,7 @@ final class ViewportRenderer {
             guard let motionEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: motionDescriptor) else { return nil }
             motionEncoder.setRenderPipelineState(motionPipelineState)
             motionEncoder.setFragmentTexture(temporal.depth, index: 0)
-            var motionParams = ViewportMotionParams(currentInvViewProj: motionCurrentInvViewProj,
-                                                    currentViewProjNoJitter: motionCurrentViewProjNoJitter,
-                                                    previousViewProjNoJitter: motionPreviousViewProjNoJitter)
+            var motionParams = motionProjection.params
             motionEncoder.setFragmentBytes(&motionParams, length: MemoryLayout<ViewportMotionParams>.stride, index: 0)
             motionEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             motionEncoder.endEncoding()
@@ -1507,12 +1580,23 @@ final class ViewportRenderer {
             }
         }
 
-        #if !targetEnvironment(simulator)
-        // CAMetalDrawable presentation callbacks are available on device but
-        // are absent from the iPad Simulator SDK. Simulator timing is not
-        // representative of display pacing, so leave these diagnostics empty
-        // there instead of substituting command-buffer completion timestamps.
         let framePacingTracker = self.framePacingTracker
+        // Only count successfully rendered frames submitted for display.
+        // Other buffers may be committed to release an in-flight slot, e.g.
+        // while a tiled formula is compiling. Measure intervals between GPU
+        // completions, including idle time, rather than inverse GPU cost.
+        func presentFrame() {
+            commandBuffer.addCompletedHandler { buffer in
+                guard buffer.status == .completed else { return }
+                let end = buffer.gpuEndTime
+                let time = end.isFinite && end > 0 ? end : CACurrentMediaTime()
+                framePacingTracker.withLock { $0.recordRenderCompletion(at: time) }
+            }
+            commandBuffer.present(drawable)
+        }
+
+        #if !targetEnvironment(simulator)
+        // The iPad Simulator SDK has no presentation callbacks.
         let submittedSceneGeneration = sceneFrame.sceneGeneration
         drawable.addPresentedHandler { drawable in
             let event = framePacingTracker.withLock { tracker in
@@ -1545,7 +1629,7 @@ final class ViewportRenderer {
                                     frame: frameUniforms,
                                     renderScale: resolutionScale,
                                     background: clearColor) {
-                    commandBuffer.present(drawable)
+                    presentFrame()
                 }
             } else {
                 // Not compiled for this renderer yet: keep the last presented
@@ -1591,9 +1675,7 @@ final class ViewportRenderer {
             }
             motionEncoder.setRenderPipelineState(motionPipelineState)
             motionEncoder.setFragmentTexture(temporalPass.depth, index: 0)
-            var motionParams = ViewportMotionParams(currentInvViewProj: motionCurrentInvViewProj,
-                                               currentViewProjNoJitter: motionCurrentViewProjNoJitter,
-                                               previousViewProjNoJitter: motionPreviousViewProjNoJitter)
+            var motionParams = motionProjection.params
             motionEncoder.setFragmentBytes(&motionParams,
                                            length: MemoryLayout<ViewportMotionParams>.stride,
                                            index: 0)
@@ -1688,7 +1770,7 @@ final class ViewportRenderer {
             wasTemporalActive = false
         }
 
-        commandBuffer.present(drawable)
+        presentFrame()
         commandBuffer.commit()
     }
 
@@ -2277,8 +2359,9 @@ final class ViewportRenderer {
                                deferEdgeDetection: Bool = false,
                                resolveUsesTaps: Bool = false) -> ViewportBlitParams {
         let now = CACurrentMediaTime()
-        let framePacing = framePacingTracker.withLock { $0.snapshot() }
+        let framePacing = framePacingTracker.withLock { $0.snapshot(at: now) }
         uiUpdateCoordinator.scheduleUIUpdate(fps: framePacing.fps,
+                                             fpsIsRenderRate: framePacing.fpsIsRenderRate,
                                              gpuMs: gpuFrameMsHolder.withLock { $0 },
                                              avgStepsPerPixel: avgStepsHolder.withLock { $0 },
                                              frameGapP95Ms: framePacing.frameGapP95Ms,
@@ -2328,7 +2411,7 @@ final class ViewportRenderer {
         let newKey = TemporalInvalidationKey(settings: settings)
         if let oldKey = temporalInvalidationKey, oldKey != newKey {
             temporalUpscaler.requestReset()
-            hasPreviousMotionMatrices = false
+            motionProjection.reset()
         }
         temporalInvalidationKey = newKey
 
@@ -2566,19 +2649,15 @@ final class ViewportRenderer {
 
         // Stage B: bake the sub-pixel jitter into the projection (zero when the
         // temporal path is inactive, so this is a no-op for the other paths) and
-        // cache the matrices the motion-vector pass needs. The reconstruction
-        // inverse uses the *jittered* view-projection (matching the jittered
-        // depth); motion is measured from the *un-jittered* current/previous
-        // view-projections so it carries pure geometric motion.
+        // cache the matrices the motion-vector pass needs. Only depth
+        // reconstruction uses the jittered projection.
         let jitteredProjection = RenderPrecompute.temporalProjection(
             projection, jitterPixels: jitterPixels,
             inputWidth: temporalUpscaler.inputSize.width, inputHeight: temporalUpscaler.inputSize.height)
-        let viewProjNoJitter = projection * modelView
-        let viewProjJittered = jitteredProjection * modelView
-        motionPreviousViewProjNoJitter = hasPreviousMotionMatrices ? motionCurrentViewProjNoJitter : viewProjNoJitter
-        motionCurrentViewProjNoJitter = viewProjNoJitter
-        motionCurrentInvViewProj = viewProjJittered.inverse
-        hasPreviousMotionMatrices = true
+        if motionProjection.update(projection: projection, jitteredProjection: jitteredProjection,
+                                   modelView: modelView, repeatMotion: RepeatMotion(settings)) {
+            temporalUpscaler.requestReset()
+        }
 
         let precomputedFractal = RenderPrecompute.makePrecomputedFractal(from: settings)
         // Sanitize audio levels before building the lighting and audio precomputes
@@ -2604,16 +2683,7 @@ final class ViewportRenderer {
             simpleAmbientFill: settings.simpleAmbientFill)
         let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settings)
         var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settings)
-        // Zoom fog compensation (Settings toggle, default off): fog operates on
-        // MODEL-space march distance, so on zoom-out the fog sphere's world radius
-        // shrinks with the model and washes out the fractal — starting as soon as
-        // scale drops below 1.0 (uncompensated fogIntensity is scale-invariant, so
-        // worldRadius = scale/(2*fogIntensity) shrinks the moment you zoom out at
-        // all). Scaling intensity by effectiveScale holds the fog's WORLD radius
-        // constant at its scale==1 value for the whole zoom-out range — a no-op at
-        // scale >= 1 (zoom-in keeps its original, uncompensated look). (Was
-        // previously hardcoded on for the Kleinian family only, and briefly keyed
-        // to the unrelated 0.15 horizon-lift floor.)
+        // Honor the scene's choice of fog range when zooming out.
         precomputedFog = RenderPrecompute.applyZoomFogCompensation(
             precomputedFog,
             enabled: settings.zoomFogCompensationEnabled,

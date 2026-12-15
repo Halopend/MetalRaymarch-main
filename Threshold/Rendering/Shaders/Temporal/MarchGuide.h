@@ -123,7 +123,9 @@ FORCE_INLINE float marchGuideStartDistance(constant MarchGuideParams& guide, con
     const uint2 side = uint2(guide.sideX, guide.sideY);
 
     // Inside the empty ball around the previous camera every ray is open.
-    float open = max(coldT, 1e-4f);
+    // A minimum denominator for the parallax calculation is not evidence
+    // of open space. At deep zoom 1e-4 model units can span the entire view.
+    float open = coldT;
     uint ballBits = cells[guide.cameraClearanceOffset];
     if (ballBits != kMarchGuideNoData) open = max(open, as_type<float>(ballBits) - pullBack);
 
@@ -139,12 +141,13 @@ FORCE_INLINE float marchGuideStartDistance(constant MarchGuideParams& guide, con
     float stretch = fma(radius, radius, 1.0f);
     float cornerShift = parallax * guide.cellsPerRadian;
     float shiftCells = min(parallax * guide.cellsPerTangent * stretch, cornerShift);
-    float reach = 4.0f * max(shiftCells / (kCoveredCells * open), 1.0f) * kCoveredCells / guide.cellsPerTangent;
+    float covered = max(kCoveredCells * open, 1e-12f);
+    float reach = 4.0f * max(shiftCells / covered, 1.0f) * kCoveredCells / guide.cellsPerTangent;
     float padded = fma(radius + reach, radius + reach, 1.0f);
     shiftCells = padded <= 2.0f * stretch ? min(parallax * guide.cellsPerTangent * padded, cornerShift) : cornerShift;
 
     // Coarsest level worth reading: the finest one already valid at that distance.
-    float needScale = shiftCells / (kCoveredCells * open);
+    float needScale = shiftCells / covered;
     int level = needScale <= 1.0f ? 0 : int(ceil(log2(needScale)));
     if (level >= int(guide.levelCount)) return -1.0f;
 

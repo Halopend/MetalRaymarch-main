@@ -317,6 +317,7 @@ private extension ShaderParameterDrivers {
                 }
             }
         }
+        if let animatedRepeatSlot { warpTarget(animatedRepeatSlot, field: .param2) }
         for mapping in mappings where isolatedMapping.map({ $0 == mapping.id }) ?? mapping.isEnabled {
             if let slot = mapping.target.spaceWarpSlot {
                 warpTarget(slot, field: mapping.spaceWarpField)

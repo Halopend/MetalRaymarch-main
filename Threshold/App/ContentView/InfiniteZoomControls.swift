@@ -1,0 +1,128 @@
+import SwiftUI
+
+/// The same scene controls are available from Bounding → View and the
+/// animation library. A repeat is part of the scene, independent of playback.
+struct InfiniteZoomControls: View {
+    let cache: ControlStateStore
+
+    var body: some View {
+        let scene = cache.zoomControls
+        VStack(alignment: .leading, spacing: 10) {
+            if let op = scene.leadingRepeat, scene.supportsTransforms {
+                Toggle(isOn: enabled(in: scene)) {
+                    Label("Infinite Zoom", systemImage: "infinity").font(.headline)
+                }
+                HStack {
+                    Label(op.kind.displayName, systemImage: op.kind.icon)
+                    if let seconds = scene.loopSeconds {
+                        Text("· \(seconds, specifier: "%.1f") s per loop")
+                            .monospacedDigit()
+                    }
+                    Spacer(minLength: 4)
+                    if cache.zoomSetupUndo != nil {
+                        Button("Undo Setup") { cache.undoZoomSetup(in: scene) }
+                            .controlSize(.small)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            } else {
+                Label("Infinite Zoom", systemImage: "infinity").font(.headline)
+                if !scene.playing {
+                    setupOptions(scene)
+                }
+                if scene.leadingRepeat == nil {
+                    Divider()
+                    Toggle("Auto Camera Zoom", isOn: enabled(in: scene))
+                }
+            }
+            if scene.playing {
+                Text("Stop keyframe playback to adjust zoom.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if scene.leadingRepeat != nil || scene.motion.infiniteZoomEnabled {
+                speedControls(scene)
+            }
+        }
+        .disabled(scene.playing)
+        .toggleStyle(.switch)
+        .tint(.blue)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .onAppear { cache.refreshZoomControls() }
+    }
+
+    private func enabled(in scene: ZoomControlState) -> Binding<Bool> {
+        Binding(get: { cache.zoomControls.motion.infiniteZoomEnabled },
+                set: { cache.setZoomEnabled($0, in: scene) })
+    }
+
+    @ViewBuilder
+    private func setupOptions(_ scene: ZoomControlState) -> some View {
+        if !scene.supportsTransforms {
+            Text("This custom scene handles its own transforms.").font(.caption)
+        } else if scene.editableKinds?.isDisjoint(with: [SpaceWarpKind.scaleRepeat.rawValue,
+                                                         SpaceWarpKind.spiralRepeat.rawValue]) == true {
+            Text("Enable repeat editing in Shape → Transform to set up a loop.").font(.caption)
+        } else if scene.setup(for: .scaleRepeat) == nil && scene.setup(for: .spiralRepeat) == nil {
+            Text("Make room for a standalone repeat in Shape → Transform.").font(.caption)
+        } else {
+            Text("Choose a repeat to start looping. Scale zooms straight through the scene. Spiral adds a turn.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 138, maximum: 200), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach([SpaceWarpKind.scaleRepeat, .spiralRepeat]) { kind in
+                    if let setup = scene.setup(for: kind) {
+                        Button {
+                            cache.startZoomLoop(kind, in: scene)
+                        } label: {
+                            Label(kind.displayName, systemImage: setup == .add ? "plus" : "arrow.up.to.line")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .help(setup == .add ? "Add this repeat at the front of the transform stack and start zooming." : "Enable the existing repeat, move it to the front, and start zooming.")
+                        .accessibilityHint("Start infinite zoom with this repeat")
+                    }
+                }
+            }
+            if scene.hasReusableRepeat {
+                Text("The up arrow moves an existing repeat to the front of the transform stack.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func speedControls(_ scene: ZoomControlState) -> some View {
+        let rate = scene.motion.infiniteZoomRate
+        return VStack(spacing: 8) {
+            HStack {
+                Text("Direction").font(.caption)
+                Spacer()
+                Picker("Zoom direction", selection: Binding(
+                    get: { cache.zoomControls.motion.infiniteZoomRate >= 0 },
+                    set: { inward in
+                        let speed = rate == 0 ? SceneMotionState().infiniteZoomRate : abs(rate)
+                        cache.setZoomRate(inward ? speed : -speed, in: scene)
+                    }
+                )) {
+                    Text("In").tag(true)
+                    Text("Out").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 200)
+            }
+            HStack {
+                #if !os(iOS)
+                Text("Zoom speed").font(.caption)
+                #endif
+                ParameterSlider(value: Binding(
+                    get: { abs(cache.zoomControls.motion.infiniteZoomRate) },
+                    set: { cache.setZoomRate(rate < 0 ? -$0 : $0, in: scene) }
+                ), in: 0.01...RenderSettings.infiniteZoomMaxRate, title: "Zoom speed",
+                   display: String(format: "%.2f", abs(rate)), allowsRangeOverride: false)
+                .accessibilityLabel("Zoom speed")
+            }
+        }
+    }
+}

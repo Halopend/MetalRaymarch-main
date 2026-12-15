@@ -565,6 +565,7 @@ extension ContentView {
 
     private var fractalSpaceContent: some View {
         VStack(spacing: 12) {
+            InfiniteZoomControls(cache: cache)
             ViewMovementPad()
             VStack(spacing: 10) {
                 ViewRotationSphere()

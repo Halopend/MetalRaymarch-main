@@ -21,6 +21,9 @@ struct FormulaEditorSeed {
 @Observable
 final class RenderMetrics {
     var fps: Double = 0
+    var fpsIsRenderRate = false
+    var fpsLabel: String { fpsIsRenderRate ? String(localized: "Render FPS") : String(localized: "FPS") }
+    var fpsReadout: String { fps > 0 ? String(format: "%.0f", fps) : "—" }
 
     /// Rolling presentation-gap percentiles from CAMetalDrawable callbacks.
     /// These include CPU stalls, GPU overruns, and drawable starvation that a

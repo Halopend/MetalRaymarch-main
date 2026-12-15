@@ -620,7 +620,7 @@ private struct FormulaEditorContent: View {
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
 
-                performanceMetric("FPS", value: appModel.renderMetrics.fps > 0 ? String(format: "%.0f", appModel.renderMetrics.fps) : "—")
+                performanceMetric(appModel.renderMetrics.fpsLabel, value: appModel.renderMetrics.fpsReadout)
                 performanceMetric("GPU frame", value: appModel.renderMetrics.gpuFrameMs > 0 ? String(format: "%.1f ms", appModel.renderMetrics.gpuFrameMs) : "—")
                 performanceMetric("Avg steps / px", value: appModel.renderMetrics.avgStepsPerPixel > 0 ? String(format: "%.0f", appModel.renderMetrics.avgStepsPerPixel) : "—")
                 performanceMetric("Hitches", value: "\(appModel.renderMetrics.hitchCount)")

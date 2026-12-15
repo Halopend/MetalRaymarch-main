@@ -103,6 +103,8 @@ final class ControlStateStore {
     /// Only live transform grids and parameter rows subscribe to continuous edits.
     private(set) var spaceWarpPreviewRevision = 0
     private(set) var spaceWarpStructureRevision = 0
+    var zoomControls = ZoomControlState()
+    var zoomSetupUndo: ZoomSetupUndo?
 
     // === SAVED CUSTOM GRADIENTS (isolated in GradientLibrary to avoid observation cross-talk) ===
     let gradientLibrary = GradientLibrary()
@@ -234,6 +236,7 @@ final class ControlStateStore {
         if livePosition != position { livePosition = position }
         let detailScale = settings.detailScale
         if liveDetailScale != detailScale { liveDetailScale = detailScale }
+        refreshZoomControls()
         let rotation = settings.worldRotation
         if liveWorldRotation != rotation { liveWorldRotation = rotation }
         if liveFPS != fps { liveFPS = fps }
@@ -259,6 +262,7 @@ final class ControlStateStore {
         if lighting != newLighting { lighting = newLighting }
         if orbitMode != settings.orbitMode { orbitMode = settings.orbitMode }
         if orbitEnabled != settings.orbitEnabled { orbitEnabled = settings.orbitEnabled }
+        refreshZoomControls()
         let newAudioReactive = settings.audioReactiveConfig
         if audioReactive != newAudioReactive { audioReactive = newAudioReactive }
         let newIsolatedMappingID = settings.isolatedMusicReactiveMappingID
@@ -413,7 +417,7 @@ final class ControlStateStore {
             newStack: committed
         )
         if remapped != settings.musicReactiveMappings {
-            settings.musicReactiveMappings = remapped
+            setMusicReactiveMappings(remapped)
         }
         let structureChanged = !Self.hasSameSpaceWarpStructure(spaceWarpStack, committed)
         spaceWarpStack = committed

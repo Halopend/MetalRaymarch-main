@@ -49,6 +49,17 @@ struct RaymarchVisibilityTests {
             expected.append(slope == 0.5057 ? sqrtf(5) : .infinity)
         }
 
+        // The front face of the same box stays two world units from the
+        // eye. Check both sides of a binary scale change and the camera
+        // zoom limit, with a nonzero dither and all three guide modes.
+        let firstZoomRay = expected.count
+        for zoom: Float in [511, 512, 513, 4096, RenderSettings.infiniteZoomMaxScale] {
+            let eyeZ = 1 + 2 / zoom
+            rays += [SIMD3(0, 0, eyeZ), SIMD3(0, 0, -1)]
+            stacks.append(SpaceWarpStack())
+            expected.append(eyeZ - 1)
+        }
+
         let source = try CustomShaderCompiler.synthesizeSource(fractal: nil, spaceWarp: nil, profile: .fragment) + """
         \n kernel void probeVisibility(constant SpaceWarpStack* stacks [[buffer(0)]],
                                      constant float3* rays [[buffer(1)]], device float2* result [[buffer(2)]],
@@ -70,11 +81,14 @@ struct RaymarchVisibilityTests {
             float start = -1.0f;
             if (mode == 1) start = repeated ? MapUnified(origin, params, 8, type, fp) : 1.0f;
             if (mode == 2) start = repeated ? 20.0f : 1.83f;
+            bool zoomed = ray >= \(firstZoomRay)u;
+            float unit = zoomed ? (origin.z - 1.0f) * 0.5f : 1.0f;
+            if (zoomed && start > 0) start *= unit;
             const float pixel = 2.0f * tan(M_PI_F / 6.0f) / 1080.0f;
             const float cone = 0.7593177f * 6.0f * pixel;
-            SceneResult hit = SceneWithCache(origin, direction, float2(0), 1.0f, 200, 0.0f,
+            SceneResult hit = SceneWithCache(origin, direction, zoomed ? float2(71, 29) : float2(0), 1.0f, 200, 0.0f,
                 params, 8, 0.0f, type, fp, 8, 0.0f, float3(0), 1.0f, 12.0f / \(scale)f,
-                (id & 2u) != 0, 1.0f, 1.2f, 1.0f, 0.05f, cone, -1.0f, int(id & 1u), pixel, start, -1.0f, repeated);
+                (id & 2u) != 0, unit, 1.2f, 1.0f, 0.05f, cone, -1.0f, int(id & 1u), pixel, start, -1.0f, repeated);
             result[id] = float2(hit.distGlow.x, hit.clearT);
         }
         """

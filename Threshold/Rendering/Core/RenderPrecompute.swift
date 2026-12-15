@@ -273,7 +273,7 @@ enum RenderPrecompute {
         )
     }
 
-    /// Zoom fog compensation (Settings toggle, default off). Fog operates on
+    /// Zoom fog compensation defaults on for new scenes. Fog operates on
     /// MODEL-space march distance, so on zoom-out the fog sphere's world radius
     /// shrinks with the model and washes out the fractal. Scaling intensity by
     /// `effectiveScale` holds the fog's WORLD radius constant at its scale==1

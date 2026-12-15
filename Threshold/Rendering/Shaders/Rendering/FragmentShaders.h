@@ -94,7 +94,8 @@ fragment FragmentOutput fragmentShader(ColorInOut in [[stage_in]],
     float2 handLimits = marchGuideHandLimits(cameraPos, rd, uniforms.handField, band);
 
     float warmStartT = marchGuideEyeStartDistance(eye, guideRead + eye.cellsOffset, cameraPos, rd,
-                                                  SCENE_PARAM(uniforms, precomputedFractal).deStartDistance);
+                                                  SCENE_PARAM(uniforms, precomputedFractal).deStartDistance
+                                                  * marchNearScale(SCENE_PARAM(uniforms, marchEpsilonScale)));
     warmStartT = min(warmStartT, handLimits.x);
     MarchGuideSample sample;
     sample.clearT = 0.0f;
@@ -136,7 +137,8 @@ fragment FragmentOutput fragmentShaderMono(ColorInOut in [[stage_in]],
     float3 cameraPos = (uniforms.inverseModelViewMatrix * float4(0,0,0,1)).xyz;
     float3 rd = normalize(in.modelPos - cameraPos);
     float warmStartT = marchGuideStartDistance(guide, guideRead, cameraPos, rd,
-                                               SCENE_PARAM(uniforms, precomputedFractal).deStartDistance);
+                                               SCENE_PARAM(uniforms, precomputedFractal).deStartDistance
+                                               * marchNearScale(SCENE_PARAM(uniforms, marchEpsilonScale)));
     MarchGuideSample sample;
     sample.clearT = 0.0f;
     sample.cameraClearance = 0.0f;

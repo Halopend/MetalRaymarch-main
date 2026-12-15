@@ -373,6 +373,7 @@ struct FPSIndicatorView: View {
     private var hitchCount: Int { appModel.renderMetrics.hitchCount }
 
     private var fpsColor: Color {
+        if fps <= 0 { return .secondary }
         if fps >= 85 { return .green }
         else if fps >= 60 { return .yellow }
         else if fps >= 45 { return .orange }
@@ -396,11 +397,11 @@ struct FPSIndicatorView: View {
                 .foregroundStyle(appModel.isUsingSpecializedPipeline ? .green : .orange)
             HStack(spacing: 5) {
                 Circle().fill(fpsColor).frame(width: 10, height: 10)
-                Text("\(fps, specifier: "%.0f")")
+                Text(appModel.renderMetrics.fpsReadout)
                     .font(.system(size: 16, weight: .heavy, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(fpsColor)
-                Text("FPS")
+                Text(appModel.renderMetrics.fpsLabel)
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
             }
@@ -420,7 +421,7 @@ struct FPSIndicatorView: View {
                     .foregroundStyle(gpuColor)
                     .help("GPU time per frame. Lower = faster; this moves continuously as you tune the acceleration settings even when the FPS number is pinned by vsync. Under ~16.6 ms is needed for 60 fps.")
             }
-            if p99GapMs > 0 {
+            if p99GapMs > 0 && !appModel.renderMetrics.fpsIsRenderRate {
                 Text("p95 \(p95GapMs, specifier: "%.1f") · p99 \(p99GapMs, specifier: "%.1f") ms · \(hitchCount) hitch\(hitchCount == 1 ? "" : "es")")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(p99GapMs > 33.3 ? .orange : .secondary)
@@ -451,7 +452,7 @@ struct BottomPerformanceStripView: View {
     var body: some View {
         let metrics = appModel.renderMetrics
         return HStack(spacing: 10) {
-            metric("FPS", metrics.fps > 0 ? String(format: "%.0f", metrics.fps) : "—", color: fpsColor)
+            metric(metrics.fpsLabel, metrics.fpsReadout, color: fpsColor)
             metric("GPU", metrics.gpuFrameMs > 0 ? String(format: "%.1f", metrics.gpuFrameMs) : "—", color: .cyan)
             metric("Q", metrics.renderQuality > 0 ? "\(Int((metrics.renderQuality * 100).rounded()))%" : "—", color: .blue)
         }
@@ -564,11 +565,11 @@ struct PerformanceMetricsView: View {
             // Hero: big FPS + the headline frame numbers beside it.
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(m.fps > 0 ? String(format: "%.0f", m.fps) : "—")
+                    Text(m.fpsReadout)
                         .font(.system(size: 44, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(fpsColor(m.fps))
-                    Text("FPS")
+                    Text(m.fpsLabel)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

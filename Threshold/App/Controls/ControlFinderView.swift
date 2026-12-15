@@ -130,6 +130,16 @@ struct ControlFinderDestination: Identifiable {
             description: "Move forward or backward, strafe, zoom, and rotate the view.",
             keywords: ["move", "movement", "pad", "joystick", "top speed", "travel speed", "camera", "forward", "back", "strafe", "zoom", "rotation", "trackball", "pitch", "yaw", "roll", "detail", "view", "space"]
         ),
+        ControlFinderDestination(
+            id: "view.infiniteZoom",
+            title: "Infinite Zoom",
+            category: .shape,
+            pathComponents: [WorkspaceRoot.bounding.displayName, ShapeRailSection.space.title, "Infinite Zoom"],
+            description: "Start a recursive zoom, reverse direction, or adjust the speed of a camera zoom.",
+            icon: "infinity",
+            searchKeywords: ["loop", "scale repeat", "spiral repeat", "recursive", "automatic", "auto zoom"],
+            target: .route(.shape(.space))
+        ),
         destination(
             ShapeRailSection.transformations,
             description: "Edit the full transformation catalog directly.",

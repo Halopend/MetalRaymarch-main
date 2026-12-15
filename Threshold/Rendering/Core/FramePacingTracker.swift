@@ -2,15 +2,16 @@
 //  FramePacingTracker.swift
 //  Threshold
 //
-//  Presentation-based frame pacing statistics. Unlike the simulation delta used
-//  by the renderer, these samples come from CAMetalDrawable.presentedTime and
-//  therefore include main-thread stalls, drawable starvation, and GPU overruns.
+//  Presentation-based frame pacing statistics. When Metal supplies no usable
+//  presentation timestamps, only the live FPS readout falls back to render
+//  completions. Gap and hitch diagnostics always measure actual presentations.
 //
 
 import Foundation
 
 struct FramePacingSnapshot: Equatable, Sendable {
     var fps: Double = 0
+    var fpsIsRenderRate = false
     var frameGapP95Ms: Double = 0
     var frameGapP99Ms: Double = 0
     var maximumFrameGapMs: Double = 0
@@ -22,11 +23,41 @@ struct FramePacingSnapshot: Equatable, Sendable {
     var didRecordHitch: Bool = false
 }
 
+/// Keep roughly one second of intervals for the live number. The 240-frame
+/// percentile history can take tens of seconds to turn over on a heavy scene.
+private struct RecentFrameRate: Sendable {
+    private var times: [TimeInterval] = []
+    private var first = 0
+    var last: TimeInterval { times.last ?? 0 }
+
+    mutating func record(at time: TimeInterval) {
+        guard time.isFinite, time > last else { return }
+        if time - last > 2 {
+            times.removeAll(keepingCapacity: true)
+            first = 0
+        }
+        times.append(time)
+        // Keep one sample just outside the window to measure the first gap.
+        while first + 1 < times.count, time - times[first + 1] >= 1 { first += 1 }
+        // Compact occasionally instead of shifting the array on every frame.
+        if first >= 240 {
+            times.removeFirst(first)
+            first = 0
+        }
+    }
+
+    var fps: Double {
+        guard first + 1 < times.count else { return 0 }
+        return Double(times.count - first - 1) / (last - times[first])
+    }
+}
+
 struct FramePacingTracker: Sendable {
     private static let maximumRetainedSamples = 240
     private static let absoluteHitchThresholdMs = 33.3
 
-    private var lastPresentedTime: TimeInterval?
+    private var presentations = RecentFrameRate()
+    private var completions = RecentFrameRate()
     /// Rolling window in arrival order (a ring once full) plus the same samples
     /// kept sorted, so the per-frame median and the percentile snapshot are
     /// lookups instead of a sort of the whole window on every presented frame.
@@ -35,11 +66,15 @@ struct FramePacingTracker: Sendable {
     private var sortedGapsMs: [Double] = []
     private var cumulativeHitchCount = 0
 
-    mutating func recordPresentation(at presentedTime: TimeInterval) -> FramePacingSnapshot {
-        guard presentedTime.isFinite, presentedTime > 0 else { return snapshot() }
-        defer { lastPresentedTime = presentedTime }
+    mutating func recordRenderCompletion(at time: TimeInterval) {
+        completions.record(at: time)
+    }
 
-        guard let lastPresentedTime else { return snapshot() }
+    mutating func recordPresentation(at presentedTime: TimeInterval) -> FramePacingSnapshot {
+        let lastPresentedTime = presentations.last
+        guard presentedTime.isFinite, presentedTime > lastPresentedTime else { return snapshot() }
+        presentations.record(at: presentedTime)
+        guard lastPresentedTime > 0 else { return snapshot() }
         let gapMs = (presentedTime - lastPresentedTime) * 1_000.0
         guard gapMs.isFinite, gapMs > 0 else { return snapshot() }
 
@@ -79,8 +114,16 @@ struct FramePacingTracker: Sendable {
         )
     }
 
-    func snapshot() -> FramePacingSnapshot {
-        snapshot(maximumOverride: nil, lastFrameGapMs: 0, didRecordHitch: false)
+    func snapshot(at now: TimeInterval? = nil) -> FramePacingSnapshot {
+        var result = snapshot(maximumOverride: nil, lastFrameGapMs: 0, didRecordHitch: false)
+        // A single missed presentation is common. Prefer the display clock
+        // until a whole window passes without a fresh timestamp.
+        let latest = now ?? max(presentations.last, completions.last)
+        if result.fps == 0 || latest - presentations.last > 1 {
+            result.fps = latest - completions.last <= 1 ? completions.fps : 0
+            result.fpsIsRenderRate = result.fps > 0
+        }
+        return result
     }
 
     private func snapshot(
@@ -97,14 +140,8 @@ struct FramePacingTracker: Sendable {
             )
         }
 
-        // Summed in arrival order, as before the ring, so the mean is unchanged.
-        var sum = 0.0
-        for offset in 0..<frameGapsMs.count {
-            sum += frameGapsMs[(oldestIndex + offset) % frameGapsMs.count]
-        }
-        let meanGap = sum / Double(frameGapsMs.count)
         return FramePacingSnapshot(
-            fps: meanGap > 0 ? 1_000.0 / meanGap : 0,
+            fps: presentations.fps,
             frameGapP95Ms: percentile(sortedGapsMs, 0.95),
             frameGapP99Ms: percentile(sortedGapsMs, 0.99),
             maximumFrameGapMs: max(maximumOverride ?? 0, sortedGapsMs.last ?? 0),

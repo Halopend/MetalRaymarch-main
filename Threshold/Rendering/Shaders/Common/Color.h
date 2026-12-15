@@ -457,7 +457,7 @@ FORCE_INLINE int NormalProbeIterations(int iterations, int type)
 //      instead of a 4th evaluation)
 FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, int iterations,
                               int fractalType, FormulaParams fp, OrbitCache cache,
-                              float pixelFootprintPerDist = 0.0f)
+                              float pixelFootprintPerDist = 0.0f, float nearScale = 1.0f)
 {
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     const bool worldFieldsActive = worldFieldsMayAlterDistance(pos, params);
@@ -471,10 +471,20 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             dot(cache.jacobian[2], pDir)
         );
         return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
-    } else if (formulaUsesContext(type)) {
+    }
+
+    // A fixed probe spans many pixels on a magnified surface. Shrink it
+    // with the view, keeping at least two float ulps at the sample point.
+    // Non-analytic gradients are differences, so their squared length and
+    // the normalization guard must shrink together or the surface goes dark.
+    float3 magnitude = abs(pos);
+    float ulps = 2.0f * FLT_EPSILON * max(max(magnitude.x, magnitude.y), magnitude.z);
+    float e = max(distance * 0.0005f, max(0.0001f * nearScale, ulps));
+    float normalScale = max(nearScale, min(1.0f, distance * 0.5f));
+    float gradientGuard = kPowEpsilon * normalScale * normalScale;
+    if (formulaUsesContext(type)) {
         // Fallback: use cached center distance, reduced iterations.
         int normalIters = ReducedSecondaryIterations(iterations, type, false);
-        float e = max(distance * 0.0005f, 0.0001f);
         // Probe the same final composed field as the primary march. In
         // particular, the hand field stays anchored in original model/world
         // space instead of being sampled at the warped Mandelbox coordinates.
@@ -498,7 +508,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
                               normalIters, type, fp);
 
         float3 gradient = float3(dx - d0, dy - d0, dz - d0);
-        return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
+        return gradient * rsqrt(dot(gradient, gradient) + gradientGuard);
     } else {
         // Non-Mandelbox with cached center distance: 3 lean _Dist calls
         // with reduced iterations (40% of full; the Mandelbulb family runs
@@ -510,7 +520,6 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // it, which this DE does not track), so lighting followed the orbit
         // instead of the surface.
         int normalIters = NormalProbeIterations(iterations, type);
-        float e = max(distance * 0.0005f, 0.0001f);
         // Space module: warp the probe points (sphere projection then custom warp)
         // to match the marching DE. The cached center distance is post-scale;
         // recover the unscaled warped center (d0 × combined scale) so the
@@ -546,7 +555,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             );
             // Normalize a derivative in model units, independent of probe size.
             if (warpedPrimitive) gradient /= e;
-            return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
+            return gradient * rsqrt(dot(gradient, gradient) + (warpedPrimitive ? kPowEpsilon : gradientGuard));
         }
         float d0;
         if (type == FractalTypeCustom) {
@@ -581,6 +590,6 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             FractalDE_Dispatch(applySpaceWarp(applySphereProjectionDomain(pos + float3(0,e,0), blend, prad), params), type, fp, normalIters) - d0,
             FractalDE_Dispatch(applySpaceWarp(applySphereProjectionDomain(pos + float3(0,0,e), blend, prad), params), type, fp, normalIters) - d0
         );
-        return gradient * rsqrt(dot(gradient, gradient) + kPowEpsilon);
+        return gradient * rsqrt(dot(gradient, gradient) + gradientGuard);
     }
 }

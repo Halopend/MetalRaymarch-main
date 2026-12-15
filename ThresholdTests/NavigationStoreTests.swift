@@ -65,7 +65,7 @@ struct NavigationStoreTests {
                 profile: profile, allowsCustomScenes: false,
                 includesGestureEditing: false, includesMixedRealityScenes: false
             ))
-            let entry = try #require(hierarchy.children(ofWorkspace: .shape).last)
+            let entry = try #require(hierarchy.children(ofWorkspace: .shape).first)
             #expect(entry.target == .route(route))
             #expect(!entry.isBranch)
             let (defaults, name) = isolatedDefaults()
@@ -76,6 +76,24 @@ struct NavigationStoreTests {
             let restored = NavigationStore(profile: profile, defaults: defaults)
             #expect(restored.currentRoute == route)
             #expect(restored.pinnedRouteIDs == [route.stableID])
+        }
+    }
+
+    @Test("Infinite Zoom opens the same View page as the Bounding workspace")
+    func infiniteZoomRoute() throws {
+        for profile in PlatformProfile.all {
+            let hierarchy = NavigationHierarchy.application(availability: .resolve(
+                profile: profile, allowsCustomScenes: false,
+                includesGestureEditing: false, includesMixedRealityScenes: false
+            ))
+            let destination = try #require(ControlFinderDestination.results(matching: "infinite zoom", on: profile).first)
+            #expect(hierarchy.children(ofWorkspace: .bounding).contains { $0.target == destination.target })
+            let (defaults, name) = isolatedDefaults()
+            defer { defaults.removePersistentDomain(forName: name) }
+            let store = NavigationStore(profile: profile, defaults: defaults)
+            _ = destination.activate(in: store)
+            #expect(store.currentRoute == .shape(.space))
+            #expect(store.currentRoute.workspaceRoot == .bounding)
         }
     }
 

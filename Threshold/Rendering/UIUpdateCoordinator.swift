@@ -17,7 +17,7 @@ final class UIUpdateCoordinator: Sendable {
     private struct State {
         var lastFPSScheduleTime: TimeInterval = 0
         var lastAnalyticsScheduleTime: TimeInterval = 0
-        var pendingFPSUpdate: Double?
+        var pendingFPSUpdate: (value: Double, isRenderRate: Bool)?
         var pendingGPUMs: Double?
         var pendingAvgSteps: Double?
         var pendingFrameGapP95Ms: Double?
@@ -30,7 +30,7 @@ final class UIUpdateCoordinator: Sendable {
     }
 
     private struct PendingUIWork: Sendable {
-        let fps: Double?
+        let fps: (value: Double, isRenderRate: Bool)?
         let gpuMs: Double?
         let avgStepsPerPixel: Double?
         let frameGapP95Ms: Double?
@@ -53,7 +53,8 @@ final class UIUpdateCoordinator: Sendable {
             guard let appModel else { return }
 
             if let fps = pendingWork.fps {
-                appModel.renderMetrics.fps = fps
+                appModel.renderMetrics.fps = fps.value
+                appModel.renderMetrics.fpsIsRenderRate = fps.isRenderRate
             }
 
             if let gpuMs = pendingWork.gpuMs {
@@ -90,7 +91,7 @@ final class UIUpdateCoordinator: Sendable {
 
                 UsageAnalytics.shared.sample(
                     settings: settings,
-                    fps: pendingWork.analyticsFPS ?? pendingWork.fps ?? appModel.renderMetrics.fps,
+                    fps: pendingWork.analyticsFPS ?? pendingWork.fps?.value ?? appModel.renderMetrics.fps,
                     currentQuality: qualityPreset
                 )
             }
@@ -100,6 +101,7 @@ final class UIUpdateCoordinator: Sendable {
     /// Called from render thread — schedules UI updates without blocking.
     nonisolated func scheduleUIUpdate(
         fps: Double,
+        fpsIsRenderRate: Bool = false,
         gpuMs: Double? = nil,
         avgStepsPerPixel: Double? = nil,
         frameGapP95Ms: Double? = nil,
@@ -113,7 +115,7 @@ final class UIUpdateCoordinator: Sendable {
             let shouldUpdateAnalytics = currentTime - state.lastAnalyticsScheduleTime >= analyticsInterval
 
             if shouldUpdateFPS {
-                state.pendingFPSUpdate = fps
+                state.pendingFPSUpdate = (fps, fpsIsRenderRate)
                 state.pendingGPUMs = gpuMs
                 state.pendingAvgSteps = avgStepsPerPixel
                 state.pendingFrameGapP95Ms = frameGapP95Ms

@@ -43,19 +43,19 @@ FORCE_INLINE float2 marchRadialRepeat(FractalParams params, int type)
 FORCE_INLINE float nextRepeatCrossing(float3 p, float3 rd, float t, float2 repeatParams)
 {
     float radius = length(p);
-    float octave = floor(log(max(radius, 1e-5f)) / repeatParams.x - repeatParams.y) + repeatParams.y;
-    float inner = max(exp(octave * repeatParams.x), 1e-5f);
-    float outer = radius < 1e-5f ? 1e-5f : exp((octave + 1.0f) * repeatParams.x);
+    float octave = floor(log(max(radius, kRepeatMinRadius)) / repeatParams.x - repeatParams.y) + repeatParams.y;
+    float inner = max(exp(octave * repeatParams.x), kRepeatMinRadius);
+    float outer = radius < kRepeatMinRadius ? kRepeatMinRadius : exp((octave + 1.0f) * repeatParams.x);
     float b = dot(p, rd);
     float3 perpendicular = cross(p, rd);
     float impactSq = dot(perpendicular, perpendicular);
     float disc = inner * inner - impactSq;
-    bool inward = radius >= 1e-5f && b < 0.0f && disc > 0.0f;
+    bool inward = radius >= kRepeatMinRadius && b < 0.0f && disc > 0.0f;
     float root = sqrt(max(inward ? disc : outer * outer - impactSq, 0.0f));
     return t + max((inward ? -root : root) - b, 0.0f);
 }
 
-FORCE_INLINE void advanceMarch(float3 ro, float3 rd, float2 repeatParams,
+FORCE_INLINE void advanceMarch(float3 ro, float3 rd, float2 repeatParams, float modelUnit,
                                thread float& crossing, thread float& t,
                                thread float& stepLen, thread float& prevClearance)
 {
@@ -67,9 +67,11 @@ FORCE_INLINE void advanceMarch(float3 ro, float3 rd, float2 repeatParams,
         } else {
             // Move a few float ulps into the next copy. Never count the
             // crossing itself as a hit or interpolate across a field jump.
-            t = crossing + 2e-6f * max(crossing, length(ro));
+            float boundary = crossing * modelUnit;
+            float modelT = boundary + 2e-6f * max(boundary, length(ro));
+            t = modelT / modelUnit;
             stepLen = prevClearance = 0.0f;
-            crossing = nextRepeatCrossing(fma(rd, float3(t), ro), rd, t, repeatParams);
+            crossing = nextRepeatCrossing(fma(rd, float3(modelT), ro), rd, modelT, repeatParams) / modelUnit;
             return;
         }
     }
@@ -238,6 +240,13 @@ FORCE_INLINE float interpolateMarchHit(float t, float h, float threshold,
     return t - min(incomingStep * (inside / (outside + inside)), 2.0f * threshold);
 }
 
+// The zoom-in epsilon scale is inverse magnification. Values above one
+// loosen the zoom-out tolerance and must never advance the first sample.
+FORCE_INLINE float marchNearScale(float epsilonScale)
+{
+    return clamp(epsilonScale, 1e-12f, 1.0f);
+}
+
 // Raymarch that caches orbit state on hit for reuse in normals/colors.
 // deOmegaCap / deHitThresholdScale / deStartDistance are the formula-declared
 // march profile (see the DE MARCH PROFILE note) — the march is type-blind.
@@ -257,7 +266,8 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     float dither = interleavedGradientNoise(fragCoord, time) * 0.015;
     // Formula-declared near-camera start (tiny-DE formulas start closer so
     // thin surface detail is not skipped).
-    float t = deStartDistance + dither;
+    const float nearScale = marchNearScale(epsilonScale);
+    float t = (deStartDistance + dither) * nearScale;
 
     // Keep the formula's near limit and honor any proven room-entry distance.
     if (minimumRayDistance > t) t = minimumRayDistance;
@@ -307,6 +317,17 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
         return result;
     }
 
+    // March in a camera-relative frame. Rebase the ray's unit of length
+    // by powers of two so steps, grazing tests and footprints stay in a
+    // stable numeric range. Changing units is exact for normal floats.
+    // The DE, clipping, cached orbit, glow and guide always use model units.
+    // Clearing the mantissa rounds down to the nearest binary power.
+    const float modelUnit = as_type<float>(as_type<uint>(nearScale) & 0x7f800000u);
+    const float localUnits = 1.0f / modelUnit;
+    const float3 localRay = rD * modelUnit;
+    t *= localUnits;
+    crossing *= localUnits;
+    maxRayDistance *= localUnits;
     float glow = 0.0;
 
     // The step budget is a uniform, scaled by the per-ray quality factor. It
@@ -346,7 +367,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // March guide: openT is the ray's open stretch — the last sample before the
     // first one that came within the guide band of a surface (the next frame may
     // start there). See MARCH GUIDE BAND above.
-    const float glowFloor = marchGuideGlowFloor(glowIntensity);
+    const float glowFloor = marchGuideGlowFloor(glowIntensity) * localUnits;
     const float2 guideBand = marchGuideBand(deHitThresholdScale, quality, epsilonScale, coneMarchScale,
                                             guideFootprint, glowIntensity);
     float openT = t;
@@ -363,7 +384,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // Hit threshold = (0.0008 t + 0.0005 epsilonScale + 0.003 (1 - quality))
     // * deHitThresholdScale, split into its per-ray constant slope and floor.
     const float thresholdSlope = 0.0008f * deHitThresholdScale;
-    const float thresholdFloor = fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale) * deHitThresholdScale;
+    const float thresholdFloor = fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale) * deHitThresholdScale * localUnits;
     if (coneCoverageAA == 0)
     {
         for(int j = 0; j < maxSteps; j++)
@@ -381,9 +402,10 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             float coneRadius = coneMarchScale * t;
             float threshold = max(fma(t, thresholdSlope, thresholdFloor), coneRadius);
 
-            float3 p = fma(rD, float3(t), rO);
+            float3 p = fma(localRay, float3(t), rO);
             // Use unified dispatch for the march loop (no Jacobian overhead)
-            float h = MapUnified(p, params, iterations, type, fp);
+            float modelH = MapUnified(p, params, iterations, type, fp);
+            float h = modelH * localUnits;
 
             const float incomingStep = stepLen;
             float clearance = coneRadius >= threshold
@@ -409,14 +431,15 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
             if (UNLIKELY(t > maxRayDistance)) { missEvals = j + 1; break; }
 
-            glow = accumulateGlow(glow, h, glowIntensity);
+            glow = accumulateGlow(glow, modelH, glowIntensity);
             previousDistance = h;
-            advanceMarch(rO, rD, repeatParams, crossing, t, stepLen, prevClearance);
+            advanceMarch(rO, rD, repeatParams, modelUnit, crossing, t, stepLen, prevClearance);
         }
 
         if (hit)
         {
             // Re-iterate with full orbit cache + Jacobian for normals/colors.
+            t *= modelUnit;
             float3 p = fma(rD, float3(t), rO);
             OrbitCache hitCache;
             MapWithOrbitCacheUnified(p, params, iterations, type, fp, colorIterations, hitCache);
@@ -431,7 +454,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // next frame approaches the spot with real samples: a graze settles
             // there, a wrong guide keeps retreating a frame at a time until it is right.
             result.clearT = (hitStep == 0 && warmStarted)
-                ? max(t - 2.0f * fma(t, guideBand.y, guideBand.x), 0.0f) : openT;
+                ? max(t - 2.0f * fma(t, guideBand.y, guideBand.x), 0.0f) : openT * modelUnit;
             return result;
         }
     }
@@ -456,9 +479,10 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             float coneRadius = coneMarchScale * t;
             float threshold = max(fma(t, thresholdSlope, thresholdFloor), coneRadius);
 
-            float3 p = fma(rD, float3(t), rO);
+            float3 p = fma(localRay, float3(t), rO);
             // Use unified dispatch for the march loop (no Jacobian overhead)
-            float h = MapUnified(p, params, iterations, type, fp);
+            float modelH = MapUnified(p, params, iterations, type, fp);
+            float h = modelH * localUnits;
 
             const float incomingStep = stepLen;
             float clearance = coneRadius >= threshold
@@ -493,14 +517,15 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
             if (UNLIKELY(t > maxRayDistance)) { missEvals = j + 1; break; }
 
-            glow = accumulateGlow(glow, h, glowIntensity);
+            glow = accumulateGlow(glow, modelH, glowIntensity);
             previousDistance = h;
-            advanceMarch(rO, rD, repeatParams, crossing, t, stepLen, prevClearance);
+            advanceMarch(rO, rD, repeatParams, modelUnit, crossing, t, stepLen, prevClearance);
         }
 
         if (hit)
         {
             // Re-iterate with full orbit cache + Jacobian for normals/colors.
+            t *= modelUnit;
             float3 p = fma(rD, float3(t), rO);
             OrbitCache hitCache;
             MapWithOrbitCacheUnified(p, params, iterations, type, fp, colorIterations, hitCache);
@@ -515,7 +540,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // next frame approaches the spot with real samples: a graze settles
             // there, a wrong guide keeps retreating a frame at a time until it is right.
             result.clearT = (hitStep == 0 && warmStarted)
-                ? max(t - 2.0f * fma(t, guideBand.y, guideBand.x), 0.0f) : openT;
+                ? max(t - 2.0f * fma(t, guideBand.y, guideBand.x), 0.0f) : openT * modelUnit;
             return result;
         }
 
@@ -534,13 +559,13 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
                 result.cache = edgeCache;
                 result.edgeCoverage = cov;
                 result.edgePos = edgeP;
-                result.edgeT = edgeTLocal;
+                result.edgeT = edgeTLocal * modelUnit;
             }
         }
     }
 
     // The last proposed step at budget exhaustion has no confirming sample.
-    result.clearT = openT;
+    result.clearT = openT * modelUnit;
     result.steps = missEvals;
     result.distGlow = float2(kRayMissThreshold + 100.0, finalizeGlow(glow));
     return result;

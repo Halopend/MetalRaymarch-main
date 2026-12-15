@@ -112,10 +112,7 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
                                                            simpleAmbientFill: settings.simpleAmbientFill)
     let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settings)
     var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settings)
-    // Zoom fog compensation (Settings toggle, default off): holds the fog's WORLD
-    // radius constant on zoom-out for the whole range below scale 1 (no-op at
-    // scale >= 1; mirrors RaymarchRenderView — was previously hardcoded on for
-    // Kleinian only, and briefly keyed to the unrelated 0.15 horizon-lift floor).
+    // Honor the same fog range as the viewport when zooming out.
     precomputedFog = RenderPrecompute.applyZoomFogCompensation(
         precomputedFog,
         enabled: settings.zoomFogCompensationEnabled,

@@ -378,6 +378,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         self.init()
+        scene = .legacyDefaults
         try ConfigField.decode(SceneQualityValues.fields, into: &scene, from: decoder, renaming: Self.sceneWireNames)
         // Old persisted domains without this key used native resolution. Fresh
         // installs still use the platform default declared above.
@@ -428,10 +429,8 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
     var boundSpaceDepth: Float = 4.0
     var boundSpaceHeight: Float = 2.5
     var boundAmbientStrength: Float = 0.5 // room-derived ambient occlusion, 0 = off
-    // Zoom fog compensation: scale fog intensity down on zoom-out so the fog
-    // sphere's world radius stays constant instead of swallowing the fractal.
-    // Off = raw fog at every zoom (was hardcoded on for the Kleinian family).
-    var zoomFogCompensationEnabled: Bool = false
+    // Keep fog at a stable world-space distance when zooming out.
+    var zoomFogCompensationEnabled: Bool = true
     // Per-scene cone marching opt-out. False marches this scene as if Cone
     // Marching strength were 0, whatever the device's setting; true leaves the
     // device's global switch and strength in charge. For scenes whose thin or
@@ -439,6 +438,15 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
     var coneMarchingEnabled: Bool = true
 
     init() {}
+
+    // Files predating the toggle used model-space fog. Overlay saved fields
+    // on this baseline so explicit choices always win, including false.
+    static let legacyDefaults: Self = {
+        var values = Self()
+        values.zoomFogCompensationEnabled = false
+        return values
+    }()
+
     static let fields: [ConfigField<Self>] = [
         ConfigField("baseFractalIterations", \.baseFractalIterations),
         ConfigField("baseMaxRaySteps", \.baseMaxRaySteps),
@@ -459,7 +467,7 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
     ]
 
     init(from decoder: Decoder) throws {
-        self.init()
+        self = .legacyDefaults
         try ConfigField.decode(Self.fields, into: &self, from: decoder)
     }
 
@@ -470,7 +478,7 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
 
 @dynamicMemberLookup
 struct SceneQualityState: Codable, Equatable, Sendable {
-    var values = SceneQualityValues()
+    var values: SceneQualityValues
     // Compatibility hints are not device preferences. A missing hint leaves the
     // destination's setting alone; resolution is never restored from a scene.
     var resolutionScale: Float?
@@ -482,7 +490,9 @@ struct SceneQualityState: Codable, Equatable, Sendable {
         set { values[keyPath: path] = newValue }
     }
 
-    init() {}
+    init(values: SceneQualityValues = SceneQualityValues()) {
+        self.values = values
+    }
     init(_ config: QualityConfig) {
         values = config.scene
         resolutionScale = config.resolutionScale

@@ -250,6 +250,8 @@ struct FrameDynamics {
     // the automatic descent advances the live target independently of it.
     private(set) var manualDetailScale: Float = 1.0
     var autoZoomScale: Float?
+    // Offset in cycles, independent of the authored Zoom Phase and manual zoom.
+    var repeatZoomPhase: Double = 0
     var targetDetailScale: Float {
         get { autoZoomScale ?? manualDetailScale }
         set {
@@ -291,13 +293,13 @@ final class RenderSettings: @unchecked Sendable {
     // Shared depth pipeline settings (raymarch + depth output + MetalFX input)
     static let maxViewDistance: Float = 12.0
 
-    // ── INFINITE ZOOM (continuous auto-descent on the detailScale channel) ──
-    // Phase 1: a steady multiplicative dive bounded to an fp32-safe scale band.
-    // (Phase 2 octave-rebase lifts this ceiling to true infinity via self-similar
-    // scale-folding.) Rate is signed log-units/sec: e^(rate·dt) per frame.
+    // Infinite Zoom cycles a leading radial repeat or advances detailScale
+    // within the normal camera limits. Both use signed log-units per second.
     static let infiniteZoomMaxRate: Float = 1.5    // cap on |log-units/sec|
     static let infiniteZoomMinScale: Float = 0.02  // deepest zoom-out (detailScale)
-    static let infiniteZoomMaxScale: Float = 4096.0 // deepest zoom-in before octave-rebase is needed
+    // The local ray frame supports four more doublings. Absolute coordinates
+    // inside arbitrary formula code still use Float, so keep camera zoom finite.
+    static let infiniteZoomMaxScale: Float = 65_536
     // A scene transaction nests existing property accessors. One recursive lock
     // protects both individual accesses and complete scene/evaluation commits;
     // readers cannot capture the middle of a preset or keyframe application.
@@ -404,6 +406,7 @@ final class RenderSettings: @unchecked Sendable {
                 _sceneReplacementDepth -= 1
                 if _sceneReplacementDepth == 0 {
                     _sceneLoadGeneration &+= 1
+                    dynamics.repeatZoomPhase = 0
                     _orbitEnabled = false
                     dynamics.orbitVelocity = .zero
                     dynamics.viewMovement = .centered
@@ -615,7 +618,7 @@ final class RenderSettings: @unchecked Sendable {
         value.boundSpaceDepth = loadFloat("boundSpaceDepth", default: 4.0)
         value.boundSpaceHeight = loadFloat("boundSpaceHeight", default: 2.5)
         value.boundAmbientStrength = loadFloat("boundAmbientStrength", default: 0.5)
-        value.zoomFogCompensationEnabled = loadBool("zoomFogCompensationEnabled", default: false)
+        value.zoomFogCompensationEnabled = loadBool("zoomFogCompensationEnabled", default: value.zoomFogCompensationEnabled)
         return value
     }
     // Transient music offsets keyed by (slot, field) → additive delta, written by the
@@ -632,6 +635,9 @@ final class RenderSettings: @unchecked Sendable {
     // the packer can still reuse each slot's unchanged derived operands.
     private var _cachedPackedSpaceWarpStack: SpaceWarpStack?
     private var _spaceWarpPacker = SpaceWarpStackPacker()
+    // Authored slot, fixed across audio frames so a modulation temporarily
+    // hiding the repeat cannot switch the driver to physical camera zoom.
+    private var repeatZoomSlot: Int?
     // Specialization follows the authored kinds and groups across audio frames.
     private var _authoredWarpTypeMask: Int32 = 0
     private static func initialAudioReactiveConfig() -> AudioReactiveConfig {
@@ -823,8 +829,7 @@ final class RenderSettings: @unchecked Sendable {
         set { withLock { dynamics.targetDetailScale = newValue } }
     }
 
-    /// When true, the per-frame smoothing pass continuously advances the zoom
-    /// (detailScale) target for a seamless infinite descent.
+    /// Stopping freezes the current view. The repeat offset stays transient.
     var infiniteZoomEnabled: Bool {
         get { withLock { authored.motion.infiniteZoomEnabled } }
         set {
@@ -963,7 +968,16 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { authored.space.warpStack } }
         set {
             withLock {
-                authored.space.warpStack = spaceWarpOpsFittingGPUCap(newValue)
+                let previous = repeatZoomSlot.map { authored.space.warpStack[$0] }
+                let stack = spaceWarpOpsFittingGPUCap(newValue)
+                authored.space.warpStack = stack
+                repeatZoomSlot = Self.leadingRepeatSlot(in: stack)
+                let next = repeatZoomSlot.map { stack[$0] }
+                // Editing the phase sets an absolute starting point. Keep our
+                // progress when editing turn, scale factor or other operations.
+                if previous?.id != next?.id || previous?.type != next?.type || previous?.p2 != next?.p2 {
+                    dynamics.repeatZoomPhase = 0
+                }
                 _authoredWarpTypeMask = spaceWarpTypeMask(authored.space.warpStack)
                 _spaceWarpAudioOffsets = allowedSpaceWarpAudioOffsetsLocked(
                     _spaceWarpAudioOffsets
@@ -971,6 +985,19 @@ final class RenderSettings: @unchecked Sendable {
                 _cachedPackedSpaceWarpStack = nil
             }
         }
+    }
+
+    static func leadingRepeatSlot(in stack: [SpaceWarpOpValue]) -> Int? {
+        guard let slot = stack.firstIndex(where: { $0.isEnabled && !SpaceWarpStackSimplifier.isSkipped($0) }),
+              stack[slot].groupID == nil,
+              stack[slot].kind == .scaleRepeat || stack[slot].kind == .spiralRepeat else { return nil }
+        return slot
+    }
+
+    /// The View page can set up a repeat without opening the transform editor.
+    /// Honor the same interaction access as the live stack.
+    var editableWarpKinds: Set<Int32>? {
+        withLock { _spaceWarpAllowsUnmappedInteraction ? nil : _spaceWarpMappedKindIDs }
     }
 
     /// Apply the user-level transformation access policy without making it scene
@@ -2786,7 +2813,14 @@ final class RenderSettings: @unchecked Sendable {
             var frameGeometry = authored.geometry
             frameGeometry.position = railPosition
             frameGeometry.formulaParams = fp
-            let packedWarps = packedSpaceWarpStackLocked()
+            // Apply motion to a copy after audio modulation. Keep the cached
+            // operands, authored phase and saved scene independent of time.
+            var packedWarps = packedSpaceWarpStackLocked()
+            if let slot = repeatZoomSlot, _spaceWarpPacker.packedSlotMap[slot]?.index == 0,
+               dynamics.repeatZoomPhase != 0 {
+                let phase = packedWarps.ops.0.p2 + Float(dynamics.repeatZoomPhase)
+                packedWarps.ops.0.p2 = phase - floorf(phase)
+            }
             return RenderSettingsSnapshot(
                 shaderParameterDrivers: ShaderParameterDrivers(
                     mappings: authored.audioReactive.fractalAudioReactiveEnabled
@@ -2797,6 +2831,7 @@ final class RenderSettings: @unchecked Sendable {
                     animatedFormulaCount: playback.isAnimationPlaying ? playback.animatedFormulaCount : 0,
                     keyframeChannels: playback.isAnimationPlaying ? playback.shaderKeyframeChannels : [],
                     packedWarpSlots: _spaceWarpPacker.packedSlotMap,
+                    animatedRepeatSlot: authored.motion.infiniteZoomEnabled ? repeatZoomSlot : nil,
                     animatesGlow: playback.isAnimationPlaying && playback.sceneDrivesGlow,
                     animatesBloom: playback.isAnimationPlaying && playback.sceneDrivesBloom,
                     animatesFog: playback.isAnimationPlaying && playback.sceneDrivesFog,
@@ -3647,19 +3682,22 @@ final class RenderSettings: @unchecked Sendable {
             }
 
             // ═══════════════════════════════════════════════════════════════════════════
-            // INFINITE ZOOM — continuous multiplicative descent on the zoom channel.
-            // Advances the detailScale *target*; the smoothing below (exp-lerp when
-            // settling, snap-to-target when converged) eases the live value toward it,
-            // giving a steady seamless dive. Honors the animation kill-switch via
-            // dynamics.animationActivityFactor (so the music fade / stop gestures damp it for
-            // free) and is bounded to an fp32-safe band (Phase 2 octave-rebase removes
-            // the ceiling). Skipped while a scene animates detailScale directly
-            // (applyKeyframe owns the channel then) to avoid a per-frame fight.
+            // INFINITE ZOOM. Each radial repeat cycle magnifies by its scale
+            // factor. Metal stores log(factor) in p1. Wrapping p2 preserves
+            // the octave index plus phase, including Spiral Repeat's turn.
             // ═══════════════════════════════════════════════════════════════════════════
             if authored.motion.infiniteZoomEnabled && !playback.isAnimationPlaying && dynamics.animationActivityFactor > 0.0001 {
-                let step = exp(authored.motion.infiniteZoomRate * clampedDT * dynamics.animationActivityFactor)
-                dynamics.autoZoomScale = max(Self.infiniteZoomMinScale,
-                                         min(Self.infiniteZoomMaxScale, dynamics.targetDetailScale * step))
+                let logStep = authored.motion.infiniteZoomRate * clampedDT * dynamics.animationActivityFactor
+                if let slot = repeatZoomSlot {
+                    let stack = packedSpaceWarpStackLocked()
+                    if _spaceWarpPacker.packedSlotMap[slot]?.index == 0, stack.ops.0.p1 > 0 {
+                        let phase = dynamics.repeatZoomPhase + Double(logStep) / Double(stack.ops.0.p1)
+                        dynamics.repeatZoomPhase = phase - floor(phase)
+                    }
+                } else {
+                    dynamics.autoZoomScale = max(Self.infiniteZoomMinScale,
+                                             min(Self.infiniteZoomMaxScale, dynamics.targetDetailScale * exp(logStep)))
+                }
             }
 
             // Scene-transition override: ease toward the new target over the
@@ -4130,6 +4168,7 @@ final class RenderSettings: @unchecked Sendable {
     /// Reset detail transform to identity (worldRotation = identity, detailScale = 1)
     func resetDetailTransform() {
         withLock {
+            dynamics.repeatZoomPhase = 0
             let identity = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
             authored.geometry.worldRotation = identity
             dynamics.targetWorldRotation = identity
@@ -4184,6 +4223,7 @@ final class RenderSettings: @unchecked Sendable {
     /// Never called in normal use.
     func benchFreezeAnimationPhases() {
         withLock {
+            dynamics.repeatZoomPhase = 0
             dynamics.colorAnimTime = 5.0
             dynamics.lightAnimTime = 5.0
             dynamics.huePhase = 1.0
@@ -4208,6 +4248,7 @@ final class RenderSettings: @unchecked Sendable {
     /// instead of inheriting clocks/accumulators from the previous scene.
     func resetSceneAnimationPhases() {
         withLock {
+            dynamics.repeatZoomPhase = 0
             dynamics.colorAnimTime = 0
             dynamics.lightAnimTime = 0
             dynamics.huePhase = 0

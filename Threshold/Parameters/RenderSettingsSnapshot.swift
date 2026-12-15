@@ -20,6 +20,7 @@ struct ShaderParameterDrivers: Equatable, Sendable {
     var animatedFormulaCount = 0
     var keyframeChannels: ShaderKeyframeChannels = []
     var packedWarpSlots = PackedWarpSlots()
+    var animatedRepeatSlot: Int?
     var animatesGlow = false
     var animatesBloom = false
     var animatesFog = false

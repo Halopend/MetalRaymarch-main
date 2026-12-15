@@ -1353,6 +1353,7 @@ final class AnimationManager {
                             // otherwise could leak from the previously loaded scene.
                             let legacyFractalType = scene.fractalType ?? .mandelbox
                             var legacyBaseline = SceneState()
+                            legacyBaseline.quality.values = .legacyDefaults
                             legacyBaseline.geometry.fractalType = legacyFractalType
                             legacyBaseline.geometry.formulaParams = legacyFractalType.defaultFormulaParams()
                             legacyBaseline.safetyBubble.enabled = false

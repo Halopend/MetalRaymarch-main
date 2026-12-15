@@ -1871,7 +1871,7 @@ enum TransformGuideArt {
 
     static func spiralRepeat(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
         let r = simd_length(p)
-        guard r >= 1e-5 else { return p }
+        guard r >= 1e-10 else { return p }
         let phase = fraction(Double(op.p2))
         let logScale = log(max(1.1, Double(op.p1)))
         let k = floor(log(r) / logScale - phase) + phase
@@ -2470,7 +2470,7 @@ enum TransformGuideArt {
     /// The two radial repeats preserve direction. At full strength Shells
     /// returns a distance, while Scale Repeat wraps the log of the radius.
     static func repeatRadius(_ r: Double, op: SpaceWarpOpValue) -> Double {
-        guard r >= 1e-5 else { return r }
+        guard r >= (op.kind == .shells ? 1e-5 : 1e-10) else { return r }
         let phase = fraction(Double(op.p2))
         let target: Double
         if op.kind == .shells {

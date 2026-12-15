@@ -126,7 +126,17 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     {
         // Compute hit position and clip-space depth once (used for depth output and debug visualization)
         float3 p = edgeAA ? sceneResult.edgePos : fma(marchDir, float3(ret.x), marchOrigin);
-        float4 clipPos = uniforms.projectionMatrix * (uniforms.modelViewMatrix * float4(p, 1.0));
+        // Ordinary rays start at the eye. Project their camera-relative
+        // displacement directly to avoid cancellation against the translation
+        // at high magnification. Inverted rays can have a different origin.
+        float nearScale = marchNearScale(SCENE_PARAM(uniforms, marchEpsilonScale));
+        float4 eyePos;
+        if (nearScale < 1.0f && SCENE_PARAM(uniforms, sphericalInversionMode) == 0) {
+            eyePos = float4((uniforms.modelViewMatrix * float4(rd * hitDist, 0.0f)).xyz, 1.0f);
+        } else {
+            eyePos = uniforms.modelViewMatrix * float4(p, 1.0f);
+        }
+        float4 clipPos = uniforms.projectionMatrix * eyePos;
         float depth = encodeDepthFromClip(clipPos);
         output.depth = depth;
 
@@ -142,7 +152,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         } else {
         float3 nor = (benchAblate == 13) ? -marchDir
                    : GetNormal(p, hitDist, fractalParams, lodIterations, fractalType,
-                               SCENE_PARAM(uniforms, formulaParams), hitCache, uniforms.pixelFootprintPerDist);
+                               SCENE_PARAM(uniforms, formulaParams), hitCache, uniforms.pixelFootprintPerDist, nearScale);
 
         // Scheme colour of the hit, evaluated once for whichever shading path
         // consumes it (a surface effect only when it asks for scene colours).
@@ -293,8 +303,8 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     FloorCircleHit floorHit = evaluateFloorCircle(cameraPos, rd, ret.x, uniforms.floorPlane, SCENE_PARAM(uniforms, floorCenterRadius));
     col = compositeFloorCircle(col, floorHit);
     if (floorHit.alpha > 0.0f) {
-        float3 floorPoint = cameraPos + rd * floorHit.distance;
-        float4 floorClipPos = uniforms.projectionMatrix * (uniforms.modelViewMatrix * float4(floorPoint, 1.0));
+        float3 floorOffset = (uniforms.modelViewMatrix * float4(rd * floorHit.distance, 0.0f)).xyz;
+        float4 floorClipPos = uniforms.projectionMatrix * float4(floorOffset, 1.0f);
         output.depth = encodeDepthFromClip(floorClipPos);
     }
 
