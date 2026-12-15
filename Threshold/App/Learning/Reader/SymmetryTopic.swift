@@ -3,7 +3,7 @@ import Foundation
 /// Case names are independent of the displayed language. Declaration
 /// order is the reading loop, while related links jump across the loop.
 enum SymmetryTopic: CaseIterable {
-    case symmetry, building, simplexes, notation, angles, chambers, duals, cross, cells, cellChambers, stereographic, tilings, coxeter
+    case symmetry, building, simplexes, notation, angles, chambers, duals, cross, cells, cellChambers, tilings, coxeter
     case marching, lipschitz, normals
 
     var title: String {
@@ -18,7 +18,6 @@ enum SymmetryTopic: CaseIterable {
         case .cross: String(localized: "Cross-polytopes", table: "Learning")
         case .cells: String(localized: "Cells in 4D and beyond", table: "Learning")
         case .cellChambers: String(localized: "Chambers inside cells", table: "Learning")
-        case .stereographic: String(localized: "Quaternion stereographic projection", table: "Learning")
         case .tilings: String(localized: "Triangle tilings", table: "Learning")
         case .marching: String(localized: "Ray marching", table: "Learning")
         case .lipschitz: String(localized: "Lipschitz scale", table: "Learning")
@@ -43,7 +42,6 @@ enum SymmetryTopic: CaseIterable {
         case .cross: [.cells, .duals]
         case .cells: [.simplexes, .cross]
         case .cellChambers: [.cells, .chambers]
-        case .stereographic: [.cells, .angles]
         case .tilings: [.angles, .coxeter]
         case .marching: [.lipschitz, .normals]
         case .lipschitz: [.marching, .tilings]

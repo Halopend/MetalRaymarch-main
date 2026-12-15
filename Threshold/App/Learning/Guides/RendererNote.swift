@@ -34,8 +34,6 @@ struct RendererNote: View {
 
     static func text(_ topic: SymmetryTopic) -> Text? {
         switch topic {
-        case .stereographic:
-            Text("The Polychora 24-Cell example runs this construction in reverse. It lifts each 3D sample onto a unit sphere in four dimensions to evaluate the shape.", tableName: "Learning")
         case .marching:
             Text("Threshold samples a fractal distance estimate along each ray. A smaller hit threshold asks the ray to get closer, which can take more steps.", tableName: "Learning")
         case .lipschitz:

@@ -1,23 +1,8 @@
 import Testing
-import simd
 @testable import Threshold
 
 @Suite("Symmetry encyclopedia")
 struct SymmetryConceptTests {
-    @Test("Unit quaternion projection excludes +1, centers −1 and fixes the imaginary equator")
-    func stereographic() {
-        #expect(StereographicProjection.project(simd_quatd(real: 1, imag: .zero)) == nil)
-        #expect(StereographicProjection.project(simd_quatd(real: -1, imag: .zero)) == SIMD3<Double>.zero)
-        let axis = SIMD3<Double>(0, 1, 0)
-        #expect(StereographicProjection.project(simd_quatd(real: 0, imag: axis)) == axis)
-        let q = StereographicProjection.fiber(angle: .pi / 4, longitude: 0, phase: .pi / 2)
-        #expect(abs(q.length - 1) < 1e-12)
-        let p = StereographicProjection.project(q)
-        #expect(abs((p?.z ?? 0) + 0.5.squareRoot()) < 1e-12)
-        #expect(SymmetryTopic.cellChambers.next == .stereographic)
-        #expect(SymmetryTopic.stereographic.next == .tilings)
-    }
-
     @Test("The reader uses its panel width and keeps large accessibility text in one column")
     func readerLayout() {
         typealias Layout = SymmetryEncyclopedia.Layout

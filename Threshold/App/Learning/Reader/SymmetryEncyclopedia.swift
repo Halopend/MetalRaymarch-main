@@ -319,8 +319,6 @@ struct SymmetryEncyclopedia: View {
             CrossPolytopeLesson(shape: $study.cross)
         case .cells:
             CellLesson(figure: $study.cellFigure)
-        case .stereographic:
-            StereographicLesson()
         case .cellChambers:
             CellChamberLesson(figure: $study.cellFigure)
         case .tilings:
