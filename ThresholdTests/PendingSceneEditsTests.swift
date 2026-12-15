@@ -116,11 +116,66 @@ struct PendingSceneEditsTests {
         #expect(!PendingSceneEdits.differs(arrived, from: baseline))
         #expect(PendingSceneEdits.differingParts(arrived, from: baseline).isEmpty)
 
-        // A real edit moves the target and still counts.
-        settings.withPersistenceSuppressed { settings.targetPosition = SIMD3<Float>(1, 2, 3) }
-        let moved = FractalPreset.fromSettings(settings, name: "Incoming", settled: true)
-        #expect(PendingSceneEdits.differs(moved, from: baseline))
-        #expect(PendingSceneEdits.differingParts(moved, from: baseline) == ["geometry"])
+        settings.scenePrimitives = [ScenePrimitive(kind: .box)]
+        let changed = FractalPreset.fromSettings(settings, name: "Incoming", settled: true)
+        #expect(PendingSceneEdits.differs(changed, from: baseline))
+        #expect(PendingSceneEdits.differingParts(changed, from: baseline) == ["geometry"])
+    }
+
+    @Test("Panning, orbiting and zooming do not request a save, but moving an object does")
+    func cameraNavigation() {
+        let settings = RenderSettings()
+        settings.scenePrimitives = [ScenePrimitive(kind: .sphere)]
+        func capture() -> FractalPreset {
+            FractalPreset.fromSettings(settings, name: "View", settled: true)
+        }
+        let baseline = capture()
+        settings.targetPosition = SIMD3<Float>(1, 2, 3)
+        #expect(!PendingSceneEdits.differs(capture(), from: baseline))
+        settings.targetDetailScale = 3
+        #expect(!PendingSceneEdits.differs(capture(), from: baseline))
+        settings.targetWorldRotation = simd_quatf(angle: 1, axis: SIMD3<Float>(0, 1, 0))
+        let moved = capture()
+        #expect(!PendingSceneEdits.differs(moved, from: baseline))
+        #expect(PendingSceneEdits.differingParts(moved, from: baseline).isEmpty)
+        #expect(PendingSceneEdits.differs(moved, from: baseline, includingView: true))
+        #expect(moved.sceneState?.geometry.position == SIMD3<Float>(1, 2, 3))
+        #expect(moved.sceneState?.geometry.detailScale == 3)
+
+        var edited = moved
+        edited.sceneState?.geometry.scenePrimitives[0].position.x = 1
+        #expect(PendingSceneEdits.differs(edited, from: baseline))
+        #expect(PendingSceneEdits.differingParts(edited, from: baseline) == ["geometry"])
+        var scaled = moved
+        scaled.sceneState?.geometry.fractalScale = 4
+        #expect(PendingSceneEdits.differs(scaled, from: baseline))
+    }
+
+    @Test("Restoring a backup skips old camera-only entries and keeps the latest framing of real edits")
+    func cameraBackup() throws {
+        let url = temporaryBackupURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = PendingSceneEdits(backupURL: url)
+        let old = scene("Navigation only")
+        var viewOnly = edit(of: old, colorMix: 0.5)
+        viewOnly.edited.sceneState?.geometry.detailScale = 2
+        store.record(viewOnly)
+
+        let source = scene()
+        var changed = edit(of: source, colorMix: 0.7)
+        store.record(changed)
+        changed.edited.sceneState?.geometry.position.x = 5
+        changed.edited.sceneState?.geometry.detailScale = 4
+        store.record(changed)
+        store.backupIfNeeded()
+
+        let restored = PendingSceneEdits(backupURL: url)
+        #expect(restored.restoreBackup() == 1)
+        #expect(restored.entry(for: old.id) == nil)
+        let latest = try #require(restored.entry(for: source.id)?.edited.sceneState)
+        #expect(latest.color.colorMix == 0.7)
+        #expect(latest.geometry.position.x == 5)
+        #expect(latest.geometry.detailScale == 4)
     }
 
     @Test("Automatic zoom and palette cycling leave edits at the user's last settings")

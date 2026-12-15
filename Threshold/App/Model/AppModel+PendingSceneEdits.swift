@@ -182,13 +182,13 @@ extension AppModel {
     /// edits, or the live view. Only identical content clears anything.
     func sceneWasSaved(_ preset: FractalPreset) {
         if let edit = pendingSceneEdits.entry(for: preset.id),
-           !PendingSceneEdits.differs(edit.edited, from: preset) {
+           !PendingSceneEdits.differs(edit.edited, from: preset, includingView: true) {
             pendingSceneEdits.discard(preset.id)
         }
         guard var context = editingScene, context.source.id == preset.id else { return }
         context.source = preset
         let current = snapshotForSceneEdits(preset)
-        if !PendingSceneEdits.differs(current, from: preset) {
+        if !PendingSceneEdits.differs(current, from: preset, includingView: true) {
             context.baseline = current
             restoreActiveResetPreset(current)
         }

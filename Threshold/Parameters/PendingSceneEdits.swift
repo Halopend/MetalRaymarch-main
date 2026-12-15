@@ -50,9 +50,10 @@ final class PendingSceneEdits {
     func entry(for id: UUID) -> PendingSceneEdit? { entries[id] }
 
     func record(_ edit: PendingSceneEdit) {
+        // Once there is a real edit, keep its latest framing for Save and reopen.
         if let existing = entries[edit.id],
-           !Self.differs(edit.edited, from: existing.edited),
-           !Self.differs(edit.baseline, from: existing.baseline) {
+           !Self.differs(edit.edited, from: existing.edited, includingView: true),
+           !Self.differs(edit.baseline, from: existing.baseline, includingView: true) {
             return
         }
         entries[edit.id] = edit
@@ -123,37 +124,44 @@ final class PendingSceneEdits {
 
     // MARK: Comparison
 
-    /// Whether `current` holds edits relative to `baseline`. Device settings
-    /// that ride in a scene snapshot (render scale, tile size, cone-march
-    /// strength) and the presentation are not scene edits.
-    nonisolated static func differs(_ current: FractalPreset, from baseline: FractalPreset) -> Bool {
-        if current.embeddedFormula?.shortHash != baseline.embeddedFormula?.shortHash { return true }
-        // Without both snapshots there is nothing reliable to compare, so treat
-        // the scenes as different: that keeps edits rather than dropping them.
-        guard let now = current.sceneState, let then = baseline.sceneState else { return true }
+    /// Camera navigation alone never requests a save. Keep the actual camera
+    /// in both snapshots so explicit saves and session restore retain the view.
+    private nonisolated static func comparableScene(_ now: SceneState, matching then: SceneState,
+                                                     includingView: Bool = false) -> SceneState {
         var normalized = now
+        if !includingView {
+            normalized.geometry.position = then.geometry.position
+            normalized.geometry.worldRotation = then.geometry.worldRotation
+            normalized.geometry.detailScale = then.geometry.detailScale
+        }
         normalized.quality.resolutionScale = then.quality.resolutionScale
         normalized.quality.tileSize = then.quality.tileSize
         normalized.quality.coneMarchStrength = then.quality.coneMarchStrength
         normalized.presentation = then.presentation
-        return normalized != then
+        return normalized
+    }
+
+    nonisolated static func differs(_ current: FractalPreset, from baseline: FractalPreset,
+                                    includingView: Bool = false) -> Bool {
+        if current.embeddedFormula?.shortHash != baseline.embeddedFormula?.shortHash { return true }
+        // Without both snapshots there is nothing reliable to compare, so treat
+        // the scenes as different: that keeps edits rather than dropping them.
+        guard let now = current.sceneState, let then = baseline.sceneState else { return true }
+        return comparableScene(now, matching: then, includingView: includingView) != then
     }
 
     /// The parts of the scene `differs` found changed, for diagnostics.
     nonisolated static func differingParts(_ current: FractalPreset, from baseline: FractalPreset) -> [String] {
         var parts: [String] = []
         if current.embeddedFormula?.shortHash != baseline.embeddedFormula?.shortHash { parts.append("formula") }
-        guard let now = current.sceneState, let then = baseline.sceneState else {
+        guard let state = current.sceneState, let then = baseline.sceneState else {
             return parts + ["no scene state to compare"]
         }
+        let now = comparableScene(state, matching: then)
         if now.geometry != then.geometry { parts.append("geometry") }
         if now.color != then.color { parts.append("color") }
         if now.lighting != then.lighting { parts.append("lighting") }
-        var quality = now.quality
-        quality.resolutionScale = then.quality.resolutionScale
-        quality.tileSize = then.quality.tileSize
-        quality.coneMarchStrength = then.quality.coneMarchStrength
-        if quality != then.quality { parts.append("quality") }
+        if now.quality != then.quality { parts.append("quality") }
         if now.display != then.display { parts.append("display") }
         if now.safetyBubble != then.safetyBubble { parts.append("safety bubble") }
         if now.handAttraction != then.handAttraction { parts.append("hand attraction") }
@@ -213,6 +221,8 @@ final class PendingSceneEdits {
         }
         var restored = 0
         for edit in backup.entries where entries[edit.id] == nil {
+            // Older versions also backed up camera-only changes.
+            guard Self.differs(edit.edited, from: edit.baseline) else { continue }
             entries[edit.id] = edit
             recoveredSceneIDs.insert(edit.id)
             restored += 1
