@@ -68,6 +68,21 @@ struct Explained<Content: View>: View {
     }
 }
 
+struct ShaderBakeIcon: View {
+    let state: ShaderBakeState
+
+    var body: some View {
+        switch state {
+        case .baked:
+            Image(systemName: state.icon).foregroundStyle(Color.green)
+        case .compiling:
+            Image(systemName: state.icon).foregroundStyle(Color.red)
+        default:
+            Image(systemName: state.icon)
+        }
+    }
+}
+
 /// The renderer writes its bake decision outside observation, from the render
 /// loop. Poll it while the page is on screen. Nothing shows while baking is off.
 struct ShaderBakeStatusLabel: View {
@@ -80,7 +95,7 @@ struct ShaderBakeStatusLabel: View {
                 Label {
                     Text(state.title)
                 } icon: {
-                    Image(systemName: state.icon)
+                    ShaderBakeIcon(state: state)
                 }
                     .font(.caption2)
                     .foregroundStyle(state == .baked ? Color.green : .secondary)

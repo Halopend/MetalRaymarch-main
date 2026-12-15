@@ -364,6 +364,7 @@ struct ExternalFileImportSheet: View {
 /// Standalone view that reads `renderMetrics.fps` so the ~2Hz render-loop updates
 /// only invalidate this small capsule, not the entire ContentView tree.
 struct FPSIndicatorView: View {
+    @AppStorage("ContentView.showFrameGapsInHUD") private var showFrameGapsInHUD = false
     @Environment(AppModel.self) private var appModel
 
     private var fps: Double { appModel.renderMetrics.fps }
@@ -391,51 +392,60 @@ struct FPSIndicatorView: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: appModel.isUsingSpecializedPipeline ? AppIcons.boltFill : AppIcons.boltSlash)
-                .font(.caption2)
-                .foregroundStyle(appModel.isUsingSpecializedPipeline ? .green : .orange)
-            HStack(spacing: 5) {
-                Circle().fill(fpsColor).frame(width: 10, height: 10)
-                Text(appModel.renderMetrics.fpsReadout)
-                    .font(.system(size: 16, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(fpsColor)
-                Text(appModel.renderMetrics.fpsLabel)
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+        let metrics = appModel.renderMetrics
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(metrics.fpsReadout)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(fpsColor)
+                    Text(metrics.fpsLabel)
+                }
+                if gpuMs > 0 {
+                    Text("GPU \(gpuMs, specifier: "%.1f") ms")
+                        .foregroundStyle(gpuColor)
+                        .help("GPU time per frame. Under 16.7 ms fits a 60 FPS frame.")
+                }
+                Rectangle().fill(.white.opacity(0.3)).frame(width: 1, height: 12)
+                Text(metrics.upscalerPath.localizedDisplay)
+                    .foregroundStyle(metrics.upscalerPath == "Temporal" ? Color.mint : .white)
+                    .help("Active presentation path")
+                pipelineStatus
             }
-            // The path name is compared as written and shown through the catalog.
-            Label(appModel.renderMetrics.upscalerPath.localizedDisplay,
-                  systemImage: appModel.renderMetrics.upscalerPath == "Direct"
-                      ? "rectangle"
-                      : "arrow.up.left.and.arrow.down.right")
-                .font(.caption.bold())
-                .foregroundStyle(appModel.renderMetrics.upscalerPath == "Temporal" ? .mint : .secondary)
-                .help("Active presentation path: Temporal uses frame history, Spatial scales the current frame, and Direct renders into the display texture without MetalFX.")
-            // GPU ms is the signal that actually moves when you tune the
-            // acceleration settings — FPS is quantized by the display refresh.
-            if gpuMs > 0 {
-                Text("\(gpuMs, specifier: "%.1f") ms")
-                    .font(.caption.bold()).monospacedDigit()
-                    .foregroundStyle(gpuColor)
-                    .help("GPU time per frame. Lower = faster; this moves continuously as you tune the acceleration settings even when the FPS number is pinned by vsync. Under ~16.6 ms is needed for 60 fps.")
-            }
-            if p99GapMs > 0 && !appModel.renderMetrics.fpsIsRenderRate {
+            if showFrameGapsInHUD && p99GapMs > 0 && !metrics.fpsIsRenderRate {
                 Text("p95 \(p95GapMs, specifier: "%.1f") · p99 \(p99GapMs, specifier: "%.1f") ms · \(hitchCount) hitch\(hitchCount == 1 ? "" : "es")")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(p99GapMs > 33.3 ? .orange : .secondary)
+                    .font(.caption2)
+                    .foregroundStyle(p99GapMs > 33.3 ? Color.orange : .white.opacity(0.75))
                     .help("Rolling presented-frame gap percentiles and cumulative gaps over 33.3 ms (or twice the recent median).")
             }
         }
-        .padding(.horizontal, DS.Spacing.sm)
-        .padding(.vertical, DS.Spacing.xs)
-        // Solid capsule rather than `.dsGlass` (which blurs its backdrop): this
-        // indicator sits over the live Metal view as an always-on HUD, so a blur
-        // here would be a per-frame cost on the render thread.
-        .background(Color.black.opacity(0.84), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.28), lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+        .font(.caption.bold())
+        .monospacedDigit()
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.black.opacity(0.84), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.2)))
+    }
+
+    // Both flags are written outside observation by the renderer.
+    private var pipelineStatus: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            let specialized = appModel.isUsingSpecializedPipeline
+            let bake = appModel.shaderBakeState
+            HStack(spacing: 6) {
+                Image(systemName: specialized ? AppIcons.boltFill : AppIcons.boltSlash)
+                    .foregroundStyle(specialized ? Color.green : .orange)
+                    .help(specialized ? Text("Specialized pipeline") : Text("Generic pipeline"))
+                    .accessibilityLabel(specialized ? Text("Specialized pipeline") : Text("Generic pipeline"))
+                ShaderBakeIcon(state: bake)
+                    .frame(width: 16)
+                    .foregroundStyle(bake == .off ? Color.white.opacity(0.5) : .yellow)
+                    .help(Text("Bake Parameters — \(Text(bake.title))"))
+                    .accessibilityLabel("Bake Parameters")
+                    .accessibilityValue(Text(bake.title))
+            }
+        }
     }
 }
 

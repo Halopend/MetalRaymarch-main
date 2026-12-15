@@ -28,7 +28,7 @@ enum ShaderBakeState: UInt8, Sendable {
         switch self {
         case .off: "circle"
         case .settling: "hourglass"
-        case .compiling: "gearshape.2"
+        case .compiling: "oven.fill"
         case .standIn: "clock.arrow.circlepath"
         case .baked: "checkmark.circle.fill"
         }

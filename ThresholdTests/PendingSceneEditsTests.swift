@@ -73,6 +73,24 @@ struct PendingSceneEditsTests {
         return PendingSceneEdit(source: source, baseline: source, edited: edited, updatedAt: date)
     }
 
+    @Test("Saving current tweaks clears an older pending capture and resets the baseline")
+    func saveCurrentTweaks() throws {
+        let app = AppModel()
+        let source = scene()
+        app.editingScene = EditingSceneContext(source: source, baseline: source)
+        let saved = app.snapshotForSceneEdits(source).carryingMetadata(from: source)
+        let otherMix: Float = saved.sceneState?.color.colorMix == 0.25 ? 0.75 : 0.25
+        app.pendingSceneEdits.record(edit(of: source, colorMix: otherMix))
+        app.sceneWasSaved(saved)
+
+        #expect(app.pendingSceneEdits.entry(for: source.id) == nil)
+        let baseline = try #require(app.editingScene?.baseline)
+        #expect(!PendingSceneEdits.differs(saved, from: baseline))
+        var later = saved
+        later.sceneState?.color.colorMix = otherMix
+        #expect(PendingSceneEdits.differs(later, from: baseline))
+    }
+
     private func temporaryBackupURL() -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("PendingSceneEditsTests-\(UUID().uuidString)", isDirectory: true)

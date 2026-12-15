@@ -395,9 +395,12 @@ extension ContentView {
                 .font(.headline)
 
             Toggle("Show FPS indicator in viewport", isOn: $showFPSInHUD)
-            Text("Adds FPS, GPU frame time, and the active Direct, Spatial, or Temporal path over the top-left of the viewport.")
+            Text("Shows FPS, GPU time, render path, and shader status in the top-left corner.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+            Toggle("Show p95, p99, and hitch count", isOn: $showFrameGapsInHUD)
+                .disabled(!showFPSInHUD)
+                .padding(.leading, 16)
 
             Divider()
 

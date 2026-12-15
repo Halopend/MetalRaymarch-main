@@ -78,13 +78,8 @@ extension ContentView {
                     showsLibraryScopeMenu: !showsOuterNavigation,
                     usesListLayout: usesPortraitIPadLayout,
                     captureCurrentScene: { original in
-                        FractalPreset.fromSettings(
-                            appModel.renderSettings,
-                            name: original.name,
-                            id: original.id,
-                            createdAt: original.createdAt,
-                            embeddedFormula: appModel.activeEmbeddedFormula
-                        ).carryingMetadata(from: original)
+                        appModel.snapshotForSceneEdits(original)
+                            .carryingMetadata(from: original)
                     },
                     onCreateAnimation: { openAnimationEditor() },
                     onEditScene: openAnimationEditor,

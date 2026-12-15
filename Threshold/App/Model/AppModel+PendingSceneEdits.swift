@@ -189,6 +189,8 @@ extension AppModel {
         context.source = preset
         let current = snapshotForSceneEdits(preset)
         if !PendingSceneEdits.differs(current, from: preset, includingView: true) {
+            // The last periodic capture can predate the tweaks just saved.
+            pendingSceneEdits.discard(preset.id)
             context.baseline = current
             restoreActiveResetPreset(current)
         }
