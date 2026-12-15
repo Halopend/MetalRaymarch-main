@@ -13,7 +13,7 @@ Older payloads may omit `kind`; Threshold treats those as fractal DEs for
 backward compatibility.
 
 For a visual introduction to domain transformations, open the
-[Space Transformations Explorer](SpaceTransformationsExplorer.html) in a browser.
+[Space Transformations Explorer](../SpaceTransformationsExplorer.html) in a browser.
 It is a standalone reference alongside the shader contracts below.
 
 ## The portable workflow
@@ -53,13 +53,13 @@ it in Threshold to render and edit it.
 1. Build and run Threshold.
 2. Custom scenes are available immediately; no beta or opt-in setting is required.
 3. Open or import
-   [`SampleSphereFold.threshfx`](Threshold/Examples/Formulas/SampleSphereFold.threshfx).
+   [`SampleSphereFold.threshfx`](../Threshold/Examples/Formulas/SampleSphereFold.threshfx).
    It is the most approachable standalone example.
 4. Then open a fully authored scene:
 
-   - [`Accidental Sphere Projection.thresh`](Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.thresh)
+   - [`Accidental Sphere Projection.thresh`](../Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.thresh)
      — an embedded Mandelbox reconstruction with five controls.
-   - [`Polychora 24-Cell.thresh`](<Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.thresh>)
+   - [`Polychora 24-Cell.thresh`](<../Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.thresh>)
      — a richer 4D, stereographic-projection DE.
 
 On macOS or iPadOS, open **Shape → Fractal Formula → Metal DE Studio** to create
@@ -187,7 +187,7 @@ The clean test suite decodes every shipped example and compiles every bundled
 formula and embedded DE in the scene/preset example directories through the
 production runtime compiler. For Metal or Quick Look changes, also run
 `Scripts/build.sh embeds`, `Scripts/build.sh vision`, and
-`Scripts/ql_render_check.sh` as described in [CONTRIBUTING.md](CONTRIBUTING.md).
+`Scripts/ql_render_check.sh` as described in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Common failures
 
@@ -340,7 +340,7 @@ swift Scripts/benchmark_scene_activation.swift /tmp/threshold-compilation-source
 Pass `quaternion-julia`, `theli-pseudo-kleinian`, or `sphere` as the fixture
 name to measure another formula. The output reports source synthesis, library,
 function, and PSO stages separately. The measured host results and limits are
-in [`Context/SCENE_ACTIVATION_BENCHMARK.md`](Context/SCENE_ACTIVATION_BENCHMARK.md).
+in [`Context/SCENE_ACTIVATION_BENCHMARK.md`](SCENE_ACTIVATION_BENCHMARK.md).
 
 ## Surface effects (`kind: "surface"`)
 
@@ -377,7 +377,7 @@ shader should supply its own palette. The return value replaces surface shading;
 fog, glow, grading, and other downstream processing still apply. The custom path
 does not run the standard renderer's shadow or ambient-occlusion marches.
 
-[`Simple Surface.threshfx`](<Threshold/Examples/Formulas/Simple Surface.threshfx>)
+[`Simple Surface.threshfx`](<../Threshold/Examples/Formulas/Simple Surface.threshfx>)
 preserves the original Simple equation: its height palette, fixed directional
 light, ambient fill, and square-root brightness curve. It defaults to its own
 colors; enable Use Scene Colors to combine its shading with any Mapping Mode.

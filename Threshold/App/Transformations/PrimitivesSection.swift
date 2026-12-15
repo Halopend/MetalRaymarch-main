@@ -205,27 +205,34 @@ struct PrimitivesSection: View {
                     .frame(width: 24, height: 24)
                     .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
 
+                // Every card is one name line and two summary lines, so the
+                // grid's rows are all the same height. The full summary is in
+                // the hover help and the accessibility hint.
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         Text(primitive.name)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
-                        if isSelected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(Color.accentColor)
-                        }
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 0)
+                        // Always laid out, so selecting a card cannot change its size.
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(Color.accentColor)
+                            .opacity(isSelected ? 1 : 0)
+                            .accessibilityHidden(true)
                     }
                     Text(primitive.summary)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(2, reservesSpace: true)
                 }
 
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .padding(9)
             .background(
                 RoundedRectangle(cornerRadius: 9).fill(
@@ -241,6 +248,7 @@ struct PrimitivesSection: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Primitive: \(primitive.name)")
+        .help(primitive.summary)
         .accessibilityHint(primitive.summary)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

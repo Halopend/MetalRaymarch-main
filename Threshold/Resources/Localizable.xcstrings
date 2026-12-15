@@ -10911,6 +10911,33 @@
           }
         }
       }
+    },
+    "Bailout" : {
+      "extractionState" : "manual"
+    },
+    "Julia" : {
+      "extractionState" : "manual"
+    },
+    "Julia C" : {
+      "extractionState" : "manual"
+    },
+    "Julia C X" : {
+      "extractionState" : "manual"
+    },
+    "Julia C Y" : {
+      "extractionState" : "manual"
+    },
+    "Julia C Z" : {
+      "extractionState" : "manual"
+    },
+    "Mandelbulb Step" : {
+      "extractionState" : "manual"
+    },
+    "One complete Mandelbulb recurrence" : {
+      "extractionState" : "manual"
+    },
+    "Power" : {
+      "extractionState" : "manual"
     }
   },
   "version" : "1.1"

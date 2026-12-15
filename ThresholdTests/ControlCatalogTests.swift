@@ -62,6 +62,17 @@ struct ControlCatalogTests {
         #expect(saved.colorSchemeContrast == 1.08)
     }
 
+    @Test("Gradient presets do not wash out: gamma near the default, contrast at or above it")
+    func gradientPresetGrading() {
+        for preset in GradientPreset.allCases {
+            let grading = preset.postProcessing
+            #expect(grading.gamma >= 0.7 && grading.gamma <= 1.0, "\(preset) gamma \(grading.gamma)")
+            #expect(grading.contrast >= ControlCatalog.colorSchemeContrast.defaultValue, "\(preset) contrast")
+            #expect(ControlCatalog.colorSchemeContrast.range.contains(grading.contrast), "\(preset) contrast range")
+            #expect(ControlCatalog.colorSchemeGamma.range.contains(grading.gamma), "\(preset) gamma range")
+        }
+    }
+
     @Test("Post-processing ranges cover shipped looks and identity/off values")
     func postProcessingRanges() {
         // Built-in gradient presets author contrast as high as 1.4.

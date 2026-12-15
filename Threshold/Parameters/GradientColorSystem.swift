@@ -212,22 +212,29 @@ enum GradientPreset: String, CaseIterable, Codable {
     }
     
     /// Suggested post-processing for this preset
+    /// Grading a preset applies when picked. Gamma is an exponent on the
+    /// final linear colour (below 1 brightens), and the drawable is linear, so
+    /// the display encodes again on top of it. The original values (0.35 to
+    /// 0.5) lifted the shadows twice and left every preset washed out; these
+    /// sit near the new-scene default of 0.85 and keep each preset's relative
+    /// character. Contrast pivots on 0.5, so it is raised only modestly: more
+    /// would clip the shadows to black.
     var postProcessing: (saturation: Float, contrast: Float, gamma: Float) {
         switch self {
-        case .classic:    return (2.2, ControlCatalog.colorSchemeContrast.defaultValue, 0.78)
-        case .ocean:      return (1.8, 1.12, 0.48)
-        case .fire:       return (2.2, 1.2, 0.42)
-        case .forest:     return (1.8, 1.1, 0.5)
-        case .nebula:     return (2.3, 1.15, 0.42)
-        case .mono:       return (0.6, 1.3, 0.46)
-        case .aurora:     return (2.5, 1.15, 0.4)
-        case .volcanic:   return (2.0, 1.35, 0.38)
-        case .neonCyber:  return (2.8, 1.2, 0.38)
-        case .neonSunset: return (2.6, 1.25, 0.4)
-        case .neonMatrix: return (3.0, 1.4, 0.35)
-        case .rainbow:    return (2.0, 1.1, 0.45)
-        case .infrared:   return (1.5, 1.3, 0.4)
-        case .twilight:   return (1.8, 1.15, 0.45)
+        case .classic:    return (2.2, ControlCatalog.colorSchemeContrast.defaultValue, 0.85)
+        case .ocean:      return (1.8, 1.25, 0.80)
+        case .fire:       return (2.2, 1.30, 0.78)
+        case .forest:     return (1.8, 1.25, 0.82)
+        case .nebula:     return (2.3, 1.28, 0.78)
+        case .mono:       return (0.6, 1.40, 0.82)
+        case .aurora:     return (2.5, 1.28, 0.76)
+        case .volcanic:   return (2.0, 1.42, 0.74)
+        case .neonCyber:  return (2.8, 1.30, 0.74)
+        case .neonSunset: return (2.6, 1.32, 0.76)
+        case .neonMatrix: return (3.0, 1.45, 0.72)
+        case .rainbow:    return (2.0, 1.25, 0.80)
+        case .infrared:   return (1.5, 1.38, 0.76)
+        case .twilight:   return (1.8, 1.28, 0.80)
         }
     }
     

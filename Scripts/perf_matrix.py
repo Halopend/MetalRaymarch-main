@@ -2,7 +2,7 @@
 """Repeated-launch performance matrix for the Mac benchmark harness.
 
 One harness launch is one sample. Frame times on this renderer move between
-launches (GPU clock scaling, background GPU load, see PERF_PUSH.md), so a single
+launches (GPU clock scaling, background GPU load, see Context/PERF_PUSH.md), so a single
 before/after pair cannot tell a 3% win from noise. This driver runs a benchmark
 plan several times per build, alternating builds launch by launch so drift hits
 both equally, and reports each job's distribution over launches.

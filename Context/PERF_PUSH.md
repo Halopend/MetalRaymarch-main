@@ -1,8 +1,8 @@
 # Threshold Performance Push — 2026-07
 
 Prioritized performance-debt backlog + phased plan. Companion to
-[`PERF_LOG.md`](PERF_LOG.md) (the only citable source of numbers) and
-[`Context/PERF_TECHNIQUES.md`](Context/PERF_TECHNIQUES.md)
+[`PERF_LOG.md`](../PERF_LOG.md) (the only citable source of numbers) and
+[`Context/PERF_TECHNIQUES.md`](PERF_TECHNIQUES.md)
 (idea catalog — claims there are unverified estimates).
 
 ## Ground truth (measured 2026-07-01, Mac harness + GPU counters)
@@ -28,7 +28,7 @@ Prioritized performance-debt backlog + phased plan. Companion to
 - **Mandelbox cost grows super-linearly with resolution** (epsilon tightens with
   res → more steps), unlike other formulas.
 - Vision Pro is GPU-bound below 45 fps on heavy scenes; budget is **11.1 ms** for
-  90 fps. No device numbers exist in the repo yet (`PERF_LOG.jsonl` is empty).
+  90 fps. No device numbers exist in the repo yet (`Baselines/PERF_LOG.jsonl` is empty).
 - Already ruled out on Bulatov (measured, no win): MaxReflections cap,
   transcendental hoisting, secondary-ray step cap, shadow toggle alone.
 
@@ -38,7 +38,7 @@ Prioritized performance-debt backlog + phased plan. Companion to
    pin shadows via `THRESHOLD_BENCHMARK_SHADOWS`, settle ≥ 2.5 s before
    measuring, steps counter = hit-rays only.
 2. Vision Pro: in-app Performance Sweep → pull `perf-log.jsonl` → append to
-   `PERF_LOG.jsonl`. Pin the adaptive render-quality governor OFF during
+   `Baselines/PERF_LOG.jsonl`. Pin the adaptive render-quality governor OFF during
    sweeps — it holds fps by silently dropping quality and masks regressions.
 3. A change ships only with a before/after `gpuMsAvg`/`gpuMsP95` pair from the
    same machine + resolution. No estimates. Refuted ideas get logged too.
@@ -108,7 +108,7 @@ paper trail. Expected outcome: a few ms shaved and several catalog entries
 moved to "refuted" — both are wins.
 
 ### Phase 2 — The big lever: deferred shading (multi-session)
-Proposed follow-on (2026-11-28): [`Context/TEMPORAL_RENDERING_ARCHITECTURE.md`](Context/TEMPORAL_RENDERING_ARCHITECTURE.md)
+Proposed follow-on (2026-11-28): [`Context/TEMPORAL_RENDERING_ARCHITECTURE.md`](TEMPORAL_RENDERING_ARCHITECTURE.md)
 treats this split as step one of a temporal pipeline (HDR resolve, lighting at its
 own rate, reprojected hit start, per-region budgets on Vision Pro).
 Item 9, informed by item 7's ablation numbers. Minimal G-buffer (hit t /

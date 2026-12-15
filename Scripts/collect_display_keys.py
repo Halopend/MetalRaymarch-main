@@ -44,7 +44,7 @@ DISPLAY_NAME = re.compile(r'\bdisplayName:\s*"((?:[^"\\]|\\.)+)"')
 NAMED_TABLES = [
     ("Parameters/ControlSpec.swift", NAME),
     ("Parameters/ParameterNodeSystem.swift", NAME),
-    ("App/FractalTypeDescriptor.swift", DISPLAY_NAME),
+    ("App/Catalog/FractalTypeDescriptor.swift", DISPLAY_NAME),
 ]
 RAW_VALUE_TITLES = [
     "App/Navigation/NavigationDestinations.swift",

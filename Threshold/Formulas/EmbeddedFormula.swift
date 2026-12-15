@@ -674,7 +674,7 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         case .hexagonalPrism: return "2 hexagons joined by 6 rectangles."
         case .pyramid: return "4 triangles and a square base."
         case .tetrahedron: return "4 triangles, 3 at each vertex."
-        case .icosahedron: return "Irregular solid with 8 triangles and 12 heptagons."
+        case .icosahedron: return "20 triangles, 5 at each vertex."
         case .dodecahedron: return "12 pentagons, 3 at each vertex."
         case .mandelboxSeed: return "The terminal sphere used by the Mandelbox construction recipe."
         case .mandelbulbSeed: return "The root for repeated Mandelbulb Step transforms. Alone it is a ball."

@@ -47,7 +47,7 @@ struct FractalParams {
 // plus POINTERS for the space-warp stack, scene objects, and the hand
 // field (their data lives once in constant/device memory — the indirection
 // this rule demands). Do NOT bump this bound without a before/after harness
-// measurement (PERF_PUSH.md protocol); prefer packing or pointer indirection.
+// measurement (Context/PERF_PUSH.md protocol); prefer packing or pointer indirection.
 static_assert(sizeof(FractalParams) <= 160,
               "FractalParams (by-value, hot path) grew — run the perf gate before raising this bound (TECH_DEBT.md #8d)");
 

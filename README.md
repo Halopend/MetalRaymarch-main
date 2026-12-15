@@ -10,7 +10,7 @@ That is where Threshold’s language of **chaos and order** comes from. They are
 
 Threshold is a continuous sensory space for exploring mathematical forms through light, motion, sound, and interaction.
 
-![Threshold real-time Metal ray marching demo](metal-raymarch-demo.gif)
+![Threshold real-time Metal ray marching demo](Context/Media/metal-raymarch-demo.gif)
 
 With a focus on control, expanding toolsets, realtime visualizations and standardization, the hope is to reduce the barrier to entry
 for people to be able to supply their own contributions while being able to cross pollinate their efforts with others in a community output,
@@ -87,7 +87,7 @@ flowchart LR
   spatial interaction.
 
 
-Start with the [custom-scene authoring guide](CUSTOM_SCENES.md), then open
+Start with the [custom-scene authoring guide](Context/CUSTOM_SCENES.md), then open
 [Sphere Fold (Sample)](Threshold/Examples/Formulas/SampleSphereFold.threshfx),
 [Accidental Sphere Projection](Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.thresh),
 or [Polychora 24-Cell](<Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.thresh>).
@@ -192,12 +192,12 @@ If you feel we have missed a credit or you would like to add your own work to th
 [jean.fradet@me.com](mailto:jean.fradet@me.com) so we can evaluate. 
 
 This file is the fast orientation for a fresh clone. Deeper docs:
-[`CUSTOM_SCENES.md`](CUSTOM_SCENES.md) (custom-scene and embedded-DE guide) ·
+[`Context/CUSTOM_SCENES.md`](Context/CUSTOM_SCENES.md) (custom-scene and embedded-DE guide) ·
 [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) (current data practices) ·
 [`CONTRIBUTING.md`](CONTRIBUTING.md) (full build/test guide) ·
 [`ROADMAP.md`](ROADMAP.md) (ordered active work) ·
 [`TECH_DEBT.md`](TECH_DEBT.md) + [`Context/TECH_DEBT_AUDIT_2026-07-07.md`](Context/TECH_DEBT_AUDIT_2026-07-07.md) (debt register) ·
-[`PERF_PUSH.md`](PERF_PUSH.md) (perf backlog) · [`Context/`](Context/) (architecture).
+[`Context/PERF_PUSH.md`](Context/PERF_PUSH.md) (perf backlog) · [`Context/`](Context/) (architecture).
 
 ## Requirements
 - **Xcode 26 or newer with the macOS/iOS/visionOS 26 SDKs** (Swift 6). All three targets set `*_DEPLOYMENT_TARGET = 26.0`.
@@ -284,7 +284,7 @@ field and supplies orbit data for coloring.
 This is deliberately **not** arbitrary `.metal` loading: the source must obey
 the embedded-DE contract. The full
 function signatures, JSON shape, parameter pragmas, and validation limits are
-in [CUSTOM_SCENES.md](CUSTOM_SCENES.md).
+in [CUSTOM_SCENES.md](Context/CUSTOM_SCENES.md).
 
 ### Try a custom scene
 
