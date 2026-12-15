@@ -138,7 +138,7 @@ struct NavigationHierarchy: Sendable {
         // presentation layer. Keeping this branch empty prevents smart-view
         // traits from masquerading as a second taxonomy beside user folders.
         let explore: [Node] = []
-        // Bounding is its own top-level category and View lives under Input;
+        // Bounding is its own top-level category and View lives under it;
         // both keep their `.shape(...)` routes so saved state still resolves.
         let shape = availability.shapeSections.filter { $0 != .bounding && $0 != .space }.map { section in
             leaf(
@@ -154,29 +154,30 @@ struct NavigationHierarchy: Sendable {
                 route: .look(section)
             )
         }
-        var music = availability.musicSections.map { section in
+        let music = availability.musicSections.map { section in
             leaf(
                 title: section.title,
                 systemImage: section.icon,
                 route: .input(section)
             )
         }
+        // Bounding then View (camera movement and rotation): where the
+        // fractal sits, and how you look at it.
+        var bounding: [Node] = []
+        if availability.shapeSections.contains(.bounding) {
+            bounding.append(leaf(
+                title: ShapeRailSection.bounding.title,
+                systemImage: ShapeRailSection.bounding.icon,
+                route: .shape(.bounding)
+            ))
+        }
         if availability.shapeSections.contains(.space) {
-            music.append(leaf(
+            bounding.append(leaf(
                 title: ShapeRailSection.space.title,
                 systemImage: ShapeRailSection.space.icon,
                 route: .shape(.space)
             ))
         }
-        // Bounding is one page; listing it as the workspace's only child gives
-        // every presentation (rail, compact bars, keyboard) a second level.
-        let bounding = availability.shapeSections.contains(.bounding) ? [
-            leaf(
-                title: ShapeRailSection.bounding.title,
-                systemImage: ShapeRailSection.bounding.icon,
-                route: .shape(.bounding)
-            )
-        ] : []
         let performance = PerformanceRailSection.allCases.map { section in
             leaf(
                 title: section.rawValue,

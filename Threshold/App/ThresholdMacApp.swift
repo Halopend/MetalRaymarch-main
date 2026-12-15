@@ -179,7 +179,7 @@ private struct ThresholdControlsWindowView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ContentView(handlesStorageChoice: false)
+            ContentView(handlesStorageChoice: false, hostsSceneEditsReview: false)
 
             ViewportChromeShortcutMonitor {
                 // Recording mode is owned by the render window's root view;
@@ -771,6 +771,17 @@ private struct ThresholdMacRootView: View {
                 showStorageChoice = true
             }
         }
+        // The unsaved scene changes sheet lives here, on the window that is
+        // always mounted, not on the hover panel (see ContentView).
+        .sheet(isPresented: Binding(
+            get: { appModel.isSceneEditsReviewPresented },
+            set: { appModel.isSceneEditsReviewPresented = $0 }
+        )) {
+            PendingSceneEditsView()
+                .environment(appModel)
+        }
+        .onAppear { appModel.sceneEditsReviewHosts += 1 }
+        .onDisappear { appModel.sceneEditsReviewHosts -= 1 }
         .sheet(isPresented: $showStorageChoice) {
             StorageModeChoiceSheet { chosen in
                 if chosen != StorageLocation.shared.mode {
@@ -853,7 +864,8 @@ private struct ThresholdMacRootView: View {
     private var slideOverPanel: some View {
         ContentView(
             showsOuterNavigation: launcherStyle != .radial,
-            handlesStorageChoice: false
+            handlesStorageChoice: false,
+            hostsSceneEditsReview: false
         )
             .environment(appModel)
             .environment(\.parameterSliderPreview, sliderPreview)

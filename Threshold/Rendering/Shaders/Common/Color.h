@@ -406,7 +406,7 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         && params.spaceWarpCount <= 0 && !worldFieldsMayAlterDistance(pos, params)
         && !(FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f);
 
-    if (type == FractalTypeConstructionPrimitive && params.spaceWarpCount > 0) {
+    if (isAnalyticPrimitiveType(type) && params.spaceWarpCount > 0) {
         // Same input the stack saw in applySpaceTransforms above.
         float3 stackInput = pos;
         if (FC_SPHERE_PROJECTION_ON) {
@@ -521,7 +521,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // Folds can change the stretch at every probe. At a finite ray hit,
         // differentiating the raw primitive instead of its scaled distance
         // can even reverse the normal. Use each probe's own stretch.
-        const bool warpedPrimitive = type == FractalTypeConstructionPrimitive
+        const bool warpedPrimitive = isAnalyticPrimitiveType(type)
             && (params.spaceWarpCount > 0 || params.spaceWarpStrength > 0.0f || blend > 0.0f);
         // A fixed angular probe can resolve folds much smaller than a pixel.
         // Span most of one output pixel to keep lighting stable in motion.

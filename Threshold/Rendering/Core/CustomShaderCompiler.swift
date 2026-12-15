@@ -330,6 +330,7 @@ actor CustomShaderCompiler {
         let modules = FormulaSourceModule.resolve(fractal?.shaderContract?.dependencies ?? FormulaSourceModule.allCases)
         for module in modules { pieces.append(stripLocalIncludes(module.source)) }
         if fractal?.shaderContract != nil { pieces.append("#define THRESHOLD_SELECTED_FORMULA 1") }
+        if fractal?.isUserPrimitive == true { pieces.append("#define THRESHOLD_CUSTOM_PRIMITIVE 1") }
         if let fractal { pieces.append("// === Embedded fractal source — '\(fractal.id)' ===") }
         return pieces
     }

@@ -1033,7 +1033,7 @@ struct TransformationsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if cache.fractalType == .constructionPrimitive {
+            if cache.baseIsPrimitive {
                 Text("The analytic base shape is evaluated once after this loop; Formula Iterations do not apply.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)

@@ -214,26 +214,30 @@ extension ContentView {
                         cache.push(\.colorMappingMode, value: mode)
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
+                            // Fixed icon box, a checkmark that is always laid
+                            // out, and two reserved description lines keep
+                            // every card the same height.
                             HStack(spacing: 5) {
                                 Image(systemName: mappingModeIcon(mode))
                                     .font(.caption)
-                                    .frame(width: 14)
+                                    .frame(width: 14, height: 14)
                                     .foregroundStyle(isSelected ? Color.blue : .secondary)
                                 Text(mode.displayName)
                                     .font(.caption.weight(.semibold))
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                                 Spacer(minLength: 0)
-                                if isSelected {
-                                    Image(systemName: AppIcons.checkmarkCircleFill)
-                                        .font(.caption2)
-                                        .foregroundStyle(.blue)
-                                }
+                                Image(systemName: AppIcons.checkmarkCircleFill)
+                                    .font(.caption2)
+                                    .foregroundStyle(.blue)
+                                    .opacity(isSelected ? 1 : 0)
+                                    .accessibilityHidden(true)
                             }
                             Text(mappingModeDescription(mode))
                                 .font(.system(size: 9))
                                 .foregroundStyle(.tertiary)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2, reservesSpace: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 9)
@@ -276,7 +280,7 @@ extension ContentView {
                 }
                 CatalogSliderRow(spec: ControlCatalog.colorIterations, cache: cache,
                                  label: "Color Iterations", icon: "number",
-                                 enabled: .constant(cache.fractalType.usesFormulaIterations))
+                                 enabled: .constant(cache.usesFormulaIterations))
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.06)))

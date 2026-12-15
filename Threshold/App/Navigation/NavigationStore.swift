@@ -61,7 +61,7 @@ enum AppRoute: Codable, Hashable, Sendable {
         case .input: return .input
         // Route values are kept for saved state; only their top-bar home moved.
         case .shape(.bounding): return .bounding
-        case .shape(.space): return .input
+        case .shape(.space): return .bounding
         case .shape: return .shape
         case .look: return .look
         case .quality: return .quality

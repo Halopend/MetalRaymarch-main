@@ -38,7 +38,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         &uniforms.sceneFields,
         &uniforms.handField);
 
-    const bool warpedPrimitive = fractalType == FractalTypeConstructionPrimitive
+    const bool warpedPrimitive = isAnalyticPrimitiveType(fractalType)
         && fractalParams.spaceWarpCount > 0;
     half3 col = half3(0.0h);
     float2 ret;

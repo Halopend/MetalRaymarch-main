@@ -240,6 +240,13 @@ private struct FormulaEditorContent: View {
                 .help("New formula")
                 if model.effectKind == .fractal {
                     Button {
+                        model.startNewPrimitiveDraft()
+                    } label: {
+                        Image(systemName: "cube")
+                    }
+                    .help("New primitive: one solid that Transformations build on")
+                    .accessibilityLabel("New primitive")
+                    Button {
                         model.startNewSceneFunctionDraft()
                     } label: {
                         Image(systemName: "square.grid.3x3")

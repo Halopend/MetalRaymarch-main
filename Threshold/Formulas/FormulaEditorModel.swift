@@ -230,6 +230,75 @@ final class FormulaEditorModel {
     }
     """
 
+    /// Starter source for a primitive: one distance to a solid. The
+    /// `// @primitive` line is what makes it a primitive (see
+    /// `EmbeddedFormula.isUserPrimitive`); the two DE functions stay as written.
+    static let newPrimitiveTemplate = """
+    // @primitive
+    // @param 0 "Size" default=1 min=0.05 max=6 step=0.01
+    // @param 1 "Corner Cut" default=1.3 min=1 max=1.8 step=0.01
+
+    // A primitive is the distance from p to one solid. It is evaluated once,
+    // after the transform stack: there is no iteration loop, and the
+    // Transformations add the detail. The value must never be larger than the
+    // true distance to the surface, or rays step through it. max() of two
+    // such distances (an intersection) and min() (a union) keep that true.
+    FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+        float size = max(fp.params[0], 0.001f);
+        float3 q = abs(p) - float3(size);
+        float box = length(max(q, 0.0f)) + min(max(q.x, max(q.y, q.z)), 0.0f);
+        float ball = length(p) - size * max(fp.params[1], 1.0f);
+        return max(box, ball);
+    }
+
+    // Leave these two as they are: they hand primitiveDistance to the renderer.
+    FORCE_INLINE float DE_MyPrimitive(float3 pos, FormulaParams fp, float3x3 rot,
+                                      int iterations, int colorIterations,
+                                      thread OrbitData& orbit) {
+        (void)iterations; (void)colorIterations;
+        float3 p = hasRot1Precomputed(fp) ? (rot * pos) : pos;
+        float d = primitiveDistance(p, fp);
+        orbit.trap = dot(p, p);
+        orbit.trapIteration = 0;
+        orbit.trapPosition = p;
+        orbit.finalP = p;
+        orbit.iterationsUsed = 1;
+        return d;
+    }
+
+    FORCE_INLINE float DE_MyPrimitive_Dist(float3 pos, FormulaParams fp,
+                                           float3x3 rot, int iterations) {
+        (void)iterations;
+        float3 p = hasRot1Precomputed(fp) ? (rot * pos) : pos;
+        return primitiveDistance(p, fp);
+    }
+    """
+
+    /// A fresh primitive draft, for the Studio and for the Primitives section's
+    /// New Primitive card.
+    static func newPrimitiveDraft() -> EmbeddedFormula {
+        EmbeddedFormula(
+            schemaVersion: EmbeddedFormula.currentSchemaVersion,
+            kind: .fractal,
+            id: "user.\(UUID().uuidString.lowercased())",
+            name: "New Primitive",
+            category: "My Primitives",
+            functionStem: "MyPrimitive",
+            metalSource: newPrimitiveTemplate,
+            params: [],
+            defaultIterations: 1,
+            defaultColorIterations: 1,
+            supportedEffectTagsRaw: [],
+            shaderContract: FormulaShaderContract())
+    }
+
+    /// Reset to a fresh primitive draft and activate it.
+    func startNewPrimitiveDraft() {
+        load(Self.newPrimitiveDraft())
+        setAutomaticallyCompilesEdits(true)
+        activate()
+    }
+
     /// Reset to a fresh scene-function draft and activate it. Mac and iPad
     /// only: the visionOS renderer has no tiled path.
     func startNewSceneFunctionDraft() {

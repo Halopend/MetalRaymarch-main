@@ -36,6 +36,12 @@ enum PrimitiveTransformSuggestions {
 
 struct PrimitivesSection: View {
     let cache: ControlStateStore
+    /// Source of the primitives written in Metal DE Studio.
+    var formulaLibrary: FormulaLibraryStore? = nil
+    /// Opens the Studio on a new primitive; nil where there is no Studio.
+    var onNewPrimitive: (() -> Void)? = nil
+    /// Opens the Studio on an existing primitive.
+    var onEditPrimitive: ((EmbeddedFormula) -> Void)? = nil
     @State private var recipeVariations: [WarpRecipeID: UInt64] = [:]
     @State private var showsShapeNames = false
 
@@ -51,6 +57,33 @@ struct PrimitivesSection: View {
         return FractalPrimitiveKind(
             rawSelector: FormulaCatalog.getParam(cache.formulaParams, index: 0)
         )
+    }
+
+    private static let columns = [GridItem(.adaptive(minimum: 145), spacing: 8)]
+
+    /// Library formulas marked `// @primitive`, by name.
+    private var userPrimitives: [EmbeddedFormula] {
+        (formulaLibrary?.entries ?? []).map(\.formula).filter(\.isUserPrimitive)
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func seedGroup<Content: View>(title: String, subtitle: String,
+                                          @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.tertiary)
+                    .textCase(.uppercase)
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            LazyVGrid(columns: Self.columns, spacing: 8) {
+                content()
+            }
+        }
     }
 
     var body: some View {
@@ -76,7 +109,7 @@ struct PrimitivesSection: View {
                     .accessibilityValue(showsShapeNames ? Text("Expanded", tableName: "Learning") : Text("Collapsed", tableName: "Learning"))
                     .help(Text("Explore polygons, polyhedra and cross-polytopes", tableName: "Learning"))
                 }
-                Text("Choose a base solid or add individual objects below. Switching the base keeps your transformations.")
+                Text("A primitive is one solid, measured once. A formula repeats its own loop to make a fractal; a primitive gets its detail from Transformations instead, and Iterations do nothing. Switching the base keeps your transformations.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -86,16 +119,35 @@ struct PrimitivesSection: View {
                 ShapeNameGuide(primitive: selectedPrimitive)
             }
 
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 145), spacing: 8)],
-                spacing: 8
-            ) {
-                ForEach(FractalPrimitiveKind.analyticCases) { primitive in
-                    primitiveCard(primitive)
+            ForEach(FractalPrimitiveKind.Family.allCases) { family in
+                let members = family.members
+                if !members.isEmpty {
+                    seedGroup(title: family.title, subtitle: family.subtitle) {
+                        ForEach(members) { primitive in
+                            primitiveCard(primitive)
+                        }
+                    }
                 }
             }
 
-            if let selectedPrimitive {
+            if !userPrimitives.isEmpty || onNewPrimitive != nil {
+                seedGroup(title: String(localized: "Your Primitives"),
+                          subtitle: String(localized: "Written in Metal DE Studio. Right-click or long-press one to edit it.")) {
+                    if let onNewPrimitive {
+                        newPrimitiveCard(onNewPrimitive)
+                    }
+                    ForEach(userPrimitives, id: \.shortHash) { formula in
+                        userPrimitiveCard(formula)
+                    }
+                }
+            }
+
+            if cache.activeFormulaIsUserPrimitive {
+                Text("This primitive's parameters are in the Formula section.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let selectedPrimitive {
                 dimensionsEditor(for: selectedPrimitive)
                 if selectedPrimitive != .mandelboxSeed, hasEmptyTransformStack {
                     suggestedTransforms(for: selectedPrimitive)
@@ -194,25 +246,53 @@ struct PrimitivesSection: View {
     }
 
     private func primitiveCard(_ primitive: FractalPrimitiveKind) -> some View {
-        let isSelected = selectedPrimitive == primitive
-
-        return Button {
+        seedCard(icon: primitive.icon, name: primitive.name, summary: primitive.summary,
+                 isSelected: selectedPrimitive == primitive,
+                 accessibilityName: "Primitive: \(primitive.name)") {
             cache.pushConstructionPrimitive(primitive)
-        } label: {
+        }
+    }
+
+    private func userPrimitiveCard(_ formula: EmbeddedFormula) -> some View {
+        seedCard(icon: "cube.transparent", name: formula.name,
+                 summary: formula.formulaDescription ?? String(localized: "Written in Metal DE Studio."),
+                 isSelected: cache.fractalType == .custom
+                    && cache.activeCustomFormulaHash == formula.shortHash,
+                 accessibilityName: "Your primitive: \(formula.name)") {
+            cache.pushCustomFormula(formula)
+        }
+        .contextMenu {
+            if let onEditPrimitive {
+                Button("Edit in Metal DE Studio") { onEditPrimitive(formula) }
+            }
+        }
+    }
+
+    private func newPrimitiveCard(_ action: @escaping () -> Void) -> some View {
+        seedCard(icon: "plus", name: String(localized: "New Primitive"),
+                 summary: String(localized: "Write one in Metal DE Studio."),
+                 isSelected: false, accessibilityName: String(localized: "New primitive"),
+                 isAddCard: true, action: action)
+    }
+
+    /// One card of the grid. Every card is one name line and two summary
+    /// lines, so the rows are all the same height; the full summary is in the
+    /// hover help and the accessibility hint.
+    private func seedCard(icon: String, name: String, summary: String, isSelected: Bool,
+                          accessibilityName: String, isAddCard: Bool = false,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(alignment: .top, spacing: 9) {
-                Image(systemName: primitive.icon)
+                Image(systemName: icon)
                     .font(.title3)
                     .frame(width: 24, height: 24)
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(isSelected || isAddCard ? Color.accentColor : Color.secondary)
 
-                // Every card is one name line and two summary lines, so the
-                // grid's rows are all the same height. The full summary is in
-                // the hover help and the accessibility hint.
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
-                        Text(primitive.name)
+                        Text(name)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(isAddCard ? Color.accentColor : Color.primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                         Spacer(minLength: 0)
@@ -223,33 +303,34 @@ struct PrimitivesSection: View {
                             .opacity(isSelected ? 1 : 0)
                             .accessibilityHidden(true)
                     }
-                    Text(primitive.summary)
+                    Text(summary)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
                         .lineLimit(2, reservesSpace: true)
                 }
-
-                Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .padding(9)
             .background(
                 RoundedRectangle(cornerRadius: 9).fill(
-                    isSelected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.045)
+                    isSelected ? Color.accentColor.opacity(0.14)
+                        : isAddCard ? Color.accentColor.opacity(0.05) : Color.primary.opacity(0.045)
                 )
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 9).stroke(
-                    isSelected ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.08),
-                    lineWidth: 1
+                    isSelected ? Color.accentColor.opacity(0.7)
+                        : isAddCard ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08),
+                    style: StrokeStyle(lineWidth: 1, dash: isAddCard ? [4, 3] : [])
                 )
             )
+            .contentShape(RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Primitive: \(primitive.name)")
-        .help(primitive.summary)
-        .accessibilityHint(primitive.summary)
+        .accessibilityLabel(accessibilityName)
+        .help(summary)
+        .accessibilityHint(summary)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

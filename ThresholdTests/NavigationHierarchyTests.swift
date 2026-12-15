@@ -52,9 +52,10 @@ struct NavigationHierarchyTests {
             "shape.\(ShapeRailSection.formula.rawValue)",
             "shape.\(ShapeRailSection.hands.rawValue)"
         ])
-        // Bounding is its own top-level category; its one page is its only child.
+        // Bounding is its own top-level category, with View beside it.
         #expect(hierarchy.children(ofWorkspace: .bounding).map(\.id) == [
-            "shape.\(ShapeRailSection.bounding.rawValue)"
+            "shape.\(ShapeRailSection.bounding.rawValue)",
+            "shape.\(ShapeRailSection.space.rawValue)"
         ])
         #expect(hierarchy.children(ofWorkspace: .input).map(\.id) == [
             "input.\(MusicRailSection.playback.rawValue)",
@@ -67,7 +68,7 @@ struct NavigationHierarchyTests {
         ])
     }
 
-    @Test("iPad Input menu presents Parameters, Reactivity, Sources, then View")
+    @Test("iPad Input menu presents Parameters, Reactivity, Sources; View is under Bounding")
     func iPadInputOrder() {
         let availability = NavigationAvailability.resolve(
             profile: .iPadOS,
@@ -78,13 +79,16 @@ struct NavigationHierarchyTests {
         let input = NavigationHierarchy.application(availability: availability)
             .children(ofWorkspace: .input)
 
-        #expect(input.map(\.title) == ["Parameters", "Reactivity", "Sources", "View"])
+        #expect(input.map(\.title) == ["Parameters", "Reactivity", "Sources"])
         #expect(input.map(\.target) == [
             .route(.input(.parameters)),
             .route(.input(.reactive)),
-            .route(.input(.playback)),
-            .route(.shape(.space))
+            .route(.input(.playback))
         ])
+        let bounding = NavigationHierarchy.application(availability: availability)
+            .children(ofWorkspace: .bounding)
+        #expect(bounding.map(\.target).last == .route(.shape(.space)))
+        #expect(AppRoute.shape(.space).workspaceRoot == .bounding)
     }
 
     @Test("Explore never adds trait-based static navigation")

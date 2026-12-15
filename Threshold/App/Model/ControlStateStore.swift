@@ -62,6 +62,25 @@ final class ControlStateStore {
     /// nil otherwise. `.custom` is a single sentinel type shared by every embedded
     /// formula, so this is what distinguishes "which one" for UI selection state.
     var activeCustomFormulaHash: String? = nil
+
+    /// The active custom formula is a primitive written in Metal DE Studio.
+    /// Reads `activeCustomFormulaHash` so views update when it changes.
+    var activeFormulaIsUserPrimitive: Bool {
+        guard fractalType == .custom, let hash = activeCustomFormulaHash,
+              let formula = _appModel?.activeEmbeddedFormula,
+              formula.shortHash == hash else { return false }
+        return formula.isUserPrimitive
+    }
+
+    /// The base shape is a primitive (built-in seed or Studio primitive).
+    var baseIsPrimitive: Bool {
+        fractalType == .constructionPrimitive || activeFormulaIsUserPrimitive
+    }
+
+    /// Whether Formula Iterations do anything for the active base shape.
+    var usesFormulaIterations: Bool {
+        fractalType.usesFormulaIterations && !activeFormulaIsUserPrimitive
+    }
     var fractalScale: Float = 2.0
     var targetMinDistance: Float = 0.8
     var targetFoldingLimit: Float = 1.0

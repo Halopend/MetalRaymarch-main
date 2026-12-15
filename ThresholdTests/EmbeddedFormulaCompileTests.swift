@@ -151,7 +151,18 @@ struct EmbeddedFormulaCompileTests {
             .icosahedron: "6d717a8406d75a0fd33f8be082277495f3e93cb513aa591f5ddb886464777b53",
             .dodecahedron: "2bc3fdfe56f45c357ddaad9890c245c696882eee2f441bda7c8d9e6d89149325",
             .mandelboxSeed: "9503f36d41b58b08ab7adccd916dda6e1413a7bb586bb0de8996bbc16c06342b",
-            .mandelbulbSeed: "58b6a0d72523e36f60e3465b6e0e22b6ec04ec5bfdb24dc62a5b34a62ae4acc7"
+            .mandelbulbSeed: "58b6a0d72523e36f60e3465b6e0e22b6ec04ec5bfdb24dc62a5b34a62ae4acc7",
+            .boxFrame: "c94797f524c85aef7af330160b420dbe088a1816a940b29c79d033e5d423d15f",
+            .infiniteCross: "43877eb751da404ed77e3b84c2b84c2cb243787154014906ed44565cda433e07",
+            .slab: "bf1bcb9b3e44c1df350b8905bde728ab996c54abe1ba283070f4b05ccc7547fc",
+            .ellipsoid: "ba7579c922a0fe29bb60c9b55f133e9065e90fe2038c04a8413d5432f9c80498",
+            .superquadric: "d17f7f4134210aaf13922943581ec034c0e0a2aa4ab972c572d3361262283422",
+            .link: "37d9b2662e8f2f01bcfc20095342b7b90c5948577cdfdb1fb8e63bdd9d40e6ab",
+            .gyroid: "3674da349f2bb697b36bc1a6d0e2520f39ee8cccc832e64d1d6b32d995650653",
+            .schwarzP: "1500371e01e09ada23c7df75e60a2aabf48ffa556de06230e040ec0fef73f1d8",
+            .cuboctahedron: "60cd7bdfc2e4d8d571c8e6a715b6e141ae31ed1055d1603a2ffdadcd4024b7ce",
+            .rhombicDodecahedron: "e54a6780120a4c76e0ce55333972927044d79e9e9d3ffcacfe395416e1484ce0",
+            .stellatedOctahedron: "9857ef6999211b5aff32a9ad3a98814635f1f16a1854674bbf62f4e259445a4f"
         ]
         for kind in FractalPrimitiveKind.allCases {
             #expect(
@@ -184,7 +195,7 @@ struct EmbeddedFormulaCompileTests {
         #expect(FractalPrimitiveKind(rawSelector: .infinity) == nil)
         #expect(FractalPrimitiveKind(rawSelector: -.infinity) == nil)
         #expect(FractalPrimitiveKind(rawSelector: -1) == nil)
-        #expect(FractalPrimitiveKind(rawSelector: 14) == nil)        // past the library
+        #expect(FractalPrimitiveKind(rawSelector: 25) == nil)        // past the library
     }
 
     @Test("Construction primitive selectors remain stable as the library grows")
@@ -203,11 +214,22 @@ struct EmbeddedFormulaCompileTests {
             (.tetrahedron, 10),
             (.icosahedron, 11),
             (.dodecahedron, 12),
-            (.mandelbulbSeed, 13)
+            (.mandelbulbSeed, 13),
+            (.boxFrame, 14),
+            (.infiniteCross, 15),
+            (.slab, 16),
+            (.ellipsoid, 17),
+            (.superquadric, 18),
+            (.link, 19),
+            (.gyroid, 20),
+            (.schwarzP, 21),
+            (.cuboctahedron, 22),
+            (.rhombicDodecahedron, 23),
+            (.stellatedOctahedron, 24)
         ]
 
         #expect(Set(expected.map { $0.1 }).count == expected.count)
-        #expect(FractalPrimitiveKind.analyticCases.count == 13)
+        #expect(FractalPrimitiveKind.analyticCases.count == 24)
         #expect(!FractalPrimitiveKind.analyticCases.contains(.mandelboxSeed))
 
         for (primitive, selector) in expected {

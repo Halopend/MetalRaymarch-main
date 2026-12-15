@@ -1762,7 +1762,10 @@ struct FractalFormulaGrid: View {
 
     /// Reusable effects: library files only.
     private var libraryEntries: [EffectPickerEntry] {
-        EffectPickerCatalog.libraryEntries((formulaLibrary?.entries ?? []).filter { $0.formula.effectKind != .surface })
+        // Studio primitives are listed in the Primitives section instead.
+        EffectPickerCatalog.libraryEntries((formulaLibrary?.entries ?? []).filter {
+            $0.formula.effectKind != .surface && !$0.formula.isUserPrimitive
+        })
     }
 
     private var sections: [EffectPickerSection] {
@@ -1779,6 +1782,8 @@ struct FractalFormulaGrid: View {
             hash: cache.activeCustomFormulaHash,
             libraryHashes: libraryHashes
         ) && activeEmbeddedFormula != nil
+            // A Studio primitive is in the library, just listed under Primitives.
+            && activeEmbeddedFormula?.isUserPrimitive != true
     }
 
     var body: some View {

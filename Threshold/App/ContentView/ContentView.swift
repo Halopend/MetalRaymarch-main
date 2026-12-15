@@ -24,10 +24,17 @@ struct ContentView: View {
     /// macOS's persistent root owns the first-run storage sheet so an
     /// auto-hidden slide-over panel cannot tear down its presentation host.
     let handlesStorageChoice: Bool
+    /// Whether this view presents the unsaved scene changes sheet. On the Mac
+    /// the render window's root presents it: a sheet on the hover slide-over
+    /// panel lives in a separate window, so moving the pointer into it ended
+    /// the panel's hover, hid the panel, and took the sheet down with it.
+    let hostsSceneEditsReview: Bool
 
-    init(showsOuterNavigation: Bool = true, handlesStorageChoice: Bool = true) {
+    init(showsOuterNavigation: Bool = true, handlesStorageChoice: Bool = true,
+         hostsSceneEditsReview: Bool = true) {
         self.showsOuterNavigation = showsOuterNavigation
         self.handlesStorageChoice = handlesStorageChoice
+        self.hostsSceneEditsReview = hostsSceneEditsReview
     }
 
     @Environment(AppModel.self) var appModel
@@ -573,12 +580,15 @@ struct ContentView: View {
                 .environment(appModel)
         }
         #endif
-        .sheet(isPresented: $appModel.isSceneEditsReviewPresented) {
+        .sheet(isPresented: Binding(
+            get: { hostsSceneEditsReview && appModel.isSceneEditsReviewPresented },
+            set: { appModel.isSceneEditsReviewPresented = $0 }
+        )) {
             PendingSceneEditsView()
                 .environment(appModel)
         }
-        .onAppear { appModel.sceneEditsReviewHosts += 1 }
-        .onDisappear { appModel.sceneEditsReviewHosts -= 1 }
+        .onAppear { if hostsSceneEditsReview { appModel.sceneEditsReviewHosts += 1 } }
+        .onDisappear { if hostsSceneEditsReview { appModel.sceneEditsReviewHosts -= 1 } }
         .sheet(item: $appModel.pendingExternalImport) { request in
             ExternalFileImportSheet(
                 request: request,

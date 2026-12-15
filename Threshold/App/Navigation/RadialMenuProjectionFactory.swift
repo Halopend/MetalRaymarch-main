@@ -192,13 +192,24 @@ enum RadialMenuProjectionFactory {
             let selected: FractalPrimitiveKind? = store.fractalType == .constructionPrimitive
                 ? FractalPrimitiveKind(rawSelector: FormulaCatalog.getParam(store.formulaParams, index: 0))
                 : nil
-            let nodes = FractalPrimitiveKind.analyticCases.map { primitive in
-                RadialNavigationNode(
-                    id: "control.primitive.\(primitive.id)",
-                    title: primitive.name,
-                    systemImage: primitive.icon,
-                    isSelected: selected == primitive,
-                    fallbackAction: { store.pushConstructionPrimitive(primitive) }
+            // One ring per family keeps each ring short as the library grows.
+            let nodes = FractalPrimitiveKind.Family.allCases.compactMap { family -> RadialNavigationNode? in
+                let members = family.members
+                guard let first = members.first else { return nil }
+                return RadialNavigationNode(
+                    id: "control.primitive.family.\(family.id)",
+                    title: family.title,
+                    systemImage: first.icon,
+                    isSelected: selected.map { $0.family == family } ?? false,
+                    children: members.map { primitive in
+                        RadialNavigationNode(
+                            id: "control.primitive.\(primitive.id)",
+                            title: primitive.name,
+                            systemImage: primitive.icon,
+                            isSelected: selected == primitive,
+                            fallbackAction: { store.pushConstructionPrimitive(primitive) }
+                        )
+                    }
                 )
             }
             return [RadialNavigationNode(

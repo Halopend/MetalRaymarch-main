@@ -66,7 +66,12 @@ extension ContentView {
                         case .shape(.formula):
                             fractalFormulaContent
                         case .shape(.primitives):
-                            PrimitivesSection(cache: cache)
+                            PrimitivesSection(
+                                cache: cache,
+                                formulaLibrary: appModel.formulaLibrary,
+                                onNewPrimitive: primitiveAddAction,
+                                onEditPrimitive: primitiveEditAction
+                            )
                         case .shape(.hands):
                             fractalHandsContent
                         default:
@@ -249,6 +254,11 @@ extension ContentView {
                     .lineLimit(1)
             }
 
+            Text("A formula is a fractal on its own. For one solid to grow with Transformations, use Primitives.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
             Text("Switching formulas resets shape parameters to that formula's defaults.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -271,6 +281,23 @@ extension ContentView {
     private var formulaAddAction: (() -> Void)? {
         #if os(iOS) || os(macOS)
         return { openDistanceEstimatorStudio() }
+        #else
+        return nil
+        #endif
+    }
+
+    /// New Primitive opens the Studio on a primitive draft, where a Studio exists.
+    private var primitiveAddAction: (() -> Void)? {
+        #if os(iOS) || os(macOS)
+        return { openDistanceEstimatorStudio(editing: FormulaEditorModel.newPrimitiveDraft()) }
+        #else
+        return nil
+        #endif
+    }
+
+    private var primitiveEditAction: ((EmbeddedFormula) -> Void)? {
+        #if os(iOS) || os(macOS)
+        return { openDistanceEstimatorStudio(editing: $0, activatesImmediately: false) }
         #else
         return nil
         #endif
@@ -1156,7 +1183,7 @@ extension ContentView {
 
                 // Formula and raymarch budgets. Transform-group passes are surfaced
                 // alongside them because they also run inside every distance sample.
-                if !cache.fractalType.usesFormulaIterations {
+                if !cache.usesFormulaIterations {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Label("Analytic Base Shape", systemImage: "function")
@@ -1178,7 +1205,7 @@ extension ContentView {
                         ForEach(QualityPreset.allCases, id: \.rawValue) { preset in
                             Button {
                                 let values = preset.values(for: cache.fractalType)
-                                if cache.fractalType.usesFormulaIterations {
+                                if cache.usesFormulaIterations {
                                     cache.quality.baseFractalIterations = values.fractalIterations
                                     cache.push(\.baseFractalIterations, value: values.fractalIterations)
                                 }
@@ -1288,13 +1315,13 @@ extension ContentView {
     }
 
     private var formulaIterationsSlider: some View {
-        let enabled = cache.fractalType.usesFormulaIterations
+        let enabled = cache.usesFormulaIterations
         return CompactValueSlider(
             title: "Formula Iterations",
             value: Binding(
                 get: { Float(cache.quality.baseFractalIterations) },
                 set: {
-                    guard cache.fractalType.usesFormulaIterations else { return }
+                    guard cache.usesFormulaIterations else { return }
                     cache.quality.baseFractalIterations = Int($0)
                     cache.push(\.baseFractalIterations, value: Int($0))
                     appModel.animationManager?.markIterationBudgetUserOverridden()
@@ -1306,7 +1333,7 @@ extension ContentView {
             tint: .cyan,
             valueIsOff: !enabled,
             onEditingChanged: { isEditing in
-                guard !isEditing, cache.fractalType.usesFormulaIterations else { return }
+                guard !isEditing, cache.usesFormulaIterations else { return }
                 appModel.preparePipeline(
                     iterations: cache.quality.baseFractalIterations,
                     raySteps: cache.quality.baseMaxRaySteps

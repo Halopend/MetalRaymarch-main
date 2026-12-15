@@ -337,6 +337,21 @@ struct EmbeddedFormula: Codable, Equatable {
         shaderContract?.sceneFunction ?? FormulaSceneFunctionOptions()
     }
 
+    /// The line that marks a custom fractal as a primitive (see `isUserPrimitive`).
+    static let primitivePragma = "// @primitive"
+
+    /// A primitive written in Metal DE Studio: one distance to a solid,
+    /// evaluated once after the transform stack, with no iteration loop. It
+    /// is listed with the Primitives rather than the formulas, and the shader
+    /// treats it like the built-in seeds. The marker is a line of the source,
+    /// so it travels with the file and is part of `sourceHash`.
+    var isUserPrimitive: Bool {
+        effectKind == .fractal && !usesSceneFunctionContract
+            && metalSource.split(separator: "\n", omittingEmptySubsequences: true).contains {
+                $0.trimmingCharacters(in: .whitespaces) == Self.primitivePragma
+            }
+    }
+
     /// First 12 hex chars of `sourceHash` — used in cache keys for readability.
     var shortHash: String {
         let h = sourceHash
@@ -557,6 +572,17 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
     case tetrahedron
     case icosahedron
     case dodecahedron
+    case boxFrame
+    case infiniteCross
+    case slab
+    case ellipsoid
+    case superquadric
+    case link
+    case gyroid
+    case schwarzP
+    case cuboctahedron
+    case rhombicDodecahedron
+    case stellatedOctahedron
     case mandelboxSeed
     /// Root for repeated Mandelbulb Step transforms: the escape potential
     /// 0.5·r·ln(r / R), which those steps' derivative turns into the
@@ -583,6 +609,17 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         case .icosahedron: return 11
         case .dodecahedron: return 12
         case .mandelbulbSeed: return 13
+        case .boxFrame: return 14
+        case .infiniteCross: return 15
+        case .slab: return 16
+        case .ellipsoid: return 17
+        case .superquadric: return 18
+        case .link: return 19
+        case .gyroid: return 20
+        case .schwarzP: return 21
+        case .cuboctahedron: return 22
+        case .rhombicDodecahedron: return 23
+        case .stellatedOctahedron: return 24
         }
     }
 
@@ -596,7 +633,7 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
     /// Selector slot 0 reaches the UI as a raw, unclamped Float — preset decode
     /// applies `formulaParamValues` verbatim — and Swift's `Int(Float)` traps on
     /// NaN or magnitudes beyond `Int`'s range. This is the Swift-side twin of
-    /// the shader's `clamp(int(round(fp.params[0])), 0, 12)` guard, except it
+    /// the shader's `clamp(int(round(fp.params[0])), 0, 24)` guard, except it
     /// rejects instead of clamping so a corrupt selector reads as "no primitive
     /// selected" rather than snapping to an arbitrary shape.
     init?(rawSelector: Float) {
@@ -625,6 +662,50 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         allCases.filter { $0 != .mandelboxSeed }
     }
 
+    /// How the Primitives section groups the seeds.
+    enum Family: String, CaseIterable, Identifiable {
+        case solids, polyhedra, lattices, recurrenceSeeds
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .solids: return String(localized: "Solids")
+            case .polyhedra: return String(localized: "Polyhedra")
+            case .lattices: return String(localized: "Frames & Lattices")
+            case .recurrenceSeeds: return String(localized: "Recurrence Seeds")
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .solids: return String(localized: "Rounded and curved shapes.")
+            case .polyhedra: return String(localized: "Flat faces, straight edges.")
+            case .lattices: return String(localized: "Open or endless. Endless ones need Bounding.")
+            case .recurrenceSeeds: return String(localized: "Starting points for a repeated fractal step, such as Mandelbulb Step.")
+            }
+        }
+
+        var members: [FractalPrimitiveKind] {
+            FractalPrimitiveKind.analyticCases.filter { $0.family == self }
+        }
+    }
+
+    var family: Family {
+        switch self {
+        case .sphere, .box, .torus, .capsule, .cylinder, .cone, .hexagonalPrism,
+             .ellipsoid, .superquadric, .link:
+            return .solids
+        case .octahedron, .pyramid, .tetrahedron, .icosahedron, .dodecahedron,
+             .cuboctahedron, .rhombicDodecahedron, .stellatedOctahedron:
+            return .polyhedra
+        case .boxFrame, .infiniteCross, .slab, .gyroid, .schwarzP:
+            return .lattices
+        case .mandelboxSeed, .mandelbulbSeed:
+            return .recurrenceSeeds
+        }
+    }
+
     var name: String {
         switch self {
         case .sphere: return "Sphere"
@@ -641,6 +722,17 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         case .dodecahedron: return "Dodecahedron"
         case .mandelboxSeed: return "Mandelbox Seed"
         case .mandelbulbSeed: return "Bulb Seed"
+        case .boxFrame: return "Box Frame"
+        case .infiniteCross: return "Infinite Cross"
+        case .slab: return "Slab"
+        case .ellipsoid: return "Ellipsoid"
+        case .superquadric: return "Superquadric"
+        case .link: return "Chain Link"
+        case .gyroid: return "Gyroid"
+        case .schwarzP: return "Schwarz P"
+        case .cuboctahedron: return "Cuboctahedron"
+        case .rhombicDodecahedron: return "Rhombic Dodecahedron"
+        case .stellatedOctahedron: return "Stella Octangula"
         }
     }
 
@@ -659,6 +751,17 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         case .icosahedron: return "hexagon.fill"
         case .dodecahedron: return "pentagon.fill"
         case .mandelbulbSeed: return "smallcircle.filled.circle"
+        case .boxFrame: return "cube"
+        case .infiniteCross: return "plus"
+        case .slab: return "rectangle.fill"
+        case .ellipsoid: return "oval.fill"
+        case .superquadric: return "app.fill"
+        case .link: return "link"
+        case .gyroid: return "water.waves"
+        case .schwarzP: return "circle.grid.cross.fill"
+        case .cuboctahedron: return "octagon.fill"
+        case .rhombicDodecahedron: return "rhombus.fill"
+        case .stellatedOctahedron: return "star.fill"
         }
     }
 
@@ -678,6 +781,17 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         case .dodecahedron: return "12 pentagons, 3 at each vertex."
         case .mandelboxSeed: return "The terminal sphere used by the Mandelbox construction recipe."
         case .mandelbulbSeed: return "The root for repeated Mandelbulb Step transforms. Alone it is a ball."
+        case .boxFrame: return "Only the 12 edges of a box."
+        case .infiniteCross: return "Three endless square bars, the Menger hole."
+        case .slab: return "An endless flat layer. Pair with Bounding."
+        case .ellipsoid: return "A sphere stretched or squashed in height."
+        case .superquadric: return "Exponent 1 is an octahedron, 2 a sphere, 8 a cube."
+        case .link: return "One link of a chain."
+        case .gyroid: return "An endless curved lattice. Pair with Bounding."
+        case .schwarzP: return "An endless lattice of tubes. Pair with Bounding."
+        case .cuboctahedron: return "8 triangles and 6 squares."
+        case .rhombicDodecahedron: return "12 rhombi. Copies fill space with no gaps."
+        case .stellatedOctahedron: return "Two tetrahedra through each other: a star."
         }
     }
 
@@ -738,6 +852,46 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
             return [Dimension(index: 1, name: "Terminal Radius", icon: "circle", range: 0.05...6)]
         case .mandelbulbSeed:
             return [Dimension(index: 1, name: "Threshold Radius", icon: "circle", range: 0.5...2)]
+        case .boxFrame:
+            return [
+                Dimension(index: 1, name: "Half Size", icon: "arrow.left.and.right", range: 0.05...30.0),
+                Dimension(index: 2, name: "Edge Width", icon: "square.dashed", range: 0.01...1.0)
+            ]
+        case .infiniteCross:
+            return [Dimension(index: 1, name: "Arm Half Width", icon: "arrow.left.and.right", range: 0.02...6.0)]
+        case .slab:
+            return [Dimension(index: 1, name: "Half Thickness", icon: "arrow.up.and.down", range: 0.01...6.0)]
+        case .ellipsoid:
+            return [
+                Dimension(index: 1, name: "Width Radius", icon: "arrow.left.and.right", range: 0.05...6.0),
+                Dimension(index: 2, name: "Height Radius", icon: "arrow.up.and.down", range: 0.05...6.0)
+            ]
+        case .superquadric:
+            return [
+                Dimension(index: 1, name: "Size", icon: "arrow.left.and.right", range: 0.05...30.0),
+                Dimension(index: 2, name: "Exponent", icon: "slider.horizontal.3", range: 1.0...8.0)
+            ]
+        case .link:
+            return [
+                Dimension(index: 1, name: "Ring Radius", icon: "circle", range: 0.05...6.0),
+                Dimension(index: 2, name: "Thickness", icon: "circle.fill", range: 0.02...2.0)
+            ]
+        case .gyroid:
+            return [
+                Dimension(index: 1, name: "Cell Size", icon: "square.grid.3x3", range: 0.1...10.0),
+                Dimension(index: 2, name: "Wall Thickness", icon: "square", range: 0.01...2.0)
+            ]
+        case .schwarzP:
+            return [
+                Dimension(index: 1, name: "Cell Size", icon: "square.grid.3x3", range: 0.1...10.0),
+                Dimension(index: 2, name: "Wall Thickness", icon: "square", range: 0.01...2.0)
+            ]
+        case .cuboctahedron:
+            return [Dimension(index: 1, name: "Radius", icon: "octagon", range: 0.05...30.0)]
+        case .rhombicDodecahedron:
+            return [Dimension(index: 1, name: "Radius", icon: "rhombus", range: 0.05...30.0)]
+        case .stellatedOctahedron:
+            return [Dimension(index: 1, name: "Radius", icon: "star", range: 0.05...30.0)]
         }
     }
 
@@ -775,6 +929,28 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
             fp.params.0 = 4; fp.params.1 = 2.5; fp.params.2 = 0.0
         case .mandelbulbSeed:
             fp.params.0 = 13; fp.params.1 = 1.0; fp.params.2 = 0.0
+        case .boxFrame:
+            fp.params.0 = 14; fp.params.1 = 1.0; fp.params.2 = 0.1
+        case .infiniteCross:
+            fp.params.0 = 15; fp.params.1 = 0.33; fp.params.2 = 0.0
+        case .slab:
+            fp.params.0 = 16; fp.params.1 = 0.25; fp.params.2 = 0.0
+        case .ellipsoid:
+            fp.params.0 = 17; fp.params.1 = 1.0; fp.params.2 = 0.6
+        case .superquadric:
+            fp.params.0 = 18; fp.params.1 = 1.0; fp.params.2 = 4.0
+        case .link:
+            fp.params.0 = 19; fp.params.1 = 0.6; fp.params.2 = 0.18
+        case .gyroid:
+            fp.params.0 = 20; fp.params.1 = 2.0; fp.params.2 = 0.08
+        case .schwarzP:
+            fp.params.0 = 21; fp.params.1 = 2.0; fp.params.2 = 0.08
+        case .cuboctahedron:
+            fp.params.0 = 22; fp.params.1 = 1.0; fp.params.2 = 0.0
+        case .rhombicDodecahedron:
+            fp.params.0 = 23; fp.params.1 = 1.0; fp.params.2 = 0.0
+        case .stellatedOctahedron:
+            fp.params.0 = 24; fp.params.1 = 1.0; fp.params.2 = 0.0
         }
         FormulaCatalog.normalizeRotationFlags(&fp)
         return fp
@@ -988,6 +1164,162 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
             FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
                 float r = max(length(p), 1e-6f);
                 return 0.5f * r * log(r / max(fp.params[0], 0.001f));
+            }
+            """
+        case .boxFrame:
+            stem = "PrimitiveBoxFrame"
+            description = "Analytic box-frame seed: the twelve edges of a box."
+            params = [
+                Self.param(0, "Half Size", 1.0, 0.05, 30.0, 0.01),
+                Self.param(1, "Edge Width", 0.1, 0.01, 1.0, 0.01)
+            ]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float size = max(fp.params[0], 0.001f);
+                float edge = min(fp.params[1], size);
+                float3 a = abs(p) - float3(size);
+                float3 q = abs(a + edge) - edge;
+                float dx = length(max(float3(a.x, q.y, q.z), 0.0f)) + min(max(a.x, max(q.y, q.z)), 0.0f);
+                float dy = length(max(float3(q.x, a.y, q.z), 0.0f)) + min(max(q.x, max(a.y, q.z)), 0.0f);
+                float dz = length(max(float3(q.x, q.y, a.z), 0.0f)) + min(max(q.x, max(q.y, a.z)), 0.0f);
+                return min(dx, min(dy, dz));
+            }
+            """
+        case .infiniteCross:
+            stem = "PrimitiveInfiniteCross"
+            description = "Analytic infinite cross: three square bars along the axes, the shape a Menger sponge removes."
+            params = [Self.param(0, "Arm Half Width", 0.33, 0.02, 6.0, 0.01)]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float w = max(fp.params[0], 0.001f);
+                float3 q = abs(p) - float3(w);
+                float bx = length(max(q.yz, 0.0f)) + min(max(q.y, q.z), 0.0f);
+                float by = length(max(q.zx, 0.0f)) + min(max(q.z, q.x), 0.0f);
+                float bz = length(max(q.xy, 0.0f)) + min(max(q.x, q.y), 0.0f);
+                return min(bx, min(by, bz));
+            }
+            """
+        case .slab:
+            stem = "PrimitiveSlab"
+            description = "Analytic slab: the space between two horizontal planes."
+            params = [Self.param(0, "Half Thickness", 0.25, 0.01, 6.0, 0.01)]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                return abs(p.y) - max(fp.params[0], 0.001f);
+            }
+            """
+        case .ellipsoid:
+            stem = "PrimitiveEllipsoid"
+            description = "Ellipsoid seed. The distance is a lower bound, exact on the surface."
+            params = [
+                Self.param(0, "Width Radius", 1.0, 0.05, 6.0, 0.01),
+                Self.param(1, "Height Radius", 0.6, 0.05, 6.0, 0.01)
+            ]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float3 radii = float3(max(fp.params[0], 0.001f), max(fp.params[1], 0.001f), max(fp.params[0], 0.001f));
+                // Scaling by the shortest radius keeps this a lower bound everywhere,
+                // inside included, so folded interior points cannot overstep.
+                return (length(p / radii) - 1.0f) * min(radii.x, radii.y);
+            }
+            """
+        case .superquadric:
+            stem = "PrimitiveSuperquadric"
+            description = "Superquadric seed, |x|ⁿ + |y|ⁿ + |z|ⁿ = sizeⁿ. The distance is a lower bound."
+            params = [
+                Self.param(0, "Size", 1.0, 0.05, 30.0, 0.01),
+                Self.param(1, "Exponent", 4.0, 1.0, 8.0, 0.01)
+            ]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float n = clamp(fp.params[1], 1.0f, 8.0f);
+                float3 q = abs(p) / max(fp.params[0], 0.001f);
+                float m = max(q.x, max(q.y, q.z));
+                float norm = m > 0.0f ? m * pow(pow(q.x / m, n) + pow(q.y / m, n) + pow(q.z / m, n), 1.0f / n) : 0.0f;
+                // The n-norm stretches distances by at most 3^(1/n − 1/2) below n = 2.
+                return (norm - 1.0f) * max(fp.params[0], 0.001f) / max(1.0f, pow(3.0f, 1.0f / n - 0.5f));
+            }
+            """
+        case .link:
+            stem = "PrimitiveChainLink"
+            description = "Chain-link seed: two half rings joined by straight sides, as long as the ring radius."
+            params = [
+                Self.param(0, "Ring Radius", 0.6, 0.05, 6.0, 0.01),
+                Self.param(1, "Thickness", 0.18, 0.02, 2.0, 0.01)
+            ]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float ring = max(fp.params[0], 0.001f);
+                float3 q = float3(p.x, max(abs(p.y) - ring, 0.0f), p.z);
+                return length(float2(length(q.xy) - ring, q.z)) - max(fp.params[1], 0.001f);
+            }
+            """
+        case .gyroid:
+            stem = "PrimitiveGyroid"
+            description = "Gyroid sheet thickened to a wall. Endless; the distance is a lower bound."
+            params = [
+                Self.param(0, "Cell Size", 2.0, 0.1, 10.0, 0.01),
+                Self.param(1, "Wall Thickness", 0.08, 0.01, 2.0, 0.01)
+            ]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float k = 6.28318530718f / max(fp.params[0], 0.001f);
+                float3 s = p * k;
+                float g = dot(sin(s), cos(s.yzx));
+                // |∇g| is at most √3·k, so |g| / (√3·k) never passes the sheet.
+                return abs(g) / (1.73205080757f * k) - max(fp.params[1], 0.0f);
+            }
+            """
+        case .schwarzP:
+            stem = "PrimitiveSchwarzP"
+            description = "Schwarz P surface thickened to a wall. Endless; the distance is a lower bound."
+            params = [
+                Self.param(0, "Cell Size", 2.0, 0.1, 10.0, 0.01),
+                Self.param(1, "Wall Thickness", 0.08, 0.01, 2.0, 0.01)
+            ]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float k = 6.28318530718f / max(fp.params[0], 0.001f);
+                float3 c = cos(p * k);
+                return abs(c.x + c.y + c.z) / (1.73205080757f * k) - max(fp.params[1], 0.0f);
+            }
+            """
+        case .cuboctahedron:
+            stem = "PrimitiveCuboctahedron"
+            description = "Analytic cuboctahedron seed; Radius is the distance to a vertex."
+            params = [Self.param(0, "Radius", 1.0, 0.05, 30.0, 0.01)]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float s = max(fp.params[0], 0.001f) * 0.70710678118f;
+                float3 q = abs(p);
+                float square = max(q.x, max(q.y, q.z)) - s;
+                float triangle = (q.x + q.y + q.z) * 0.57735026919f - s * 1.15470053838f;
+                return max(square, triangle);
+            }
+            """
+        case .rhombicDodecahedron:
+            stem = "PrimitiveRhombicDodecahedron"
+            description = "Analytic rhombic dodecahedron seed; Radius is the distance to a 4-edge vertex."
+            params = [Self.param(0, "Radius", 1.0, 0.05, 30.0, 0.01)]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float3 q = abs(p);
+                return (max(q.x + q.y, max(q.y + q.z, q.z + q.x)) - max(fp.params[0], 0.001f)) * 0.70710678118f;
+            }
+            """
+        case .stellatedOctahedron:
+            stem = "PrimitiveStellaOctangula"
+            description = "Stellated octahedron seed: the union of two opposed tetrahedra with the Tetrahedron's radius."
+            params = [Self.param(0, "Radius", 1.0, 0.05, 30.0, 0.01)]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float faceOffset = max(fp.params[0], 0.001f) * 0.57735026919f;
+                float i3 = 0.5773502691896258f;
+                float t1 = max(max(dot(p, float3( i3,  i3,  i3)), dot(p, float3( i3, -i3, -i3))),
+                               max(dot(p, float3(-i3,  i3, -i3)), dot(p, float3(-i3, -i3,  i3))));
+                float t2 = max(max(dot(p, float3(-i3, -i3, -i3)), dot(p, float3(-i3,  i3,  i3))),
+                               max(dot(p, float3( i3, -i3,  i3)), dot(p, float3( i3,  i3, -i3))));
+                return min(t1, t2) - faceOffset;
             }
             """
         }

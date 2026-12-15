@@ -109,11 +109,101 @@ FORCE_INLINE float DE_ConstructionDodecahedron_Dist(float3 p, float radius) {
     return max(d1, max(d2, d3)) - radius * axisScale;
 }
 
+// Seeds added 2026-12-15. Each mirrors the helper embedded in the primitive's
+// portable formula (EmbeddedFormula.swift); a = params[1], b = params[2].
+FORCE_INLINE float DE_ConstructionBoxFrame_Dist(float3 p, float a, float b) {
+    float size = a;
+    float edge = min(b, size);
+    float3 o = abs(p) - float3(size);
+    float3 q = abs(o + edge) - edge;
+    float dx = length(max(float3(o.x, q.y, q.z), 0.0f)) + min(max(o.x, max(q.y, q.z)), 0.0f);
+    float dy = length(max(float3(q.x, o.y, q.z), 0.0f)) + min(max(q.x, max(o.y, q.z)), 0.0f);
+    float dz = length(max(float3(q.x, q.y, o.z), 0.0f)) + min(max(q.x, max(q.y, o.z)), 0.0f);
+    return min(dx, min(dy, dz));
+}
+
+FORCE_INLINE float DE_ConstructionInfiniteCross_Dist(float3 p, float a, float b) {
+    (void)b;
+    float w = a;
+    float3 q = abs(p) - float3(w);
+    float bx = length(max(q.yz, 0.0f)) + min(max(q.y, q.z), 0.0f);
+    float by = length(max(q.zx, 0.0f)) + min(max(q.z, q.x), 0.0f);
+    float bz = length(max(q.xy, 0.0f)) + min(max(q.x, q.y), 0.0f);
+    return min(bx, min(by, bz));
+}
+
+FORCE_INLINE float DE_ConstructionSlab_Dist(float3 p, float a, float b) {
+    (void)b;
+    return abs(p.y) - a;
+}
+
+FORCE_INLINE float DE_ConstructionEllipsoid_Dist(float3 p, float a, float b) {
+    float3 radii = float3(a, max(b, 0.001f), a);
+    // Scaling by the shortest radius keeps this a lower bound everywhere,
+    // inside included, so folded interior points cannot overstep.
+    return (length(p / radii) - 1.0f) * min(radii.x, radii.y);
+}
+
+FORCE_INLINE float DE_ConstructionSuperquadric_Dist(float3 p, float a, float b) {
+    float n = clamp(b, 1.0f, 8.0f);
+    float3 q = abs(p) / a;
+    float m = max(q.x, max(q.y, q.z));
+    float norm = m > 0.0f ? m * pow(pow(q.x / m, n) + pow(q.y / m, n) + pow(q.z / m, n), 1.0f / n) : 0.0f;
+    // The n-norm stretches distances by at most 3^(1/n − 1/2) below n = 2.
+    return (norm - 1.0f) * a / max(1.0f, pow(3.0f, 1.0f / n - 0.5f));
+}
+
+FORCE_INLINE float DE_ConstructionChainLink_Dist(float3 p, float a, float b) {
+    float ring = a;
+    float3 q = float3(p.x, max(abs(p.y) - ring, 0.0f), p.z);
+    return length(float2(length(q.xy) - ring, q.z)) - max(b, 0.001f);
+}
+
+FORCE_INLINE float DE_ConstructionGyroid_Dist(float3 p, float a, float b) {
+    float k = 6.28318530718f / a;
+    float3 s = p * k;
+    float g = dot(sin(s), cos(s.yzx));
+    // |∇g| is at most √3·k, so |g| / (√3·k) never passes the sheet.
+    return abs(g) / (1.73205080757f * k) - max(b, 0.0f);
+}
+
+FORCE_INLINE float DE_ConstructionSchwarzP_Dist(float3 p, float a, float b) {
+    float k = 6.28318530718f / a;
+    float3 c = cos(p * k);
+    return abs(c.x + c.y + c.z) / (1.73205080757f * k) - max(b, 0.0f);
+}
+
+FORCE_INLINE float DE_ConstructionCuboctahedron_Dist(float3 p, float a, float b) {
+    (void)b;
+    float s = a * 0.70710678118f;
+    float3 q = abs(p);
+    float square = max(q.x, max(q.y, q.z)) - s;
+    float triangle = (q.x + q.y + q.z) * 0.57735026919f - s * 1.15470053838f;
+    return max(square, triangle);
+}
+
+FORCE_INLINE float DE_ConstructionRhombicDodecahedron_Dist(float3 p, float a, float b) {
+    (void)b;
+    float3 q = abs(p);
+    return (max(q.x + q.y, max(q.y + q.z, q.z + q.x)) - a) * 0.70710678118f;
+}
+
+FORCE_INLINE float DE_ConstructionStellaOctangula_Dist(float3 p, float a, float b) {
+    (void)b;
+    float faceOffset = a * 0.57735026919f;
+    float i3 = 0.5773502691896258f;
+    float t1 = max(max(dot(p, float3( i3,  i3,  i3)), dot(p, float3( i3, -i3, -i3))),
+                   max(dot(p, float3(-i3,  i3, -i3)), dot(p, float3(-i3, -i3,  i3))));
+    float t2 = max(max(dot(p, float3(-i3, -i3, -i3)), dot(p, float3(-i3,  i3,  i3))),
+                   max(dot(p, float3( i3, -i3,  i3)), dot(p, float3( i3,  i3, -i3))));
+    return min(t1, t2) - faceOffset;
+}
+
 FORCE_INLINE float DE_ConstructionPrimitive_Dist(float3 pos, FormulaParams fp,
                                                   float3x3 rot, int iterations) {
     (void)iterations;
     float3 p = hasRot1Precomputed(fp) ? (rot * pos) : pos;
-    int kind = clamp(int(round(fp.params[0])), 0, 13);
+    int kind = clamp(int(round(fp.params[0])), 0, 24);
     float primary = max(fp.params[1], 0.001f);
     float secondary = max(fp.params[2], 0.0f);
 
@@ -173,6 +263,20 @@ FORCE_INLINE float DE_ConstructionPrimitive_Dist(float3 pos, FormulaParams fp,
         // Negative inside radius R, like the formula for an orbit that stayed in.
         float r = max(length(p), 1e-6f);
         return 0.5f * r * log(r / primary);
+    }
+    switch (kind) {
+        case 14: return DE_ConstructionBoxFrame_Dist(p, primary, secondary);
+        case 15: return DE_ConstructionInfiniteCross_Dist(p, primary, secondary);
+        case 16: return DE_ConstructionSlab_Dist(p, primary, secondary);
+        case 17: return DE_ConstructionEllipsoid_Dist(p, primary, secondary);
+        case 18: return DE_ConstructionSuperquadric_Dist(p, primary, secondary);
+        case 19: return DE_ConstructionChainLink_Dist(p, primary, secondary);
+        case 20: return DE_ConstructionGyroid_Dist(p, primary, secondary);
+        case 21: return DE_ConstructionSchwarzP_Dist(p, primary, secondary);
+        case 22: return DE_ConstructionCuboctahedron_Dist(p, primary, secondary);
+        case 23: return DE_ConstructionRhombicDodecahedron_Dist(p, primary, secondary);
+        case 24: return DE_ConstructionStellaOctangula_Dist(p, primary, secondary);
+        default: break;
     }
     // Sphere and the larger Mandelbox terminal sphere share the same SDF.
     return length(p) - primary;
@@ -253,6 +357,18 @@ FORCE_INLINE float FractalDE_WithOrbit(float3 pos, int fractalType, FormulaParam
             orbit.iterationsUsed = 0;
             return 1e10f;
     }
+}
+
+// A primitive is a distance to one solid, evaluated once after the transform
+// stack: the built-in seeds, and a custom formula written as a primitive in
+// Metal DE Studio (`// @primitive`, which makes the compiler define
+// THRESHOLD_CUSTOM_PRIMITIVE). Normals, iteration colouring and the warped
+// march treat both the same.
+FORCE_INLINE bool isAnalyticPrimitiveType(int type) {
+#ifdef THRESHOLD_CUSTOM_PRIMITIVE
+    if (type == FractalTypeCustom) return true;
+#endif
+    return type == FractalTypeConstructionPrimitive;
 }
 
 #endif /* FractalFormulas_h */
