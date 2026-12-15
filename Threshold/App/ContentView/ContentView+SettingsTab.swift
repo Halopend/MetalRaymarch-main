@@ -65,21 +65,38 @@ extension ContentView {
 
             Divider()
 
-            ScrollView(.vertical, showsIndicators: true) {
-                Group {
-                    switch settingsSubTab {
-                    case .display:   settingsDisplayContent
-                    case .gestures:  settingsDisplayContent
-                    case .sharing:   settingsSharingContent
-                    case .export:    settingsExportContent
-                    case .advanced:  settingsAdvancedContent
+            GeometryReader { geometry in
+                let wide = geometry.size.width >= 688
+                ScrollView(.vertical, showsIndicators: true) {
+                    Group {
+                        switch settingsSubTab {
+                        case .display:   settingsDisplayContent(wide: wide)
+                        case .gestures:  settingsDisplayContent(wide: wide)
+                        case .sharing:   settingsSharingContent(wide: wide)
+                        case .export:    settingsExportContent(wide: wide)
+                        case .advanced:  settingsAdvancedContent(wide: wide)
+                        }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
+    }
+
+    @ViewBuilder
+    private func settingsSections<Content: View>(
+        wide: Bool, spacing: CGFloat, @ViewBuilder content: () -> Content
+    ) -> some View {
+        #if os(macOS)
+        // Two 320-point sections, a 16-point gutter and 16-point page margins.
+        let column = GridItem(.flexible(), spacing: 16, alignment: .topLeading)
+        LazyVGrid(columns: Array(repeating: column, count: wide ? 2 : 1),
+                  alignment: .leading, spacing: spacing, content: content)
+        #else
+        VStack(alignment: .leading, spacing: spacing, content: content)
+        #endif
     }
 
     // MARK: - Shortcut pane
@@ -267,8 +284,8 @@ extension ContentView {
     /// Display-focused settings: Platform (visionOS), handedness, lighting,
     /// HUD toggles, and resolution. Extracted from the old "General" tab
     /// so the user has one place to find visual / display-related knobs.
-    private var settingsDisplayContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func settingsDisplayContent(wide: Bool) -> some View {
+        settingsSections(wide: wide, spacing: 12) {
             // Platform — only relevant on visionOS. On iOS/macOS the
             // immersive floor field is never rendered, so the section is
             // hidden entirely.
@@ -586,8 +603,8 @@ extension ContentView {
     // MARK: - Sharing sub-view
 
     /// Sharing sub-view: anonymous aggregate analytics and iCloud Drive.
-    private var settingsSharingContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func settingsSharingContent(wide: Bool) -> some View {
+        settingsSections(wide: wide, spacing: 12) {
             storageLocationSection
             communitySharingSection
         }
@@ -729,8 +746,8 @@ extension ContentView {
     
     // MARK: - Export & Share Tab
 
-    private var settingsExportContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func settingsExportContent(wide: Bool) -> some View {
+        settingsSections(wide: wide, spacing: 12) {
             // ── Current Preset Export ────────────────────────────────────
             VStack(spacing: 8) {
                 HStack {
@@ -978,9 +995,9 @@ extension ContentView {
         }
     }
 
-    private var settingsAdvancedContent: some View {
+    private func settingsAdvancedContent(wide: Bool) -> some View {
         @Bindable var appModel = appModel
-        return VStack(alignment: .leading, spacing: 16) {
+        return settingsSections(wide: wide, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label("Hidden Built-in Scenes", systemImage: "eye.slash")
