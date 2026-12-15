@@ -590,6 +590,25 @@ struct TransformGuideDiagramTests {
         }
     }
 
+    @Test("Kaleidoscope stays continuous across wedge edges and the angle wrap")
+    func kaleidoscopeSeams() {
+        // The fold has a unit distance bound. Two nearby samples must
+        // remain at least as close after reflection, even at partial blend.
+        for op in [warpOp(.kaleidoscope, strength: 0.29011193, p1: 9.705894),
+                   warpOp(.kaleidoscope, strength: 1, p1: 7, p2: -38)] {
+            let count = Int(op.p1.rounded())
+            let rotation = Double(op.p2) * .pi / 180
+            func point(_ angle: Double) -> V { V(cos(angle), 0.9, sin(angle)) }
+            for i in -count...count {
+                let angle = rotation + Double(i) * .pi / Double(count)
+                let a = point(angle - 1e-5), b = point(angle + 1e-5)
+                let left = TransformGuideArt.kaleidoscope(a, op: op)
+                let right = TransformGuideArt.kaleidoscope(b, op: op)
+                #expect(simd_distance(left, right) <= simd_distance(a, b) + 1e-8)
+            }
+        }
+    }
+
     @Test("Probe endpoints match the packed operation in Metal",
           .enabled(if: MTLCreateSystemDefaultDevice() != nil))
     func metalParity() throws {
@@ -604,6 +623,12 @@ struct TransformGuideDiagramTests {
             expected.append(SIMD3<Float>(output))
         }
 
+        // Both sides of the Box Frame's +Z seam must fold to the same
+        // wedge edge. The two points on the spine are fixed.
+        let fold = warpOp(.kaleidoscope, strength: 0.29011193, p1: 9.705894)
+        for p in [V(-1e-6, 0.9, 1.2), V(1e-6, 0.9, 1.2), .zero, V(0, 1, 0)] {
+            sample(fold, p, TransformGuideArt.kaleidoscope(p, op: fold), divisor: 1)
+        }
         for op in [warpOp(.kaleidoscope),
                    warpOp(.kaleidoscope, strength: 0.375, p1: 7, p2: -38, axis: SIMD3(0.35, 0.75, 0.4)),
                    warpOp(.kaleidoscope, p1: 9, p2: 33, axis: SIMD3(0, -1, 0)),

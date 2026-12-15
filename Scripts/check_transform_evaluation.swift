@@ -33,7 +33,7 @@ let opEnd = header.range(of: "} SpaceWarpOp;")!.upperBound
 let opStart = header[..<opEnd].range(of: "typedef struct", options: .backwards)!.lowerBound
 let start = shader.range(of: "FORCE_INLINE float3 warpAxisNorm")!.lowerBound
 let end = shader.range(of: "// The deconstructed Mandelbox")!.lowerBound
-let builtInCount = 27
+let builtInCount = 28
 let sampledKinds = builtInCount + 2 // Include two unknown identity adapters.
 let source = """
 #include <metal_stdlib>
@@ -65,15 +65,15 @@ kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position
     if (op.type == 24) { op.strength = float(sample % 8); op.p1 = -0.78f; op.p2 = 0.156f; }
     if (op.type == 25) { op.strength = float(int(sample % 7) - 3) * 0.3f; op.p1 = 2.0f; }
     if (op.type == 26) { op.strength = float(int(sample % 7) - 3) * 60; op.p1 = 1.2f; }
+    if (op.type == 27) { op.strength = 2.0f + float(sample % 7); op.p1 = 16.0f; op.p2 = 0.0f; }
     float3 p = float3(sin(float(sample)*0.71f), cos(float(sample)*0.37f),
                       sin(float(sample)*0.13f)) * float(sample % 17) * 0.23f;
     if (sample % 31 == 0) p = float3(0.0f);
     if (sample % 31 == 1) p = axis * 1e-7f;
     if (sample % 31 == 2) p = float3(0.5f, 0, 0); // min-radius boundary
     if (sample % 31 == 3) p = float3(1, 0, 0); // max-radius boundary
-    // These legacy functions are singular at the origin; test them away from
-    // that singularity rather than treating existing non-finite output as a regression.
-    if ((op.type == 6 || op.type == 10) && length(p) < 0.1f)
+    // Keep the legacy scale repeat probe away from its log singularity.
+    if (op.type == 10 && length(p) < 0.1f)
         p = float3(0.3f, 0.5f, -0.2f);
     if (op.type == 11 || op.type == 18) {
         op.p1 = -0.5f; op.p2 = 0.8660254f;
@@ -271,11 +271,6 @@ kernel void stackCheck(device float4* output [[buffer(0)]],
                        constant int& count [[buffer(2)]],
                        uint id [[thread_position_in_grid]]) {
     float3 point = stackSample(id);
-    // The unchanged kaleidoscope has an atan2(0, 0) singularity on its axis.
-    // Cover all other kinds there, but compare kaleidoscope away from that
-    // existing nonfinite domain instead of declaring it a new regression.
-    if (count == 1 && ops[0].type == 6 && dot(point.xz, point.xz) < 1e-12f)
-        point = float3(0.3f, 0.5f, -0.2f);
     FractalParams params = {ops, count};
     SpaceTransform reference = legacyStack(point, ops, count);
     SpaceTransform result = applySpaceWarpTransform(point, params);
@@ -349,6 +344,7 @@ func makeOp(_ type: Int32, _ strength: Float = 0.7) -> WarpUniform {
     case 24: op.p1 = -0.78; op.p2 = 0.156
     case 25: op.p1 = 2; op.axisX = 0.2; op.axisY = -0.4
     case 26: op.p1 = 1.2
+    case 27: op.p1 = 16; op.p2 = 0  // Mandelbulb Step, squared bailout
     default: break
     }
     return op
@@ -375,6 +371,7 @@ for kind in 0..<sampledKinds {
     case 22, 23, 26: strengths = [-180, -30, 0, 0.001, 45, 135]
     case 24: strengths = [0, 1, 2, 3, 5, 7]
     case 25: strengths = [-0.9, -0.3, 0, 0.001, 0.3, 0.9]
+    case 27: strengths = [2, 3, 4, 5, 8, 16]
     default: strengths = [-0.31, 0, 0.001, 0.37, 1, 1.7]
     }
     for strength in strengths {
@@ -511,8 +508,6 @@ if let baselineSource = baselineRuntimeSource {
                              constant int& count [[buffer(2)]],
                              uint id [[thread_position_in_grid]]) {
         float3 point = stackSample(id);
-        if (count == 1 && ops[0].type == 6 && dot(point.xz, point.xz) < 1e-12f)
-            point = float3(0.3f, 0.5f, -0.2f);
         FractalParams params = {ops, count};
         SpaceTransform result = applySpaceWarpTransform(point, params);
         output[id * 2] = float4(result.point, result.deScale);

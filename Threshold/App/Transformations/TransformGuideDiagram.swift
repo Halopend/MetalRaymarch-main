@@ -2577,7 +2577,9 @@ enum TransformGuideArt {
         let rotation = Double(op.p2 * (.pi / 180))
         var angle = atan2(z, x) - rotation
         angle -= 2 * .pi * (angle / (2 * .pi)).rounded()
-        let folded = (abs(angle) + half).truncatingRemainder(dividingBy: 2 * half) - half + rotation
+        // Mirror alternate wedges just as warpKaleido does in Metal.
+        let phase = (abs(angle) + half).truncatingRemainder(dividingBy: 4 * half)
+        let folded = half - abs(phase - 2 * half) + rotation
         let spoke = basis.u * cos(folded) + basis.v * sin(folded)
         let q = spoke * hypot(x, z) + basis.n * simd_dot(p, basis.n)
         return mix(p, q, min(max(Double(op.strength), 0), 1))

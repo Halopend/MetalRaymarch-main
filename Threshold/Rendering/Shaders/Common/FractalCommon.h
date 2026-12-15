@@ -195,6 +195,11 @@ FORCE_INLINE float3 warpAlignAxisToY(float3 p, float3 n, bool inverse) {
     float3 vp = cross(v, p);
     return p + vp + cross(v, vp) / (1.0f + n.y);
 }
+// On the rotation axis the azimuth is arbitrary. Use zero because
+// atan2(0, 0) can produce NaN even when the radius is zero.
+FORCE_INLINE float warpAzimuth(float2 v) {
+    return all(v == 0.0f) ? 0.0f : atan2(v.y, v.x);
+}
 // The wedges fold around the op's unit axis (default +Y: the XZ-plane fold) and
 // op.p2 spins them about it (radians). The default axis and a zero rotation skip
 // their extra work, so an untouched Kaleidoscope costs what it always did.
@@ -204,7 +209,7 @@ FORCE_INLINE float3 warpKaleido(float3 p, SpaceWarpOp op) {     // 6
     float3 n = float3(op.axisX, op.axisY, op.axisZ);
     bool tilted = n.y < 0.999999f;
     float3 q = tilted ? warpAlignAxisToY(p, n, false) : p;
-    float ang = atan2(q.z, q.x);
+    float ang = warpAzimuth(q.xz);
     float rotation = op.p2;
     if (rotation != 0.0f) {
         // Measure the angle from the rotated wedge, wrapped back into ±π so the
@@ -213,7 +218,11 @@ FORCE_INLINE float3 warpKaleido(float3 p, SpaceWarpOp op) {     // 6
         ang -= 2.0f * M_PI_F * round(ang / (2.0f * M_PI_F));
     }
     float len = length(q.xz);
-    float a = fmod(fabs(ang) + seg, 2.0f * seg) - seg + rotation;
+    // Reflect alternate wedges so both sides of each seam meet at the
+    // same edge of [-seg, seg]. Wrapping straight from +seg to -seg let
+    // a single DE step skip a surface, especially at partial strength.
+    float phase = fmod(fabs(ang) + seg, 4.0f * seg);
+    float a = seg - fabs(phase - 2.0f * seg) + rotation;
     float ca; float sa = sincos(a, ca);   // one transcendental for both
     float3 folded = float3(ca * len, q.y, sa * len);
     if (tilted) folded = warpAlignAxisToY(folded, n, true);
@@ -707,7 +716,7 @@ FORCE_INLINE SpaceTransform warpMandelbulbStep(float3 p, float3 p0, float deScal
     float rn1 = pow(radius, power - 1.0f);
     float cosTheta, cosPhi;
     float sinTheta = sincos(asin(clamp(p.z / max(radius, 1e-12f), -1.0f, 1.0f)) * power, cosTheta);
-    float sinPhi = sincos(atan2(p.y, p.x) * power, cosPhi);
+    float sinPhi = sincos(warpAzimuth(p.xy) * power, cosPhi);
     bool julia = op.p2 > 0.5f;
     float3 c = julia ? float3(op.axisX, op.axisY, op.axisZ) : p0;
     r.point = (rn1 * radius) * float3(cosTheta * cosPhi, cosTheta * sinPhi, sinTheta) + c;

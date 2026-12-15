@@ -6,7 +6,7 @@ import Testing
 
 @Suite("Raymarch visibility")
 struct RaymarchVisibilityTests {
-    @Test("Camera motion and guide starts preserve repeated struts and grazing silhouettes")
+    @Test("Camera motion and guide starts preserve folded struts and grazing silhouettes")
     func firstVisibleSurface() async throws {
         // TEST_SCENE's Box Frame and camera, sampled on a 320 × 180 grid.
         // Each selected ray first encounters a strut on a Z face.
@@ -39,6 +39,21 @@ struct RaymarchVisibilityTests {
                 p1: factor, p2: phase, axis: SIMD3(0, 0, 0.015464669))]))
         }
 
+        // Partially folded Box Frame, sampled on a 640 × 360 grid. Both
+        // rays cross a Kaleidoscope seam before reaching a horizontal
+        // strut. The Y-axis fold leaves its inner face at y = 1 - 2×0.1.
+        let foldedView = simd_quatf(ix: -0.010499594, iy: -0.0014996765, iz: -0.000015767757, r: 0.99994373).normalized
+            * simd_quatf(angle: -.pi / 2, axis: yAxis)
+        let eye = foldedView.inverse.act(SIMD3(0, 0, 3))
+        let fold = warpOp(.kaleidoscope, strength: 0.29011193, p1: 9.705894)
+        for pixel in [SIMD2<Float>(202, 114), SIMD2<Float>(448, 104)] {
+            let xy = (pixel - SIMD2(319.5, 179.5)) * SIMD2(1, -1) * (tanf(.pi / 6) / 180)
+            let direction = foldedView.inverse.act(simd_normalize(SIMD3(xy, -1)))
+            expected.append((0.8 - eye.y) / direction.y)
+            rays += [eye, direction]
+            stacks.append(cSpaceWarpStack(from: [fold]))
+        }
+
         // Unwarped unit box. From (0,0,3) the closest corner is (1,0,1).
         // At the first slope the ray misses that corner by 0.0102, inside
         // the cone radius of 0.0109. A different start used to skip the
@@ -69,26 +84,29 @@ struct RaymarchVisibilityTests {
             FractalParams params = {};
             params.spaceWarpOps = stacks[ray].ops;
             params.spaceWarpCount = stacks[ray].count;
-            bool repeated = params.spaceWarpCount > 0;
+            bool frame = params.spaceWarpCount > 0;
+            bool kaleido = frame && warpOpType(params.spaceWarpOps[0]) == \(SpaceWarpKind.kaleidoscope.rawValue);
+            bool repeated = frame && !kaleido;
             FormulaParams fp = {};
-            fp.params[0] = repeated ? 14 : 1; // Box Frame or box
+            fp.params[0] = frame ? 14 : 1; // Box Frame or box
             fp.params[1] = repeated ? \(size)f : 1.0f;
-            fp.params[2] = repeated ? \(edge)f : 0.0f;
+            fp.params[2] = repeated ? \(edge)f : (kaleido ? 0.1f : 0.0f);
             const int type = FractalTypeConstructionPrimitive;
             // Cold, normal warm start, and a guide looking through a gap
             // in the previous copy. The latter must stop at the first seam.
             uint mode = (id % 12) / 4;
             float start = -1.0f;
-            if (mode == 1) start = repeated ? MapUnified(origin, params, 8, type, fp) : 1.0f;
+            if (mode == 1) start = frame ? MapUnified(origin, params, 8, type, fp) : 1.0f;
             if (mode == 2) start = repeated ? 20.0f : 1.83f;
             bool zoomed = ray >= \(firstZoomRay)u;
             float unit = zoomed ? (origin.z - 1.0f) * 0.5f : 1.0f;
             if (zoomed && start > 0) start *= unit;
             const float pixel = 2.0f * tan(M_PI_F / 6.0f) / 1080.0f;
-            const float cone = 0.7593177f * 6.0f * pixel;
+            // The broken Kaleidoscope struts reproduced even with the cone off.
+            const float cone = kaleido ? 0.0f : 0.7593177f * 6.0f * pixel;
             SceneResult hit = SceneWithCache(origin, direction, zoomed ? float2(71, 29) : float2(0), 1.0f, 200, 0.0f,
                 params, 8, 0.0f, type, fp, 8, 0.0f, float3(0), 1.0f, 12.0f / \(scale)f,
-                (id & 2u) != 0, unit, 1.2f, 1.0f, 0.05f, cone, -1.0f, int(id & 1u), pixel, start, -1.0f, repeated);
+                (id & 2u) != 0, unit, 1.2f, 1.0f, 0.05f, cone, -1.0f, int(id & 1u), pixel, start, -1.0f, frame);
             result[id] = float2(hit.distGlow.x, hit.clearT);
         }
         """
