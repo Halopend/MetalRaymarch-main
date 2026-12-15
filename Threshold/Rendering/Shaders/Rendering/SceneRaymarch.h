@@ -20,6 +20,62 @@ struct SceneResult {
     float  clearT = 0.0f;
 };
 
+// Scale Repeat and Spiral Repeat change copies discontinuously at concentric
+// spheres. The DE of one copy only bounds steps *within* its octave. When the
+// repeat is the first transform its boundaries can be intersected exactly in
+// model space, independently of the formula and any subsequent transforms.
+FORCE_INLINE float2 marchRadialRepeat(FractalParams params, int type)
+{
+#ifndef THRESHOLD_CUSTOM_SPACE_WARP
+    if (FC_HAS_SPACEWARP_ON && (WARP_HAS(10) || WARP_HAS(23)) && params.spaceWarpCount > 0
+        && !(FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f && !formulaUsesContext(type))) {
+        SpaceWarpOp op = bakedWarpOp(params.spaceWarpOps, 0);
+        int kind = warpOpType(op);
+        if (kind == 23 || (kind == 10 && op.strength > 0.0f))
+            return float2(op.p1, op.p2); // log(scale), phase
+    }
+#endif
+    return float2(0.0f);
+}
+
+// Find the first crossing, even if a large step would enter AND leave the
+// inner sphere. Recompute only on entry to a new octave, not at every sample.
+FORCE_INLINE float nextRepeatCrossing(float3 p, float3 rd, float t, float2 repeatParams)
+{
+    float radius = length(p);
+    float octave = floor(log(max(radius, 1e-5f)) / repeatParams.x - repeatParams.y) + repeatParams.y;
+    float inner = max(exp(octave * repeatParams.x), 1e-5f);
+    float outer = radius < 1e-5f ? 1e-5f : exp((octave + 1.0f) * repeatParams.x);
+    float b = dot(p, rd);
+    float3 perpendicular = cross(p, rd);
+    float impactSq = dot(perpendicular, perpendicular);
+    float disc = inner * inner - impactSq;
+    bool inward = radius >= 1e-5f && b < 0.0f && disc > 0.0f;
+    float root = sqrt(max(inward ? disc : outer * outer - impactSq, 0.0f));
+    return t + max((inward ? -root : root) - b, 0.0f);
+}
+
+FORCE_INLINE void advanceMarch(float3 ro, float3 rd, float2 repeatParams,
+                               thread float& crossing, thread float& t,
+                               thread float& stepLen, thread float& prevClearance)
+{
+    if (repeatParams.x > 0.0f && stepLen > 0.0f && t + stepLen >= crossing) {
+        // A boosted step still needs its overlap check on this side. Only
+        // cross once the unboosted distance itself reaches the boundary.
+        if (t + prevClearance < crossing) {
+            stepLen = prevClearance;
+        } else {
+            // Move a few float ulps into the next copy. Never count the
+            // crossing itself as a hit or interpolate across a field jump.
+            t = crossing + 2e-6f * max(crossing, length(ro));
+            stepLen = prevClearance = 0.0f;
+            crossing = nextRepeatCrossing(fma(rd, float3(t), ro), rd, t, repeatParams);
+            return;
+        }
+    }
+    t += stepLen;
+}
+
 // One step of relaxed sphere tracing (Keinert et al.). Returns true when the
 // previous over-relaxed step overshot (consecutive unbounding spheres no
 // longer overlap): stepLen turns negative to retreat inside the last safe
@@ -141,6 +197,18 @@ FORCE_INLINE float marchGuideBandAt(float t, float hitThreshold, float glowFloor
     return fma(t, 2.0f * footprintPerDist, max(glowFloor, kMarchGuideThresholdMargin * hitThreshold));
 }
 
+// Where the pixel cone widens the hit threshold, a full h step can enter
+// and leave that band between samples along a foreground silhouette.
+// Preserve the original step budget at the ordinary DE tolerance.
+// On approach, taper from the full step at 1.8 thresholds down to 0.2 at
+// contact. The nonzero floor keeps progress on grazes. Restore full steps
+// when moving away, and keep the raw DE for hit tests and interpolation.
+FORCE_INLINE float marchStepClearance(float h, float threshold, float previousDistance, float incomingStep)
+{
+    if (h < threshold || (incomingStep > 0.0f && h >= previousDistance)) return max(h, 0.0f);
+    return min(h, 2.0f * h - 1.8f * threshold);
+}
+
 // Linear upper bound of the band, .x + .y·t, for code that needs it before
 // the march (quality 1 outside SceneWithCache).
 FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, float epsilonScale,
@@ -215,6 +283,15 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
         t = max(t, sphereT);
     }
 
+    // A guide made from a different ray (including its camera clearance)
+    // cannot certify open space in the next copy. Visit that copy ourselves.
+    const float2 repeatParams = marchRadialRepeat(params, type);
+    float crossing = 0.0f;
+    if (repeatParams.x > 0.0f) {
+        crossing = nextRepeatCrossing(fma(rD, float3(t), rO), rD, t, repeatParams);
+        warmStartT = min(warmStartT, crossing);
+    }
+
     // March guide: skip the stretch the previous frame found open. No dither
     // here: this close to the surface a per-frame offset would re-roll which
     // marginal rays hit on every frame, and without it a still view settles on
@@ -275,7 +352,8 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     float openT = t;
     bool inBand = false;
     bool gaveUp = false;
-    float prevH = 0.0;
+    float prevClearance = 0.0;
+    float previousDistance = 0.0f;
     float stepLen = 0.0;
     bool hit = false;
     int hitStep = 0;
@@ -300,25 +378,29 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // thresholdFloor), leaving one fma per step.
             // Cone marching: accept once the DE is within this ray's projected pixel
             // footprint. coneMarchScale is 0 when off (a no-op floor).
-            float threshold = max(fma(t, thresholdSlope, thresholdFloor), coneMarchScale * t);
+            float coneRadius = coneMarchScale * t;
+            float threshold = max(fma(t, thresholdSlope, thresholdFloor), coneRadius);
 
             float3 p = fma(rD, float3(t), rO);
             // Use unified dispatch for the march loop (no Jacobian overhead)
             float h = MapUnified(p, params, iterations, type, fp);
 
-            // March guide: openT follows the samples until the first one in the band.
-            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
-            openT = inBand ? openT : t;
-
-            const float incomingStep = stepLen, previousH = prevH;
+            const float incomingStep = stepLen;
+            float clearance = coneRadius >= threshold
+                ? marchStepClearance(h, threshold, previousDistance, incomingStep) : h;
             bool sorFail = smartAdvance
-                ? smartStepUpdate(h, smartCap, gaveUp, prevH, stepLen)
-                : relaxedStepUpdate(h, omega, prevH, stepLen);
+                ? smartStepUpdate(clearance, smartCap, gaveUp, prevClearance, stepLen)
+                : relaxedStepUpdate(clearance, omega, prevClearance, stepLen);
+
+            // A rejected overstep has not verified the gap behind it. Keep
+            // the previous guide distance until the retreat is evaluated.
+            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
+            openT = (sorFail || inBand) ? openT : t;
 
             if(UNLIKELY(h < threshold) && !sorFail)
             {
                 if (refineHit)
-                    t = interpolateMarchHit(t, h, threshold, incomingStep, previousH,
+                    t = interpolateMarchHit(t, h, threshold, incomingStep, previousDistance,
                                             thresholdSlope, thresholdFloor, coneMarchScale);
                 hit = true;
                 hitStep = j;
@@ -328,7 +410,8 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             if (UNLIKELY(t > maxRayDistance)) { missEvals = j + 1; break; }
 
             glow = accumulateGlow(glow, h, glowIntensity);
-            t += stepLen;
+            previousDistance = h;
+            advanceMarch(rO, rD, repeatParams, crossing, t, stepLen, prevClearance);
         }
 
         if (hit)
@@ -370,25 +453,29 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             // thresholdFloor), leaving one fma per step.
             // Cone marching: accept once the DE is within this ray's projected pixel
             // footprint. coneMarchScale is 0 when off (a no-op floor).
-            float threshold = max(fma(t, thresholdSlope, thresholdFloor), coneMarchScale * t);
+            float coneRadius = coneMarchScale * t;
+            float threshold = max(fma(t, thresholdSlope, thresholdFloor), coneRadius);
 
             float3 p = fma(rD, float3(t), rO);
             // Use unified dispatch for the march loop (no Jacobian overhead)
             float h = MapUnified(p, params, iterations, type, fp);
 
-            // March guide: openT follows the samples until the first one in the band.
-            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
-            openT = inBand ? openT : t;
-
-            const float incomingStep = stepLen, previousH = prevH;
+            const float incomingStep = stepLen;
+            float clearance = coneRadius >= threshold
+                ? marchStepClearance(h, threshold, previousDistance, incomingStep) : h;
             bool sorFail = smartAdvance
-                ? smartStepUpdate(h, smartCap, gaveUp, prevH, stepLen)
-                : relaxedStepUpdate(h, omega, prevH, stepLen);
+                ? smartStepUpdate(clearance, smartCap, gaveUp, prevClearance, stepLen)
+                : relaxedStepUpdate(clearance, omega, prevClearance, stepLen);
+
+            // A rejected overstep has not verified the gap behind it. Keep
+            // the previous guide distance until the retreat is evaluated.
+            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
+            openT = (sorFail || inBand) ? openT : t;
 
             if(UNLIKELY(h < threshold) && !sorFail)
             {
                 if (refineHit)
-                    t = interpolateMarchHit(t, h, threshold, incomingStep, previousH,
+                    t = interpolateMarchHit(t, h, threshold, incomingStep, previousDistance,
                                             thresholdSlope, thresholdFloor, coneMarchScale);
                 hit = true;
                 hitStep = j;
@@ -407,7 +494,8 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             if (UNLIKELY(t > maxRayDistance)) { missEvals = j + 1; break; }
 
             glow = accumulateGlow(glow, h, glowIntensity);
-            t += stepLen;
+            previousDistance = h;
+            advanceMarch(rO, rD, repeatParams, crossing, t, stepLen, prevClearance);
         }
 
         if (hit)
@@ -451,8 +539,8 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
         }
     }
 
-    // A ray that never entered the band is open as far as it got.
-    result.clearT = inBand ? openT : t;
+    // The last proposed step at budget exhaustion has no confirming sample.
+    result.clearT = openT;
     result.steps = missEvals;
     result.distGlow = float2(kRayMissThreshold + 100.0, finalizeGlow(glow));
     return result;
