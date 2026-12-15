@@ -969,6 +969,10 @@ enum TransformGuideArt {
         case .mandelboxStep:
             if s == 0 { return String(localized: "At zero scale, adding the start puts the point back where it began.") }
             return String(localized: "The grid shows the full warp. The arrows trace one point.")
+        case .mandelbulbStep:
+            return op.p2 > 0.5
+                ? String(localized: "Each arrow raises a point to the power \(fmt(s)), then adds the constant C.")
+                : String(localized: "Each arrow raises a point to the power \(fmt(s)), then adds the point's own start.")
         case .coxeter, .icosahedralCut:
             let guide = CoxeterGuide(op)
             let orders = coxeterOrders(op)
@@ -1831,6 +1835,15 @@ enum TransformGuideArt {
         case .mandelboxStep:
             drawMandelboxStep(op, field: field, warp: warp, pen: pen)
 
+        case .mandelbulbStep:
+            // A ring of starts in the XY plane and where one step sends each.
+            pen.extent = 1.7
+            for index in 0..<12 {
+                let angle = Double(index) / 12 * 2 * .pi
+                let start = V(cos(angle), sin(angle), 0) * 0.85
+                pen.mappedPoint(start, mandelbulbStep(start, origin: start, op: op))
+            }
+
         case .coxeter, .icosahedralCut:
             drawCoxeter(op, time: time, tiling: tiling, chamber: chamber, warp: warp, highlight: highlight, pen: &pen)
         }
@@ -1871,6 +1884,20 @@ enum TransformGuideArt {
         let layer = floor(p.y / rise + 0.5)
         let turned = rotated(p, about: V(0, 1, 0), angle: -layer * guideAngle(op))
         return turned - V(max(0, Double(op.p2)), layer * rise, 0)
+    }
+
+    /// CPU twin of `warpMandelbulbStep`: one step from `p`, adding `origin`
+    /// (or the Julia constant). A point past the bailout stays where it is.
+    static func mandelbulbStep(_ p: SIMD3<Double>, origin: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        let bailout = max(Double(op.p1), 1.5)
+        let radius = simd_length(p)
+        guard radius <= bailout else { return p }
+        let power = Double(op.strength)
+        let theta = asin(min(max(p.z / max(radius, 1e-12), -1), 1)) * power
+        let phi = atan2(p.y, p.x) * power
+        let scaled = pow(radius, power)
+        let c = op.p2 > 0.5 ? SIMD3<Double>(Double(op.axis.x), Double(op.axis.y), Double(op.axis.z)) : origin
+        return SIMD3<Double>(cos(theta) * cos(phi), cos(theta) * sin(phi), sin(theta)) * scaled + c
     }
 
     /// The shader's clamp on Iterations.

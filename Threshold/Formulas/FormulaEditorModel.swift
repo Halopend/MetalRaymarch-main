@@ -200,6 +200,57 @@ final class FormulaEditorModel {
         activate()
     }
 
+    /// Starter source for the scene-function contract: one distance estimate,
+    /// drawn by the tiled compute raymarcher.
+    static let newSceneFunctionTemplate = """
+    // @param 0 "Power" default=8 min=2 max=12 step=0.1
+    // @bounds 1.5
+    // @stepScale 0.95
+
+    // Scene function: the only thing to write is the distance estimate.
+    // `params` holds the parameter slots declared above. @bounds is the radius
+    // of a sphere around the origin that contains the shape; @stepScale times
+    // the returned distance must never step past the surface.
+    float sceneDE(float3 p, constant float *params, int iterations, float time) {
+        const float power = params[0];
+        float3 z = p;
+        float dr = 1.0;
+        float r = length(z);
+        for (int i = 0; i < iterations; ++i) {
+            r = length(z);
+            if (r > 2.0 || r < 1e-5) break;
+            const float theta = atan2(length(z.xy), z.z) * power;
+            const float phi = atan2(z.y, z.x) * power;
+            const float rPow = pow(r, power - 1.0);
+            dr = rPow * power * dr + 1.0;
+            z = rPow * r * float3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta)) + p;
+        }
+        r = length(z);
+        return max(0.5 * log(max(r, 1e-5)) * r / dr, 1e-5);
+    }
+    """
+
+    /// Reset to a fresh scene-function draft and activate it. Mac and iPad
+    /// only: the visionOS renderer has no tiled path.
+    func startNewSceneFunctionDraft() {
+        load(EmbeddedFormula(
+            schemaVersion: EmbeddedFormula.currentSchemaVersion,
+            kind: .fractal,
+            id: "user.\(UUID().uuidString.lowercased())",
+            name: "New Scene Function",
+            category: "My Formulas",
+            functionStem: EmbeddedFormula.sceneFunctionName,
+            metalSource: Self.newSceneFunctionTemplate,
+            params: [],
+            defaultIterations: 8,
+            supportedEffectTagsRaw: [],
+            shaderContract: FormulaShaderContract(
+                version: FormulaShaderContract.sceneFunctionVersion,
+                sceneFunction: FormulaSceneFunctionOptions())))
+        setAutomaticallyCompilesEdits(true)
+        activate()
+    }
+
     /// Begin editing an existing formula (library entry or scene-embedded).
     /// Legacy payloads without pragmas get pragma lines prepended so the
     /// source becomes the single authoring surface.
@@ -308,7 +359,9 @@ final class FormulaEditorModel {
         let parsed = FormulaPragmaParser.parse(source)
         parsedParams = parsed.params
         pragmaDiagnostics = parsed.diagnostics
-        stemDerivation = FormulaPragmaParser.deriveFunctionStem(from: source, kind: effectKind)
+        stemDerivation = loadedDefinition?.usesSceneFunctionContract == true
+            ? FormulaPragmaParser.deriveSceneFunctionStem(from: source)
+            : FormulaPragmaParser.deriveFunctionStem(from: source, kind: effectKind)
     }
 
     /// The draft as it stands. The stem falls back to a placeholder while the
@@ -325,6 +378,11 @@ final class FormulaEditorModel {
         draft.functionStem = stemDerivation.stem ?? "PendingStem"
         draft.metalSource = source
         draft.params = parsedParams
+        if draft.usesSceneFunctionContract {
+            let loadedOptions = draft.sceneFunctionOptions
+            draft.shaderContract?.sceneFunction = FormulaPragmaParser.sceneFunctionOptions(
+                in: source, fallback: loadedOptions)
+        }
         return draft
     }
 
@@ -417,9 +475,13 @@ final class FormulaEditorModel {
             status = .compileFailed
         case .compileFailed(let error):
             let rawLog = (error as NSError).localizedDescription
-            let log = draft.effectKind == .surface
-                ? rawLog.replacingOccurrences(of: "surface_effect.metal:", with: "program_source:") : rawLog
-            let startLine = draft.effectKind == .surface ? 1 : CustomShaderCompiler.fractalUserSourceStartLine(
+            // Surface effects and scene functions compile behind a `#line 1`
+            // with their own file name, so their log lines are already the
+            // user's line numbers.
+            let userFileName: String? = draft.effectKind == .surface ? "surface_effect.metal"
+                : draft.usesSceneFunctionContract ? TiledRaymarchCompiler.userSourceFileName : nil
+            let log = userFileName.map { rawLog.replacingOccurrences(of: "\($0):", with: "program_source:") } ?? rawLog
+            let startLine = userFileName != nil ? 1 : CustomShaderCompiler.fractalUserSourceStartLine(
                 fractal: draft, spaceWarp: nil)
             let lineCount = draft.metalSource.reduce(into: 1) { count, ch in
                 if ch == "\n" { count += 1 }

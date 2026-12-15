@@ -150,7 +150,8 @@ struct EmbeddedFormulaCompileTests {
             .tetrahedron: "449b3aa1f96afbfb741786fe664332294dedce3ef1be419fe17bf3ff8380cfd1",
             .icosahedron: "6d717a8406d75a0fd33f8be082277495f3e93cb513aa591f5ddb886464777b53",
             .dodecahedron: "2bc3fdfe56f45c357ddaad9890c245c696882eee2f441bda7c8d9e6d89149325",
-            .mandelboxSeed: "9503f36d41b58b08ab7adccd916dda6e1413a7bb586bb0de8996bbc16c06342b"
+            .mandelboxSeed: "9503f36d41b58b08ab7adccd916dda6e1413a7bb586bb0de8996bbc16c06342b",
+            .mandelbulbSeed: "58b6a0d72523e36f60e3465b6e0e22b6ec04ec5bfdb24dc62a5b34a62ae4acc7"
         ]
         for kind in FractalPrimitiveKind.allCases {
             #expect(
@@ -183,7 +184,7 @@ struct EmbeddedFormulaCompileTests {
         #expect(FractalPrimitiveKind(rawSelector: .infinity) == nil)
         #expect(FractalPrimitiveKind(rawSelector: -.infinity) == nil)
         #expect(FractalPrimitiveKind(rawSelector: -1) == nil)
-        #expect(FractalPrimitiveKind(rawSelector: 13) == nil)        // past the library
+        #expect(FractalPrimitiveKind(rawSelector: 14) == nil)        // past the library
     }
 
     @Test("Construction primitive selectors remain stable as the library grows")
@@ -201,11 +202,12 @@ struct EmbeddedFormulaCompileTests {
             (.pyramid, 9),
             (.tetrahedron, 10),
             (.icosahedron, 11),
-            (.dodecahedron, 12)
+            (.dodecahedron, 12),
+            (.mandelbulbSeed, 13)
         ]
 
         #expect(Set(expected.map { $0.1 }).count == expected.count)
-        #expect(FractalPrimitiveKind.analyticCases.count == 12)
+        #expect(FractalPrimitiveKind.analyticCases.count == 13)
         #expect(!FractalPrimitiveKind.analyticCases.contains(.mandelboxSeed))
 
         for (primitive, selector) in expected {
@@ -286,6 +288,16 @@ struct EmbeddedFormulaCompileTests {
         }
 
         let kind = formula.effectKind.rawValue
+        if formula.usesSceneFunctionContract {
+            // Scene functions compile into the tiled raymarcher's own library.
+            do {
+                let function = try #require(formula.raymarchFunction)
+                _ = try await TiledRaymarchCompiler(device: device).pipeline(for: function)
+            } catch {
+                Issue.record("Scene function '\(formula.name)' from \(compileCase.sourceName) FAILED to compile: \(error)")
+            }
+            return
+        }
         do {
             // Route exactly as Renderer.activateEmbeddedFormula does: a warp
             // rides the built-in DEs (spaceWarp slot), a fractal supplies its

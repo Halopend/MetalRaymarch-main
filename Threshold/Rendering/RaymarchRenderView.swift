@@ -571,6 +571,11 @@ final class ViewportRenderer {
     /// Holds the active runtime-compiled custom (`.threshfx`) library + hash.
     /// Read on the render thread, written by the activation handler; guarded.
     private let customShaderBox = CustomShaderSession()
+    /// Scene-function formulas (shader contract 3) are drawn by the tiled
+    /// compute raymarcher instead of the fragment pipeline; see
+    /// TiledRaymarchViewport.swift. Created on first use, on the main thread.
+    private lazy var tiledSession = TiledRaymarchSession(device: device, colorPixelFormat: colorPixelFormat)
+    private lazy var tiledPass = TiledRaymarchViewportPass(device: device)
     private let spatialUpscaler: ViewportSpatialUpscaler
     private let temporalUpscaler: ViewportTemporalUpscaler
     /// Frame-to-frame march warm start; see MarchGuide.swift.
@@ -670,8 +675,6 @@ final class ViewportRenderer {
     private var motionCurrentViewProjNoJitter = matrix_identity_float4x4
     private var motionPreviousViewProjNoJitter = matrix_identity_float4x4
     private var hasPreviousMotionMatrices = false
-    private var currentJitterNDC = SIMD2<Float>.zero
-    private var currentJitterPixels = SIMD2<Float>.zero
     private var haltonIndex: UInt32 = 0
     private var wasTemporalActive = false
     /// Last value published to the UI; avoids scheduling a MainActor task every
@@ -960,18 +963,6 @@ final class ViewportRenderer {
             return nil
         }
 
-        if temporal != nil {
-            haltonIndex = haltonIndex &+ 1
-            let jx = haltonSample(haltonIndex, base: 2) - 0.5
-            let jy = haltonSample(haltonIndex, base: 3) - 0.5
-            currentJitterPixels = SIMD2<Float>(jx, jy)
-            currentJitterNDC = SIMD2<Float>(2.0 * jx / Float(max(temporalUpscaler.inputSize.width, 1)),
-                                            2.0 * jy / Float(max(temporalUpscaler.inputSize.height, 1)))
-        } else {
-            currentJitterPixels = .zero
-            currentJitterNDC = .zero
-        }
-
         let frameSlot = uniformBufferIndex
         let uniformBuffer = uniformBuffers[frameSlot]
         uniformBufferIndex = (uniformBufferIndex + 1) % uniformBuffers.count
@@ -1003,8 +994,9 @@ final class ViewportRenderer {
         if spatial != nil, !direct, Self.antialiasesUpscale, preUpscale == nil {
             reportedPath += " (no antialias)"
         }
+        let jitterPixels = temporal != nil ? nextTemporalJitter() : .zero
         var blitParams = writeUniforms(to: uniformBuffer, appModel: appModel,
-                                       frame: sceneFrame,
+                                       frame: sceneFrame, jitterPixels: jitterPixels,
                                        deferEdgeDetection: !direct,
                                        resolveUsesTaps: tapConvolution != nil)
         let benchBuffer = benchCounterBuffers[frameSlot]
@@ -1031,7 +1023,7 @@ final class ViewportRenderer {
             motionEncoder.setFragmentBytes(&motionParams, length: MemoryLayout<ViewportMotionParams>.stride, index: 0)
             motionEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             motionEncoder.endEncoding()
-            temporalUpscaler.encode(commandBuffer: commandBuffer, jitterPixels: currentJitterPixels,
+            temporalUpscaler.encode(commandBuffer: commandBuffer, jitterPixels: jitterPixels,
                                     forceReset: !wasTemporalActive)
             wasTemporalActive = true
             source = temporal.output
@@ -1263,11 +1255,16 @@ final class ViewportRenderer {
         // (better stability/detail); the spatial scaler is the fallback.
         let sceneFrame = prepareSceneFrame(appModel: appModel)
         let resolutionScale = sceneFrame.settings.resolutionScale
+        // A scene-function formula (shader contract 3) is drawn by the tiled
+        // compute raymarcher further down; it uses none of the upscalers.
+        let sceneFunction = sceneFrame.settings.fractalType == .custom
+            ? sceneFrame.settings.formulaDefinition.flatMap { $0.usesSceneFunctionContract ? $0 : nil }
+            : nil
         var temporalPass: (color: MTLTexture, depth: MTLTexture, motion: MTLTexture, output: MTLTexture)?
         var spatialPass: (color: MTLTexture, depth: MTLTexture, output: MTLTexture)?
         var usesBasicUpscale = false
         let metalFXMode = MetalFXModeSetting.renderMode
-        if metalFXMode != .off, resolutionScale < 0.985, blitPipelineState != nil {
+        if sceneFunction == nil, metalFXMode != .off, resolutionScale < 0.985, blitPipelineState != nil {
             // Definition is a manual, exact render scale. It must not silently
             // collapse below the value shown in the UI: doing so made a displayed
             // 75% setting render at 34%, while lowering the slider could produce no
@@ -1325,22 +1322,6 @@ final class ViewportRenderer {
                 spatialPass = (color, depth, color)
                 usesBasicUpscale = true
             }
-        }
-
-        // Sub-pixel projection jitter only applies on the temporal path (the
-        // scaler needs jittered samples to accumulate detail). Compute it before
-        // `writeUniforms` so `makeUniforms` can bake it into the projection.
-        if temporalPass != nil {
-            haltonIndex = haltonIndex &+ 1
-            let jx = haltonSample(haltonIndex, base: 2) - 0.5
-            let jy = haltonSample(haltonIndex, base: 3) - 0.5
-            currentJitterPixels = SIMD2<Float>(jx, jy)
-            let w = Float(max(temporalUpscaler.inputSize.width, 1))
-            let h = Float(max(temporalUpscaler.inputSize.height, 1))
-            currentJitterNDC = SIMD2<Float>(2.0 * jx / w, 2.0 * jy / h)
-        } else {
-            currentJitterPixels = .zero
-            currentJitterNDC = .zero
         }
 
         let inFlightWaitTraceState = RenderTrace.begin("InFlight Wait")
@@ -1409,7 +1390,7 @@ final class ViewportRenderer {
         // direct path keeps the inline derivative version in fragmentMain.
         let didUpscale = temporalPass != nil || spatialPass != nil
         publishUpscalerPath(
-            temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
+            sceneFunction != nil ? "Tiled" : temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
             appModel: appModel
         )
         #if os(iOS)
@@ -1452,10 +1433,12 @@ final class ViewportRenderer {
         // Single-frame upscales may antialias the rendered image before the
         // scaler reads it.
         let preUpscale = spatialPass.flatMap { planPreUpscale(scalerInput: $0.color) }
+        let jitterPixels = temporalPass != nil ? nextTemporalJitter() : .zero
         var blitParams = writeUniforms(
             to: uniformBuffer,
             appModel: appModel,
             frame: sceneFrame,
+            jitterPixels: jitterPixels,
             deferEdgeDetection: didUpscale,
             resolveUsesTaps: tapConvolution != nil
         )
@@ -1548,6 +1531,35 @@ final class ViewportRenderer {
         }
         #endif
 
+        // A scene-function formula is drawn by the tiled compute raymarcher
+        // from the same camera and scene values; the fragment pipeline, the
+        // upscalers and the output filters are not involved.
+        if let formula = sceneFunction {
+            if let ready = tiledSession.ready(for: formula) {
+                let frameUniforms = uniformBuffer.contents()
+                    .bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0
+                if tiledPass.encode(commandBuffer: commandBuffer,
+                                    destination: drawable.texture,
+                                    ready: ready,
+                                    boundsRadius: formula.sceneFunctionOptions.boundsRadius,
+                                    frame: frameUniforms,
+                                    renderScale: resolutionScale,
+                                    background: clearColor) {
+                    commandBuffer.present(drawable)
+                }
+            } else {
+                // Not compiled for this renderer yet: keep the last presented
+                // frame on screen and prepare it in the background.
+                tiledSession.recover(formula)
+            }
+            // This frame recorded nothing the next fragment frame may start from.
+            marchGuide.invalidate()
+            wasTemporalActive = false
+            // The completed handler above signals the in-flight gate.
+            commandBuffer.commit()
+            return
+        }
+
         guard let activePipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
             // Cannot happen after the top-of-frame guard, but keep the in-flight
             // gate balanced: the completed handler above signals on commit.
@@ -1591,7 +1603,7 @@ final class ViewportRenderer {
             // 3. MetalFX temporal upscale → full-resolution output. Reset history
             //    when temporal scaling has just (re)engaged.
             temporalUpscaler.encode(commandBuffer: commandBuffer,
-                                    jitterPixels: currentJitterPixels,
+                                    jitterPixels: jitterPixels,
                                     forceReset: !wasTemporalActive)
 
             // 4. Blit the upscaled output to the drawable.
@@ -1992,8 +2004,16 @@ final class ViewportRenderer {
         let box = customShaderBox
         let builder = specializedPipelineBuilder
         let device = self.device
+        let tiled = tiledSession
         // RenderSettings is @unchecked Sendable; it carries the composable
         return { formula in
+            if let formula, formula.usesSceneFunctionContract {
+                // Compiled into its own compute pipeline. Nothing is registered
+                // with RenderSettings: the frame finds it through the snapshot's
+                // formula definition.
+                try await tiled.prepare(formula)
+                return
+            }
             let prepared = try await box.activate(formula,
                                    surfaceEffect: renderSettings.surfaceEffect,
                                    device: device, builder: builder)
@@ -2007,7 +2027,14 @@ final class ViewportRenderer {
         let box = customShaderBox
         let builder = specializedPipelineBuilder
         let device = self.device
+        let tiled = tiledSession
         return { formula, surface in
+            if let formula, formula.usesSceneFunctionContract {
+                // The tiled raymarcher shades scene functions itself; a custom
+                // surface effect does not apply to them.
+                try await tiled.prepare(formula)
+                return
+            }
             let prepared = try await box.activate(formula?.isBundledConstructionPrimitive == true ? nil : formula,
                 surfaceEffect: surface, device: device, builder: builder)
             if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
@@ -2024,8 +2051,18 @@ final class ViewportRenderer {
         let cache = specializedPipelineCache
         let builder = specializedPipelineBuilder
         let device = self.device
+        let tiled = tiledSession
         return {
             let formula = await MainActor.run { appModel.activeEmbeddedFormula }
+            if let formula, formula.usesSceneFunctionContract {
+                tiled.evictAll()
+                do {
+                    try await tiled.prepare(formula)
+                    return "Recompiled '\(formula.name)' for the tiled raymarcher."
+                } catch {
+                    return "⚠️ Recompile of '\(formula.name)' failed: \(error.localizedDescription)"
+                }
+            }
             return await box.forceRecompile(formula: formula, device: device, cache: cache, builder: builder, renderSettings: appModel.renderSettings)
         }
     }
@@ -2038,7 +2075,12 @@ final class ViewportRenderer {
         let box = customShaderBox
         let device = self.device
         let builder = specializedPipelineBuilder
+        let tiled = tiledSession
         return { formula in
+            if formula.usesSceneFunctionContract {
+                try await tiled.prepare(formula)
+                return
+            }
             try await box.prewarm(formula,
                                   surfaceEffect: renderSettings.surfaceEffect,
                                   device: device,
@@ -2221,10 +2263,17 @@ final class ViewportRenderer {
         return frame
     }
 
+    private func nextTemporalJitter() -> SIMD2<Float> {
+        haltonIndex &+= 1
+        return SIMD2(haltonSample(haltonIndex, base: 2) - 0.5,
+                     haltonSample(haltonIndex, base: 3) - 0.5)
+    }
+
     @discardableResult
     private func writeUniforms(to buffer: MTLBuffer,
                                appModel: AppModel,
                                frame: EvaluatedSceneFrame,
+                               jitterPixels: SIMD2<Float> = .zero,
                                deferEdgeDetection: Bool = false,
                                resolveUsesTaps: Bool = false) -> ViewportBlitParams {
         let now = CACurrentMediaTime()
@@ -2245,6 +2294,7 @@ final class ViewportRenderer {
         // land at a run-dependent phase). nil in normal use and for perf frames.
         let effectiveElapsed = benchFixedTime ?? Float(max(0, frame.timestamp - startTime))
         var uniforms = makeUniforms(settings: snapshot,
+                                    jitterPixels: jitterPixels,
                                     elapsedTime: effectiveElapsed,
                                     deltaTime: Float(min(frame.deltaTime, 1.0 / 15.0)))
         let convolution = snapshot.convolutionEffect
@@ -2461,6 +2511,7 @@ final class ViewportRenderer {
     }
 
     private func makeUniforms(settings: RenderSettingsSnapshot,
+                              jitterPixels: SIMD2<Float>,
                               elapsedTime: Float,
                               deltaTime: Float) -> Uniforms {
         let smoothFactor = 1.0 - exp(-15.0 * deltaTime)
@@ -2520,9 +2571,9 @@ final class ViewportRenderer {
         // inverse uses the *jittered* view-projection (matching the jittered
         // depth); motion is measured from the *un-jittered* current/previous
         // view-projections so it carries pure geometric motion.
-        var jitteredProjection = projection
-        jitteredProjection.columns.2.x += currentJitterNDC.x
-        jitteredProjection.columns.2.y += currentJitterNDC.y
+        let jitteredProjection = RenderPrecompute.temporalProjection(
+            projection, jitterPixels: jitterPixels,
+            inputWidth: temporalUpscaler.inputSize.width, inputHeight: temporalUpscaler.inputSize.height)
         let viewProjNoJitter = projection * modelView
         let viewProjJittered = jitteredProjection * modelView
         motionPreviousViewProjNoJitter = hasPreviousMotionMatrices ? motionCurrentViewProjNoJitter : viewProjNoJitter

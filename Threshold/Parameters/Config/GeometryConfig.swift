@@ -111,6 +111,11 @@ struct GeometryConfig: Codable, Sendable {
     var fractalType: FractalModelType = .mandelbox
     var formulaParams: FormulaParams = FractalModelType.mandelbox.defaultFormulaParams()
 
+    /// Set only while decoding a retired Box-Fold Mandelbulb scene: the fold
+    /// limit its formula used. `SceneState` turns it into a Box Fold step and
+    /// clears it. Never encoded and not part of equality.
+    var retiredBoxFoldLimit: Float?
+
     // Core shape parameters
     var minDistance: Float = 0.8
     var fractalScale: Float = 2.8
@@ -168,13 +173,26 @@ struct GeometryConfig: Codable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         fractalType = try c.decodeIfPresent(FractalModelType.self, forKey: .fractalType) ?? .mandelbox
 
-        if let vals = try c.decodeIfPresent([Float].self, forKey: .formulaParamValues) {
+        let retired = RetiredMandelbulbVariant(peeking: c, forKey: .fractalType)
+        if var vals = try c.decodeIfPresent([Float].self, forKey: .formulaParamValues) {
+            if retired != .julia {
+                RetiredMandelbulbVariant.seedJuliaConstantIfUnset(&vals, type: fractalType)
+            }
             formulaParams = fractalType.defaultFormulaParams()
             for i in 0..<min(16, vals.count) {
                 FormulaCatalog.setParam(&formulaParams, index: i, value: vals[i])
             }
         } else {
             formulaParams = fractalType.defaultFormulaParams()
+        }
+        switch retired {
+        case .julia:
+            FormulaCatalog.setParam(&formulaParams, index: RetiredMandelbulbVariant.juliaParamIndex, value: 1)
+        case .boxFold:
+            retiredBoxFoldLimit = FormulaCatalog.getParam(
+                formulaParams, index: RetiredMandelbulbVariant.boxFoldLimitParamIndex)
+        case nil:
+            break
         }
 
         minDistance = try c.decodeIfPresent(Float.self, forKey: .minDistance) ?? 0.8

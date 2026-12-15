@@ -47,9 +47,7 @@ struct BuiltInFormulaStudioDraftTests {
             let source = try CustomShaderCompiler.synthesizeSource(fractal: draft, spaceWarp: nil)
             #expect(source.components(separatedBy: "float DE_\(draft.functionStem)_Dist(").count == 2)
             #expect(source.contains("#define THRESHOLD_SELECTED_FORMULA 1"))
-            if type == .boxFoldMandelbulb {
-                #expect(source.contains("float DE_Mandelbulb_Dist("))
-            } else if type != .kleinian {
+            if type != .kleinian {
                 #expect(!source.contains("float DE_Kleinian_Dist("))
             }
             let decoded = try JSONDecoder().decode(EmbeddedFormula.self, from: JSONEncoder().encode(draft))

@@ -33,7 +33,7 @@ struct MandelbulbPowerSpecializationTests {
             var params = type.defaultFormulaParams()
             FormulaCatalog.setParam(&params, index: 0, value: 8)
             let baked = FormulaCatalog.specializedMandelbulbPower(fractalType: type, formulaParams: params)
-            let isBulb = type == .mandelbulb || type == .mandelbulbJulia || type == .boxFoldMandelbulb
+            let isBulb = type == .mandelbulb
             #expect(baked == (isBulb ? 8 : nil), "\(type)")
             #expect(FormulaCatalog.bakesMandelbulbPower(type) == isBulb)
 

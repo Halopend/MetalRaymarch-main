@@ -35,7 +35,7 @@ struct TransformationEquationUnlockTests {
             [.sphereFold, .inversion, .shells, .compressionShells,
              .kaleidoscope, .circle, .scaleRepeat, .spiralRepeat, .pinchBulge],
             [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat],
-            [.coxeter, .icosahedralCut, .mandelboxStep, .juliaStep],
+            [.coxeter, .icosahedralCut, .mandelboxStep, .juliaStep, .mandelbulbStep],
         ])
         #expect(orderedKinds.count == SpaceWarpKind.allCases.count)
         #expect(Set(orderedKinds) == Set(SpaceWarpKind.allCases))

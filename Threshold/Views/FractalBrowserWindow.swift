@@ -118,7 +118,7 @@ enum FractalBrowserCatalog {
                             id: "mandelbulb-classic8",
                             name: "Classic Power 8",
                             summary: "Canonical lobed Mandelbulb form.",
-                            formulaOverrides: [(0, 8.0), (1, 4.0), (2, 1.0), (3, 0)],
+                            formulaOverrides: [(0, 8.0), (1, 4.0), (2, 1.0), (3, 0), (8, 0)],
                             targetFractalScale: 2.8,
                             externalURL: nil
                         ),
@@ -126,7 +126,7 @@ enum FractalBrowserCatalog {
                             id: "mandelbulb-round3",
                             name: "Rounded Power 3",
                             summary: "Softer bulb silhouette and broad lobes.",
-                            formulaOverrides: [(0, 3.0), (1, 4.0), (2, 1.0), (3, 0)],
+                            formulaOverrides: [(0, 3.0), (1, 4.0), (2, 1.0), (3, 0), (8, 0)],
                             targetFractalScale: 2.6,
                             externalURL: nil
                         ),
@@ -134,7 +134,7 @@ enum FractalBrowserCatalog {
                             id: "mandelbulb-spike16",
                             name: "Spiky Power 16",
                             summary: "Sharper spines and denser radial detail.",
-                            formulaOverrides: [(0, 16.0), (1, 6.0), (2, 1.0), (3, 0)],
+                            formulaOverrides: [(0, 16.0), (1, 6.0), (2, 1.0), (3, 0), (8, 0)],
                             targetFractalScale: 3.2,
                             externalURL: nil
                         ),
@@ -149,8 +149,7 @@ enum FractalBrowserCatalog {
                     ],
                     externalReferenceURL: "https://en.wikipedia.org/wiki/Mandelbulb"
                 ),
-                FractalTypeBrowserInfo(type: .quaternionJulia, subtitle: "4D Julia slice rendered in 3D", historicalInfo: "Quaternion Julia sets adapt complex dynamics into four dimensions and are often sampled as 3D slices.", variants: []),
-                FractalTypeBrowserInfo(type: .mandelbulbJulia, subtitle: "Julia-mode Mandelbulb with constant C offset", historicalInfo: "The Julia variant fixes a constant C and iterates from each spatial point, producing symmetric bulb forms.", variants: [])
+                FractalTypeBrowserInfo(type: .quaternionJulia, subtitle: "4D Julia slice rendered in 3D", historicalInfo: "Quaternion Julia sets adapt complex dynamics into four dimensions and are often sampled as 3D slices.", variants: [])
             ]
         ),
         FractalFamilyInfo(

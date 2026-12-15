@@ -38,6 +38,8 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         &uniforms.sceneFields,
         &uniforms.handField);
 
+    const bool warpedPrimitive = fractalType == FractalTypeConstructionPrimitive
+        && fractalParams.spaceWarpCount > 0;
     half3 col = half3(0.0h);
     float2 ret;
     OrbitCache hitCache = makeEmptyOrbitCache();
@@ -67,7 +69,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         } else {
             // Live fragment rendering keeps the authored iteration count at all
             // distances. A literal zero folds out the legacy LOD in this inline march.
-            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, SCENE_PARAM(uniforms, glowIntensity), fractalParams, lodIterations, time, fractalType, SCENE_PARAM(uniforms, formulaParams), int(SCENE_PARAM(uniforms, colorIterations)), boundingCullSphereRadius(SCENE_PARAM(uniforms, boundingSphereRadius), SCENE_PARAM(uniforms, boundingShapeType)), SCENE_PARAM(uniforms, boundingShapeCenter), SCENE_PARAM(uniforms, stepMultiplier), marchEndT, smartAdvance, SCENE_PARAM(uniforms, marchEpsilonScale), SCENE_PARAM(uniforms, precomputedFractal).deOmegaCap, SCENE_PARAM(uniforms, precomputedFractal).deHitThresholdScale, SCENE_PARAM(uniforms, precomputedFractal).deStartDistance, SCENE_PARAM(uniforms, coneMarchScale), marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist, warmStartT, guideFootprintPerDist);
+            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, SCENE_PARAM(uniforms, glowIntensity), fractalParams, lodIterations, time, fractalType, SCENE_PARAM(uniforms, formulaParams), int(SCENE_PARAM(uniforms, colorIterations)), boundingCullSphereRadius(SCENE_PARAM(uniforms, boundingSphereRadius), SCENE_PARAM(uniforms, boundingShapeType)), SCENE_PARAM(uniforms, boundingShapeCenter), SCENE_PARAM(uniforms, stepMultiplier), marchEndT, smartAdvance, SCENE_PARAM(uniforms, marchEpsilonScale), SCENE_PARAM(uniforms, precomputedFractal).deOmegaCap, SCENE_PARAM(uniforms, precomputedFractal).deHitThresholdScale, SCENE_PARAM(uniforms, precomputedFractal).deStartDistance, SCENE_PARAM(uniforms, coneMarchScale), marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist, warmStartT, guideFootprintPerDist, warpedPrimitive);
         }
     }
     if (guideSample != nullptr) {
@@ -123,7 +125,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     if (ret.x < kRayMissThreshold || edgeAA)
     {
         // Compute hit position and clip-space depth once (used for depth output and debug visualization)
-        float3 p = edgeAA ? sceneResult.edgePos : (marchOrigin + ret.x * marchDir);
+        float3 p = edgeAA ? sceneResult.edgePos : fma(marchDir, float3(ret.x), marchOrigin);
         float4 clipPos = uniforms.projectionMatrix * (uniforms.modelViewMatrix * float4(p, 1.0));
         float depth = encodeDepthFromClip(clipPos);
         output.depth = depth;
@@ -139,15 +141,19 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             col = half3(0.6h, 0.6h, 0.6h);
         } else {
         float3 nor = (benchAblate == 13) ? -marchDir
-                   : GetNormal(p, hitDist, fractalParams, lodIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), hitCache);
+                   : GetNormal(p, hitDist, fractalParams, lodIterations, fractalType,
+                               SCENE_PARAM(uniforms, formulaParams), hitCache, uniforms.pixelFootprintPerDist);
 
         // Scheme colour of the hit, evaluated once for whichever shading path
         // consumes it (a surface effect only when it asks for scene colours).
         const bool surfaceEffectActive = SCENE_PARAM(uniforms, surfaceEffect).mode != 0;
         half3 baseColor = half3(0.0h);
         if (surfaceEffectActive ? (SCENE_PARAM(uniforms, surfaceEffect).useSceneColors != 0) : (benchAblate != 11)) {
+            // The final folded point can jump across the primitive even between
+            // adjacent pixels. Normal mapping follows the visible surface.
             baseColor = ColourWithScheme(p, SCENE_PARAM(uniforms, colorMix), uniforms.colorScheme,
-                hitCache.trap, hitCache.trapIteration, hitCache.trapPosition, hitCache.iterationsUsed);
+                hitCache.trap, hitCache.trapIteration, hitCache.trapPosition, hitCache.iterationsUsed,
+                warpedPrimitive ? nor : normalize(hitCache.trapPosition));
         }
 
         if (surfaceEffectActive) {

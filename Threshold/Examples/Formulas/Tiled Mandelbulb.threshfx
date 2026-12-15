@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "formula": {
+    "schemaVersion": 2,
+    "kind": "fractal",
+    "id": "com.puppypower.threshold.sample.tiledmandelbulb",
+    "name": "Tiled Mandelbulb (Sample)",
+    "category": "Custom",
+    "author": "Threshold Sample",
+    "description": "A Mandelbulb written against the scene-function contract (shaderContract version 3): one sceneDE function, drawn by the tiled compute raymarcher in the Mac and iPad viewport.",
+    "functionStem": "sceneDE",
+    "metalSource": "// @param 0 \"Power\" default=8 min=2 max=12 step=0.1\n// @bounds 1.5\n// @stepScale 0.95\n\n// Scene-function contract: one distance estimate, drawn by the tiled raymarcher.\nfloat sceneDE(float3 p, constant float *params, int iterations, float time) {\n    const float power = params[0];\n    float3 z = p;\n    float dr = 1.0;\n    float r = length(z);\n\n    for (int i = 0; i < iterations; ++i) {\n        r = length(z);\n        if (r > 2.0 || r < 1e-5) break;\n\n        const float theta = atan2(length(z.xy), z.z) * power;\n        const float phi = atan2(z.y, z.x) * power;\n        const float rPow = pow(r, power - 1.0);\n        dr = rPow * power * dr + 1.0;\n\n        z = rPow * r * float3(sin(theta) * cos(phi),\n                              sin(theta) * sin(phi),\n                              cos(theta)) + p;\n    }\n    r = length(z);\n    return max(0.5 * log(max(r, 1e-5)) * r / dr, 1e-5);\n}\n\n// Optional: base colour at a hit point. Remove it to use the engine's palette.\nfloat3 sceneColor(float3 p, float3 normal, constant float *params, float time) {\n    const float shell = saturate(length(p) / 1.2);\n    const float3 inner = float3(0.95, 0.55, 0.20);\n    const float3 outer = float3(0.25, 0.55, 0.95);\n    return mix(inner, outer, shell) * (0.8 + 0.2 * normal.y);\n}\n",
+    "shaderContract": {
+      "version": 3,
+      "dependencies": [],
+      "sceneFunction": {
+        "boundsRadius": 1.5,
+        "stepScale": 0.95
+      }
+    },
+    "params": [
+      {
+        "index": 0,
+        "name": "Power",
+        "default": 8.0,
+        "min": 2.0,
+        "max": 12.0,
+        "step": 0.1
+      }
+    ],
+    "defaultIterations": 8,
+    "defaultColorIterations": 8,
+    "supportedEffectTags": []
+  }
+}

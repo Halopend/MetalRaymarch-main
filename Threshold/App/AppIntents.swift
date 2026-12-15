@@ -364,28 +364,24 @@ enum FractalTypeAppEnum: String, AppEnum {
     // keeps this list aligned with every selectable built-in type.
     case mandelbox
     case mandelbulb
-    case mandelbulbJulia
     case menger
     case quaternionJulia
     case octahedron
     case mengerSphere
     case theliPseudoKleinian
     case kleinian
-    case boxFoldMandelbulb
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Fractal Type"
 
     static let caseDisplayRepresentations: [FractalTypeAppEnum: DisplayRepresentation] = [
         .mandelbox: "Mandelbox",
         .mandelbulb: "Mandelbulb",
-        .mandelbulbJulia: "Mandelbulb Julia",
         .menger: "Menger Sponge",
         .quaternionJulia: "Quaternion Julia",
         .octahedron: "Octahedron",
         .mengerSphere: "Menger Sphere",
         .theliPseudoKleinian: "Theli Pseudo Kleinian",
         .kleinian: "Kleinian",
-        .boxFoldMandelbulb: "Box Fold Mandelbulb",
     ]
 
     /// Maps back to the engine enum by matching the shared codableString

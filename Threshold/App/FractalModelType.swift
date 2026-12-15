@@ -12,17 +12,18 @@ enum FractalModelType: Int32, CaseIterable {
     case mandelbox         = 0
     case mandelbulb        = 1
     case menger            = 2
-    case mandelbulbJulia   = 5
     case quaternionJulia   = 6
     case octahedron        = 11
     case mengerSphere      = 14
     case theliPseudoKleinian = 15
     case kleinian              = 17
-    case boxFoldMandelbulb     = 18
     /// Precompiled analytic seed used by the Transformations primitive menu.
     /// The selected primitive is carried in FormulaParams; saved scenes may also
     /// embed its source/attribution without requiring runtime Metal compilation.
     case constructionPrimitive = 23
+    // Note: rawValue 5 was `mandelbulbJulia` and 18 was `boxFoldMandelbulb`. Both
+    // decode to `.mandelbulb`; `RetiredMandelbulbVariant` restores what made
+    // them different (the Julia toggle, a Box Fold step).
     // Note: rawValue 20 was the removed `boxSphereFolder` type; old scenes that
     // encoded it decode to `.mandelbox` (see the Codable extension below).
     // Note: rawValue 21 is reserved for the legacy `mandelboxSphereProjection`
@@ -81,7 +82,7 @@ enum FractalModelType: Int32, CaseIterable {
         switch self {
         case .mandelbox, .menger, .octahedron, .mengerSphere:
             return DEMarchProfile(omegaCap: 1.6, hitThresholdScale: 1.0, startDistance: 0.05)
-        case .mandelbulb, .mandelbulbJulia, .boxFoldMandelbulb:
+        case .mandelbulb:
             return DEMarchProfile(omegaCap: 1.1, hitThresholdScale: 0.25, startDistance: 0.005)
         case .quaternionJulia:
             return DEMarchProfile(omegaCap: 1.1, hitThresholdScale: 1.0, startDistance: 0.05)
@@ -160,6 +161,14 @@ extension FractalModelType: Codable {
             self = .mandelbox
             return
         }
+        // Back-compat: Mandelbulb Julia and Box-Fold Mandelbulb are the
+        // Mandelbulb with its Julia toggle on and with a Box Fold step. The
+        // scene decoders that own the parameters and the transform stack apply
+        // that difference (see `RetiredMandelbulbVariant`).
+        if RetiredMandelbulbVariant(container) != nil {
+            self = .mandelbulb
+            return
+        }
         throw DecodingError.dataCorruptedError(
             in: container, debugDescription: "Invalid FractalModelType value")
     }
@@ -167,5 +176,75 @@ extension FractalModelType: Codable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(codableString)
+    }
+}
+
+// MARK: - Retired Mandelbulb variants
+
+/// Two former fractal types that were the Mandelbulb with one setting changed.
+/// Their saved type decodes to `.mandelbulb`; a decoder that also owns the
+/// formula parameters or the transform stack reads the original marker with
+/// this and restores the difference, so old scenes look the same.
+enum RetiredMandelbulbVariant: Equatable {
+    /// "mandelbulbJulia" (rawValue 5): Mandelbulb with params[8] (Julia) on.
+    case julia
+    /// "boxFoldMandelbulb" (rawValue 18): Mandelbulb evaluated behind one box
+    /// fold whose limit was params[3].
+    case boxFold
+
+    static let juliaParamIndex = 8
+    static let boxFoldLimitParamIndex = 3
+
+    init?(_ container: SingleValueDecodingContainer) {
+        if let name = try? container.decode(String.self) {
+            switch name {
+            case "mandelbulbJulia": self = .julia
+            case "boxFoldMandelbulb": self = .boxFold
+            default: return nil
+            }
+        } else if let raw = try? container.decode(Int32.self) {
+            switch raw {
+            case 5: self = .julia
+            case 18: self = .boxFold
+            default: return nil
+            }
+        } else {
+            return nil
+        }
+    }
+
+    /// Reads the marker under `key` without consuming the type itself.
+    init?<Key: CodingKey>(peeking container: KeyedDecodingContainer<Key>, forKey key: Key) {
+        guard container.contains(key),
+              let decoder = try? container.superDecoder(forKey: key),
+              let value = try? decoder.singleValueContainer(),
+              let variant = RetiredMandelbulbVariant(value)
+        else { return nil }
+        self = variant
+    }
+
+    /// Mandelbulb scenes saved before the Julia toggle existed carry a zero
+    /// constant, and Julia with C = 0 is a plain ball. While Julia is off and
+    /// C is untouched, give the scene the default constant so the toggle shows
+    /// a Julia bulb. The image does not change: C is unused until Julia is on.
+    static func seedJuliaConstantIfUnset(_ values: inout [Float], type: FractalModelType) {
+        guard type == .mandelbulb, values.count > 11,
+              values[juliaParamIndex] <= 0.5,
+              values[9] == 0, values[10] == 0, values[11] == 0
+        else { return }
+        values[9] = 0.2
+        values[10] = -0.15
+        values[11] = 0.35
+    }
+
+    /// The step that reproduces the retired type's fold. It goes last in the
+    /// stack: the old formula folded the point immediately before the bulb.
+    static func boxFoldStep(limit: Float) -> SpaceWarpOpValue {
+        var step = SpaceWarpOpValue(kind: .boxFold)
+        step.strength = 1
+        step.p1 = max(abs(limit), 0.01)
+        step.p2 = 0
+        step.axis = SIMD3<Float>(1, 1, 1)
+        return step
     }
 }

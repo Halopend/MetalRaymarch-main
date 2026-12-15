@@ -98,6 +98,11 @@ struct SceneState: Codable, Equatable {
         // input, and everything downstream (the Transformations editor above all)
         // assumes one groupID names one contiguous run.
         space.warpStack = space.warpStack.normalizingGroupContiguity()
+        // A retired Box-Fold Mandelbulb scene is the Mandelbulb plus this step.
+        if let limit = geometry.retiredBoxFoldLimit {
+            geometry.retiredBoxFoldLimit = nil
+            space.warpStack.append(RetiredMandelbulbVariant.boxFoldStep(limit: limit))
+        }
         motion = (try? c.decodeIfPresent(SceneMotionState.self, forKey: .motion)) ?? SceneMotionState()
         presentation = (try? c.decodeIfPresent(ScenePresentationState.self, forKey: .presentation)) ?? ScenePresentationState()
     }
@@ -671,6 +676,27 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         // trusted to keep one groupID contiguous (see `normalizingGroupContiguity`).
         spaceWarpOps = try container.decodeIfPresent([SpaceWarpOpValue].self, forKey: .spaceWarpOps)?
             .normalizingGroupContiguity()
+
+        // Retired Mandelbulb variants in the flat layer: the type decoded to
+        // `.mandelbulb`; restore the Julia toggle or the fold step here.
+        switch RetiredMandelbulbVariant(peeking: container, forKey: .fractalType) {
+        case .julia:
+            if var vals = formulaParamValues, vals.count > RetiredMandelbulbVariant.juliaParamIndex {
+                vals[RetiredMandelbulbVariant.juliaParamIndex] = 1
+                formulaParamValues = vals
+            }
+        case .boxFold:
+            if let vals = formulaParamValues, vals.count > RetiredMandelbulbVariant.boxFoldLimitParamIndex {
+                let limit = vals[RetiredMandelbulbVariant.boxFoldLimitParamIndex]
+                spaceWarpOps = (spaceWarpOps ?? []) + [RetiredMandelbulbVariant.boxFoldStep(limit: limit)]
+            }
+            fallthrough
+        case nil:
+            if var vals = formulaParamValues {
+                RetiredMandelbulbVariant.seedJuliaConstantIfUnset(&vals, type: fractalType)
+                formulaParamValues = vals
+            }
+        }
 
         // Legacy "mandelboxSphereProjection" migration: the dedicated MSP type read
         // the projection blend/radius from formula params[4]/[5] and always projected.

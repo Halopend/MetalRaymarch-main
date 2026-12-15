@@ -40,7 +40,6 @@
 #include "MengerSphere/MengerSphere.h"
 #include "TheliPseudoKleinian/TheliPseudoKleinian.h"
 #include "Kleinian/Kleinian.h"
-#include "BoxFoldMandelbulb/BoxFoldMandelbulb.h"
 
 namespace BundledFormulas {
 #include "Mandelbox/Mandelbox.h"
@@ -114,7 +113,7 @@ FORCE_INLINE float DE_ConstructionPrimitive_Dist(float3 pos, FormulaParams fp,
                                                   float3x3 rot, int iterations) {
     (void)iterations;
     float3 p = hasRot1Precomputed(fp) ? (rot * pos) : pos;
-    int kind = clamp(int(round(fp.params[0])), 0, 12);
+    int kind = clamp(int(round(fp.params[0])), 0, 13);
     float primary = max(fp.params[1], 0.001f);
     float secondary = max(fp.params[2], 0.0f);
 
@@ -168,6 +167,13 @@ FORCE_INLINE float DE_ConstructionPrimitive_Dist(float3 pos, FormulaParams fp,
     if (kind == 12) { // dodecahedron, Bounding-compatible radius
         return DE_ConstructionDodecahedron_Dist(p, primary);
     }
+    if (kind == 13) { // Bulb Seed: the Mandelbulb's escape potential, 0.5·r·ln(r / R)
+        // Not a distance on its own: divided by the derivative that repeated
+        // Mandelbulb Steps accumulate, it is the Mandelbulb distance estimate.
+        // Negative inside radius R, like the formula for an orbit that stayed in.
+        float r = max(length(p), 1e-6f);
+        return 0.5f * r * log(r / primary);
+    }
     // Sphere and the larger Mandelbox terminal sphere share the same SDF.
     return length(p) - primary;
 }
@@ -191,7 +197,6 @@ FORCE_INLINE float FractalDE_Dispatch(float3 pos, int fractalType, FormulaParams
     switch (fractalType) {
 #ifndef THRESHOLD_SELECTED_FORMULA
         case FractalTypeMandelbulb:
-        case FractalTypeMandelbulbJulia:
             return DE_Mandelbulb_Dist(pos, fp, fp.rotMatrix1, iterations);
         case FractalTypeMenger:
             return DE_Menger_Dist(pos, fp, fp.rotMatrix1, iterations);
@@ -205,8 +210,6 @@ FORCE_INLINE float FractalDE_Dispatch(float3 pos, int fractalType, FormulaParams
             return DE_TheliPseudoKleinian_Dist(pos, fp, fp.rotMatrix1, iterations);
         case FractalTypeKleinian:
             return DE_Kleinian_Dist(pos, fp, fp.rotMatrix1, iterations);
-        case FractalTypeBoxFoldMandelbulb:
-            return DE_BoxFoldMandelbulb_Dist(pos, fp, fp.rotMatrix1, iterations);
         case FractalTypeConstructionPrimitive:
             return DE_ConstructionPrimitive_Dist(pos, fp, fp.rotMatrix1, iterations);
 #endif
@@ -225,7 +228,6 @@ FORCE_INLINE float FractalDE_WithOrbit(float3 pos, int fractalType, FormulaParam
     switch (fractalType) {
 #ifndef THRESHOLD_SELECTED_FORMULA
         case FractalTypeMandelbulb:
-        case FractalTypeMandelbulbJulia:
             return DE_Mandelbulb(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
         case FractalTypeMenger:
             return DE_Menger(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
@@ -239,8 +241,6 @@ FORCE_INLINE float FractalDE_WithOrbit(float3 pos, int fractalType, FormulaParam
             return DE_TheliPseudoKleinian(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
         case FractalTypeKleinian:
             return DE_Kleinian(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
-        case FractalTypeBoxFoldMandelbulb:
-            return DE_BoxFoldMandelbulb(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
         case FractalTypeConstructionPrimitive:
             return DE_ConstructionPrimitive(pos, fp, fp.rotMatrix1, iterations, colorIterations, orbit);
 #endif

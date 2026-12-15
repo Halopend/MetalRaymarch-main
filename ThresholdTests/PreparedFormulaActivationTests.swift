@@ -185,8 +185,8 @@ struct PreparedFormulaActivationTests {
     @Test("Fragment profile preserves formula entry points without compute kernels")
     func fragmentProfileCompiles() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
-        let formula = try #require(EmbeddedFormula.studioDraft(for: .boxFoldMandelbulb,
-            parameterValues: FractalModelType.boxFoldMandelbulb.defaultFormulaParams(), mandelboxScale: 2.8))
+        let formula = try #require(EmbeddedFormula.studioDraft(for: .kleinian,
+            parameterValues: FractalModelType.kleinian.defaultFormulaParams(), mandelboxScale: 2.8))
         let compiler = CustomShaderCompiler(device: device, profile: .fragment)
         let library = try await compiler.library(forFractal: formula, spaceWarp: nil)
         #expect(library.functionNames.contains("fragmentShaderMono"))

@@ -27,7 +27,7 @@ enum EffectTag: String, Codable, CaseIterable {
     case linearRail       = "LNR"       // Straight-axis position cycling — universal
     case polarRotation    = "POL"       // Polar/spherical rotation animation — Mandelbulb, Quaternion Julia
     case beatFlash        = "BTF"       // Music-driven edge flash — universal (requires audio)
-    case juliaDrift       = "JLD"       // Animated Julia C drift — Mandelbulb Julia only
+    case juliaDrift       = "JLD"       // Animated Julia C drift — Mandelbulb with Julia on
 
     var displayName: String {
         switch self {
@@ -950,7 +950,7 @@ enum PolarRotationDirection: String, Codable, CaseIterable, Equatable {
 
 /// Julia C drift effect — slowly orbits the Julia C vector (params 9-11) around
 /// the diagonal axis (1,1,1)/√3, causing the fractal shape to morph continuously.
-/// Only meaningful for mandelbulbJulia.
+/// Only meaningful for the Mandelbulb with its Julia toggle on.
 struct JuliaDriftEffect: LightingEffect {
     var enabled: Bool = false
     var speed: Float = 0.1          // Orbit speed (0–1)

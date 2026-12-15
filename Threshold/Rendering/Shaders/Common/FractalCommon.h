@@ -669,6 +669,48 @@ FORCE_INLINE float warpJuliaStepDEScale(float3 p, SpaceWarpOp op) {
     return warpJuliaStep(p, op, 1.0f).deScale;
 }
 
+// ── Mandelbulb Step (27) ────────────────────────────────────────────────────
+// One pass of the Mandelbulb recurrence, z' = zⁿ + c, in the White/Nylander
+// triplex form with the latitude measured from the XY plane (the convention of
+// Formulas/Mandelbulb/Mandelbulb.h). c is the ORIGINAL point p0, so like the
+// Mandelbox Step this op needs the stack or group input; in Julia mode c is the
+// constant in the axis fields instead.
+// strength = power n, p1 = bailout², p2 > 0.5 = Julia, axis = Julia constant.
+// A point past the bailout is left alone: a repeat group runs every pass, and
+// raising an escaped point to the power again overflows within a few passes.
+// The derivative follows dr' = n·rⁿ⁻¹·dr + dr₀ (no + dr₀ in Julia mode).
+// Over the Bulb Seed primitive (0.5·r·ln r) the stack's seed / dr is then the
+// Mandelbulb's own distance estimate. A point that was already outside the
+// bailout when it arrived still has dr = dr₀, where 0.5·r·ln r overestimates
+// the distance to the bulb; its divisor is raised so the result is at most
+// r − 0.9·bailout, the far-field cap the formula applies.
+FORCE_INLINE SpaceTransform warpMandelbulbStep(float3 p, float3 p0, float deScale, float originDE,
+                                               SpaceWarpOp op) {
+    SpaceTransform r;
+    r.point = p;
+    r.deScale = deScale;
+    float r2 = dot(p, p);
+    if (r2 > op.p1) {
+        if (deScale <= originDE) {
+            float radius = sqrt(r2);
+            float seed = 0.5f * radius * log(radius);
+            r.deScale = deScale * max(1.0f, seed / max(radius - 0.9f * sqrt(op.p1), 1e-4f));
+        }
+        return r;
+    }
+    float power = op.strength;
+    float radius = sqrt(r2);
+    float rn1 = pow(radius, power - 1.0f);
+    float cosTheta, cosPhi;
+    float sinTheta = sincos(asin(clamp(p.z / max(radius, 1e-12f), -1.0f, 1.0f)) * power, cosTheta);
+    float sinPhi = sincos(atan2(p.y, p.x) * power, cosPhi);
+    bool julia = op.p2 > 0.5f;
+    float3 c = julia ? float3(op.axisX, op.axisY, op.axisZ) : p0;
+    r.point = (rn1 * radius) * float3(cosTheta * cosPhi, cosTheta * sinPhi, sinTheta) + c;
+    r.deScale = max(fma(deScale, power * rn1, julia ? 0.0f : originDE), 1e-3f);
+    return r;
+}
+
 FORCE_INLINE SpaceTransform warpPinchBulge(float3 p, SpaceWarpOp op, float deScale) { // 25
     float3 q = p - float3(op.axisX, op.axisY, op.axisZ);
     float t = max(0.0f, 1.0f - length(q) / op.p1);
@@ -738,6 +780,7 @@ FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
         case 24: return WARP_HAS(24) ? warpJuliaStep(p, op) : p;
         case 25: return WARP_HAS(25) ? warpPinchBulge(p, op) : p;
         case 26: return WARP_HAS(26) ? warpHelicalRepeat(p, op) : p;
+        case 27: return WARP_HAS(27) ? warpMandelbulbStep(p, stackOrigin, 1.0f, 1.0f, op).point : p;
     }
 }
 // Conservative DE divisor for one op (radial / scaling warps stretch distance;
@@ -766,6 +809,8 @@ FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
 // Mandelbox recurrence has the standard derivative +1 term and is special-cased.
 FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, SpaceWarpOp op) {
     if (WARP_HAS(17) && warpOpType(op) == 17) return warpMandelboxDEUpdate(p, currentDE, originDE, op);
+    // The divisor does not depend on the origin point, only on its derivative.
+    if (WARP_HAS(27) && warpOpType(op) == 27) return warpMandelbulbStep(p, p, currentDE, originDE, op).deScale;
     return currentDE * warpOpDEScale(p, op);
 }
 
@@ -901,6 +946,7 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
         case 24: return WARP_HAS(24) ? warpJuliaStep(p, op, r.deScale) : r;
         case 25: return WARP_HAS(25) ? warpPinchBulge(p, op, r.deScale) : r;
         case 26: if (WARP_HAS(26)) r.point = warpHelicalRepeat(p, op); return r;
+        case 27: return WARP_HAS(27) ? warpMandelbulbStep(p, origin, input.deScale, originDE, op) : r;
         case 19:
             if (!WARP_HAS(19)) return r;
             r.deScale *= warpCompressionShellsDEScale(p, op);
@@ -1908,10 +1954,9 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
     }
 #endif
     // Formula DEs do not support Mandelbox-style fractional interpolation yet.
-    // For Mandelbulb/MandelbulbJulia, rounding up keeps the coarse pass
+    // For the Mandelbulb, rounding up keeps the coarse pass
     // conservative and avoids underestimating surface complexity near the front shell.
-    bool isMB = (type == FractalTypeMandelbulb || type == FractalTypeMandelbulbJulia ||
-                 type == FractalTypeBoxFoldMandelbulb);
+    bool isMB = type == FractalTypeMandelbulb;
     int loopCount = max(isMB
                         ? int(ceil(fractionalIterations))
                         : int(fractionalIterations), 1);

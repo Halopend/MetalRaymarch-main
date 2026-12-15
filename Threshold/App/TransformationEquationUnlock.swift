@@ -52,6 +52,7 @@ struct TransformationLessonID: RawRepresentable, Hashable, Codable, Comparable {
         case .juliaStep: slug = "julia-step"
         case .pinchBulge: slug = "pinch-bulge"
         case .helicalRepeat: slug = "helical-repeat"
+        case .mandelbulbStep: slug = "mandelbulb-step"
         }
         return TransformationLessonID(rawValue: "core.\(slug)")
     }
@@ -85,6 +86,7 @@ enum TransformationEquationCatalog {
         .coxeter, .planeFold, .mengerFold, .tiling,
         .scale, .offsetFold, .mandelboxStep, .icosahedralCut,
         .rotate, .translate, .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
+        .mandelbulbStep,
     ] as [SpaceWarpKind]).map { kind in TransformationEquationLesson(id: .core(kind), kind: kind) }
 }
 
@@ -179,7 +181,7 @@ enum TransformationEducationPath {
             numeral: "V",
             title: "Systems & Recurrence",
             subtitle: "Assemble reflection systems and repeat fractal steps.",
-            kinds: [.coxeter, .icosahedralCut, .mandelboxStep, .juliaStep],
+            kinds: [.coxeter, .icosahedralCut, .mandelboxStep, .juliaStep, .mandelbulbStep],
             requiredToAdvance: nil
         ),
     ]

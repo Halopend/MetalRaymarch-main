@@ -42,8 +42,8 @@ struct FormulaEditorModelTests {
 
     @Test("Editing preserves the portable contract, capabilities and attribution")
     func preservesFormulaDefinition() throws {
-        var original = try #require(EmbeddedFormula.studioDraft(for: .boxFoldMandelbulb,
-            parameterValues: FractalModelType.boxFoldMandelbulb.defaultFormulaParams(), mandelboxScale: 2.8))
+        var original = try #require(EmbeddedFormula.studioDraft(for: .kleinian,
+            parameterValues: FractalModelType.kleinian.defaultFormulaParams(), mandelboxScale: 2.8))
         original.defaultIterations = 12
         let model = FormulaEditorModel()
         model.load(original)

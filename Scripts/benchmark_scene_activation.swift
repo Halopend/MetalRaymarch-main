@@ -16,7 +16,7 @@ guard let device = MTLCreateSystemDefaultDevice() else {
     exit(2)
 }
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-let fixture = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "box-fold-mandelbulb"
+let fixture = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "kleinian"
 let rounds = CommandLine.arguments.count > 3 ? Int(CommandLine.arguments[3])! : 3
 let sourceURL = root.appendingPathComponent(fixture, isDirectory: true)
     .appendingPathComponent("fragment-explicit.metal")
@@ -79,7 +79,7 @@ for round in 0..<rounds {
     // Identical per-round numerical source; distinct across rounds.
     let salt = String(format: "%.9ff", Double.random(in: 0.00001...0.0009))
     let source = baseSource.replacingOccurrences(of: "THRESHOLD_BENCHMARK_SALT", with: salt)
-        .replacingOccurrences(of: "benchmark.box-fold-mandelbulb", with: "benchmark.box-fold-mandelbulb.\(nonce).\(round)")
+        .replacingOccurrences(of: "benchmark.\(fixture)", with: "benchmark.\(fixture).\(nonce).\(round)")
     for variant in variants {
         let libraryStart = ProcessInfo.processInfo.systemUptime
         let lib = try device.makeLibrary(source: source, options: MTLCompileOptions())

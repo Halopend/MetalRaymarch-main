@@ -29,6 +29,7 @@ enum CustomShaderCompilerError: Error, CustomStringConvertible {
     case missingDispatchMarker(String)
     case metalCompileFailed(formula: String, detail: String)
     case libraryUnavailable
+    case sceneFunctionNotSupported(String)
 
     var description: String {
         switch self {
@@ -38,6 +39,8 @@ enum CustomShaderCompilerError: Error, CustomStringConvertible {
             return "Custom shader '\(name)' failed to compile: \(detail)"
         case .libraryUnavailable:
             return "Custom shader library is unavailable (compiler not initialised)."
+        case .sceneFunctionNotSupported(let name):
+            return "'\(name)' uses the scene-function contract, which this renderer cannot draw. It renders in the Mac and iPad viewport."
         }
     }
 }
@@ -262,6 +265,12 @@ actor CustomShaderCompiler {
     /// injected at `// __CUSTOM_SPACE_WARP__`. Either may be nil (the corresponding
     /// markers keep their built-in defaults).
     static func synthesizeSource(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, profile: Profile = .full, surface: EmbeddedFormula? = nil) throws -> String {
+        // A scene function has no DE_<stem> pair to dispatch to; the tiled
+        // raymarcher compiles it (TiledRaymarchCompiler). Fail here with a
+        // clear reason instead of a compile log about missing functions.
+        if let fractal, fractal.usesSceneFunctionContract {
+            throw CustomShaderCompilerError.sceneFunctionNotSupported(fractal.name)
+        }
         // The pieces preceding the user's DE source come from ONE helper shared
         // with `fractalUserSourceStartLine`, so compile-log line mapping can
         // never drift from the actual layout.

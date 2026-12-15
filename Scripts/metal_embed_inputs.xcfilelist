@@ -11,7 +11,6 @@ $(SRCROOT)/Threshold/Formulas/Octahedron/Octahedron.h
 $(SRCROOT)/Threshold/Formulas/MengerSphere/MengerSphere.h
 $(SRCROOT)/Threshold/Formulas/TheliPseudoKleinian/TheliPseudoKleinian.h
 $(SRCROOT)/Threshold/Formulas/Kleinian/Kleinian.h
-$(SRCROOT)/Threshold/Formulas/BoxFoldMandelbulb/BoxFoldMandelbulb.h
 $(SRCROOT)/Threshold/Rendering/Shaders.metal
 $(SRCROOT)/Scripts/expand_metal_source.py
 $(SRCROOT)/Threshold/Rendering/Shaders/Common/Color.h
@@ -32,4 +31,5 @@ $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/SceneRaymarch.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/VertexShaders.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Temporal/MarchGuide.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Temporal/MotionVectors.h
+$(SRCROOT)/Threshold/Rendering/Shaders/Tiled/TiledRaymarcher.h
 $(SRCROOT)/Threshold/Formulas/Mandelbox/Mandelbox.h

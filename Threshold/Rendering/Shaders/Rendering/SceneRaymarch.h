@@ -152,6 +152,24 @@ FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, flo
                       + 2.0f * footprintPerDist);
 }
 
+// Shade the crossing of h(t) - tolerance(t), instead of whichever point
+// happened to land below tolerance first. This keeps the depth and cached
+// orbit together as the guide or the camera changes the sampling phase.
+FORCE_INLINE float interpolateMarchHit(float t, float h, float threshold,
+                                      float incomingStep, float previousH,
+                                      float slope, float floorTerm, float coneScale)
+{
+    // The first sample and a retreat after a rejected overstep have no bracket.
+    if (incomingStep <= 0.0f) return t;
+    float previousT = t - incomingStep;
+    float previousThreshold = max(fma(previousT, slope, floorTerm), coneScale * previousT);
+    float outside = previousH - previousThreshold;
+    if (outside < 0.0f) return t;
+    float inside = threshold - h;  // strictly positive on an accepted hit
+    // A discontinuous fold can jump far into the object. Keep the correction local.
+    return t - min(incomingStep * (inside / (outside + inside)), 2.0f * threshold);
+}
+
 // Raymarch that caches orbit state on hit for reuse in normals/colors.
 // deOmegaCap / deHitThresholdScale / deStartDistance are the formula-declared
 // march profile (see the DE MARCH PROFILE note) — the march is type-blind.
@@ -159,7 +177,7 @@ FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, flo
 // warmStartT > 0 is a distance the march guide vouches is open along this ray.
 // guideFootprintPerDist > 0 replaces pixelFootprintPerDist in the guide band
 // where the rays that record are spaced wider than a pixel (foveated periphery).
-FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, float warmStartT = -1.0f, float guideFootprintPerDist = -1.0f)
+FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, float warmStartT = -1.0f, float guideFootprintPerDist = -1.0f, bool refineHit = false)
 {
     SceneResult result;
     result.cache = makeEmptyOrbitCache();
@@ -292,12 +310,16 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
             openT = inBand ? openT : t;
 
+            const float incomingStep = stepLen, previousH = prevH;
             bool sorFail = smartAdvance
                 ? smartStepUpdate(h, smartCap, gaveUp, prevH, stepLen)
                 : relaxedStepUpdate(h, omega, prevH, stepLen);
 
             if(UNLIKELY(h < threshold) && !sorFail)
             {
+                if (refineHit)
+                    t = interpolateMarchHit(t, h, threshold, incomingStep, previousH,
+                                            thresholdSlope, thresholdFloor, coneMarchScale);
                 hit = true;
                 hitStep = j;
                 break;
@@ -358,12 +380,16 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
             openT = inBand ? openT : t;
 
+            const float incomingStep = stepLen, previousH = prevH;
             bool sorFail = smartAdvance
                 ? smartStepUpdate(h, smartCap, gaveUp, prevH, stepLen)
                 : relaxedStepUpdate(h, omega, prevH, stepLen);
 
             if(UNLIKELY(h < threshold) && !sorFail)
             {
+                if (refineHit)
+                    t = interpolateMarchHit(t, h, threshold, incomingStep, previousH,
+                                            thresholdSlope, thresholdFloor, coneMarchScale);
                 hit = true;
                 hitStep = j;
                 break;

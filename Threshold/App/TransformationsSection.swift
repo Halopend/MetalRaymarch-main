@@ -275,7 +275,7 @@ struct TransformationsSection: View {
             transformationsHeader
 
             if isCreatingGroup {
-                Label("Select two or more adjacent transformations, then choose Create Group.",
+                Label("Select one transformation, or several adjacent ones, then choose Create Group.",
                       systemImage: "cursorarrow.click.2")
                     .font(.caption2)
                     .foregroundStyle(canCreateSelectedGroup ? .indigo : .secondary)
@@ -442,10 +442,10 @@ struct TransformationsSection: View {
             }
             .buttonStyle(.borderless)
             .transformationActionHitTarget()
-            .disabled(ops.filter {
+            .disabled(!ops.contains {
                 $0.groupID == nil && isOpRevealed($0)
-            }.count < 2)
-            .help("Select adjacent transformations and place them in an iterated group")
+            })
+            .help("Place one transformation, or several adjacent ones, in a group that repeats")
         }
     }
 
@@ -1576,7 +1576,9 @@ struct TransformationsSection: View {
 
     private var canCreateSelectedGroup: Bool {
         let indices = selectedGroupIndices
-        guard indices.count >= 2,
+        // One step is a valid group: repeating a single recurrence step (a
+        // Mandelbulb Step, say) is the point of the pass count.
+        guard !indices.isEmpty,
               indices.allSatisfy({ ops[$0].groupID == nil }),
               indices.allSatisfy({ isOpRevealed(ops[$0]) }),
               let first = indices.first,
@@ -1585,9 +1587,9 @@ struct TransformationsSection: View {
     }
 
     private func beginGroupCreation() {
-        guard ops.filter({
+        guard ops.contains(where: {
             $0.groupID == nil && isOpRevealed($0)
-        }).count >= 2 else { return }
+        }) else { return }
         groupSelection.removeAll()
         isCreatingGroup = true
     }
@@ -1655,9 +1657,10 @@ struct TransformationsSection: View {
     //
     // The handle on each card (and on each group header) drags that unit; dropping
     // it on another card puts it in that card's place — after it when moving down,
-    // before it when moving up. Top-level units are ungrouped ops or whole groups,
-    // so groups always stay contiguous; a child transformation only reorders
-    // inside its own group. The chevron buttons remain for keyboard / VoiceOver.
+    // before it when moving up. Dropping a step on a step inside a group puts it
+    // in that group; dropping a grouped step on a card outside its group takes
+    // it out (see `reorderPlan`). Groups always stay contiguous. The chevron
+    // buttons remain for keyboard / VoiceOver and move within a container only.
 
     @ViewBuilder
     private func reorderHandle(payload: TransformReorderPayload, subject: String) -> some View {
@@ -1692,83 +1695,93 @@ struct TransformationsSection: View {
     /// The committed stack with the dragged unit moved into `targetID`'s place,
     /// or nil when that drop is rejected.
     private func reorderedStack(_ payload: TransformReorderPayload, onto targetID: UUID) -> [SpaceWarpOpValue]? {
+        reorderPlan(payload, onto: targetID)?.stack
+    }
+
+    /// Where the dragged unit would land if dropped on `targetID`'s card, without
+    /// mutating. The gap opens on the landing unit: the target step, or the whole
+    /// group when the drop lands beside a group. nil = the drop would be rejected.
+    private func reorderGap(for payload: TransformReorderPayload, over targetID: UUID) -> TransformReorderGap? {
+        reorderPlan(payload, onto: targetID)?.gap
+    }
+
+    private struct ReorderPlan {
+        let stack: [SpaceWarpOpValue]
+        let gap: TransformReorderGap
+    }
+
+    /// One rule set for the drop and for the gap that previews it.
+    ///
+    /// - A step dropped on a step INSIDE a group takes that step's place and
+    ///   joins its group, whether it came from the top level, from the same
+    ///   group (a plain reorder) or from another group.
+    /// - A step dropped on an ungrouped card, or on a group's own card, lands
+    ///   beside that unit at the top level. A grouped step leaves its group that
+    ///   way; dropping it on its own group's card is rejected.
+    /// - A whole group only moves beside other top-level units.
+    ///
+    /// Every case keeps each group one contiguous run. `targetID` is an op's id
+    /// or, for a group card, the group's id.
+    private func reorderPlan(_ payload: TransformReorderPayload, onto targetID: UUID) -> ReorderPlan? {
         var arr = cache.spaceWarpStack
         guard let targetIndex = arr.firstIndex(where: {
             $0.id == targetID || $0.groupID == targetID
         }) else { return nil }
 
         let source: Range<Int>
+        var leavesGroup = false
         switch payload {
         case .op(let id):
             guard let index = arr.firstIndex(where: { $0.id == id }) else { return nil }
-            if let groupID = arr[index].groupID {
-                // A child: only reorders among its own group's children.
-                guard arr[targetIndex].id == targetID,
-                      arr[targetIndex].groupID == groupID,
-                      index != targetIndex,
+            let target = arr[targetIndex]
+            if target.id == targetID, let groupID = target.groupID {
+                // Onto a step inside a group: join (or stay in) that group.
+                guard index != targetIndex,
                       isOpRevealed(arr[index]),
-                      isOpRevealed(arr[targetIndex]) else { return nil }
-                let moving = arr.remove(at: index)
+                      arr.allSatisfy({ $0.groupID != groupID || isOpRevealed($0) }) else { return nil }
+                var moving = arr.remove(at: index)
+                moving.groupID = groupID
+                moving.groupIterations = target.groupIterations
+                moving.groupMode = target.groupMode
+                moving.groupName = target.groupName
+                // The target's index was taken before the removal, so this is
+                // after it when moving down and before it when moving up.
                 arr.insert(moving, at: targetIndex)
-                return arr
+                return ReorderPlan(stack: arr,
+                                   gap: TransformReorderGap(key: targetID,
+                                                            edge: index < targetIndex ? .bottom : .top))
             }
             source = index..<(index + 1)
+            leavesGroup = arr[index].groupID != nil
         case .group(let groupID):
             guard let index = arr.firstIndex(where: { $0.groupID == groupID }) else { return nil }
             source = unitRange(containing: index, in: arr)
         }
 
-        // A top-level unit dropped anywhere on a group (its card or a child card)
-        // lands relative to the whole group.
+        // Beside a top-level unit: an ungrouped card or a whole group.
         let target = unitRange(containing: targetIndex, in: arr)
-        guard target != source,
+        guard !target.contains(source.lowerBound),
               source.allSatisfy({ isOpRevealed(arr[$0]) }),
               target.allSatisfy({ isOpRevealed(arr[$0]) }) else { return nil }
+        let first = arr[target.lowerBound]
+        let gap = TransformReorderGap(key: first.groupID ?? first.id,
+                                      edge: source.lowerBound < target.lowerBound ? .bottom : .top)
 
-        let moving = Array(arr[source])
+        var moving = Array(arr[source])
+        if leavesGroup {
+            for index in moving.indices {
+                moving[index].groupID = nil
+                moving[index].groupIterations = nil
+                moving[index].groupMode = nil
+                moving[index].groupName = nil
+            }
+        }
         arr.removeSubrange(source)
         let insertion = source.lowerBound < target.lowerBound
             ? target.upperBound - source.count   // moving down: after the target
             : target.lowerBound                  // moving up: before the target
         arr.insert(contentsOf: moving, at: insertion)
-        return arr
-    }
-
-    /// Where the dragged unit would land if dropped on `targetID`'s card — the
-    /// same rules as `dropTransform`, without mutating. The gap opens on the
-    /// landing unit: the target op, or the whole group when a top-level unit is
-    /// over any part of a group. nil = the drop would be rejected.
-    private func reorderGap(for payload: TransformReorderPayload, over targetID: UUID) -> TransformReorderGap? {
-        let arr = cache.spaceWarpStack
-        guard let targetIndex = arr.firstIndex(where: {
-            $0.id == targetID || $0.groupID == targetID
-        }) else { return nil }
-
-        let source: Range<Int>
-        switch payload {
-        case .op(let id):
-            guard let index = arr.firstIndex(where: { $0.id == id }) else { return nil }
-            if let groupID = arr[index].groupID {
-                guard arr[targetIndex].id == targetID,
-                      arr[targetIndex].groupID == groupID,
-                      index != targetIndex,
-                      isOpRevealed(arr[index]),
-                      isOpRevealed(arr[targetIndex]) else { return nil }
-                return TransformReorderGap(key: targetID, edge: index < targetIndex ? .bottom : .top)
-            }
-            source = index..<(index + 1)
-        case .group(let groupID):
-            guard let index = arr.firstIndex(where: { $0.groupID == groupID }) else { return nil }
-            source = unitRange(containing: index, in: arr)
-        }
-
-        let target = unitRange(containing: targetIndex, in: arr)
-        guard target != source,
-              source.allSatisfy({ isOpRevealed(arr[$0]) }),
-              target.allSatisfy({ isOpRevealed(arr[$0]) }) else { return nil }
-        let first = arr[target.lowerBound]
-        return TransformReorderGap(key: first.groupID ?? first.id,
-                                   edge: source.lowerBound < target.lowerBound ? .bottom : .top)
+        return ReorderPlan(stack: arr, gap: gap)
     }
 
     private func beginReorderDrag(_ payload: TransformReorderPayload) {

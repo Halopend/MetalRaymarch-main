@@ -5,6 +5,111 @@ import Testing
 
 @Suite("Portable Mandelbox parity", .serialized)
 struct MandelboxParityTests {
+    private func transformedSphereProbe(count: Int, body: String) async throws -> [SIMD4<Float>] {
+        var stack = cSpaceWarpStack(from: warpGroup([
+            warpOp(.boxFold, p1: 1),
+            warpOp(.sphereFold, p1: 0.5, p2: 1),
+            warpOp(.scale, strength: -1.5)
+        ], iterations: 10, mode: .mandelboxRecurrence))
+        let source = try CustomShaderCompiler.synthesizeSource(fractal: nil, spaceWarp: nil, profile: .fragment) + """
+        \n kernel void checkSphere(constant SpaceWarpStack& stack [[buffer(0)]],
+                                  device float4* result [[buffer(1)]],
+                                  uint id [[thread_position_in_grid]]) {
+            FractalParams params = {};
+            params.spaceWarpOps = stack.ops;
+            params.spaceWarpCount = stack.count;
+            FormulaParams fp = {};
+            fp.params[1] = 2.5f;
+            const int type = FractalTypeConstructionPrimitive;
+            \(body)
+        }
+        """
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let library = try await device.makeLibrary(source: source, options: nil)
+        let function = try await library.makeFunction(name: "checkSphere", constantValues: MTLFunctionConstantValues())
+        let pipeline = try await device.makeComputePipelineState(function: function)
+        let output = try #require(device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
+        let queue = try #require(device.makeCommandQueue())
+        let command = try #require(queue.makeCommandBuffer())
+        let encoder = try #require(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBytes(&stack, length: MemoryLayout<SpaceWarpStack>.stride, index: 0)
+        encoder.setBuffer(output, offset: 0, index: 1)
+        encoder.dispatchThreads(.init(width: count, height: 1, depth: 1),
+                                threadsPerThreadgroup: .init(width: pipeline.threadExecutionWidth, height: 1, depth: 1))
+        encoder.endEncoding()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            command.addCompletedHandler { _ in continuation.resume() }
+            command.commit()
+        }
+        try #require(command.status == .completed)
+        let buffer = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: count)
+        return Array(UnsafeBufferPointer(start: buffer, count: count))
+    }
+
+    @Test("A ten-pass Mandelbox group shades the sphere using the ray marcher's distance field")
+    func transformedSphereNormal() async throws {
+        // On this outer face the accumulated stretch changes rapidly across the
+        // three probes. Differentiating the unscaled sphere points away from +X.
+        let values = try await transformedSphereProbe(count: 2, body: """
+            const float3 p = float3(2.00482868f, -1.29541461f, -0.25163798f);
+            const float hitDistance = 7.28559452f;
+            const float pixel = id == 0 ? 0.0f : 2.0f * tan(M_PI_F / 6.0f) / 512.0f;
+            OrbitCache cache = {};
+            MapWithOrbitCacheUnified(p, params, 8, type, fp, 8, cache);
+            float3 normal = GetNormal(p, hitDistance, params, 8, type, fp, cache, pixel);
+            float center = MapUnified(p, params, 8, type, fp);
+            float3 gradient;
+            for (int axis = 0; axis < 3; ++axis) {
+                float3 probe = p;
+                probe[axis] += hitDistance * max(0.0005f, pixel * 0.85f);
+                gradient[axis] = MapUnified(probe, params, 8, type, fp) - center;
+            }
+            float3 expected = normalize(gradient);
+            result[id] = float4(center, cache.distance, expected.x, dot(normal, expected));
+            """)
+        let result = values[0]
+        #expect(abs(result.x - 0.004492) < 0.0001)
+        #expect(abs(result.x - result.y) < 0.00001)
+        #expect(result.z > 0.98)
+        #expect(abs(result.w - 1) < 0.005)
+        #expect(abs(values[1].w - 1) < 0.005)
+    }
+
+    @Test("Different march guide starts give the same ten-pass sphere depth and matching orbit cache")
+    func transformedSphereWarmStarts() async throws {
+        // Three starts along the same ray, for each combination of cone coverage
+        // AA, Smart Advance and the cone threshold at 1080p with a 60° field of view.
+        let values = try await transformedSphereProbe(count: 8 * 3, body: """
+            const float3 origin = float3(6.0f, 1.4f, -4.0f);
+            const float3 direction = float3(-0.8f, 0.0f, 0.6f);
+            const float pixel = 2.0f * tan(M_PI_F / 6.0f) / 1080.0f;
+            const uint mode = id / 3;
+            const int coverage = int(mode & 1u);
+            const bool smart = (mode & 2u) != 0;
+            const float cone = (mode & 4u) ? 5.04f * pixel : 0.0f;
+            const float start = id % 3 == 0 ? -1.0f : (id % 3 == 1 ? 4.0f : 4.85f);
+            SceneResult hit = SceneWithCache(origin, direction, float2(0), 1.0f, 200, 0.0f,
+                params, 8, 0.0f, type, fp, 8, 0.0f, float3(0), 1.0f, 80.0f, smart,
+                1.0f, 1.2f, 1.0f, 0.05f, cone, -1.0f, coverage, pixel, start, -1.0f, true);
+            float t = hit.distGlow.x;
+            float3 p = fma(direction, float3(t), origin);
+            result[id] = float4(t, hit.cache.distance, MapUnified(p, params, 8, type, fp), hit.clearT);
+            """)
+        for mode in 0..<8 {
+            let hits = values[(mode * 3)..<(mode * 3 + 3)]
+            let depths = hits.map(\.x)
+            let nearest = try #require(depths.min())
+            let farthest = try #require(depths.max())
+            #expect(farthest - nearest < 0.001, "Mode \(mode), hit distances \(depths)")
+            for hit in hits {
+                #expect((4.9...5.05).contains(hit.x))
+                #expect(abs(hit.y - hit.z) < 0.00001)
+                #expect(hit.w <= hit.x)
+            }
+        }
+    }
+
     @Test("Native and exported contexts agree on GPU distances, fractional folds, traps and normals")
     func gpuParity() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())

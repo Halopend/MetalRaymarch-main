@@ -73,6 +73,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     case juliaStep = 24
     case pinchBulge = 25
     case helicalRepeat = 26
+    case mandelbulbStep = 27 // one triplex-power step, zⁿ + original p (or a Julia constant)
 
     var id: Int32 { rawValue }
 
@@ -221,6 +222,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .spiralRepeat: return "k = ⌊logₛ|p| − Phase⌋ + Phase. Rotate p by k · Turn, then multiply by s⁻ᵏ."
         case .juliaStep:    return "(x, y) ↦ (x² − y² + Real, 2xy + Imaginary). Keep z fixed. Stop when the XY radius exceeds 4."
         case .pinchBulge:   return "q = p − Centre, t = max(0, 1 − |q| / Radius). Map p to p − Amount · t² · q."
+        case .mandelbulbStep: return "z ↦ zⁿ + p₀: radius rⁿ, both angles × n (Julia: + C instead of p₀). Points past the Bailout radius stay put."
         case .helicalRepeat: return "k = ⌊y / Rise + ½⌋. Subtract k · Rise from y, turn by −k · Turn about Y, then subtract Orbit Radius from x."
         case .compressionShells:
             return "cᵢ = R·{1−1/√2, φ⁻², φ⁻¹, 1},  f = Flat Core,  bᵢ = 1−smoothstep(f,1,|r−cᵢ|/(wcᵢ)),  r′ = max(10⁻⁵, r + s(1−f)/1.5 · Σ(−1)ⁱwcᵢbᵢ)"
@@ -446,6 +448,17 @@ enum WarpCatalog {
                                 WarpParamSpec(slot: 3, label: "Fixed Radius", icon: "circle.circle", range: 0.25...2.0, defaultValue: 1.0)],
                        gpuApplyFn: "warpMandelboxStep", gpuDEScaleFn: "warpMandelboxDEUpdate",
                        blurb: "Performs one full Mandelbox iteration: box fold, sphere fold, signed scale, then adds the ORIGINAL sample point p₀. Fixed Radius is the outer edge of the sphere fold (the classic set uses 1); Min Radius stays below it. Stack several identical steps over the Mandelbox Seed primitive to reveal the fractal one recurrence at a time. Unlike separately stacking Box Fold, Sphere Fold and Scale, this op retains p₀ and updates the derivative with the required +1 term."),
+        WarpDescriptor(.mandelbulbStep, "Mandelbulb Step", icon: "circle.hexagongrid",
+                       family: .selfSimilar,
+                       tagline: "One complete Mandelbulb recurrence",
+                       amountLabel: "Power",
+                       usesAxis: true, axisLabel: "Julia C", defaultAxis: SIMD3<Float>(0.2, -0.15, 0.35),
+                       axisRange: -2.0...2.0,
+                       defaultStrength: 8, strengthRange: 2.0...16.0,
+                       params: [WarpParamSpec(slot: 1, label: "Bailout", icon: "circle.dashed", range: 1.5...8.0, defaultValue: 4.0)],
+                       toggle: WarpToggleSpec(label: "Julia", icon: "point.3.connected.trianglepath.dotted"),
+                       gpuApplyFn: "warpMandelbulbStep", gpuDEScaleFn: "warpMandelbulbStep",
+                       blurb: "Performs one Mandelbulb iteration: raise the point's radius to the Power, multiply both of its angles by the Power, then add the ORIGINAL sample point p₀. Put it in a group over the Bulb Seed primitive and repeat the group to reveal the bulb one pass at a time. A point that passes the Bailout radius stops moving, so extra passes cannot overflow. Julia adds the constant C instead of p₀. Other primitives work as the root too, with less exact distances near the poles."),
         // ── Spherical & Radial ──────────────────────────────────────────────
         WarpDescriptor(.sphereFold, "Sphere Fold", icon: "circle.circle",
                        family: .spherical, tagline: "Inflate the core outward (Mandelbox)",
@@ -1164,6 +1177,11 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
         p2 = max(v.p2, 0)
     case .juliaStep:
         break // The real and imaginary offsets are passed through unchanged.
+    case .mandelbulbStep:
+        // Bailout is compared squared; the Julia constant is a raw vector.
+        let bailout = max(v.p1, 1.5)
+        return SpaceWarpOp(type: v.type, strength: 0, p1: bailout * bailout, p2: v.p2 > 0.5 ? 1 : 0,
+                           axisX: v.axis.x, axisY: v.axis.y, axisZ: v.axis.z, groupControl: 0)
     case .bend, .planeFold, .mengerFold, .scale, .rotate:
         break                  // axis pre-normalized at top; planeFold p1 = plane distance;
                                // mengerFold uses no fields; scale reads strength as the factor;

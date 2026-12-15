@@ -84,7 +84,7 @@ enum EffectKind: String, Codable, Equatable, Sendable {
 /// Dependencies are explicit; the compiler never guesses them from source text.
 enum FormulaSourceModule: String, Codable, CaseIterable, Sendable {
     case mandelbulb, menger, quaternionJulia, octahedron, mengerSphere
-    case theliPseudoKleinian, kleinian, boxFoldMandelbulb
+    case theliPseudoKleinian, kleinian
 
     var source: String {
         switch self {
@@ -95,13 +95,11 @@ enum FormulaSourceModule: String, Codable, CaseIterable, Sendable {
         case .mengerSphere: return EmbeddedMetalSources.mengerSphereH
         case .theliPseudoKleinian: return EmbeddedMetalSources.theliPseudoKleinianH
         case .kleinian: return EmbeddedMetalSources.kleinianH
-        case .boxFoldMandelbulb: return EmbeddedMetalSources.boxFoldMandelbulbH
         }
     }
 
     static func resolve(_ requested: [Self]) -> [Self] {
-        var selected = Set(requested)
-        if selected.contains(.boxFoldMandelbulb) { selected.insert(.mandelbulb) }
+        let selected = Set(requested)
         return allCases.filter { selected.contains($0) }
     }
 }
@@ -154,12 +152,55 @@ struct FormulaGeometryBindings: Codable, Equatable, Sendable {
     }
 }
 
+/// Tuning for a scene-function formula (shader contract version 3). Both keys
+/// are optional in JSON; a missing key takes the default.
+struct FormulaSceneFunctionOptions: Codable, Equatable, Sendable {
+    static let defaultBoundsRadius: Float = 3.0
+    static let defaultStepScale: Float = 0.95
+    /// Floats bound as `params`: the sixteen formula parameter slots.
+    static let parameterCount = 16
+
+    /// Radius of a sphere around the origin that contains the whole scene.
+    var boundsRadius: Float = FormulaSceneFunctionOptions.defaultBoundsRadius
+    /// Fraction of `sceneDE` that is safe to step: 1 for an exact distance
+    /// field, lower for an estimate that can overshoot.
+    var stepScale: Float = FormulaSceneFunctionOptions.defaultStepScale
+
+    enum CodingKeys: String, CodingKey {
+        case boundsRadius
+        case stepScale
+    }
+
+    init(boundsRadius: Float = FormulaSceneFunctionOptions.defaultBoundsRadius,
+         stepScale: Float = FormulaSceneFunctionOptions.defaultStepScale) {
+        self.boundsRadius = boundsRadius
+        self.stepScale = stepScale
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        boundsRadius = try container.decodeIfPresent(Float.self, forKey: .boundsRadius)
+            ?? FormulaSceneFunctionOptions.defaultBoundsRadius
+        stepScale = try container.decodeIfPresent(Float.self, forKey: .stepScale)
+            ?? FormulaSceneFunctionOptions.defaultStepScale
+    }
+}
+
 struct FormulaShaderContract: Codable, Equatable, Sendable {
+    /// Version 3 is the scene-function contract: the source defines one
+    /// `float sceneDE(float3 p, constant float *params, int iterations, float time)`
+    /// (and optionally `sceneColor`) instead of the `DE_<stem>` pair, and the
+    /// tiled compute raymarcher draws it (TiledRaymarchCompiler). It uses none
+    /// of the bundled helpers, so `dependencies` is ignored.
+    static let sceneFunctionVersion = 3
+
     var version: Int = 1
     var dependencies: [FormulaSourceModule] = []
     var polarRotation: FormulaPolarRotation?
     var marchProfile: DEMarchProfile?
     var geometryBindings: FormulaGeometryBindings?
+    /// Read only when `version` is `sceneFunctionVersion`.
+    var sceneFunction: FormulaSceneFunctionOptions?
 }
 
 // MARK: - Embedded formula payload
@@ -265,6 +306,11 @@ struct EmbeddedFormula: Codable, Equatable {
         if let shaderContract {
             let modules = FormulaSourceModule.resolve(shaderContract.dependencies).map(\.rawValue).joined(separator: ",")
             hasher.update(data: Data("|abi:\(shaderContract.version)|modules:\(modules)".utf8))
+            if shaderContract.version == FormulaShaderContract.sceneFunctionVersion {
+                // Compiled into the kernel as constants, so part of its identity.
+                let options = shaderContract.sceneFunction ?? FormulaSceneFunctionOptions()
+                hasher.update(data: Data("|scene:\(options.boundsRadius):\(options.stepScale)".utf8))
+            }
         }
         let hexDigits = Array("0123456789abcdef".utf8)
         var hex = [UInt8]()
@@ -274,6 +320,21 @@ struct EmbeddedFormula: Codable, Equatable {
             hex.append(hexDigits[Int(byte & 0x0f)])
         }
         return String(decoding: hex, as: UTF8.self)
+    }
+
+    /// The one entry point a scene-function formula defines, and its `functionStem`.
+    static let sceneFunctionName = "sceneDE"
+
+    /// True when the source follows the scene-function contract (shader
+    /// contract version 3) and is drawn by the tiled compute raymarcher instead
+    /// of being spliced into the fragment renderer.
+    var usesSceneFunctionContract: Bool {
+        effectKind == .fractal && shaderContract?.version == FormulaShaderContract.sceneFunctionVersion
+    }
+
+    /// Scene-function tuning with defaults filled in.
+    var sceneFunctionOptions: FormulaSceneFunctionOptions {
+        shaderContract?.sceneFunction ?? FormulaSceneFunctionOptions()
     }
 
     /// First 12 hex chars of `sourceHash` — used in cache keys for readability.
@@ -391,10 +452,6 @@ extension EmbeddedFormula {
             originalStem = "Mandelbulb"
             studioStem = "Mandelbulb"
             source = EmbeddedMetalSources.mandelbulbH
-        case .mandelbulbJulia:
-            originalStem = "Mandelbulb"
-            studioStem = "Mandelbulb"
-            source = EmbeddedMetalSources.mandelbulbH
         case .menger:
             originalStem = "Menger"
             studioStem = "Menger"
@@ -419,10 +476,6 @@ extension EmbeddedFormula {
             originalStem = "Kleinian"
             studioStem = "Kleinian"
             source = EmbeddedMetalSources.kleinianH
-        case .boxFoldMandelbulb:
-            originalStem = "BoxFoldMandelbulb"
-            studioStem = "BoxFoldMandelbulb"
-            source = EmbeddedMetalSources.boxFoldMandelbulbH
         case .constructionPrimitive, .custom:
             return nil
         }
@@ -460,7 +513,7 @@ extension EmbeddedFormula {
             metalSource: editableSource,
             params: params,
             supportedEffectTagsRaw: type.descriptor.supportedEffectTags.map(\.rawValue).sorted(),
-            shaderContract: FormulaShaderContract(version: type == .mandelbox ? 2 : 1, dependencies: type == .boxFoldMandelbulb ? [.mandelbulb] : [],
+            shaderContract: FormulaShaderContract(version: type == .mandelbox ? 2 : 1, dependencies: [],
                                                    polarRotation: type.descriptor.polarRotation,
                                                    marchProfile: type.deMarchProfile,
                                                    geometryBindings: type == .mandelbox ? .init(minDistance: 0, foldingLimit: 1, sphereRadius: 2, fractalScale: 3) : nil)
@@ -505,6 +558,10 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
     case icosahedron
     case dodecahedron
     case mandelboxSeed
+    /// Root for repeated Mandelbulb Step transforms: the escape potential
+    /// 0.5·r·ln(r / R), which those steps' derivative turns into the
+    /// Mandelbulb distance estimate. On its own it draws a ball of radius R.
+    case mandelbulbSeed
 
     var id: String { rawValue }
 
@@ -525,6 +582,7 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         case .tetrahedron: return 10
         case .icosahedron: return 11
         case .dodecahedron: return 12
+        case .mandelbulbSeed: return 13
         }
     }
 
@@ -582,6 +640,7 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         case .icosahedron: return "Icosahedron"
         case .dodecahedron: return "Dodecahedron"
         case .mandelboxSeed: return "Mandelbox Seed"
+        case .mandelbulbSeed: return "Bulb Seed"
         }
     }
 
@@ -599,6 +658,7 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         case .tetrahedron: return "triangle.fill"
         case .icosahedron: return "hexagon.fill"
         case .dodecahedron: return "pentagon.fill"
+        case .mandelbulbSeed: return "smallcircle.filled.circle"
         }
     }
 
@@ -617,6 +677,7 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         case .icosahedron: return "Irregular solid with 8 triangles and 12 heptagons."
         case .dodecahedron: return "12 pentagons, 3 at each vertex."
         case .mandelboxSeed: return "The terminal sphere used by the Mandelbox construction recipe."
+        case .mandelbulbSeed: return "The root for repeated Mandelbulb Step transforms. Alone it is a ball."
         }
     }
 
@@ -675,6 +736,8 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
             return [Dimension(index: 1, name: "Radius", icon: icon, range: 0.05...30)]
         case .mandelboxSeed:
             return [Dimension(index: 1, name: "Terminal Radius", icon: "circle", range: 0.05...6)]
+        case .mandelbulbSeed:
+            return [Dimension(index: 1, name: "Threshold Radius", icon: "circle", range: 0.5...2)]
         }
     }
 
@@ -710,6 +773,8 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
             fp.params.0 = 12; fp.params.1 = 1.0; fp.params.2 = 0.0
         case .mandelboxSeed:
             fp.params.0 = 4; fp.params.1 = 2.5; fp.params.2 = 0.0
+        case .mandelbulbSeed:
+            fp.params.0 = 13; fp.params.1 = 1.0; fp.params.2 = 0.0
         }
         FormulaCatalog.normalizeRotationFlags(&fp)
         return fp
@@ -915,6 +980,16 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
                 return length(p) - max(fp.params[0], 0.001f);
             }
             """
+        case .mandelbulbSeed:
+            stem = "MandelbulbConstructionSeed"
+            description = "The Mandelbulb's escape potential, 0.5·r·ln(r / R). Repeat Mandelbulb Step transformations over it to build the recurrence; their derivative turns this value into the Mandelbulb distance estimate."
+            params = [Self.param(0, "Threshold Radius", 1.0, 0.5, 2.0, 0.01)]
+            helper = """
+            FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
+                float r = max(length(p), 1e-6f);
+                return 0.5f * r * log(r / max(fp.params[0], 0.001f));
+            }
+            """
         }
 
         return EmbeddedFormula(
@@ -978,6 +1053,7 @@ extension EmbeddedFormula {
         case unsupportedSchemaVersion(Int)
         case invalidGeometryBindings
         case invalidMarchProfile
+        case invalidSceneFunction
         case emptyId
         case invalidFunctionStem(String)
         case emptyMetalSource
@@ -994,6 +1070,8 @@ extension EmbeddedFormula {
                 return "Geometry bindings must reference distinct, declared numeric parameters."
             case .invalidMarchProfile:
                 return "The formula march profile requires finite values: omega in 1...2, positive hit scale, and nonnegative start distance."
+            case .invalidSceneFunction:
+                return "A scene-function formula must be a distance estimator with a finite, positive bounds radius and a step scale above 0 and at most 1."
             case .unsupportedSchemaVersion(let v):
                 return "Embedded formula schema version \(v) is not supported by this build."
             case .emptyId:
@@ -1064,8 +1142,16 @@ extension EmbeddedFormula {
                 throw ValidationError.paramIndexOutOfRange(index)
             }
         }
-        if let shaderContract, !(1...2).contains(shaderContract.version) {
+        if let shaderContract, !(1...FormulaShaderContract.sceneFunctionVersion).contains(shaderContract.version) {
             throw ValidationError.unsupportedSchemaVersion(shaderContract.version)
+        }
+        if shaderContract?.version == FormulaShaderContract.sceneFunctionVersion {
+            let options = sceneFunctionOptions
+            guard effectKind == .fractal,
+                  options.boundsRadius.isFinite, options.boundsRadius > 0,
+                  options.stepScale.isFinite, options.stepScale > 0, options.stepScale <= 1 else {
+                throw ValidationError.invalidSceneFunction
+            }
         }
         guard schemaVersion >= 1, schemaVersion <= Self.currentSchemaVersion else {
             throw ValidationError.unsupportedSchemaVersion(schemaVersion)
@@ -1097,7 +1183,9 @@ extension EmbeddedFormula {
         let requiredFunctions: [String]
         switch effectKind {
         case .fractal:
-            requiredFunctions = ["DE_\(functionStem)", "DE_\(functionStem)_Dist"]
+            requiredFunctions = usesSceneFunctionContract
+                ? [Self.sceneFunctionName]
+                : ["DE_\(functionStem)", "DE_\(functionStem)_Dist"]
         case .spaceWarp:
             // Bare names: the compiler's `#define THRESHOLD_CUSTOM_SPACE_WARP`
             // skips the built-in defaults, so there is no symbol collision.

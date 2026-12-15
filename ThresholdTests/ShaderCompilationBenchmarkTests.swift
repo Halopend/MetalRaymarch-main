@@ -27,7 +27,7 @@ struct ShaderCompilationBenchmarkTests {
         var fixtures: [(String, EmbeddedFormula)] = [("sphere", formula)]
         for (name, type) in [("quaternion-julia", FractalModelType.quaternionJulia),
                              ("theli-pseudo-kleinian", .theliPseudoKleinian),
-                             ("box-fold-mandelbulb", .boxFoldMandelbulb)] {
+                             ("kleinian", .kleinian)] {
             var complex = try #require(EmbeddedFormula.studioDraft(for: type,
                 parameterValues: type.defaultFormulaParams(), mandelboxScale: 2.8))
             complex.id = "benchmark." + name

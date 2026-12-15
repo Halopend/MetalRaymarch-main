@@ -112,7 +112,7 @@ struct FractalTypeDescriptor: Sendable {
     }
 
     /// Shared "look down the Julia-like view" camera (was cloned verbatim across
-    /// Mandelbulb / MandelbulbJulia / QuaternionJulia — only the position differs).
+    /// Mandelbulb / QuaternionJulia — only the position differs).
     static func juliaLikeView(position: SIMD3<Float>) -> FractalViewDefaults {
         let qx = simd_quatf(angle: .pi, axis: SIMD3<Float>(1, 0, 0))
         let qy = simd_quatf(angle: 75.0 * .pi / 180.0, axis: SIMD3<Float>(0, 1, 0))
@@ -193,13 +193,17 @@ struct FractalTypeDescriptor: Sendable {
         .mandelbulb: Self(
             rawValue: 1, displayName: "Mandelbulb", icon: "globe",
             category: "Power / Quaternion", codableString: "mandelbulb",
-            parameterDefaults: [8, 4, 1],
+            // [8] is the Julia toggle (off), [9...11] its constant C.
+            parameterDefaults: [8, 4, 1, 0, 0, 0, 0, 0, 0, 0.2, -0.15, 0.35],
             qualityPolicy: .bulb,
             equation: "z_{n+1} = z_n^p + c",
             polarRotation: .angle(index: 4),
-            additionalEffectTags: [.polarRotation],
+            additionalEffectTags: [.polarRotation, .juliaDrift],
             grabScaleClamp: 0.0005...2000.0,
             defaultViewState: juliaLikeView(position: SIMD3<Float>(0.1, 0.1, -0.9)),
+            defaultTripletBindings: [
+                (GestureSlot(hand: .right, finger: .middle), "JuliaC")
+            ],
             defaultScalarBindings: [
                 (GestureSlot(hand: .left, finger: .middle), "PolarRotation"),
                 (GestureSlot(hand: .left, finger: .index), "Power")
@@ -209,23 +213,6 @@ struct FractalTypeDescriptor: Sendable {
             category: "Kaleidoscopic IFS", codableString: "menger",
             parameterDefaults: [3, 1, 1, 1],
             equation: "p_{n+1} = scale * fold_menger(p_n) + c"),
-        .mandelbulbJulia: Self(
-            rawValue: 5, displayName: "Mandelbulb Julia", icon: "globe.badge.chevron.backward",
-            category: "Power / Quaternion", codableString: "mandelbulbJulia",
-            parameterDefaults: [8, 4, 1, 0, 0, 0, 0, 0, 1, 0.2, -0.15, 0.35],
-            qualityPolicy: .bulb,
-            equation: "z_{n+1} = z_n^p + c_{julia}",
-            polarRotation: .angle(index: 4),
-            additionalEffectTags: [.polarRotation, .juliaDrift],
-            grabScaleClamp: 0.0005...2000.0,
-            defaultViewState: juliaLikeView(position: SIMD3<Float>(0.1, 0.1, -1.45)),
-            defaultTripletBindings: [
-                (GestureSlot(hand: .right, finger: .middle), "JuliaC")
-            ],
-            defaultScalarBindings: [
-                (GestureSlot(hand: .left, finger: .middle), "PolarRotation"),
-                (GestureSlot(hand: .left, finger: .index), "Power")
-            ]),
         .quaternionJulia: Self(
             rawValue: 6, displayName: "Quaternion Julia", icon: "atom",
             category: "Power / Quaternion", codableString: "quaternionJulia",
@@ -261,20 +248,6 @@ struct FractalTypeDescriptor: Sendable {
             defaultTripletBindings: [
                 (GestureSlot(hand: .left, finger: .middle), "Mins"),
                 (GestureSlot(hand: .right, finger: .middle), "Maxs")
-            ]),
-        .boxFoldMandelbulb: Self(
-            rawValue: 18, displayName: "Box-Fold Mandelbulb", icon: "shippingbox.and.arrow.backward",
-            category: "Hybrid Folds", codableString: "boxFoldMandelbulb",
-            parameterDefaults: [8, 4, 1, 0.75],
-            qualityPolicy: .bulb,
-            equation: "d(p) = DE_bulb(boxFold(p))",
-            polarRotation: .angle(index: 4),
-            additionalEffectTags: [.polarRotation],
-            grabScaleClamp: 0.0005...2000.0,
-            defaultViewState: juliaLikeView(position: SIMD3<Float>(0.1, 0.1, -0.9)),
-            defaultScalarBindings: [
-                (GestureSlot(hand: .left, finger: .middle), "PolarRotation"),
-                (GestureSlot(hand: .left, finger: .index), "Power")
             ]),
         .constructionPrimitive: Self(
             rawValue: 23, displayName: "Construction Primitive", icon: "cube.fill",

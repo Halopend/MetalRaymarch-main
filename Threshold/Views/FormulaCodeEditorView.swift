@@ -238,6 +238,15 @@ private struct FormulaEditorContent: View {
                     Image(systemName: "plus")
                 }
                 .help("New formula")
+                if model.effectKind == .fractal {
+                    Button {
+                        model.startNewSceneFunctionDraft()
+                    } label: {
+                        Image(systemName: "square.grid.3x3")
+                    }
+                    .help("New scene function, drawn by the tiled raymarcher")
+                    .accessibilityLabel("New scene function")
+                }
             }
             List(appModel.formulaLibrary.entries.filter { $0.formula.effectKind == model.effectKind }) { entry in
                 Button {

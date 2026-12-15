@@ -92,9 +92,12 @@ PYHASH
     emit_block "mengerSphereH"              "Threshold/Formulas/MengerSphere/MengerSphere.h"
     emit_block "theliPseudoKleinianH"       "Threshold/Formulas/TheliPseudoKleinian/TheliPseudoKleinian.h"
     emit_block "kleinianH"                  "Threshold/Formulas/Kleinian/Kleinian.h"
-    emit_block "boxFoldMandelbulbH"         "Threshold/Formulas/BoxFoldMandelbulb/BoxFoldMandelbulb.h"
 
     emit_block "shadersMetal"               "Threshold/Rendering/Shaders.metal"
+
+    # Engine half of the scene-function raymarcher; compiled on its own by
+    # TiledRaymarchCompiler, never as part of Shaders.metal.
+    emit_block "tiledRaymarcherH"           "Threshold/Rendering/Shaders/Tiled/TiledRaymarcher.h"
 
     cat <<'FOOTER'
 }

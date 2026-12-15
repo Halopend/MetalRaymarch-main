@@ -17,7 +17,7 @@ import simd
 /// constant and this file is shared by every rendering backend + Quick Look.
 func reducedSecondaryIterationsForShader(iterations: Int, fractalType: FractalModelType, forShadow: Bool) -> Int32 {
     switch fractalType {
-    case .mandelbulb, .mandelbulbJulia, .boxFoldMandelbulb:
+    case .mandelbulb:
         return Int32(max(forShadow ? (iterations + 2) / 3 : (iterations + 1) / 3, 2))
     default:
         return Int32(max((iterations * 2) / 5, 3))
@@ -48,6 +48,19 @@ enum RenderPrecompute {
             SIMD4<Float>(0, 0, zScale, -1),
             SIMD4<Float>(0, 0, wzScale, 0)
         ))
+    }
+
+    /// Shift the projected image by the offset reported to MetalFX, in input
+    /// pixels measured right and down. With clip.w = -view.z, column 2 moves
+    /// NDC in the opposite direction. The viewport also flips the Y axis.
+    static func temporalProjection(_ projection: matrix_float4x4,
+                                   jitterPixels: SIMD2<Float>,
+                                   inputWidth: Int, inputHeight: Int) -> matrix_float4x4 {
+        guard jitterPixels != .zero, inputWidth > 0, inputHeight > 0 else { return projection }
+        var result = projection
+        result.columns.2.x -= 2 * jitterPixels.x / Float(inputWidth)
+        result.columns.2.y += 2 * jitterPixels.y / Float(inputHeight)
+        return result
     }
 
     /// Largest cone-marching footprint tolerance, in pixels, at `strength == 1`.
