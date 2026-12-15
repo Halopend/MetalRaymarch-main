@@ -740,7 +740,8 @@ private struct GuidePen {
 
     /// Hollow input, filled output. Keep the arrowhead clear of both markers
     /// and their contrast constant as they travel behind the origin.
-    func mappedPoint(_ from: V, _ to: V, halo: Bool = false, tint: Color = GuidePen.tint) {
+    func mappedPoint(_ from: V, _ to: V, halo: Bool = false, tint: Color = GuidePen.tint,
+                     marksStart: Bool = true) {
         let a = pt(from), b = pt(to)
         let length = hypot(b.x - a.x, b.y - a.y)
         let bounds = CGRect(origin: .zero, size: projection.size).insetBy(dx: 5, dy: 5)
@@ -759,8 +760,10 @@ private struct GuidePen {
             }
             arrow(from: start, to: end, tint)
         }
-        ctx.stroke(Path(ellipseIn: CGRect(x: a.x - 5, y: a.y - 5, width: 10, height: 10)),
-                   with: .color(.primary.opacity(0.8)), lineWidth: 1.5)
+        if marksStart {
+            ctx.stroke(Path(ellipseIn: CGRect(x: a.x - 5, y: a.y - 5, width: 10, height: 10)),
+                       with: .color(.primary.opacity(0.8)), lineWidth: 1.5)
+        }
         guard visible else { return }
         if halo {
             let background: Color = ctx.environment.colorScheme == .dark ? .black : .white
@@ -768,6 +771,29 @@ private struct GuidePen {
         }
         ctx.fill(Path(ellipseIn: CGRect(x: b.x - 3.5, y: b.y - 3.5, width: 7, height: 7)),
                  with: .color(tint))
+    }
+
+    /// One hop per repeated step: hollow start, small waypoints, filled end.
+    /// The first hop to leave the plot ends the trail with an arrow at the edge.
+    func trail(_ points: [V], tint: Color = GuidePen.tint, marksStart: Bool = true) {
+        guard let first = points.first, let end = points.last else { return }
+        guard points.count > 2 else {
+            mappedPoint(first, end, halo: true, tint: tint, marksStart: marksStart)
+            return
+        }
+        let bounds = CGRect(origin: .zero, size: projection.size).insetBy(dx: 5, dy: 5)
+        let exit = points.indices.dropFirst().first(where: { !bounds.contains(pt(points[$0])) })
+        let last = exit ?? (points.count - 1)
+        for i in 1..<last {
+            line(points[i - 1], points[i], tint.opacity(0.55))
+            dot(points[i], tint, radius: 2)
+        }
+        if marksStart {
+            let a = pt(first)
+            ctx.stroke(Path(ellipseIn: CGRect(x: a.x - 5, y: a.y - 5, width: 10, height: 10)),
+                       with: .color(.primary.opacity(0.8)), lineWidth: 1.5)
+        }
+        mappedPoint(points[last - 1], points[last], halo: true, tint: tint, marksStart: false)
     }
 }
 
@@ -870,8 +896,13 @@ enum TransformGuideArt {
         case .helicalRepeat:
             return String(localized: "Each layer rises \(fmt(max(0.05, Double(op.p1)))) and turns \(String(format: "%.0f°", s)) about Y. The arrow returns to the original.")
         case .juliaStep:
-            return juliaCount(op) == 0 ? String(localized: "At zero iterations every point stays in place")
-                : String(localized: "The solid outline maps to the dashed circle. Each step squares XY and adds the offset.")
+            let count = juliaCount(op)
+            if count == 0 { return String(localized: "At zero iterations every point stays in place") }
+            let orbit = juliaOrbit(point ?? juliaExample, op: op)
+            if orbit.escaped {
+                return String(localized: "The point passed radius 4 after \(orbit.points.count - 1) of \(count) steps and stops there.")
+            }
+            return String(localized: "X + Yi is one complex number. Each step squares its radius, doubles its angle and adds the offset. The dotted twin lands on the same point.")
         case .pinchBulge:
             if s == 0 { return String(localized: "At zero the grid stays straight") }
             return s > 0 ? String(localized: "Pulling sample points inward makes the shape bulge outward")
@@ -961,7 +992,7 @@ enum TransformGuideArt {
         enum Detail {
             case bounds, angle, components, signedScale, fold, bend, sort, compression
             case mandelbox(MandelboxDetail)
-            case coxeterSize, chamberBlend, juliaOffset, pinchImage, helixSpacing
+            case coxeterSize, chamberBlend, juliaSquare, juliaRadius, pinchImage, helixSpacing
         }
         let detail: Detail
         let overview: String
@@ -1010,11 +1041,14 @@ enum TransformGuideArt {
             return pair(.helixSpacing, rise ? String(localized: "Rise sets the vertical gap between adjacent layers")
                         : String(localized: "Orbit Radius sets the distance from each copy to the vertical axis"),
                         overview: String(localized: "Layers"), title: rise ? String(localized: "Side view") : String(localized: "Top view"))
+        case (.juliaStep, .strength):
+            return pair(.juliaRadius, String(localized: "The graph follows the point's distance from the centre. Past 4 it takes no more steps."),
+                        overview: String(localized: "Mapped circle"), title: String(localized: "Radius by step"))
         case (.juliaStep, .param1), (.juliaStep, .param2):
-            let offset = field == .param1 ? String(localized: "Real moves the offset along X. Each step adds it after squaring.")
-                : String(localized: "Imaginary moves the offset along Y. Each step adds it after squaring.")
-            return pair(.juliaOffset, offset,
-                        overview: String(localized: "Mapped circle"), title: String(localized: "Offset"))
+            let offset = field == .param1 ? String(localized: "Teal squares the point and doubles its angle. Real then slides it along X.")
+                : String(localized: "Teal squares the point and doubles its angle. Imaginary then slides it along Y.")
+            return pair(.juliaSquare, offset,
+                        overview: String(localized: "Mapped circle"), title: String(localized: "One step"))
         case (.inversion, .param1):
             return pair(.bounds, String(localized: "The circle marks the radius where points stay fixed"), overview: String(localized: "Warped grid"))
         case (.inversion, .axisX), (.inversion, .axisY), (.inversion, .axisZ),
@@ -1169,7 +1203,14 @@ enum TransformGuideArt {
         case .coxeterSize: drawCoxeterSize(op, initial: initial, ctx: ctx, size: size)
         case .chamberBlend: drawChamberBlend(op, initial: initial, ctx: ctx, size: size)
         case .bounds: drawBounds(op, initial: initial, field: field, ctx: ctx, size: size)
-        case .juliaOffset: drawJuliaOffset(op, initial: initial, ctx: ctx, size: size)
+        case .juliaSquare:
+            if let start = handle(initial, time: 2.2, turn: 0, size: size, point: point)?.point {
+                drawJuliaSquare(op, initial: initial, start: start, ctx: ctx, size: size)
+            }
+        case .juliaRadius:
+            if let start = handle(initial, time: 2.2, turn: 0, size: size, point: point)?.point {
+                drawJuliaRadius(op, initial: initial, start: start, ctx: ctx, size: size)
+            }
         case .pinchImage: drawPinchImage(op, initial: initial, ctx: ctx, size: size)
         case .helixSpacing: drawHelixSpacing(op, initial: initial, field: field, ctx: ctx, size: size)
         }
@@ -1487,8 +1528,9 @@ enum TransformGuideArt {
         case .juliaStep:
             // Every preimage of the unit circle lies inside R² − |c| = R.
             let bound = 0.5 + sqrt(0.25 + hypot(Double(op.p1), Double(op.p2)))
-            camera = GuideProjection(size: size, extent: max(1.85, bound * 1.1), tilt: 0)
-            example = V(0.55, 0.2, 0)
+            let plot = CGSize(width: size.width >= 200 ? size.width - 104 : size.width, height: size.height)
+            camera = GuideProjection(size: plot, extent: max(1.85, bound * 1.1), tilt: 0)
+            example = juliaExample
         case .helicalRepeat:
             let rise = max(Double(op.p1), 0.05), orbit = max(Double(op.p2), 0)
             camera = GuideProjection(size: size, extent: max(1.2 * orbit, 2.6 * rise) + 0.4,
@@ -1844,6 +1886,21 @@ enum TransformGuideArt {
         return z
     }
 
+    static let juliaExample = SIMD3<Double>(0.55, 0.2, 0)
+
+    /// The start followed by the point after each completed step, ending at
+    /// `juliaStep`. A point past radius 4 takes no further steps.
+    static func juliaOrbit(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> (points: [SIMD3<Double>], escaped: Bool) {
+        var points = [p]
+        var z = p
+        for _ in 0..<juliaCount(op) {
+            if z.x * z.x + z.y * z.y > 16 { return (points, true) }
+            z = V(z.x * z.x - z.y * z.y + Double(op.p1), 2 * z.x * z.y + Double(op.p2), z.z)
+            points.append(z)
+        }
+        return (points, false)
+    }
+
     private static func drawLocalWarp(_ op: SpaceWarpOpValue, initial: SpaceWarpOpValue?,
                                       field: SpaceWarpField?, warp: Double, pen: GuidePen) {
         guard let p = pen.start else { return }
@@ -1975,22 +2032,129 @@ enum TransformGuideArt {
         }
     }
 
-    private static func drawJuliaOffset(_ op: SpaceWarpOpValue, initial: SpaceWarpOpValue,
+    /// One step in two moves: square the start, which doubles its angle, then
+    /// add the offset. The dashed line keeps the offset from before the edit.
+    private static func drawJuliaSquare(_ op: SpaceWarpOpValue, initial: SpaceWarpOpValue, start: V,
                                         ctx: GraphicsContext, size: CGSize) {
-        let pen = GuidePen(ctx: ctx, projection: GuideProjection(size: size, extent: 2.35, tilt: 0))
-        pen.grid(step: 0.5, flat: true)
-        pen.label("X", at: V(2, 0.24, 0))
-        pen.label("Y", at: V(-0.24, 2, 0))
-        pen.line(.zero, V(Double(initial.p1), Double(initial.p2), 0), GuidePen.ink, width: 1.4, dash: [3, 3])
-        pen.arrow(.zero, V(Double(op.p1), Double(op.p2), 0))
+        let p = V(start.x, start.y, 0)
+        let radius = simd_length(p), angle = atan2(p.y, p.x)
+        let squared = V(p.x * p.x - p.y * p.y, 2 * p.x * p.y, 0)
+        let was = squared + V(Double(initial.p1), Double(initial.p2), 0)
+        let now = squared + V(Double(op.p1), Double(op.p2), 0)
+        // Frame the step as it was before the edit. A result dragged beyond
+        // the plot ends in an arrow at the edge.
+        let extent = 1.2 * max(1, radius, simd_length(squared), simd_length(was))
+        let pen = GuidePen(ctx: ctx, projection: GuideProjection(size: size, extent: extent, tilt: 0))
+        pen.grid(step: extent / 4, flat: true)
+        pen.ring(.zero, V(1, 0, 0), V(0, 1, 0), 1, GuidePen.faint, dash: [3, 3])
+        pen.line(.zero, p, GuidePen.faint, width: 0.8)
+        pen.line(.zero, squared, GuidePen.faint, width: 0.8)
+        // Squaring doubles both the angle and the exponent of the radius.
+        let arc: [V] = (0...20).map { index in
+            let t = 1 + Double(index) / 24
+            return V(cos(angle * t), sin(angle * t), 0) * pow(radius, t)
+        }
+        pen.path(arc, .teal, width: 1.3)
+        pen.arrow(arc[20], squared, .teal)
+        pen.line(squared, was, GuidePen.ink, width: 1.4, dash: [3, 3])
+        pen.mappedPoint(squared, now, marksStart: false)
+        pen.dot(squared, .teal, radius: 3)
+        let a = pen.pt(p)
+        ctx.stroke(Path(ellipseIn: CGRect(x: a.x - 5, y: a.y - 5, width: 10, height: 10)),
+                   with: .color(.primary.opacity(0.8)), lineWidth: 1.5)
+    }
+
+    /// The distance from the centre after each step. More iterations only
+    /// extend the same path, so a dashed line marks the count before the edit.
+    private static func drawJuliaRadius(_ op: SpaceWarpOpValue, initial: SpaceWarpOpValue, start: V,
+                                        ctx: GraphicsContext, size: CGSize) {
+        let orbit = juliaOrbit(start, op: op).points
+        let left = 20.0, right = Double(size.width) - 9
+        let top = 12.0, bottom = Double(size.height) - 18
+        let ceiling = 4.6
+        func column(_ step: Int) -> Double { left + (right - left) * Double(step) / 7 }
+        func height(_ radius: Double) -> Double { bottom - (bottom - top) * min(radius, ceiling) / ceiling }
+        func rule(_ from: CGPoint, _ to: CGPoint, _ color: Color, width: CGFloat = 1, dash: [CGFloat] = []) {
+            var path = Path()
+            path.move(to: from)
+            path.addLine(to: to)
+            ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, dash: dash))
+        }
+        let font = Font.system(size: 9, weight: .medium).monospacedDigit()
+        rule(CGPoint(x: left, y: bottom), CGPoint(x: right, y: bottom), GuidePen.faint)
+        for step in 0...7 {
+            rule(CGPoint(x: column(step), y: bottom), CGPoint(x: column(step), y: bottom + 3), GuidePen.ink)
+        }
+        for step in [0, 7] {
+            ctx.draw(Text(String(step)).font(font).foregroundColor(.secondary),
+                     at: CGPoint(x: column(step), y: Double(size.height) - 7))
+        }
+        // The dashed circle has radius 1. A point past 4 takes no more steps.
+        func level(_ radius: Double, dash: [CGFloat]) {
+            let y = height(radius)
+            rule(CGPoint(x: left, y: y), CGPoint(x: right, y: y), GuidePen.ink, dash: dash)
+            ctx.draw(Text(String(Int(radius))).font(font).foregroundColor(.secondary),
+                     at: CGPoint(x: left - 4, y: y), anchor: .trailing)
+        }
+        level(1, dash: [3, 3])
+        level(4, dash: [])
+        let before = column(juliaCount(initial))
+        rule(CGPoint(x: before, y: top), CGPoint(x: before, y: bottom), GuidePen.ink, width: 1.2, dash: [4, 3])
+        let marks = orbit.enumerated().map { step, point in
+            CGPoint(x: column(step), y: height(hypot(point.x, point.y)))
+        }
+        var graph = Path()
+        graph.addLines(marks)
+        ctx.stroke(graph, with: .color(GuidePen.tint), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+        for (step, mark) in marks.enumerated() {
+            let r: CGFloat = step == marks.count - 1 ? 3.5 : 2
+            ctx.fill(Path(ellipseIn: CGRect(x: mark.x - r, y: mark.y - r, width: 2 * r, height: 2 * r)),
+                     with: .color(GuidePen.tint))
+        }
+        if let first = marks.first {
+            ctx.stroke(Path(ellipseIn: CGRect(x: first.x - 5, y: first.y - 5, width: 10, height: 10)),
+                       with: .color(.primary.opacity(0.8)), lineWidth: 1.5)
+        }
     }
 
     /// Pull an XY unit circle back through both square-root branches. Choose
     /// the root nearest the previous endpoint to avoid a false line across
     /// the branch cut, including when a loop splits into disconnected lobes.
-    private static func drawJulia(_ op: SpaceWarpOpValue, pen: GuidePen) {
-        guard let p = pen.start else { return }
+    private static func drawJulia(_ op: SpaceWarpOpValue, pen canvas: GuidePen) {
+        guard let p = canvas.start, canvas.scale > 0 else { return }
+        var clipped = canvas.ctx
+        clipped.clip(to: Path(CGRect(origin: .zero, size: canvas.projection.size)))
+        let pen = GuidePen(ctx: clipped, projection: canvas.projection)
+        // Shade every start that ends inside the dashed circle. Scanning rows
+        // of small cells also fills lobes that have split from the main shape.
+        let width = Double(pen.projection.size.width), height = Double(pen.projection.size.height)
+        let cell = 2.0
+        let columns = Int((width / cell).rounded(.up)), rows = Int((height / cell).rounded(.up))
+        var region = Path()
+        for row in 0..<rows {
+            let y = (height / 2 - (Double(row) + 0.5) * cell) / pen.scale
+            var run: Int?
+            for column in 0...columns {
+                var inside = false
+                if column < columns {
+                    let x = ((Double(column) + 0.5) * cell - width / 2) / pen.scale
+                    let end = juliaStep(V(x, y, 0), op: op)
+                    inside = end.x * end.x + end.y * end.y < 1
+                }
+                if inside {
+                    if run == nil { run = column }
+                } else if let first = run {
+                    region.addRect(CGRect(x: Double(first) * cell, y: Double(row) * cell,
+                                          width: Double(column - first) * cell, height: cell))
+                    run = nil
+                }
+            }
+        }
+        pen.ctx.fill(region, with: .color(GuidePen.wash))
         pen.grid(step: 0.4, flat: true)
+        // The plane of the two offset sliders: Real runs across, Imaginary up.
+        pen.label(String(localized: "Real"), at: V((width / 2 - 16) / pen.scale, -9 / pen.scale, 0))
+        pen.label(String(localized: "Imaginary"), at: V(28 / pen.scale, (height / 2 - 8) / pen.scale, 0))
         pen.ring(.zero, V(1, 0, 0), V(0, 1, 0), 1, GuidePen.ink, dash: [3, 3])
         var contour = Path()
         func root(_ z: V) -> V {
@@ -2018,7 +2182,75 @@ enum TransformGuideArt {
             last = next
         }
         pen.ctx.stroke(contour, with: .color(GuidePen.tint), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-        pen.mappedPoint(p, juliaStep(p, op: op), halo: true)
+        // Squaring drops the sign, so the opposite start shares every later position.
+        if count > 0 {
+            let a = pen.pt(p), b = pen.pt(V(-p.x, -p.y, p.z))
+            if hypot(a.x - b.x, a.y - b.y) > 14 {
+                pen.ctx.stroke(Path(ellipseIn: CGRect(x: b.x - 5, y: b.y - 5, width: 10, height: 10)),
+                               with: .color(.primary.opacity(0.45)), style: StrokeStyle(lineWidth: 1.2, dash: [2, 2]))
+            }
+        }
+        let orbit = juliaOrbit(p, op: op).points
+        guard orbit.count > 1 else {
+            pen.trail(orbit)
+            return
+        }
+        // Split the first step in two. Squaring a complex number doubles its
+        // angle from the Real axis and squares its radius. The offset follows.
+        let angle = atan2(p.y, p.x), radius = hypot(p.x, p.y)
+        let squared = V(p.x * p.x - p.y * p.y, 2 * p.x * p.y, p.z)
+        func sweep(_ angle: Double, _ r: Double) -> [V] {
+            (0...16).map { V(cos(angle * Double($0) / 16), sin(angle * Double($0) / 16), 0) * r }
+        }
+        pen.line(.zero, V(p.x, p.y, 0), GuidePen.faint, width: 0.8)
+        pen.line(.zero, V(squared.x, squared.y, 0), Color.teal.opacity(0.5), width: 0.8)
+        pen.path(sweep(angle, 0.22), GuidePen.ink)
+        pen.path(sweep(2 * angle, 0.32), .teal)
+        let arc: [V] = (0...20).map { index in
+            let t = 1 + Double(index) / 24
+            return V(cos(angle * t), sin(angle * t), 0) * pow(radius, t)
+        }
+        pen.path(arc, .teal, width: 1.3)
+        pen.arrow(arc[20], V(squared.x, squared.y, 0), .teal)
+        let a = pen.pt(p)
+        pen.ctx.stroke(Path(ellipseIn: CGRect(x: a.x - 5, y: a.y - 5, width: 10, height: 10)),
+                       with: .color(.primary.opacity(0.8)), lineWidth: 1.5)
+        pen.trail([squared] + orbit.dropFirst(), marksStart: false)
+        pen.dot(squared, .teal, radius: 3)
+
+        // Beside a wide plot, give the same step as radius and angle.
+        let left = Double(canvas.projection.size.width)
+        guard left < Double(canvas.size.width) else { return }
+        let ctx = canvas.ctx
+        let font = Font.system(size: 10, weight: .medium)
+        func polar(_ v: V, _ angle: Double) -> String {
+            String(format: "%.2f ∠ %.0f°", hypot(v.x, v.y), angle * 180 / .pi)
+        }
+        let offset = "\(fmt(Double(op.p1))) \(op.p2 < 0 ? "−" : "+") \(fmt(abs(Double(op.p2))))i"
+        var steps: [(color: Color?, title: String, value: String)] = [
+            (nil, String(localized: "Start"), polar(p, angle)),
+            (Color.teal, String(localized: "Squared"), polar(squared, 2 * angle)),
+            (GuidePen.tint, String(localized: "Add offset"), offset),
+        ]
+        // Later steps repeat the same two moves from the new point.
+        if orbit.count > 2, let end = orbit.last {
+            steps.append((GuidePen.tint, String(localized: "Result"), polar(end, atan2(end.y, end.x))))
+        }
+        ctx.draw(Text("Radius ∠ angle").font(.system(size: 9, weight: .medium)).foregroundColor(.secondary),
+                 at: CGPoint(x: left + 6, y: 11), anchor: .leading)
+        for (i, row) in steps.enumerated() {
+            let y = 31 + Double(i) * 31
+            let r: Double = i == 0 ? 4 : i == 2 && steps.count > 3 ? 2 : 3.3
+            let mark = Path(ellipseIn: CGRect(x: left + 10 - r, y: y - r, width: 2 * r, height: 2 * r))
+            if let color = row.color {
+                ctx.fill(mark, with: .color(color))
+            } else {
+                ctx.stroke(mark, with: .color(.primary.opacity(0.8)), lineWidth: 1.4)
+            }
+            ctx.draw(Text(row.title).font(font), at: CGPoint(x: left + 19, y: y), anchor: .leading)
+            ctx.draw(Text(row.value).font(font.monospacedDigit()).foregroundColor(.secondary),
+                     at: CGPoint(x: left + 19, y: y + 13), anchor: .leading)
+        }
     }
 
     // MARK: Coordinate folds

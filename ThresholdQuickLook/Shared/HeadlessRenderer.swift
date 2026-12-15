@@ -106,7 +106,10 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
                                                            trebleLevel: settings.trebleLevel,
                                                            beatIntensity: settings.beatIntensity,
                                                            vibrance: settings.colorSchemeParams.vibrance,
-                                                           lightingSoftness: settings.lightingSoftness)
+                                                           lightingSoftness: settings.lightingSoftness,
+                                                           spotlightBrightness: settings.spotlightBrightness,
+                                                           lightMotionSpeed: settings.lightMotionSpeed,
+                                                           simpleAmbientFill: settings.simpleAmbientFill)
     let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settings)
     var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settings)
     // Zoom fog compensation (Settings toggle, default off): holds the fog's WORLD
@@ -186,6 +189,15 @@ final class HeadlessRenderer: @unchecked Sendable {
     private let depthState: MTLDepthStencilState
     private let mesh: MTKMesh
     private let vertexDescriptor: MTLVertexDescriptor
+    /// Also holds the app's post shaders (macBlitVertex and the convolution
+    /// fragments), which Shaders.metal compiles into this bundle too.
+    private let library: MTLLibrary
+
+    /// Post-pass pipelines by fragment name, and the interactive view's
+    /// offscreen scene targets, reused while the drawable keeps its size.
+    private let postLock = NSLock()
+    private var postPipelines: [String: MTLRenderPipelineState] = [:]
+    private var interactiveTargets: (color: MTLTexture, depth: MTLTexture)?
 
     /// Custom (embedded-DE) pipelines compiled on demand from a scene's Metal
     /// source, cached by `EmbeddedFormula.sourceHash` so the interactive view
@@ -222,6 +234,7 @@ final class HeadlessRenderer: @unchecked Sendable {
             library = (try? device.makeDefaultLibrary(bundle: bundle)) ?? device.makeDefaultLibrary()
         }
         guard let library else { throw Failure.noLibrary }
+        self.library = library
 
         guard let vertexFunction = library.makeFunction(name: "screenshotVertexShader") else {
             throw Failure.noFunction("screenshotVertexShader")
@@ -297,32 +310,171 @@ final class HeadlessRenderer: @unchecked Sendable {
             drawableSize: CGSize(width: side, height: side),
             elapsedTime: 0
         )
-        return renderImage(uniforms: uniforms, side: side, pipeline: pipeline, onGPUDuration: onGPUDuration)
+        return renderImage(uniforms: uniforms, side: side, pipeline: pipeline,
+                           convolution: snapshot.convolutionEffect, onGPUDuration: onGPUDuration)
     }
 
     /// Live-render a snapshot into an interactive MTKView's current drawable.
     /// The view must be configured `.bgra8Unorm` + depth `.depth32Float` to
-    /// match the shared pipeline. Presents and commits; safe to call from the
-    /// main thread on demand. Pass the scene's `formula` for embedded-DE scenes.
+    /// match the shared pipeline. Presents and commits. The view's drawable is
+    /// main-thread state, so this runs on the main actor (`draw(_:)` does).
+    /// Pass the scene's `formula` for embedded-DE scenes.
+    @MainActor
     func render(snapshot: RenderSettingsSnapshot, in view: MTKView, formula: EmbeddedFormula? = nil) {
         guard let pipeline = resolvePipeline(for: formula, surface: snapshot.surfaceEffect.customEffect),
               let rpd = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
               let cmd = commandQueue.makeCommandBuffer() else { return }
         let size = view.drawableSize
+        let width = Int(size.width), height = Int(size.height)
         let uniforms = packUniforms(
             snapshot,
             drawableSize: size,
             elapsedTime: 0
         )
-        rpd.colorAttachments[0].loadAction = .clear
-        rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-        rpd.depthAttachment.loadAction = .clear
-        rpd.depthAttachment.clearDepth = 1.0
-        guard encodeDraw(uniforms: uniforms, passDescriptor: rpd, width: Int(size.width),
-                         height: Int(size.height), pipeline: pipeline, commandBuffer: cmd) else { return }
+        let convolution = snapshot.convolutionEffect
+        if convolution.isActive, let targets = interactiveSceneTargets(width: width, height: height) {
+            // As in the app: draw the scene, then filter it onto the screen.
+            let scene = Self.scenePass(color: targets.color, depth: targets.depth)
+            guard encodeDraw(uniforms: uniforms, passDescriptor: scene, width: width, height: height,
+                             pipeline: pipeline, commandBuffer: cmd),
+                  encodeConvolution(convolution, source: targets.color, target: drawable.texture,
+                                    commandBuffer: cmd) else { return }
+        } else {
+            rpd.colorAttachments[0].loadAction = .clear
+            rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+            rpd.depthAttachment.loadAction = .clear
+            rpd.depthAttachment.clearDepth = 1.0
+            guard encodeDraw(uniforms: uniforms, passDescriptor: rpd, width: width,
+                             height: height, pipeline: pipeline, commandBuffer: cmd) else { return }
+        }
         cmd.present(drawable)
         cmd.commit()
+    }
+
+    // MARK: Convolution (the app's post pass)
+
+    /// Mirrors MacBlitParams in Shaders/Post/MetalFXResolve.h (the app's
+    /// ViewportBlitParams). The edge outline stays in the scene shader here,
+    /// as on the app's unscaled path, so `edge` stays zero.
+    private struct BlitParams {
+        var edge = SIMD4<Float>.zero
+        var convolution = SIMD4<Float>.zero
+        var weights: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>,
+                      SIMD4<Float>, SIMD4<Float>, SIMD4<Float>) = (.zero, .zero, .zero, .zero, .zero, .zero, .zero)
+    }
+
+    /// Mirrors ConvolutionTapParams in Shaders/Post/MetalFXResolve.h.
+    private struct TapParams {
+        var blend: Float
+        var count: UInt32
+        var combine: UInt32
+    }
+
+    private func postPipeline(_ fragment: String) -> MTLRenderPipelineState? {
+        postLock.lock()
+        defer { postLock.unlock() }
+        if let ready = postPipelines[fragment] { return ready }
+        // The fragments read their parameters from the buffer unless function
+        // constants bake them in; leaving every constant unset selects the buffer.
+        guard let vertex = library.makeFunction(name: "macBlitVertex"),
+              let function = try? library.makeFunction(name: fragment,
+                                                        constantValues: MTLFunctionConstantValues()) else { return nil }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.label = "Threshold QL \(fragment)"
+        descriptor.vertexFunction = vertex
+        descriptor.fragmentFunction = function
+        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor) else { return nil }
+        postPipelines[fragment] = pipeline
+        return pipeline
+    }
+
+    /// Filters `source` into `target` as the app's resolve pass does: kernels
+    /// up to 5×5 that sum go through macBlitFragment, larger ones and the
+    /// brightest/darkest combines through macTapConvolutionFragment.
+    private func encodeConvolution(_ effect: ConvolutionEffect, source: MTLTexture, target: MTLTexture,
+                                   commandBuffer: MTLCommandBuffer) -> Bool {
+        let fragment = effect.usesTapList ? "macTapConvolutionFragment" : "macBlitFragment"
+        guard let pipeline = postPipeline(fragment) else { return false }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentTexture(source, index: 0)
+        if effect.usesTapList {
+            var taps = effect.taps.map { SIMD4<Float>(Float($0.x), Float($0.y), $0.weight, 0) }
+            let combine: UInt32 = switch effect.combine {
+            case .sum: 0
+            case .brightest: 1
+            case .darkest: 2
+            }
+            var params = TapParams(blend: effect.strength, count: UInt32(taps.count), combine: combine)
+            encoder.setFragmentBytes(&params, length: MemoryLayout<TapParams>.stride, index: 0)
+            // The shader still binds the buffer when there are no taps.
+            if taps.isEmpty { taps = [.zero] }
+            guard let tapBuffer = device.makeBuffer(bytes: taps,
+                                                    length: taps.count * MemoryLayout<SIMD4<Float>>.stride,
+                                                    options: .storageModeShared) else {
+                encoder.endEncoding()
+                return false
+            }
+            encoder.setFragmentBuffer(tapBuffer, offset: 0, index: 3)
+        } else {
+            let values = Array(effect.resolvedWeights.prefix(25))
+            let w = values + Array(repeating: Float(0), count: 28 - values.count)
+            var params = BlitParams()
+            params.convolution = SIMD4(1, effect.strength, Float(effect.kernelSize), 0)
+            params.weights = (SIMD4(w[0], w[1], w[2], w[3]), SIMD4(w[4], w[5], w[6], w[7]),
+                              SIMD4(w[8], w[9], w[10], w[11]), SIMD4(w[12], w[13], w[14], w[15]),
+                              SIMD4(w[16], w[17], w[18], w[19]), SIMD4(w[20], w[21], w[22], w[23]),
+                              SIMD4(w[24], 0, 0, 0))
+            encoder.setFragmentBytes(&params, length: MemoryLayout<BlitParams>.stride, index: 0)
+        }
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        return true
+    }
+
+    private static func scenePass(color: MTLTexture, depth: MTLTexture) -> MTLRenderPassDescriptor {
+        let rpd = MTLRenderPassDescriptor()
+        rpd.colorAttachments[0].texture = color
+        rpd.colorAttachments[0].loadAction = .clear
+        rpd.colorAttachments[0].storeAction = .store
+        rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        rpd.depthAttachment.texture = depth
+        rpd.depthAttachment.loadAction = .clear
+        rpd.depthAttachment.storeAction = .dontCare
+        rpd.depthAttachment.clearDepth = 1.0
+        return rpd
+    }
+
+    private func makeSceneTargets(width: Int, height: Int,
+                                  colorStorage: MTLStorageMode) -> (color: MTLTexture, depth: MTLTexture)? {
+        let colorDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
+                                                                 width: width, height: height, mipmapped: false)
+        colorDesc.usage = [.renderTarget, .shaderRead]
+        colorDesc.storageMode = colorStorage
+        let depthDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float,
+                                                                 width: width, height: height, mipmapped: false)
+        depthDesc.usage = [.renderTarget]
+        depthDesc.storageMode = .private
+        guard let color = device.makeTexture(descriptor: colorDesc),
+              let depth = device.makeTexture(descriptor: depthDesc) else { return nil }
+        return (color, depth)
+    }
+
+    private func interactiveSceneTargets(width: Int, height: Int) -> (color: MTLTexture, depth: MTLTexture)? {
+        guard width > 0, height > 0 else { return nil }
+        postLock.lock()
+        defer { postLock.unlock() }
+        if let targets = interactiveTargets, targets.color.width == width, targets.color.height == height {
+            return targets
+        }
+        interactiveTargets = makeSceneTargets(width: width, height: height, colorStorage: .private)
+        return interactiveTargets
     }
 
     /// Whether a scene at `url` needs (and can get) a compiled custom pipeline —
@@ -442,6 +594,7 @@ final class HeadlessRenderer: @unchecked Sendable {
     }
 
     private func renderImage(uniforms: Uniforms, side: Int, pipeline: MTLRenderPipelineState,
+                             convolution: ConvolutionEffect? = nil,
                              onGPUDuration: ((Double) -> Void)? = nil) -> CGImage? {
         let colorDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
                                                                  width: side, height: side, mipmapped: false)
@@ -466,8 +619,17 @@ final class HeadlessRenderer: @unchecked Sendable {
         rpd.depthAttachment.clearDepth = 1.0
 
         guard let cmd = commandQueue.makeCommandBuffer() else { return nil }
-        guard encodeDraw(uniforms: uniforms, passDescriptor: rpd, width: side, height: side,
-                         pipeline: pipeline, commandBuffer: cmd) else { return nil }
+        if let convolution, convolution.isActive,
+           let scene = makeSceneTargets(width: side, height: side, colorStorage: .private) {
+            // Scene into its own target, then filtered into the read-back one.
+            guard encodeDraw(uniforms: uniforms, passDescriptor: Self.scenePass(color: scene.color, depth: scene.depth),
+                             width: side, height: side, pipeline: pipeline, commandBuffer: cmd),
+                  encodeConvolution(convolution, source: scene.color, target: colorTex,
+                                    commandBuffer: cmd) else { return nil }
+        } else {
+            guard encodeDraw(uniforms: uniforms, passDescriptor: rpd, width: side, height: side,
+                             pipeline: pipeline, commandBuffer: cmd) else { return nil }
+        }
         if let blit = cmd.makeBlitCommandEncoder() {
             blit.synchronize(resource: colorTex)
             blit.endEncoding()

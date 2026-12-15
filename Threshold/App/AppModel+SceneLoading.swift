@@ -24,6 +24,9 @@ extension AppModel {
         options: StaticSceneLoadOptions = [],
         manualSceneNavigationRequest: ManualSceneNavigationRequest? = nil
     ) {
+        // Keep the outgoing scene's edits, and reopen this one as it was left
+        // if it has kept edits. Must run before the animation is cleared below.
+        let preset = prepareSceneOpen(preset, options: options)
         if manualSceneNavigationRequest == nil {
             manualStaticSceneNavigationCursor = nil
         }
@@ -269,6 +272,7 @@ extension AppModel {
         }
         syncGestureProcessor()
         rememberActiveResetPreset(preset)
+        finishSceneOpen(preset, options: options)
         if options.contains(.persistLastState) {
             saveLastState()
         }

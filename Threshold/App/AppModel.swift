@@ -537,6 +537,24 @@ class AppModel {
     /// Also drives the scene browser's selection when navigation happens elsewhere.
     private(set) var activeResetPreset: FractalPreset?
 
+    // Pending scene edits (AppModel+PendingSceneEdits.swift).
+    /// Edits to library scenes not yet saved to their files.
+    let pendingSceneEdits = PendingSceneEdits()
+    /// The library scene on screen whose edits are tracked; nil when none is.
+    @ObservationIgnored var editingScene: EditingSceneContext?
+    /// The scene `loadStaticScene` is reopening with its kept edits.
+    @ObservationIgnored var pendingSceneRestore: PendingSceneRestore?
+    /// The library version of the scene `loadStaticScene` is opening.
+    @ObservationIgnored var sceneOpeningSource: FractalPreset?
+    @ObservationIgnored var pendingSceneEditsBackupTask: Task<Void, Never>?
+    @ObservationIgnored var pendingSceneEditsObserver: NSObjectProtocol?
+    /// The tracked scene when an external preview started, for Cancel.
+    @ObservationIgnored var externalPreviewEditingScene: EditingSceneContext?
+    /// Shows the list of scenes with unsaved edits.
+    var isSceneEditsReviewPresented = false
+    /// How many mounted views can present that list.
+    @ObservationIgnored var sceneEditsReviewHosts = 0
+
     @ObservationIgnored private let menuWindowRetoggleGuardInterval: CFTimeInterval = 0.45
     @ObservationIgnored private var lastMenuWindowOpenedAt: CFTimeInterval = 0
 
@@ -881,7 +899,9 @@ class AppModel {
                 embeddedFormula: restoredPreset?.embeddedFormula
             )
         }
-        
+        // Bring back scene edits a previous session left unsaved and resume
+        // tracking the restored scene.
+        startPendingSceneEdits()
         
         // Live-watch the active store folder so external adds/deletes in iCloud
         // Drive reflect without a relaunch. Re-evaluated when the store root
@@ -941,6 +961,7 @@ class AppModel {
     
     /// Save current state for restore on next launch
     func saveLastState() {
+        checkpointPendingSceneEdits()
         presetManager.saveLastState(from: renderSettings, embeddedFormula: activeEmbeddedFormula)
         presetManager.saveLastResetTarget(activeResetPreset)
         // Scene/session state is already checkpointed above. Flush only
@@ -1498,6 +1519,12 @@ class AppModel {
         )
     }
 
+    /// Sets the reset target to a snapshot made earlier, such as a reopened
+    /// scene's saved state.
+    func restoreActiveResetPreset(_ preset: FractalPreset) {
+        activeResetPreset = preset
+    }
+
     /// Capture the CURRENT settings as the reset target — used when the user
     /// manually switches fractal type (there is no source scene). A type switch
     /// applies that type's defaults, so snapshotting here makes Reset ease back
@@ -1519,6 +1546,9 @@ class AppModel {
         static let saveToLibrary = StaticSceneLoadOptions(rawValue: 1 << 0)
         static let persistLastState = StaticSceneLoadOptions(rawValue: 1 << 1)
         static let closeExternalSheet = StaticSceneLoadOptions(rawValue: 1 << 2)
+        /// A file being previewed before import: shown as is, never matched
+        /// with kept scene edits and never tracked for edits.
+        static let externalPreview = StaticSceneLoadOptions(rawValue: 1 << 3)
     }
 
     // Static-scene / preset loading (loadStaticScene + the formula-activation

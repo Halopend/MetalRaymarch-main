@@ -298,6 +298,7 @@ extension AppModel {
         case .preset(let preset):
             customSceneDiagnostic("🔬 [CSDiag] previewExternalImport .preset name='\(preset.name)' ft=\(preset.fractalType.rawValue) embeddedFormula=\(preset.embeddedFormula?.name ?? "nil")")
             if externalPreviewRestorePreset == nil {
+                externalPreviewEditingScene = editingScene
                 externalPreviewRestorePreset = FractalPreset.fromSettings(
                     renderSettings,
                     name: "__externalPreviewRestore__",
@@ -315,7 +316,7 @@ extension AppModel {
             // moved on to a different import request.
             Task { @MainActor [self] in
                 guard activeExternalPreviewID == request.id else { return }
-                loadStaticScene(preset, options: [])
+                loadStaticScene(preset, options: [.externalPreview])
             }
 
         case .animation(let scene):
@@ -510,6 +511,11 @@ extension AppModel {
                     scope: .session
                 )
                 syncGestureProcessor()
+                // The scene shown before the preview is back, edits included,
+                // so resume tracking it.
+                if let context = externalPreviewEditingScene {
+                    editingScene = context
+                }
                 NotificationCenter.default.post(name: AppModel.fractalSettingsDidChangeNotification, object: nil)
             }
             if externalPreviewCapturedScene {
@@ -518,6 +524,7 @@ extension AppModel {
         }
 
         externalPreviewRestorePreset = nil
+        externalPreviewEditingScene = nil
         externalPreviewRestoreShader = nil
         externalPreviewRestoreScene = nil
         externalPreviewRestoreEmbeddedFormula = nil

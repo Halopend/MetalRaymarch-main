@@ -1,0 +1,273 @@
+import Foundation
+#if os(macOS)
+import AppKit
+#endif
+
+/// The library scene whose edits are being tracked.
+struct EditingSceneContext {
+    /// The scene as it was in the library when it was opened.
+    var source: FractalPreset
+    /// What counts as unedited: the scene as loaded, or a reset point set since.
+    var baseline: FractalPreset
+}
+
+/// A scene being reopened with its kept edits. `applyLoadedScene` consumes it.
+struct PendingSceneRestore {
+    var source: FractalPreset
+    var baseline: FractalPreset
+}
+
+/// Pending scene edits: kept in memory while the app runs, backed up now and
+/// then in case it ends unexpectedly, and offered for saving or discarding.
+extension AppModel {
+
+    /// How often the open scene is checked for edits and the backup refreshed.
+    static let pendingSceneEditsBackupInterval: Duration = .seconds(60)
+
+    // MARK: Tracking the open scene
+
+    /// The library's current copy of a scene, if it is in the library.
+    func libraryScene(_ id: UUID) -> FractalPreset? {
+        presetManager.sceneCatalogPresets.first { $0.id == id }
+    }
+
+    /// Records the open scene's edits, or forgets them once it matches its
+    /// saved state again. Only library scenes are tracked, and nothing while
+    /// an animation plays, since it owns the displayed values.
+    func captureCurrentSceneEdits() {
+        guard !BenchmarkMode.isActive,
+              let context = editingScene,
+              !renderSettings.isAnimationPlaying,
+              libraryScene(context.source.id) != nil else { return }
+        let current = FractalPreset.fromSettings(
+            renderSettings,
+            name: context.source.name,
+            id: context.source.id,
+            createdAt: context.source.createdAt,
+            embeddedFormula: activeEmbeddedFormula
+        )
+        if PendingSceneEdits.differs(current, from: context.baseline) {
+            pendingSceneEdits.record(PendingSceneEdit(
+                source: context.source,
+                baseline: context.baseline,
+                edited: current,
+                updatedAt: Date()
+            ))
+        } else {
+            pendingSceneEdits.discard(context.source.id)
+        }
+    }
+
+    /// Keeps the open scene's edits and stops tracking it.
+    func leaveCurrentScene() {
+        captureCurrentSceneEdits()
+        editingScene = nil
+    }
+
+    /// Called by `loadStaticScene` before anything else. Keeps the outgoing
+    /// scene's edits, and returns what to load: the scene's kept edits when it
+    /// has some, otherwise the scene itself.
+    func prepareSceneOpen(_ preset: FractalPreset, options: StaticSceneLoadOptions) -> FractalPreset {
+        leaveCurrentScene()
+        sceneOpeningSource = preset
+        pendingSceneRestore = nil
+        if BenchmarkMode.isActive || options.contains(.externalPreview) { return preset }
+        // An imported file replaces the library copy outright.
+        if options.contains(.saveToLibrary) {
+            pendingSceneEdits.discard(preset.id)
+            return preset
+        }
+        guard let edit = pendingSceneEdits.entry(for: preset.id) else { return preset }
+        pendingSceneRestore = PendingSceneRestore(source: preset, baseline: edit.baseline)
+        return edit.edited.carryingMetadata(from: preset)
+    }
+
+    /// The restore waiting for `preset`, if it is the scene being reopened.
+    func pendingRestore(for preset: FractalPreset) -> PendingSceneRestore? {
+        guard let restore = pendingSceneRestore, restore.source.id == preset.id else { return nil }
+        return restore
+    }
+
+    /// Called by `applyLoadedScene` once the scene is in place and Reset has
+    /// been pointed at it. A reopened scene's Reset goes to its saved state,
+    /// not to the edits it was reopened with.
+    func finishSceneOpen(_ loaded: FractalPreset, options: StaticSceneLoadOptions) {
+        if options.contains(.externalPreview) {
+            sceneOpeningSource = nil
+            return
+        }
+        if let restore = pendingRestore(for: loaded) {
+            restoreActiveResetPreset(restore.baseline)
+            editingScene = EditingSceneContext(source: restore.source, baseline: restore.baseline)
+            pendingSceneRestore = nil
+        } else {
+            let source = sceneOpeningSource?.id == loaded.id ? sceneOpeningSource ?? loaded : loaded
+            editingScene = EditingSceneContext(source: source, baseline: activeResetPreset ?? loaded)
+        }
+        sceneOpeningSource = nil
+    }
+
+    // MARK: Acting on edits
+
+    /// Writes a scene's kept edits to its file. Returns false if the save
+    /// failed; the edits are then kept.
+    @discardableResult
+    func saveSceneEdits(_ id: UUID) -> Bool {
+        if editingScene?.source.id == id { captureCurrentSceneEdits() }
+        guard let edit = pendingSceneEdits.entry(for: id) else { return true }
+        let library = libraryScene(id) ?? edit.source
+        let saved = edit.edited.carryingMetadata(from: library)
+        switch presetManager.updatePreset(saved) {
+        case .saved, .queuedForStorage:
+            pendingSceneEdits.discard(id)
+            if editingScene?.source.id == id {
+                // The saved state is now what Reset returns to.
+                editingScene = EditingSceneContext(source: saved, baseline: edit.edited)
+                restoreActiveResetPreset(edit.edited)
+            }
+            pendingSceneEdits.backupIfNeeded()
+            return true
+        case .failed(let detail):
+            errorReporter.report(.preset(.saveFailed("Could not save \(edit.source.name): \(detail)")))
+            return false
+        }
+    }
+
+    /// Drops a scene's kept edits. The open scene goes back to its saved state.
+    func discardSceneEdits(_ id: UUID) {
+        let isOpen = editingScene?.source.id == id
+        pendingSceneEdits.discard(id)
+        pendingSceneEdits.backupIfNeeded()
+        guard isOpen else { return }
+        // Stop tracking first, so reopening keeps nothing from the live view.
+        editingScene = nil
+        if let library = libraryScene(id) {
+            loadStaticScene(library)
+        }
+    }
+
+    /// Returns false if any save failed; those scenes keep their edits.
+    @discardableResult
+    func saveAllSceneEdits() -> Bool {
+        captureCurrentSceneEdits()
+        var allSaved = true
+        for id in pendingSceneEdits.sceneIDs where !saveSceneEdits(id) {
+            allSaved = false
+        }
+        return allSaved
+    }
+
+    func discardAllSceneEdits() {
+        let openID = editingScene?.source.id
+        let openHadEdits = openID.map { pendingSceneEdits.entry(for: $0) != nil } ?? false
+        pendingSceneEdits.discardAll()
+        pendingSceneEdits.backupIfNeeded()
+        if openHadEdits, let openID {
+            editingScene = nil
+            if let library = libraryScene(openID) {
+                loadStaticScene(library)
+            }
+        }
+    }
+
+    /// A scene saved elsewhere (Edit Scene, a rating) may now match its kept
+    /// edits, or the live view. Only identical content clears anything.
+    func sceneWasSaved(_ preset: FractalPreset) {
+        if let edit = pendingSceneEdits.entry(for: preset.id),
+           !PendingSceneEdits.differs(edit.edited, from: preset) {
+            pendingSceneEdits.discard(preset.id)
+        }
+        guard var context = editingScene, context.source.id == preset.id else { return }
+        context.source = preset
+        let current = FractalPreset.fromSettings(
+            renderSettings, name: preset.name, id: preset.id,
+            createdAt: preset.createdAt, embeddedFormula: activeEmbeddedFormula)
+        if !PendingSceneEdits.differs(current, from: preset) {
+            context.baseline = current
+            restoreActiveResetPreset(current)
+        }
+        editingScene = context
+    }
+
+    // MARK: Lifecycle
+
+    /// At launch: bring back edits a previous session left, resume tracking
+    /// the scene it was showing, and start the occasional backup.
+    func startPendingSceneEdits() {
+        if BenchmarkMode.isActive { return }
+        pendingSceneEdits.restoreBackup()
+        // The relaunched session shows the scene as it was left. Its edits are
+        // measured against the backup's baseline when there is one, otherwise
+        // against the reset target saved with the session.
+        if let reset = activeResetPreset, reset.name != "__typeDefault__" {
+            if let edit = pendingSceneEdits.entry(for: reset.id) {
+                editingScene = EditingSceneContext(source: libraryScene(reset.id) ?? edit.source,
+                                                   baseline: edit.baseline)
+                restoreActiveResetPreset(edit.baseline)
+            } else {
+                editingScene = EditingSceneContext(source: libraryScene(reset.id) ?? reset, baseline: reset)
+            }
+        }
+        pendingSceneEditsObserver = NotificationCenter.default.addObserver(
+            forName: PresetManager.presetDidUpdateNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let preset = note.userInfo?[PresetManager.updatedPresetKey] as? FractalPreset else { return }
+            MainActor.assumeIsolated { self?.sceneWasSaved(preset) }
+        }
+        pendingSceneEditsBackupTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.pendingSceneEditsBackupInterval)
+                guard let self, !Task.isCancelled else { return }
+                self.captureCurrentSceneEdits()
+                self.pendingSceneEdits.backupIfNeeded()
+            }
+        }
+    }
+
+    /// With the app going to the background or quitting.
+    func checkpointPendingSceneEdits() {
+        captureCurrentSceneEdits()
+        pendingSceneEdits.backupIfNeeded()
+    }
+
+    #if os(macOS)
+    /// Quit asks what to do with scenes that have unsaved edits. Cancel keeps
+    /// the app open; Review opens the list in the main window.
+    func terminationReply() -> NSApplication.TerminateReply {
+        if BenchmarkMode.isActive { return .terminateNow }
+        captureCurrentSceneEdits()
+        guard !pendingSceneEdits.isEmpty else {
+            pendingSceneEdits.deleteBackup()
+            return .terminateNow
+        }
+        let names = pendingSceneEdits.sorted.map(\.source.name)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = names.count == 1
+            ? String(localized: "Save changes to “\(names[0])” before quitting?")
+            : String(localized: "Save changes to \(names.count) scenes before quitting?")
+        let listed = names.prefix(6).joined(separator: ", ") + (names.count > 6 ? "…" : "")
+        alert.informativeText = String(localized: "Unsaved changes: \(listed). Discarded changes cannot be recovered.")
+        alert.addButton(withTitle: String(localized: "Save All"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.addButton(withTitle: String(localized: "Discard All"))
+        let canReview = sceneEditsReviewHosts > 0
+        if canReview { alert.addButton(withTitle: String(localized: "Review…")) }
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            guard saveAllSceneEdits() else { return .terminateCancel }
+            pendingSceneEdits.deleteBackup()
+            return .terminateNow
+        case .alertThirdButtonReturn:
+            pendingSceneEdits.discardAll()
+            pendingSceneEdits.deleteBackup()
+            return .terminateNow
+        case NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 1):
+            isSceneEditsReviewPresented = true
+            return .terminateCancel
+        default:
+            return .terminateCancel
+        }
+    }
+    #endif
+}

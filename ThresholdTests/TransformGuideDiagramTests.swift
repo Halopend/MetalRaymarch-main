@@ -518,6 +518,28 @@ struct TransformGuideDiagramTests {
         #expect(TransformGuideArt.juliaStep(V(4, 0, 0), op: square) == V(16, 0, 0))
     }
 
+    @Test("The Julia trail ends at the plotted result, and opposite starts share it")
+    func juliaTrail() {
+        let op = warpOp(.juliaStep, strength: 5)
+        let start = TransformGuideArt.juliaExample
+        for p in [start, -start, V(1.4, 1.1, 0.3), V.zero] {
+            let orbit = TransformGuideArt.juliaOrbit(p, op: op)
+            #expect(orbit.points.first == p)
+            #expect(orbit.points.last == TransformGuideArt.juliaStep(p, op: op))
+            #expect(orbit.escaped == (orbit.points.count < 6))
+        }
+        let near = TransformGuideArt.juliaOrbit(start, op: op).points
+        let far = TransformGuideArt.juliaOrbit(-start, op: op).points
+        #expect(near.count == 6 && Array(near.dropFirst()) == Array(far.dropFirst()))
+        // (1.4, 1.1) passes radius 4 on its second step and takes no third.
+        let escape = TransformGuideArt.juliaOrbit(V(1.4, 1.1, 0.3), op: op)
+        #expect(escape.escaped && escape.points.count == 3)
+        #expect(TransformGuideArt.caption(op, point: V(1.4, 1.1, 0.3)) != TransformGuideArt.caption(op))
+        for field in [SpaceWarpField.strength, .param1, .param2] {
+            #expect(TransformGuideArt.comparison(op, field: field) != nil)
+        }
+    }
+
     @Test("The same input distinguishes sign changes, offsets and sorting")
     func coordinateFolds() {
         let p = V(-0.4, -0.85, -0.2)

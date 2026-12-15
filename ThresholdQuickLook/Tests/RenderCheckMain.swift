@@ -42,7 +42,7 @@ struct RenderCheck {
     // "Bright Preset", "Inverted Kleinian", "Metallic Pink", "Orbit Density",
     // "Pseudo_Kleinian_880ABBF6" and "Wave_Rail_B4234FA7" left the bundled scenes.
     static let wellFramed: Set<String> = [
-        "The lovely bones", "Pulsing", "ave", "Kettle", "Pseudo_Knightyan_F2F53E77",
+        "The lovely bones", "Pulsing", "ave", "Kettle_8FF3A67F", "Pseudo_Knightyan_F2F53E77",
         "Vampire", "Blooming blue", "Mandelbox_Twillight",
     ]
     static let blackThreshold = 12.0   // mean luminance (0-255)

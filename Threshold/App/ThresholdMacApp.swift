@@ -3,8 +3,18 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Asks what to do with scenes that have unsaved edits before the app quits,
+/// whichever way the quit comes (menu, Dock, logout).
+@MainActor
+final class ThresholdMacAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        AppModel.shared?.terminationReply() ?? .terminateNow
+    }
+}
+
 @main
 struct ThresholdMacApp: App {
+    @NSApplicationDelegateAdaptor(ThresholdMacAppDelegate.self) private var appDelegate
     @State private var appModel = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 

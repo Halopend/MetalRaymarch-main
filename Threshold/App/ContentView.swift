@@ -573,6 +573,12 @@ struct ContentView: View {
                 .environment(appModel)
         }
         #endif
+        .sheet(isPresented: $appModel.isSceneEditsReviewPresented) {
+            PendingSceneEditsView()
+                .environment(appModel)
+        }
+        .onAppear { appModel.sceneEditsReviewHosts += 1 }
+        .onDisappear { appModel.sceneEditsReviewHosts -= 1 }
         .sheet(item: $appModel.pendingExternalImport) { request in
             ExternalFileImportSheet(
                 request: request,
@@ -704,6 +710,8 @@ struct ContentView: View {
         appModel.renderSettings.commitSceneTransition()
         cache.loadFromSettings()
         cache.invalidateSpaceWarpPresentation()
+        // Back at the saved state, the scene has no edits left to keep.
+        appModel.captureCurrentSceneEdits()
     }
 
     private func saveCurrentAsResetDefaults() {

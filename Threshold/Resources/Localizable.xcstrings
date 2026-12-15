@@ -4533,12 +4533,12 @@
         }
       }
     },
-    "Imaginary moves the offset along Y. Each step adds it after squaring." : {
+    "Teal squares the point and doubles its angle. Imaginary then slides it along Y." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La partie imaginaire déplace le décalage selon Y. Chaque étape l’ajoute après l’élévation au carré."
+            "value" : "Le trait turquoise élève le point au carré et double son angle. La partie imaginaire le fait ensuite glisser selon Y."
           }
         }
       }
@@ -5262,6 +5262,16 @@
     },
     "Map this transformation to unlock its audio mapping" : {
 
+    },
+    "One step" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une étape"
+          }
+        }
+      }
     },
     "Mapped circle" : {
       "localizations" : {
@@ -7481,12 +7491,22 @@
         }
       }
     },
-    "Real moves the offset along X. Each step adds it after squaring." : {
+    "Radius by step" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La partie réelle déplace le décalage selon X. Chaque étape l’ajoute après l’élévation au carré."
+            "value" : "Rayon par étape"
+          }
+        }
+      }
+    },
+    "Teal squares the point and doubles its angle. Real then slides it along X." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le trait turquoise élève le point au carré et double son angle. La partie réelle le fait ensuite glisser selon X."
           }
         }
       }
@@ -9564,12 +9584,68 @@
         }
       }
     },
-    "The solid outline maps to the dashed circle. Each step squares XY and adds the offset." : {
+    "X + Yi is one complex number. Each step squares its radius, doubles its angle and adds the offset. The dotted twin lands on the same point." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le contour plein devient le cercle en pointillés. Chaque étape élève XY au carré et ajoute le décalage."
+            "value" : "X + Yi forme un seul nombre complexe. Chaque étape élève son rayon au carré, double son angle et ajoute le décalage. Le jumeau en pointillés arrive au même point."
+          }
+        }
+      }
+    },
+    "Squared" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Au carré"
+          }
+        }
+      }
+    },
+    "Add offset" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajout du décalage"
+          }
+        }
+      }
+    },
+    "Radius ∠ angle" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rayon ∠ angle"
+          }
+        }
+      }
+    },
+    "The point passed radius 4 after %lld of %lld steps and stops there." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The point passed radius 4 after %1$lld of %2$lld steps and stops there."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le point a dépassé le rayon 4 après %1$lld des %2$lld étapes et s’arrête là."
+          }
+        }
+      }
+    },
+    "The graph follows the point's distance from the centre. Past 4 it takes no more steps." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le graphique suit la distance du point au centre. Au-delà de 4, il n’avance plus."
           }
         }
       }

@@ -1018,6 +1018,11 @@ class PresetManager {
         return result
     }
 
+    /// Posted after `updatePreset` stores a scene. `userInfo[updatedPresetKey]`
+    /// holds the stored `FractalPreset`.
+    nonisolated static let presetDidUpdateNotification = Notification.Name("PresetManager.presetDidUpdate")
+    nonisolated static let updatedPresetKey = "preset"
+
     /// Persist metadata edited from a scene card (for example its explicit
     /// visionOS Mixed-immersion opt-in). If the catalog item is currently only
     /// a bundle/placeholder value, this creates the user's editable store copy.
@@ -1046,6 +1051,8 @@ class PresetManager {
         }
 
         scheduleBackup()
+        NotificationCenter.default.post(name: Self.presetDidUpdateNotification, object: self,
+                                        userInfo: [Self.updatedPresetKey: updated])
         let priorRating = previous?.rating ?? Self.bundledPresetsCache?.first(where: { $0.id == updated.id })?.rating
         if priorRating != updated.rating {
             UsageAnalytics.shared.trackSceneRating(sceneID: updated.id, rating: updated.rating, isBundled: isBundledPreset(updated))

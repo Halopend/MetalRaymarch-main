@@ -270,6 +270,9 @@ struct FractalGridView: View {
                 } else {
                     presetManager?.deletePreset(preset)
                 }
+                // A removed scene has nothing left to save its edits into.
+                appModel.pendingSceneEdits.discard(preset.id)
+                appModel.pendingSceneEdits.backupIfNeeded()
                 finishSceneDeletion()
             }
             Button("Cancel", role: .cancel) { finishSceneDeletion() }
@@ -309,6 +312,8 @@ struct FractalGridView: View {
                 ),
                 accentColor: .teal
             )
+
+            PendingSceneEditsChip()
 
             if presets.isEmpty, let status = presetManager?.loadingStatus {
                 LibraryLoadingBanner(status: status)
@@ -355,7 +360,8 @@ struct FractalGridView: View {
                                 shareScene { PresetManager.exportPresetFile(shared) }
                             },
                             revealURL: storedFileURLs[preset.id],
-                            tagTarget: presetManager == nil ? nil : .staticPreset(preset.id)
+                            tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
+                            hasPendingEdits: appModel.pendingSceneEdits.entry(for: preset.id) != nil
                         ) {
                             selectStaticScenePreset(preset, using: animationManager)
                         }
@@ -1103,7 +1109,7 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, action: @escaping () -> Void) -> some View {
+    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, hasPendingEdits: Bool = false, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
                 if usesListLayout {
@@ -1195,6 +1201,15 @@ struct FractalGridView: View {
                     .padding(.bottom, 10)
             }
         }
+        // Unsaved edits: a quiet dot, explained on hover and to VoiceOver.
+        .overlay(alignment: .topTrailing) {
+            if hasPendingEdits {
+                PendingEditsDot()
+                    .padding(8)
+                    .help("Unsaved changes")
+            }
+        }
+        .accessibilityValue(hasPendingEdits ? Text("Unsaved changes") : Text(""))
 
         VStack(alignment: .leading, spacing: 5) {
             if onEdit != nil || onDelete != nil || onShare != nil || tagTarget != nil {

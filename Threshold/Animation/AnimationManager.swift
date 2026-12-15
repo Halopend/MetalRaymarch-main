@@ -1306,6 +1306,12 @@ final class AnimationManager {
         let isStartingFromBeginning = playhead.state == .stopped ||
             (playhead.currentKeyframeIndex == 0 && playhead.elapsedInSegment <= 0.0001)
 
+        // Starting an animation replaces the static scene: keep its edits for
+        // when the user returns to it, and stop tracking it.
+        if !isResuming {
+            AppModel.shared?.leaveCurrentScene()
+        }
+
         // Establish the initial direction before evaluating the first frame.
         // A pause preserves the entire segment, including a ping-pong return leg.
         if !isResuming {

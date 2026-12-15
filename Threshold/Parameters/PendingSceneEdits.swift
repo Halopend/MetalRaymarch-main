@@ -1,0 +1,171 @@
+import Foundation
+import Observation
+
+/// Edits to a library scene that have not been saved to its file. They are
+/// kept while the app runs, so leaving a scene and coming back shows it as
+/// it was left.
+struct PendingSceneEdit: Codable, Identifiable, Sendable {
+    var id: UUID { source.id }
+    /// The scene as it was in the library when it was opened. Its name, tags
+    /// and other details are what Save writes alongside the edits.
+    var source: FractalPreset
+    /// What counts as unedited, and what Reset returns to: the scene as
+    /// loaded, or a reset point set since.
+    var baseline: FractalPreset
+    /// The scene as it was last left or checked.
+    var edited: FractalPreset
+    var updatedAt: Date
+}
+
+/// The pending edits of every scene, plus a temporary backup on disk so they
+/// survive a crash or the system ending the app. The backup is deleted once
+/// nothing is pending and is ignored after `backupLifetime`.
+@MainActor
+@Observable
+final class PendingSceneEdits {
+    static let backupLifetime: TimeInterval = 7 * 24 * 60 * 60
+
+    private(set) var entries: [UUID: PendingSceneEdit] = [:]
+    /// Scenes recovered from the backup at launch, until they are acted on.
+    private(set) var recoveredSceneIDs: Set<UUID> = []
+
+    @ObservationIgnored private var isDirty = false
+    @ObservationIgnored private let backupURL: URL?
+
+    init(backupURL: URL? = PendingSceneEdits.defaultBackupURL()) {
+        self.backupURL = backupURL
+    }
+
+    var isEmpty: Bool { entries.isEmpty }
+    var count: Int { entries.count }
+    var sceneIDs: Set<UUID> { Set(entries.keys) }
+
+    /// By scene name, for lists.
+    var sorted: [PendingSceneEdit] {
+        entries.values.sorted {
+            $0.source.name.localizedStandardCompare($1.source.name) == .orderedAscending
+        }
+    }
+
+    func entry(for id: UUID) -> PendingSceneEdit? { entries[id] }
+
+    func record(_ edit: PendingSceneEdit) {
+        if let existing = entries[edit.id],
+           !Self.differs(edit.edited, from: existing.edited),
+           !Self.differs(edit.baseline, from: existing.baseline) {
+            return
+        }
+        entries[edit.id] = edit
+        isDirty = true
+    }
+
+    func discard(_ id: UUID) {
+        recoveredSceneIDs.remove(id)
+        guard entries.removeValue(forKey: id) != nil else { return }
+        isDirty = true
+    }
+
+    func discardAll() {
+        recoveredSceneIDs.removeAll()
+        guard !entries.isEmpty else { return }
+        entries.removeAll()
+        isDirty = true
+    }
+
+    // MARK: Comparison
+
+    /// Whether `current` holds edits relative to `baseline`. Device settings
+    /// that ride in a scene snapshot (render scale, tile size, cone-march
+    /// strength) and the presentation are not scene edits.
+    nonisolated static func differs(_ current: FractalPreset, from baseline: FractalPreset) -> Bool {
+        if current.embeddedFormula?.shortHash != baseline.embeddedFormula?.shortHash { return true }
+        // Without both snapshots there is nothing reliable to compare, so treat
+        // the scenes as different: that keeps edits rather than dropping them.
+        guard let now = current.sceneState, let then = baseline.sceneState else { return true }
+        var normalized = now
+        normalized.quality.resolutionScale = then.quality.resolutionScale
+        normalized.quality.tileSize = then.quality.tileSize
+        normalized.quality.coneMarchStrength = then.quality.coneMarchStrength
+        normalized.presentation = then.presentation
+        return normalized != then
+    }
+
+    // MARK: Temporary backup
+
+    private struct Backup: Codable {
+        var savedAt: Date
+        var entries: [PendingSceneEdit]
+    }
+
+    nonisolated static func defaultBackupURL() -> URL? {
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory,
+                                                     in: .userDomainMask).first else { return nil }
+        return support.appendingPathComponent("PendingSceneEdits", isDirectory: true)
+            .appendingPathComponent("backup.json")
+    }
+
+    /// Writes the backup if anything changed since the last write. With
+    /// nothing pending, the backup is deleted instead.
+    func backupIfNeeded(now: Date = Date()) {
+        guard isDirty else { return }
+        isDirty = false
+        guard let backupURL else { return }
+        guard !entries.isEmpty else {
+            deleteBackup()
+            return
+        }
+        let backup = Backup(savedAt: now, entries: Array(entries.values))
+        do {
+            try FileManager.default.createDirectory(at: backupURL.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(backup)
+            try data.write(to: backupURL, options: .atomic)
+        } catch {
+            // A failed backup must never disturb the session. Try again next time.
+            isDirty = true
+        }
+    }
+
+    /// Loads the backup left by a session that ended without acting on its
+    /// edits. Entries already in memory win. A backup past its lifetime, or
+    /// one that cannot be read, is deleted. Returns how many scenes came back.
+    @discardableResult
+    func restoreBackup(now: Date = Date()) -> Int {
+        guard let backupURL, let data = try? Data(contentsOf: backupURL) else { return 0 }
+        guard let backup = try? JSONDecoder().decode(Backup.self, from: data),
+              now.timeIntervalSince(backup.savedAt) < Self.backupLifetime else {
+            deleteBackup()
+            return 0
+        }
+        var restored = 0
+        for edit in backup.entries where entries[edit.id] == nil {
+            entries[edit.id] = edit
+            recoveredSceneIDs.insert(edit.id)
+            restored += 1
+        }
+        return restored
+    }
+
+    func deleteBackup() {
+        guard let backupURL else { return }
+        try? FileManager.default.removeItem(at: backupURL)
+    }
+}
+
+extension FractalPreset {
+    /// This scene's content with `original`'s name and library details, for
+    /// saving edits made to `original`. Edited snapshots are made with the
+    /// scene's own id (`fromSettings(id:)`), so the identity already matches.
+    func carryingMetadata(from original: FractalPreset) -> FractalPreset {
+        var preset = self
+        preset.name = original.name
+        preset.createdAt = original.createdAt
+        preset.tags = original.tags
+        preset.platformVisibility = original.platformVisibility
+        preset.categoryPath = original.categoryPath
+        preset.jumpingOff = original.jumpingOff
+        preset.rating = original.rating
+        preset.mixedModeScene = original.mixedModeScene
+        return preset
+    }
+}
