@@ -24,13 +24,27 @@ import Foundation
 @Suite("Parameter catalog — single-source-of-truth invariants")
 struct ParameterCatalogTests {
 
-    @Test("Domain scalar setters preserve each control's range", arguments: [
-        ControlCatalog.colorIterations, ControlCatalog.colorSchemeContrast,
-        ControlCatalog.colorSchemeGamma, ControlCatalog.colorSchemeVibrance,
-        ControlCatalog.lightingSoftness, ControlCatalog.cellShadingLevels,
+    @Test("Creative color setters retain extended values and enforce the absolute ceiling", arguments: [
+        ControlCatalog.colorSchemeContrast, ControlCatalog.colorSchemeGamma,
+        ControlCatalog.colorSchemeVibrance, ControlCatalog.lightingSoftness,
         ControlCatalog.aoStrength, ControlCatalog.tonemapStrength,
         ControlCatalog.vignetteStrength, ControlCatalog.colorSchemeCurve,
-        ControlCatalog.colorSchemeShadows, ControlCatalog.colorSchemeHighlights,
+        ControlCatalog.colorSchemeShadows, ControlCatalog.colorSchemeHighlights
+    ])
+    func creativeSetterRanges(_ spec: ControlSpec) throws {
+        let descriptor = try #require(ParameterCatalog.allByID[spec.id])
+        let settings = RenderSettings()
+        let limit = Float(ParameterRangeOverrides.extendedMagnitude)
+        settings.withPersistenceSuppressed {
+            for value in [spec.range.lowerBound - 1, spec.range.upperBound + 1, -2 * limit, 2 * limit] {
+                descriptor.settings.write(settings, value)
+                #expect(descriptor.settings.read(settings) == min(limit, max(-limit, value)))
+            }
+        }
+    }
+
+    @Test("Bounded scalar setters preserve each control's range", arguments: [
+        ControlCatalog.colorIterations, ControlCatalog.cellShadingLevels,
         ControlCatalog.coneMarchStrength,
         ControlCatalog.overRelaxationMax, ControlCatalog.boundingShapeRadius,
         ControlCatalog.boundingShapeShadowDepth, ControlCatalog.boundSpaceWidth,

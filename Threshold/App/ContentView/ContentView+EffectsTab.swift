@@ -40,7 +40,7 @@ extension ContentView {
                     config[keyPath: keyPath] = value
                     appModel.renderSettings.displayConfig = config
                 }),
-            range: range, enabled: .constant(true), onChanged: {}, showToggle: false)
+            range: range, enabled: .constant(true), onChanged: {}, showToggle: false, allowsRangeOverride: false)
     }
 
     private var selectedLightAnimation: LightingMode {
@@ -271,7 +271,7 @@ extension ContentView {
 
     private func orbitSlider(_ title: String, value: Binding<Float>, range: ClosedRange<Float>) -> some View {
         EffectSliderRow(icon: "arrow.triangle.2.circlepath", label: title,
-            value: value, range: range, enabled: .constant(true), onChanged: {}, showToggle: false)
+            value: value, range: range, enabled: .constant(true), onChanged: {}, showToggle: false, allowsRangeOverride: false)
     }
 
     /// Master "calm" control — scales how fast all time-based color animation
@@ -326,7 +326,7 @@ extension ContentView {
                 range: 0.05...20.0,
                 enabled: .constant(true),
                 onChanged: {},
-                showToggle: false
+                showToggle: false, allowsRangeOverride: false
             )
 
             #if os(visionOS)
@@ -346,7 +346,7 @@ extension ContentView {
                 range: QualityConfig.visionMinRenderQuality...QualityConfig.visionMaxRenderQuality,
                 enabled: .constant(true),
                 onChanged: {},
-                showToggle: false
+                showToggle: false, allowsRangeOverride: false
             )
             }
             #else
@@ -373,7 +373,7 @@ extension ContentView {
                 range: ControlCatalog.resolutionScale.range,
                 enabled: .constant(true),
                 onChanged: {},
-                showToggle: false
+                showToggle: false, allowsRangeOverride: false
             )
             #endif
 

@@ -352,7 +352,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
          musicTargetID: String? = nil, showsFlashingWarning: Bool = false,
          rangeKey: String? = nil, entry: ParameterValueEntry? = nil,
          showsValue: Bool = true, valueWidth: CGFloat? = 44,
-         allowsRangeOverride: Bool = true,
+         allowsRangeOverride: Bool = false,
          dragSnap: ((Value) -> Value)? = nil,
          onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
         self._value = value
@@ -378,13 +378,16 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         Double(range.lowerBound)...Double(range.upperBound)
     }
 
-    /// Nil when this slider cannot be identified, or opts out of overrides.
-    private var resolvedRangeKey: String? {
-        guard allowsRangeOverride, entry?.allowsRangeOverride ?? true else { return nil }
+    /// Fixed scales can remember precision even though their limits cannot change.
+    private var zoomKey: String? {
         if let rangeKey { return rangeKey }
         if let musicTargetID { return musicTargetID }
         guard let title else { return nil }
         return "\(title)|\(defaultRange.lowerBound)...\(defaultRange.upperBound)"
+    }
+
+    private var resolvedRangeKey: String? {
+        extendsBeyondRange ? zoomKey : nil
     }
 
     private var effectiveDoubleRange: ClosedRange<Double> {
@@ -413,7 +416,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
 
     /// Zoom is set aside while the minimum and maximum fields are showing:
     /// those edit the slider's whole range, so the track shows all of it.
-    private var allowsZoom: Bool { !tools.showsRanges }
+    private var allowsZoom: Bool { resolvedRangeKey == nil || !tools.showsRanges }
 
     /// False for sliders whose range is a hard limit: safety-limited
     /// controls, whole-number counts, and fixed position scales. The rest can
@@ -495,7 +498,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
 
     private func resetZoom() {
         withAnimation(.easeOut(duration: 0.25)) { zoomWindow = nil }
-        SliderZoomStore.shared.setWindow(nil, for: resolvedRangeKey)
+        SliderZoomStore.shared.setWindow(nil, for: zoomKey)
     }
 
     @ViewBuilder
@@ -574,7 +577,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             preview != nil && isEditing ? [controlID: bounds] : [:]
         }
         .onAppear {
-            if zoomWindow == nil { zoomWindow = SliderZoomStore.shared.window(for: resolvedRangeKey) }
+            if zoomWindow == nil { zoomWindow = SliderZoomStore.shared.window(for: zoomKey) }
         }
         .onDisappear { editingChanged(false) }
         .onChange(of: scenePhase) { _, phase in
@@ -766,7 +769,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             #if !os(iOS)
             zoomDrag = nil
             #endif
-            if allowsZoom { SliderZoomStore.shared.setWindow(zoomWindow, for: resolvedRangeKey) }
+            if allowsZoom { SliderZoomStore.shared.setWindow(zoomWindow, for: zoomKey) }
         }
         preview?.setEditing(editing, for: controlID, companion: companionID)
         if editing {
@@ -1039,7 +1042,7 @@ struct CompactValueSlider: View {
     var valueIsOff = false
     /// Keep existing range and zoom preferences when the visible label changes.
     var rangeTitle: String?
-    var allowsRangeOverride = true
+    var allowsRangeOverride = false
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     /// Shared by the slider and the readout above it so both see one override.

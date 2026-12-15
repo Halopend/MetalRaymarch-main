@@ -22,6 +22,9 @@ struct ParameterGroup: Hashable, Codable, Sendable {
 struct ParameterNode: Sendable, Identifiable {
     enum Kind: Sendable { case scalar, toggle }
 
+    // A whole-number formula step denotes a count. Fractional parameters
+    // stay continuous so zooming in can exceed their nominal precision.
+    var countStep: Float? = nil
     let spec: ControlSpec
     let group: ParameterGroup?
     let isGestureMappable: Bool
@@ -444,6 +447,7 @@ final class ParameterNodeRegistry: Sendable {
             motionStrategy: isToggle ? .none
                 : definition.metadata.geometryBindings?.indices.contains(index) == true ? .smoothDamp : .layerLerp)
         return ParameterNode(
+            countStep: param.step >= 1 && param.step.rounded() == param.step ? param.step : nil,
             spec: spec, group: group, isGestureMappable: !isToggle,
             kind: isToggle ? .toggle : .scalar,
             ui: UIBinding(

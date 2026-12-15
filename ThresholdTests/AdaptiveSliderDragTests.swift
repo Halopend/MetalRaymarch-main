@@ -117,14 +117,28 @@ struct SliderZoomDragTests {
         #expect(SliderZoomDrag.fittedWindow(nil, in: unit, containing: 0.9) == unit)
     }
 
-    @Test("Lowering below the bar stops at 1x even where the slider has a wide limit")
-    func lowerStopsAtRange() {
+    @Test("Lowering widens creative tracks to 4× without moving the value")
+    func lowerWidensRange() {
         var drag = makeDrag(limit: -100...100)
         sweep(&drag, from: CGPoint(x: 100, y: 0), to: CGPoint(x: 100, y: 240))
-        #expect(!drag.isZoomed)
-        #expect(drag.window == unit)
+        #expect(drag.isZoomed)
+        #expect(close(drag.window.lowerBound, -1.5))
+        #expect(close(drag.window.upperBound, 2.5))
         #expect(drag.value == 0.5)
-        #expect(drag.minimumZoom == 1)
+        #expect(drag.minimumZoom == 0.25)
+        sweep(&drag, from: CGPoint(x: 100, y: 240), to: CGPoint(x: 180, y: 240))
+        #expect(drag.value > 1)
+    }
+
+    @Test("A single movement and a slow drag consume the same dead zone")
+    func eventRateIndependence() {
+        var fast = makeDrag(window: 0.25...0.75)
+        var slow = fast
+        let destination = CGPoint(x: 144, y: 0)
+        fast.update(to: destination, trackWidth: width)
+        sweep(&slow, from: CGPoint(x: 100, y: 0), to: destination)
+        #expect(close(fast.value, slow.value))
+        #expect(fast.window == slow.window)
     }
 
     @Test("A hard-limited slider does not zoom out past its range")
@@ -149,6 +163,8 @@ struct SliderZoomDragTests {
     func growsToValue() {
         let window = SliderZoomDrag.fittedWindow(nil, in: unit, limit: -100...100, containing: 3)
         #expect(window == 0...3)
+        #expect(SliderZoomDrag.fittedWindow(nil, in: unit, limit: -100...100, containing: 20) == 16...20)
+        #expect(SliderZoomDrag.fittedWindow(nil, in: unit, limit: -100...100, containing: -20) == -20 ... -16)
     }
 
     @Test("Zoomed-out readouts read as fractions")

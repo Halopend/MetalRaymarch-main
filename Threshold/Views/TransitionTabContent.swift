@@ -168,7 +168,7 @@ struct TransitionTabContent: View {
                             .font(.caption)
                         Spacer()
                         ParameterValueField($animationManager.musicCueThreshold, in: 0.05...1, step: 0.05,
-                                            display: cueThresholdLabel, rangeKey: "transition.musicCueThreshold")
+                                            display: cueThresholdLabel)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -178,7 +178,7 @@ struct TransitionTabContent: View {
                         in: 0.05...1,
                         step: 0.05,
                         title: "Required drop", display: cueThresholdLabel,
-                        rangeKey: "transition.musicCueThreshold", showsValue: false
+                        showsValue: false
                     )
 
                     Text("Lower values trigger more readily.")
@@ -192,8 +192,7 @@ struct TransitionTabContent: View {
                             .font(.caption)
                         Spacer()
                         ParameterValueField($animationManager.musicCueMinimumInterval, in: 0...30, step: 0.5,
-                                            display: cueMinimumIntervalLabel,
-                                            rangeKey: "transition.musicCueMinimumInterval")
+                                            display: cueMinimumIntervalLabel)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -203,7 +202,7 @@ struct TransitionTabContent: View {
                         in: 0...30,
                         step: 0.5,
                         title: "Minimum gap", display: cueMinimumIntervalLabel,
-                        rangeKey: "transition.musicCueMinimumInterval", showsValue: false
+                        showsValue: false
                     )
                 }
             }

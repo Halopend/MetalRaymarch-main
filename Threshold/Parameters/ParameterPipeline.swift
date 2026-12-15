@@ -270,18 +270,17 @@ final class ParameterPipeline: @unchecked Sendable {
             let formulaIndex = formulaID.formulaIndex
             let params = settings.formulaParams
             let current = FormulaCatalog.getParam(params, index: formulaIndex)
-            let builtInRange: ClosedRange<Float> = ParameterNodeRegistry.shared
-                .node(for: fractalType, formulaIndex: formulaIndex)?.range ?? -Float.greatestFiniteMagnitude...Float.greatestFiniteMagnitude
-            // A slider range the user widened must not be clamped back here.
-            let nodeRange = ParameterRangeOverrides.clampRange(for: operation.targetID, default: builtInRange)
+            let node = ParameterNodeRegistry.shared.node(for: fractalType, formulaIndex: formulaIndex)
+            let builtInRange = node?.range ?? -Float.greatestFiniteMagnitude...Float.greatestFiniteMagnitude
+            let nodeRange = ParameterRangeOverrides.clampRange(
+                forFormula: operation.targetID, default: builtInRange, step: node?.countStep ?? 0
+            )
             let outcome = _state.withLock { state -> (resolved: Float, base: Float) in
                 var stack = state.formulaStacks[operation.targetID] ?? ParameterLayerStack(defaultValue: current, range: nodeRange, timestamp: timestamp)
                 stack.setRange(nodeRange)
                 stack.setBaseIfNeeded(current, timestamp: timestamp)
                 let incoming = operation.value
-                let strategy = ParameterNodeRegistry.shared
-                    .node(for: fractalType, formulaIndex: formulaIndex)?
-                    .motionStrategy ?? .layerLerp
+                let strategy = node?.motionStrategy ?? .layerLerp
                 let effectiveSmoothTime = smoothingTime(for: strategy, requested: operation.smoothing.smoothingTime)
                 let resolved = stack.apply(layer: layer, value: incoming, smoothingTime: effectiveSmoothTime, timestamp: timestamp)
                 let anchor = stack.baseRawValue ?? current

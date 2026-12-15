@@ -127,9 +127,9 @@ private struct CellExplorer: View {
         return VStack(spacing: 4) {
             Stepper(value: Binding(get: { cell }, set: { selectedCell = $0 }), in: 0...(total - 1)) { number }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Slider(value: Binding(get: { Double(cell) }, set: { selectedCell = Int($0.rounded()) }),
-                   in: 0...Double(total - 1)) { number }
-                .labelsHidden()
+            ParameterSlider(value: Binding(get: { Double(cell) }, set: { selectedCell = Int($0.rounded()) }),
+                   in: 0...Double(total - 1), step: 1, showsValue: false)
+                .accessibilityLabel(number)
                 .accessibilityValue(number)
         }
     }

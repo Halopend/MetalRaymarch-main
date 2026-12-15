@@ -239,7 +239,7 @@ extension ContentView {
                         ), range: 0...1,
                         enabled: .constant(true),
                         onChanged: { cache.push(\.fractalAudioAmount, value: cache.audioReactive.fractalAudioAmount) },
-                        showToggle: false)
+                        showToggle: false, allowsRangeOverride: false)
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.08)))
@@ -628,7 +628,7 @@ extension ContentView {
                     ), range: 0.05...20.0,
                     enabled: .constant(true),
                     onChanged: {},
-                    showToggle: false)
+                    showToggle: false, allowsRangeOverride: false)
 
                 HStack {
                     #if os(visionOS)
@@ -1504,14 +1504,14 @@ extension ContentView {
             .padding(.top, 4)
             HStack(spacing: 10) {
                 qualityEndLabel("Faster")
-                Slider(value: Binding(
+                ParameterSlider(value: Binding(
                     get: { Double(stopIndex) },
                     set: { newValue in
                         let index = min(stops.count - 1, max(0, Int(newValue.rounded())))
                         cache.quality.visionUpscaleScale = stops[index]
                         cache.push(\.visionUpscaleScale, value: stops[index])
                     }
-                ), in: 0...Double(stops.count - 1), step: 1)
+                ), in: 0...Double(stops.count - 1), step: 1, showsValue: false)
                 .tint(.cyan)
                 .accessibilityLabel(Text("Upscaling"))
                 qualityEndLabel("Sharper")

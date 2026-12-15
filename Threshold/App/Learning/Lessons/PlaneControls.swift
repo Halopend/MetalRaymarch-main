@@ -57,12 +57,11 @@ struct PlaneControls: View {
             .labelsHidden()
             .fixedSize()
             .help(assignment)
-            Slider(value: Binding(get: { angle }, set: {
+            ParameterSlider(value: Binding(get: { angle }, set: {
                 planes[plane].seek($0, at: CACurrentMediaTime())
-            }), in: 0...360, step: PlanePlayback.angleStep, onEditingChanged: scrub) {
-                Text("\(plane.name) angle", tableName: "Learning")
-            }
-            .labelsHidden()
+            }), in: 0...360, step: PlanePlayback.angleStep,
+                showsValue: false, onEditingChanged: scrub)
+            .accessibilityLabel(Text("\(plane.name) angle", tableName: "Learning"))
             .accessibilityValue(Text("\(fraction) radians", tableName: "Learning"))
             .frame(minWidth: 66, idealWidth: 104)
             Text(verbatim: fraction).foregroundStyle(.secondary)
@@ -105,12 +104,10 @@ struct PlaneControls: View {
             .accessibilityValue(clock.reversed ? Text("Reverse", tableName: "Learning")
                                                  : Text("Forward", tableName: "Learning"))
             .help(Text("Reverse \(plane.name)", tableName: "Learning"))
-            Slider(value: Binding(get: { Double(clock.speedStep) }, set: {
+            ParameterSlider(value: Binding(get: { Double(clock.speedStep) }, set: {
                 planes[plane].setSpeedStep(Int($0.rounded()), at: CACurrentMediaTime())
-            }), in: 0...Double(PlanePlayback.speeds.count - 1), step: 1) {
-                Text("\(plane.name) speed", tableName: "Learning")
-            }
-            .labelsHidden()
+            }), in: 0...Double(PlanePlayback.speeds.count - 1), step: 1, showsValue: false)
+            .accessibilityLabel(Text("\(plane.name) speed", tableName: "Learning"))
             .accessibilityValue(Text("\(rate) radians per second", tableName: "Learning"))
             .frame(minWidth: 66, idealWidth: 104)
             speed.foregroundStyle(.secondary)

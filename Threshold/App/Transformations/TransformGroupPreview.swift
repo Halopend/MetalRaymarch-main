@@ -727,7 +727,8 @@ private struct TransformDetail: View {
             }
             .accessibilityLabel(playing ? "Pause" : "Play transformation")
             Button("Start") { playing = false; progress = 0 }
-            Slider(value: Binding(get: { progress }, set: { playing = false; progress = $0 }),
+            ParameterSlider(value: Binding(get: { progress }, set: { playing = false; progress = $0 }),
+                   in: 0...1, showsValue: false,
                    onEditingChanged: { editing in
                 scrubbing = editing
                 if editing { playing = false }

@@ -336,7 +336,9 @@ private struct ParameterNodeRow: View {
                 showToggle: false,
                 compactLabelWidth: 100,
                 reservesTrailingSpace: false,
-                musicTargetID: floatNode.id
+                musicTargetID: floatNode.id,
+                allowsRangeOverride: floatNode.countStep == nil,
+                step: floatNode.countStep
             )
 
             if floatNode.isGestureMappable {

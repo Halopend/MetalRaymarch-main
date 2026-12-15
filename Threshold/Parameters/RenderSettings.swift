@@ -1374,12 +1374,11 @@ final class RenderSettings: @unchecked Sendable {
     /// asserts each one clamps to its descriptor's spec, so the two clamp paths can't
     /// silently drift. No-op for an unknown id.
     ///
-    /// The clamp is computed lock-free (`spec.clamp` is pure) and the binding write is
-    /// invoked outside any lock, so it composes with the lock-taking property setters
-    /// without reentrancy.
+    /// Modulation uses the catalog interval even when the manual slider is widened.
     func audioModulate(targetID: String, value: Float) {
         guard let descriptor = RenderParameterCatalog.byID[targetID] else { return }
-        descriptor.settings.write(self, descriptor.spec.clamp(value))
+        let range = descriptor.spec.range
+        descriptor.settings.write(self, value.isNaN ? range.lowerBound : value.clamped(to: range))
     }
     
     var foldingLimit: Float {

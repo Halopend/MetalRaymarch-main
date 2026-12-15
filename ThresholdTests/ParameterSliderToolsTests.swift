@@ -149,7 +149,7 @@ struct ParameterSliderToolsTests {
 
 @Suite("Formula clamp honours widened slider ranges", .serialized)
 struct FormulaRangeOverrideClampTests {
-    @Test("A widened Kleinian Maxs.x gets past the catalog clamp in RenderSettings")
+    @Test("Continuous formula values survive beyond the default range with or without a saved override")
     @MainActor
     func widenedFormulaRange() {
         let settings = RenderSettings()
@@ -159,7 +159,7 @@ struct FormulaRangeOverrideClampTests {
 
         ParameterRangeOverrides.publish([:])
         settings.setManualFormulaParamOverride(index: 4, value: 4.5)
-        #expect(FormulaCatalog.getParam(settings.formulaParams, index: 4) == 2.0, "catalog max without an override")
+        #expect(FormulaCatalog.getParam(settings.formulaParams, index: 4) == 4.5, "zoomed-out value without an override")
 
         ParameterRangeOverrides.publish([id: ParameterRangeOverride(lower: nil, upper: 6)])
         settings.setManualFormulaParamOverride(index: 4, value: 4.5)

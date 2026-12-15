@@ -433,7 +433,7 @@ extension ContentView {
             range: ControlCatalog.edgeStrength.range,
             enabled: .constant(true),
             onChanged: { cache.commitEdgeDetectionEffect() },
-            showToggle: false
+            showToggle: false, allowsRangeOverride: false
         )
         Divider().padding(.leading, 159)
         CatalogSliderRow(spec: ControlCatalog.edgeThreshold, cache: cache, label: "Threshold", icon: ControlCatalog.edgeThreshold.icon)
@@ -450,7 +450,8 @@ extension ContentView {
             enabled: .constant(true),
             onChanged: { cache.commitEdgeDetectionEffect() },
             showToggle: false,
-            valueFormat: { String(Int($0.rounded())) }
+            valueFormat: { String(Int($0.rounded())) },
+            allowsRangeOverride: false, step: 1
         )
     }
 
@@ -474,7 +475,7 @@ extension ContentView {
             range: 0...1,
             enabled: .constant(true),
             onChanged: { cache.commitConvolutionEffect() },
-            showToggle: false
+            showToggle: false, allowsRangeOverride: false
         )
 
         HStack {

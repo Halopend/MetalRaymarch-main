@@ -466,14 +466,15 @@ extension ParameterValueField {
     /// slider's `rangeKey` so typed values honour its range override.
     init<V: BinaryFloatingPoint>(_ value: Binding<V>, in range: ClosedRange<V>, step: V? = nil,
                                  display: String? = nil, entry: ParameterValueEntry? = nil,
-                                 rangeKey: String? = nil,
+                                 rangeKey: String? = nil, allowsExtendedValues: Bool = false,
                                  onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
         let base = Double(range.lowerBound)...Double(range.upperBound)
         self.init(
             value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }),
             range: ParameterSliderTools.shared.effectiveRange(for: rangeKey, default: base),
             step: step.map { Double($0) }, display: display, entry: entry,
-            rangeKey: rangeKey, onEditingChanged: onEditingChanged
+            rangeKey: rangeKey, onEditingChanged: onEditingChanged,
+            typedRange: allowsExtendedValues ? ParameterRangeOverrides.extendedRange(including: base) : nil
         )
     }
 }

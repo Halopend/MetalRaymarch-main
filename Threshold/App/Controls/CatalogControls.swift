@@ -42,7 +42,9 @@ struct CatalogSliderRow: View, Identifiable {
             onChanged: { if let onChanged { onChanged() } else { binding.commit(cache) } },
             showToggle: showToggle, valueFormat: valueFormat,
             musicTargetID: musicTargetID, pairedColor: pairedColor,
-            rangeKey: spec.id
+            rangeKey: spec.id,
+            step: [ControlCatalog.colorIterations.id, ControlCatalog.cellShadingLevels.id,
+                   ControlCatalog.linearRailMultiplier.id].contains(spec.id) ? 1 : nil
         )
     }
 }

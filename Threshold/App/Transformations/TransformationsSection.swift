@@ -1270,7 +1270,7 @@ struct TransformationsSection: View {
                 range: ControlCatalog.sphericalInversionRadius.range,
                 enabled: .constant(true),
                 onChanged: { cache.commitSphericalInversion() },
-                showToggle: false)
+                showToggle: false, rangeKey: ControlCatalog.sphericalInversionRadius.id)
         }
     }
 

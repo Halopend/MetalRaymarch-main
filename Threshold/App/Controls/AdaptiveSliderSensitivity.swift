@@ -4,7 +4,7 @@
 //
 //  Slider zoom for every `ParameterSlider`. While a slider is held, moving up
 //  zooms its track in around the thumb for fine control, and moving down
-//  zooms it back out, stopping at 1x (the slider's own range). The thumb
+//  widens creative tracks up to four times their normal span. The thumb
 //  always stays under the pointer; what changes is how much of the value
 //  line the track covers. The zoom stays after release.
 //
@@ -19,9 +19,8 @@ import SwiftUI
 /// - The thumb follows the pointer 1:1 across the track. A grab on the thumb
 ///   keeps its offset; a grab elsewhere jumps the value to it.
 /// - Lifting past `zoomBand` doubles the zoom every `doublingDistance` points;
-///   lowering halves it, back down to 1x. Dragging below the bar never
-///   zooms out past the slider's range (`Tuning.minimumZoom` is 1), so it
-///   cannot reach values, negative ones included, outside it. Within `snapRadius` doublings
+///   lowering halves it until the track spans 4× its range or hits its limits.
+///   Within `snapRadius` doublings
 ///   of 1x the zoom snaps to exactly 1x and the track to the slider's range.
 ///   The zoom is relative to what the slider had when the drag began, so it
 ///   carries between drags.
@@ -42,9 +41,8 @@ struct SliderZoomDrag: Equatable {
         /// Ten doublings either way. Sliders stop sooner when their value type
         /// can no longer tell the ends of the track apart.
         var maximumZoom: Double = 1024
-        /// 1: lowering stops at the slider's range. Below 1 would let a drag
-        /// below the bar zoom out past it (and into negative values).
-        var minimumZoom: Double = 1
+        /// Fixed controls supply their own range as the limit and stop at 1×.
+        var minimumZoom: Double = 0.25
         /// Within this many doublings of 1x, the zoom is exactly 1x.
         var snapRadius: Double = 0.4
         /// A stepped slider never zooms past this many steps across the track.
@@ -167,21 +165,27 @@ struct SliderZoomDrag: Equatable {
             }
         }
 
-        let pointer = Double((point.x - offset - inset) / travel)
-
-        if !isTracking {
-            if movingVertically {
-                pendingX = 0
-            } else {
-                pendingX += dx
-                if abs(pendingX) >= tuning.deadZone { isTracking = true }
+        // Consume exactly the dead zone even if one event crosses it.
+        // Keep the track still until a horizontal drag actually starts.
+        var horizontalTravel = dx
+        if !isTracking && !movingVertically {
+            pendingX += dx
+            if abs(pendingX) < tuning.deadZone {
+                offset += dx
+                return
             }
+            let overshoot = pendingX - (pendingX < 0 ? -tuning.deadZone : tuning.deadZone)
+            horizontalTravel = overshoot
+            offset += dx - overshoot
+            isTracking = true
         }
 
-        if !isTracking || movingVertically {
+        let pointer = Double((point.x - offset - inset) / travel)
+        if movingVertically {
+            pendingX = 0
             hold(pointer: pointer, travel: travel)
         } else {
-            follow(pointer: pointer, dx: dx, travel: travel)
+            follow(pointer: pointer, dx: horizontalTravel, travel: travel)
         }
     }
 
@@ -272,12 +276,18 @@ struct SliderZoomDrag: Equatable {
         guard fullSpan > 0, fullSpan.isFinite else { return full }
         let limit = limit.map { min($0.lowerBound, full.lowerBound)...max($0.upperBound, full.upperBound) } ?? full
         let held = value.isFinite ? min(limit.upperBound, max(limit.lowerBound, value)) : full.lowerBound
-        guard let window, window.upperBound - window.lowerBound > 0,
-              (window.upperBound - window.lowerBound).isFinite, isZoomed(window, in: full) else {
-            return min(full.lowerBound, held)...max(full.upperBound, held)
+        // A distant typed or animated value pans the track once it reaches
+        // maximum width, so the next drag still has useful precision.
+        let proposed: ClosedRange<Double>
+        if let window, window.upperBound > window.lowerBound,
+           (window.upperBound - window.lowerBound).isFinite, isZoomed(window, in: full) {
+            proposed = window
+        } else {
+            proposed = min(full.lowerBound, held)...max(full.upperBound, held)
         }
-        let span = min(window.upperBound - window.lowerBound, limit.upperBound - limit.lowerBound)
-        var lower = window.lowerBound
+        let span = min(proposed.upperBound - proposed.lowerBound,
+                       limit.upperBound - limit.lowerBound, fullSpan / Tuning.standard.minimumZoom)
+        var lower = proposed.lowerBound
         if held < lower { lower = held } else if held > lower + span { lower = held - span }
         lower = min(limit.upperBound - span, max(limit.lowerBound, lower))
         return lower...min(limit.upperBound, lower + span)
@@ -370,7 +380,8 @@ struct SliderZoomTicks: Shape {
         let first = ((lower - full.lowerBound) / interval).rounded(.up)
         let last = ((upper - full.lowerBound) / interval).rounded(.down)
         if first.isFinite, last.isFinite, first <= last, last - first < 400 {
-            for index in Int(first)...Int(last) {
+            guard let start = Int(exactly: first), let end = Int(exactly: last) else { return path }
+            for index in start...end {
                 let mark = x(for: full.lowerBound + Double(index) * interval)
                 let height: CGFloat = level > 0 && index % majorEvery == 0 ? 6 : (level > 0 ? 3 : 4)
                 path.addRect(CGRect(x: mark - 0.5, y: rect.maxY - height, width: 1, height: height))
@@ -391,7 +402,7 @@ struct SliderZoomBadge: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: "plus.magnifyingglass")
+            Image(systemName: zoom < 1 ? "minus.magnifyingglass" : "plus.magnifyingglass")
             Text(SliderZoomDrag.label(for: zoom))
         }
         .font(.caption2.weight(.semibold).monospacedDigit())
@@ -417,7 +428,7 @@ struct SliderZoomRow: View {
             Spacer(minLength: 4)
             Button(action: onReset) {
                 HStack(spacing: 3) {
-                    Image(systemName: "minus.magnifyingglass")
+                    Image(systemName: "arrow.counterclockwise")
                     Text(SliderZoomDrag.label(for: zoom))
                 }
                 .fontWeight(.semibold)
