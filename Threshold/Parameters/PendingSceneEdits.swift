@@ -72,6 +72,55 @@ final class PendingSceneEdits {
         isDirty = true
     }
 
+    #if os(macOS)
+    enum QuitChoice {
+        case save(Set<UUID>), discardAll, review, cancel
+    }
+
+    enum QuitResult {
+        case quit(discardedOpenScene: FractalPreset?)
+        case review, cancel
+    }
+
+    /// Each round operates only on the scenes shown in that prompt. Saving a
+    /// subset never implies permission to discard the other scenes.
+    func resolveQuit(
+        openID: UUID?,
+        choose: ([PendingSceneEdit]) -> QuitChoice,
+        save: (UUID) -> Bool
+    ) -> QuitResult {
+        while !isEmpty {
+            let shown = sorted
+            switch choose(shown) {
+            case .cancel: return .cancel
+            case .review: return .review
+            case .save(let selected):
+                let chosen = shown.filter { selected.contains($0.id) }
+                guard !chosen.isEmpty else { return .cancel }
+                var succeeded = true
+                for edit in chosen where !save(edit.id) {
+                    succeeded = false
+                }
+                // Successful saves remove their own entries. Keep the window
+                // open if any write failed or the scene changed again.
+                backupIfNeeded()
+                guard succeeded, selected.isDisjoint(with: sceneIDs) else { return .cancel }
+            case .discardAll:
+                // The modal loop can process other events. Reconfirm if the
+                // changes now pending aren't the ones the user just saw.
+                guard shown.count == count,
+                      shown.allSatisfy({ entries[$0.id]?.updatedAt == $0.updatedAt }) else { continue }
+                let baseline = openID.flatMap { entries[$0]?.baseline }
+                discardAll()
+                deleteBackup()
+                return .quit(discardedOpenScene: baseline)
+            }
+        }
+        deleteBackup()
+        return .quit(discardedOpenScene: nil)
+    }
+    #endif
+
     // MARK: Comparison
 
     /// Whether `current` holds edits relative to `baseline`. Device settings

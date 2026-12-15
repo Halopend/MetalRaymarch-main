@@ -64,6 +64,71 @@ struct ControlCatalogConvergenceTests {
         }
     }
 
+    @Test("Only iterative bases expose iteration controls in radial menus")
+    func iterationControlAvailability() {
+        let cache = ControlCatalogProjectionCache()
+        for type in FractalModelType.allCases {
+            for presentation in [ControlPresentation.radial2D, .spatialRadial] {
+                let sections = cache.sections(for: ControlCatalogProjectionKey(
+                    profile: presentation == .radial2D ? .macOS : .visionOS,
+                    route: nil, presentation: presentation, fractalType: type,
+                    catalogRevision: ParameterCatalog.catalogRevision, transformRevision: 0, featureFlags: 0
+                ))
+                let ids = Set(sections.flatMap(\.controlIDs))
+                let iterative = type != .constructionPrimitive
+                #expect(ids.contains(ControlCatalog.iterations.controlID) == iterative)
+                #expect(ids.contains(ControlCatalog.colorIterations.controlID) == iterative)
+                #expect(ids.contains(ControlCatalog.maxRaySteps.controlID))
+            }
+        }
+    }
+
+    @Test("Switching to a folded sphere blocks stale iteration edits and preserves the budgets")
+    func primitiveIterationEdits() throws {
+        let settings = RenderSettings()
+        let store = ControlStateStore(renderSettings: settings)
+        let access = ControlAccessService(store: store)
+        func slider(_ spec: ControlSpec) throws -> RadialSliderBinding {
+            let descriptor = try #require(ParameterCatalog.allByID[spec.id])
+            return RadialMenuProjectionFactory.sliderBinding(for: descriptor, access: access)
+        }
+        settings.fractalType = .mandelbox
+        store.loadFromSettings()
+        let iterations = try slider(ControlCatalog.iterations)
+        let color = try slider(ControlCatalog.colorIterations)
+        let raySteps = try slider(ControlCatalog.maxRaySteps)
+        iterations.writeIfEnabled(12)
+        color.writeIfEnabled(7)
+
+        settings.fractalType = .constructionPrimitive
+        settings.formulaParams = FractalPrimitiveKind.sphere.bundledFormulaParams
+        settings.spaceWarpStack = warpGroup([
+            warpOp(.boxFold), warpOp(.sphereFold), warpOp(.scale, strength: -1.5)
+        ], iterations: 10, mode: .mandelboxRecurrence)
+        store.loadFromSettings()
+        #expect(!iterations.isEnabled())
+        #expect(!color.isEnabled())
+        iterations.writeIfEnabled(4)
+        color.writeIfEnabled(3)
+        let mediumSteps = QualityPreset.medium.raySteps
+        raySteps.writeIfEnabled(Float(mediumSteps))
+        #expect(iterations.read() == 12)
+        #expect(color.read() == 7)
+        #expect(settings.baseFractalIterations == 12)
+        #expect(settings.colorIterations == 7)
+        #expect(settings.baseMaxRaySteps == mediumSteps)
+        #expect(settings.spaceWarpStack.first?.groupIterations == 10)
+        #expect(QualityPreset.detect(fractalIterations: 12, raySteps: mediumSteps, fractalType: .constructionPrimitive) == .medium)
+        #expect(QualityPreset.detect(fractalIterations: 12, raySteps: mediumSteps, fractalType: .mandelbox) == nil)
+
+        settings.fractalType = .octahedron
+        store.loadFromSettings()
+        iterations.writeIfEnabled(9)
+        color.writeIfEnabled(6)
+        #expect(settings.baseFractalIterations == 9)
+        #expect(settings.colorIterations == 6)
+    }
+
     @Test("Projection cache keys exclude live slider values")
     func projectionDoesNotRebuildForLiveValues() {
         let settings = RenderSettings()

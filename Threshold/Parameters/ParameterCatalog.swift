@@ -243,6 +243,7 @@ enum ParameterCatalog {
         routedDescriptor(
             ControlCatalog.iterations,
             placement: .presented(route: .quality(.tuning), section: "Render Budget", order: 0, presentations: [.fullControls, .radial2D, .spatialRadial, .controlFinder, .musicMapping]),
+            capability: .requires { $0.usesFormulaIterations },
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
             ui: UIBinding(
                 read: { Float($0.quality.baseFractalIterations) },
@@ -365,13 +366,14 @@ enum ParameterCatalog {
     private static func routedDescriptor(
         _ spec: ControlSpec,
         placement: ControlPlacement,
+        capability: ParameterCapability = .universal,
         gesture: GestureFacet?,
         ui: UIBinding
     ) -> ParameterDescriptor {
         let runtime = RenderParameterCatalog.byID[spec.id]!
         return ParameterDescriptor(
             spec: spec, placement: placement, requiredPlatformCapabilities: [],
-            capability: .universal, gesture: gesture, music: runtime.music,
+            capability: capability, gesture: gesture, music: runtime.music,
             ui: ui, settings: runtime.settings
         )
     }
@@ -464,6 +466,7 @@ enum ParameterCatalog {
         staticDescriptor(
             ControlCatalog.colorIterations,
             route: .look(.mapping), section: "Color Detail", order: 0,
+            capability: .requires { $0.usesFormulaIterations },
             ui: { \.color.colorIterations }, settings: \.colorIterations
         ),
         staticDescriptor(

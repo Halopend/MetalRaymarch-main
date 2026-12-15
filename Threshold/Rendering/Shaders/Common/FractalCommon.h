@@ -647,7 +647,8 @@ FORCE_INLINE float warpSpiralRepeatDEScale(float3 p, SpaceWarpOp op) {
 }
 
 FORCE_INLINE SpaceTransform warpJuliaStep(float3 p, SpaceWarpOp op, float deScale) { // 24
-    int count = int(clamp(floor(op.strength + 0.5f), 0.0f, 7.0f));
+    // The limit matches the Iterations slider and the guide's juliaMaxSteps.
+    int count = int(clamp(floor(op.strength + 0.5f), 0.0f, 16.0f));
     float2 z = p.xy;
     float2 offset = float2(op.p1, op.p2);
     float stretch2 = 1.0f;

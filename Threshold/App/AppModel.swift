@@ -542,6 +542,8 @@ class AppModel {
     let pendingSceneEdits = PendingSceneEdits()
     /// The library scene on screen whose edits are tracked; nil when none is.
     @ObservationIgnored var editingScene: EditingSceneContext?
+    /// The saved version of an open scene explicitly discarded during quit.
+    @ObservationIgnored var discardedSceneAtQuit: FractalPreset?
     /// The scene `loadStaticScene` is reopening with its kept edits.
     @ObservationIgnored var pendingSceneRestore: PendingSceneRestore?
     /// The library version of the scene `loadStaticScene` is opening.
@@ -961,9 +963,14 @@ class AppModel {
     
     /// Save current state for restore on next launch
     func saveLastState() {
-        checkpointPendingSceneEdits()
-        presetManager.saveLastState(from: renderSettings, embeddedFormula: activeEmbeddedFormula)
-        presetManager.saveLastResetTarget(activeResetPreset)
+        if let discardedSceneAtQuit {
+            presetManager.saveLastState(discardedSceneAtQuit)
+            presetManager.saveLastResetTarget(discardedSceneAtQuit)
+        } else {
+            checkpointPendingSceneEdits()
+            presetManager.saveLastState(from: renderSettings, embeddedFormula: activeEmbeddedFormula)
+            presetManager.saveLastResetTarget(activeResetPreset)
+        }
         // Scene/session state is already checkpointed above. Flush only
         // user-originated debounced writes; a blanket save of the live renderer
         // would undo the scene mutation boundary and overwrite device defaults.

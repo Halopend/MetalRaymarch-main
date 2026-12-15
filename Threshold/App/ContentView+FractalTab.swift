@@ -1156,7 +1156,7 @@ extension ContentView {
 
                 // Formula and raymarch budgets. Transform-group passes are surfaced
                 // alongside them because they also run inside every distance sample.
-                if cache.fractalType == .constructionPrimitive {
+                if !cache.fractalType.usesFormulaIterations {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Label("Analytic Base Shape", systemImage: "function")
@@ -1178,12 +1178,14 @@ extension ContentView {
                         ForEach(QualityPreset.allCases, id: \.rawValue) { preset in
                             Button {
                                 let values = preset.values(for: cache.fractalType)
-                                cache.quality.baseFractalIterations = values.fractalIterations
+                                if cache.fractalType.usesFormulaIterations {
+                                    cache.quality.baseFractalIterations = values.fractalIterations
+                                    cache.push(\.baseFractalIterations, value: values.fractalIterations)
+                                }
                                 cache.quality.baseMaxRaySteps = values.raySteps
-                                cache.push(\.baseFractalIterations, value: values.fractalIterations)
                                 cache.push(\.baseMaxRaySteps, value: values.raySteps)
                                 appModel.animationManager?.markIterationBudgetUserOverridden()
-                                appModel.preparePipeline(iterations: values.fractalIterations, raySteps: values.raySteps)
+                                appModel.preparePipeline(iterations: cache.quality.baseFractalIterations, raySteps: values.raySteps)
                             } label: {
                                 VStack(spacing: 2) {
                                     Image(systemName: preset.icon).font(.caption)
@@ -1202,30 +1204,7 @@ extension ContentView {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     VStack(spacing: 12) {
-                        if cache.fractalType != .constructionPrimitive {
-                            CompactValueSlider(
-                                title: "Formula Iterations",
-                                value: Binding(
-                                    get: { Float(cache.quality.baseFractalIterations) },
-                                    set: {
-                                        cache.quality.baseFractalIterations = Int($0)
-                                        cache.push(\.baseFractalIterations, value: Int($0))
-                                        appModel.animationManager?.markIterationBudgetUserOverridden()
-                                    }
-                                ),
-                                range: ControlCatalog.iterations.range,
-                                step: 1,
-                                display: "\(cache.quality.baseFractalIterations)",
-                                tint: .cyan,
-                                onEditingChanged: { isEditing in
-                                    guard !isEditing else { return }
-                                    appModel.preparePipeline(
-                                        iterations: cache.quality.baseFractalIterations,
-                                        raySteps: cache.quality.baseMaxRaySteps
-                                    )
-                                }
-                            )
-                        }
+                        formulaIterationsSlider
 
                         CompactValueSlider(
                             title: "Max Ray Steps",
@@ -1306,6 +1285,35 @@ extension ContentView {
             index = end
         }
         return result
+    }
+
+    private var formulaIterationsSlider: some View {
+        let enabled = cache.fractalType.usesFormulaIterations
+        return CompactValueSlider(
+            title: "Formula Iterations",
+            value: Binding(
+                get: { Float(cache.quality.baseFractalIterations) },
+                set: {
+                    guard cache.fractalType.usesFormulaIterations else { return }
+                    cache.quality.baseFractalIterations = Int($0)
+                    cache.push(\.baseFractalIterations, value: Int($0))
+                    appModel.animationManager?.markIterationBudgetUserOverridden()
+                }
+            ),
+            range: ControlCatalog.iterations.range,
+            step: 1,
+            display: enabled ? "\(cache.quality.baseFractalIterations)" : "—",
+            tint: .cyan,
+            valueIsOff: !enabled,
+            onEditingChanged: { isEditing in
+                guard !isEditing, cache.fractalType.usesFormulaIterations else { return }
+                appModel.preparePipeline(
+                    iterations: cache.quality.baseFractalIterations,
+                    raySteps: cache.quality.baseMaxRaySteps
+                )
+            }
+        )
+        .disabled(!enabled)
     }
 
     @ViewBuilder

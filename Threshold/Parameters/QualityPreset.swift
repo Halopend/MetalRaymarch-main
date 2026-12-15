@@ -42,7 +42,7 @@ enum QualityPreset: String, CaseIterable {
     static func detect(fractalIterations: Int, raySteps: Int, fractalType: FractalModelType? = nil) -> QualityPreset? {
         for preset in allCases {
             let values = fractalType.map { preset.values(for: $0) } ?? (preset.fractalIterations, preset.raySteps)
-            if values.0 == fractalIterations && values.1 == raySteps {
+            if values.1 == raySteps && (fractalType?.usesFormulaIterations == false || values.0 == fractalIterations) {
                 return preset
             }
         }

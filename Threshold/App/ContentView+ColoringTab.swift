@@ -274,7 +274,9 @@ extension ContentView {
                     CatalogSliderRow(spec: ControlCatalog.colorMix, cache: cache, label: "Trap / Iteration Mix", icon: "circle.lefthalf.filled")
                     Divider().padding(.leading, 159)
                 }
-                CatalogSliderRow(spec: ControlCatalog.colorIterations, cache: cache, label: "Color Iterations", icon: "number")
+                CatalogSliderRow(spec: ControlCatalog.colorIterations, cache: cache,
+                                 label: "Color Iterations", icon: "number",
+                                 enabled: .constant(cache.fractalType.usesFormulaIterations))
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.06)))

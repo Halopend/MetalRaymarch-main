@@ -45,6 +45,10 @@ enum FractalModelType: Int32, CaseIterable {
     var icon: String { descriptor.icon }
     var category: String { descriptor.category }
 
+    /// Analytic primitives evaluate once, even when a transform group repeats.
+    /// Custom formulas can use either iteration budget in their shader.
+    var usesFormulaIterations: Bool { self != .constructionPrimitive }
+
     /// Quick check whether a given effect tag is meaningful for this fractal.
     func supports(_ tag: EffectTag) -> Bool { descriptor.supportedEffectTags.contains(tag) }
 

@@ -231,41 +231,40 @@ extension AppModel {
     }
 
     #if os(macOS)
-    /// Quit asks what to do with scenes that have unsaved edits. Cancel keeps
-    /// the app open; Review opens the list in the main window.
     func terminationReply() -> NSApplication.TerminateReply {
         if BenchmarkMode.isActive { return .terminateNow }
-        captureCurrentSceneEdits()
-        guard !pendingSceneEdits.isEmpty else {
-            pendingSceneEdits.deleteBackup()
+        checkpointPendingSceneEdits()
+        let openID = editingScene?.source.id
+        var firstPrompt = true
+        let result = pendingSceneEdits.resolveQuit(openID: openID, choose: { edits in
+            let prompt = SceneQuitPrompt(edits: edits, openID: openID, selectAll: firstPrompt)
+            firstPrompt = false
+            let choice = prompt.run(canReview: sceneEditsReviewHosts > 0)
+            // An in-memory storage queue cannot finish writing after we quit.
+            if case .save = choice, StorageLocation.shared.activeRoot == nil {
+                StorageLocation.shared.resolveICloud()
+                let alert = NSAlert()
+                alert.messageText = String(localized: "Scene storage is still connecting.")
+                alert.informativeText = String(localized: "Your changes are still open. Try saving again when storage is ready.")
+                alert.runModal()
+                return .cancel
+            }
+            return choice
+        }, save: { saveSceneEdits($0) })
+        switch result {
+        case .quit(let baseline):
+            if let baseline {
+                // Inactive/background notifications may checkpoint again after
+                // this reply. Never restore a discarded draft on next launch.
+                editingScene = nil
+                discardedSceneAtQuit = baseline
+                saveLastState()
+            }
             return .terminateNow
-        }
-        let names = pendingSceneEdits.sorted.map(\.source.name)
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = names.count == 1
-            ? String(localized: "Save changes to “\(names[0])” before quitting?")
-            : String(localized: "Save changes to \(names.count) scenes before quitting?")
-        let listed = names.prefix(6).joined(separator: ", ") + (names.count > 6 ? "…" : "")
-        alert.informativeText = String(localized: "Unsaved changes: \(listed). Discarded changes cannot be recovered.")
-        alert.addButton(withTitle: String(localized: "Save All"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        alert.addButton(withTitle: String(localized: "Discard All"))
-        let canReview = sceneEditsReviewHosts > 0
-        if canReview { alert.addButton(withTitle: String(localized: "Review…")) }
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            guard saveAllSceneEdits() else { return .terminateCancel }
-            pendingSceneEdits.deleteBackup()
-            return .terminateNow
-        case .alertThirdButtonReturn:
-            pendingSceneEdits.discardAll()
-            pendingSceneEdits.deleteBackup()
-            return .terminateNow
-        case NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 1):
+        case .review:
             isSceneEditsReviewPresented = true
             return .terminateCancel
-        default:
+        case .cancel:
             return .terminateCancel
         }
     }

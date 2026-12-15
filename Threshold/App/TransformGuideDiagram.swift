@@ -1873,8 +1873,11 @@ enum TransformGuideArt {
         return turned - V(max(0, Double(op.p2)), layer * rise, 0)
     }
 
+    /// The shader's clamp on Iterations.
+    static let juliaMaxSteps = 16
+
     private static func juliaCount(_ op: SpaceWarpOpValue) -> Int {
-        Int(min(7, max(0, op.strength.rounded())))
+        Int(min(Float(juliaMaxSteps), max(0, op.strength.rounded())))
     }
 
     static func juliaStep(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
@@ -2072,7 +2075,7 @@ enum TransformGuideArt {
         let left = 20.0, right = Double(size.width) - 9
         let top = 12.0, bottom = Double(size.height) - 18
         let ceiling = 4.6
-        func column(_ step: Int) -> Double { left + (right - left) * Double(step) / 7 }
+        func column(_ step: Int) -> Double { left + (right - left) * Double(step) / Double(juliaMaxSteps) }
         func height(_ radius: Double) -> Double { bottom - (bottom - top) * min(radius, ceiling) / ceiling }
         func rule(_ from: CGPoint, _ to: CGPoint, _ color: Color, width: CGFloat = 1, dash: [CGFloat] = []) {
             var path = Path()
@@ -2082,10 +2085,11 @@ enum TransformGuideArt {
         }
         let font = Font.system(size: 9, weight: .medium).monospacedDigit()
         rule(CGPoint(x: left, y: bottom), CGPoint(x: right, y: bottom), GuidePen.faint)
-        for step in 0...7 {
-            rule(CGPoint(x: column(step), y: bottom), CGPoint(x: column(step), y: bottom + 3), GuidePen.ink)
+        for step in 0...juliaMaxSteps {
+            rule(CGPoint(x: column(step), y: bottom), CGPoint(x: column(step), y: bottom + (step % 4 == 0 ? 4 : 2)),
+                 GuidePen.ink)
         }
-        for step in [0, 7] {
+        for step in [0, juliaMaxSteps] {
             ctx.draw(Text(String(step)).font(font).foregroundColor(.secondary),
                      at: CGPoint(x: column(step), y: Double(size.height) - 7))
         }
@@ -2150,7 +2154,11 @@ enum TransformGuideArt {
                 }
             }
         }
-        pen.ctx.fill(region, with: .color(GuidePen.wash))
+        let count = juliaCount(op)
+        // Each step doubles the segments of the outline below. Past eight
+        // steps its lobes are finer than a cell, so a darker region replaces it.
+        let outlined = count <= 8
+        pen.ctx.fill(region, with: .color(outlined ? GuidePen.wash : GuidePen.fill))
         pen.grid(step: 0.4, flat: true)
         // The plane of the two offset sliders: Real runs across, Imaginary up.
         pen.label(String(localized: "Real"), at: V((width / 2 - 16) / pen.scale, -9 / pen.scale, 0))
@@ -2173,10 +2181,10 @@ enum TransformGuideArt {
             edge(u, end, remaining - 1)
             edge(-u, -end, remaining - 1)
         }
-        let count = juliaCount(op)
         var last = V(1, 0, 0)
-        for i in 1...48 {
-            let theta = Double(i) * .pi / 24
+        let segments = count == 8 ? 24 : 48
+        for i in stride(from: 1, through: outlined ? segments : 0, by: 1) {
+            let theta = 2 * Double(i) * .pi / Double(segments)
             let next = V(cos(theta), sin(theta), 0)
             edge(last, next, count)
             last = next

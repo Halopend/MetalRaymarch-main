@@ -97,6 +97,10 @@ final class ControlAccessService {
         self.store = store
     }
 
+    func isAvailable(_ descriptor: ParameterDescriptor) -> Bool {
+        descriptor.capability.isAvailable(store.fractalType)
+    }
+
     func read(_ id: ControlID) -> Float? {
         ParameterCatalog.allByID[id.rawValue].map { $0.ui.read(store) }
     }

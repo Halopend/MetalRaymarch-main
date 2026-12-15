@@ -1262,8 +1262,12 @@ extension PresetManager {
     
     /// Save current settings as "last state" for restore on next launch
     func saveLastState(from settings: RenderSettings, embeddedFormula: EmbeddedFormula? = nil) {
-        let preset = FractalPreset.fromSettings(settings, name: "__lastState__", embeddedFormula: embeddedFormula)
-        
+        saveLastState(FractalPreset.fromSettings(settings, name: "__lastState__", embeddedFormula: embeddedFormula))
+    }
+
+    func saveLastState(_ snapshot: FractalPreset) {
+        var preset = snapshot
+        preset.name = "__lastState__"
         do {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601

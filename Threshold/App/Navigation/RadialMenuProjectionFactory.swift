@@ -260,6 +260,19 @@ enum RadialMenuProjectionFactory {
         )
     }
 
+    /// A menu can stay open across a change of base shape.
+    static func sliderBinding(for descriptor: ParameterDescriptor, access: ControlAccessService) -> RadialSliderBinding {
+        let id = descriptor.controlID
+        let range = descriptor.spec.range
+        return RadialSliderBinding(
+            range: range,
+            read: { access.read(id) ?? range.lowerBound },
+            write: { access.write($0, to: id) },
+            isEnabled: { access.isAvailable(descriptor) },
+            format: valueFormatter(for: range)
+        )
+    }
+
     private static func controlNode(
         _ id: ControlID,
         appModel: AppModel,
@@ -268,18 +281,11 @@ enum RadialMenuProjectionFactory {
         guard let semantic = ParameterCatalog.semanticByID[id] else { return nil }
         switch semantic {
         case .scalar(let descriptor):
-            let access = appModel.controlAccessService
-            let range = descriptor.spec.range
             return RadialNavigationNode(
                 id: "control.\(id.rawValue)",
                 title: descriptor.spec.name.localizedDisplay,
                 systemImage: descriptor.spec.icon,
-                slider: RadialSliderBinding(
-                    range: range,
-                    read: { access.read(id) ?? range.lowerBound },
-                    write: { access.write($0, to: id) },
-                    format: valueFormatter(for: range)
-                )
+                slider: sliderBinding(for: descriptor, access: appModel.controlAccessService)
             )
 
         case .toggle(let descriptor):

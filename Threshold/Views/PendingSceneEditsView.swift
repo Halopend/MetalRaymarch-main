@@ -1,4 +1,137 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+
+/// An accessory on the quit alert works even after the main window closes.
+@MainActor
+@Observable
+final class SceneQuitPrompt {
+    let edits: [PendingSceneEdit]
+    let openID: UUID?
+    private(set) var selectedIDs: Set<UUID>
+    @ObservationIgnored private weak var saveButton: NSButton?
+
+    init(edits: [PendingSceneEdit], openID: UUID?, selectAll: Bool) {
+        self.edits = edits
+        self.openID = openID
+        selectedIDs = selectAll || edits.count == 1 ? Set(edits.map(\.id)) : []
+    }
+
+    func select(_ id: UUID, _ selected: Bool) {
+        if selected { selectedIDs.insert(id) } else { selectedIDs.remove(id) }
+        updateSaveButton()
+    }
+
+    func selectAll(_ selected: Bool) {
+        selectedIDs = selected ? Set(edits.map(\.id)) : []
+        updateSaveButton()
+    }
+
+    private func updateSaveButton() {
+        saveButton?.isEnabled = !selectedIDs.isEmpty
+        guard edits.count > 1 else { return }
+        saveButton?.title = selectedIDs.count == edits.count
+            ? String(localized: "Save All") : String(localized: "Save Selected")
+    }
+
+    func makeAlert(canReview: Bool) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        if edits.count == 1 {
+            alert.messageText = String(localized: "Save changes to “\(edits[0].source.name)” before quitting?")
+            alert.informativeText = String(localized: "Discarded changes cannot be recovered.")
+        } else {
+            alert.messageText = String(localized: "Save changes to \(edits.count) scenes before quitting?")
+            alert.informativeText = String(localized: "Choose the scenes to save. You’ll be asked about any unchecked scenes before quitting.")
+            let checklist = NSHostingView(rootView: SceneQuitChecklist(prompt: self))
+            checklist.setFrameSize(checklist.fittingSize)
+            alert.accessoryView = checklist
+        }
+        saveButton = alert.addButton(withTitle: edits.count == 1
+            ? String(localized: "Save") : String(localized: "Save Selected"))
+        updateSaveButton()
+        alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
+        let discard = alert.addButton(withTitle: edits.count == 1
+            ? String(localized: "Discard") : String(localized: "Discard All"))
+        discard.hasDestructiveAction = true
+        if canReview { alert.addButton(withTitle: String(localized: "Review…")) }
+        return alert
+    }
+
+    func run(canReview: Bool) -> PendingSceneEdits.QuitChoice {
+        switch makeAlert(canReview: canReview).runModal() {
+        case .alertFirstButtonReturn: return .save(selectedIDs)
+        case .alertThirdButtonReturn: return .discardAll
+        case NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 1):
+            return .review
+        default: return .cancel
+        }
+    }
+}
+
+private struct SceneQuitChecklist: View {
+    let prompt: SceneQuitPrompt
+
+    var body: some View {
+        let count = prompt.edits.count
+        let selected = prompt.selectedIDs.count
+        VStack(spacing: 8) {
+            HStack {
+                Text("\(selected) of \(count) selected")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Spacer()
+                Button(selected == count ? "Deselect All" : "Select All") {
+                    prompt.selectAll(selected != count)
+                }
+                .buttonStyle(.link)
+            }
+            .font(.callout)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(prompt.edits) { edit in
+                        Toggle(isOn: Binding(
+                            get: { prompt.selectedIDs.contains(edit.id) },
+                            set: { prompt.select(edit.id, $0) }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(edit.source.name)
+                                    .fontWeight(.medium)
+                                HStack(spacing: 5) {
+                                    if edit.id == prompt.openID {
+                                        Text("Open now").foregroundStyle(.tint)
+                                    }
+                                    if let path = edit.source.categoryPath, !path.isEmpty {
+                                        Text(path.joined(separator: " / "))
+                                            .truncationMode(.middle)
+                                    }
+                                    Text(edit.updatedAt, format: .dateTime.month().day().hour().minute())
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .toggleStyle(.checkbox)
+                        .frame(height: 46)
+                        .padding(.horizontal, 10)
+                        .help(edit.source.name)
+                        .overlay(alignment: .bottom) {
+                            if edit.id != prompt.edits.last?.id { Divider() }
+                        }
+                    }
+                }
+            }
+            .frame(height: CGFloat(min(count, 6)) * 46)
+            .background(.background, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.separator))
+        }
+        .frame(width: 360)
+    }
+}
+#endif
 
 /// The scenes with unsaved edits, to save or discard each one or all of them.
 struct PendingSceneEditsView: View {

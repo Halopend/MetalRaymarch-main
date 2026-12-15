@@ -107,6 +107,100 @@ struct PendingSceneEditsTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
+    #if os(macOS)
+    @Test("All scenes start checked and each checkbox controls one scene, even with duplicate names")
+    func quitChecklist() throws {
+        let edits = (0..<9).map { _ in edit(of: scene("Kettle"), colorMix: 0.2) }
+        let prompt = SceneQuitPrompt(edits: edits, openID: edits[0].id, selectAll: true)
+        let alert = prompt.makeAlert(canReview: false)
+        let save = try #require(alert.buttons.first)
+        let accessory = try #require(alert.accessoryView)
+        #expect(accessory.frame.width > 0 && accessory.frame.height > 0)
+        #expect(prompt.selectedIDs == Set(edits.map(\.id)))
+        prompt.select(edits[0].id, false)
+        #expect(!prompt.selectedIDs.contains(edits[0].id))
+        #expect(prompt.selectedIDs.contains(edits[1].id))
+        #expect(save.isEnabled)
+        prompt.selectAll(false)
+        #expect(!save.isEnabled)
+        prompt.select(edits[8].id, true)
+        #expect(prompt.selectedIDs == [edits[8].id])
+        #expect(save.isEnabled)
+        prompt.selectAll(true)
+        #expect(prompt.selectedIDs.count == 9)
+
+        let remaining = SceneQuitPrompt(edits: [edits[0]], openID: nil, selectAll: false)
+        #expect(remaining.makeAlert(canReview: true).accessoryView == nil)
+        #expect(remaining.selectedIDs == [edits[0].id])
+    }
+
+    @Test("Saving one scene at a time leaves unchecked changes pending until explicitly discarded")
+    func quitInBatches() {
+        let store = PendingSceneEdits(backupURL: nil)
+        let a = scene("Alpha"), b = scene("Beta"), c = scene("Gamma")
+        for source in [a, b, c] { store.record(edit(of: source, colorMix: 0.2)) }
+        var saved: [UUID] = []
+        let result = store.resolveQuit(openID: b.id, choose: { shown in
+            let ids = shown.map(\.id)
+            switch saved.count {
+            case 0:
+                #expect(ids == [a.id, b.id, c.id])
+                return .save([c.id])
+            case 1:
+                #expect(ids == [a.id, b.id])
+                return .save([a.id])
+            default:
+                #expect(ids == [b.id])
+                return .discardAll
+            }
+        }, save: { id in
+            saved.append(id)
+            store.discard(id)
+            return true
+        })
+        guard case .quit(let baseline) = result else { Issue.record("Quit was cancelled"); return }
+        #expect(saved == [c.id, a.id])
+        #expect(store.isEmpty)
+        #expect(baseline?.id == b.id)
+        #expect(baseline?.sceneState?.color.colorMix == 0.5)
+    }
+
+    @Test("Failed and unchecked edits survive a partial save and relaunch")
+    func failedQuitSave() {
+        let url = temporaryBackupURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = PendingSceneEdits(backupURL: url)
+        let a = scene("Alpha"), b = scene("Beta"), c = scene("Gamma")
+        for source in [a, b, c] { store.record(edit(of: source, colorMix: 0.3)) }
+        store.backupIfNeeded()
+        let result = store.resolveQuit(openID: nil, choose: { _ in .save([a.id, b.id]) }, save: { id in
+            guard id != a.id else { return false }
+            store.discard(id)
+            return true
+        })
+        guard case .cancel = result else { Issue.record("A failed save must stop quitting"); return }
+        let restored = PendingSceneEdits(backupURL: url)
+        #expect(restored.restoreBackup() == 2)
+        #expect(restored.sceneIDs == [a.id, c.id])
+    }
+
+    @Test("Discard covers only edits visible in the prompt")
+    func discardAfterNewEdit() {
+        let store = PendingSceneEdits(backupURL: nil)
+        let a = scene("Alpha"), b = scene("Beta")
+        store.record(edit(of: a, colorMix: 0.2))
+        let result = store.resolveQuit(openID: nil, choose: { shown in
+            if shown.count == 1 {
+                store.record(edit(of: b, colorMix: 0.4))
+                return .discardAll
+            }
+            return .cancel
+        }, save: { _ in false })
+        guard case .cancel = result else { Issue.record("New changes need review"); return }
+        #expect(store.sceneIDs == [a.id, b.id])
+    }
+    #endif
+
     @Test("A backup older than its lifetime is ignored and deleted")
     func staleBackupDropped() {
         let url = temporaryBackupURL()

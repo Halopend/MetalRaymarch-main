@@ -488,7 +488,7 @@ enum WarpCatalog {
         // ── Self-Similar Repeats ────────────────────────────────────────────
         WarpDescriptor(.juliaStep, "Julia Step", icon: "point.3.connected.trianglepath.dotted",
                        family: .selfSimilar, tagline: "Branch a shape by squaring its XY coordinates",
-                       amountLabel: "Iterations", defaultStrength: 1, strengthRange: 0...7,
+                       amountLabel: "Iterations", defaultStrength: 1, strengthRange: 0...16,   // warpJuliaStep clamps to the same limit
                        params: [WarpParamSpec(slot: 1, label: "Real", icon: "arrow.left.and.right", range: -2...2, defaultValue: -0.78),
                                 WarpParamSpec(slot: 2, label: "Imaginary", icon: "arrow.up.and.down", range: -2...2, defaultValue: 0.156)],
                        gpuApplyFn: "warpJuliaStep", gpuDEScaleFn: "warpJuliaStepDEScale",

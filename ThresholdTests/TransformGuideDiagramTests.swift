@@ -514,6 +514,9 @@ struct TransformGuideDiagramTests {
         #expect(result(1.49) == V(-1, 2, 6))
         #expect(result(1.5) == V(-4, -4, 6))
         #expect(result(7) == result(2))
+        // Past the slider's limit the count stays at sixteen.
+        let origin = warpOp(.juliaStep, strength: 40, p1: 0, p2: 0)
+        #expect(TransformGuideArt.juliaOrbit(V(0.5, 0, 0), op: origin).points.count == 17)
         let square = warpOp(.juliaStep, strength: 7, p1: 0, p2: 0)
         #expect(TransformGuideArt.juliaStep(V(4, 0, 0), op: square) == V(16, 0, 0))
     }

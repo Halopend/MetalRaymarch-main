@@ -774,8 +774,8 @@ struct RadialNavigationProjectionTests {
         #expect(iterations.read() == 4)
         iterations.step(by: 1)
         #expect(iterations.format(iterations.read()) == "5")
-        iterations.writeIfEnabled(12)
-        #expect(iterations.read() == 7)
+        iterations.writeIfEnabled(40)
+        #expect(iterations.read() == 16)
         let imaginary = try #require(controls.first { $0.title == "Imaginary" }?.slider)
         #expect(imaginary.format(imaginary.read()) == "0.156")
         for kind in [SpaceWarpKind.vortex, .spiralRepeat, .helicalRepeat] {
