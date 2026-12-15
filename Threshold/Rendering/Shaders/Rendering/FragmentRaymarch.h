@@ -159,11 +159,12 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         const bool surfaceEffectActive = SCENE_PARAM(uniforms, surfaceEffect).mode != 0;
         half3 baseColor = half3(0.0h);
         if (surfaceEffectActive ? (SCENE_PARAM(uniforms, surfaceEffect).useSceneColors != 0) : (benchAblate != 11)) {
-            // The final folded point can jump across the primitive even between
-            // adjacent pixels. Normal mapping follows the visible surface.
+            // A folded orbit point can jump between neighboring pixels.
+            // Normal coloring follows the visible face for both sponge paths.
+            const bool useSurfaceNormal = warpedPrimitive || fractalType == FractalTypeMenger;
             baseColor = ColourWithScheme(p, SCENE_PARAM(uniforms, colorMix), uniforms.colorScheme,
                 hitCache.trap, hitCache.trapIteration, hitCache.trapPosition, hitCache.iterationsUsed,
-                warpedPrimitive ? nor : normalize(hitCache.trapPosition));
+                useSurfaceNormal ? nor : normalize(hitCache.trapPosition));
         }
 
         if (surfaceEffectActive) {

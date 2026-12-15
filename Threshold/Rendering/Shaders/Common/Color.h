@@ -429,17 +429,11 @@ FORCE_INLINE int ReducedSecondaryIterations(int iterations, int fractalType, boo
 
 // Iteration count for the normal probes of a formula that differences them
 // against the hit's cached, full-iteration centre distance.
-// Used when the Mandelbulb's analytic normal is unavailable (a transform
-// stack, sphere projection or a world field is active).
-// Most built-in formulas have converged by the reduced count. The Mandelbulb
-// has not: at a third of its iterations the bulb is a visibly smoother
-// shape, so reduced probes were measured against a centre taken from a
-// different surface. That adds the same offset to all three gradient
-// components and pulls every normal toward one direction. Its probes run at
-// the count the hit evaluation used.
+// A shallower Menger or Mandelbulb can have a different surface. Its
+// distance offset would bias all three components of the normal equally.
 FORCE_INLINE int NormalProbeIterations(int iterations, int type)
 {
-    if (type == FractalTypeMandelbulb) {
+    if (type == FractalTypeMandelbulb || type == FractalTypeMenger) {
         return is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
     }
     return ReducedSecondaryIterations(iterations, type, false);
@@ -451,10 +445,8 @@ FORCE_INLINE int NormalProbeIterations(int iterations, int type)
 //   1. Analytic Jacobian (cache.hasJacobian) — ZERO extra Map() calls
 //      Normal = normalize(J^T * normalize(p.xyz))
 //      where J = dF/dp0 accumulated during MapWithOrbitCache iteration
-//   2. Cached center distance — 3 extra Map() calls (reduced iterations on
-//      generic pipelines, except the Mandelbulb family; on specialized ones
-//      the warped / world-field branches also reuse the cached centre
-//      instead of a 4th evaluation)
+//   2. Three finite-difference probes. Reuse the cached center when its
+//      distance matches the field and iteration depth of the probes.
 FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, int iterations,
                               int fractalType, FormulaParams fp, OrbitCache cache,
                               float pixelFootprintPerDist = 0.0f, float nearScale = 1.0f)
@@ -511,8 +503,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         return gradient * rsqrt(dot(gradient, gradient) + gradientGuard);
     } else {
         // Non-Mandelbox with cached center distance: 3 lean _Dist calls
-        // with reduced iterations (40% of full; the Mandelbulb family runs
-        // the full count, see NormalProbeIterations).  The cache already holds
+        // using the depth from NormalProbeIterations. The cache already holds
         // the center DE from the hit evaluation — reuse it.
         // The Mandelbulb used to take a shortcut here that started from the
         // escaped orbit point's direction. That direction is not the surface
@@ -532,20 +523,21 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // can even reverse the normal. Use each probe's own stretch.
         const bool warpedPrimitive = isAnalyticPrimitiveType(type)
             && (params.spaceWarpCount > 0 || params.spaceWarpStrength > 0.0f || blend > 0.0f);
+        // Use the same surface gradient for the native sponge and a folded seed.
+        const bool menger = type == FractalTypeMenger;
+        const bool useSurfaceGradient = menger || warpedPrimitive;
         // A fixed angular probe can resolve folds much smaller than a pixel.
         // Span most of one output pixel to keep lighting stable in motion.
-        if (warpedPrimitive && params.spaceWarpCount > 0)
+        if (menger || (warpedPrimitive && params.spaceWarpCount > 0))
             e = max(e, 0.85f * pixelFootprintPerDist * distance);
-        if (worldFieldsActive || warpedPrimitive) {
+        if (worldFieldsActive || useSurfaceGradient) {
             // Environment, hand, and safety fields are composed outside the raw
             // formula DE. Probe MapUnified so normals follow their clipped or
             // generated surfaces instead of the underlying fractal alone.
-            // Same centre reuse as the context branch above (specialized
-            // pipelines only; `type` is never Custom-with-context here, but a
-            // plain Custom DE keeps its evaluated centre).
-            // Analytic primitives ignore the iteration budget, so their
-            // cached distance matches even on unspecialized pipelines.
-            const bool reuseCenter = warpedPrimitive ||
+            // Menger probes use the full hit depth. Analytic primitives
+            // ignore iteration count. Both can reuse the cached distance.
+            // Other formulas follow the specialized pipeline rule above.
+            const bool reuseCenter = useSurfaceGradient ||
                 (is_function_constant_defined(FC_FRACTAL_ITERATIONS) && type != FractalTypeCustom);
             float d0 = reuseCenter ? cache.distance : MapUnified(pos, params, normalIters, type, fp);
             float3 gradient = float3(
@@ -554,8 +546,8 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
                 MapUnified(pos + float3(0,0,e), params, normalIters, type, fp) - d0
             );
             // Normalize a derivative in model units, independent of probe size.
-            if (warpedPrimitive) gradient /= e;
-            return gradient * rsqrt(dot(gradient, gradient) + (warpedPrimitive ? kPowEpsilon : gradientGuard));
+            if (useSurfaceGradient) gradient /= e;
+            return gradient * rsqrt(dot(gradient, gradient) + (useSurfaceGradient ? kPowEpsilon : gradientGuard));
         }
 #ifdef THRESHOLD_CUSTOM_NORMAL_GRADIENT
         // A formula with baked transforms can reproduce its original normal
