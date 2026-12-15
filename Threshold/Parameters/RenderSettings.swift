@@ -221,6 +221,7 @@ struct FrameDynamics {
     var colorSchemeTransitionProgress: Float = 1.0
     var colorSchemeAutoTimer: Float = 0.0
     var colorSchemeCycleIndex: Int = 0
+    var paletteBeforeCycling: (scheme: ColorScheme, gradient: GradientState)?
     var colorAnimTime: Float = 0.0
     var lightAnimTime: Float = 0.0
     var huePhase: Float = 0.0
@@ -245,7 +246,17 @@ struct FrameDynamics {
     var isViewRotating = false
     var viewBack = SIMD2<Float>(0, 1)
     var targetWorldRotation: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
-    var targetDetailScale: Float = 1.0
+    // A manual zoom or a scene load establishes a new starting point. Only
+    // the automatic descent advances the live target independently of it.
+    private(set) var manualDetailScale: Float = 1.0
+    var autoZoomScale: Float?
+    var targetDetailScale: Float {
+        get { autoZoomScale ?? manualDetailScale }
+        set {
+            manualDetailScale = newValue
+            autoZoomScale = nil
+        }
+    }
     var velocityMinDistance: Float = 0.0
     var velocityFoldingLimit: Float = 0.0
     var velocitySphereRadius: Float = 0.0
@@ -263,6 +274,16 @@ struct FrameDynamics {
     var stFoldingLimit: Float = 0
     var stSphereRadius: Float = 0
     var stFractalType: FractalModelType = .mandelbox
+
+    /// Formula slots are authored targets. Resolve them identically for
+    /// smoothing and for settled snapshots taken before the first frame.
+    mutating func syncBoundGeometryTargets(_ params: FormulaParams, bindings: FormulaGeometryBindings?) {
+        guard let bindings else { return }
+        if let index = bindings.minDistance { targetMinDistance = FormulaCatalog.getParam(params, index: index) }
+        if let index = bindings.foldingLimit { targetFoldingLimit = FormulaCatalog.getParam(params, index: index) }
+        if let index = bindings.sphereRadius { targetSphereRadius = FormulaCatalog.getParam(params, index: index) }
+        if let index = bindings.fractalScale { targetFractalScale = FormulaCatalog.getParam(params, index: index) }
+    }
 }
 
 @dynamicMemberLookup
@@ -351,16 +372,6 @@ final class RenderSettings: @unchecked Sendable {
         guard let index else { return }
         FormulaCatalog.setParam(&authored.geometry.formulaParams, index: index, value: value)
         if !playback.isAnimationPlaying { playback.animationBaseFormulaParams[index] = value }
-    }
-
-    /// Formula slots are authored targets; dedicated geometry channels own smoothing.
-    /// Both internal and portable formulas use this mapping.
-    private func syncBoundGeometryTargetsLocked() {
-        guard let bindings = geometryBindingsLocked else { return }
-        if let index = bindings.minDistance { dynamics.targetMinDistance = FormulaCatalog.getParam(authored.geometry.formulaParams, index: index) }
-        if let index = bindings.foldingLimit { dynamics.targetFoldingLimit = FormulaCatalog.getParam(authored.geometry.formulaParams, index: index) }
-        if let index = bindings.sphereRadius { dynamics.targetSphereRadius = FormulaCatalog.getParam(authored.geometry.formulaParams, index: index) }
-        if let index = bindings.fractalScale { dynamics.targetFractalScale = FormulaCatalog.getParam(authored.geometry.formulaParams, index: index) }
     }
 
     private let _lock = RecursiveUnfairLock()
@@ -532,13 +543,23 @@ final class RenderSettings: @unchecked Sendable {
             // During playback the animation owns the displayed values and the
             // targets are not where the scene is heading.
             if settled && !playback.isAnimationPlaying {
-                state.geometry.minDistance = dynamics.targetMinDistance
-                state.geometry.foldingLimit = dynamics.targetFoldingLimit
-                state.geometry.sphereRadius = dynamics.targetSphereRadius
-                state.geometry.fractalScale = dynamics.targetFractalScale
+                // Some files store an in-flight shape alongside the final
+                // formula values. Resolve on a copy without advancing the view.
+                var targets = dynamics
+                targets.syncBoundGeometryTargets(state.geometry.formulaParams, bindings: geometryBindingsLocked)
+                state.geometry.minDistance = targets.targetMinDistance
+                state.geometry.foldingLimit = targets.targetFoldingLimit
+                state.geometry.sphereRadius = targets.targetSphereRadius
+                state.geometry.fractalScale = targets.targetFractalScale
                 state.geometry.position = dynamics.targetPosition
                 state.geometry.worldRotation = dynamics.targetWorldRotation
-                state.geometry.detailScale = dynamics.targetDetailScale
+                state.geometry.detailScale = dynamics.manualDetailScale
+                if let palette = dynamics.paletteBeforeCycling {
+                    // Cycling replaces just the preset and its stops. Mapping,
+                    // repeat, offset and smoothing remain independently editable.
+                    state.color.colorScheme = palette.scheme
+                    state.color.gradientState.applyPalette(palette.gradient)
+                }
             }
             state.quality.resolutionScale = device.quality.resolutionScale
             state.quality.tileSize = device.quality.tileSize
@@ -806,7 +827,14 @@ final class RenderSettings: @unchecked Sendable {
     /// (detailScale) target for a seamless infinite descent.
     var infiniteZoomEnabled: Bool {
         get { withLock { authored.motion.infiniteZoomEnabled } }
-        set { withLock { authored.motion.infiniteZoomEnabled = newValue } }
+        set {
+            withLock {
+                if !newValue, let scale = dynamics.autoZoomScale {
+                    dynamics.targetDetailScale = scale
+                }
+                authored.motion.infiniteZoomEnabled = newValue
+            }
+        }
     }
     /// Signed continuous-zoom rate in log-units/sec (e^(rate·dt) per frame).
     /// Positive dives in; negative pulls out. Clamped to ±infiniteZoomMaxRate.
@@ -2162,7 +2190,12 @@ final class RenderSettings: @unchecked Sendable {
     /// Enable auto-cycling through color schemes
     var colorSchemeAutoTransition: Bool {
         get { withLock { authored.color.colorSchemeAutoTransition } }
-        set { withLock { authored.color.colorSchemeAutoTransition = newValue } }
+        set {
+            withLock {
+                if !newValue { dynamics.paletteBeforeCycling = nil }
+                authored.color.colorSchemeAutoTransition = newValue
+            }
+        }
     }
     
     /// Seconds between auto-transitions
@@ -2191,6 +2224,7 @@ final class RenderSettings: @unchecked Sendable {
             withLock {
                 var sorted = newValue
                 sorted.sortStops()
+                dynamics.paletteBeforeCycling = nil
                 authored.color.gradientState.gradient = sorted
                 authored.color.gradientState.markAsCustom()
             }
@@ -2248,6 +2282,7 @@ final class RenderSettings: @unchecked Sendable {
     /// Apply a gradient preset (replaces current gradient and enables gradient mode)
     func applyGradientPreset(_ preset: GradientPreset) {
         withLock {
+            dynamics.paletteBeforeCycling = nil
             authored.color.gradientState.applyPreset(preset)
             
             // Also update post-processing to match preset suggestion
@@ -2271,6 +2306,7 @@ final class RenderSettings: @unchecked Sendable {
             withLock {
                 var sorted = newValue
                 sorted.gradient.sortStops()
+                dynamics.paletteBeforeCycling = nil
                 authored.color.gradientState = sorted
             }
             persistColor()
@@ -2451,10 +2487,13 @@ final class RenderSettings: @unchecked Sendable {
                     if !allSchemes.isEmpty {
                         dynamics.colorSchemeCycleIndex = (dynamics.colorSchemeCycleIndex + 1) % allSchemes.count
                         let nextScheme = allSchemes[dynamics.colorSchemeCycleIndex]
+                        if dynamics.paletteBeforeCycling == nil {
+                            dynamics.paletteBeforeCycling = (authored.color.colorScheme, authored.color.gradientState)
+                        }
                         _colorScheme = authored.color.colorScheme
                         authored.color.colorScheme = nextScheme
                         dynamics.colorSchemeTransitionProgress = 0.0
-                        syncGradientPresetForColorSchemeLocked(nextScheme)
+                        syncGradientPresetForColorSchemeLocked(nextScheme, automatic: true)
                     }
                 }
             }
@@ -2504,7 +2543,8 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     @inline(__always)
-    private func syncGradientPresetForColorSchemeLocked(_ scheme: ColorScheme) {
+    private func syncGradientPresetForColorSchemeLocked(_ scheme: ColorScheme, automatic: Bool = false) {
+        if !automatic { dynamics.paletteBeforeCycling = nil }
         let preset = scheme
         if authored.color.gradientState.gradientPreset != preset {
             authored.color.gradientState.applyPreset(preset)
@@ -3618,7 +3658,7 @@ final class RenderSettings: @unchecked Sendable {
             // ═══════════════════════════════════════════════════════════════════════════
             if authored.motion.infiniteZoomEnabled && !playback.isAnimationPlaying && dynamics.animationActivityFactor > 0.0001 {
                 let step = exp(authored.motion.infiniteZoomRate * clampedDT * dynamics.animationActivityFactor)
-                dynamics.targetDetailScale = max(Self.infiniteZoomMinScale,
+                dynamics.autoZoomScale = max(Self.infiniteZoomMinScale,
                                          min(Self.infiniteZoomMaxScale, dynamics.targetDetailScale * step))
             }
 
@@ -3683,7 +3723,9 @@ final class RenderSettings: @unchecked Sendable {
 
             // ═══════════════════════════════════════════════════════════════════════════
             // Bound geometry uses the same spring targets for every formula.
-            if !playback.isAnimationPlaying { syncBoundGeometryTargetsLocked() }
+            if !playback.isAnimationPlaying {
+                dynamics.syncBoundGeometryTargets(authored.geometry.formulaParams, bindings: geometryBindingsLocked)
+            }
 
             // ═══════════════════════════════════════════════════════════════════════════
             // GMT-FRACTALS PATTERN: Convergence Lock
@@ -4305,6 +4347,12 @@ final class RenderSettings: @unchecked Sendable {
     // scene side effects; transient evaluation state remains outside the values.
     // ═══════════════════════════════════════════════════════════════════════════
 
+    /// Scene loads select the formula and geometry together. The control panel
+    /// must see the same pair, even while the next formula is being prepared.
+    var geometryForControls: (GeometryConfig, EmbeddedFormula?) {
+        withLock { (authored.geometry, selectedFormula) }
+    }
+
     var geometryConfig: GeometryConfig {
         get { withLock { authored.geometry } }
         set {
@@ -4352,6 +4400,7 @@ final class RenderSettings: @unchecked Sendable {
                     _colorScheme = authored.color.colorScheme
                     dynamics.colorSchemeTransitionProgress = 0.0
                 }
+                dynamics.paletteBeforeCycling = nil
                 authored.color = value
             }
         }

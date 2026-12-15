@@ -75,6 +75,7 @@ enum RadialMenuProjectionFactory {
                 id: definition.id,
                 title: definition.title,
                 systemImage: definition.systemImage,
+                target: definition.target,
                 isSelected: selected(definition.target, in: appModel.navigationStore.state),
                 children: definition.children.map {
                     node($0, appModel: appModel, featureFlags: featureFlags, onActivate: onActivate)
@@ -128,6 +129,7 @@ enum RadialMenuProjectionFactory {
             id: definition.id,
             title: definition.title,
             systemImage: definition.systemImage,
+            target: definition.target,
             isSelected: selected(definition.target, in: appModel.navigationStore.state),
             children: children,
             fullControlsAction: { onActivate(definition.target) },
@@ -189,9 +191,7 @@ enum RadialMenuProjectionFactory {
 
         case .shape(.primitives):
             let store = appModel.controlStateStore
-            let selected: FractalPrimitiveKind? = store.fractalType == .constructionPrimitive
-                ? FractalPrimitiveKind(rawSelector: FormulaCatalog.getParam(store.formulaParams, index: 0))
-                : nil
+            let selected = store.selectedPrimitive
             // One ring per family keeps each ring short as the library grows.
             let nodes = FractalPrimitiveKind.Family.allCases.compactMap { family -> RadialNavigationNode? in
                 let members = family.members
@@ -267,6 +267,7 @@ enum RadialMenuProjectionFactory {
             id: definition.id,
             title: definition.title,
             systemImage: definition.systemImage,
+            target: definition.target,
             fallbackAction: { onActivate(definition.target) }
         )
     }

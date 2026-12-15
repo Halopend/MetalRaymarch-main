@@ -303,6 +303,7 @@ struct SceneStatePersistenceTests {
 
         let destination = RenderSettings()
         destination.withPersistenceSuppressed {
+            destination.scenePrimitives = [ScenePrimitive(kind: .box)]
             destination.spaceWarpStrength = 1.8
             destination.spaceWarpOrigin = SIMD3<Float>(1, 2, 3)
             destination.spaceWarpAxis = SIMD3<Float>(1, 0, 0)
@@ -316,6 +317,7 @@ struct SceneStatePersistenceTests {
         }
 
         legacy.apply(to: destination)
+        #expect(destination.scenePrimitives.isEmpty)
         #expect(destination.spaceWarpStrength == 0)
         #expect(destination.spaceWarpOrigin == .zero)
         #expect(destination.spaceWarpAxis == SIMD3<Float>(0, 1, 0))

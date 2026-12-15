@@ -516,7 +516,7 @@ extension AppModel {
                 if let context = externalPreviewEditingScene {
                     editingScene = context
                 }
-                NotificationCenter.default.post(name: AppModel.fractalSettingsDidChangeNotification, object: nil)
+                controlStateStore.loadFromSettings()
             }
             if externalPreviewCapturedScene {
                 animationManager?.currentScene = externalPreviewRestoreScene

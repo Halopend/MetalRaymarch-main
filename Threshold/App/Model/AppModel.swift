@@ -120,7 +120,9 @@ class AppModel {
     /// input models. Native adapters are responsible for constructing it.
     nonisolated let platformProfile: PlatformProfile
     let navigationStore: NavigationStore
-    let controlStateStore = ControlStateStore()
+    // The dock and radial menu can outlive the panel that starts live-stat sync.
+    // Keep one settings mirror per app, even when that panel is closed.
+    @ObservationIgnored lazy var controlStateStore = ControlStateStore(renderSettings: renderSettings)
     let controlProjectionCache = ControlCatalogProjectionCache()
     let inputOwnershipStore = InputOwnershipStore()
     @ObservationIgnored lazy var controlAccessService = ControlAccessService(store: controlStateStore)
@@ -143,7 +145,6 @@ class AppModel {
     /// compile turns the draft into a custom formula without changing the
     /// rendered fractal merely because the Studio window was opened.
     var formulaEditorSeed: FormulaEditorSeed?
-    static let fractalSettingsDidChangeNotification = Notification.Name("AppModel.fractalSettingsDidChange")
 
     /// Posted by AppModel when an external-file import needs the immersive
     /// space to be opened (e.g. a `.threshfx` was imported while the user
@@ -323,14 +324,7 @@ class AppModel {
                     renderSettings.boundingSphereSkipEnabled = false
                     renderSettings.boundToSpaceEnabled = false
                 }
-                // RenderSettings is intentionally lock-backed/non-observable.
-                // Resync every ControlStateStore after this coupled write so the
-                // next containment tap cannot push stale pre-immersion values
-                // back into the renderer.
-                NotificationCenter.default.post(
-                    name: Self.fractalSettingsDidChangeNotification,
-                    object: nil
-                )
+                controlStateStore.loadFromSettings()
             }
         }
     }
@@ -968,8 +962,13 @@ class AppModel {
             presetManager.saveLastState(discardedSceneAtQuit)
             presetManager.saveLastResetTarget(discardedSceneAtQuit)
         } else {
-            checkpointPendingSceneEdits()
-            presetManager.saveLastState(from: renderSettings, embeddedFormula: activeEmbeddedFormula)
+            // Resume a tracked scene from the same snapshot used for edits.
+            // Saving an eased or music-driven frame would create an edit at relaunch.
+            if let current = checkpointPendingSceneEdits() {
+                presetManager.saveLastState(current)
+            } else {
+                presetManager.saveLastState(from: renderSettings, embeddedFormula: activeEmbeddedFormula)
+            }
             presetManager.saveLastResetTarget(activeResetPreset)
         }
         // Scene/session state is already checkpointed above. Flush only
@@ -1266,6 +1265,7 @@ class AppModel {
                 if renderSettings.spaceWarpStrength <= 0 { renderSettings.spaceWarpStrength = 0.6 }
                 renderSettings.selectFormulaShader(warp)
             }
+            controlStateStore.loadFromSettings()
         }
     }
 
@@ -1511,23 +1511,13 @@ class AppModel {
             renderSettings.selectFormulaShader(activeEmbeddedFormula)
         }
         rememberActiveResetPresetFromCurrent()
-        NotificationCenter.default.post(
-            name: AppModel.fractalSettingsDidChangeNotification,
-            object: nil
-        )
+        controlStateStore.loadFromSettings()
     }
 
     func rememberActiveResetPreset(_ preset: FractalPreset) {
         // Settled: this runs right after the load starts easing toward the
         // scene, and Reset must return to the scene, not to a frame of the ease.
-        activeResetPreset = FractalPreset.fromSettings(
-            renderSettings,
-            name: preset.name,
-            id: preset.id,
-            createdAt: preset.createdAt,
-            embeddedFormula: activeEmbeddedFormula,
-            settled: true
-        )
+        activeResetPreset = snapshotForSceneEdits(preset)
     }
 
     /// Sets the reset target to a snapshot made earlier, such as a reopened

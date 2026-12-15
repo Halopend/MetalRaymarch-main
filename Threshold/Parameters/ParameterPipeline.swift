@@ -98,6 +98,41 @@ final class ParameterPipeline: @unchecked Sendable {
         _liveValues.withLock { $0[targetID] }
     }
 
+    /// Snapshot manual targets for edit tracking. The renderer writes the
+    /// resolved music layer into settings, so read both under one transaction.
+    /// Only undo the pipeline's own last write. A direct edit made since then
+    /// or a new scene loaded before the next frame must win.
+    func settledSceneState(in settings: RenderSettings) -> SceneState {
+        settings.withSceneTransaction {
+            var scene = settings.captureSceneState(settled: true)
+            let generation = settings.sceneLoadGeneration
+            guard !settings.isAnimationPlaying,
+                  _state.withLock({ $0.sceneGeneration == generation }) else { return scene }
+            let bindings = settings.geometryBindings
+            let values = _liveValues.withLock { $0 }
+            for (id, value) in values where value.base != value.resolved {
+                if let formula = ParameterTargetID.parseFormulaID(id) {
+                    let index = formula.formulaIndex
+                    guard formula.fractalType == scene.geometry.fractalType,
+                          FormulaCatalog.getParam(scene.geometry.formulaParams, index: index) == value.resolved
+                    else { continue }
+                    FormulaCatalog.setParam(&scene.geometry.formulaParams, index: index, value: value.base)
+                    if bindings?.minDistance == index { scene.geometry.minDistance = value.base }
+                    if bindings?.foldingLimit == index { scene.geometry.foldingLimit = value.base }
+                    if bindings?.sphereRadius == index { scene.geometry.sphereRadius = value.base }
+                    if bindings?.fractalScale == index { scene.geometry.fractalScale = value.base }
+                } else if let path = RenderParameterCatalog.byID[id]?.settings.sceneValue,
+                          scene[keyPath: path] == value.resolved {
+                    scene[keyPath: path] = value.base
+                    if id == ParameterTargetID.Core.fractalScale, let index = bindings?.fractalScale {
+                        FormulaCatalog.setParam(&scene.geometry.formulaParams, index: index, value: value.base)
+                    }
+                }
+            }
+            return scene
+        }
+    }
+
     /// Current value of a core/effect target read straight from RenderSettings, or
     /// nil if the id isn't a routable core descriptor. Lets the gesture path seed a
     /// scalar drag for core params (which, unlike formula params, aren't read via

@@ -28,13 +28,18 @@ struct ParameterPlaybackBinding: Sendable {
 struct SettingsBinding: Sendable {
     let read: @Sendable (RenderSettings) -> Float
     let write: @Sendable (RenderSettings, Float) -> Void
+    /// Destination of this control's manual base in a settled scene. The
+    /// effective iteration count is runtime-only and has no scene field.
+    let sceneValue: (WritableKeyPath<SceneState, Float> & Sendable)?
     let playback: ParameterPlaybackBinding?
 
     init(read: @escaping @Sendable (RenderSettings) -> Float,
          write: @escaping @Sendable (RenderSettings, Float) -> Void,
+         sceneValue: (WritableKeyPath<SceneState, Float> & Sendable)? = nil,
          playback: ParameterPlaybackBinding? = nil) {
         self.read = read
         self.write = write
+        self.sceneValue = sceneValue
         self.playback = playback
     }
 }
@@ -63,6 +68,7 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.targetFractalScale },
                 write: { settings, value in settings.targetFractalScale = value },
+                sceneValue: \SceneState.geometry.fractalScale,
                 playback: ParameterPlaybackBinding(
                     base: \.animationBaseFractalScale, manual: \.manualOffsetFractalScale, audio: \.audioOffsetFractalScale))),
 
@@ -71,7 +77,8 @@ enum RenderParameterCatalog {
             music: MusicFacet(category: .color, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { $0.colorMix },
-                write: { settings, value in settings.colorMix = value })),
+                write: { settings, value in settings.colorMix = value },
+                sceneValue: \SceneState.color.colorMix)),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.iterations,
@@ -86,6 +93,7 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.glowEffect.intensity },
                 write: { settings, value in settings.audioModulateGlowIntensity(value) },
+                sceneValue: \SceneState.lighting.glowEffect.intensity,
                 playback: ParameterPlaybackBinding(
                     base: \.animationBaseGlowIntensity, manual: \.manualOffsetGlowIntensity, audio: \.audioOffsetGlowIntensity,
                     isActive: { $0.sceneDrivesGlow }))),
@@ -96,6 +104,7 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.fogEffect.intensity },
                 write: { settings, value in settings.audioModulateFogIntensity(value) },
+                sceneValue: \SceneState.lighting.fogEffect.intensity,
                 playback: ParameterPlaybackBinding(
                     base: \.animationBaseFogIntensity, manual: \.manualOffsetFogIntensity, audio: \.audioOffsetFogIntensity,
                     isActive: { $0.sceneDrivesFog }))),
@@ -106,6 +115,7 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.bloomEffect.strength },
                 write: { settings, value in settings.audioModulateBloomStrength(value) },
+                sceneValue: \SceneState.lighting.bloomEffect.strength,
                 playback: ParameterPlaybackBinding(
                     base: \.animationBaseBloomStrength, manual: \.manualOffsetBloomStrength, audio: \.audioOffsetBloomStrength,
                     isActive: { $0.sceneDrivesBloom }))),
@@ -116,6 +126,7 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.hueRotationEffect.speed },
                 write: { settings, value in settings.audioModulateHueSpeed(value) },
+                sceneValue: \SceneState.lighting.hueRotationEffect.speed,
                 playback: ParameterPlaybackBinding(
                     base: \.animationBaseHueSpeed, manual: \.manualOffsetHueSpeed, audio: \.audioOffsetHueSpeed,
                     isActive: { $0.sceneDrivesHueSpeed }))),
@@ -126,6 +137,7 @@ enum RenderParameterCatalog {
             settings: SettingsBinding(
                 read: { $0.colorSchemeSaturation },
                 write: { settings, value in settings.audioModulateSaturation(value) },
+                sceneValue: \SceneState.color.colorSchemeSaturation,
                 playback: ParameterPlaybackBinding(
                     base: \.animationBaseSaturation, manual: \.manualOffsetSaturation, audio: \.audioOffsetSaturation,
                     isActive: { $0.sceneDrivesSaturation }))),
@@ -135,28 +147,32 @@ enum RenderParameterCatalog {
             music: MusicFacet(category: .geometry, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { $0.safetyBubbleRadius },
-                write: { settings, value in settings.audioModulateSafetyBubbleRadius(value) })),
+                write: { settings, value in settings.audioModulateSafetyBubbleRadius(value) },
+                sceneValue: \SceneState.safetyBubble.radius)),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.gradientOffset,
             music: MusicFacet(category: .color, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { $0.gradientOffset },
-                write: { settings, value in settings.audioModulateGradientOffset(value) })),
+                write: { settings, value in settings.audioModulateGradientOffset(value) },
+                sceneValue: \SceneState.color.gradientState.gradient.offset)),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.sphereProjectionBlend,
             music: MusicFacet(category: .geometry, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { $0.sphereProjectionBlend },
-                write: { settings, value in settings.audioModulateSphereProjectionBlend(value) })),
+                write: { settings, value in settings.audioModulateSphereProjectionBlend(value) },
+                sceneValue: \SceneState.display.sphereProjectionBlend)),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.sphereProjectionRadius,
             music: MusicFacet(category: .geometry, defaultSource: .bass, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { $0.sphereProjectionRadius },
-                write: { settings, value in settings.audioModulateSphereProjectionRadius(value) })),
+                write: { settings, value in settings.audioModulateSphereProjectionRadius(value) },
+                sceneValue: \SceneState.display.sphereProjectionRadius)),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.spaceWarpStrength,

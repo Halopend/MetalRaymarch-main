@@ -1362,7 +1362,9 @@ final class AnimationManager {
                         }
 
                         let sceneFractalType: FractalModelType
-                        if scene.embeddedFormula?.effectKind == .fractal {
+                        if scene.embeddedFormula?.isBundledConstructionPrimitive == true {
+                            sceneFractalType = .constructionPrimitive
+                        } else if scene.embeddedFormula?.effectKind == .fractal {
                             sceneFractalType = .custom
                         } else {
                             sceneFractalType = scene.fractalType
@@ -1448,16 +1450,18 @@ final class AnimationManager {
                             settings.lightingSoftness = soft
                         }
 
-                        // Apply the current playhead state immediately so first rendered
-                        // frame does not momentarily show values from prior interaction.
+                        // The keyframe rebuilds formula slots (including the
+                        // primitive selector) only while playback owns them.
+                        // Publish both changes in this same scene transaction.
+                        settings.isAnimationPlaying = true
                         if let keyframe = interpolatedKeyframeAtCurrentPlayhead(in: scene) {
                             applyKeyframe(keyframe)
                         }
                     }
                 }
-
-                // Publish the playback flag with its complete initial scene state.
-                renderSettings?.isAnimationPlaying = true
+            }
+            if let app = AppModel.shared, app.renderSettings === settings {
+                app.controlStateStore.loadFromSettings()
             }
         }
         precompilePipelinesForCurrentScene()

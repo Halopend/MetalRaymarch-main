@@ -138,6 +138,8 @@ struct RadialNavigationNode: Identifiable {
     let id: String
     let title: String
     let systemImage: String
+    /// Keep scene activity live even when the host caches this menu tree.
+    let target: AppNavigationTarget?
     let isSelected: Bool
     let children: [RadialNavigationNode]
     let fallbackAction: (() -> Void)?
@@ -153,6 +155,7 @@ struct RadialNavigationNode: Identifiable {
         id: String,
         title: String,
         systemImage: String,
+        target: AppNavigationTarget? = nil,
         isSelected: Bool = false,
         children: [RadialNavigationNode] = [],
         fallbackAction: (() -> Void)? = nil,
@@ -186,6 +189,7 @@ struct RadialNavigationNode: Identifiable {
         self.id = id
         self.title = title
         self.systemImage = systemImage
+        self.target = target
         self.isSelected = isSelected
         self.children = children
         self.fallbackAction = fallbackAction

@@ -50,14 +50,7 @@ struct PrimitivesSection: View {
         return cache.spaceWarpStack.isEmpty
     }
 
-    private var selectedPrimitive: FractalPrimitiveKind? {
-        guard cache.fractalType == .constructionPrimitive else { return nil }
-        // rawSelector: scene files carry slot 0 unclamped; a plain Int(Float)
-        // here traps on a corrupt/hand-edited file the moment this section opens.
-        return FractalPrimitiveKind(
-            rawSelector: FormulaCatalog.getParam(cache.formulaParams, index: 0)
-        )
-    }
+    private var selectedPrimitive: FractalPrimitiveKind? { cache.selectedPrimitive }
 
     private static let columns = [GridItem(.adaptive(minimum: 145), spacing: 8)]
 

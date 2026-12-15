@@ -63,8 +63,8 @@ private enum FractalSceneSelection: Equatable {
 
 struct FractalGridView: View {
     @Environment(\.usesPhoneLayout) private var usesPhoneLayout
-    #if os(macOS)
     @Environment(AppModel.self) private var appModel
+    #if os(macOS)
     @State private var isHoldingSceneEditorAdjustment = false
     @State private var isHoldingSceneDeletionAdjustment = false
     #endif
@@ -363,7 +363,7 @@ struct FractalGridView: View {
                             tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
                             hasPendingEdits: appModel.pendingSceneEdits.entry(for: preset.id) != nil
                         ) {
-                            selectStaticScenePreset(preset, using: animationManager)
+                            onLoadStaticScene?(preset)
                         }
                     }
                 }
@@ -1046,11 +1046,6 @@ struct FractalGridView: View {
 
         guard scene.keyframes.count >= 2 else { return }
         animationManager.play()
-    }
-
-    private func selectStaticScenePreset(_ preset: FractalPreset, using animationManager: AnimationManager?) {
-        animationManager?.clearCurrentSceneSelection()
-        onLoadStaticScene?(preset)
     }
 
     private func staticSceneDetail(for preset: FractalPreset) -> String {

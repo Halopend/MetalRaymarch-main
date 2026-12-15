@@ -5,6 +5,61 @@ import Testing
 @Suite("Primitive library: families and Studio primitives")
 struct PrimitiveLibraryTests {
 
+    @MainActor
+    @Test("Shape and Primitives reflect the scene on every platform", arguments: PlatformProfile.all)
+    func primitiveActivity(profile: PlatformProfile) throws {
+        let hierarchy = NavigationHierarchy.application(availability: .resolve(
+            profile: profile, allowsCustomScenes: true, includesGestureEditing: false,
+            includesMixedRealityScenes: true
+        ))
+        let shape = try #require(hierarchy.node(withID: NavigationHierarchy.rootID(for: .shape)))
+        let section = try #require(shape.children.first { $0.target == .route(.shape(.primitives)) })
+        let settings = RenderSettings()
+        let store = ControlStateStore(renderSettings: settings)
+        settings.withPersistenceSuppressed {
+            #expect(!store.showsActivityDot(for: section.target))
+            #expect(!store.showsActivityDot(for: shape.target))
+            store.pushConstructionPrimitive(.box)
+            #expect(store.selectedPrimitive == .box)
+            #expect(store.showsActivityDot(for: shape.target))
+            #expect(store.showsActivityDot(for: section.target))
+            #expect(!store.showsActivityDot(for: .route(.shape(.formula))))
+
+            store.addScenePrimitive(.sphere)
+            settings.fractalType = .mandelbox
+            store.loadFromSettings()
+            #expect(store.selectedPrimitive == nil)
+            #expect(store.usesFormulaIterations)
+            #expect(store.showsActivityDot(for: section.target))
+            for object in store.scenePrimitives { store.removeScenePrimitive(id: object.id) }
+            #expect(!store.showsActivityDot(for: section.target))
+            #expect(!store.showsActivityDot(for: shape.target))
+        }
+    }
+
+    @MainActor
+    @Test("Scene loads switch Studio primitive activity even when the formula type stays custom")
+    func studioPrimitiveActivity() {
+        let settings = RenderSettings()
+        let store = ControlStateStore(renderSettings: settings)
+        let primitive = FormulaEditorModel.newPrimitiveDraft()
+        var ordinary = primitive
+        ordinary.metalSource = ordinary.metalSource.replacingOccurrences(
+            of: EmbeddedFormula.primitivePragma, with: ""
+        )
+        for formula in [primitive, ordinary, primitive] {
+            AppModel.makeCustomPreset(from: formula).apply(to: settings)
+            store.loadFromSettings()
+            #expect(store.activeCustomFormulaHash == formula.shortHash)
+            #expect(store.showsActivityDot(for: .route(.shape(.primitives))) == formula.isUserPrimitive)
+            #expect(store.usesFormulaIterations != formula.isUserPrimitive)
+        }
+        FractalPreset(name: "Plain").apply(to: settings)
+        store.loadFromSettings()
+        #expect(store.activeCustomFormulaHash == nil)
+        #expect(!store.hasActivePrimitives)
+    }
+
     @Test("Every listed primitive belongs to exactly one family")
     func familiesCoverTheGrid() {
         let grouped = FractalPrimitiveKind.Family.allCases.flatMap(\.members)

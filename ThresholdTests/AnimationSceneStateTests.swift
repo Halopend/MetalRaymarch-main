@@ -353,7 +353,8 @@ struct AnimationSceneStateTests {
         manager.stop()
     }
 
-    @Test("Embedded space warp preserves fractal type; fractal payload selects custom")
+    @MainActor
+    @Test("Embedded effects preserve the correct base shape through playback")
     func embeddedEffectKindControlsFractalType() throws {
         var warpScene = scene(fractalType: .mandelbox)
         warpScene.embeddedFormula = EmbeddedFormula(
@@ -404,5 +405,13 @@ struct AnimationSceneStateTests {
         #expect(decodedPrimitive.keyframes.allSatisfy {
             $0.formulaParamValues?[0] == 4 && $0.formulaParamValues?[1] == 2.5
         })
+        let settings = RenderSettings()
+        let manager = AnimationManager(renderSettings: settings)
+        manager.currentScene = decodedPrimitive
+        manager.play()
+        let controls = ControlStateStore(renderSettings: settings)
+        #expect(controls.hasActivePrimitives)
+        #expect(controls.selectedPrimitive == .mandelboxSeed)
+        manager.stop()
     }
 }

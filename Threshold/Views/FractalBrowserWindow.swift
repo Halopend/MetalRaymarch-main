@@ -390,7 +390,7 @@ struct FractalBrowserWindow: View {
         appModel.renderSettings.fractalType = type
         appModel.applyFractalDefaults()
         selectedTypeID = "native-\(type.rawValue)"
-        NotificationCenter.default.post(name: AppModel.fractalSettingsDidChangeNotification, object: nil)
+        appModel.controlStateStore.loadFromSettings()
     }
 
     private func loadVariant(type: FractalModelType, variant: FractalVariant) {
@@ -407,6 +407,6 @@ struct FractalBrowserWindow: View {
 
         appModel.syncGestureProcessor()
         selectedTypeID = "native-\(type.rawValue)"
-        NotificationCenter.default.post(name: AppModel.fractalSettingsDidChangeNotification, object: nil)
+        appModel.controlStateStore.loadFromSettings()
     }
 }

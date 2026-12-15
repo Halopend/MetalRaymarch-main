@@ -61,20 +61,25 @@ final class ControlStateStore {
     /// Short hash of the active `.threshfx` formula when `fractalType == .custom`,
     /// nil otherwise. `.custom` is a single sentinel type shared by every embedded
     /// formula, so this is what distinguishes "which one" for UI selection state.
-    var activeCustomFormulaHash: String? = nil
+    private(set) var activeCustomFormulaHash: String?
+    private var customFormulaIsPrimitive = false
 
     /// The active custom formula is a primitive written in Metal DE Studio.
-    /// Reads `activeCustomFormulaHash` so views update when it changes.
     var activeFormulaIsUserPrimitive: Bool {
-        guard fractalType == .custom, let hash = activeCustomFormulaHash,
-              let formula = _appModel?.activeEmbeddedFormula,
-              formula.shortHash == hash else { return false }
-        return formula.isUserPrimitive
+        fractalType == .custom && customFormulaIsPrimitive
     }
 
     /// The base shape is a primitive (built-in seed or Studio primitive).
     var baseIsPrimitive: Bool {
         fractalType == .constructionPrimitive || activeFormulaIsUserPrimitive
+    }
+
+    /// Added scene objects also render on top of ordinary fractal formulas.
+    var hasActivePrimitives: Bool { baseIsPrimitive || !scenePrimitives.isEmpty }
+
+    var selectedPrimitive: FractalPrimitiveKind? {
+        guard fractalType == .constructionPrimitive else { return nil }
+        return FractalPrimitiveKind(rawSelector: FormulaCatalog.getParam(formulaParams, index: 0))
     }
 
     /// Whether Formula Iterations do anything for the active base shape.
@@ -282,8 +287,15 @@ final class ControlStateStore {
         if display != newDisplay { display = newDisplay }
 
         // ── Geometry (target values, not in any config struct) ──
-        let geo = settings.geometryConfig
+        let (geo, formula) = settings.geometryForControls
         if fractalType != geo.fractalType { fractalType = geo.fractalType }
+        // Scene loads can change custom formulas without changing fractalType.
+        // Inspect the marker once per source change, outside the render lock.
+        let hash = geo.fractalType == .custom ? formula?.shortHash : nil
+        if activeCustomFormulaHash != hash {
+            activeCustomFormulaHash = hash
+            customFormulaIsPrimitive = hash != nil && formula?.isUserPrimitive == true
+        }
         formulaParams = geo.formulaParams
         let newScale = settings.targetFractalScale
         if fractalScale != newScale { fractalScale = newScale }
@@ -522,7 +534,6 @@ final class ControlStateStore {
     func pushFractalType(_ type: FractalModelType) {
         if let appModel = _appModel {
             appModel.switchFractalType(type)
-            activeCustomFormulaHash = nil
             loadFromSettings()
             return
         }
@@ -531,7 +542,6 @@ final class ControlStateStore {
         // Preserve the local fallback while production uses the canonical path.
         let oldType = settings?.fractalType
         settings?.fractalType = type
-        activeCustomFormulaHash = nil
         if oldType != type {
             // Clear stale formula parameter layer stacks from the old type
             parameterPipeline?.clearFormulaStacks()
@@ -558,7 +568,6 @@ final class ControlStateStore {
             guard result != .failed else { return }
             appModel.renderSettings.withSceneReplacement {
                 settings?.fractalType = .custom
-                activeCustomFormulaHash = formula.shortHash
                 parameterPipeline?.clearFormulaStacks()
                 appModel.applyFractalDefaults()
                 appModel.renderSettings.selectFormulaShader(formula)
@@ -593,7 +602,6 @@ final class ControlStateStore {
             }
             settings.formulaParams = params
         }
-        activeCustomFormulaHash = draft.shortHash
         loadFromSettings()
     }
 
@@ -620,7 +628,6 @@ final class ControlStateStore {
             settings?.formulaParams = authoredParams
             let result = await appModel.installEmbeddedFormulaIfNeededAndWait(primitive.formula)
             guard result == .ready else { return }
-            activeCustomFormulaHash = primitive.formula.shortHash
             loadFromSettings()
             appModel.rememberActiveResetPresetFromCurrent()
         }

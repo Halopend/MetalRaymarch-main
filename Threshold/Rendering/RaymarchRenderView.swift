@@ -2373,8 +2373,6 @@ final class ViewportRenderer {
         var targetRotation = settings.targetWorldRotation
         var targetDetailScale = settings.targetDetailScale
         var positionDelta = SIMD3<Float>.zero
-        var orbited = false
-        var zoomed = false
 
         let gestureSensitivity = max(GestureDefaults.gestureSensitivity / 10.0, 0.1)
 
@@ -2385,13 +2383,11 @@ final class ViewportRenderer {
             let pitchRotation = simd_quatf(angle: pitchAngle, axis: SIMD3<Float>(1, 0, 0))
             let rotated = yawRotation * targetRotation * pitchRotation
             targetRotation = abs(simd_length_squared(rotated.vector) - 1.0) > 1e-4 ? rotated.normalized : rotated
-            orbited = true
         }
 
         if input.zoomDelta != 0 {
             let zoomFactor = exp(-input.zoomDelta * Self.scrollZoomSpeed * gestureSensitivity)
             targetDetailScale = min(Self.maxDetailScale, max(Self.minDetailScale, targetDetailScale * zoomFactor))
-            zoomed = true
         }
 
         let translationScale = ViewMovement.translationScale(detailScale: targetDetailScale)
@@ -2432,25 +2428,28 @@ final class ViewportRenderer {
             }
         }
 
-        // During animation, route orbit/zoom through the same override model as the
-        // grab gesture (offset relative to the scene's animated base) so applyKeyframe
-        // doesn't stomp viewport input every frame. Gate on actual input so an idle frame
-        // leaves the offset untouched and the decay-back to the animation can run —
-        // mirrors the positionDelta gate above. Invariant must match GestureProcessor.
-        if settings.isAnimationPlaying {
-            if orbited {
-                settings.manualRotationOffset = targetRotation * settings.animationBaseWorldRotation.inverse
-                settings.worldRotation = targetRotation
-                settings.targetWorldRotation = targetRotation
+        Self.commitCameraTargets(input, rotation: targetRotation, detailScale: targetDetailScale, to: settings)
+    }
+
+    /// A scene may have loaded since the frame read the camera. Only write
+    /// channels the user moved, so scene stepping cannot restore the old pose.
+    static func commitCameraTargets(_ input: ViewportInputFrame, rotation: simd_quatf,
+                                    detailScale: Float, to settings: RenderSettings) {
+        // During playback, keep offsets relative to the animated base just
+        // like the grab gesture, and let idle channels decay back to it.
+        if simd_length_squared(input.orbitDelta) > 0 {
+            if settings.isAnimationPlaying {
+                settings.manualRotationOffset = rotation * settings.animationBaseWorldRotation.inverse
+                settings.worldRotation = rotation
             }
-            if zoomed {
-                settings.manualOffsetDetailScale = targetDetailScale - settings.animationBaseDetailScale
-                settings.detailScale = targetDetailScale
-                settings.targetDetailScale = targetDetailScale
+            settings.targetWorldRotation = rotation
+        }
+        if input.zoomDelta != 0 {
+            if settings.isAnimationPlaying {
+                settings.manualOffsetDetailScale = detailScale - settings.animationBaseDetailScale
+                settings.detailScale = detailScale
             }
-        } else {
-            settings.targetWorldRotation = targetRotation
-            settings.targetDetailScale = targetDetailScale
+            settings.targetDetailScale = detailScale
         }
     }
 

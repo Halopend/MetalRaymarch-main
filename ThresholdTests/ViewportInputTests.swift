@@ -80,6 +80,31 @@ struct ViewportInputTests {
         #expect(SceneSwipeGesturePolicy.sceneStep(for: SIMD2<Float>(-.infinity, 0)) == 0)
     }
 
+    @Test("Scene stepping cannot write the outgoing camera over a newly loaded scene")
+    func sceneStepPreservesCameraTargets() {
+        let settings = RenderSettings()
+        let oldRotation = settings.targetWorldRotation
+        let oldScale = settings.targetDetailScale
+        let incoming = simd_quatf(angle: 1, axis: SIMD3<Float>(0, 1, 0))
+        settings.targetWorldRotation = incoming
+        settings.targetDetailScale = 3
+
+        ViewportRenderer.commitCameraTargets(.init(sceneStep: 1), rotation: oldRotation,
+                                              detailScale: oldScale, to: settings)
+        #expect(settings.targetWorldRotation.vector == incoming.vector)
+        #expect(settings.targetDetailScale == 3)
+
+        ViewportRenderer.commitCameraTargets(.init(zoomDelta: 1), rotation: oldRotation,
+                                              detailScale: 2, to: settings)
+        #expect(settings.targetWorldRotation.vector == incoming.vector)
+        #expect(settings.targetDetailScale == 2)
+
+        ViewportRenderer.commitCameraTargets(.init(orbitDelta: SIMD2<Float>(1, 0)), rotation: oldRotation,
+                                              detailScale: oldScale, to: settings)
+        #expect(settings.targetWorldRotation.vector == oldRotation.vector)
+        #expect(settings.targetDetailScale == 2)
+    }
+
     @Test("Concurrent producers are lossless across one drain")
     func concurrentProducers() {
         let input = ViewportInputAccumulator()

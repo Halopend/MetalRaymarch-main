@@ -1611,6 +1611,7 @@ struct RadialMenu: View {
         .focused($focusedItemID, equals: shortcut.id)
         .help("Open \(shortcut.title) controls")
         .accessibilityLabel(shortcut.title)
+        .navigationActivityBadge(for: .route(shortcut.route))
         .accessibilityHint("Opens this pinned section's controls.")
         .accessibilityAddTraits(shortcut.isSelected ? .isSelected : [])
     }
@@ -2102,6 +2103,7 @@ private struct RadialMenuButton: View {
                 ? "Press Return to open the full controls for this section."
                 : "Use the available quick control.")
         .accessibilityAddTraits(item.isSelected ? .isSelected : [])
+        .navigationActivityBadge(for: item.target)
     }
 
     private func handleActivation() {

@@ -38,7 +38,7 @@ struct ParameterCompositionTests {
         }
     }
 
-    @Test("UI formula edits and music use the same stack and UI mirrors the evaluated slot")
+    @Test("The formula slider and scene edits keep the manual value while the renderer includes music")
     func formulaUI() {
         let settings = RenderSettings()
         settings.fractalType = .mandelbulb
@@ -48,9 +48,12 @@ struct ParameterCompositionTests {
         pipeline.dispatchUI([operation(.slider, 4, target: target)], cache: cache)
         pipeline.dispatchAudio([operation(.audio, 1, target: target)], settings: settings)
         pipeline.dispatchUI([operation(.slider, 6, target: target, time: 2)], cache: cache)
-        #expect(FormulaCatalog.getParam(settings.formulaParams, index: 0) == 7)
-        #expect(FormulaCatalog.getParam(cache.formulaParams, index: 0) == 7)
+        let snapshot = pipeline.settledSceneState(in: settings)
+        #expect(FormulaCatalog.getParam(snapshot.geometry.formulaParams, index: 0) == 6)
+        #expect(FormulaCatalog.getParam(cache.formulaParams, index: 0) == 6)
         #expect(pipeline.liveValue(for: target)?.base == 6)
+        #expect(pipeline.liveValue(for: target)?.resolved == 7)
+        #expect(FormulaCatalog.getParam(settings.formulaParams, index: 0) == 7)
     }
 
     @Test("Formula operations from an outgoing scene cannot write the same slot in another formula")

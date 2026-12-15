@@ -31,22 +31,22 @@ extension AppModel {
         presetManager.sceneCatalogPresets.first { $0.id == id }
     }
 
+    func snapshotForSceneEdits(_ source: FractalPreset) -> FractalPreset {
+        FractalPreset.fromState(parameterPipeline.settledSceneState(in: renderSettings),
+                                name: source.name, id: source.id, createdAt: source.createdAt,
+                                embeddedFormula: activeEmbeddedFormula)
+    }
+
     /// Records the open scene's edits, or forgets them once it matches its
     /// saved state again. Only library scenes are tracked, and nothing while
     /// an animation plays, since it owns the displayed values.
-    func captureCurrentSceneEdits() {
+    @discardableResult
+    func captureCurrentSceneEdits() -> FractalPreset? {
         guard !BenchmarkMode.isActive,
               let context = editingScene,
               !renderSettings.isAnimationPlaying,
-              libraryScene(context.source.id) != nil else { return }
-        let current = FractalPreset.fromSettings(
-            renderSettings,
-            name: context.source.name,
-            id: context.source.id,
-            createdAt: context.source.createdAt,
-            embeddedFormula: activeEmbeddedFormula,
-            settled: true
-        )
+              libraryScene(context.source.id) != nil else { return nil }
+        let current = snapshotForSceneEdits(context.source)
         if PendingSceneEdits.differs(current, from: context.baseline) {
             if pendingSceneEdits.entry(for: context.source.id) == nil {
                 // Names the parts that changed, to trace a scene that is
@@ -63,6 +63,7 @@ extension AppModel {
         } else {
             pendingSceneEdits.discard(context.source.id)
         }
+        return current
     }
 
     /// Keeps the open scene's edits and stops tracking it.
@@ -186,9 +187,7 @@ extension AppModel {
         }
         guard var context = editingScene, context.source.id == preset.id else { return }
         context.source = preset
-        let current = FractalPreset.fromSettings(
-            renderSettings, name: preset.name, id: preset.id,
-            createdAt: preset.createdAt, embeddedFormula: activeEmbeddedFormula, settled: true)
+        let current = snapshotForSceneEdits(preset)
         if !PendingSceneEdits.differs(current, from: preset) {
             context.baseline = current
             restoreActiveResetPreset(current)
@@ -232,9 +231,11 @@ extension AppModel {
     }
 
     /// With the app going to the background or quitting.
-    func checkpointPendingSceneEdits() {
-        captureCurrentSceneEdits()
+    @discardableResult
+    func checkpointPendingSceneEdits() -> FractalPreset? {
+        let current = captureCurrentSceneEdits()
         pendingSceneEdits.backupIfNeeded()
+        return current
     }
 
     #if os(macOS)

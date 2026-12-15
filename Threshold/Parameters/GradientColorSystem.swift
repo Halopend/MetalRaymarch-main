@@ -402,16 +402,18 @@ struct GradientState: Codable, Equatable {
     /// Apply a preset, replacing the gradient stops/name but preserving
     /// user-chosen mapping settings (mappingMode, repeatCount, offset, smoothing).
     mutating func applyPreset(_ preset: GradientPreset) {
-        let savedMode = gradient.mappingMode
-        let savedRepeat = gradient.repeatCount
-        let savedOffset = gradient.offset
-        let savedSmoothing = gradient.smoothing
-        gradient = preset.makeGradient()
-        gradient.mappingMode = savedMode
-        gradient.repeatCount = savedRepeat
-        gradient.offset = savedOffset
-        gradient.smoothing = savedSmoothing
-        gradientPreset = preset
+        applyPalette(GradientState(preset: preset))
+    }
+
+    /// Keep the source palette's identity, including custom stop IDs.
+    mutating func applyPalette(_ source: GradientState) {
+        var replacement = source.gradient
+        replacement.mappingMode = gradient.mappingMode
+        replacement.repeatCount = gradient.repeatCount
+        replacement.offset = gradient.offset
+        replacement.smoothing = gradient.smoothing
+        gradient = replacement
+        gradientPreset = source.gradientPreset
     }
     
     /// Mark as custom (when user edits stops)

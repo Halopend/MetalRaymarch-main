@@ -14,10 +14,8 @@ extension AppModel {
 
     /// Loads a jumping-off / static scene preset through the full pipeline:
     /// embedded-formula install, pipeline prep, eased parameter transition,
-    /// gesture overrides, and a settings-changed notification so any live UI
-    /// reloads its cache. Shared by the keyboard scene-switch shortcut, the
-    /// in-app browse UI, and external file imports (`.thresh`/`.threshfx`)
-    /// so all entry points stay in lockstep.
+    /// gesture overrides, and a refresh of the shared controls. Keyboard scene
+    /// switching, browsing, and external file imports all use this path.
     @MainActor
     func loadStaticScene(
         _ preset: FractalPreset,
@@ -34,10 +32,10 @@ extension AppModel {
         // animation is playing, `RenderSettings.isAnimationPlaying` makes the
         // effective-target getters return the per-frame `animationBase` and the
         // keyframe loop keeps overwriting it every frame — so a newly loaded
-        // scene never takes hold; the animation "overtakes" it. The in-app grid
-        // browser already tears down here before calling us; doing it centrally
-        // keeps every entry point (keyboard cycle, swipe, external import, App
-        // Intents) in lockstep. Runs synchronously (main-actor) before the async
+        // scene never takes hold; the animation "overtakes" it. All entry points
+        // must stop here, after capturing edits. Stopping earlier bakes a
+        // partially eased frame into the outgoing scene's targets.
+        // Runs synchronously (main-actor) before the async
         // apply Task so the stop lands immediately on tap/keypress.
         animationManager?.clearCurrentSceneSelection()
         staticSceneLoadGeneration &+= 1
@@ -276,7 +274,7 @@ extension AppModel {
         if options.contains(.persistLastState) {
             saveLastState()
         }
-        NotificationCenter.default.post(name: AppModel.fractalSettingsDidChangeNotification, object: nil)
+        controlStateStore.loadFromSettings()
         if options.contains(.closeExternalSheet) {
             clearExternalPreview(restorePreviewedState: false)
             pendingExternalImport = nil
@@ -301,7 +299,7 @@ extension AppModel {
         clearExternalPreview(restorePreviewedState: false)
         pendingExternalImport = nil
         saveLastState()
-        NotificationCenter.default.post(name: AppModel.fractalSettingsDidChangeNotification, object: nil)
+        controlStateStore.loadFromSettings()
         ensureWindowContentVisible()
     }
 

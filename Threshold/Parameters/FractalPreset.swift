@@ -928,8 +928,13 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     /// `settled`: see `RenderSettings.captureSceneState`. Pass true for a
     /// snapshot that will be compared with another or used as a reset target.
     static func fromSettings(_ settings: RenderSettings, name: String, id: UUID = UUID(), createdAt: Date = Date(), embeddedFormula: EmbeddedFormula? = nil, settled: Bool = false) -> FractalPreset {
+        fromState(SceneState(capturing: settings, settled: settled), name: name, id: id,
+                  createdAt: createdAt, embeddedFormula: embeddedFormula)
+    }
+
+    static func fromState(_ state: SceneState, name: String, id: UUID = UUID(),
+                          createdAt: Date = Date(), embeddedFormula: EmbeddedFormula? = nil) -> FractalPreset {
         var preset = FractalPreset(id: id, name: name, createdAt: createdAt)
-        let state = SceneState(capturing: settings, settled: settled)
         for field in Self.legacySceneFields { field.capture(&preset, state) }
 
         // Shape conversion and legacy migration are explicit; scalar domain
@@ -999,8 +1004,9 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         sceneState?.apply(to: settings, includePerformance: includePerformance, scope: scope)
         if sceneState == nil {
             // Fields that did not exist in v1/v2 must still be authoritative so
-            // an older scene cannot inherit motion/warps from whatever was loaded
+            // an older scene cannot inherit objects, motion or warps from the scene
             // immediately before it.
+            settings.scenePrimitives = []
             settings.spaceWarpStrength = 0.0
             settings.spaceWarpOrigin = .zero
             settings.spaceWarpAxis = SIMD3<Float>(0, 1, 0)

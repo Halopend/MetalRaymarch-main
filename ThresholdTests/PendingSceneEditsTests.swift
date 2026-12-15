@@ -7,6 +7,58 @@ import Testing
 @MainActor
 struct PendingSceneEditsTests {
 
+    @Test("Browsing the bundled scenes while the renderer runs does not edit them", arguments: [false, true])
+    func cyclingBundledScenes(withAudio: Bool) {
+        let settings = RenderSettings()
+        let pipeline = ParameterPipeline()
+        let evaluator = SceneFrameEvaluator()
+        let scenes = PresetManager.bundledPresetsForBenchmark()
+        #expect(!scenes.isEmpty)
+        var time = 0.0
+        for preset in scenes {
+            settings.beginSceneTransitionSnapshot()
+            preset.apply(to: settings, includePerformance: false, resetEnvironment: true)
+            pipeline.resetForSceneLoad()
+            settings.commitSceneTransition()
+            let baseline = FractalPreset.fromState(pipeline.settledSceneState(in: settings), name: preset.name)
+            for _ in 0..<80 {
+                time += 0.05
+                let audio = withAudio ? AudioFeatureSnapshot(timestamp: time, contributions: [],
+                    mixed: AudioFeatures(bass: 0.8, overall: 0.5), provenance: .pcm, isActive: true) : .empty(at: time)
+                _ = evaluator.evaluate(.init(timestamp: time), settings: settings, pipeline: pipeline, audio: audio)
+            }
+            let latest = FractalPreset.fromState(pipeline.settledSceneState(in: settings), name: preset.name)
+            #expect(!PendingSceneEdits.differs(latest, from: baseline),
+                    "\(preset.name) \(PendingSceneEdits.differingParts(latest, from: baseline))")
+        }
+    }
+
+    @Test("Live modulation is excluded while manual edits to the same and other controls survive")
+    func manualEditsDuringMusic() {
+        let settings = RenderSettings()
+        let pipeline = ParameterPipeline()
+        let mix = ParameterTargetID.Core.colorMix
+        let shape = ParameterTargetID.formula(fractalType: .mandelbox, formulaIndex: 0, name: "MinDistance")
+        let baseline = pipeline.settledSceneState(in: settings)
+        pipeline.dispatchAudio([
+            .init(targetID: mix, source: .audio, value: 0.1, frameIndex: 1),
+            .init(targetID: shape, source: .audio, value: 0.1, frameIndex: 1)
+        ], settings: settings)
+        #expect(pipeline.settledSceneState(in: settings) == baseline)
+        #expect(settings.colorMix != baseline.color.colorMix)
+        #expect(FormulaCatalog.getParam(settings.formulaParams, index: 0) != baseline.geometry.minDistance)
+
+        pipeline.dispatch([.init(targetID: mix, source: .slider, value: 0.7, frameIndex: 2,
+                                 smoothing: .init(smoothingTime: 0))], settings: settings)
+        settings.scenePrimitives = [ScenePrimitive(kind: .box)]
+        let edited = pipeline.settledSceneState(in: settings)
+        #expect(edited.color.colorMix == 0.7)
+        #expect(edited.geometry.scenePrimitives == settings.scenePrimitives)
+        #expect(edited.geometry.minDistance == baseline.geometry.minDistance)
+        settings.withPersistenceSuppressed { settings.colorMix = 0.3 }
+        #expect(pipeline.settledSceneState(in: settings).color.colorMix == 0.3)
+    }
+
     private func scene(_ name: String = "Kettle", colorMix: Float = 0.5) -> FractalPreset {
         var preset = FractalPreset(name: name)
         var state = SceneState()
@@ -69,6 +121,32 @@ struct PendingSceneEditsTests {
         let moved = FractalPreset.fromSettings(settings, name: "Incoming", settled: true)
         #expect(PendingSceneEdits.differs(moved, from: baseline))
         #expect(PendingSceneEdits.differingParts(moved, from: baseline) == ["geometry"])
+    }
+
+    @Test("Automatic zoom and palette cycling leave edits at the user's last settings")
+    func automaticMotionKeepsAuthoredValues() {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.infiniteZoomEnabled = true
+            settings.colorSchemeAutoTransition = true
+            settings.colorSchemeAutoInterval = 5
+            let baseline = SceneState(capturing: settings, settled: true)
+            settings.interpolateToTargets(deltaTime: 0.05)
+            settings.updateColorSchemeTransition(deltaTime: 6)
+            #expect(settings.targetDetailScale != baseline.geometry.detailScale)
+            #expect(settings.gradientPreset != baseline.color.gradientState.gradientPreset)
+            #expect(SceneState(capturing: settings, settled: true) == baseline)
+
+            settings.targetDetailScale = 2
+            settings.gradientRepeat = 3
+            settings.transitionToColorScheme(.fire)
+            settings.interpolateToTargets(deltaTime: 0.05)
+            settings.updateColorSchemeTransition(deltaTime: 6)
+            let edited = SceneState(capturing: settings, settled: true)
+            #expect(edited.geometry.detailScale == 2)
+            #expect(edited.color.colorScheme == .fire)
+            #expect(edited.color.gradientState.gradient.repeatCount == 3)
+        }
     }
 
     @Test("Device quality and presentation are not scene edits")

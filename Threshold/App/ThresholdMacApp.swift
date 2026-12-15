@@ -793,11 +793,6 @@ private struct ThresholdMacRootView: View {
             }
             .interactiveDismissDisabled(true)
         }
-        .onReceive(NotificationCenter.default.publisher(for: AppModel.fractalSettingsDidChangeNotification)) { _ in
-            // Scene/preset loads replace RenderSettings values wholesale; the
-            // launcher's slider mirrors must resnapshot or they scrub stale bases.
-            if radialMenu.isPresented { radialCache.loadFromSettings() }
-        }
         .onDisappear {
             appModel.isRootRenderViewMounted = false
             // Recording mode must not outlive the viewport it records: with
@@ -1121,6 +1116,7 @@ private struct ThresholdMacRootView: View {
             returnRoute: nav.returnRoute,
             pinnedRouteIDs: nav.pinnedRouteIDs,
             fractalType: store.fractalType,
+            selectedPrimitive: store.selectedPrimitive,
             transformRevision: store.spaceWarpStructureRevision,
             profile: appModel.platformProfile
         )
@@ -1152,6 +1148,7 @@ private struct ThresholdMacRootView: View {
         let returnRoute: AppRoute?
         let pinnedRouteIDs: [String]
         let fractalType: FractalModelType
+        let selectedPrimitive: FractalPrimitiveKind?
         let transformRevision: Int
         let profile: PlatformProfile
     }
