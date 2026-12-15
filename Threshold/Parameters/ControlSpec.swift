@@ -119,7 +119,7 @@ enum ControlCatalog {
 
     static let iterations = ControlSpec(
         id: ParameterTargetID.Core.iterations,
-        name: "Iterations",
+        name: "Fractal Formula Iterations",
         icon: "number",
         range: 2.0...24.0,
         defaultValue: Float(QualityConfig.defaultFractalIterations))

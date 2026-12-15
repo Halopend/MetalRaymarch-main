@@ -31,6 +31,8 @@ struct TransformationsSection: View {
     /// Renders only the Add button, labelled "Add Transform" (the Parameters
     /// page header shortcut).
     var addMenuOnly: Bool = false
+    @Binding var revealOperationID: UUID?
+    @Environment(\.transformScroll) private var transformScroll
 
     // Local redraw token for presentation-only changes such as enable switches and
     // discrete steppers. Stack structure has its own revision in ControlStateStore;
@@ -333,6 +335,19 @@ struct TransformationsSection: View {
             sliderFocus?.setEditing(focused, for: reorderFocusID)
         }
         .onDisappear { endReorderDrag() }
+        .task(id: revealOperationID) {
+            guard let id = revealOperationID else { return }
+            defer { if revealOperationID == id { revealOperationID = nil } }
+            guard let op = liveOp(id), op.groupID == nil, isOpRevealed(op) else { return }
+            expandedOperationIDs.insert(id)
+            // Scroll once the expanded card participates in layout. Skipped
+            // transforms and the space controls can precede a leading repeat.
+            await Task.yield()
+            guard !Task.isCancelled, let unit = stackUnits.first(where: {
+                $0.groupID == nil && $0.id.base == id
+            }) else { return }
+            transformScroll?.scrollTo(unit.id, anchor: .top)
+        }
         .onAppear {
             initializeFocusedEquationIfNeeded()
             synchronizeRuntimeInteractionAccess(
@@ -1034,11 +1049,11 @@ struct TransformationsSection: View {
             }
 
             if cache.baseIsPrimitive {
-                Text("The analytic base shape is evaluated once after this loop; Formula Iterations do not apply.")
+                Text("The primitive is evaluated once after this loop. You can also adjust these passes in Quality under Transform Group Iterations.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             } else {
-                Text("This transform loop runs before the base formula. Formula Iterations are a separate loop, not another pass setting for this group.")
+                Text("This group runs before the formula. In Quality, adjust Transform Group Iterations and Fractal Formula Iterations separately.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -132,6 +132,9 @@ struct FractalGridView: View {
         #endif
     }
 
+    private var sceneCardMinHeight: CGFloat { usesListLayout ? 88 : (usesCompactCards ? 0 : 116) }
+    private var sceneCardPadding: CGFloat { usesListLayout ? 8 : (usesCompactCards ? 10 : 12) }
+
     init(
         animationManager: AnimationManager?,
         presetManager: PresetManager?,
@@ -357,8 +360,7 @@ struct FractalGridView: View {
                                 var shared = preset
                                 shared.rating = 0
                                 shared.categoryPath = nil
-                                let cleanCopy = shared
-                                shareScene { PresetManager.exportPresetFile(cleanCopy) }
+                                shareScene { PresetManager.exportPresetFile(shared) }
                             },
                             revealURL: storedFileURLs[preset.id],
                             tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
@@ -372,6 +374,42 @@ struct FractalGridView: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.teal.opacity(0.08)))
+    }
+
+    /// Create a fresh identity on each tap. The draft stays out of the library
+    /// and keyboard scene rotation until the user saves it.
+    static func newScenePreset() -> FractalPreset {
+        var preset = PresetManager.mandelboxDefaultPreset()
+        preset.name = String(localized: "New Scene")
+        return preset
+    }
+
+    private func newSceneCard(load: @escaping (FractalPreset) -> Void) -> some View {
+        Button {
+            load(Self.newScenePreset())
+        } label: {
+            VStack(spacing: usesCompactCards ? 3 : 6) {
+                Image(systemName: AppIcons.plusCircle)
+                    .font(.title2)
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+                Text("New Scene")
+                    .font(.subheadline.weight(.semibold))
+                Text(FractalModelType.mandelbox.displayName)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: sceneCardMinHeight)
+            .padding(sceneCardPadding)
+            .background(Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color.accentColor.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     @ViewBuilder
@@ -1175,8 +1213,8 @@ struct FractalGridView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: usesListLayout ? 88 : (usesCompactCards ? 0 : 116), alignment: .leading)
-            .padding(usesListLayout ? 8 : (usesCompactCards ? 10 : 12))
+            .frame(maxWidth: .infinity, minHeight: sceneCardMinHeight, alignment: .leading)
+            .padding(sceneCardPadding)
             .background(
                 RoundedRectangle(cornerRadius: 12)
                     .fill(isSelected ? Color.blue.opacity(0.2) : Color.white.opacity(0.06))

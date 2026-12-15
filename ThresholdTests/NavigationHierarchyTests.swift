@@ -40,7 +40,7 @@ struct NavigationHierarchyTests {
     func platformAvailability() {
         let hierarchy = makeHierarchy(
             allowCustomScenes: true,
-            shapeSections: [.formula, .hands, .bounding],
+            shapeSections: [.formula, .hands, .bounding, .space],
             musicSections: [.playback, .songs],
             includesGestureEditing: true
         )
@@ -66,6 +66,17 @@ struct NavigationHierarchyTests {
             "utility.quickToggles",
             "utility.settings"
         ])
+    }
+
+    @Test("Viewpoint Safety and Infinite Zoom have shortcut destinations on every platform",
+          arguments: PlatformProfile.all)
+    func shortcutDestinations(profile: PlatformProfile) {
+        let hierarchy = NavigationHierarchy.application(availability: .resolve(
+            profile: profile, allowsCustomScenes: true, includesGestureEditing: false,
+            includesMixedRealityScenes: true
+        ))
+        #expect(hierarchy.children(ofWorkspace: .bounding).contains { $0.target == .route(.shape(.space)) })
+        #expect(hierarchy.children(ofWorkspace: .shape).contains { $0.target == .route(.shape(.transformations)) })
     }
 
     @Test("iPad Input menu presents Parameters, Reactivity, Sources; View is under Bounding")

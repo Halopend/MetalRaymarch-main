@@ -278,6 +278,26 @@ struct SceneStatePersistenceTests {
         #expect(sessionDestination.safetyBubbleEnabled == false)
     }
 
+    @MainActor
+    @Test("New Scene starts a fresh Mandelbox without the previous scene’s objects or groups")
+    func newSceneFromGrid() {
+        let scene = FractalGridView.newScenePreset()
+        #expect(scene.id != FractalGridView.newScenePreset().id)
+        #expect(scene.embeddedFormula == nil)
+
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.fractalType = .constructionPrimitive
+            settings.formulaParams = FractalPrimitiveKind.sphere.bundledFormulaParams
+            settings.scenePrimitives = [ScenePrimitive(kind: .box)]
+            settings.spaceWarpStack = warpGroup([warpOp(.mengerFold)], iterations: 6)
+            scene.apply(to: settings, includePerformance: false, resetEnvironment: true)
+        }
+        #expect(settings.fractalType == .mandelbox)
+        #expect(settings.scenePrimitives.isEmpty)
+        #expect(settings.spaceWarpStack.isEmpty)
+    }
+
     @Test("legacy scenes clear state lanes they could not encode")
     func legacySceneClearsNewLanes() throws {
         let json = """

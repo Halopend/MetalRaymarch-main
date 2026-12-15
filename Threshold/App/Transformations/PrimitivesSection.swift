@@ -102,7 +102,7 @@ struct PrimitivesSection: View {
                     .accessibilityValue(showsShapeNames ? Text("Expanded", tableName: "Learning") : Text("Collapsed", tableName: "Learning"))
                     .help(Text("Explore polygons, polyhedra and cross-polytopes", tableName: "Learning"))
                 }
-                Text("A primitive is one solid, measured once. A formula repeats its own loop to make a fractal; a primitive gets its detail from Transformations instead, and Iterations do nothing. Switching the base keeps your transformations.")
+                Text("A primitive is measured once. To add detail, repeat a transform group and adjust its iterations in Quality. Switching the base keeps your transformations.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

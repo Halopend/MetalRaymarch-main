@@ -383,6 +383,10 @@ final class ControlStateStore {
         guard updated[index] != previous else { return true }
         settings.spaceWarpStack = updated
         spaceWarpStack = updated
+        if zoomControls.motion.infiniteZoomEnabled, zoomControls.leadingRepeat != nil,
+           RenderSettings.leadingRepeatSlot(in: updated) == nil {
+            refreshZoomControls()
+        }
         settings.requestMusicRecenter(targetID: ParameterTargetID.SpaceWarp.opStrength(slot: index))
         return true
     }
@@ -422,6 +426,7 @@ final class ControlStateStore {
         let structureChanged = !Self.hasSameSpaceWarpStructure(spaceWarpStack, committed)
         spaceWarpStack = committed
         if structureChanged { spaceWarpStructureRevision &+= 1 }
+        refreshZoomControls()
     }
 
     /// Follow slot-indexed music mappings across a stack structure edit:

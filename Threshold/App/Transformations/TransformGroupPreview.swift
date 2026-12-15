@@ -185,7 +185,7 @@ private struct TransformScrollKey: EnvironmentKey {
     static var defaultValue: ScrollViewProxy? { nil }
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     var transformScroll: ScrollViewProxy? {
         get { self[TransformScrollKey.self] }
         set { self[TransformScrollKey.self] = newValue }

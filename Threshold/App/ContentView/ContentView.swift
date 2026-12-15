@@ -106,6 +106,8 @@ struct ContentView: View {
 
     // Tab-local UI state (kept here because stored properties cannot live in
     // the per-tab `extension ContentView` files).
+    @State var revealViewpointSafety = false
+    @State var revealTransformID: UUID?
     @State var renamingGradientIndex: Int? = nil
     @State var renamingGradientName: String = ""
     /// Menu text size (Dynamic Type). Index into `DS.textSizeSteps`; the "Text

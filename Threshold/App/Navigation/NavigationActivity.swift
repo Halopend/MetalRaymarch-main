@@ -9,6 +9,8 @@ extension ControlStateStore {
         case .route(.shape(.transformations)):
             _ = spaceWarpStructureRevision
             return spaceWarpStack.contains { $0.isEnabled } || isSphericalInversionActive
+        case .route(.shape(.space)):
+            return safetyBubble.enabled
         case .route(.shape(.bounding)):
             return quality.boundingSphereSkipEnabled || quality.boundToSpaceEnabled
         case .route(.look(.color)):

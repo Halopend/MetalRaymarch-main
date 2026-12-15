@@ -31,6 +31,12 @@ struct ZoomControlState: Equatable {
         RenderSettings.leadingRepeatSlot(in: stack).map { stack[$0] }
     }
 
+    var editableRepeatID: UUID? {
+        guard supportsTransforms, !playing, let op = leadingRepeat,
+              editableKinds?.contains(op.type) != false else { return nil }
+        return op.id
+    }
+
     var loopSeconds: Float? {
         guard let op = leadingRepeat, motion.infiniteZoomRate != 0 else { return nil }
         return logf(max(1.1, op.p1)) / abs(motion.infiniteZoomRate)
@@ -112,6 +118,13 @@ extension ControlStateStore {
     func setZoomRate(_ rate: Float, in scene: ZoomControlState) {
         guard rate.isFinite else { return }
         editZoom(scene) { $0.infiniteZoomRate = rate }
+    }
+
+    func zoomRepeatToReveal(in scene: ZoomControlState) -> UUID? {
+        refreshZoomControls()
+        guard let id = scene.editableRepeatID, zoomControls.generation == scene.generation,
+              zoomControls.editableRepeatID == id else { return nil }
+        return id
     }
 
     @discardableResult

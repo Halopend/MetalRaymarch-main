@@ -1027,16 +1027,23 @@ struct CompactValueSlider: View {
     var helpText: String?
     /// Dims the readout. Set from the value, never by comparing `display`.
     var valueIsOff = false
+    /// Keep existing range and zoom preferences when the visible label changes.
+    var rangeTitle: String?
+    var allowsRangeOverride = true
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     /// Shared by the slider and the readout above it so both see one override.
     /// Built from the English title, which is why `title` is never translated
     /// in place: the readout shows `title.localizedDisplay`.
-    private var rangeKey: String { "\(title)|\(Double(range.lowerBound))...\(Double(range.upperBound))" }
+    private var rangeKey: String? {
+        guard allowsRangeOverride else { return nil }
+        return "\(rangeTitle ?? title)|\(Double(range.lowerBound))...\(Double(range.upperBound))"
+    }
 
     var body: some View {
         #if os(iOS)
         ParameterSlider(value: $value, in: range, step: step, title: title, display: display,
+                        rangeKey: rangeKey, allowsRangeOverride: allowsRangeOverride,
                         onEditingChanged: onEditingChanged)
             .tint(tint)
             .help(helpText ?? "")
@@ -1056,7 +1063,8 @@ struct CompactValueSlider: View {
             }
 
             ParameterSlider(value: $value, in: range, step: step, title: title, display: display,
-                            rangeKey: rangeKey, showsValue: false, onEditingChanged: onEditingChanged)
+                            rangeKey: rangeKey, showsValue: false, allowsRangeOverride: allowsRangeOverride,
+                            onEditingChanged: onEditingChanged)
             .tint(tint)
             .controlSize(.small)
             .accessibilityLabel(Text(title.localizedDisplay))

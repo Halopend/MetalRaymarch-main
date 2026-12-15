@@ -973,6 +973,13 @@ final class RenderSettings: @unchecked Sendable {
                 authored.space.warpStack = stack
                 repeatZoomSlot = Self.leadingRepeatSlot(in: stack)
                 let next = repeatZoomSlot.map { stack[$0] }
+                // Repeat and camera zoom share a switch. Losing the repeat
+                // during editing must not start moving the camera. A scene
+                // replacement supplies its own motion settings.
+                if _sceneReplacementDepth == 0, previous != nil, next == nil,
+                   authored.motion.infiniteZoomEnabled {
+                    infiniteZoomEnabled = false
+                }
                 // Editing the phase sets an absolute starting point. Keep our
                 // progress when editing turn, scale factor or other operations.
                 if previous?.id != next?.id || previous?.type != next?.type || previous?.p2 != next?.p2 {

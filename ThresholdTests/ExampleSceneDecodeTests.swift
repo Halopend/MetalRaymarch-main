@@ -106,6 +106,38 @@ struct ExampleSceneDecodeTests {
         }
     }
 
+    @MainActor
+    @Test("Menger Sponge loads as a Sphere with an editable six-pass fold")
+    func mengerSpongeFromSphere() throws {
+        let url = Self.examplesDir.appendingPathComponent("Scenes/Menger Sponge.thresh")
+        let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: Self.iso8601Decoder())
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed { preset.apply(to: settings) }
+        #expect(preset.embeddedFormula?.bundledConstructionPrimitiveKind == .sphere)
+        #expect(settings.fractalType == .constructionPrimitive)
+        #expect(settings.formulaParams.params.0 == Float(FractalPrimitiveKind.sphere.selector))
+
+        let stack = settings.spaceWarpStack
+        try #require(stack.map(\.kind) == [.mengerFold, .scale, .translate, .planeFold, .scale])
+        #expect(stack.allSatisfy { $0.isEnabled })
+        let group = try #require(stack[0].groupID)
+        #expect(stack.prefix(4).allSatisfy {
+            $0.groupID == group && $0.effectiveGroupIterations == 6 && $0.effectiveGroupMode == .repeatOutput
+        })
+        #expect(stack.prefix(4).map(\.strength) == [1, 3, 1, 1])
+        #expect(stack[2].axis == SIMD3<Float>(-2, -2, -2))
+        #expect(stack[3].axis == SIMD3<Float>(0, 0, 1) && stack[3].p1 == -1)
+
+        // Six scales give 729. Native Menger accumulates d = 3d + 1, giving 1093.
+        // Feedback scales the point by 1 + s and the distance divisor by 1 + |s|.
+        let correction = stack[4]
+        #expect(correction.groupID != nil && correction.groupID != group)
+        #expect(correction.effectiveGroupIterations == 1 && correction.effectiveGroupMode == .mandelboxRecurrence)
+        let radius = settings.formulaParams.params.1
+        #expect(abs(radius - (1 + correction.strength)) < 1e-6)
+        #expect(abs(729 * (1 + abs(correction.strength)) / radius - 1093) < 0.001)
+    }
+
     private func clowningAround() throws -> FractalPreset {
         let url = Self.examplesDir.appendingPathComponent("Music Presets/CLOWNING_AROUND.thresh")
         return try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: Self.iso8601Decoder())

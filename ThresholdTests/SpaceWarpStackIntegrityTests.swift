@@ -152,6 +152,94 @@ struct SpaceWarpStackIntegrityTests {
         #expect(packed.last?.groupControl == Int32(1 | (4 << 8)))
     }
 
+    @MainActor
+    @Test("Quality exposes only groups with work, including one-pass feedback")
+    func activeGroupBudgets() throws {
+        let settings = RenderSettings()
+        let cache = ControlStateStore(renderSettings: settings)
+        var disabled = warpGroup([warpOp(.scale)], iterations: 4)
+        disabled[0].isEnabled = false
+        let skipped = warpGroup([warpOp(.scale, strength: 1)], iterations: 2)
+        cache.replaceSpaceWarpStack([warpOp(.twist)] + disabled + skipped)
+        #expect(cache.transformGroupBudgets.isEmpty)
+
+        let mirrors = warpGroup([warpOp(.mirror), warpOp(.mirror)], iterations: 3)
+        let feedback = warpGroup([warpOp(.scale, strength: 1)], iterations: 1, mode: .mandelboxRecurrence)
+        cache.replaceSpaceWarpStack(cache.spaceWarpStack + mirrors + feedback)
+        let groups = cache.transformGroupBudgets
+        #expect(groups.map(\.passes) == [3, 1])
+        #expect(groups.map(\.steps) == [1, 1])
+        #expect(groups.map(\.addsInput) == [false, true])
+        #expect(groups.map(\.workPerSample).reduce(0, +) + 1 == SpaceWarpStackSimplifier.stepsPerSample(settings.spaceWarpStack))
+
+        cache.updateSpaceWarpOp(id: disabled[0].id) { $0.isEnabled = true }
+        cache.updateSpaceWarpOp(id: skipped[0].id) { $0.strength = 2 }
+        #expect(cache.transformGroupBudgets.map(\.passes) == [4, 2, 3, 1])
+    }
+
+    @MainActor
+    @Test("Group iteration edits affect one loop, survive reload and preserve the formula budget",
+          arguments: [FractalModelType.constructionPrimitive, .mandelbox])
+    func editGroupBudget(type: FractalModelType) throws {
+        let settings = RenderSettings()
+        var folds = warpGroup([warpOp(.mirror), warpOp(.mengerFold), warpOp(.scale, strength: 3)], iterations: 6)
+        folds[0].isEnabled = false
+        folds[0].groupName = "Sponge"
+        let tail = warpGroup([warpOp(.scale, strength: -0.2)], iterations: 1, mode: .mandelboxRecurrence)
+        settings.withPersistenceSuppressed {
+            settings.fractalType = type
+            settings.baseFractalIterations = 12
+            settings.spaceWarpStack = folds + tail
+        }
+        let cache = ControlStateStore(renderSettings: settings)
+        let group = try #require(cache.transformGroupBudgets.first)
+        #expect(group.name == "Sponge")
+        #expect(group.workPerSample == 12)
+        let revision = cache.spaceWarpStructureRevision
+        let initial = packedOps(settings.snapshot().spaceWarpStack)
+        cache.setTransformGroupIterations(0, for: group)
+        #expect(cache.transformGroupBudgets.map(\.passes) == [1, 1])
+        cache.setTransformGroupIterations(100, for: group)
+        #expect(cache.transformGroupBudgets.first?.passes == Int(kMaxSpaceWarpGroupIterations))
+        cache.setTransformGroupIterations(4, for: group)
+        for index in folds.indices { folds[index].groupIterations = 4 }
+        #expect(cache.spaceWarpStructureRevision > revision)
+        #expect(cache.spaceWarpStack == folds + tail)
+        #expect(settings.spaceWarpStack == cache.spaceWarpStack)
+        #expect(settings.baseFractalIterations == 12)
+        let packed = packedOps(settings.snapshot().spaceWarpStack)
+        #expect(packed.first?.groupControl == Int32(2 | (4 << 8)))
+        #expect(packed.last?.groupControl == initial.last?.groupControl)
+
+        let preset = FractalPreset.fromSettings(settings, name: "Quality")
+        let decoded = try JSONDecoder().decode(FractalPreset.self, from: JSONEncoder().encode(preset))
+        let reopened = RenderSettings()
+        decoded.apply(to: reopened, scope: .session)
+        #expect(reopened.spaceWarpStack == folds + tail)
+    }
+
+    @MainActor
+    @Test("An old Quality control follows a reordered group but cannot edit a locked or replaced scene")
+    func staleGroupBudget() throws {
+        let settings = RenderSettings()
+        let folds = warpGroup([warpOp(.mengerFold), warpOp(.scale)], iterations: 2)
+        settings.spaceWarpStack = folds
+        let cache = ControlStateStore(renderSettings: settings)
+        let group = try #require(cache.transformGroupBudgets.first)
+        let standalone = warpOp(.bend)
+        settings.spaceWarpStack = [standalone] + folds
+        cache.setTransformGroupIterations(5, for: group)
+        #expect(settings.spaceWarpStack.first == standalone)
+        #expect(settings.spaceWarpStack.last?.groupIterations == 5)
+        settings.setSpaceWarpInteractionAccess(allowsUnmapped: false, mappedKindIDs: [SpaceWarpKind.scale.rawValue])
+        cache.setTransformGroupIterations(6, for: group)
+        #expect(settings.spaceWarpStack.last?.groupIterations == 5)
+        settings.setSpaceWarpInteractionAccess(allowsUnmapped: true, mappedKindIDs: [])
+        settings.withSceneReplacement { settings.spaceWarpStack = folds }
+        cache.setTransformGroupIterations(8, for: group)
+        #expect(settings.spaceWarpStack == folds)
+    }
+
     @Test("Cached snapshots follow slider, enable and audio edits that change packed count")
     func cachedSnapshotsFollowLiveStackEdits() {
         let settings = RenderSettings()

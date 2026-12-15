@@ -100,6 +100,68 @@ struct ZoomControlTests {
         #expect(cache.zoomSetupUndo == nil)
     }
 
+    @Test("The repeat shortcut follows the active instance and removal stops zoom",
+          arguments: [SpaceWarpKind.scaleRepeat, .spiralRepeat])
+    func removeRepeat(_ kind: SpaceWarpKind) throws {
+        let settings = RenderSettings()
+        let cache = ControlStateStore(renderSettings: settings)
+        try #require(cache.startZoomLoop(kind, in: cache.zoomControls))
+        let loop = cache.zoomControls
+        let op = try #require(loop.leadingRepeat)
+        #expect(cache.zoomRepeatToReveal(in: loop) == op.id)
+        settings.interpolateToTargets(deltaTime: 0.1)
+        let scale = settings.targetDetailScale
+        cache.replaceSpaceWarpStack([])
+        #expect(!settings.infiniteZoomEnabled)
+        #expect(!cache.zoomControls.motion.infiniteZoomEnabled)
+        #expect(cache.zoomSetupUndo == nil)
+        settings.interpolateToTargets(deltaTime: 0.1)
+        #expect(settings.targetDetailScale == scale)
+        #expect(cache.zoomRepeatToReveal(in: loop) == nil)
+
+        // Even the same saved UUID can belong to a newly loaded scene.
+        settings.withSceneReplacement { settings.spaceWarpStack = [op] }
+        #expect(cache.zoomRepeatToReveal(in: loop) == nil)
+        settings.setSpaceWarpInteractionAccess(allowsUnmapped: false, mappedKindIDs: [])
+        cache.refreshZoomControls()
+        #expect(cache.zoomControls.editableRepeatID == nil)
+    }
+
+    @Test("Disabling or displacing a leading repeat never opts into camera zoom")
+    func deactivateRepeat() throws {
+        let settings = RenderSettings()
+        let cache = ControlStateStore(renderSettings: settings)
+        try #require(cache.startZoomLoop(.scaleRepeat, in: cache.zoomControls))
+        let op = try #require(cache.zoomControls.leadingRepeat)
+        cache.updateSpaceWarpOp(id: op.id) { $0.isEnabled = false }
+        #expect(!cache.zoomControls.motion.infiniteZoomEnabled)
+        #expect(!settings.infiniteZoomEnabled)
+        settings.spaceWarpStack = [op]
+        settings.infiniteZoomEnabled = true
+        settings.spaceWarpStack = [warpOp(.scale, strength: 2), op]
+        #expect(!settings.infiniteZoomEnabled)
+        settings.interpolateToTargets(deltaTime: 0.1)
+        #expect(settings.targetDetailScale == 1)
+    }
+
+    @Test("Undo Setup and loading a camera scene preserve an explicit camera zoom")
+    func restoreCameraZoom() throws {
+        let settings = RenderSettings()
+        settings.infiniteZoomEnabled = true
+        let camera = FractalPreset.fromSettings(settings, name: "Camera")
+        let cache = ControlStateStore(renderSettings: settings)
+        try #require(cache.startZoomLoop(.spiralRepeat, in: cache.zoomControls))
+        cache.undoZoomSetup(in: cache.zoomControls)
+        #expect(settings.infiniteZoomEnabled)
+        #expect(settings.spaceWarpStack.isEmpty)
+        try #require(cache.startZoomLoop(.scaleRepeat, in: cache.zoomControls))
+        camera.apply(to: settings, scope: .session)
+        #expect(settings.infiniteZoomEnabled)
+        #expect(settings.spaceWarpStack.isEmpty)
+        settings.interpolateToTargets(deltaTime: 0.1)
+        #expect(settings.targetDetailScale > 1)
+    }
+
     @Test("Auto Camera Zoom keeps a non-repeating scene intact")
     func autoCamera() {
         let settings = RenderSettings()

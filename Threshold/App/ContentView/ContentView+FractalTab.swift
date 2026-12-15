@@ -12,13 +12,52 @@ import simd
 import UIKit
 #endif
 
-private struct TransformationGroupBudget: Identifiable {
-    let id: UUID
-    let steps: Int
-    let passes: Int
-    let isMandelboxRecurrence: Bool
+private struct TransformGroupIterationControls: View {
+    let cache: ControlStateStore
 
-    var workPerSample: Int { steps * passes }
+    var body: some View {
+        let groups = cache.transformGroupBudgets
+        if !groups.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Transform Group Iterations", systemImage: "repeat")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.indigo)
+                ForEach(Array(groups.enumerated()), id: \.element.id) { offset, group in
+                    let title = group.name ?? String(localized: "Group \(offset + 1)")
+                    VStack(alignment: .leading, spacing: 2) {
+                        CompactValueSlider(
+                            title: title,
+                            value: Binding(
+                                get: { Float(group.passes) },
+                                set: { cache.setTransformGroupIterations(Int($0.rounded()), for: group) }
+                            ),
+                            range: 1...Float(kMaxSpaceWarpGroupIterations),
+                            step: 1,
+                            display: "\(group.passes)",
+                            tint: .indigo,
+                            allowsRangeOverride: false
+                        )
+                        .disabled(!group.isEditable)
+
+                        HStack(spacing: 6) {
+                            if !group.isEditable { Image(systemName: "lock") }
+                            if group.addsInput {
+                                Text("+p₀").foregroundStyle(.orange)
+                            }
+                            Text("Steps per sample")
+                            Spacer(minLength: 4)
+                            Text(verbatim: "\(group.passes) × \(group.steps) = \(group.workPerSample)")
+                                .monospacedDigit()
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(group.workPerSample > 32 ? .orange : .secondary)
+                    }
+                }
+            }
+            .padding(8)
+            .background(Color.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
 }
 
 extension ContentView {
@@ -86,10 +125,17 @@ extension ContentView {
                 SymmetryEncyclopedia()
 
             case .shape(.space):
-                ScrollView(.vertical, showsIndicators: true) {
-                    fractalSpaceContent
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: true) {
+                        fractalSpaceContent
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                    }
+                    .onAppear {
+                        guard revealViewpointSafety else { return }
+                        proxy.scrollTo("viewpointSafety", anchor: .top)
+                        revealViewpointSafety = false
+                    }
                 }
 
             case .shape(.transformations):
@@ -125,7 +171,7 @@ extension ContentView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 fractalShapeContent
                 TransformationsSection(renderSettings: appModel.renderSettings,
-                                       cache: cache, parametersOnly: true)
+                                       cache: cache, parametersOnly: true, revealOperationID: .constant(nil))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -139,7 +185,7 @@ extension ContentView {
                     .font(.headline)
                 Spacer()
                 TransformationsSection(renderSettings: appModel.renderSettings,
-                                       cache: cache, addMenuOnly: true)
+                                       cache: cache, addMenuOnly: true, revealOperationID: .constant(nil))
                     .help("Add a transformation to the stack")
                 #if os(macOS) || os(iOS)
                 Button {
@@ -453,7 +499,7 @@ extension ContentView {
     private var fractalTransformContent: some View {
         VStack(spacing: 12) {
             TransformationsSection(renderSettings: appModel.renderSettings,
-                                   cache: cache)
+                                   cache: cache, revealOperationID: $revealTransformID)
         }
     }
 
@@ -464,7 +510,7 @@ extension ContentView {
                     Label("Viewpoint Safety", systemImage: AppIcons.shieldLefthalfFilled)
                         .font(.headline)
                     Spacer()
-                    Toggle("", isOn: cacheBinding(\.safetyBubble.enabled))
+                    Toggle("Viewpoint Safety", isOn: cacheBinding(\.safetyBubble.enabled))
                         .labelsHidden()
                         .onChange(of: cache.safetyBubble.enabled) { _, val in
                             cache.push(\.safetyBubbleEnabled, value: val)
@@ -566,7 +612,7 @@ extension ContentView {
 
     private var fractalSpaceContent: some View {
         VStack(spacing: 12) {
-            InfiniteZoomControls(cache: cache)
+            infiniteZoomControls
             ViewMovementPad()
             VStack(spacing: 10) {
                 ViewRotationSphere()
@@ -611,9 +657,8 @@ extension ContentView {
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.06)))
 
-            #if !os(visionOS)
             safetyBubbleSection
-            #endif
+                .id("viewpointSafety")
         }
     }
 
@@ -804,9 +849,13 @@ extension ContentView {
         .opacity(boundingEdgeTreatmentActive ? 1 : 0.45)
     }
 
-    /// Bounding page: one row of colour-coded icon tiles, the edge fade, then
-    /// settings for whatever is on. Passthrough, Room and Platform need a
-    /// headset, so those three are Vision Pro only.
+    private func openViewpointSafety() {
+        revealViewpointSafety = true
+        openQuickToggleRoute(.shape(.space))
+    }
+
+    /// Bounding shows the Safety switch alongside the outer bounds. Detailed
+    /// viewpoint controls live on the View page.
     /// "Override Scene" (top right) holds this setup across scene loads.
     private var boundingContent: some View {
         @Bindable var appModel = appModel
@@ -848,9 +897,23 @@ extension ContentView {
                 #endif
                 ControlIconTile(title: "Safety", systemImage: "shield.lefthalf.filled",
                                 isOn: cache.safetyBubble.enabled, tint: Self.boundingSafetyColor) {
+                    // A hold navigates before release. Ignore a trailing button action.
+                    guard currentRoute == .shape(.bounding) else { return }
                     cache.safetyBubble.enabled.toggle()
                     cache.push(\.safetyBubbleEnabled, value: cache.safetyBubble.enabled)
                 }
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: "arrow.up.forward")
+                        .font(.caption2.bold())
+                        .padding(6)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in
+                    openViewpointSafety()
+                })
+                .accessibilityAction(named: Text("Open controls")) { openViewpointSafety() }
+                .help("Press and hold to open Viewpoint Safety.")
             }
 
             boundingFadeControls
@@ -898,20 +961,6 @@ extension ContentView {
                 }
             }
             #endif
-
-            if cache.safetyBubble.enabled {
-                visionBoundingGroup("Safety", systemImage: "shield.lefthalf.filled", color: Self.boundingSafetyColor) {
-                    CatalogSliderRow(spec: ControlCatalog.safetyBubbleRadius, cache: cache, label: "Radius", icon: "circle.dashed")
-                    EffectSliderRow(icon: "circle.righthalf.filled", label: "Blend",
-                        value: Binding<Float>(
-                            get: { 1.0 - ControlStateStore.blendValueToSlider(cache.safetyBubble.strength) },
-                            set: { cache.safetyBubble.strength = ControlStateStore.blendSliderToValue(1.0 - $0) }
-                        ), range: ControlCatalog.safetyBubbleBlend.range,
-                        enabled: .constant(true),
-                        onChanged: { cache.push(\.safetyBubbleBlend, value: cache.safetyBubble.strength) },
-                        showToggle: false, allowsRangeOverride: false)
-                }
-            }
         }
         .padding()
         .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
@@ -1200,7 +1249,7 @@ extension ContentView {
                     .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 }
 
-                transformationGroupBudgetSummary
+                TransformGroupIterationControls(cache: cache)
 
                 if qualityGoalPreference != .advanced {
                     HStack(spacing: 8) {
@@ -1290,36 +1339,10 @@ extension ContentView {
         }
     }
 
-    private var transformationGroupBudgets: [TransformationGroupBudget] {
-        let stack = appModel.renderSettings.spaceWarpStack
-        var result: [TransformationGroupBudget] = []
-        var index = 0
-        while index < stack.count {
-            guard let groupID = stack[index].groupID else {
-                index += 1
-                continue
-            }
-            var end = index + 1
-            while end < stack.count && stack[end].groupID == groupID { end += 1 }
-            let enabledSteps = stack[index..<end].filter(\.isEnabled).count
-            if enabledSteps > 0 {
-                result.append(TransformationGroupBudget(
-                    id: groupID,
-                    steps: enabledSteps,
-                    passes: stack[index].effectiveGroupIterations,
-                    isMandelboxRecurrence:
-                        stack[index].effectiveGroupMode == .mandelboxRecurrence
-                ))
-            }
-            index = end
-        }
-        return result
-    }
-
     private var formulaIterationsSlider: some View {
         let enabled = cache.usesFormulaIterations
         return CompactValueSlider(
-            title: "Formula Iterations",
+            title: ControlCatalog.iterations.name,
             value: Binding(
                 get: { Float(cache.quality.baseFractalIterations) },
                 set: {
@@ -1334,6 +1357,7 @@ extension ContentView {
             display: enabled ? "\(cache.quality.baseFractalIterations)" : "—",
             tint: .cyan,
             valueIsOff: !enabled,
+            rangeTitle: "Formula Iterations",
             onEditingChanged: { isEditing in
                 guard !isEditing, cache.usesFormulaIterations else { return }
                 appModel.preparePipeline(
@@ -1343,34 +1367,6 @@ extension ContentView {
             }
         )
         .disabled(!enabled)
-    }
-
-    @ViewBuilder
-    private var transformationGroupBudgetSummary: some View {
-        let groups = transformationGroupBudgets
-        if !groups.isEmpty {
-            VStack(alignment: .leading, spacing: 5) {
-                Label("Transform Group Work", systemImage: "repeat")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.indigo)
-                ForEach(Array(groups.enumerated()), id: \.element.id) { offset, group in
-                    HStack(spacing: 6) {
-                        Text(groups.count == 1 ? "Group" : "Group \(offset + 1)")
-                        if group.isMandelboxRecurrence {
-                            Text("+p₀")
-                                .foregroundStyle(.orange)
-                        }
-                        Spacer()
-                        Text("\(group.passes) passes × \(group.steps) steps = \(group.workPerSample)")
-                            .monospacedDigit()
-                    }
-                    .font(.caption2)
-                    .foregroundStyle(group.workPerSample > 32 ? .orange : .secondary)
-                }
-            }
-            .padding(8)
-            .background(Color.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-        }
     }
 
     /// Render-quality controls — compositor drawable quality plus optional MetalFX

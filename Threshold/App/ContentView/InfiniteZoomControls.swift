@@ -1,9 +1,19 @@
 import SwiftUI
 
+extension ContentView {
+    var infiniteZoomControls: some View {
+        InfiniteZoomControls(cache: cache) { id in
+            revealTransformID = id
+            openQuickToggleRoute(.shape(.transformations))
+        }
+    }
+}
+
 /// The same scene controls are available from Bounding → View and the
 /// animation library. A repeat is part of the scene, independent of playback.
 struct InfiniteZoomControls: View {
     let cache: ControlStateStore
+    let openRepeat: (UUID) -> Void
 
     var body: some View {
         let scene = cache.zoomControls
@@ -12,11 +22,26 @@ struct InfiniteZoomControls: View {
                 Toggle(isOn: enabled(in: scene)) {
                     Label("Infinite Zoom", systemImage: "infinity").font(.headline)
                 }
-                HStack {
-                    Label(op.kind.displayName, systemImage: op.kind.icon)
-                    if let seconds = scene.loopSeconds {
-                        Text("· \(seconds, specifier: "%.1f") s per loop")
-                            .monospacedDigit()
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if scene.editableRepeatID != nil {
+                            Button {
+                                if let id = cache.zoomRepeatToReveal(in: scene) { openRepeat(id) }
+                            } label: {
+                                Label(op.kind.displayName, systemImage: "arrow.up.forward")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help("Open this repeat in Shape → Transform.")
+                            .accessibilityHint("Open this repeat in Shape → Transform.")
+                        } else {
+                            Label(op.kind.displayName, systemImage: op.kind.icon)
+                        }
+                        if let seconds = scene.loopSeconds {
+                            Text("\(seconds, specifier: "%.1f") s per loop")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer(minLength: 4)
                     if cache.zoomSetupUndo != nil {
@@ -25,7 +50,6 @@ struct InfiniteZoomControls: View {
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
             } else {
                 Label("Infinite Zoom", systemImage: "infinity").font(.headline)
                 if !scene.playing {
