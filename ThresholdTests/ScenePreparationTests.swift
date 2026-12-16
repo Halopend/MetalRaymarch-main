@@ -21,6 +21,7 @@ struct ScenePreparationTests {
             let input = frame(settings)
             var state = ScenePreparationState()
             let pending = state.frameToPrepare(input)
+            #expect(state.canPresentLoadingClear)
             #expect(state.needsStartupPipeline(for: pending))
             #expect(state.frameIfReady(pending, ready: false) == nil)
             let ready = state.frameIfReady(pending, ready: true)
@@ -31,6 +32,7 @@ struct ScenePreparationTests {
             // Resource readiness alone does not mark the scene as visible.
             #expect(state.needsStartupPipeline(for: pending))
             state.didSubmit(pending)
+            #expect(!state.canPresentLoadingClear)
             #expect(!state.needsStartupPipeline(for: pending))
         }
     }
@@ -62,6 +64,7 @@ struct ScenePreparationTests {
         let first = state.frameToPrepare(frame(settings))
         state.didSubmit(first)
         let second = state.frameToPrepare(frame(settings, generation: 2))
+        #expect(!state.canPresentLoadingClear)
         #expect(state.needsStartupPipeline(for: second))
         #expect(state.frameIfReady(second, ready: false) == nil)
         let third = state.frameToPrepare(frame(settings, generation: 3))
@@ -77,6 +80,7 @@ struct ScenePreparationTests {
         let first = state.frameToPrepare(frame(settings))
         state.didSubmit(first)
         let next = state.frameToPrepare(frame(settings, time: 2))
+        #expect(!state.canPresentLoadingClear)
         #expect(state.frameIfReady(next, ready: false)?.timestamp == 1)
         #expect(state.frameIfReady(next, ready: true)?.timestamp == 2)
     }

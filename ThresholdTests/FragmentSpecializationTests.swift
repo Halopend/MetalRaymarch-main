@@ -6,6 +6,48 @@ import Testing
 
 @Suite("Fragment feature specialization", .serialized)
 struct FragmentSpecializationTests {
+    @Test("Live geometry uses the same iteration mismatch and snapped power as a settled frame")
+    func liveGeometry() {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.fractalType = .mandelbulb
+            var params = FractalModelType.mandelbulb.defaultFormulaParams()
+            FormulaCatalog.setParam(&params, index: 0, value: 8.005)
+            settings.formulaParams = params
+            settings.deIterationMismatch = -2
+            let frame = settings.snapshot()
+            let exact = FragmentPipelineIdentity.mainPass(for: frame)
+            var eye = Uniforms()
+            eye.formulaParams = frame.formulaParams
+            frame.applyCompositorGeometry(to: &eye)
+            #expect(eye.fractalIterations == Int32(max(0, frame.fractalIterations - 2)))
+            #expect(eye.fractalIterations == exact.iterations)
+            #expect(eye.formulaParams.params.0 == 8 && exact.power == 8)
+        }
+    }
+
+    @Test("Only moving specialization constants keep numeric values live")
+    func animatedConstants() {
+        var drivers = ShaderParameterDrivers()
+        drivers.keyframeChannels = [.iterations]
+        #expect(!drivers.drivesSpecialization)
+        drivers.playing = true
+        #expect(drivers.drivesSpecialization)
+        drivers.playing = false
+        drivers.cycleSlots = [0]
+        #expect(!drivers.drivesSpecialization)
+        drivers.fractalType = .mandelbulb
+        #expect(drivers.drivesSpecialization)
+        drivers.cycleSlots = []
+        drivers.mappings = [
+            MusicReactiveMapping(target: .iterations, source: .bass, amount: 1, isEnabled: true),
+            MusicReactiveMapping(target: .glow, source: .bass, amount: 1, isEnabled: true)
+        ]
+        #expect(drivers.drivesSpecialization)
+        drivers.isolatedMapping = drivers.mappings[1].id
+        #expect(!drivers.drivesSpecialization)
+    }
+
     @Test("Shader literals override poisoned uniform bytes while adjacent live values still update")
     func sceneParameterLiteralReads() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
@@ -154,7 +196,7 @@ struct FragmentSpecializationTests {
         #expect(base.variant(.balanced).cacheKey != edited.variant(.balanced).cacheKey)
         #expect(base.interactive == edited.interactive)
         #expect(base.interactive.cacheKey == edited.interactive.cacheKey)
-        let keys = CompositorShaderStage.settled.preference.map { base.variant($0).cacheKey }
+        let keys = CompositorShaderStage.preference.map { base.variant($0).cacheKey }
         #expect(Set(keys).count == 3)
         edited.shaderHash = "custom"
         #expect(base.interactive.cacheKey != edited.interactive.cacheKey)
@@ -163,19 +205,36 @@ struct FragmentSpecializationTests {
         #expect(base.interactive.cacheKey != edited.interactive.cacheKey)
     }
 
-    @Test("A drag only reads resident variants and the idle stages prewarm in order")
+    @Test("A drag keeps compatible specialization and cannot queue builds")
     func stages() {
         typealias Stage = CompositorShaderStage
         let live = Stage.requested(interacting: true, recentEdits: false)
         #expect(live == .interactive)
-        #expect(live.buildOrder.isEmpty)
-        #expect(live.preference == [.interactive, .balanced, .settled])
+        #expect(live.buildStage == nil)
+        #expect(Stage.preference == [.settled, .balanced, .interactive])
         let recent = Stage.requested(interacting: false, recentEdits: true)
         #expect(recent == .balanced)
-        #expect(recent.buildOrder == [.balanced, .interactive])
+        #expect(recent.buildStage == .balanced)
         let idle = Stage.requested(interacting: false, recentEdits: false)
         #expect(idle == .settled)
-        #expect(idle.buildOrder == [.settled, .interactive, .balanced])
+        #expect(idle.buildStage == .settled)
+    }
+
+    @Test("Stationary geometry keeps exact shaders, including silent mappings and unrelated gestures")
+    func idleSpecialization() {
+        var activity = CompositorShaderActivity()
+        let id = FragmentPipelineIdentity.mainPass(for: RenderSettings().snapshot())
+        #expect(activity.stage(for: id, previous: nil, interacting: false, driven: true, now: 0) == .settled)
+        #expect(activity.stage(for: id, previous: id, interacting: true, driven: false, now: 1) == .interactive)
+        #expect(activity.stage(for: id, previous: id, interacting: false, driven: true, now: 3) == .settled)
+        var edited = id
+        edited.iterations += 1
+        #expect(activity.stage(for: edited, previous: id, interacting: false, driven: true, now: 4) == .balanced)
+        #expect(activity.stage(for: edited, previous: edited, interacting: false, driven: true, now: 23) == .balanced)
+        #expect(activity.stage(for: edited, previous: edited, interacting: false, driven: true, now: 24) == .settled)
+        edited.power = 12
+        #expect(activity.stage(for: edited, previous: id, interacting: false, driven: false, now: 25) == .balanced)
+        #expect(activity.stage(for: edited, previous: edited, interacting: false, driven: false, now: 27) == .settled)
     }
 
     @Test("New gates preserve stereo fragment color and depth for all combinations and custom formulas")

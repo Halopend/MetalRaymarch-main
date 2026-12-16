@@ -4,34 +4,98 @@ import Testing
 
 @Suite("Vision Pro adaptive render quality")
 struct AdaptiveRenderQualityControllerTests {
-    @Test("Auto upscaling holds compositor quality steady, sheds during interaction and recovers only after release")
+    @Test("Sustained load lowers the drawable only after 30% input and recovers one control at a time")
     func automaticUpscale() {
         var controller = AdaptiveRenderQualityController()
         var now = 1.0
+        var output: Float = 0.8
         func update(_ frames: Int, ms: Double, interacting: Bool) {
             for _ in 0..<frames {
                 now += 1.0 / 90
-                let output = controller.updateVision(enabled: true, canAdaptUpscale: true, manualQuality: 0.6,
+                let oldOutput = output
+                let oldInput = controller.automaticUpscaleScale ?? 0.5
+                output = controller.updateVision(enabled: true, canAdaptUpscale: true, manualQuality: 0.8,
                     smoothedFPS: 90, frameInterval: 1.0 / 90, now: now, interacting: interacting)
-                #expect(output == 0.8)
-                controller.recordGPUFrame(ms: ms, renderQuality: controller.automaticUpscaleScale, now: now)
+                let input = controller.automaticUpscaleScale ?? 0
+                if oldOutput != output || oldInput != input {
+                    #expect((0.6...0.8).contains(output) && (0.3...0.8).contains(input))
+                    #expect(output == oldOutput || input == oldInput)
+                    #expect(output == 0.8 || input == 0.3)
+                    #expect(oldOutput - output <= 0.0501)
+                    #expect(output - oldOutput <= 0.0201 && input - oldInput <= 0.0201)
+                }
+                controller.recordVisionGPUFrame(ms: ms, renderQuality: output, automaticUpscaleScale: input, now: now)
             }
         }
-        update(1, ms: 20, interacting: true)
-        #expect(controller.automaticUpscaleScale == 0.5)
-        update(240, ms: 20, interacting: true)
-        #expect(controller.automaticUpscaleScale == 0.3)
+        update(1, ms: 20, interacting: false)
+        #expect(output == 0.8 && controller.automaticUpscaleScale == 0.5)
+        update(45, ms: 20, interacting: false)
+        #expect(output == 0.8 && controller.automaticUpscaleScale == 0.3)
+        update(360, ms: 20, interacting: false)
+        #expect(abs(output - 0.6) < 0.0001 && controller.automaticUpscaleScale == 0.3)
         update(240, ms: 2, interacting: true)
-        #expect(controller.automaticUpscaleScale == 0.3)
-        update(5400, ms: 2, interacting: false)
-        #expect(controller.automaticUpscaleScale == 0.8)
+        #expect(abs(output - 0.6) < 0.0001 && controller.automaticUpscaleScale == 0.3)
+        update(9500, ms: 2, interacting: false)
+        #expect(output == 0.8 && controller.automaticUpscaleScale == 0.8)
 
-        let manual = controller.updateVision(enabled: false, canAdaptUpscale: true, manualQuality: 0.6,
+        let manual = controller.updateVision(enabled: false, canAdaptUpscale: true, manualQuality: 0.4,
             smoothedFPS: 90, frameInterval: nil, now: now, interacting: false)
-        #expect(manual == 0.6 && controller.automaticUpscaleScale == nil)
+        #expect(manual == 0.4 && controller.automaticUpscaleScale == nil)
         let overridden = controller.updateVision(enabled: true, canAdaptUpscale: false, manualQuality: 0.4,
             smoothedFPS: 90, frameInterval: nil, now: now, interacting: false)
-        #expect(overridden >= QualityConfig.visionMinRenderQuality && controller.automaticUpscaleScale == nil)
+        #expect(overridden == 0.6 && controller.automaticUpscaleScale == nil)
+    }
+
+    @Test("Auto never drops below 60% output, even with a lower saved quality or no upscaler")
+    func autoOutputFloor() {
+        for available in [false, true] {
+            for saved in [Float(0.3), 0.6, 0.7, 1] {
+                var controller = AdaptiveRenderQualityController()
+                let ceiling = max(0.6, min(0.8, saved))
+                var output = controller.updateVision(enabled: false, canAdaptUpscale: available, manualQuality: saved,
+                    smoothedFPS: 32, frameInterval: 1.0 / 90, now: 0, interacting: false)
+                #expect(output == saved)
+                for frame in 1...360 {
+                    let now = Double(frame) / 90
+                    output = controller.updateVision(enabled: true, canAdaptUpscale: available, manualQuality: saved,
+                        smoothedFPS: 32, frameInterval: 1.0 / 90, now: now, interacting: true)
+                    let input = controller.automaticUpscaleScale
+                    #expect((0.6...ceiling).contains(output))
+                    if available && output < ceiling { #expect(input == 0.3) }
+                    controller.recordVisionGPUFrame(ms: 30, renderQuality: output, automaticUpscaleScale: input, now: now)
+                }
+                #expect(abs(output - 0.6) < 0.0001)
+                let manual = controller.updateVision(enabled: false, canAdaptUpscale: available, manualQuality: saved,
+                    smoothedFPS: 32, frameInterval: 1.0 / 90, now: 5, interacting: false)
+                #expect(manual == saved)
+            }
+        }
+    }
+
+    @Test("A direct fallback keeps the current drawable size and can immediately shed load")
+    func automaticUpscaleHandoff() {
+        var controller = AdaptiveRenderQualityController()
+        func tick(_ frame: Int, available: Bool) -> Float {
+            let now = Double(frame) / 90
+            let output = controller.updateVision(enabled: true, canAdaptUpscale: available, manualQuality: 1,
+                smoothedFPS: 90, frameInterval: 1.0 / 90, now: now, interacting: true)
+            controller.recordVisionGPUFrame(ms: 24, renderQuality: output,
+                                            automaticUpscaleScale: controller.automaticUpscaleScale, now: now)
+            return output
+        }
+        #expect(tick(0, available: true) == 0.8)
+        #expect(tick(1, available: false) == 0.8)
+        #expect(controller.automaticUpscaleScale == nil)
+        for frame in 2..<180 { _ = tick(frame, available: false) }
+        let reduced = tick(180, available: false)
+        #expect(reduced == 0.6)
+        let restored = tick(181, available: true)
+        #expect(abs(restored - reduced) < 0.0001)
+        #expect(controller.automaticUpscaleScale == 0.3)
+        for _ in 0..<controller.tuning.filterMinimumSamples {
+            controller.recordVisionGPUFrame(ms: 24, renderQuality: 0.8, automaticUpscaleScale: 0.3, now: 3)
+        }
+        #expect(controller.filteredGPUMs == nil)
     }
 
     @Test("Auto upscaling respects a 120 Hz display's tighter GPU budget")
@@ -40,9 +104,10 @@ struct AdaptiveRenderQualityControllerTests {
             var controller = AdaptiveRenderQualityController()
             for frame in 0..<Int(hz) {
                 let now = Double(frame) / hz
-                _ = controller.updateVision(enabled: true, canAdaptUpscale: true, manualQuality: 1,
+                let output = controller.updateVision(enabled: true, canAdaptUpscale: true, manualQuality: 1,
                     smoothedFPS: hz, frameInterval: 1 / hz, now: now, interacting: false)
-                controller.recordGPUFrame(ms: 8.5, renderQuality: controller.automaticUpscaleScale, now: now)
+                controller.recordVisionGPUFrame(ms: 8.5, renderQuality: output,
+                                                automaticUpscaleScale: controller.automaticUpscaleScale, now: now)
             }
             return controller.automaticUpscaleScale
         }

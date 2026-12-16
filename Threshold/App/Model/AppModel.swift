@@ -207,7 +207,9 @@ class AppModel {
     private static let runtimeViewModeDefaultsKey = "AppModel.runtimeViewMode"
     private nonisolated static let immersionStyleDefaultsKey = "immersionStylePreference"
 
-    var immersiveSpaceState = ImmersiveSpaceState.closed
+    var immersiveSpaceState = ImmersiveSpaceState.closed {
+        didSet { if oldValue != immersiveSpaceState { refreshSceneLoadingWindow() } }
+    }
     /// True while the controls are broken out into their own macOS window (via the
     /// "Detach" / "Merge" toggle). The main window's
     /// slide-over sidebar suppresses itself while this is set so the controls
@@ -678,7 +680,17 @@ class AppModel {
         let id: UUID
         let formulaName: String
     }
-    var customFormulaCompileStatus: CustomFormulaCompileStatus?
+    var customFormulaCompileStatus: CustomFormulaCompileStatus? {
+        didSet { refreshSceneLoadingWindow() }
+    }
+
+    // A scene can be waiting for its first frame after the menu has closed
+    // and after the custom formula compiler has returned.
+    @ObservationIgnored var loadingSceneGeneration: UInt64?
+    @ObservationIgnored var completedSceneGeneration: UInt64?
+    @ObservationIgnored var setSceneLoadingWindowVisible: ((Bool) -> Void)?
+    @ObservationIgnored var sceneLoadingWindowTask: Task<Void, Never>?
+    @ObservationIgnored var sceneLoadingWindowVisible = false
 
     /// The formula currently installed in the renderer (if any). Used to avoid
     /// redundant recompilation when the same formula is referenced multiple times

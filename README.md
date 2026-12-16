@@ -106,7 +106,17 @@ Open **Mandelbrot and Julia sets** in the shape encyclopedia to explore the maps
 
 In **Menger cross-sections**, switch between a horizontal and a diagonal cut and slide the plane through the sponge. Both views use the same finite construction.
 
-On Vision Pro, **View in space** opens a rotatable model in its own volume. Try the Julia guide's Riemann sphere, a transform lattice or a scene's **3D Preview**. The scene preview samples a bounded region of the built-in formula at up to 32 iterations. Thin features may disappear at this resolution. **Cutaway** exposes the central XY section.
+Vision Pro uses 2D previews for scenes, transformations and the Julia guide. The immersive renderer stays stereoscopic.
+
+### Keeping Vision Pro responsive
+
+Vision Pro starts with fixed scaling. **Auto Quality** starts from your saved Render Quality, clamped to 60–80%. It adjusts the upscaler input between 30% and 80% of each eye’s output width and height. If the GPU stays over budget at 30% input, the renderer can lower Render Quality in small steps down to **60%**. The same floor applies when upscaling is unavailable. The renderer waits until you stop interacting before raising either setting. Manual settings are preserved.
+
+The renderer keeps the most specialized compatible shader during input. When a change invalidates the **settled** shader, the **balanced** shader can keep numbers live and the **interactive** shader can also handle changing features. The five most recently edited controls stay live for up to 20 seconds. The renderer can reuse up to eight cached combinations.
+
+During interaction the app uses compatible cached pipelines and defers new compilation requests. A new custom formula may have to wait for idle time before it can appear. Metal can still finish work submitted before input began.
+
+If a scene takes longer than a quarter of a second to load, a **Loading scene…** indicator appears in the immersive space even when the controls are closed. It tells you when shader preparation is waiting for input to stop. It closes after the GPU finishes the first frame of the new scene.
 
 ### How a sequence becomes a cheaper calculation
 

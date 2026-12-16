@@ -1493,7 +1493,7 @@ extension ContentView {
             // renderer always draws direct there and the control is left out.
             #if !targetEnvironment(simulator)
             if cache.quality.adaptiveRenderQualityEnabled && QualityConfig.visionUpscaleOverrideScale() == nil {
-                Text("Auto upscaling adjusts render scale from 30% to 80% to keep up with the display.")
+                Text("Auto adjusts the upscaler input between 30% and 80% first. Render Quality stays at 60% or higher.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1588,9 +1588,17 @@ private struct LiveRenderQualityText: View {
     @Environment(AppModel.self) private var appModel
 
     var body: some View {
-        let q = appModel.renderMetrics.automaticUpscaleScale ?? appModel.renderMetrics.renderQuality
-        Text(q > 0 ? "now \(Int((q * 100).rounded()))%" : "")
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
+        let output = Int((appModel.renderMetrics.renderQuality * 100).rounded())
+        Group {
+            if output > 0 {
+                if let input = appModel.renderMetrics.automaticUpscaleScale {
+                    Text("Input \(Int((input * 100).rounded()))% · Output \(output)%")
+                } else {
+                    Text("Output \(output)%")
+                }
+            }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
     }
 }

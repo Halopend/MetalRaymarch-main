@@ -176,6 +176,41 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
     }
 }
 
+/// Independent of both the controls window and the scene's Metal pipelines.
+/// SwiftUI can animate this even while the compositor has only a clear frame.
+private struct ImmersiveSceneProgress: View {
+    static let windowID = "immersive-scene-progress"
+    let appModel: AppModel
+
+    var body: some View {
+        HStack(spacing: 18) {
+            ProgressView().controlSize(.large).tint(.cyan)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Loading scene…").font(.headline)
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    if ShaderCompilationGate.isInteracting {
+                        Text("Shader preparation resumes when controls are idle.")
+                    } else if let status = appModel.customFormulaCompileStatus {
+                        Text("Compiling custom shader “\(status.formulaName)”…")
+                    } else {
+                        Text("Preparing shaders…")
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.middle)
+            }
+            .frame(width: 302, height: 78, alignment: .leading)
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 12)
+        .glassBackgroundEffect(in: RoundedRectangle(cornerRadius: 32))
+        .accessibilityElement(children: .combine)
+        .allowsHitTesting(false)
+    }
+}
+
 @main
 struct MetalProjectTestApp: App {
     @State private var appModel = AppModel()
@@ -239,6 +274,10 @@ struct MetalProjectTestApp: App {
         // Set up handler to dismiss the menu window for real
         appModel.dismissMenuWindowHandler = { [appModel, dismissWindow] in
             dismissWindow(id: appModel.menuWindowID)
+        }
+        appModel.setSceneLoadingWindowVisible = { [openWindow, dismissWindow] visible in
+            if visible { openWindow(id: ImmersiveSceneProgress.windowID) }
+            else { dismissWindow(id: ImmersiveSceneProgress.windowID) }
         }
         // This app-scoped seam remains alive while the main control window is
         // dismissed in immersive mode.
@@ -325,6 +364,14 @@ struct MetalProjectTestApp: App {
         // alone; presenting both let people skip the intro via the menu.
         // `.suppressed` also stops the app icon re-presenting this window.
         .defaultLaunchBehavior(hasCompletedIntroOnboarding ? .presented : .suppressed)
+
+        Window("Loading scene…", id: ImmersiveSceneProgress.windowID) {
+            ImmersiveSceneProgress(appModel: appModel)
+        }
+        .windowStyle(.plain)
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
 
         #if SPATIAL_PREVIEWS
         WindowGroup(id: SpatialViewer.id, for: String.self) { _ in

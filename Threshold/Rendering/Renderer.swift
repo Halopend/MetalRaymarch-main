@@ -78,6 +78,7 @@ actor Renderer {
 
     // Convolution pipeline preparation and offscreen source ownership.
     private var scenePreparation = ScenePreparationState()
+    var awaitingSceneCompletion: UInt64?
     var postProcessRetryAfter: TimeInterval = 0
     nonisolated(unsafe) var postProcessPreparationTask: Task<Void, Never>?
     private var postProcessFragmentSourceTexture: MTLTexture?
@@ -157,11 +158,10 @@ actor Renderer {
     var lastPresentationTime: LayerRenderer.Clock.Instant?
     var smoothedFPS: Double = 0
 
-    // Frame-budget governor: lowers the applied compositor Render Quality when
-    // GPU frame time exceeds the display's frame budget and recovers toward the
-    // user's slider (the ceiling) when it has headroom. Updated once per frame;
-    // GPU times arrive from `recordFramePerf`, FPS is a secondary signal.
+    // Resolve once so filter routing and scaler preparation agree for both eyes.
     var adaptiveRenderQuality = AdaptiveRenderQualityController()
+    var frameUpscaleScale = QualityConfig.visionUpscaleScaleOff
+    var frameRequestsAutoUpscale = false
     // Display frame interval, estimated from presentation-time deltas (the
     // compositor reports no refresh rate). Sets the governor's GPU budget.
     var displayFrameInterval = DisplayFrameIntervalEstimator()
@@ -715,6 +715,7 @@ actor Renderer {
     // Avoids per-frame String interpolation + Dictionary lookup when parameters haven't changed.
     // selectPipeline() is called every frame; caching the last result short-circuits the common case.
     var lastSelectedIdentity: FragmentPipelineIdentity?
+    var shaderActivity = CompositorShaderActivity()
     var lastRequestedStage: CompositorShaderStage?
     var nextVariantCheck: TimeInterval = 0
     var lastSelectionExpiresAt: TimeInterval = 0
@@ -722,7 +723,7 @@ actor Renderer {
     /// When the current selection started being served by a fallback (generic
     /// or runtime-gated) pipeline; nil while the exact one is bound.
     var fallbackPipelineSince: TimeInterval?
-    static let fallbackPipelineGovernorHold: TimeInterval = 8
+    static let fallbackPipelineGovernorHold: TimeInterval = 0.35
     var lastSelectedPipeline: MTLRenderPipelineState?
     var lastSelectedIsSpecialized: Bool = false
     
@@ -763,11 +764,13 @@ actor Renderer {
         // textures. Two slots still allow CPU encoding to overlap GPU work.
         let inFlightWaitStart = CACurrentMediaTime()
         let inFlightWaitTraceState = RenderTrace.begin("InFlight Wait")
-        let frameSlot = frameSlots.acquire(timeout: .now() + .milliseconds(100))
+        // Return to the actor between missed frames. A backed-up GPU must
+        // not prevent the renderer from processing completions and input.
+        let frameSlot = frameSlots.acquire(timeout: .now() + .milliseconds(10))
         RenderTrace.end("InFlight Wait", inFlightWaitTraceState)
         frameBreakdown.inFlightWaitMs = (CACurrentMediaTime() - inFlightWaitStart) * 1000.0
         guard let frameSlot else {
-            RenderTrace.event("GPU Stall", "Frame slot acquisition timed out before requesting a frame (100ms)")
+            RenderTrace.event("GPU Stall", "Frame slot acquisition timed out before requesting a frame (10ms)")
             return
         }
         var shouldReleaseFrameSlot = true
@@ -794,20 +797,24 @@ actor Renderer {
 
         frame.endUpdate()
 
-        // Use one resolution control per frame. The automatic path owns the
-        // spatial input size and holds the drawable steady. A scale override
-        // leaves the prior compositor-only controller in charge.
+        // Adjust one resolution at a time. A scale override leaves the
+        // compositor-only controller in charge.
         let qualitySettings = appModel.renderSettings
-        let canAdaptUpscale = layerRenderer.configuration.isFoveationEnabled
+        frameRequestsAutoUpscale = qualitySettings.adaptiveRenderQualityEnabled
+            && layerRenderer.configuration.isFoveationEnabled
             && layerRenderer.configuration.layout == .layered
-            && !foveatedUpscale.landingUnavailable
             && QualityConfig.visionUpscaleOverrideScale() == nil
             && !qualitySettings.visionUpscaleForcedOff
         let effectiveRenderQuality = adaptiveRenderQuality.updateVision(
-            enabled: qualitySettings.adaptiveRenderQualityEnabled, canAdaptUpscale: canAdaptUpscale,
+            enabled: qualitySettings.adaptiveRenderQualityEnabled,
+            canAdaptUpscale: frameRequestsAutoUpscale && !foveatedUpscale.needsCompositorFallback,
             manualQuality: qualitySettings.renderQuality, smoothedFPS: smoothedFPS,
             frameInterval: displayFrameInterval.interval, now: CACurrentMediaTime(),
             interacting: ShaderCompilationGate.isInteracting)
+        // Keep trying the upscale during direct fallback, even if the saved
+        // manual scale is Off. Only a successfully landed frame restores Auto.
+        frameUpscaleScale = adaptiveRenderQuality.automaticUpscaleScale
+            ?? (frameRequestsAutoUpscale ? QualityConfig.visionDefaultUpscaleScale : qualitySettings.resolvedVisionUpscaleScale())
         applyRenderQualityIfNeeded(renderQuality: effectiveRenderQuality)
         frameBreakdown.renderQuality = effectiveRenderQuality
         frameBreakdown.automaticUpscaleScale = adaptiveRenderQuality.automaticUpscaleScale
@@ -929,11 +936,28 @@ actor Renderer {
         )
         let candidateFrame = sceneFrameCoordinator?.frame(input)
             ?? EvaluatedSceneFrame.capture(settings, at: input.timestamp)
-        let drawableRenderContext = beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable)
-        func presentLoadingFrame() {
+        if scenePreparation.needsStartupPipeline(for: candidateFrame),
+           awaitingSceneCompletion != candidateFrame.sceneGeneration {
+            let generation = candidateFrame.sceneGeneration
+            awaitingSceneCompletion = generation
+            Task { @MainActor [appModel, renderLoopID] in
+                appModel.updateSceneLoading(generation: generation, completed: false, renderLoopID: renderLoopID)
+            }
+        }
+        let prepared = prepareFrame(candidateFrame, drawable: drawable)
+        let drawableRenderContext = prepared != nil || scenePreparation.canPresentLoadingClear
+            ? beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable) : nil
+        func handleMissedFrame() {
             // Also reached after the scene pass was encoded; whatever it wrote
             // to the march guide is not worth tracking through this path.
             marchGuide.invalidate()
+            guard scenePreparation.canPresentLoadingClear else {
+                // Don't clear a running scene or reset its timing history.
+                // The uncommitted buffer owns no GPU work. The frame and
+                // slot are released by the existing defers.
+                RenderTrace.event("Missed Scene", "Incomplete frame discarded")
+                return
+            }
             lastPresentationTime = nil
             adaptiveRenderQuality.holdForNonSceneFrame(now: CACurrentMediaTime())
             guard encodeLoadingFrame(commandBuffer: commandBuffer, drawable: drawable),
@@ -943,8 +967,8 @@ actor Renderer {
             shouldReleaseFrameSlot = false
             commandBuffer.commit()
         }
-        guard let prepared = prepareFrame(candidateFrame, drawable: drawable) else {
-            presentLoadingFrame()
+        guard let prepared else {
+            handleMissedFrame()
             return
         }
         // Loading clears are not scene FPS samples. Keep them out of the UI,
@@ -1029,9 +1053,9 @@ actor Renderer {
         frameBreakdown.fallbackPipeline = fallbackPipelineSince.map {
             CFAbsoluteTimeGetCurrent() - $0 < Self.fallbackPipelineGovernorHold
         } ?? false
+        frameBreakdown.pipelineVariant = bakedPipeline == nil ? lastSelectedVariant : "parameter-literals"
         if BenchmarkManager.shared.isCapturing {
             frameBreakdown.fragmentSpecializationKey = lastSelectedIdentity?.cacheKey
-            frameBreakdown.pipelineVariant = bakedPipeline == nil ? lastSelectedVariant : "parameter-literals"
         }
         // Benchmark iteration counter (BufferIndexBenchCounters). Always bound —
         // the fragmentShader pipeline declares the buffer; it's only zeroed (and
@@ -1092,7 +1116,7 @@ actor Renderer {
             if let source = convolutionSource, renderPass.rasterizationRateMap != nil {
                 let color = renderPass.colorAttachments[0].clearColor
                 guard StereoConvolutionFilter.initializeSource(commandBuffer: commandBuffer, source: source, color: color) else {
-                    presentLoadingFrame()
+                    handleMissedFrame()
                     return
                 }
                 renderPass.colorAttachments[0].loadAction = .load
@@ -1106,7 +1130,7 @@ actor Renderer {
                 : nil
             if guideParams != nil { marchGuide.encodeClear(commandBuffer: commandBuffer) }
             guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass) else {
-                presentLoadingFrame()
+                handleMissedFrame()
                 return
             }
             renderEncoder.label = "Primary Render Encoder"
@@ -1159,7 +1183,7 @@ actor Renderer {
         if let convolution = prepared.convolution,
            !encodeConvolutionToDrawable(commandBuffer: commandBuffer, drawable: drawable,
                                         convolution: convolution) {
-            presentLoadingFrame()
+            handleMissedFrame()
             return
         }
 
@@ -1256,9 +1280,16 @@ actor Renderer {
         guard !scenePreparation.needsStartupPipeline(for: frame)
                 || prepareStartupFragmentPipeline(for: frame.settings) else { return nil }
         guard let pipeline = selectFragmentPipeline(for: frame.settings) else { return nil }
+        // A foveation or resolution change can outgrow the convolution
+        // texture for several frames. Preserve live stereo and depth while
+        // the replacement is allocated. Startup still waits for its effects.
+        func withoutPostProcessing() -> PreparedFrame? {
+            guard !scenePreparation.needsStartupPipeline(for: frame) else { return nil }
+            return PreparedFrame(frame: frame, pipeline: pipeline, convolution: nil, defersEdgeDetection: false)
+        }
         let convolution: PreparedConvolution?
         let convolutionEffect = frame.settings.convolutionEffect
-        let upscale = adaptiveRenderQuality.automaticUpscaleScale ?? appModel.renderSettings.resolvedVisionUpscaleScale()
+        let upscale = frameUpscaleScale
         // With Upscaling below 100% the edge outline moves out of the scene,
         // so it is measured in display pixels instead of being enlarged with
         // the rendered image. The upscale's landing draws it for free (see
@@ -1274,7 +1305,7 @@ actor Renderer {
             guard let effect = convolutionFilter.prepareTaps(convolutionEffect, device: device, format: format,
                                                              archive: pipelineArchiveTask()),
                   let taps = effect.taps,
-                  let source = prepareConvolutionSource(for: drawable) else { return nil }
+                  let source = prepareConvolutionSource(for: drawable) else { return withoutPostProcessing() }
             convolution = PreparedConvolution(effect: effect, pipeline: taps.pipeline,
                                               readsParameters: false, source: source)
         } else if let effect = convolutionFilter.prepare(convolutionEffect, edge: edge) {
@@ -1288,7 +1319,7 @@ actor Renderer {
                                                   readsParameters: effectPipeline.readsParameters, source: source)
                 defersEdgeDetection = edge.x > 0
             } else if convolves {
-                return nil
+                return withoutPostProcessing()
             } else {
                 convolution = nil
             }
@@ -1530,7 +1561,7 @@ actor Renderer {
             RenderTrace.event("Convolution Allocation", "before=\(allocatedBefore) texture=\(texture.allocatedSize) after=\(device.currentAllocatedSize)")
         } else {
             convolutionAllocationRetryAfter = CACurrentMediaTime() + 1
-            print("⚠️ Vision Pro convolution texture unavailable (Metal bytes before allocation: \(allocatedBefore)); retaining loading frame")
+            print("⚠️ Vision Pro convolution texture unavailable (Metal bytes before allocation: \(allocatedBefore))")
         }
     }
 

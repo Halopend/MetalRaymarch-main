@@ -261,8 +261,8 @@ extension RenderSettingsSnapshot {
     }
 }
 
-/// The interaction gate includes the brief quiet period after release.
-/// Numeric edits then stay live until the recent-controls window expires.
+/// Shader compatibility and permission to compile are independent. Input
+/// alone never makes an already-built specialization more expensive to use.
 enum CompositorShaderStage: String, Sendable {
     case interactive, balanced, settled
 
@@ -271,24 +271,31 @@ enum CompositorShaderStage: String, Sendable {
         return recentEdits ? .balanced : .settled
     }
 
-    /// Only read already-built variants during interaction. A fallback must
-    /// match the current settings at its own level of specialization.
-    var preference: [Self] {
-        switch self {
-        case .interactive: [.interactive, .balanced, .settled]
-        case .balanced: [.balanced, .interactive, .settled]
-        case .settled: [.settled, .balanced, .interactive]
-        }
-    }
+    static let preference: [Self] = [.settled, .balanced, .interactive]
 
-    /// Don't enqueue work for transient slider values. A settled scene warms
-    /// both live variants before attempting optional parameter literals.
-    var buildOrder: [Self] {
-        switch self {
-        case .interactive: []
-        case .balanced: [.balanced, .interactive]
-        case .settled: [.settled, .interactive, .balanced]
+    /// One demanded build. A stationary scene doesn't need a run of three
+    /// extra compiles before it can bake its stable parameters.
+    var buildStage: Self? { self == .interactive ? nil : self }
+}
+
+/// A silent music mapping, looking at the menu, or moving the view should
+/// not hold a stationary scene on a runtime-iteration shader.
+struct CompositorShaderActivity {
+    private var lastChange: TimeInterval?
+
+    mutating func stage(for identity: FragmentPipelineIdentity, previous: FragmentPipelineIdentity?,
+                        interacting: Bool, driven: Bool, now: TimeInterval) -> CompositorShaderStage {
+        if let previous, identity.fractalType == previous.fractalType,
+           identity.shaderHash == previous.shaderHash {
+            if identity.iterations != previous.iterations || identity.power != previous.power {
+                lastChange = now
+            }
+        } else {
+            lastChange = nil
         }
+        let lifetime = driven ? ShaderCompilationGate.editLifetime : 2
+        let changing = lastChange.map { now - $0 < lifetime } ?? false
+        return .requested(interacting: interacting, recentEdits: changing)
     }
 }
 

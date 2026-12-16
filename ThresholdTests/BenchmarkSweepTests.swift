@@ -16,6 +16,7 @@ struct BenchmarkSweepTests {
             // Some platforms intentionally normalize the dormant compute mode
             // to fragment. Restore the effective value, not a rejected request.
             let originalTileSize = settings.tileSize
+            let originalScale = settings.resolutionScale
             let policy = BenchmarkSweepPolicy(settings: settings)
             // Before the sweep the developer override is what the renderer uses.
             #expect(settings.resolvedVisionUpscaleScale(override: nil) == 0.67)
@@ -34,7 +35,7 @@ struct BenchmarkSweepTests {
             #if os(visionOS)
             #expect(settings.resolutionScale == 1)
             #else
-            #expect(settings.resolutionScale == 0.75)
+            #expect(settings.resolutionScale == originalScale)
             #endif
             #expect(settings.renderQuality == 0.5)
             #expect(settings.visionUpscaleScale == 1)
@@ -55,7 +56,7 @@ struct BenchmarkSweepTests {
             #expect(settings.resolvedVisionUpscaleScale(override: nil) == 0.67)
             #expect(settings.resolvedVisionUpscaleScale(override: "0.5") == 0.5)
             #expect(settings.tileSize == originalTileSize)
-            #expect(settings.resolutionScale == 0.75)
+            #expect(settings.resolutionScale == originalScale)
             #expect(settings.renderQuality == 0.5)
             #expect(settings.visionUpscaleScale == 0.67)
             #expect(settings.adaptiveRenderQualityEnabled)

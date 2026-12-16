@@ -56,6 +56,51 @@ struct ParameterCompositionTests {
         #expect(FormulaCatalog.getParam(settings.formulaParams, index: 0) == 7)
     }
 
+    @Test("A released Power slider converges without another input and preserves the audio offset")
+    func powerRamp() {
+        let settings = RenderSettings()
+        let pipeline = ParameterPipeline()
+        let target = ParameterTargetID.formula(fractalType: .mandelbulb, formulaIndex: 0, name: "Power")
+        settings.withPersistenceSuppressed {
+            settings.fractalType = .mandelbulb
+            settings.mutateFormulaParam(index: 0, value: 8)
+            pipeline.dispatch([.init(targetID: target, source: .slider, value: 4, timestamp: 1, frameIndex: 0)],
+                              settings: settings)
+            pipeline.dispatchAudio([operation(.audio, 1, target: target)], settings: settings)
+            pipeline.advancePowerSmoothing(at: 1.08, settings: settings)
+            let halfway = FormulaCatalog.getParam(settings.formulaParams, index: 0)
+            #expect(halfway > 5 && halfway < 9)
+            #expect(pipeline.liveValue(for: target)?.base == 4)
+            for frame in 1...120 {
+                pipeline.advancePowerSmoothing(at: 1.08 + Double(frame) / 90, settings: settings)
+            }
+            #expect(FormulaCatalog.getParam(settings.formulaParams, index: 0) == 5)
+            #expect(pipeline.liveValue(for: target)?.resolved == 5)
+        }
+    }
+
+    @Test("A new owner cancels the old Power ramp")
+    func powerRampCancellation() {
+        let settings = RenderSettings()
+        let pipeline = ParameterPipeline()
+        let target = ParameterTargetID.formula(fractalType: .mandelbulb, formulaIndex: 0, name: "Power")
+        settings.withPersistenceSuppressed {
+            settings.fractalType = .mandelbulb
+            for step in 0...2 {
+                pipeline.clearFormulaStacks()
+                settings.mutateFormulaParam(index: 0, value: 8)
+                pipeline.dispatch([.init(targetID: target, source: .slider, value: 4, timestamp: 1, frameIndex: 0)],
+                                  settings: settings)
+                if step == 0 { settings.mutateFormulaParam(index: 0, value: 10) }
+                if step == 1 { pipeline.resetForSceneLoad() }
+                if step == 2 { settings.isAnimationPlaying = true }
+                let before = settings.formulaParams.params.0
+                pipeline.advancePowerSmoothing(at: 2, settings: settings)
+                #expect(settings.formulaParams.params.0 == before)
+            }
+        }
+    }
+
     @Test("Formula operations from an outgoing scene cannot write the same slot in another formula")
     func rejectsOldFormula() {
         let settings = RenderSettings()

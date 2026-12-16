@@ -64,6 +64,40 @@ extension AppModel {
         rendererStartupWarmupComplete = true
     }
 
+    /// Loading clears do not count. The renderer only reports completion
+    /// for a scene command buffer that actually finished on the GPU.
+    func updateSceneLoading(generation: UInt64, completed: Bool, renderLoopID: UUID) {
+        guard activeRenderLoopID == renderLoopID, generation == renderSettings.sceneLoadGeneration,
+              completedSceneGeneration != generation else { return }
+        if completed { completedSceneGeneration = generation }
+        loadingSceneGeneration = completed ? nil : generation
+        refreshSceneLoadingWindow()
+    }
+
+    func refreshSceneLoadingWindow() {
+        guard setSceneLoadingWindowVisible != nil else { return }
+        let inSpace = activeRenderLoopID != nil && immersiveSpaceState == .open
+        let show = inSpace && (loadingSceneGeneration != nil || customFormulaCompileStatus != nil)
+        sceneLoadingWindowTask?.cancel()
+        sceneLoadingWindowTask = nil
+        guard show != sceneLoadingWindowVisible else { return }
+        guard inSpace else {
+            sceneLoadingWindowVisible = false
+            setSceneLoadingWindowVisible?(false)
+            return
+        }
+        // Fast cached loads need no window. Bridge the short gap between
+        // custom formula activation and the renderer seeing the new scene.
+        sceneLoadingWindowTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(show ? 250 : 120)) }
+            catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.sceneLoadingWindowVisible = show
+            self.setSceneLoadingWindowVisible?(show)
+            self.sceneLoadingWindowTask = nil
+        }
+    }
+
     func markViewportStartupComplete(ownerID: ObjectIdentifier) {
         guard viewportCoordinatorID == ownerID else { return }
         rendererStartupWarmupComplete = true
@@ -83,6 +117,14 @@ extension AppModel {
     }
 
     private func clearRendererHandlers() {
+        loadingSceneGeneration = nil
+        completedSceneGeneration = nil
+        sceneLoadingWindowTask?.cancel()
+        sceneLoadingWindowTask = nil
+        if sceneLoadingWindowVisible {
+            sceneLoadingWindowVisible = false
+            setSceneLoadingWindowVisible?(false)
+        }
         // Invalidate completions from presentation tasks owned by the renderer
         // whose handlers are about to be removed.
         spatialMenuPresentationGeneration &+= 1

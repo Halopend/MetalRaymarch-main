@@ -5,6 +5,10 @@ struct ScenePreparationState {
     private var pendingFrame: EvaluatedSceneFrame?
     private(set) var lastReadyFrame: EvaluatedSceneFrame?
 
+    // Once visible, never replace a stereo scene with a transparent clear
+    // just because a pipeline or an attachment is temporarily unavailable.
+    var canPresentLoadingClear: Bool { lastReadyFrame == nil }
+
     func needsStartupPipeline(for frame: EvaluatedSceneFrame) -> Bool {
         lastReadyFrame?.sceneGeneration != frame.sceneGeneration
     }

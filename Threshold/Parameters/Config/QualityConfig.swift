@@ -229,21 +229,16 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// into `ColorSchemeParams.edrHeadroom` whenever the layer is rgba16Float.
     static let visionEDRHeadroom: Float = 2.0
 
-    /// Lowest compositor Render Quality the slider / adaptive governor may reach.
-    /// Below the old 0.1 floor so the FPS-holding governor (and manual probing) can
-    /// trade more sharpness for headroom on heavy scenes.
+    /// The manual slider retains its full range. Automatic output has
+    /// a separate floor, including while spatial upscaling is unavailable.
     static let visionMinRenderQuality: Float = 0.2
+    static let visionMinAutoRenderQuality: Float = 0.6
 
-    /// Stable compositor resolution while Auto Quality varies the spatial
-    /// scaler's input. Also the initial manual Render Quality.
+    /// Initial manual quality and the upper limit on automatic compositor quality.
     static let visionDefaultRenderQuality: Float = 0.8
 
-    /// First launch only. Existing explicit preferences still decode as saved.
-    #if os(visionOS) && !targetEnvironment(simulator)
-    static let defaultAdaptiveRenderQualityEnabled = true
-    #else
+    /// Keep the fixed first-launch settings. Auto remains an explicit choice.
     static let defaultAdaptiveRenderQualityEnabled = false
-    #endif
 
     /// First-launch Smart Advance: on for every platform. A saved choice
     /// (including turning it off) still wins over this default.

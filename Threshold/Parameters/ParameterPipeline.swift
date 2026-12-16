@@ -60,6 +60,7 @@ final class ParameterPipeline: @unchecked Sendable {
     private struct State: Sendable {
         var coreStacks: [String: ParameterLayerStack] = [:]
         var formulaStacks: [String: ParameterLayerStack] = [:]
+        var pendingPower: String?
         var sceneGeneration: UInt64?
     }
 
@@ -210,6 +211,7 @@ final class ParameterPipeline: @unchecked Sendable {
             guard state.sceneGeneration != generation else { return false }
             state.coreStacks.removeAll()
             state.formulaStacks.removeAll()
+            state.pendingPower = nil
             state.sceneGeneration = generation
             return true
         }
@@ -286,6 +288,9 @@ final class ParameterPipeline: @unchecked Sendable {
                 let resolved = stack.apply(layer: layer, value: incoming, smoothingTime: effectiveSmoothTime, timestamp: timestamp)
                 let anchor = stack.baseRawValue ?? current
                 state.formulaStacks[operation.targetID] = stack
+                if fractalType == .mandelbulb, formulaIndex == 0, operation.source != .audio {
+                    state.pendingPower = stack.manualValueIsMoving ? operation.targetID : nil
+                }
                 return (resolved, anchor)
             }
             let resolved = outcome.resolved
@@ -316,6 +321,29 @@ final class ParameterPipeline: @unchecked Sendable {
         }
 
         applyCore(operation, settings: settings, layer: layer)
+    }
+
+    /// Called inside the frame's settings transaction. Resuming a drag is
+    /// unnecessary for the last slider sample to reach its selected power.
+    func advancePowerSmoothing(at timestamp: TimeInterval, settings: RenderSettings) {
+        guard let id = _state.withLock({ $0.pendingPower }) else { return }
+        guard settings.fractalType == .mandelbulb, !settings.isAnimationPlaying,
+              let last = liveValue(for: id),
+              FormulaCatalog.getParam(settings.formulaParams, index: 0) == last.resolved else {
+            // A direct edit or an animation took ownership.
+            _state.withLock { $0.pendingPower = nil }
+            return
+        }
+        let resolved = _state.withLock { state -> Float? in
+            guard var stack = state.formulaStacks[id],
+                  let value = stack.advanceManualValue(at: timestamp) else { return nil }
+            state.formulaStacks[id] = stack
+            if !stack.manualValueIsMoving { state.pendingPower = nil }
+            return value
+        }
+        guard let resolved, resolved != last.resolved else { return }
+        recordLiveValue(id, base: last.base, resolved: resolved)
+        settings.mutateFormulaParam(index: 0, value: resolved)
     }
 
     private func applyCore(_ operation: ParameterOperation, settings: RenderSettings?, layer: ParameterLayer) {
@@ -444,6 +472,7 @@ final class ParameterPipeline: @unchecked Sendable {
         _state.withLock { state in
             state.coreStacks.removeAll()
             state.formulaStacks.removeAll()
+            state.pendingPower = nil
         }
         _liveValues.withLock { $0.removeAll() }
     }
@@ -454,6 +483,7 @@ final class ParameterPipeline: @unchecked Sendable {
     func clearFormulaStacks() {
         _state.withLock { state in
             state.formulaStacks.removeAll()
+            state.pendingPower = nil
         }
         _liveValues.withLock { live in
             for id in live.keys where ParameterTargetID.parseFormulaID(id) != nil {

@@ -114,6 +114,13 @@ extension FoveatedUpscale {
         /// pipeline that never builds must not blind it for good.
         static let fallbackTransientFrames = 180
 
+        // Missing rate maps and unavailable scaler entries can also plan
+        // direct. Once this persists, give the governor control of the
+        // drawable until an actual upscale lands.
+        static let automaticFallbackFrames = 30
+        private var automaticDirectFrames = 0
+        var needsCompositorFallback: Bool { automaticDirectFrames >= Self.automaticFallbackFrames }
+
         struct Signal: Equatable {
             /// Keep this frame's GPU time out of the governor's samples.
             var transient: Bool
@@ -140,12 +147,15 @@ extension FoveatedUpscale {
                              buildRefused: Bool, automaticScale: Bool = false) -> Signal {
             let pathChanged = path != nil && path != drawn
             let scaleChanged = self.scale != nil && self.scale != scale
+            automaticDirectFrames = automaticScale && drawn == .direct
+                ? min(automaticDirectFrames + 1, Self.automaticFallbackFrames) : 0
             fallbackFrames = planned != drawn ? fallbackFrames + 1 : 0
             let standIn = fallbackFrames > 0 && fallbackFrames <= Self.fallbackTransientFrames
             path = drawn
             self.scale = scale
             let changed = pathChanged || scaleChanged
-            return Signal(transient: changed || standIn || (planTransient && !buildRefused),
+            let waiting = !needsCompositorFallback && (standIn || (planTransient && !buildRefused))
+            return Signal(transient: changed || waiting,
                           resetCostModel: pathChanged || (scaleChanged && !automaticScale), pathChanged: pathChanged)
         }
     }
@@ -208,6 +218,7 @@ final class FoveatedUpscaleDriver {
     private let ring: FoveatedUpscale.ParameterRing
     private var planner = FoveatedUpscale.PlannerState()
     private var tracker = FoveatedUpscale.PathTracker()
+    var needsCompositorFallback: Bool { landingUnavailable || tracker.needsCompositorFallback }
     private var landing: Landing?
 
     /// The last landing pipeline build failed and none has been installed

@@ -1854,12 +1854,9 @@ final class RenderSettings: @unchecked Sendable {
     /// Used to suppress gesture motion bleed-through and bias rendering for UI responsiveness.
     var isMenuInteractionActive: Bool {
         get { withLock { _isMenuInteractionActive } }
-        set { withLock {
-            // This flag also covers open sheets and hover. A sheet that's left
-            // open must not keep the compiler paused after input stops.
-            if newValue != _isMenuInteractionActive { ShaderCompilationGate.recordInteraction() }
-            _isMenuInteractionActive = newValue
-        } }
+        // Includes passive hover and sheet visibility. Actual touches and
+        // control edits are tracked separately by the compilation gate.
+        set { withLock { _isMenuInteractionActive = newValue } }
     }
     
     var activeGestureIndex: Int {

@@ -181,15 +181,14 @@ struct QualityConfigCodableTests {
         #expect(settings.resolutionScale == QualityConfig.maximumResolutionScale)
     }
 
-    @Test("Physical Vision Pro defaults to Auto Quality and preserves explicit manual settings")
+    @Test("Vision Pro starts with fixed scaling and preserves explicit Auto Quality choices")
     func visionRenderQualityDefaults() throws {
         #expect(QualityConfig.visionDefaultRenderQuality == 0.8)
         #expect(QualityConfig().renderQuality == 0.8)
-        #if os(visionOS) && !targetEnvironment(simulator)
-        #expect(QualityConfig().adaptiveRenderQualityEnabled)
-        #else
         #expect(!QualityConfig().adaptiveRenderQualityEnabled)
-        #endif
+        let automatic = try JSONDecoder().decode(QualityConfig.self,
+            from: Data(#"{"adaptiveRenderQualityEnabled":true,"renderQuality":0.6}"#.utf8))
+        #expect(automatic.adaptiveRenderQualityEnabled && automatic.renderQuality == 0.6)
         let manual = try JSONDecoder().decode(QualityConfig.self,
             from: Data(#"{"adaptiveRenderQualityEnabled":false,"visionUpscaleScale":0.75}"#.utf8))
         #expect(!manual.adaptiveRenderQualityEnabled && manual.visionUpscaleScale == 0.75)

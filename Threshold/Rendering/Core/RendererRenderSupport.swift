@@ -289,14 +289,14 @@ extension Renderer {
     /// Translates the drawable into the upscale's inputs and plans the frame.
     ///
     /// Nil means the frame is drawn by the direct pass. With the setting off
-    /// (the default) nothing but the scale is looked at. Otherwise sizes come
+    /// nothing but the scale is looked at. Otherwise sizes come
     /// from each eye's rate map layer, never from the texture, and colour
     /// lands in `colorOverride` (the convolution source, indexed by eye) when
     /// an output filter is active, depth always in the drawable.
     func prepareUpscaleFrame(drawable: LayerRenderer.Drawable, slot: Int,
                              colorOverride: MTLTexture?) -> FoveatedUpscaleDriver.Frame? {
         let automatic = adaptiveRenderQuality.automaticUpscaleScale
-        let scale = automatic ?? appModel.renderSettings.resolvedVisionUpscaleScale()
+        let scale = frameUpscaleScale
         guard FoveatedUpscale.engages(scale),
               let color = drawable.colorTextures.first, let depth = drawable.depthTextures.first else {
             foveatedUpscale.turnOff()
@@ -313,7 +313,7 @@ extension Renderer {
             layered: layerRenderer.configuration.layout == .layered,
             views: views, rateMaps: drawable.rasterizationRateMaps, scale: scale,
             qualityPinned: automatic != nil || !appModel.renderSettings.adaptiveRenderQualityEnabled)
-        inputs.automaticScale = automatic != nil
+        inputs.automaticScale = frameRequestsAutoUpscale
         if FoveatedUpscale.ineligibility(inputs) == nil {
             prepareUpscaleLandingIfNeeded(colorFormat: inputs.colorFormat, depthFormat: inputs.depthFormat)
         }
@@ -354,6 +354,12 @@ extension Renderer {
         drawableWidth: Int,
         drawableHeight: Int
     ) {
+        if let generation = frameBreakdown.sceneGeneration, generation == awaitingSceneCompletion {
+            awaitingSceneCompletion = nil
+            Task { @MainActor [appModel, renderLoopID] in
+                appModel.updateSceneLoading(generation: generation, completed: true, renderLoopID: renderLoopID)
+            }
+        }
         let shouldLogSlowFrame = consumeSlowFrameLogPermit(nowTime: nowTime, frameTimeSeconds: frameTimeSeconds)
         // Frames complete in order: everything recorded before this one was
         // drawn by the previous upscale path or scale, so it goes with the
@@ -363,8 +369,8 @@ extension Renderer {
         let autoScale = frameBreakdown.automaticUpscaleScale
         if (autoScale != nil) == (adaptiveRenderQuality.automaticUpscaleScale != nil) {
             if frameBreakdown.upscaleCostModelReset { adaptiveRenderQuality.resetCostModel() }
-            adaptiveRenderQuality.recordGPUFrame(
-                ms: gpuMs, renderQuality: autoScale ?? frameBreakdown.renderQuality,
+            adaptiveRenderQuality.recordVisionGPUFrame(
+                ms: gpuMs, renderQuality: frameBreakdown.renderQuality, automaticUpscaleScale: autoScale,
                 now: CACurrentMediaTime(),
                 transient: frameBreakdown.governorTransient
                     || (autoScale != nil && frameBreakdown.upscalePath == FoveatedUpscale.Path.direct.rawValue)
@@ -466,7 +472,9 @@ extension Renderer {
         let renderEncodeText = String(format: "%.2f", frameBreakdown.renderPathEncodeMs)
 
         let fps = frameTimeSeconds > 0 ? (1.0 / frameTimeSeconds) : 0
-        print("⚠️ Slow frame: ft=\(String(format: "%.2f", frameMs))ms fps=\(String(format: "%.1f", fps)) gpu=\(gpuText)ms cpu=\(String(format: "%.2f", cpuEncodeMs))ms wait=\(clockWaitText)ms inflight=\(inFlightWaitText)ms hand=\(handTrackingText)ms settings=\(settingsUpdateText)ms snap=\(snapshotText)ms game=\(gameStateText)ms encode=\(renderEncodeText)ms path=fragment upscale=\(frameBreakdown.upscaleDescription) rt=\(drawableWidth)x\(drawableHeight) tile=\(settingsSnapshot.tileSize) iters=\(settingsSnapshot.fractalIterations) steps=\(settingsSnapshot.maxRaySteps) views=\(viewCount)")
+        let inputScale = frameBreakdown.automaticUpscaleScale.map { String(format: "%.2f", $0) } ?? "manual"
+        let outputQuality = frameBreakdown.renderQuality.map { String(format: "%.2f", $0) } ?? "n/a"
+        print("⚠️ Slow frame: ft=\(String(format: "%.2f", frameMs))ms fps=\(String(format: "%.1f", fps)) gpu=\(gpuText)ms cpu=\(String(format: "%.2f", cpuEncodeMs))ms wait=\(clockWaitText)ms inflight=\(inFlightWaitText)ms hand=\(handTrackingText)ms settings=\(settingsUpdateText)ms snap=\(snapshotText)ms game=\(gameStateText)ms encode=\(renderEncodeText)ms path=fragment shader=\(frameBreakdown.pipelineVariant ?? "unknown") input=\(inputScale) output=\(outputQuality) upscale=\(frameBreakdown.upscaleDescription) rt=\(drawableWidth)x\(drawableHeight) tile=\(settingsSnapshot.tileSize) iters=\(settingsSnapshot.fractalIterations) steps=\(settingsSnapshot.maxRaySteps) views=\(viewCount)")
     }
 }
 

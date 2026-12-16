@@ -8,7 +8,7 @@
 //  WHY
 //  ---
 //  The visionOS renderer is created only when the immersive space opens, and
-//  its first visible frame waits for the EXACT specialized pipeline of the
+//  its first visible frame waits for a compatible pipeline of the
 //  restored scene (prepareStartupFragmentPipeline). After an install or a
 //  build bump the pipeline archive key changes, so that is a full cold Metal
 //  back-end compile. The march-guide constants baked into every main-pass
@@ -23,9 +23,9 @@
 //  `mainPassConstants`, same vertex descriptor and sample count, and the
 //  layer's color/depth formats and view count (recorded from the last real
 //  LayerRenderer, else predicted from ContentStageConfiguration) — through
-//  the process-wide shared `PipelineBinaryArchive`. When the renderer asks for
-//  that pipeline it either waits on the archive lock behind this compile and
-//  then hits the captured binary, or hits it straight away. A mismatch (scene
+//  the process-wide shared `PipelineBinaryArchive`. The renderer adopts matching
+//  pipeline objects directly, even while compilation is paused for input.
+//  The archive covers later launches. A mismatch (scene
 //  changed in the launch window, or a wrong first-install format guess) costs
 //  the wasted background compile, plus a wait if the renderer starts while it
 //  is still in flight; the renderer then compiles as before.
@@ -46,6 +46,25 @@ import Synchronization
 enum CompositorPipelinePrewarm {
     private static let didStart = Atomic<Bool>(false)
     private static let rendererStarted = Atomic<Bool>(false)
+
+    // Only the opening scene and its live variant. Retain the finished
+    // objects so a tap to enter immersion never needs to recreate a PSO.
+    private struct Prepared: Sendable {
+        let target: CompositorRenderTarget
+        let pipeline: MTLRenderPipelineState
+    }
+    private static let prepared = Mutex<[String: Prepared]>([:])
+
+    static func takePreparedPipelines(for layer: LayerRenderer) -> [String: MTLRenderPipelineState] {
+        let target = CompositorRenderTarget(layerRenderer: layer)
+        let device = layer.device
+        return prepared.withLock { entries in
+            defer { entries.removeAll() }
+            return entries.compactMapValues {
+                $0.target == target && $0.pipeline.device === device ? $0.pipeline : nil
+            }
+        }
+    }
 
     private enum DefaultsKey {
         static let renderTarget = "compositorPrewarm.renderTarget"
@@ -134,11 +153,17 @@ enum CompositorPipelinePrewarm {
 
         if settings.shaderBinding == nil, settings.fractalType != .custom {
             let identity = FragmentPipelineIdentity.mainPass(for: settings)
-            timed("scene pipeline \(identity.cacheKey)") {
-                try Renderer.buildSpecializedPipeline(
-                    device: device, target: target, rasterSampleCount: sampleCount,
-                    mtlVertexDescriptor: vertexDescriptor, identity: identity, archive: archive)
+            func warm(_ variant: FragmentPipelineIdentity) {
+                let key = variant.cacheKey
+                timed("scene pipeline \(key)") {
+                    let pipeline = try Renderer.buildSpecializedPipeline(
+                        device: device, target: target, rasterSampleCount: sampleCount,
+                        mtlVertexDescriptor: vertexDescriptor, identity: variant, archive: archive)
+                    prepared.withLock { $0[key] = Prepared(target: target, pipeline: pipeline) }
+                    return pipeline
+                }
             }
+            warm(identity)
             // Persist now: a kill during onboarding should not lose the compile.
             serializeIfStillAlone(archive)
 
@@ -162,12 +187,7 @@ enum CompositorPipelinePrewarm {
             // Startup still takes priority. Use any remaining quiet launch
             // time to make the first drag a binary archive hit as well.
             if shouldContinue {
-                let interactive = identity.interactive
-                timed("interactive pipeline \(interactive.cacheKey)") {
-                    try Renderer.buildSpecializedPipeline(
-                        device: device, target: target, rasterSampleCount: sampleCount,
-                        mtlVertexDescriptor: vertexDescriptor, identity: interactive, archive: archive)
-                }
+                warm(identity.interactive)
                 serializeIfStillAlone(archive)
             }
         } else if deviceKnownToMatch, let formula,
