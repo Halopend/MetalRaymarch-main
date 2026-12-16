@@ -3,6 +3,91 @@ import os
 import simd
 import Synchronization
 
+/// Shared by the compositor and detached compiler tasks. Only input state
+/// lives behind the mutex. Never hold it across a call to Metal or an await.
+enum ShaderCompilationGate {
+    struct Deferred: Error {}
+
+    static let editLifetime: TimeInterval = 20
+
+    struct State {
+        private var held: Set<ObjectIdentifier> = []
+        private var lastInput: TimeInterval = -.infinity
+
+        mutating func record(at time: TimeInterval) {
+            lastInput = max(lastInput, time)
+        }
+
+        mutating func setHeld(_ value: Bool, by owner: ObjectIdentifier, at time: TimeInterval) {
+            if value {
+                held.insert(owner)
+            } else if held.remove(owner) != nil {
+                record(at: time)
+            }
+        }
+
+        func isInteracting(at time: TimeInterval) -> Bool {
+            !held.isEmpty || time - lastInput < 2
+        }
+
+        func hasRecentInput(at time: TimeInterval) -> Bool {
+            !held.isEmpty || time - lastInput < ShaderCompilationGate.editLifetime
+        }
+    }
+
+    #if os(visionOS)
+    private static let state = Mutex(State())
+
+    /// Keep a stationary drag or held key active until release or cancellation.
+    static func setHeld(_ held: Bool, by owner: ObjectIdentifier) {
+        state.withLock { $0.setHeld(held, by: owner, at: ProcessInfo.processInfo.systemUptime) }
+    }
+    #endif
+
+    /// A pulse suits gestures sampled every frame. Losing hand tracking or
+    /// pausing the renderer cannot strand an in-progress gesture indefinitely.
+    static func recordInteraction() {
+        #if os(visionOS)
+        state.withLock { $0.record(at: ProcessInfo.processInfo.systemUptime) }
+        #endif
+    }
+
+    static var isInteracting: Bool {
+        #if os(visionOS)
+        state.withLock { $0.isInteracting(at: ProcessInfo.processInfo.systemUptime) }
+        #else
+        false
+        #endif
+    }
+
+    static var canCompile: Bool { !isInteracting }
+
+    static var hasRecentInput: Bool {
+        #if os(visionOS)
+        state.withLock { $0.hasRecentInput(at: ProcessInfo.processInfo.systemUptime) }
+        #else
+        false
+        #endif
+    }
+
+    /// Recheck when work reaches the compiler, even if the queue was idle
+    /// at submission. A build already submitted to Metal cannot be suspended.
+    static func checkAdmission() throws {
+        if !canCompile { throw Deferred() }
+    }
+
+    // Return on the caller's actor so the last check isn't followed by a
+    // potentially long queue hop before dispatching the Metal work.
+    static func waitUntilIdle(isolation: isolated (any Actor)? = #isolation) async throws {
+        #if os(visionOS)
+        while !canCompile {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try Task.checkCancellation()
+        #endif
+    }
+}
+
 /// Recursive lock built on `os_unfair_lock`: a few nanoseconds uncontended, and
 /// a waiting render thread donates its priority to the holder (NSRecursiveLock
 /// does neither). Frame evaluation nests hundreds of acquisitions per frame.
@@ -1769,7 +1854,12 @@ final class RenderSettings: @unchecked Sendable {
     /// Used to suppress gesture motion bleed-through and bias rendering for UI responsiveness.
     var isMenuInteractionActive: Bool {
         get { withLock { _isMenuInteractionActive } }
-        set { withLock { _isMenuInteractionActive = newValue } }
+        set { withLock {
+            // This flag also covers open sheets and hover. A sheet that's left
+            // open must not keep the compiler paused after input stops.
+            if newValue != _isMenuInteractionActive { ShaderCompilationGate.recordInteraction() }
+            _isMenuInteractionActive = newValue
+        } }
     }
     
     var activeGestureIndex: Int {
@@ -2480,7 +2570,10 @@ final class RenderSettings: @unchecked Sendable {
     /// Set internally by the geometry state machine in `interpolateToTargets`.
     var isGeometryGestureActive: Bool {
         get { withLock { dynamics.isGeometryGestureActive } }
-        set { withLock { dynamics.isGeometryGestureActive = newValue } }
+        set { withLock {
+            if newValue || dynamics.isGeometryGestureActive { ShaderCompilationGate.recordInteraction() }
+            dynamics.isGeometryGestureActive = newValue
+        } }
     }
     
     /// Update color scheme transitions and animation time. Call once per frame.
@@ -2877,7 +2970,7 @@ final class RenderSettings: @unchecked Sendable {
             let now = ProcessInfo.processInfo.systemUptime
             #if os(visionOS)
             // Leave room for pauses between hand gestures without rebaking.
-            let active = recentControls.active(at: now, lifetime: 20)
+            let active = recentControls.active(at: now, lifetime: ShaderCompilationGate.editLifetime)
             #else
             let active = recentControls.active(at: now)
             #endif
@@ -2886,8 +2979,9 @@ final class RenderSettings: @unchecked Sendable {
                 slots[id] = authored.space.warpStack.firstIndex { $0.id == id }
             }
             return RenderSettingsSnapshot(
-                deferLiteralBuild: _isMenuInteractionActive || dynamics.isGeometryGestureActive
-                        || dynamics.isViewRotating || recentControls.isInteracting(at: now),
+                deferLiteralBuild: ShaderCompilationGate.isInteracting || _isMenuInteractionActive
+                    || dynamics.isGeometryGestureActive || dynamics.isViewRotating
+                    || recentControls.isInteracting(at: now),
                 shaderParameterDrivers: ShaderParameterDrivers(
                     recentControls: active,
                     recentWarpSlots: slots,
@@ -3083,13 +3177,15 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     func setViewMovement(_ movement: ViewMovement) {
+        ShaderCompilationGate.recordInteraction()
         withLock { dynamics.viewMovement = movement }
     }
 
     /// Compose in screen space against the current renderer pose, even if a
     /// grab, orbit or keyframe has moved it since the last control refresh.
     func rotateView(by delta: simd_quatf, mode: OrbitMode = .origin) -> simd_quatf {
-        withLock {
+        ShaderCompilationGate.recordInteraction()
+        return withLock {
             dynamics.isViewRotating = true
             dynamics.sceneTransitionActive = false
             if mode == .inPlace {
@@ -3121,6 +3217,7 @@ final class RenderSettings: @unchecked Sendable {
     }
 
     func endViewRotation() {
+        ShaderCompilationGate.recordInteraction()
         withLock { dynamics.isViewRotating = false }
     }
 
@@ -3378,6 +3475,7 @@ final class RenderSettings: @unchecked Sendable {
     private var recentControls = RecentShaderControls()
 
     func recordControlEdit(_ control: ShaderControl) {
+        ShaderCompilationGate.recordInteraction()
         withLock { recentControls.touch(control, at: ProcessInfo.processInfo.systemUptime) }
     }
     /// Targets whose music "center of variation" the user just reset manually

@@ -64,6 +64,9 @@ final class MarchGuide {
     private let eyeCapacity: Int
     /// Compiled off the render thread; reads stay off until it lands.
     private let reducePipelineSlot = OSAllocatedUnfairLock<MTLComputePipelineState?>(uncheckedState: nil)
+    #if os(visionOS)
+    private var reduceTask: Task<Void, Never>?
+    #endif
     private var buffers: [MTLBuffer] = []
     private var writeIndex = 0
     private var sideX = 0
@@ -85,13 +88,34 @@ final class MarchGuide {
         self.device = device
         supportsNonUniformThreadgroups = device.supportsFamily(.apple4) || device.supportsFamily(.mac2)
         self.eyeCapacity = max(1, eyeCount)
+        #if os(visionOS)
+        // A guide can start cold. Delay its one-time reduction pipeline rather
+        // than permanently losing warm starts if a gesture overlaps setup.
+        reduceTask = Task.detached(priority: .utility) { [reducePipelineSlot] in
+            do {
+                try await ShaderCompilationGate.waitUntilIdle()
+                guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
+                      let function = library.makeFunction(name: "marchGuideReduce") else { return }
+                try await ShaderCompilationGate.waitUntilIdle()
+                let pipeline = try await device.makeComputePipelineState(function: function)
+                reducePipelineSlot.withLockUnchecked { $0 = pipeline }
+            } catch {
+                // The guide already leaves reads off until a pipeline is ready.
+            }
+        }
+        #else
         DispatchQueue.global(qos: .utility).async { [reducePipelineSlot] in
             guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
                   let function = library.makeFunction(name: "marchGuideReduce"),
                   let pipeline = try? device.makeComputePipelineState(function: function) else { return }
             reducePipelineSlot.withLockUnchecked { $0 = pipeline }
         }
+        #endif
     }
+
+    #if os(visionOS)
+    deinit { reduceTask?.cancel() }
+    #endif
 
     /// Pipelines call this so their entry point takes the guide buffers; every
     /// pass drawn with such a pipeline must go through `bind`.

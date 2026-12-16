@@ -36,11 +36,15 @@ extension Renderer {
         screenshotUniformBuffer?.label = "Screenshot Uniforms"
 
         do {
+            try await ShaderCompilationGate.waitUntilIdle()
+            guard !hasStopped else { return }
             guard let library = Renderer.bundledDefaultLibrary(device: device) else {
                 if RENDERER_DEBUG { print("⚠️ Failed to load default Metal library for screenshot setup") }
                 return
             }
             let vertexFunction = library.makeFunction(name: "screenshotVertexShader")
+            try await ShaderCompilationGate.waitUntilIdle()
+            guard !hasStopped else { return }
             let fragmentFunction = try await library.makeFunction(
                 name: "fragmentShader",
                 constantValues: MTLFunctionConstantValues()
@@ -56,6 +60,8 @@ extension Renderer {
             let mtlVertexDescriptor = Renderer.buildMetalVertexDescriptor()
             pipelineDescriptor.vertexDescriptor = mtlVertexDescriptor
 
+            try await ShaderCompilationGate.waitUntilIdle()
+            guard !hasStopped else { return }
             let pipeline: MTLRenderPipelineState = try await withCheckedThrowingContinuation { continuation in
                 // Pipeline compilation can take long enough to starve the
                 // compositor when performed synchronously on the Renderer

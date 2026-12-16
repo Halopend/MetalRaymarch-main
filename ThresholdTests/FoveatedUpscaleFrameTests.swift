@@ -338,6 +338,45 @@ struct FoveatedUpscaleFrameTests {
                                     colorFormat: rig.format, depthFormat: .depth32Float))
     }
 
+    @Test("One MetalFX scaler pair matches separately sized stereo colour and depth at 30–80%")
+    func adaptiveInputRegion() async throws {
+        guard let rig = try await FoveatedUpscaleTests.rig(.bgra8Unorm_srgb) else { return }
+        let map = try rig.map(quality: 1)
+        var inputs = Self.inputs(rig, maps: [map], scale: 0.5)
+        inputs.qualityPinned = true
+        inputs.automaticScale = true
+        let eyes = rig.eyes()
+        let driver = FoveatedUpscaleDriver(device: rig.device, slotCount: 2)
+        Self.installLanding(rig, on: driver)
+        let drawable = try rig.drawable()
+        let reference = try rig.drawable()
+        _ = try await Self.frame(rig, driver: driver, inputs: inputs, eyes: eyes, drawable: drawable)
+        try await Self.waitForEntry(driver)
+        let key = try #require(driver.upscaler.readyEntries.first?.key)
+        let entry = try #require(driver.upscaler.entry(for: key))
+        for scale in [Float(0.8), 0.3, 0.57] {
+            inputs.scale = scale
+            let result = try await Self.frame(rig, driver: driver, inputs: inputs, eyes: eyes, drawable: drawable)
+            let frame = try #require(result.frame)
+            #expect(result.encoded == .landed && frame.entry === entry)
+            #expect(frame.plan.buildRequest == nil)
+            var fixed = inputs
+            fixed.automaticScale = false
+            let expected = try rig.plan(fixed, outputSize: key.outputSize)
+            #expect(frame.plan.path == expected.plan.path && frame.plan.factor == expected.plan.factor)
+            let clear = rig.clear(passthrough: false)
+            try await rig.renderUpscaled(plan: expected.plan, entry: expected.entry, inputs: fixed,
+                eyes: eyes, sceneClear: clear,
+                landings: [.init(plan: expected.plan, drawable: reference, clearColor: clear)])
+            let actual = try await rig.read(drawable, inputs: inputs)
+            let target = try await rig.read(reference, inputs: fixed)
+            for eye in 0..<2 {
+                #expect(actual[eye].depth == target[eye].depth)
+                #expect(FoveatedUpscaleTests.psnr(actual[eye].color, target[eye].color) > 40)
+            }
+        }
+    }
+
     @Test("The driver's frame is the production chain's frame, pixel for pixel, from a cold start through the build to a steady path",
           arguments: FoveatedUpscaleTests.formats)
     func driverFrame(format: MTLPixelFormat) async throws {

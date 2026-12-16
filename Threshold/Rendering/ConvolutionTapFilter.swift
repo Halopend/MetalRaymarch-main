@@ -61,6 +61,7 @@ final class PostPassPipeline: Sendable {
 
     static func build(device: MTLDevice, format: MTLPixelFormat, fragment name: String,
                       archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
+        try ShaderCompilationGate.checkAdmission()
         guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
               let vertex = library.makeFunction(name: "macBlitVertex"),
               let fragment = library.makeFunction(name: name) else {
@@ -73,6 +74,7 @@ final class PostPassPipeline: Sendable {
         descriptor.fragmentFunction = fragment
         descriptor.colorAttachments[0].pixelFormat = format
         if let archive { return try archive.makeRenderPipeline(device: device, descriptor: descriptor) }
+        try ShaderCompilationGate.checkAdmission()
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
@@ -84,7 +86,8 @@ final class PostPassPipeline: Sendable {
         var shouldBuild = false
         let ready = builds.withLock { state -> MTLRenderPipelineState? in
             if let pipeline = state.ready[format] { return pipeline }
-            if !state.building.contains(format), now >= state.retryAfter[format, default: 0] {
+            if !state.building.contains(format), now >= state.retryAfter[format, default: 0],
+               ShaderCompilationGate.canCompile {
                 state.building.insert(format)
                 shouldBuild = true
             }
@@ -92,8 +95,16 @@ final class PostPassPipeline: Sendable {
         }
         if shouldBuild {
             Task.detached(priority: .utility) { [self] in
-                let pipeline = try? Self.build(device: device, format: format, fragment: fragment,
-                                               archive: await archive?.value)
+                let pipeline: MTLRenderPipelineState?
+                do {
+                    pipeline = try Self.build(device: device, format: format, fragment: fragment,
+                                              archive: await archive?.value)
+                } catch is ShaderCompilationGate.Deferred {
+                    builds.withLock { state in _ = state.building.remove(format) }
+                    return
+                } catch {
+                    pipeline = nil
+                }
                 builds.withLock { state in
                     state.building.remove(format)
                     if let pipeline {

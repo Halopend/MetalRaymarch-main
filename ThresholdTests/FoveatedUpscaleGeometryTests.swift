@@ -172,10 +172,31 @@ struct FoveatedUpscaleGeometryTests {
         #expect(key.isTrueUpscale)
         // 128 at 0.98: I + pad = 129 exceeds the output, so no scaler.
         #expect(!Self.key(Size(width: 128, height: 128), scale: 0.98).isTrueUpscale)
-        // The scale is held to 0.33...1 whatever is passed (round(0.33 · 1024) = 338).
-        #expect(Self.key(Size(width: 1024, height: 1024), scale: 0.1).contentSize == Size(width: 338, height: 338))
+        // Automatic input regions can be as small as 30% per axis.
+        #expect(Self.key(Size(width: 1024, height: 1024), scale: 0.1).contentSize == Size(width: 307, height: 307))
         #expect(Self.key(Size(width: 1024, height: 1024), scale: .nan).contentSize == Size(width: 1024, height: 1024))
         #expect(Self.key(Size(width: 1, height: 1), scale: 0.5).contentSize == Size(width: 1, height: 1))
+    }
+
+    @Test("Automatic input changes reuse the same stereo allocation and reconstruction factor")
+    func automaticScaling() throws {
+        let map = try Self.layeredMap(Self.device())
+        var inputs = Self.inputs(map, physical: [Size(width: 900, height: 800), Size(width: 890, height: 808)])
+        inputs.qualityPinned = true
+        inputs.automaticScale = true
+        var pool = SimulatedPool()
+        for _ in 0..<pool.buildFrames { _ = pool.frame(inputs) }
+        let key = try #require(pool.ready.first?.key)
+        #expect(key.contentSize == FoveatedUpscale.contentSize(outputSize: key.outputSize, scale: 0.8))
+        for scale in [Float(0.3), 0.57, 0.8, 0.31, 0.7] {
+            inputs.scale = scale
+            let plan = pool.frame(inputs)
+            #expect(plan.path == .spatial && plan.entry == key)
+            #expect(plan.factorDenominator == FoveatedUpscale.contentSize(outputSize: key.outputSize, scale: scale))
+            #expect(plan.eyes.allSatisfy { $0.shadedSize.fits(in: key.lowResolutionSize) })
+            #expect(plan.buildRequest == nil && plan.evictions.isEmpty)
+        }
+        #expect(pool.builds == 1)
     }
 
     @Test("Byte estimate counts low-res colour and depth plus the output for every view")

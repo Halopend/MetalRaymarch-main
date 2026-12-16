@@ -18,7 +18,8 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     // === Get fractal type and parameters ===
     int fractalType = SCENE_PARAM(uniforms, fractalType);
     float quality = 1.0;
-    int lodIterations = max(int(SCENE_PARAM(uniforms, fractalIterations)), 2);
+    int primaryIterations = int(SCENE_PARAM(uniforms, fractalIterations));
+    int lodIterations = FC_LIVE_ITERATIONS_ON ? primaryIterations : max(primaryIterations, 2);
     int maxSteps = SCENE_PARAM(uniforms, maxRaySteps);
     // Frame-uniform march toggles, baked per scene pipeline when defined.
     const bool smartAdvance = is_function_constant_defined(FC_SMART_ADVANCE)
@@ -181,7 +182,6 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             float sunDiffuseScale = SCENE_PARAM(uniforms, precomputedLighting).sunDiffuseScale;
             float lightIntensity = SCENE_PARAM(uniforms, precomputedLighting).lightIntensity;
 
-            int shadowIterations = ReducedSecondaryIterations(lodIterations, fractalType, true);
             // Shadow marches are skipped when their result is multiplied by an
             // EXACT zero in ShadeSurface: shaSpot only ever scales terms
             // proportional to bri = quantizeCelLight(max(dot(spot,nor),0)/attenPow
@@ -193,8 +193,8 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             // spatially coherent, so whole waves drop the 2×3-step march.
             bool needSpotShadow = needsLightShadow(spot, nor, SCENE_PARAM(uniforms, precomputedLighting).lightIntensity);
             bool needSunShadow = needsLightShadow(sunDir, nor, SCENE_PARAM(uniforms, precomputedLighting).sunDiffuseScale);
-            half shaSpot = (benchAblate == 12 || !needSpotShadow) ? half(1.0h) : half(Shadow(p, spot, quality, fractalParams, shadowIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), SCENE_PARAM(uniforms, shadowsEnabled) != 0));
-            half shaSun = (benchAblate == 12 || !needSunShadow) ? half(1.0h) : half(Shadow(p, sunDir, quality, fractalParams, shadowIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), SCENE_PARAM(uniforms, shadowsEnabled) != 0));
+            half shaSpot = (benchAblate == 12 || !needSpotShadow) ? half(1.0h) : half(Shadow(p, spot, quality, fractalParams, lodIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), SCENE_PARAM(uniforms, shadowsEnabled) != 0));
+            half shaSun = (benchAblate == 12 || !needSunShadow) ? half(1.0h) : half(Shadow(p, sunDir, quality, fractalParams, lodIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), SCENE_PARAM(uniforms, shadowsEnabled) != 0));
 
             col = (benchAblate == 11) ? half3(0.6h, 0.6h, 0.6h) : baseColor;
 

@@ -67,6 +67,18 @@ struct ShaderParameterDrivers: Equatable, Sendable {
     var fractalType = FractalModelType.mandelbox
     var formulaBinding: UUID?
     var geometryBindings: FormulaGeometryBindings?
+
+    /// These numeric values are function constants only on a settled shader.
+    /// A keyframe or music driver must not spawn a new specialization per tick.
+    var drivesSpecialization: Bool {
+        let bulb = FormulaCatalog.bakesMandelbulbPower(fractalType)
+        if playing && (keyframeChannels.contains(.iterations) || (bulb && animatedFormulaCount > 0)) { return true }
+        if bulb && cycleSlots.contains(0) { return true }
+        return mappings.contains { mapping in
+            guard isolatedMapping.map({ $0 == mapping.id }) ?? mapping.isEnabled else { return false }
+            return mapping.target == .iterations || (bulb && mapping.target == .formulaParam0)
+        }
+    }
 }
 
 /// Immutable GPU resources retained by the scene snapshot that selected them.
@@ -204,6 +216,20 @@ struct RenderSettingsSnapshot: Sendable {
 }
 
 extension RenderSettingsSnapshot {
+    var geometryIterations: Int {
+        max(0, fractalIterations + Int(self.deIterationMismatch.rounded()))
+    }
+
+    /// The settled Mandelbulb pipeline snaps near-integer powers. Its live
+    /// counterparts and the march guide must see precisely the same geometry.
+    func applyCompositorGeometry(to eye: inout Uniforms) {
+        eye.fractalIterations = Int32(geometryIterations)
+        if let power = FormulaCatalog.specializedMandelbulbPower(fractalType: self.fractalType,
+                                                                formulaParams: self.formulaParams) {
+            eye.formulaParams.params.0 = Float(power)
+        }
+    }
+
     /// Bounding shape (sphere, model space) used by the march. 0 disables it.
     /// When enabled, rays that miss the sphere skip the march — bounding the
     /// visible fractal to the shape. The radius is user-set (Bounding Shape
@@ -235,17 +261,48 @@ extension RenderSettingsSnapshot {
     }
 }
 
+/// The interaction gate includes the brief quiet period after release.
+/// Numeric edits then stay live until the recent-controls window expires.
+enum CompositorShaderStage: String, Sendable {
+    case interactive, balanced, settled
+
+    static func requested(interacting: Bool, recentEdits: Bool) -> Self {
+        if interacting { return .interactive }
+        return recentEdits ? .balanced : .settled
+    }
+
+    /// Only read already-built variants during interaction. A fallback must
+    /// match the current settings at its own level of specialization.
+    var preference: [Self] {
+        switch self {
+        case .interactive: [.interactive, .balanced, .settled]
+        case .balanced: [.balanced, .interactive, .settled]
+        case .settled: [.settled, .balanced, .interactive]
+        }
+    }
+
+    /// Don't enqueue work for transient slider values. A settled scene warms
+    /// both live variants before attempting optional parameter literals.
+    var buildOrder: [Self] {
+        switch self {
+        case .interactive: []
+        case .balanced: [.balanced, .interactive]
+        case .settled: [.settled, .interactive, .balanced]
+        }
+    }
+}
+
 /// One value owns every fragment specialization decision: cache identity,
 /// fast-path equality, prewarm fallback, and Metal constants cannot drift apart.
 struct FragmentPipelineIdentity: Equatable, Sendable {
     /// The identity the compositor renderer draws a frame with. Shared with
     /// the visionOS launch prewarm so both build the same cache key.
     static func mainPass(for settings: RenderSettingsSnapshot) -> FragmentPipelineIdentity {
-        let iterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
-        return FragmentPipelineIdentity(settings: settings, iterations: iterations,
+        FragmentPipelineIdentity(settings: settings, iterations: settings.geometryIterations,
                                         neon: settings.colorSchemeParams.neonIntensity > 0)
     }
 
+    private(set) var stage: CompositorShaderStage = .settled
     var shaderHash: String?
     var fractalType: Int32
     var iterations: Int32
@@ -339,12 +396,41 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         return copy
     }
 
+    /// Canonicalize omitted constants too, so identity equality, cache keys
+    /// and the actual Metal function all agree about what remains live.
+    func variant(_ stage: CompositorShaderStage) -> Self {
+        guard stage != .settled else { return self }
+        var result = self
+        result.stage = stage
+        result.iterations = 0
+        result.shadowIterations = 0
+        result.qualityMode = 0
+        result.power = nil
+        if stage == .interactive {
+            result.neon = false
+            result.bubble = false
+            result.spaceWarp = false
+            result.warpTypeMask = nil
+            result.scenePrimitives = nil
+            result.bubbleSphere = nil
+            result.smartAdvance = nil
+            result.hands = nil
+            result.sphereProjection = nil
+            result.shadows = nil
+        }
+        return result
+    }
+
+    var interactive: Self { variant(.interactive) }
+
     private var suffix: String {
         "_Q\(qualityMode)_SI\(shadowIterations)" + (power.map { "_P\($0)" } ?? "")
             + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
     }
 
     var cacheKey: String {
+        let prefix = shaderHash.map { "CX\($0)_" } ?? ""
+        if stage == .interactive { return prefix + "FT\(fractalType)_interactive" }
         var features = "_B\(bubble ? 1 : 0)_SW\(spaceWarp ? 1 : 0)"
         if let hands { features += "_HF\(hands ? 1 : 0)" }
         if let sphereProjection { features += "_SP\(sphereProjection ? 1 : 0)" }
@@ -352,8 +438,11 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         if let scenePrimitives { features += "_PR\(scenePrimitives ? 1 : 0)" }
         if bubbleSphere == true { features += "_BS1" }
         if let smartAdvance { features += "_SA\(smartAdvance ? 1 : 0)" }
+        if stage == .balanced {
+            let mask = warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? ""
+            return prefix + "FT\(fractalType)_balanced" + features + "_N\(neon ? 1 : 0)" + mask
+        }
         // Secondary iteration count is derived from type and primary count.
-        let prefix = shaderHash.map { "CX\($0)_" } ?? ""
         return prefix + "FT\(fractalType)_FI\(iterations)" + features
             + "_N\(neon ? 1 : 0)" + suffix
     }
@@ -368,11 +457,16 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
             guard var value else { return }
             constants.setConstantValue(&value, type: .bool, index: index.rawValue)
         }
-        integer(iterations, .FCIndexFractalIterations)
-        integer(shadowIterations, .FCIndexShadowIterations)
         integer(fractalType, .FCIndexFractalType)
-        integer(qualityMode, .FCIndexQualityMode)
-        if let power { integer(power, .FCIndexMandelbulbPower) }
+        if stage == .settled {
+            integer(iterations, .FCIndexFractalIterations)
+            integer(shadowIterations, .FCIndexShadowIterations)
+            integer(qualityMode, .FCIndexQualityMode)
+            if let power { integer(power, .FCIndexMandelbulbPower) }
+        } else {
+            boolean(true, .FCIndexLiveIterations)
+            if stage == .interactive { return constants }
+        }
         if let warpTypeMask { integer(warpTypeMask, .FCIndexWarpTypeMask) }
         boolean(neon, .FCIndexNeonModeEnabled)
         boolean(bubble, .FCIndexSafetyBubbleEnabled)

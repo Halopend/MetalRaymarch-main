@@ -179,7 +179,7 @@ actor CustomShaderCompiler {
             statistics.coalescedRequests += 1
             return try await pending.task.value
         }
-        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, profile: profile, surface: surface)
+        let profile = self.profile
         let device = self.device
         let compileOverride = self.compileOverride
         let formulaName = fractal?.name ?? spaceWarp?.name ?? surface?.name ?? "effect"
@@ -187,6 +187,11 @@ actor CustomShaderCompiler {
         // An unstructured task is shared by all waiters. Cancelling a browse
         // prewarm must not cancel the same compile needed by scene activation.
         let task = Task<MTLLibrary, Error> {
+            // Register the shared request before suspending, so additional
+            // callers waiting through a gesture don't queue duplicate builds.
+            try await ShaderCompilationGate.waitUntilIdle()
+            let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, profile: profile, surface: surface)
+            try await ShaderCompilationGate.waitUntilIdle()
             do {
                 if let compileOverride { return try await compileOverride(source) }
                 let options = MTLCompileOptions()

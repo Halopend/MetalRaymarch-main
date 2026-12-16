@@ -17,9 +17,9 @@
 //  while the texture (T) keeps its maximum size. Every size here derives from
 //  P; T only caps the reconstruction target.
 //
-//  Vocabulary: an ENTRY is one set of GPU resources with output size O,
-//  low-res content size I = round(scale · O) and an exact per-axis factor
-//  k = O / I. Low-res textures are I + `pad` texels.
+//  An entry holds an output of size O and capacity for round(maxScale · O)
+//  input pixels plus padding. Auto Quality varies the input region I within
+//  that capacity. The exact per-axis factor for the frame is k = O / I.
 //
 
 import Foundation
@@ -74,7 +74,7 @@ enum FoveatedUpscale {
     /// extra passes.
     static let engageBelowScale: Float = 0.985
     /// Smallest scale the planner uses whatever it is handed.
-    static let minimumScale: Float = QualityConfig.visionMinUpscaleScale
+    static let minimumScale: Float = QualityConfig.visionAutoUpscaleRange.lowerBound
     /// The shader parameters hold one element per eye.
     static let maximumViewCount = 2
     /// Clip-space depth the direction basis is built at. Directions do not
@@ -145,9 +145,11 @@ enum FoveatedUpscale {
         var layered: Bool
         var colorFormat: MTLPixelFormat
         var depthFormat: MTLPixelFormat
-        /// Render Quality does not move by itself (Auto Quality is off), so
-        /// the output is sized to the physical size, not to a bucket above it.
+        /// Stable compositor resolution allows tighter output sizing.
         var qualityPinned = false
+        /// Reserve capacity once at the automatic ceiling. All automatic
+        /// steps then reuse the same textures and MetalFX objects.
+        var automaticScale = false
 
         var viewCount: Int { eyes.count }
 
@@ -275,7 +277,7 @@ enum FoveatedUpscale {
     struct EntryKey: Hashable, Sendable {
         /// O.
         var outputSize: Size
-        /// I: the low-res content the scaler stretches over the whole output.
+        /// Maximum input content size. A frame may use a smaller region.
         var contentSize: Size
         var colorFormat: MTLPixelFormat
         var depthFormat: MTLPixelFormat
@@ -557,6 +559,7 @@ enum FoveatedUpscale {
         }
 
         let scale = effectiveScale(inputs.scale)
+        let capacity = inputs.automaticScale ? QualityConfig.visionAutoUpscaleRange.upperBound : scale
         let maximumPhysicalSize = inputs.maximumPhysicalSize
 
         if let wanted = state.wantedOutputSize,
@@ -569,10 +572,10 @@ enum FoveatedUpscale {
             state.stableFrames = 0
         }
         let wantedSize = state.wantedOutputSize ?? inputs.textureSize
-        let fitted = fittedOutputSize(wantedSize, scale: scale, colorFormat: inputs.colorFormat,
+        let fitted = fittedOutputSize(wantedSize, scale: capacity, colorFormat: inputs.colorFormat,
                                       depthFormat: inputs.depthFormat, viewCount: inputs.viewCount,
                                       budgetBytes: budgetBytes)
-        let wantedKey = entryKey(outputSize: fitted, scale: scale, colorFormat: inputs.colorFormat,
+        let wantedKey = entryKey(outputSize: fitted, scale: capacity, colorFormat: inputs.colorFormat,
                                  depthFormat: inputs.depthFormat, viewCount: inputs.viewCount)
 
         // Entries of another drawable (format, view count, or larger than the
@@ -600,7 +603,15 @@ enum FoveatedUpscale {
             }
         }
 
-        let selection = select(ready: usableEntries, maximumPhysicalSize: maximumPhysicalSize, scale: scale)
+        var selection = select(ready: usableEntries, maximumPhysicalSize: maximumPhysicalSize, scale: capacity)
+        if inputs.automaticScale, let entry = selection.entry {
+            // MetalFX stretches this region to the whole output. Apply the
+            // same ratio to the ray mapping, depth and alpha. A smaller
+            // bilinear stand-in cannot take more than its actual capacity.
+            let content = contentSize(outputSize: selection.numerator, scale: scale)
+            selection.denominator = Size(width: min(content.width, entry.contentSize.width),
+                                         height: min(content.height, entry.contentSize.height))
+        }
 
         var buildRequest: EntryKey?
         if !wantedIsReady, building != wantedKey, usableEntries.isEmpty || state.stableFrames >= debounceFrames {

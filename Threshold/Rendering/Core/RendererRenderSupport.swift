@@ -295,9 +295,8 @@ extension Renderer {
     /// an output filter is active, depth always in the drawable.
     func prepareUpscaleFrame(drawable: LayerRenderer.Drawable, slot: Int,
                              colorOverride: MTLTexture?) -> FoveatedUpscaleDriver.Frame? {
-        // The stored setting, or THRESHOLD_VISION_UPSCALE when it is set;
-        // off, whatever either says, while a benchmark sweep runs.
-        let scale = appModel.renderSettings.resolvedVisionUpscaleScale()
+        let automatic = adaptiveRenderQuality.automaticUpscaleScale
+        let scale = automatic ?? appModel.renderSettings.resolvedVisionUpscaleScale()
         guard FoveatedUpscale.engages(scale),
               let color = drawable.colorTextures.first, let depth = drawable.depthTextures.first else {
             foveatedUpscale.turnOff()
@@ -308,12 +307,13 @@ extension Renderer {
                                        textureIndex: view.textureMap.textureIndex,
                                        sliceIndex: view.textureMap.sliceIndex)
         }
-        let inputs = FoveatedUpscale.inputs(
+        var inputs = FoveatedUpscale.inputs(
             textureSize: .init(width: color.width, height: color.height),
             colorFormat: color.pixelFormat, depthFormat: depth.pixelFormat,
             layered: layerRenderer.configuration.layout == .layered,
             views: views, rateMaps: drawable.rasterizationRateMaps, scale: scale,
-            qualityPinned: !appModel.renderSettings.adaptiveRenderQualityEnabled)
+            qualityPinned: automatic != nil || !appModel.renderSettings.adaptiveRenderQualityEnabled)
+        inputs.automaticScale = automatic != nil
         if FoveatedUpscale.ineligibility(inputs) == nil {
             prepareUpscaleLandingIfNeeded(colorFormat: inputs.colorFormat, depthFormat: inputs.depthFormat)
         }
@@ -332,9 +332,12 @@ extension Renderer {
     /// "Spatial", "Basic" or "Direct" in the render diagnostics, as the Mac
     /// viewport publishes its own path; only hops to the main actor on a change.
     func publishUpscalerPath(_ path: String) {
-        guard publishedUpscalerPath != path else { return }
+        let scale = path == FoveatedUpscale.Path.direct.rawValue ? nil : adaptiveRenderQuality.automaticUpscaleScale
+        guard publishedUpscalerPath != path || publishedAutoUpscaleScale != scale else { return }
         publishedUpscalerPath = path
+        publishedAutoUpscaleScale = scale
         Task { @MainActor [weak appModel] in
+            appModel?.renderMetrics.automaticUpscaleScale = scale
             appModel?.renderMetrics.upscalerPath = path
         }
     }
@@ -355,13 +358,18 @@ extension Renderer {
         // Frames complete in order: everything recorded before this one was
         // drawn by the previous upscale path or scale, so it goes with the
         // model that was reset when this frame was encoded.
-        if frameBreakdown.upscaleCostModelReset { adaptiveRenderQuality.resetCostModel() }
-        adaptiveRenderQuality.recordGPUFrame(
-            ms: gpuMs,
-            renderQuality: frameBreakdown.renderQuality,
-            now: CACurrentMediaTime(),
-            transient: frameBreakdown.governorTransient
-        )
+        // Late frames from the other controller use different units, even
+        // when the two percentages happen to agree.
+        let autoScale = frameBreakdown.automaticUpscaleScale
+        if (autoScale != nil) == (adaptiveRenderQuality.automaticUpscaleScale != nil) {
+            if frameBreakdown.upscaleCostModelReset { adaptiveRenderQuality.resetCostModel() }
+            adaptiveRenderQuality.recordGPUFrame(
+                ms: gpuMs, renderQuality: autoScale ?? frameBreakdown.renderQuality,
+                now: CACurrentMediaTime(),
+                transient: frameBreakdown.governorTransient
+                    || (autoScale != nil && frameBreakdown.upscalePath == FoveatedUpscale.Path.direct.rawValue)
+            )
+        }
         Self.recordFramePerf(
             frameTimeSeconds: frameTimeSeconds,
             cpuEncodeMs: cpuEncodeMs,

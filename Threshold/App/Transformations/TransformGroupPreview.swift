@@ -99,15 +99,24 @@ actor TransformGroupPreviewRenderer {
     static let shared = TransformGroupPreviewRenderer()
     private var cache: [TransformPreviewSource: TransformGroupGrid] = [:]
 
-    private lazy var gpu: (queue: MTLCommandQueue, pipeline: MTLComputePipelineState)? = {
-        guard let device = MTLCreateSystemDefaultDevice(),
-              let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
-              let function = try? library.makeFunction(name: "transformGroupPreview",
-                                                       constantValues: MTLFunctionConstantValues()),
-              let pipeline = try? device.makeComputePipelineState(function: function),
-              let queue = device.makeCommandQueue() else { return nil }
-        return (queue, pipeline)
-    }()
+    private typealias GPU = (queue: MTLCommandQueue, pipeline: MTLComputePipelineState)
+    // Each visible grid can request the first pipeline concurrently. Share
+    // the pending build as well as its result across all of them.
+    private lazy var gpu = Task<GPU?, Never>(priority: .utility) {
+        do {
+            try await ShaderCompilationGate.waitUntilIdle()
+            guard let device = MTLCreateSystemDefaultDevice(),
+                  let library = MetalLibraryCache.bundledDefaultLibrary(device: device) else { return nil }
+            let function = try await library.makeFunction(name: "transformGroupPreview",
+                                                           constantValues: MTLFunctionConstantValues())
+            try await ShaderCompilationGate.waitUntilIdle()
+            let pipeline = try await device.makeComputePipelineState(function: function)
+            guard let queue = device.makeCommandQueue() else { return nil }
+            return (queue, pipeline)
+        } catch {
+            return nil
+        }
+    }
 
     func grid(for steps: [SpaceWarpOpValue]) async -> TransformGroupGrid? {
         await grid(for: .stack(steps))
@@ -133,7 +142,7 @@ actor TransformGroupPreviewRenderer {
 
         let input = TransformGroupGrid.input
         let stride = MemoryLayout<SIMD3<Float>>.stride
-        guard let gpu, !Task.isCancelled else { return nil }
+        guard let gpu = await gpu.value, !Task.isCancelled else { return nil }
         // Whole threadgroups only: the iOS Simulator's Metal device rejects
         // `dispatchThreads` with a partial group. Pad the buffer so the
         // overshoot threads write to slack that is never read back.

@@ -12,6 +12,7 @@ enum ShaderBakeState: UInt8, Sendable {
     /// An earlier baked shader whose values all still match draws the frame.
     case standIn
     case baked
+    case interactive, balanced
 
     /// A catalog key, so the status reads in the reader's language.
     var title: LocalizedStringResource {
@@ -21,6 +22,8 @@ enum ShaderBakeState: UInt8, Sendable {
         case .compiling: "Compiling"
         case .standIn: "Using an earlier bake"
         case .baked: "Baked"
+        case .interactive: "Interactive"
+        case .balanced: "Balanced"
         }
     }
 
@@ -31,6 +34,8 @@ enum ShaderBakeState: UInt8, Sendable {
         case .compiling: "oven.fill"
         case .standIn: "clock.arrow.circlepath"
         case .baked: "checkmark.circle.fill"
+        case .interactive: "hand.draw"
+        case .balanced: "circle.lefthalf.filled"
         }
     }
 }

@@ -9,6 +9,8 @@ struct FramePhaseBreakdown {
     var snapshotAgeMs: Double = 0
     var sceneGeneration: UInt64?
     var renderQuality: Float?
+    /// Governor input when Auto Quality is varying the MetalFX content region.
+    var automaticUpscaleScale: Float?
     var physicalWidth: Int?
     var physicalHeight: Int?
     var iterationCollection: Bool?

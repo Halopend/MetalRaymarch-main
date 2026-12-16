@@ -337,6 +337,7 @@ final class ControlStateStore {
     
     @inline(__always)
     func push<T>(_ keyPath: WritableKeyPath<RenderSettings, T>, value: T) {
+        ShaderCompilationGate.recordInteraction()
         settings?[keyPath: keyPath] = value
     }
 
@@ -391,6 +392,9 @@ final class ControlStateStore {
         mutate(&updated[index])
         let edited = updated[index]
         guard edited != previous else { return true }
+        if edited.isEnabled != previous.isEnabled || edited.type != previous.type {
+            ShaderCompilationGate.recordInteraction()
+        }
         if edited.strength != previous.strength { settings.recordControlEdit(.warp(id, .strength)) }
         if edited.p1 != previous.p1 { settings.recordControlEdit(.warp(id, .param1)) }
         if edited.p2 != previous.p2 { settings.recordControlEdit(.warp(id, .param2)) }
@@ -418,6 +422,7 @@ final class ControlStateStore {
     /// whose presentation depends on stack structure. Parameter-only mutations use
     /// `updateSpaceWarpOp` and intentionally avoid the revision bump.
     func replaceSpaceWarpStack(_ updated: [SpaceWarpOpValue]) {
+        ShaderCompilationGate.recordInteraction()
         guard let settings else { return }
         // Map music against the renderer's current order, even if a scene
         // changed while a menu was open and the editor mirror is still stale.
@@ -558,6 +563,7 @@ final class ControlStateStore {
 
     @MainActor
     func pushFractalType(_ type: FractalModelType) {
+        ShaderCompilationGate.recordInteraction()
         if let appModel = _appModel {
             appModel.switchFractalType(type)
             loadFromSettings()
@@ -589,6 +595,7 @@ final class ControlStateStore {
     @MainActor
     func pushCustomFormula(_ formula: EmbeddedFormula) {
         guard let appModel = _appModel else { return }
+        ShaderCompilationGate.recordInteraction()
         Task { @MainActor in
             let result = await appModel.installEmbeddedFormulaIfNeededAndWait(formula)
             guard result != .failed else { return }
@@ -635,6 +642,7 @@ final class ControlStateStore {
     /// retaining its EmbeddedFormula payload for scene attribution/portability.
     @MainActor
     func pushConstructionPrimitive(_ primitive: FractalPrimitiveKind) {
+        ShaderCompilationGate.recordInteraction()
         let authoredParams = primitive.bundledFormulaParams
 
         guard let appModel = _appModel else {

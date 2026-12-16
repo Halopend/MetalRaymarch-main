@@ -234,13 +234,16 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// trade more sharpness for headroom on heavy scenes.
     static let visionMinRenderQuality: Float = 0.2
 
-    /// First-launch compositor Render Quality on Vision Pro. Auto Quality is
-    /// off by default, so this is the quality actually rendered; the 50%
-    /// upscale default (`visionDefaultUpscaleScale`) pays for it.
+    /// Stable compositor resolution while Auto Quality varies the spatial
+    /// scaler's input. Also the initial manual Render Quality.
     static let visionDefaultRenderQuality: Float = 0.8
 
-    /// First-launch Auto Quality (the FPS-holding render-quality governor).
+    /// First launch only. Existing explicit preferences still decode as saved.
+    #if os(visionOS) && !targetEnvironment(simulator)
+    static let defaultAdaptiveRenderQualityEnabled = true
+    #else
     static let defaultAdaptiveRenderQualityEnabled = false
+    #endif
 
     /// First-launch Smart Advance: on for every platform. A saved choice
     /// (including turning it off) still wins over this default.
@@ -278,6 +281,9 @@ struct QualityConfig: Codable, Equatable, Sendable {
     static let visionMinUpscaleScale: Float = visionUpscaleScale33
     /// First-launch Upscaling on Vision Pro.
     static let visionDefaultUpscaleScale: Float = visionUpscaleScale50
+    /// Continuous, per-axis range for automatic scaling. The discrete manual
+    /// options and persisted manual scale are independent of the governor.
+    static let visionAutoUpscaleRange: ClosedRange<Float> = 0.30...0.80
 
     /// Non-finite values turn the upscale off rather than reaching the size
     /// maths, where rounding a NaN to an integer traps.
@@ -542,10 +548,8 @@ struct DeviceQualityValues: Equatable, Sendable {
     // engages it.
     var visionUpscaleScale: Float = QualityConfig.visionDefaultUpscaleScale
 
-    // Vision Pro: auto-lower Render Quality to hold the frame rate, recovering
-    // toward the slider (treated as a ceiling) when FPS has headroom. The slider
-    // value is the maximum; the governor only renders at or below it. See
-    // `AdaptiveRenderQualityController`.
+    // Vision Pro Auto Quality controls the foveated scaler's input, or
+    // compositor quality when spatial scaling is unavailable or overridden.
     var adaptiveRenderQualityEnabled: Bool = QualityConfig.defaultAdaptiveRenderQualityEnabled
 
     var bakeStableShaderParameters: Bool = true

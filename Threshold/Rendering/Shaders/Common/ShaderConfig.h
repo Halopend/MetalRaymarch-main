@@ -96,6 +96,12 @@ using namespace metal;
 // Fractal iteration counts - controls loop unrolling in hot Map() function
 constant int FC_FRACTAL_ITERATIONS [[function_constant(FCIndexFractalIterations)]];
 
+// Live compositor variants read the same geometry count as the settled
+// specialization. Generic viewport / capture shaders retain their own LOD rules.
+constant bool FC_LIVE_ITERATIONS [[function_constant(FCIndexLiveIterations)]];
+constant bool FC_LIVE_ITERATIONS_ON = is_function_constant_defined(FC_LIVE_ITERATIONS)
+    ? FC_LIVE_ITERATIONS : false;
+
 // Shadow iteration counts (typically fractalIterations - 2)
 constant int FC_SHADOW_ITERATIONS [[function_constant(FCIndexShadowIterations)]];
 

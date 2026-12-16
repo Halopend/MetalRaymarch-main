@@ -4,6 +4,52 @@ import Testing
 
 @Suite("Vision Pro adaptive render quality")
 struct AdaptiveRenderQualityControllerTests {
+    @Test("Auto upscaling holds compositor quality steady, sheds during interaction and recovers only after release")
+    func automaticUpscale() {
+        var controller = AdaptiveRenderQualityController()
+        var now = 1.0
+        func update(_ frames: Int, ms: Double, interacting: Bool) {
+            for _ in 0..<frames {
+                now += 1.0 / 90
+                let output = controller.updateVision(enabled: true, canAdaptUpscale: true, manualQuality: 0.6,
+                    smoothedFPS: 90, frameInterval: 1.0 / 90, now: now, interacting: interacting)
+                #expect(output == 0.8)
+                controller.recordGPUFrame(ms: ms, renderQuality: controller.automaticUpscaleScale, now: now)
+            }
+        }
+        update(1, ms: 20, interacting: true)
+        #expect(controller.automaticUpscaleScale == 0.5)
+        update(240, ms: 20, interacting: true)
+        #expect(controller.automaticUpscaleScale == 0.3)
+        update(240, ms: 2, interacting: true)
+        #expect(controller.automaticUpscaleScale == 0.3)
+        update(5400, ms: 2, interacting: false)
+        #expect(controller.automaticUpscaleScale == 0.8)
+
+        let manual = controller.updateVision(enabled: false, canAdaptUpscale: true, manualQuality: 0.6,
+            smoothedFPS: 90, frameInterval: nil, now: now, interacting: false)
+        #expect(manual == 0.6 && controller.automaticUpscaleScale == nil)
+        let overridden = controller.updateVision(enabled: true, canAdaptUpscale: false, manualQuality: 0.4,
+            smoothedFPS: 90, frameInterval: nil, now: now, interacting: false)
+        #expect(overridden >= QualityConfig.visionMinRenderQuality && controller.automaticUpscaleScale == nil)
+    }
+
+    @Test("Auto upscaling respects a 120 Hz display's tighter GPU budget")
+    func automaticUpscaleRefreshRate() {
+        func scale(_ hz: Double) -> Float? {
+            var controller = AdaptiveRenderQualityController()
+            for frame in 0..<Int(hz) {
+                let now = Double(frame) / hz
+                _ = controller.updateVision(enabled: true, canAdaptUpscale: true, manualQuality: 1,
+                    smoothedFPS: hz, frameInterval: 1 / hz, now: now, interacting: false)
+                controller.recordGPUFrame(ms: 8.5, renderQuality: controller.automaticUpscaleScale, now: now)
+            }
+            return controller.automaticUpscaleScale
+        }
+        #expect(scale(90) == 0.5)
+        #expect((scale(120) ?? 1) < 0.5)
+    }
+
     @Test("Critical frame loss sheds quality quickly without adjusting every frame")
     func criticalLoadResponse() {
         var controller = AdaptiveRenderQualityController()

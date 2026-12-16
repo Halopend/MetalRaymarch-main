@@ -70,7 +70,7 @@ enum CompositorPipelinePrewarm {
     }
 
     private static var shouldContinue: Bool {
-        !rendererStarted.load(ordering: .acquiring) && !Task.isCancelled
+        !rendererStarted.load(ordering: .acquiring) && !Task.isCancelled && ShaderCompilationGate.canCompile
     }
 
     /// The layer target the renderer will most likely get: the last one a real
@@ -159,6 +159,17 @@ enum CompositorPipelinePrewarm {
                 }
                 serializeIfStillAlone(archive)
             }
+            // Startup still takes priority. Use any remaining quiet launch
+            // time to make the first drag a binary archive hit as well.
+            if shouldContinue {
+                let interactive = identity.interactive
+                timed("interactive pipeline \(interactive.cacheKey)") {
+                    try Renderer.buildSpecializedPipeline(
+                        device: device, target: target, rasterSampleCount: sampleCount,
+                        mtlVertexDescriptor: vertexDescriptor, identity: interactive, archive: archive)
+                }
+                serializeIfStillAlone(archive)
+            }
         } else if deviceKnownToMatch, let formula,
                   formula.effectKind == .fractal, !formula.isBundledConstructionPrimitive {
             // CustomShaderSession keeps the first device it sees; warm it only
@@ -198,6 +209,9 @@ enum CompositorPipelinePrewarm {
         do {
             _ = try build()
             print("🔥 [Prewarm] Compiled \(what) in \(began.duration(to: clock.now))")
+        } catch is ShaderCompilationGate.Deferred {
+            // The active renderer prepares this on demand once idle.
+            return
         } catch {
             print("🔥 [Prewarm] Failed to compile \(what): \(error)")
         }

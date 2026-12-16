@@ -32,7 +32,7 @@ extension View {
             visibility: isVisible ? .visible : .hidden,
             attachmentAnchor: .scene(.top),
             contentAlignment: .bottom,
-            ornament: content
+            ornament: { content().background(ShaderInputObserver()) }
         )
 #else
         self

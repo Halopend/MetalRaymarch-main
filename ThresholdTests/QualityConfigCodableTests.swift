@@ -181,11 +181,18 @@ struct QualityConfigCodableTests {
         #expect(settings.resolutionScale == QualityConfig.maximumResolutionScale)
     }
 
-    @Test("Vision Pro defaults: 80% render quality, Auto Quality off, 50% upscale")
+    @Test("Physical Vision Pro defaults to Auto Quality and preserves explicit manual settings")
     func visionRenderQualityDefaults() throws {
         #expect(QualityConfig.visionDefaultRenderQuality == 0.8)
         #expect(QualityConfig().renderQuality == 0.8)
-        #expect(QualityConfig().adaptiveRenderQualityEnabled == false)
+        #if os(visionOS) && !targetEnvironment(simulator)
+        #expect(QualityConfig().adaptiveRenderQualityEnabled)
+        #else
+        #expect(!QualityConfig().adaptiveRenderQualityEnabled)
+        #endif
+        let manual = try JSONDecoder().decode(QualityConfig.self,
+            from: Data(#"{"adaptiveRenderQualityEnabled":false,"visionUpscaleScale":0.75}"#.utf8))
+        #expect(!manual.adaptiveRenderQualityEnabled && manual.visionUpscaleScale == 0.75)
         #expect(QualityConfig().visionUpscaleScale == 0.5)
 
         // The live settings and the Codable fallback agree, so a settings blob

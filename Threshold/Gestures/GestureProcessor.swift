@@ -243,6 +243,11 @@ actor GestureProcessor {
         if didCompleteArmGesture {
             didUseGesture = true
         }
+        // Arm sliders and shortcut poses can be active without a geometry
+        // gesture or any parameter operations.
+        if recoveryPoseClaimed || !commands.isEmpty || !frameRenderMutations.isEmpty {
+            ShaderCompilationGate.recordInteraction()
+        }
         let publishUsage = didUseGesture && snapshot.timestamp - lastPublishedUsageTime >= 1
         if publishUsage { lastPublishedUsageTime = snapshot.timestamp }
         let processingDuration = processingStart.duration(to: .now)

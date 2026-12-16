@@ -476,7 +476,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
     float gradientGuard = kPowEpsilon * normalScale * normalScale;
     if (formulaUsesContext(type)) {
         // Fallback: use cached center distance, reduced iterations.
-        int normalIters = ReducedSecondaryIterations(iterations, type, false);
+        int normalIters = FC_LIVE_ITERATIONS_ON ? iterations : ReducedSecondaryIterations(iterations, type, false);
         // Probe the same final composed field as the primary march. In
         // particular, the hand field stays anchored in original model/world
         // space instead of being sampled at the warped Mandelbox coordinates.
@@ -489,7 +489,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // fourth full DE evaluation is redundant. Generic pipelines (reduced
         // probes) and Custom formulas (orbit and distance variants are not
         // guaranteed equal) keep the evaluated centre.
-        const bool reuseCenter = is_function_constant_defined(FC_FRACTAL_ITERATIONS)
+        const bool reuseCenter = (FC_LIVE_ITERATIONS_ON || is_function_constant_defined(FC_FRACTAL_ITERATIONS))
             && type != FractalTypeCustom;
         float d0 = reuseCenter ? cache.distance : MapUnified(pos, params, normalIters, type, fp);
         float dx = MapUnified(pos + float3(e, 0, 0), params,
@@ -537,8 +537,9 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             // Menger probes use the full hit depth. Analytic primitives
             // ignore iteration count. Both can reuse the cached distance.
             // Other formulas follow the specialized pipeline rule above.
+            if (FC_LIVE_ITERATIONS_ON) normalIters = iterations;
             const bool reuseCenter = useSurfaceGradient ||
-                (is_function_constant_defined(FC_FRACTAL_ITERATIONS) && type != FractalTypeCustom);
+                ((FC_LIVE_ITERATIONS_ON || is_function_constant_defined(FC_FRACTAL_ITERATIONS)) && type != FractalTypeCustom);
             float d0 = reuseCenter ? cache.distance : MapUnified(pos, params, normalIters, type, fp);
             float3 gradient = float3(
                 MapUnified(pos + float3(e,0,0), params, normalIters, type, fp) - d0,
