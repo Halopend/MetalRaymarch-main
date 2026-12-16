@@ -1,10 +1,3 @@
-// Mirrors FragmentPipelineIdentity.qualityMode(forIterations:). A slider
-// crossing a tier must affect both lighting paths on the very same draw.
-FORCE_INLINE int lightingQualityMode(int primaryIterations) {
-    if (FC_LIVE_ITERATIONS_ON) return primaryIterations <= 7 ? 2 : (primaryIterations <= 9 ? 1 : 0);
-    return is_function_constant_defined(FC_QUALITY_MODE) ? FC_QUALITY_MODE : 0;
-}
-
 // Soft shadow with over-relaxation
 // OPTIMIZATION: Combined exit conditions to reduce branches
 // GMT-FRACTALS TECHNIQUE: FC_SHADOWS_ENABLED allows compile-time elimination of
@@ -12,7 +5,7 @@ FORCE_INLINE int lightingQualityMode(int primaryIterations) {
 // (0.35) — zero Map() evaluations, zero ALU cost.
 // Also uses MapDistOnly instead of the full distance estimator — removes all
 // fold/trap tracking from shadow rays, saving ~6 ops per iteration per step.
-FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams params, int primaryIterations, int fractalType = 0, FormulaParams fp = {}, bool shadowsEnabledRuntime = true)
+FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams params, int iterations, int fractalType = 0, FormulaParams fp = {}, bool shadowsEnabledRuntime = true)
 {
     // === COMPILE-TIME SHADOW ELIMINATION (GMT-fractals technique) ===
     // When FC_SHADOWS_ENABLED is defined as false, the compiler eliminates
@@ -23,8 +16,7 @@ FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams par
     const bool shadowsEnabled = is_function_constant_defined(FC_SHADOWS_ENABLED) ? FC_SHADOWS_ENABLED : true;
     if (!shadowsEnabled || !shadowsEnabledRuntime) return 0.35f;
 
-    const int qualityMode = lightingQualityMode(primaryIterations);
-    const int iterations = ReducedSecondaryIterations(primaryIterations, fractalType, true);
+    const int qualityMode = is_function_constant_defined(FC_QUALITY_MODE) ? FC_QUALITY_MODE : 0;
     // Return higher minimum for softer shadows (0.35 = more fill light in shadows)
     if (qualityMode >= 2) return 0.35f;
     if (UNLIKELY(quality < kMinQualityForShadows)) return 0.35f;
@@ -36,7 +28,7 @@ FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams par
     // When FC_SHADOW_ITERATIONS is defined, steps becomes compile-time constant
     // Compiler unrolls optimally for each quality preset (2-3 steps)
     // OPTIMIZATION: Medium quality uses 2 steps (was 2-3), reduces shadow Map evals by ~33%
-    const int steps = (FC_LIVE_ITERATIONS_ON || is_function_constant_defined(FC_SHADOW_ITERATIONS)) ?
+    const int steps = is_function_constant_defined(FC_SHADOW_ITERATIONS) ?
         (qualityMode >= 1 ? 2 : 3) :
         int(fma(quality, 2.0f, 1.0f));
 
@@ -75,8 +67,8 @@ FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams par
 FORCE_INLINE float computeAO(float3 hitPos, float3 nor, FractalParams params,
                               int iterations, int fractalType, FormulaParams fp)
 {
-    if (lightingQualityMode(iterations) >= 2) return 1.0f;
-    if (FC_LIVE_ITERATIONS_ON) iterations = ReducedSecondaryIterations(iterations, fractalType, true);
+    const int qualityMode = is_function_constant_defined(FC_QUALITY_MODE) ? FC_QUALITY_MODE : 0;
+    if (qualityMode >= 2) return 1.0f;
 
     float ao = 1.0f;
     float sca = 1.0f;

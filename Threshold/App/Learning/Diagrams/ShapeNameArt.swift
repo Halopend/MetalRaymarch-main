@@ -57,9 +57,6 @@ struct SolidDiagram: View, Animatable {
     }
 
     var body: some View {
-        #if os(visionOS) && SPATIAL_PREVIEWS
-        SpatialPlot.solid(solid, rest: rest, rotation: rotation, tint: tint)
-        #else
         Canvas { ctx, size in
             // Show more than one face even on the two lowest-order solids.
             let yaw = solid == .tetrahedron || solid == .cube ? 0.88 : 0.33
@@ -103,7 +100,6 @@ struct SolidDiagram: View, Animatable {
             ctx.stroke(face, with: .color(tint), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
             ctx.fill(marker(screen[0], radius: 3.5), with: .color(corner))
         }
-        #endif
     }
 }
 
@@ -113,19 +109,6 @@ struct CrossDiagram: View {
     let colors: [Color]
 
     var body: some View {
-        #if os(visionOS) && SPATIAL_PREVIEWS
-        if shape == .square {
-            projection
-        } else {
-            SpatialPlot.cross(shape, selection: selection, colors: colors)
-                .spatialRotation()
-        }
-        #else
-        projection
-        #endif
-    }
-
-    private var projection: some View {
         Canvas { ctx, size in
             let vertices = shape.projectedVertices
             let selected = shape.facet(selection)

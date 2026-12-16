@@ -53,7 +53,7 @@ final class BlitParameterSpecializer: @unchecked Sendable {
         var shouldBuild = false
         let ready = state.withLock { s -> Selection? in
             if let (cachedKey, cached) = s.ready, cachedKey == key { return cached }
-            if !s.building && (s.failed != key || now >= s.retryAfter) && ShaderCompilationGate.canCompile {
+            if !s.building && (s.failed != key || now >= s.retryAfter) {
                 s.building = true
                 shouldBuild = true
             }
@@ -63,17 +63,7 @@ final class BlitParameterSpecializer: @unchecked Sendable {
         if shouldBuild {
             let device = fallback.device
             queue.async { [self] in
-                let pipeline: MTLRenderPipelineState?
-                do {
-                    pipeline = try Self.build(device: device, format: format, pass: pass, plan: plan)
-                } catch is ShaderCompilationGate.Deferred {
-                    // A drag may have replaced this plan. Let select choose
-                    // the newest eligible values on a later frame.
-                    state.withLock { $0.building = false }
-                    return
-                } catch {
-                    pipeline = nil
-                }
+                let pipeline = try? Self.build(device: device, format: format, pass: pass, plan: plan)
                 let complete = plan.words.indices.allSatisfy { !pass.uses($0) || plan.words[$0] != nil }
                 state.withLock { s in
                     s.building = false
@@ -95,13 +85,11 @@ final class BlitParameterSpecializer: @unchecked Sendable {
                       archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
         let descriptor = try makeDescriptor(device: device, format: format, pass: pass, plan: plan)
         if let archive { return try archive.makeRenderPipeline(device: device, descriptor: descriptor) }
-        try ShaderCompilationGate.checkAdmission()
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
     static func makeDescriptor(device: MTLDevice, format: MTLPixelFormat, pass: Pass,
                                plan: ShaderParameterBakePlan?) throws -> MTLRenderPipelineDescriptor {
-        try ShaderCompilationGate.checkAdmission()
         guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
               let vertex = library.makeFunction(name: "macBlitVertex") else {
             throw NSError(domain: "Threshold.Blit", code: 1,
@@ -118,7 +106,6 @@ final class BlitParameterSpecializer: @unchecked Sendable {
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = pass.rawValue
         descriptor.vertexFunction = vertex
-        try ShaderCompilationGate.checkAdmission()
         descriptor.fragmentFunction = try library.makeFunction(name: pass.rawValue, constantValues: constants)
         descriptor.colorAttachments[0].pixelFormat = format
         return descriptor

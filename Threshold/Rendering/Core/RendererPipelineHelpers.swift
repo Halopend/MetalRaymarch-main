@@ -73,7 +73,6 @@ extension Renderer {
         }
         let library = resolvedLibrary
 
-        try ShaderCompilationGate.checkAdmission()
         let vertexFunction = library?.makeFunction(name: vertexFunctionName)
 
         // IMPORTANT: Once a shader declares function constants, Metal requires using
@@ -81,7 +80,6 @@ extension Renderer {
         // Always provide function constants (empty if nil) for fragment shaders that use them.
         let fragmentFunction: MTLFunction?
         let constants = functionConstants ?? MTLFunctionConstantValues()
-        try ShaderCompilationGate.checkAdmission()
         fragmentFunction = try library?.makeFunction(name: fragmentFunctionName, constantValues: constants)
 
         let pipelineDescriptor = MTLRenderPipelineDescriptor()
@@ -102,7 +100,6 @@ extension Renderer {
         if let archive {
             return try archive.makeRenderPipeline(device: device, descriptor: pipelineDescriptor)
         }
-        try ShaderCompilationGate.checkAdmission()
         return try device.makeRenderPipelineState(descriptor: pipelineDescriptor)
     }
 
@@ -112,12 +109,6 @@ extension Renderer {
     /// else (screenshot) must not use this.
     static func mainPassConstants(identity: FragmentPipelineIdentity?) -> MTLFunctionConstantValues {
         let constants = identity?.makeConstants() ?? MTLFunctionConstantValues()
-        if identity == nil {
-            // The generic cross-formula fallback uses the same live shading
-            // rules as the per-formula interactive and balanced pipelines.
-            var live = true
-            constants.setConstantValue(&live, type: .bool, index: FunctionConstantIndex.liveIterations.rawValue)
-        }
         if MarchGuide.compositorEnabled { MarchGuide.bake(into: constants) }
         return constants
     }

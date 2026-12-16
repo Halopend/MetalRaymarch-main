@@ -6,48 +6,6 @@ import Testing
 
 @Suite("Fragment feature specialization", .serialized)
 struct FragmentSpecializationTests {
-    @Test("Live geometry uses the same iteration mismatch and snapped power as a settled frame")
-    func liveGeometry() {
-        let settings = RenderSettings()
-        settings.withPersistenceSuppressed {
-            settings.fractalType = .mandelbulb
-            var params = FractalModelType.mandelbulb.defaultFormulaParams()
-            FormulaCatalog.setParam(&params, index: 0, value: 8.005)
-            settings.formulaParams = params
-            settings.deIterationMismatch = -2
-            let frame = settings.snapshot()
-            let exact = FragmentPipelineIdentity.mainPass(for: frame)
-            var eye = Uniforms()
-            eye.formulaParams = frame.formulaParams
-            frame.applyCompositorGeometry(to: &eye)
-            #expect(eye.fractalIterations == Int32(max(0, frame.fractalIterations - 2)))
-            #expect(eye.fractalIterations == exact.iterations)
-            #expect(eye.formulaParams.params.0 == 8 && exact.power == 8)
-        }
-    }
-
-    @Test("Only moving specialization constants keep numeric values live")
-    func animatedConstants() {
-        var drivers = ShaderParameterDrivers()
-        drivers.keyframeChannels = [.iterations]
-        #expect(!drivers.drivesSpecialization)
-        drivers.playing = true
-        #expect(drivers.drivesSpecialization)
-        drivers.playing = false
-        drivers.cycleSlots = [0]
-        #expect(!drivers.drivesSpecialization)
-        drivers.fractalType = .mandelbulb
-        #expect(drivers.drivesSpecialization)
-        drivers.cycleSlots = []
-        drivers.mappings = [
-            MusicReactiveMapping(target: .iterations, source: .bass, amount: 1, isEnabled: true),
-            MusicReactiveMapping(target: .glow, source: .bass, amount: 1, isEnabled: true)
-        ]
-        #expect(drivers.drivesSpecialization)
-        drivers.isolatedMapping = drivers.mappings[1].id
-        #expect(!drivers.drivesSpecialization)
-    }
-
     @Test("Shader literals override poisoned uniform bytes while adjacent live values still update")
     func sceneParameterLiteralReads() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
@@ -176,67 +134,6 @@ struct FragmentSpecializationTests {
         }
     }
 
-    @Test("Live variants share numeric edits and stay scoped to the active formula and library")
-    func variantIdentity() {
-        let frame = RenderSettings().snapshot()
-        let base = FragmentPipelineIdentity.mainPass(for: frame)
-        var edited = base
-        edited.iterations += 3
-        edited.shadowIterations += 1
-        edited.qualityMode = (edited.qualityMode + 1) % 3
-        edited.power = 7
-        #expect(base != edited)
-        #expect(base.variant(.balanced) == edited.variant(.balanced))
-        #expect(base.variant(.balanced).cacheKey == edited.variant(.balanced).cacheKey)
-        edited.neon.toggle()
-        edited.bubble.toggle()
-        edited.spaceWarp.toggle()
-        edited.warpTypeMask = 123
-        edited.shadows = nil
-        #expect(base.variant(.balanced).cacheKey != edited.variant(.balanced).cacheKey)
-        #expect(base.interactive == edited.interactive)
-        #expect(base.interactive.cacheKey == edited.interactive.cacheKey)
-        let keys = CompositorShaderStage.preference.map { base.variant($0).cacheKey }
-        #expect(Set(keys).count == 3)
-        edited.shaderHash = "custom"
-        #expect(base.interactive.cacheKey != edited.interactive.cacheKey)
-        edited.shaderHash = nil
-        edited.fractalType += 1
-        #expect(base.interactive.cacheKey != edited.interactive.cacheKey)
-    }
-
-    @Test("A drag keeps compatible specialization and cannot queue builds")
-    func stages() {
-        typealias Stage = CompositorShaderStage
-        let live = Stage.requested(interacting: true, recentEdits: false)
-        #expect(live == .interactive)
-        #expect(live.buildStage == nil)
-        #expect(Stage.preference == [.settled, .balanced, .interactive])
-        let recent = Stage.requested(interacting: false, recentEdits: true)
-        #expect(recent == .balanced)
-        #expect(recent.buildStage == .balanced)
-        let idle = Stage.requested(interacting: false, recentEdits: false)
-        #expect(idle == .settled)
-        #expect(idle.buildStage == .settled)
-    }
-
-    @Test("Stationary geometry keeps exact shaders, including silent mappings and unrelated gestures")
-    func idleSpecialization() {
-        var activity = CompositorShaderActivity()
-        let id = FragmentPipelineIdentity.mainPass(for: RenderSettings().snapshot())
-        #expect(activity.stage(for: id, previous: nil, interacting: false, driven: true, now: 0) == .settled)
-        #expect(activity.stage(for: id, previous: id, interacting: true, driven: false, now: 1) == .interactive)
-        #expect(activity.stage(for: id, previous: id, interacting: false, driven: true, now: 3) == .settled)
-        var edited = id
-        edited.iterations += 1
-        #expect(activity.stage(for: edited, previous: id, interacting: false, driven: true, now: 4) == .balanced)
-        #expect(activity.stage(for: edited, previous: edited, interacting: false, driven: true, now: 23) == .balanced)
-        #expect(activity.stage(for: edited, previous: edited, interacting: false, driven: true, now: 24) == .settled)
-        edited.power = 12
-        #expect(activity.stage(for: edited, previous: id, interacting: false, driven: false, now: 25) == .balanced)
-        #expect(activity.stage(for: edited, previous: edited, interacting: false, driven: false, now: 27) == .settled)
-    }
-
     @Test("New gates preserve stereo fragment color and depth for all combinations and custom formulas")
     func gpuParity() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
@@ -244,7 +141,8 @@ struct FragmentSpecializationTests {
         let formula = try #require(EmbeddedFormula.studioDraft(for: .mandelbox,
             parameterValues: FractalModelType.mandelbox.defaultFormulaParams(), mandelboxScale: 2.8))
         // Execute the actual shared fragment body over a deterministic stereo ray
-        // grid. Exercise the live modes above and below both lighting cutoffs.
+        // grid. Only the newly baked gates differ; existing quality/iteration
+        // constants stay identical to the baseline specialized pipeline.
         let source = try CustomShaderCompiler.synthesizeSource(fractal: formula, spaceWarp: nil, profile: .fragment) + """
         \n vertex ColorInOut parityVertex(uint id [[vertex_id]]) {
             float2 p = id == 0 ? float2(-1, -1) : (id == 1 ? float2(3, -1) : float2(-1, 3));
@@ -276,17 +174,13 @@ struct FragmentSpecializationTests {
         var observedColorError: Float = 0, observedDepthError: Float = 0
         for custom in [false, true] {
             var baselineImages: [Int: [SIMD4<Float>]] = [:]
-            for trial in 0..<18 {
-                let mask = trial < 16 ? trial : 8
-                let iterations = trial == 16 ? 7 : (trial == 17 ? 8 : 10)
+            for mask in 0..<16 {
                 settings.withPersistenceSuppressed {
-                    settings.baseFractalIterations = iterations
-                    settings.fractalIterations = iterations
                     settings.sphereProjectionEnabled = mask & 4 != 0
                     settings.shadowsEnabled = mask & 8 != 0
                 }
                 let frame = settings.snapshot()
-                var exact = FragmentPipelineIdentity(settings: frame, iterations: iterations, neon: false)
+                var exact = FragmentPipelineIdentity(settings: frame, iterations: 10, neon: false)
                 exact.hands = mask & 2 != 0
                 if custom { exact.fractalType = FractalModelType.custom.rawValue; exact.spaceWarp = true }
                 var baseline = exact
@@ -310,10 +204,6 @@ struct FragmentSpecializationTests {
                     let literals = exact.makeConstants()
                     ShaderParameterLayout.apply(ShaderParameterLayout.capture(uniforms, second: right), to: literals)
                     variants.append(literals)
-                }
-                if mask == 0 || mask == 14 || trial >= 16 {
-                    variants.append(exact.interactive.makeConstants())
-                    variants.append(exact.variant(.balanced).makeConstants())
                 }
                 for constants in variants {
                     let function = try await library.makeFunction(name: "featureParity", constantValues: constants)
@@ -380,7 +270,7 @@ struct FragmentSpecializationTests {
                         }
                     }
                 }
-                if trial < 16 { baselineImages[mask] = results[0] }
+                baselineImages[mask] = results[0]
                 observedColorError = max(observedColorError, maxColor)
                 observedDepthError = max(observedDepthError, maxDepth)
                 #expect(maxColor <= 0.001, "color: custom=\(custom) mask=\(mask) error=\(maxColor)")

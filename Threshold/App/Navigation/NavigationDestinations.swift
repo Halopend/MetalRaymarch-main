@@ -111,7 +111,7 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
     case color = "Color"
     case mapping = "Mapping"
     case grading = "Grading"
-    case motion = "Cycling" // Legacy Look route, redirected to Input.
+    case motion = "Cycling"
     case surface = "Surface Effects"
     case atmosphere = "Atmosphere"
     case transition = "Transition"
@@ -119,7 +119,7 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
     case reactive = "Reactive"
 
     static let allCases: [VisualizationsRailSection] = [
-        .color, .mapping, .surface, .atmosphere, .grading, .transition,
+        .color, .mapping, .surface, .atmosphere, .grading, .motion, .transition,
     ]
 
     /// A safe destination when opening the top-level Look workspace. Older
@@ -158,7 +158,6 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
 }
 
 enum MusicRailSection: String, CaseIterable, Codable, Hashable, Sendable {
-    case cycling = "Cycling"
     case parameters = "Parameters"
     case playback = "Playback"
     case reactive = "Reactive"
@@ -173,16 +172,16 @@ enum MusicRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     // Songs, playlists, and albums remain valid library subroutes launched
     // from Sources, but they are not peer destinations in the Input menu.
     static let allCases: [MusicRailSection] = [
-        .parameters, .cycling, .reactive, .playback, .songs, .playlists, .albums,
+        .parameters, .reactive, .playback, .songs, .playlists, .albums,
     ]
 
     static let visibleCases: [MusicRailSection] = [
-        .parameters, .cycling, .reactive, .playback,
+        .parameters, .reactive, .playback,
     ]
 
     var title: String {
         switch self {
-        case .parameters, .cycling:
+        case .parameters:
             return rawValue.localizedDisplay
         case .playback:
             return String(localized: "Sources")
@@ -197,7 +196,6 @@ enum MusicRailSection: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .parameters:
             return "slider.horizontal.3"
-        case .cycling: return "waveform.path"
         case .playback:
             return "waveform.circle.fill"
         case .reactive:  return "waveform.path.ecg"
@@ -218,7 +216,7 @@ enum MusicRailSection: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .mappings, .presets:
             return .reactive
-        case .parameters, .cycling, .playback, .reactive, .songs, .playlists, .albums:
+        case .parameters, .playback, .reactive, .songs, .playlists, .albums:
             return self
         }
     }

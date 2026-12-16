@@ -133,9 +133,6 @@ final class SceneFrameEvaluator: @unchecked Sendable {
         updateMusic(input: input, settings: settings, pipeline: pipeline,
                     audio: audio, deltaTime: integrationDelta, timestamp: now)
         advanceAnimation(elapsed)
-        #if os(visionOS)
-        pipeline.advancePowerSmoothing(at: now, settings: settings)
-        #endif
         // The keyframe batch establishes animated targets before smoothing
         // folds manual offsets into them. Reversing these steps erases a
         // manual geometry adjustment every frame during playback.

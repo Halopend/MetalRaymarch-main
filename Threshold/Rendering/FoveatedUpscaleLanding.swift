@@ -34,7 +34,6 @@ enum FoveatedUpscaleLanding {
     static func buildPipeline(device: MTLDevice, colorFormat: MTLPixelFormat,
                               depthFormat: MTLPixelFormat = .depth32Float,
                               archive: PipelineBinaryArchive? = nil) throws -> MTLRenderPipelineState {
-        try ShaderCompilationGate.checkAdmission()
         guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
               let vertex = library.makeFunction(name: "macBlitVertex"),
               let fragment = library.makeFunction(name: "foveatedUpscaleLandingFragment") else {
@@ -48,7 +47,6 @@ enum FoveatedUpscaleLanding {
         descriptor.colorAttachments[0].pixelFormat = colorFormat
         descriptor.depthAttachmentPixelFormat = depthFormat
         if let archive { return try archive.makeRenderPipeline(device: device, descriptor: descriptor) }
-        try ShaderCompilationGate.checkAdmission()
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
@@ -85,9 +83,7 @@ enum FoveatedUpscaleLanding {
         let eyePlan = plan.eyes[eye]
         let region = eyePlan.landingRegion
         if let output = spatialOutput(plan: plan, entry: entry) {
-            guard plan.factorNumerator == entry.key.outputSize,
-                  plan.factorDenominator.isPositive, plan.factorDenominator.fits(in: entry.key.contentSize),
-                  region.width <= output.width, region.height <= output.height,
+            guard region.width <= output.width, region.height <= output.height,
                   eye < output.arrayLength else { return false }
         }
         return region.width > 0 && region.height > 0
@@ -110,7 +106,7 @@ enum FoveatedUpscaleLanding {
     ///
     /// Colour follows the plan's path. A `.spatial` plan reads the scalers'
     /// output at the physical pixel, which is only that pixel's colour when
-    /// the scaler used the frame's exact content-to-output factor and
+    /// the plan's factor is the entry's own (what `.spatial` means) and
     /// `StereoSpatialUpscaler.encode` ran for this entry earlier in the same
     /// command buffer: encode the scalers exactly when the plan is `.spatial`.
     /// Any other plan lands bilinear, whether or not the entry has scalers:

@@ -23,10 +23,10 @@ struct NavigationStoreTests {
         store.select(.look(.motion))
         store.select(.quickToggles)
         #expect(store.currentRoute == .quickToggles)
-        #expect(store.state.returnRoute == .input(.cycling))
+        #expect(store.state.returnRoute == .look(.motion))
 
         store.dispatch(.returnToWorkspace)
-        #expect(store.currentRoute == .input(.cycling))
+        #expect(store.currentRoute == .look(.motion))
 
         store.selectRoot(.shape)
         #expect(store.currentRoute == .shape(.formula))

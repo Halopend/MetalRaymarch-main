@@ -99,25 +99,6 @@ struct ParameterLayerStack: Sendable {
     /// from the slider. Audio is excluded so it is composed exactly once.
     var baseRawValue: Float? { gesture?.rawValue ?? ui?.rawValue }
 
-    var manualValueIsMoving: Bool {
-        guard let entry = gesture ?? ui else { return false }
-        return entry.lastResolved != entry.rawValue
-    }
-
-    /// Finish the current owner's exponential ramp between input samples.
-    /// The music layer has its own clock and contributes its last offset once.
-    mutating func advanceManualValue(at timestamp: TimeInterval) -> Float? {
-        guard var entry = gesture ?? ui, timestamp > entry.lastTimestamp else { return nil }
-        let value = entry.resolvedValue(at: timestamp)
-        // Finish exactly, so tiny floating-point residuals don't keep
-        // invalidating the march guide after a control has stopped moving.
-        if abs(entry.rawValue - value) < 0.0001 {
-            entry = ParameterLayerEntry(rawValue: entry.rawValue, smoothingTime: entry.smoothingTime, timestamp: timestamp)
-        }
-        if gesture != nil { gesture = entry } else { ui = entry }
-        return min(range.upperBound, max(range.lowerBound, entry.lastResolved + (music?.lastResolved ?? 0)))
-    }
-
     init(defaultValue: Float, range: ClosedRange<Float>, timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         self.defaultValue = defaultValue
         self.range = range

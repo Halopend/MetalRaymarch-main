@@ -7,9 +7,9 @@ struct InputNavigationTests {
     @Test("Visible Input sections use the requested order and keep library subroutes routable")
     func visibleSections() {
         #expect(MusicRailSection.allCases == [
-            .parameters, .cycling, .reactive, .playback, .songs, .playlists, .albums
+            .parameters, .reactive, .playback, .songs, .playlists, .albums
         ])
-        #expect(MusicRailSection.visibleCases == [.parameters, .cycling, .reactive, .playback])
+        #expect(MusicRailSection.visibleCases == [.parameters, .reactive, .playback])
 
         #expect(MusicRailSection.availableCases(for: .macOS) == MusicRailSection.visibleCases)
         #expect(MusicRailSection.availableCases(for: .iPadOS) == MusicRailSection.visibleCases)
@@ -22,8 +22,6 @@ struct InputNavigationTests {
 
     @Test("Legacy Input routes canonicalize to the combined Reactivity page")
     func legacyRoutesCanonicalize() {
-        #expect(AppRoute.route(withStableID: "look.Cycling") == .input(.cycling))
-        #expect(!VisualizationsRailSection.allCases.contains(.motion))
         #expect(MusicRailSection.mappings.canonical == .reactive)
         #expect(MusicRailSection.presets.canonical == .reactive)
         #expect(MusicRailSection(rawValue: "Mappings")?.canonical == .reactive)

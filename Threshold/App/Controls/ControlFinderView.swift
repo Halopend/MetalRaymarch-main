@@ -201,9 +201,9 @@ struct ControlFinderDestination: Identifiable {
             keywords: ["post processing", "filter", "canny", "edge", "outline", "contour", "convolution", "kernel"]
         ),
         destination(
-            MusicRailSection.cycling,
-            description: "Drive rotation, XYZ triplets, formula parameters and colour with cycling signals.",
-            keywords: ["waveform", "phase", "triplet", "MIDI", "OSC", "LFO", "dynamic color", "cycling", "hue rotation", "pulse", "gradient cycle", "linear rail"]
+            VisualizationsRailSection.motion,
+            description: "Animate color with cycling, pulse, hue, rail, and formula-specific effects.",
+            keywords: ["dynamic color", "cycling", "hue rotation", "pulse", "gradient cycle", "linear rail"]
         ),
         destination(
             VisualizationsRailSection.surface,

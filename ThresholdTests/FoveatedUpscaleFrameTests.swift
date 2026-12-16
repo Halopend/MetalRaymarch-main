@@ -239,25 +239,6 @@ struct FoveatedUpscaleFrameTests {
                                buildRefused: false).transient)
     }
 
-    @Test("Auto falls back on persistent direct draws, including plans with no usable rate map")
-    func automaticDirectFallback() {
-        for plan in [FoveatedUpscale.Path.direct, .spatial] {
-            var tracker = FoveatedUpscale.PathTracker()
-            for _ in 0..<FoveatedUpscale.PathTracker.automaticFallbackFrames {
-                #expect(!tracker.needsCompositorFallback)
-                _ = tracker.record(drawn: .direct, scale: 0.5, planned: plan, planTransient: true,
-                                   buildRefused: false, automaticScale: true)
-            }
-            #expect(tracker.needsCompositorFallback)
-            let steady = tracker.record(drawn: .direct, scale: 0.5, planned: plan, planTransient: true,
-                                        buildRefused: false, automaticScale: true)
-            #expect(!steady.transient)
-            let landed = tracker.record(drawn: .spatial, scale: 0.5, planned: .spatial, planTransient: false,
-                                        buildRefused: false, automaticScale: true)
-            #expect(!tracker.needsCompositorFallback && landed.resetCostModel)
-        }
-    }
-
     @Test("Upscale stand-in frames reach the governor as transient, and a reset really empties its cost model")
     func governorWiring() {
         var breakdown = FramePhaseBreakdown()
@@ -355,69 +336,6 @@ struct FoveatedUpscaleFrameTests {
     static func installLanding(_ rig: Rig, on driver: FoveatedUpscaleDriver) {
         driver.installLanding(.init(pipeline: rig.landingPipeline, depthState: rig.landingDepth,
                                     colorFormat: rig.format, depthFormat: .depth32Float))
-    }
-
-    @Test("The stereo scene pass clears the padded scaler input at 30% inside an 80% allocation")
-    func adaptiveScenePassSize() throws {
-        let output = Size(width: 1000, height: 800)
-        let entry = FoveatedUpscale.entryKey(outputSize: output, scale: 0.8, colorFormat: .rgba16Float,
-                                             depthFormat: .depth32Float, viewCount: 2)
-        let eyes = [Size(width: 990, height: 750), Size(width: 960, height: 800)].map { physical in
-            let content = FoveatedUpscale.contentSize(outputSize: physical, scale: 0.3)
-            return FoveatedUpscale.EyePlan(physicalSize: physical, contentSize: content,
-                shadedSize: Size(width: content.width + FoveatedUpscale.scissorMargin,
-                                 height: content.height + FoveatedUpscale.scissorMargin))
-        }
-        var plan = FoveatedUpscale.FramePlan(path: .spatial, ineligibility: nil, entry: entry,
-            factorNumerator: output, factorDenominator: Size(width: 300, height: 240), eyes: eyes,
-            transient: false, pathChanged: false, wantedEntry: entry, buildRequest: nil, evictions: [])
-        let size = try #require(FoveatedUpscale.scenePassSize(for: plan))
-        #expect(size == Size(width: 300 + entry.pad, height: 240 + entry.pad))
-        #expect(size.pixels < entry.lowResolutionSize.pixels)
-        #expect(eyes.allSatisfy { $0.shadedSize.fits(in: size) })
-        plan.eyes[1].shadedSize.height = size.height + 1
-        #expect(FoveatedUpscale.scenePassSize(for: plan) == nil)
-        plan.factorDenominator = entry.contentSize
-        #expect(FoveatedUpscale.scenePassSize(for: plan) == entry.lowResolutionSize)
-    }
-
-    @Test("One MetalFX scaler pair matches separately sized stereo colour and depth at 30–80%")
-    func adaptiveInputRegion() async throws {
-        guard let rig = try await FoveatedUpscaleTests.rig(.bgra8Unorm_srgb) else { return }
-        let map = try rig.map(quality: 1)
-        var inputs = Self.inputs(rig, maps: [map], scale: 0.5)
-        inputs.qualityPinned = true
-        inputs.automaticScale = true
-        let eyes = rig.eyes()
-        let driver = FoveatedUpscaleDriver(device: rig.device, slotCount: 2)
-        Self.installLanding(rig, on: driver)
-        let drawable = try rig.drawable()
-        let reference = try rig.drawable()
-        _ = try await Self.frame(rig, driver: driver, inputs: inputs, eyes: eyes, drawable: drawable)
-        try await Self.waitForEntry(driver)
-        let key = try #require(driver.upscaler.readyEntries.first?.key)
-        let entry = try #require(driver.upscaler.entry(for: key))
-        for scale in [Float(0.8), 0.3, 0.4, 0.57] {
-            inputs.scale = scale
-            let result = try await Self.frame(rig, driver: driver, inputs: inputs, eyes: eyes, drawable: drawable)
-            let frame = try #require(result.frame)
-            #expect(result.encoded == .landed && frame.entry === entry)
-            #expect(frame.plan.buildRequest == nil)
-            var fixed = inputs
-            fixed.automaticScale = false
-            let expected = try rig.plan(fixed, outputSize: key.outputSize)
-            #expect(frame.plan.path == expected.plan.path && frame.plan.factor == expected.plan.factor)
-            let clear = rig.clear(passthrough: false)
-            try await rig.renderUpscaled(plan: expected.plan, entry: expected.entry, inputs: fixed,
-                eyes: eyes, sceneClear: clear,
-                landings: [.init(plan: expected.plan, drawable: reference, clearColor: clear)])
-            let actual = try await rig.read(drawable, inputs: inputs)
-            let target = try await rig.read(reference, inputs: fixed)
-            for eye in 0..<2 {
-                #expect(actual[eye].depth == target[eye].depth)
-                #expect(FoveatedUpscaleTests.psnr(actual[eye].color, target[eye].color) > 40)
-            }
-        }
     }
 
     @Test("The driver's frame is the production chain's frame, pixel for pixel, from a cold start through the build to a steady path",

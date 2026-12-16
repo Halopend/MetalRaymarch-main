@@ -25,7 +25,6 @@ struct TransformationLessonID: RawRepresentable, Hashable, Codable, Comparable {
     static func core(_ kind: SpaceWarpKind) -> TransformationLessonID {
         let slug: String
         switch kind {
-        case .shear: slug = "shear"
         case .twist: slug = "twist"
         case .bend: slug = "bend"
         case .mirror: slug = "mirror"
@@ -87,7 +86,7 @@ enum TransformationEquationCatalog {
         .coxeter, .planeFold, .mengerFold, .tiling,
         .scale, .offsetFold, .mandelboxStep, .icosahedralCut,
         .rotate, .translate, .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
-        .mandelbulbStep, .shear,
+        .mandelbulbStep,
     ] as [SpaceWarpKind]).map { kind in TransformationEquationLesson(id: .core(kind), kind: kind) }
 }
 
@@ -174,7 +173,7 @@ enum TransformationEducationPath {
             numeral: "IV",
             title: "Composition & Motion",
             subtitle: "Combine coordinate ordering with axis-driven motion.",
-            kinds: [.mengerFold, .twist, .bend, .shear, .rotate, .vortex, .helicalRepeat],
+            kinds: [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat],
             requiredToAdvance: 2
         ),
         .init(

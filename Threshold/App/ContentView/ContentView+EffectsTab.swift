@@ -20,7 +20,7 @@ extension ContentView {
                     switch currentRoute {
                     case .look(.surface): surfaceEffectsContent
                     case .look(.atmosphere): effectsStaticContent
-                    case .input(.cycling), .look(.motion): effectsDynamicContent
+                    case .look(.motion): effectsDynamicContent
                     default: EmptyView()
                     }
                 }
@@ -115,18 +115,18 @@ extension ContentView {
 
     private var effectsDynamicContent: some View {
         VStack(spacing: 12) {
-            Picker("Cycling Controls", selection: $cyclingPage) {
-                Text("Motion").tag(0)
-                Text("Colour & Light").tag(1)
-                Text("Signals").tag(2)
+            dynamicPresetDisclosure
+
+            Picker("Cycling Controls", selection: $cyclingShowsMotion) {
+                Text("Motion").tag(true)
+                Text("Colour & Light").tag(false)
             }
             .pickerStyle(.segmented)
 
-            if cyclingPage == 2 {
-                CycleSignalEditor(cache: cache, settings: appModel.renderSettings, inputs: appModel.cycleInputs)
+            if cyclingShowsMotion {
+                cyclingMotionContent
             } else {
-                dynamicPresetDisclosure
-                if cyclingPage == 0 { cyclingMotionContent } else { cyclingColourContent }
+                cyclingColourContent
             }
         }
     }

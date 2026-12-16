@@ -4,8 +4,12 @@
 //
 //  Vision Pro adaptive render-quality governor.
 //
-//  One loop lowers spatial input first, then compositor quality if the
-//  minimum input is still over budget. Recovery reverses that order.
+//  Closed-loop controller that lowers the compositor Render Quality (shaded
+//  pixels) when the app's GPU frame time exceeds the display's frame budget and
+//  raises it back toward the user's ceiling when there is measured headroom.
+//  The user's Render Quality slider is the CEILING (max sharpness); the
+//  controller renders at or below it and never below
+//  `QualityConfig.visionMinRenderQuality`.
 //
 //  Signal: GPU time of the app's command buffer (`gpuEndTime - gpuStartTime`),
 //  filtered over a short window, against a budget derived from the display's
@@ -312,34 +316,6 @@ struct DisplayFrameIntervalEstimator {
 /// Not thread-safe on its own; the visionOS `Renderer` actor serializes access.
 struct AdaptiveRenderQualityController {
     var tuning = AdaptiveRenderQualityTuning()
-    private(set) var automaticUpscaleScale: Float?
-    private var outputQuality: Float?
-    private var outputCeiling: Float?
-
-    /// The input region changes in one frame, without a compositor ramp.
-    /// Leave extra room for tracking and compositing, shed quickly and keep
-    /// the slower predictive recovery shared with the compositor controller.
-    private var activeTuning: AdaptiveRenderQualityTuning {
-        guard automaticUpscaleScale != nil else { return tuning }
-        var value = tuning
-        value.gpuBudgetFraction = 0.8
-        let floor = QualityConfig.visionAutoUpscaleRange.lowerBound
-        if automaticUpscaleScale == floor, let outputCeiling {
-            // A step below the input floor changes compositor quality.
-            // Convert step sizes to the governor's per-axis units and wait
-            // for the compositor's slower ramp before sampling again.
-            let ratio = min(1, floor / outputCeiling)
-            value.step *= ratio
-            value.criticalStep = value.step
-            value.minShedStep *= ratio
-            value.recoverStep *= ratio
-            return value
-        }
-        value.settleTime = 0.05
-        value.adjustInterval = 0.3
-        value.criticalAdjustInterval = 0.15
-        return value
-    }
 
     /// Effective quality currently applied; `nil` until the first frame seeds it
     /// from the ceiling.
@@ -362,15 +338,6 @@ struct AdaptiveRenderQualityController {
         return AdaptiveRenderQualityLaw.percentile(gpuSamples, tuning.filterPercentile)
     }
 
-    /// At the input floor, two frames can have identical MetalFX scales but
-    /// very different drawable sizes. Only feed the current pair to the model.
-    mutating func recordVisionGPUFrame(ms: Double?, renderQuality: Float?, automaticUpscaleScale: Float?,
-                                       now: CFTimeInterval, transient: Bool = false) {
-        guard let renderQuality, renderQuality == outputQuality,
-              automaticUpscaleScale == self.automaticUpscaleScale else { return }
-        recordGPUFrame(ms: ms, renderQuality: effective, now: now, transient: transient)
-    }
-
     /// Feed one completed frame's GPU time.
     /// - Parameters:
     ///   - ms: `gpuEndTime - gpuStartTime` in milliseconds; nil/invalid is ignored.
@@ -384,7 +351,7 @@ struct AdaptiveRenderQualityController {
         guard let ms, ms.isFinite, ms > 0, now.isFinite else { return }
         hasGPUTiming = true
         guard !transient, let effective, let renderQuality, abs(renderQuality - effective) < 0.0005,
-              now - lastAdjust >= activeTuning.settleTime else { return }
+              now - lastAdjust >= tuning.settleTime else { return }
         let window = max(1, tuning.filterWindow)
         if gpuSamples.count < window {
             gpuSamples.append(ms)
@@ -422,53 +389,6 @@ struct AdaptiveRenderQualityController {
         if now.isFinite { lastAdjust = now }
     }
 
-    /// The governor tracks the per-axis ray count relative to the user's
-    /// output ceiling: inputScale × outputQuality / ceiling. At the boundary
-    /// (30%) finish one adjustment and measure again before moving the other.
-    mutating func updateVision(
-        enabled: Bool, canAdaptUpscale: Bool, manualQuality: Float,
-        smoothedFPS: Double, frameInterval: CFTimeInterval?, now: CFTimeInterval,
-        interacting: Bool
-    ) -> Float {
-        let manual = QualityConfig.clampedVisionRenderQuality(manualQuality)
-        let outputFloor = enabled ? QualityConfig.visionMinAutoRenderQuality : QualityConfig.visionMinRenderQuality
-        let ceiling = enabled ? max(outputFloor, min(manual, QualityConfig.visionDefaultRenderQuality)) : manual
-        let range = QualityConfig.visionAutoUpscaleRange
-        let floor = range.lowerBound
-        let automatic = enabled && canAdaptUpscale
-        if automatic != (automaticUpscaleScale != nil) || outputCeiling != ceiling {
-            let output = max(outputFloor, min(outputQuality ?? ceiling, ceiling))
-            outputCeiling = ceiling
-            resetCostModel()
-            // Retain a reduced drawable across both directions of a fallback.
-            if automatic {
-                let input = output < ceiling ? floor : (automaticUpscaleScale ?? QualityConfig.visionDefaultUpscaleScale)
-                automaticUpscaleScale = input
-                effective = input * (output / ceiling)
-            } else {
-                automaticUpscaleScale = nil
-                effective = output
-            }
-            holdForNonSceneFrame(now: now)
-        }
-        guard automatic else {
-            let output = update(smoothedFPS: smoothedFPS, ceiling: ceiling,
-                                sceneFloor: outputFloor, now: now, enabled: enabled,
-                                frameInterval: frameInterval, minimum: outputFloor, allowRecovery: !interacting)
-            outputQuality = output
-            return output
-        }
-        let previous = effective ?? floor
-        let lower = floor * (outputFloor / ceiling)
-        let next = update(smoothedFPS: smoothedFPS, ceiling: previous < floor ? floor : range.upperBound,
-                          sceneFloor: lower, now: now, enabled: true, frameInterval: frameInterval,
-                          minimum: previous > floor ? floor : lower, allowRecovery: !interacting)
-        automaticUpscaleScale = max(floor, next)
-        let output = max(outputFloor, ceiling * min(1, next / floor))
-        outputQuality = output
-        return output
-    }
-
     /// Returns the render quality to apply this frame.
     /// - Parameters:
     ///   - smoothedFPS: the renderer's smoothed frame rate (prior-frame value is fine).
@@ -486,19 +406,14 @@ struct AdaptiveRenderQualityController {
         sceneFloor: Float,
         now: CFTimeInterval,
         enabled: Bool,
-        frameInterval: CFTimeInterval? = nil,
-        minimum: Float = QualityConfig.visionMinRenderQuality,
-        allowRecovery: Bool = true
+        frameInterval: CFTimeInterval? = nil
     ) -> Float {
-        let tuning = activeTuning
         let ceiling = QualityConfig.clampedVisionRenderQuality(ceiling)
-        // Relative ray counts can be below the compositor's own hard minimum.
-        let hardFloor = automaticUpscaleScale == nil
-            ? min(ceiling, QualityConfig.clampedVisionRenderQuality(minimum)) : minimum
+        let hardFloor = QualityConfig.visionMinRenderQuality
         // A scene's authored target is a soft preference. It slows further
         // downscaling once reached, but must never trap a heavy scene at a
         // visibly stuttering cadence.
-        let preferredFloor = automaticUpscaleScale != nil ? hardFloor : min(
+        let preferredFloor = min(
             ceiling,
             QualityConfig.clampedVisionRenderQuality(sceneFloor, fallback: hardFloor)
         )
@@ -546,7 +461,7 @@ struct AdaptiveRenderQualityController {
             }
             let input = AdaptiveRenderQualityLaw.Input(
                 quality: quality,
-                ceiling: allowRecovery ? ceiling : quality,
+                ceiling: ceiling,
                 hardFloor: hardFloor,
                 preferredFloor: preferredFloor,
                 gpuMs: measured,

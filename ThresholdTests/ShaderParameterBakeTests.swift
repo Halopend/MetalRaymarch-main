@@ -3,57 +3,6 @@ import Testing
 
 @Suite("GPU parameter bake eligibility")
 struct ShaderParameterBakeTests {
-    @Test("Headset edits stay live through pauses after compilation can resume")
-    func headsetInteraction() {
-        var edits = RecentShaderControls()
-        let control = ShaderControl.parameter(ParameterTargetID.Core.colorMix)
-        edits.touch(control, at: 0)
-        edits.touch(control, at: 1)
-        #expect(edits.isInteracting(at: 2.9))
-        #expect(!edits.isInteracting(at: 3))
-        let live = edits.active(at: 20, lifetime: 20)
-        #expect(live == [control])
-        let expired = edits.active(at: 21, lifetime: 20)
-        #expect(expired.isEmpty)
-    }
-
-    @Test("Five distinct controls stay live, with independent idle deadlines")
-    func recentEdits() {
-        var edits = RecentShaderControls()
-        let controls = (0..<6).map { ShaderControl.parameter(String($0)) }
-        for control in controls.prefix(5) { edits.touch(control, at: 0) }
-        edits.touch(controls[0], at: 2)
-        edits.touch(controls[5], at: 3)
-        let full = edits.active(at: 4)
-        #expect(full == [controls[2], controls[3], controls[4], controls[0], controls[5]])
-        let remaining = edits.active(at: 5)
-        #expect(remaining == [controls[0], controls[5]])
-        let expired = edits.active(at: 8)
-        #expect(expired.isEmpty)
-    }
-
-    @Test("A manual edit excludes even a matching cached literal until released")
-    func manualEdit() throws {
-        let settings = RenderSettings()
-        let uniforms = Uniforms()
-        let mix = try #require(MemoryLayout<Uniforms>.offset(of: \.colorMix)) / 4
-        var tracker = ShaderParameterBakeTracker(rebuildInterval: 0)
-        var frame = settings.snapshot()
-        _ = tracker.observe(uniforms, settings: frame, at: 0)
-        let full = tracker.observe(uniforms, settings: frame, at: 1)
-        #expect(full?.words[mix] != nil)
-        settings.recordControlEdit(.parameter(ParameterTargetID.Core.colorMix))
-        frame = settings.snapshot()
-        let partial = tracker.observe(uniforms, settings: frame, at: 1.01)
-        #expect(partial != nil)
-        #expect(partial?.words[mix] == nil)
-        #expect(tracker.standIns(uniforms).allSatisfy { $0.words[mix] == nil })
-        frame.shaderParameterDrivers.recentControls = []
-        _ = tracker.observe(uniforms, settings: frame, at: 7)
-        let restored = tracker.observe(uniforms, settings: frame, at: 8)
-        #expect(restored?.words[mix] != nil)
-    }
-
     @Test("A moving word stays live while other words bake. A baked edit falls back immediately.")
     func mixedControlsAndCooldown() throws {
         var tracker = ShaderParameterBakeTracker(settleTime: 0.5, rebuildInterval: 1)

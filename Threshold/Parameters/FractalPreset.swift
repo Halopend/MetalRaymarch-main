@@ -43,7 +43,6 @@ struct SceneSpaceState: Codable, Equatable {
 struct SceneMotionState: Codable, Equatable {
     var infiniteZoomEnabled: Bool = false
     var infiniteZoomRate: Float = 0.15
-    var signals: [CycleSignal]?
 }
 
 /// Legacy presentation metadata retained for round-trip compatibility. Current
@@ -161,7 +160,6 @@ struct SceneState: Codable, Equatable {
             settings.spaceWarpStack = space.warpStack
             settings.infiniteZoomEnabled = motion.infiniteZoomEnabled
             settings.infiniteZoomRate = motion.infiniteZoomRate
-            settings.cycleSignals = motion.signals ?? []
         }
     }
 }
@@ -986,13 +984,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
             settings.surfaceEffect = resolvedSurfaceEffect
             settings.selectFormulaShader(embeddedFormula)
             if scope == .scene {
-                #if os(macOS) || os(iOS)
-                // Simple Scene starts at 30% of the displayed budget, even for
-                // existing library copies. Subsequent slider edits remain free.
-                if id.uuidString == "51FE11D1-CF8B-4EBD-8A27-2B91D0B5A63D" {
-                    settings.resolutionScale = 0.30 * QualityConfig.maximumResolutionScale
-                }
-                #endif
                 settings.baseMaxRaySteps = QualityPreset.sceneRaySteps(
                     settings.baseMaxRaySteps, current: previousRaySteps, fractalType: settings.fractalType)
             }
@@ -1027,7 +1018,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
             settings.spaceWarpAxis = SIMD3<Float>(0, 1, 0)
             settings.infiniteZoomEnabled = false
             settings.infiniteZoomRate = 0.15
-            settings.cycleSignals = []
             settings.lightingPlay = false
             settings.shadowsEnabled = true
             settings.zoomFogCompensationEnabled = false

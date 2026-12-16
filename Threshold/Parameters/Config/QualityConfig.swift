@@ -153,8 +153,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
     static var minimumResolutionScale: Float {
         #if os(iOS)
         0.10
-        #elseif os(macOS)
-        0.30
         #else
         0.33
         #endif
@@ -229,15 +227,17 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// into `ColorSchemeParams.edrHeadroom` whenever the layer is rgba16Float.
     static let visionEDRHeadroom: Float = 2.0
 
-    /// The manual slider retains its full range. Automatic output has
-    /// a separate floor, including while spatial upscaling is unavailable.
+    /// Lowest compositor Render Quality the slider / adaptive governor may reach.
+    /// Below the old 0.1 floor so the FPS-holding governor (and manual probing) can
+    /// trade more sharpness for headroom on heavy scenes.
     static let visionMinRenderQuality: Float = 0.2
-    static let visionMinAutoRenderQuality: Float = 0.6
 
-    /// Initial manual quality and the upper limit on automatic compositor quality.
+    /// First-launch compositor Render Quality on Vision Pro. Auto Quality is
+    /// off by default, so this is the quality actually rendered; the 50%
+    /// upscale default (`visionDefaultUpscaleScale`) pays for it.
     static let visionDefaultRenderQuality: Float = 0.8
 
-    /// Keep the fixed first-launch settings. Auto remains an explicit choice.
+    /// First-launch Auto Quality (the FPS-holding render-quality governor).
     static let defaultAdaptiveRenderQualityEnabled = false
 
     /// First-launch Smart Advance: on for every platform. A saved choice
@@ -276,9 +276,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
     static let visionMinUpscaleScale: Float = visionUpscaleScale33
     /// First-launch Upscaling on Vision Pro.
     static let visionDefaultUpscaleScale: Float = visionUpscaleScale50
-    /// Continuous, per-axis range for automatic scaling. The discrete manual
-    /// options and persisted manual scale are independent of the governor.
-    static let visionAutoUpscaleRange: ClosedRange<Float> = 0.30...0.80
 
     /// Non-finite values turn the upscale off rather than reaching the size
     /// maths, where rounding a NaN to an integer traps.
@@ -543,8 +540,10 @@ struct DeviceQualityValues: Equatable, Sendable {
     // engages it.
     var visionUpscaleScale: Float = QualityConfig.visionDefaultUpscaleScale
 
-    // Vision Pro Auto Quality controls the foveated scaler's input, or
-    // compositor quality when spatial scaling is unavailable or overridden.
+    // Vision Pro: auto-lower Render Quality to hold the frame rate, recovering
+    // toward the slider (treated as a ceiling) when FPS has headroom. The slider
+    // value is the maximum; the governor only renders at or below it. See
+    // `AdaptiveRenderQualityController`.
     var adaptiveRenderQualityEnabled: Bool = QualityConfig.defaultAdaptiveRenderQualityEnabled
 
     var bakeStableShaderParameters: Bool = true

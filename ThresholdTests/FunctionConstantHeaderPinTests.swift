@@ -45,7 +45,6 @@ struct FunctionConstantHeaderPinTests {
         (.smartAdvance, "FCIndexSmartAdvance"),
         (.coneCoverageAA, "FCIndexConeCoverageAA"),
         (.marchGuide, "FCIndexMarchGuide"),
-        (.liveIterations, "FCIndexLiveIterations"),
     ]
 
     @Test("FunctionConstantIndex aliases agree with the ShaderTypes.h C enum")

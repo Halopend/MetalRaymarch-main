@@ -9,102 +9,16 @@
 import SwiftUI
 import CompositorServices
 import Metal
-import UIKit
-
-/// Observe input before a control's action runs, including toggles, scrolling
-/// and sliders outside the parameter pipeline. A passive window recognizer
-/// sees the same sequence as the controls without claiming their gestures.
-struct ShaderInputObserver: UIViewRepresentable {
-    @Environment(\.scenePhase) private var phase
-
-    final class Monitor: UIGestureRecognizer {
-        private var contacts = Set<ObjectIdentifier>()
-
-        override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
-        override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
-
-        private func begin<T: AnyObject>(_ inputs: Set<T>) {
-            contacts.formUnion(inputs.map(ObjectIdentifier.init))
-            ShaderCompilationGate.setHeld(true, by: ObjectIdentifier(self))
-        }
-
-        private func end<T: AnyObject>(_ inputs: Set<T>) {
-            contacts.subtract(inputs.map(ObjectIdentifier.init))
-            if contacts.isEmpty {
-                release()
-                state = .failed
-            }
-        }
-
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { begin(touches) }
-        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { end(touches) }
-        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { end(touches) }
-        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) { begin(presses) }
-        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { end(presses) }
-        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) { end(presses) }
-
-        func release() {
-            contacts.removeAll(keepingCapacity: true)
-            ShaderCompilationGate.setHeld(false, by: ObjectIdentifier(self))
-        }
-
-        override func reset() {
-            release()
-            super.reset()
-        }
-
-        deinit {
-            ShaderCompilationGate.setHeld(false, by: ObjectIdentifier(self))
-        }
-    }
-
-    final class Probe: UIView {
-        let monitor = Monitor(target: nil, action: nil)
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            monitor.release()
-            monitor.view?.removeGestureRecognizer(monitor)
-            window?.addGestureRecognizer(monitor)
-        }
-    }
-
-    func makeUIView(context: Context) -> Probe {
-        let probe = Probe()
-        probe.isUserInteractionEnabled = false
-        probe.monitor.cancelsTouchesInView = false
-        probe.monitor.delaysTouchesBegan = false
-        probe.monitor.delaysTouchesEnded = false
-        probe.monitor.requiresExclusiveTouchType = false
-        return probe
-    }
-
-    func updateUIView(_ probe: Probe, context: Context) {
-        probe.monitor.isEnabled = phase == .active
-        if phase != .active { probe.monitor.release() }
-    }
-
-    static func dismantleUIView(_ probe: Probe, coordinator: ()) {
-        probe.monitor.release()
-        probe.monitor.view?.removeGestureRecognizer(probe.monitor)
-    }
-}
 
 struct ContentStageConfiguration: CompositorLayerConfiguration {
     func makeConfiguration(capabilities: LayerRenderer.Capabilities, configuration: inout LayerRenderer.Configuration) {
         configuration.depthFormat = .depth32Float
         configuration.colorFormat = .bgra8Unorm_srgb
 
-        var options: LayerRenderer.Capabilities.SupportedLayoutsOptions = []
-        if capabilities.supportsFoveation {
-            options.insert(.foveationEnabled)
-        }
-        var supportedLayouts = capabilities.supportedLayouts(options: options)
-        if !supportedLayouts.contains(.layered) && !supportedLayouts.contains(.dedicated) {
-            options = []
-            supportedLayouts = capabilities.supportedLayouts(options: options)
-        }
-        configuration.isFoveationEnabled = options.contains(.foveationEnabled)
+        // Enable foveation but don't force foveation-enabled layouts
+        configuration.isFoveationEnabled = capabilities.supportsFoveation
+
+        let supportedLayouts = capabilities.supportedLayouts(options: [])
 
         configuration.layout = supportedLayouts.contains(.layered) ? .layered : .dedicated
 
@@ -131,7 +45,7 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
         // Renderer.encodeDrawableRenderContextPass.
         var progressiveImmersionEnabled = false
         if configuration.layout == .layered,
-           capabilities.supportedLayouts(options: options.union(.progressiveImmersionEnabled)).contains(.layered) {
+           capabilities.supportedLayouts(options: [.progressiveImmersionEnabled]).contains(.layered) {
             let stencilFormats = capabilities.drawableRenderContextSupportedStencilFormats
             // The portal pass uses the compositor's depth texture and a
             // separate stencil attachment. A packed depth/stencil fallback
@@ -176,48 +90,10 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
     }
 }
 
-/// Independent of both the controls window and the scene's Metal pipelines.
-/// SwiftUI can animate this even while the compositor has only a clear frame.
-private struct ImmersiveSceneProgress: View {
-    static let windowID = "immersive-scene-progress"
-    let appModel: AppModel
-
-    var body: some View {
-        HStack(spacing: 18) {
-            ProgressView().controlSize(.large).tint(.cyan)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Loading scene…").font(.headline)
-                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    if ShaderCompilationGate.isInteracting {
-                        Text("Shader preparation resumes when controls are idle.")
-                    } else if let status = appModel.customFormulaCompileStatus {
-                        Text("Compiling custom shader “\(status.formulaName)”…")
-                    } else {
-                        Text("Preparing shaders…")
-                    }
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .truncationMode(.middle)
-            }
-            .frame(width: 302, height: 78, alignment: .leading)
-        }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 12)
-        .glassBackgroundEffect(in: RoundedRectangle(cornerRadius: 32))
-        .accessibilityElement(children: .combine)
-        .allowsHitTesting(false)
-    }
-}
-
 @main
 struct MetalProjectTestApp: App {
     @State private var appModel = AppModel()
     @State private var spatialRadialMenu = SpatialRadialMenuModel()
-    #if SPATIAL_PREVIEWS
-    @State private var spatialViewer = SpatialViewer()
-    #endif
     @State private var sliderPreview = ParameterSliderPreview()
     @AppStorage(VisionSliderFocusSettings.defaultsKey)
     private var fadeWindowWhileAdjustingSliders = VisionSliderFocusSettings.defaultValue
@@ -275,10 +151,6 @@ struct MetalProjectTestApp: App {
         appModel.dismissMenuWindowHandler = { [appModel, dismissWindow] in
             dismissWindow(id: appModel.menuWindowID)
         }
-        appModel.setSceneLoadingWindowVisible = { [openWindow, dismissWindow] visible in
-            if visible { openWindow(id: ImmersiveSceneProgress.windowID) }
-            else { dismissWindow(id: ImmersiveSceneProgress.windowID) }
-        }
         // This app-scoped seam remains alive while the main control window is
         // dismissed in immersive mode.
         appModel.openAnimationEditorHandler = { [openWindow] in
@@ -297,9 +169,6 @@ struct MetalProjectTestApp: App {
                 if hasCompletedIntroOnboarding {
                     ContentView()
                         .environment(appModel)
-                        #if SPATIAL_PREVIEWS
-                        .environment(spatialViewer)
-                        #endif
                         .environment(spatialRadialMenu)
                         .environment(\.parameterSliderPreview, sliderPreview)
                         .modifier(ThresholdSliderFocusPresentation(
@@ -318,7 +187,6 @@ struct MetalProjectTestApp: App {
                         .accessibilityHidden(true)
                 }
             }
-                .background(ShaderInputObserver())
                 .onAppear { [appModel, openWindow, dismissWindow] in
                     runLaunchSetupOnce()
 
@@ -365,27 +233,8 @@ struct MetalProjectTestApp: App {
         // `.suppressed` also stops the app icon re-presenting this window.
         .defaultLaunchBehavior(hasCompletedIntroOnboarding ? .presented : .suppressed)
 
-        Window("Loading scene…", id: ImmersiveSceneProgress.windowID) {
-            ImmersiveSceneProgress(appModel: appModel)
-        }
-        .windowStyle(.plain)
-        .windowResizability(.contentSize)
-        .defaultLaunchBehavior(.suppressed)
-        .restorationBehavior(.disabled)
-
-        #if SPATIAL_PREVIEWS
-        WindowGroup(id: SpatialViewer.id, for: String.self) { _ in
-            SpatialVolume(viewer: spatialViewer)
-        }
-        .windowStyle(.volumetric)
-        .defaultSize(width: 0.4, height: 0.4, depth: 0.4, in: .meters)
-        .defaultLaunchBehavior(.suppressed)
-        .restorationBehavior(.disabled)
-        #endif
-
         Window("Welcome", id: AppModel.onboardingWindowID) {
             FirstLaunchWindowView()
-                .background(ShaderInputObserver())
                 .environment(appModel)
                 .onAppear { [dismissWindow] in
                     runLaunchSetupOnce()
@@ -409,7 +258,6 @@ struct MetalProjectTestApp: App {
         // Music Library pop-out window
         Window("Music Library", id: AppModel.libraryWindowID) {
             MusicLibraryWindow()
-                .background(ShaderInputObserver())
                 .environment(appModel)
         }
         .defaultSize(width: 500, height: 700)
@@ -418,11 +266,7 @@ struct MetalProjectTestApp: App {
         // Fractal Browser pop-out window (family-focused switcher + historical info)
         Window("Fractal Browser", id: AppModel.fractalBrowserWindowID) {
             FractalBrowserWindow()
-                .background(ShaderInputObserver())
                 .environment(appModel)
-                #if SPATIAL_PREVIEWS
-                .environment(spatialViewer)
-                #endif
         }
         .defaultSize(width: 980, height: 700)
         .defaultWindowPlacement { _, context in
@@ -435,7 +279,6 @@ struct MetalProjectTestApp: App {
 
         Window("Animation Editor", id: AppModel.animationEditorWindowID) {
             AnimationEditorWindowView()
-                .background(ShaderInputObserver())
                 .environment(appModel)
         }
         .defaultSize(width: 1080, height: 760)

@@ -45,15 +45,6 @@ private struct VertexExchange: View {
         let dimension = exchange.dimension
         let tints = CoxeterAngle.allCases.map { $0.color(in: scheme) } + [Color.orange, .blue]
         VStack(spacing: DS.Spacing.xxs) {
-            #if os(visionOS) && SPATIAL_PREVIEWS
-            if dimension >= 3 {
-                // The letter buttons keep their fixed positions for swaps.
-                // The same coloured corners turn freely on the model.
-                SpatialPlot.simplex(exchange, colors: tints, mirror: generatorsOnly)
-                    .spatialRotation()
-                    .frame(height: 186)
-            }
-            #endif
             GeometryReader { geometry in
                 let points = exchange.points(in: geometry.size)
                 Canvas { context, _ in

@@ -83,7 +83,6 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     FCIndexSmartAdvance        = 22, // bool: Bake the smart-advance march toggle
     FCIndexConeCoverageAA      = 23, // bool: Bake the cone-coverage silhouette AA toggle
     FCIndexMarchGuide          = 24, // bool: Entry point takes the frame-to-frame march guide buffers
-    FCIndexLiveIterations      = 25, // bool: compositor resolves iteration-dependent shading from the live geometry count
 };
 
 // Fractal type selection

@@ -233,13 +233,6 @@ extension AppModel {
         guard !Task.isCancelled,
               loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return }
         if let prepare = prepareSurfaceEffectHandler {
-            #if os(visionOS)
-            let statusID = UUID()
-            if let effect = preset.resolvedSurfaceEffect.customEffect {
-                customFormulaCompileStatus = .init(id: statusID, formulaName: effect.name)
-            }
-            defer { if customFormulaCompileStatus?.id == statusID { customFormulaCompileStatus = nil } }
-            #endif
             do {
                 try await prepare(preset.embeddedFormula, preset.resolvedSurfaceEffect)
             } catch is CancellationError { return }

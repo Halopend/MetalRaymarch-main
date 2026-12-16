@@ -4,9 +4,6 @@ import simd
 struct DualDiagram: View {
     let solid: PlatonicSolid
     @Environment(\.colorScheme) private var scheme
-    #if os(visionOS) && SPATIAL_PREVIEWS
-    @State private var rotation = DiagramRotation()
-    #endif
 
     var body: some View {
         let construction = DualConstruction(solid.mesh)
@@ -16,10 +13,6 @@ struct DualDiagram: View {
             panel(solid.dual, points: construction.vertices, faces: construction.faces,
                   marks: construction.vertices, dual: true)
         }
-        #if os(visionOS) && SPATIAL_PREVIEWS
-        // Keep each highlighted face centre aligned with its dual vertex.
-        .modifier(RotateByDragging { rotation = rotation.dragged(by: $0) })
-        #endif
     }
 
     private func panel(_ value: PlatonicSolid, points: [SIMD3<Double>], faces: [[Int]],
@@ -30,13 +23,6 @@ struct DualDiagram: View {
         return VStack(spacing: 3) {
             Text(value.name).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.72)
             Text(verbatim: value.symbol).font(.headline).foregroundStyle(tint)
-            #if os(visionOS) && SPATIAL_PREVIEWS
-            let yaw = solid == .tetrahedron || solid == .cube ? 0.72 : 0.36
-            SpatialPlot.dual(points: points, faces: faces, marks: marks, dual: dual,
-                             marker: marker, highlight: highlight,
-                             yaw: yaw + rotation.yaw, tilt: 0.29 + rotation.tilt)
-                .frame(height: 140)
-            #else
             Canvas { context, size in
                 let yaw = solid == .tetrahedron || solid == .cube ? 0.72 : 0.36
                 let projection = GuideProjection(size: size, extent: 1.12, yaw: yaw, tilt: 0.29)
@@ -72,7 +58,6 @@ struct DualDiagram: View {
                 }
             }
             .frame(height: 115).accessibilityHidden(true)
-            #endif
             Text("\(faces.count) faces", tableName: "Learning")
             Text("\(points.count) vertices", tableName: "Learning")
         }
@@ -80,11 +65,7 @@ struct DualDiagram: View {
         .padding(.vertical, 8)
         .frame(minWidth: 0, maxWidth: .infinity)
         .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
-        #if os(visionOS) && SPATIAL_PREVIEWS
-        .accessibilityElement(children: .contain)
-        #else
         .accessibilityElement(children: .combine)
-        #endif
         .accessibilityHint(dual
             ? Text("Each vertex comes from the centre of a face on the original solid.", tableName: "Learning")
             : Text("Dots mark the face centres.", tableName: "Learning"))

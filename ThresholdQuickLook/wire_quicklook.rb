@@ -26,7 +26,6 @@ BRIDGING      = "Threshold/Rendering/ShaderTypes.h"
 SHARED_SOURCES = [
   # --- render closure: existing app source files (reused, not duplicated) ---
   "Threshold/Parameters/FractalPreset.swift",
-  "Threshold/Parameters/CycleSignal.swift",
   "Threshold/Parameters/RenderSettings.swift",
   "Threshold/Parameters/RenderParameterCatalog.swift",
   "Threshold/Parameters/RenderSettingsSnapshot.swift",

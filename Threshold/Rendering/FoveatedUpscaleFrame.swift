@@ -102,8 +102,9 @@ extension FoveatedUpscale {
     /// What the frame-budget governor is told about each frame, from the path
     /// the frame was really drawn by.
     ///
-    /// A change of drawn path or manual scale resets the model. An automatic
-    /// scale change is already tracked by the governor. Frames that stand in
+    /// The governor models GPU cost as a function of Render Quality alone.
+    /// The upscale changes what a frame costs at a given quality, so a change
+    /// of drawn path or of scale resets that model, and frames that stand in
     /// for the steady path (the first frames before an entry exists, bilinear
     /// frames while the wanted entry builds, a direct frame drawn because the
     /// upscale could not be) are kept out of it.
@@ -113,13 +114,6 @@ extension FoveatedUpscale {
         /// renderer does, and the governor must see its cost: a landing
         /// pipeline that never builds must not blind it for good.
         static let fallbackTransientFrames = 180
-
-        // Missing rate maps and unavailable scaler entries can also plan
-        // direct. Once this persists, give the governor control of the
-        // drawable until an actual upscale lands.
-        static let automaticFallbackFrames = 30
-        private var automaticDirectFrames = 0
-        var needsCompositorFallback: Bool { automaticDirectFrames >= Self.automaticFallbackFrames }
 
         struct Signal: Equatable {
             /// Keep this frame's GPU time out of the governor's samples.
@@ -144,19 +138,16 @@ extension FoveatedUpscale {
         ///     plan waits for a build that will not happen, so the frame is
         ///     not a stand-in for anything.
         mutating func record(drawn: Path, scale: Float, planned: Path, planTransient: Bool,
-                             buildRefused: Bool, automaticScale: Bool = false) -> Signal {
+                             buildRefused: Bool) -> Signal {
             let pathChanged = path != nil && path != drawn
             let scaleChanged = self.scale != nil && self.scale != scale
-            automaticDirectFrames = automaticScale && drawn == .direct
-                ? min(automaticDirectFrames + 1, Self.automaticFallbackFrames) : 0
             fallbackFrames = planned != drawn ? fallbackFrames + 1 : 0
             let standIn = fallbackFrames > 0 && fallbackFrames <= Self.fallbackTransientFrames
             path = drawn
             self.scale = scale
             let changed = pathChanged || scaleChanged
-            let waiting = !needsCompositorFallback && (standIn || (planTransient && !buildRefused))
-            return Signal(transient: changed || waiting,
-                          resetCostModel: pathChanged || (scaleChanged && !automaticScale), pathChanged: pathChanged)
+            return Signal(transient: changed || standIn || (planTransient && !buildRefused),
+                          resetCostModel: changed, pathChanged: pathChanged)
         }
     }
 }
@@ -218,12 +209,11 @@ final class FoveatedUpscaleDriver {
     private let ring: FoveatedUpscale.ParameterRing
     private var planner = FoveatedUpscale.PlannerState()
     private var tracker = FoveatedUpscale.PathTracker()
-    var needsCompositorFallback: Bool { landingUnavailable || tracker.needsCompositorFallback }
     private var landing: Landing?
 
     /// The last landing pipeline build failed and none has been installed
     /// since. No frame can land, so nothing is built or held for one.
-    private(set) var landingUnavailable = false
+    private var landingUnavailable = false
 
     /// The pool may hold entries or a build: something to drop when the
     /// setting turns off.
@@ -432,10 +422,9 @@ final class FoveatedUpscaleDriver {
         // The pool may drop the entry on any later frame.
         StereoSpatialUpscaler.retain(frame.entry, until: commandBuffer)
         if plan.path == .spatial {
-            // The denominator is the content region filling the entire output.
-            // Each eye may use only a cropped portion of that output.
-            guard StereoSpatialUpscaler.encode(commandBuffer: commandBuffer, entry: frame.entry,
-                                               contentSize: plan.factorDenominator) else { return .sceneOnly }
+            // False only for an entry without scalers, which a spatial plan
+            // never names; the landing then reads bilinear by itself.
+            _ = StereoSpatialUpscaler.encode(commandBuffer: commandBuffer, entry: frame.entry)
         }
         for eye in plan.eyes.indices {
             guard FoveatedUpscaleLanding.encode(
@@ -455,8 +444,7 @@ final class FoveatedUpscaleDriver {
         let previous = tracker.path
         let plan = pending.plan
         let signal = tracker.record(drawn: drawn, scale: pending.scale, planned: plan?.path ?? .direct,
-                                    planTransient: plan?.transient ?? false, buildRefused: pending.buildRefused,
-                                    automaticScale: pending.inputs?.automaticScale == true)
+                                    planTransient: plan?.transient ?? false, buildRefused: pending.buildRefused)
         if signal.pathChanged || (previous == nil && drawn != .direct) {
             Self.log.info("""
                 path \(previous?.rawValue ?? "none", privacy: .public) -> \(drawn.rawValue, privacy: .public) \

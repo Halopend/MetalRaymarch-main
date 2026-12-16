@@ -42,9 +42,7 @@ struct CrossPolytopeGuide: View {
             HStack(spacing: 6) {
                 CrossDiagram(shape: shape, selection: selection, colors: colors)
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 146)
-                    #if !os(visionOS) || !SPATIAL_PREVIEWS
                     .accessibilityHidden(true)
-                    #endif
                 VStack(spacing: 3) {
                     ForEach(0..<shape.rawValue, id: \.self) { axis in
                         HStack(spacing: 3) {

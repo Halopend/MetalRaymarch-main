@@ -280,7 +280,7 @@ enum ParameterCatalog {
 
         routedDescriptor(
             ControlCatalog.hueSpeed,
-            placement: .presented(route: .input(.cycling), section: "Color Motion", order: 0, presentations: .all),
+            placement: .presented(route: .look(.motion), section: "Color Motion", order: 0, presentations: .all),
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
             ui: UIBinding.cached({ \.lighting.hueRotationEffect.speed },
                 commit: { $0.commitHueRotationEffect() })),
@@ -540,13 +540,13 @@ enum ParameterCatalog {
         ),
         staticDescriptor(
             ControlCatalog.gradientCycleSpeed,
-            route: .input(.cycling), section: "Lighting & Color", order: 0,
+            route: .look(.motion), section: "Lighting & Color", order: 0,
             ui: { \.lighting.gradientCycleEffect.speed }, settings: \.gradientCycleEffect.speed,
             commit: { $0.commitGradientCycleEffect() }
         ),
         staticDescriptor(
             ControlCatalog.hueRotationIntensity,
-            route: .input(.cycling), section: "Lighting & Color", order: 1,
+            route: .look(.motion), section: "Lighting & Color", order: 1,
             ui: { \.lighting.hueRotationEffect.intensity }, settings: \.hueRotationEffect.intensity,
             commit: { $0.commitHueRotationEffect() }
         ),
@@ -558,56 +558,56 @@ enum ParameterCatalog {
         ),
         staticDescriptor(
             ControlCatalog.polarRotationSpeed,
-            route: .input(.cycling), section: "Formula", order: 2,
+            route: .look(.motion), section: "Formula", order: 2,
             capability: .requires { $0.supports(.polarRotation) },
             ui: { \.lighting.polarRotationEffect.speed }, settings: \.polarRotationEffect.speed,
             commit: { $0.push(\.polarRotationEffect, value: $0.lighting.polarRotationEffect) }
         ),
         staticDescriptor(
             ControlCatalog.lightVariationRate,
-            route: .input(.cycling), section: "Lighting & Color", order: 2,
+            route: .look(.motion), section: "Lighting & Color", order: 2,
             ui: { \.lighting.lightVariationRate }, settings: \.lightVariationRate,
             commit: { $0.commitLightVariationRate() }
         ),
         staticDescriptor(
             ControlCatalog.pulseSpeed,
-            route: .input(.cycling), section: "Pulse", order: 0,
+            route: .look(.motion), section: "Pulse", order: 0,
             ui: { \.lighting.pulseEffect.speed }, settings: \.pulseEffect.speed,
             commit: { $0.commitPulseEffect() }
         ),
         staticDescriptor(
             ControlCatalog.pulseAmount,
-            route: .input(.cycling), section: "Pulse", order: 1,
+            route: .look(.motion), section: "Pulse", order: 1,
             ui: { \.lighting.pulseEffect.amount }, settings: \.pulseEffect.amount,
             commit: { $0.commitPulseEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailSpeed,
-            route: .input(.cycling), section: "Linear Rail", order: 0,
+            route: .look(.motion), section: "Linear Rail", order: 0,
             ui: { \.lighting.linearRailEffect.speed }, settings: \.linearRailEffect.speed,
             commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailAmplitude,
-            route: .input(.cycling), section: "Linear Rail", order: 1,
+            route: .look(.motion), section: "Linear Rail", order: 1,
             ui: { \.lighting.linearRailEffect.amplitude }, settings: \.linearRailEffect.amplitude,
             commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailMultiplier,
-            route: .input(.cycling), section: "Linear Rail", order: 2,
+            route: .look(.motion), section: "Linear Rail", order: 2,
             ui: { \.lighting.linearRailEffect.multiplier }, settings: \.linearRailEffect.multiplier,
             commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailOrbitAmount,
-            route: .input(.cycling), section: "Linear Rail", order: 3,
+            route: .look(.motion), section: "Linear Rail", order: 3,
             ui: { \.lighting.linearRailEffect.orbitAmount }, settings: \.linearRailEffect.orbitAmount,
             commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailOrbitSpeed,
-            route: .input(.cycling), section: "Linear Rail", order: 4,
+            route: .look(.motion), section: "Linear Rail", order: 4,
             ui: { \.lighting.linearRailEffect.orbitSpeed }, settings: \.linearRailEffect.orbitSpeed,
             commit: { $0.commitLinearRailEffect() }
         ),
@@ -718,12 +718,12 @@ enum ParameterCatalog {
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeAutoInterval,
-            route: .input(.cycling), section: "Automatic Color", order: 0,
+            route: .look(.motion), section: "Automatic Color", order: 0,
             ui: { \.color.colorSchemeAutoInterval }, settings: \.colorSchemeAutoInterval
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeTransitionDuration,
-            route: .input(.cycling), section: "Automatic Color", order: 1,
+            route: .look(.motion), section: "Automatic Color", order: 1,
             ui: { \.color.colorSchemeTransitionDuration }, settings: \.colorSchemeTransitionDuration
         ),
         staticDescriptor(
@@ -907,7 +907,7 @@ enum ParameterCatalog {
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.formula.polarRotation"), name: "Polar Rotation", icon: AppIcons.arrowTriangleheadCounterclockwiseRotate90,
-            placement: .presented(route: .input(.cycling), section: "Formula", order: 0, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.motion), section: "Formula", order: 0, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             isAvailable: { $0.fractalType.supports(.polarRotation) },
             read: { $0.lighting.polarRotationEffect.enabled },
@@ -915,7 +915,7 @@ enum ParameterCatalog {
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.formula.juliaDrift"), name: "Julia Drift", icon: "wind",
-            placement: .presented(route: .input(.cycling), section: "Formula", order: 1, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.motion), section: "Formula", order: 1, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             isAvailable: { $0.fractalType.supports(.juliaDrift) },
             read: { $0.lighting.juliaDriftEffect.enabled },
@@ -923,35 +923,35 @@ enum ParameterCatalog {
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.hueRotation"), name: "Hue Rotation", icon: "paintpalette",
-            placement: .presented(route: .input(.cycling), section: "Lighting & Color", order: 3, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.motion), section: "Lighting & Color", order: 3, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             read: { $0.lighting.hueRotationEffect.enabled },
             write: { cache, value in cache.lighting.hueRotationEffect.enabled = value; cache.commitHueRotationEffect() }
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.pulse"), name: "Pulse", icon: "waveform.path.ecg",
-            placement: .presented(route: .input(.cycling), section: "Lighting & Color", order: 4, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.motion), section: "Lighting & Color", order: 4, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             read: { $0.lighting.pulseEffect.enabled },
             write: { cache, value in cache.lighting.pulseEffect.enabled = value; cache.commitPulseEffect() }
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.gradientCycle"), name: "Gradient Cycle", icon: "circle.hexagongrid",
-            placement: .presented(route: .input(.cycling), section: "Lighting & Color", order: 5, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.motion), section: "Lighting & Color", order: 5, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             read: { $0.lighting.gradientCycleEffect.enabled },
             write: { cache, value in cache.lighting.gradientCycleEffect.enabled = value; cache.commitGradientCycleEffect() }
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.motion.orbit"), name: "Motion Orbiting", icon: "circle.dotted",
-            placement: .presented(route: .input(.cycling), section: "Motion", order: 0, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.motion), section: "Motion", order: 0, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             read: { $0.orbitEnabled },
             write: { cache, value in cache.setOrbitEnabled(value) }
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.linearRail"), name: "Linear Rail", icon: "slider.horizontal.below.rectangle",
-            placement: .presented(route: .input(.cycling), section: "Motion", order: 1, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.motion), section: "Motion", order: 1, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             read: { $0.lighting.linearRailEffect.enabled },
             write: { cache, value in cache.lighting.linearRailEffect.enabled = value; cache.commitLinearRailEffect() }
@@ -980,7 +980,7 @@ enum ParameterCatalog {
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.beatFlash"), name: "Beat Flash", icon: "bolt",
-            placement: .presented(route: .input(.cycling), section: "Audio", order: 1, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.motion), section: "Audio", order: 1, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             read: { $0.lighting.beatFlashEffect.enabled },
             write: { cache, value in cache.lighting.beatFlashEffect.enabled = value; cache.commitBeatFlashEffect() }

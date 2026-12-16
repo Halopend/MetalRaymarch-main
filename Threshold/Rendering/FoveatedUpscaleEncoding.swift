@@ -171,17 +171,6 @@ extension FoveatedUpscale {
         var depth: MTLTexture
     }
 
-    /// MetalFX reads the frame's full input region even when each eye lands
-    /// only a crop. Keep the same padding as a separately sized input texture
-    /// and leave the pooled allocation's unused capacity out of the pass.
-    static func scenePassSize(for plan: FramePlan) -> Size? {
-        let input = plan.factorDenominator
-        guard let entry = plan.entry, input.isPositive, input.fits(in: entry.contentSize) else { return nil }
-        let size = Size(width: input.width + entry.pad, height: input.height + entry.pad)
-        guard plan.eyes.allSatisfy({ $0.shadedSize.fits(in: size) }) else { return nil }
-        return size
-    }
-
     /// Encodes the scene pass of an upscale frame: the raymarch into the
     /// entry's low-resolution arrays, with NO rasterization rate map.
     ///
@@ -200,9 +189,9 @@ extension FoveatedUpscale {
     /// `clearColor` is given as the direct pass has it. Only
     /// `FoveatedUpscaleLanding` and the scalers read these textures.
     ///
-    /// Clear and store the padded input for both slices. This keeps any
-    /// texels beyond an eye's scissor that the scaler can reach at the
-    /// clear colour (alpha 0 under passthrough).
+    /// The whole texture is cleared, not just the scissored part, so texels
+    /// the scaler's kernel can reach beyond an eye's margin hold the clear
+    /// colour (alpha 0 under passthrough) rather than an earlier frame.
     ///
     /// Returns false, having encoded nothing, if the plan is not an upscale
     /// plan for these targets.
@@ -210,7 +199,7 @@ extension FoveatedUpscale {
                                 bindings: FrameBindings, clearColor: MTLClearColor, clearDepth: Double,
                                 depthState: MTLDepthStencilState, label: String = "Foveated Upscale Scene",
                                 bindScene: (MTLRenderCommandEncoder) -> Void) -> Bool {
-        guard plan.path != .direct, let entry = plan.entry, let size = scenePassSize(for: plan),
+        guard plan.path != .direct, let entry = plan.entry,
               (1...maximumViewCount).contains(plan.eyes.count), plan.eyes.count == entry.viewCount,
               bindings.eyes.count == plan.eyes.count,
               Size(width: targets.color.width, height: targets.color.height) == entry.lowResolutionSize,
@@ -229,8 +218,6 @@ extension FoveatedUpscale {
         pass.depthAttachment.storeAction = .store
         pass.depthAttachment.clearDepth = clearDepth
         pass.renderTargetArrayLength = viewCount
-        pass.renderTargetWidth = size.width
-        pass.renderTargetHeight = size.height
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.label = label
         bindScene(encoder)

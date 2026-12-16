@@ -33,7 +33,7 @@ extension Renderer {
     /// formula that genuinely fails to compile cannot hot-loop the compiler.
     func scheduleCustomLibrarySelfHeal() {
         let now = CACurrentMediaTime()
-        guard ShaderCompilationGate.canCompile, !customLibrarySelfHealInFlight,
+        guard !customLibrarySelfHealInFlight,
               now - lastCustomLibrarySelfHealAttempt > 1.0 else { return }
         customLibrarySelfHealInFlight = true
         lastCustomLibrarySelfHealAttempt = now
@@ -104,7 +104,7 @@ extension Renderer {
         let prepared = try await Self.customShaderSession.prepare(
             formula, surfaceEffect: surfaceEffect, device: device, force: force
         ) { library, hash in
-            try await self.prepareCustomGenericPipeline(library: library, hash: hash, generation: generation)
+            try await self.prepareCustomGenericPipeline(library: library, hash: hash)
         }
         // Keep actor-local cache bookkeeping behind the same reentrancy guard
         // as activation: a newer request can run before this continuation resumes.
@@ -122,30 +122,19 @@ extension Renderer {
         return prepared.binding
     }
 
-    private func prepareCustomGenericPipeline(library: MTLLibrary, hash: String,
-                                              generation: UInt64) async throws -> MTLRenderPipelineState {
+    private func prepareCustomGenericPipeline(library: MTLLibrary, hash: String) async throws -> MTLRenderPipelineState {
         if let cached = pipelineCache["CX\(hash)_GENERIC"] { return cached }
         let device = self.device
         // Immutable native configuration; pipeline construction stays off actor.
         nonisolated(unsafe) let layerRenderer = self.layerRenderer
         let sampleCount = rasterSampleCount
         nonisolated(unsafe) let vertexDescriptor = mtlVertexDescriptor
-        let archive = await pipelineArchiveTask().value
-        while true {
-            try await ShaderCompilationGate.waitUntilIdle()
-            guard !hasStopped, generation == customShaderActivationGeneration else { throw CancellationError() }
-            do {
-                return try await Task.detached(priority: .userInitiated) {
-                    try Renderer.buildSpecializedPipeline(device: device, layerRenderer: layerRenderer,
-                        rasterSampleCount: sampleCount, mtlVertexDescriptor: vertexDescriptor,
-                        identity: nil, library: library, archive: archive)
-                }.value
-            } catch is ShaderCompilationGate.Deferred {
-                // Unlike optional prewarming, an activation needs this PSO.
-                // Retry after the gesture without losing the prepared library.
-                continue
-            }
-        }
+        let archive = pipelineArchiveTask()
+        return try await Task.detached(priority: .userInitiated) {
+            try Renderer.buildSpecializedPipeline(device: device, layerRenderer: layerRenderer,
+                rasterSampleCount: sampleCount, mtlVertexDescriptor: vertexDescriptor,
+                identity: nil, library: library, archive: await archive.value)
+        }.value
     }
 
     // MARK: - Force recompile (debug)
@@ -169,11 +158,6 @@ extension Renderer {
     /// variants rebuild lazily (the same path used for cold starts and formula
     /// switches). Returns a short status summary for the UI.
     func forceRecompileShaders() async -> String {
-        do {
-            try await ShaderCompilationGate.waitUntilIdle()
-        } catch {
-            return "Recompile cancelled."
-        }
         let renderCount = pipelineCache.count
 
         // Drop all cached pipeline states; next frames rebuild lazily.

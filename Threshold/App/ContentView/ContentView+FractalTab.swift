@@ -1444,7 +1444,8 @@ extension ContentView {
 
         #if os(visionOS)
         // ── Render Quality (Vision Pro compositor drawable resolution) ──
-        // Automatic spatial scaling and the manual settings are mutually exclusive.
+        // Auto: the governor picks the quality to hold frame rate (up to the
+        // platform maximum). Manual: the slider sets it exactly.
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(
                 get: { cache.quality.adaptiveRenderQualityEnabled },
@@ -1492,42 +1493,35 @@ extension ContentView {
             // The simulator has neither MetalFX nor a foveation map, so the
             // renderer always draws direct there and the control is left out.
             #if !targetEnvironment(simulator)
-            if cache.quality.adaptiveRenderQualityEnabled && QualityConfig.visionUpscaleOverrideScale() == nil {
-                Text("Auto adjusts the upscaler input between 30% and 80% first. Render Quality stays at 60% or higher.")
+            let stops = Self.visionUpscaleStops
+            let stopIndex = stops.firstIndex(of: QualityConfig.nearestVisionUpscaleScaleOption(cache.quality.visionUpscaleScale)) ?? stops.count - 1
+            HStack {
+                Text("Upscaling")
+                Spacer()
+                Text(stops[stopIndex] >= QualityConfig.visionUpscaleScaleOff ? "Off" : "\(Int((stops[stopIndex] * 100).rounded()))%")
+                    .fontWeight(.bold)
+                    .monospacedDigit()
+            }
+            .padding(.top, 4)
+            HStack(spacing: 10) {
+                qualityEndLabel("Faster")
+                ParameterSlider(value: Binding(
+                    get: { Double(stopIndex) },
+                    set: { newValue in
+                        let index = min(stops.count - 1, max(0, Int(newValue.rounded())))
+                        cache.quality.visionUpscaleScale = stops[index]
+                        cache.push(\.visionUpscaleScale, value: stops[index])
+                    }
+                ), in: 0...Double(stops.count - 1), step: 1, showsValue: false)
+                .tint(.cyan)
+                .accessibilityLabel(Text("Upscaling"))
+                qualityEndLabel("Sharper")
+            }
+            if explained {
+                Text("Renders a fraction of the pixels and reconstructs the rest. Off renders every pixel.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            } else {
-                let stops = Self.visionUpscaleStops
-                let stopIndex = stops.firstIndex(of: QualityConfig.nearestVisionUpscaleScaleOption(cache.quality.visionUpscaleScale)) ?? stops.count - 1
-                HStack {
-                    Text("Upscaling")
-                    Spacer()
-                    Text(stops[stopIndex] >= QualityConfig.visionUpscaleScaleOff ? "Off" : "\(Int((stops[stopIndex] * 100).rounded()))%")
-                        .fontWeight(.bold)
-                        .monospacedDigit()
-                }
-                .padding(.top, 4)
-                HStack(spacing: 10) {
-                    qualityEndLabel("Faster")
-                    ParameterSlider(value: Binding(
-                        get: { Double(stopIndex) },
-                        set: { newValue in
-                            let index = min(stops.count - 1, max(0, Int(newValue.rounded())))
-                            cache.quality.visionUpscaleScale = stops[index]
-                            cache.push(\.visionUpscaleScale, value: stops[index])
-                        }
-                    ), in: 0...Double(stops.count - 1), step: 1, showsValue: false)
-                    .tint(.cyan)
-                    .accessibilityLabel(Text("Upscaling"))
-                    qualityEndLabel("Sharper")
-                }
-                if explained {
-                    Text("Renders a fraction of the pixels and reconstructs the rest. Off renders every pixel.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
             // The control shows the stored setting; say so when the renderer
             // is using the developer override instead.
@@ -1588,17 +1582,9 @@ private struct LiveRenderQualityText: View {
     @Environment(AppModel.self) private var appModel
 
     var body: some View {
-        let output = Int((appModel.renderMetrics.renderQuality * 100).rounded())
-        Group {
-            if output > 0 {
-                if let input = appModel.renderMetrics.automaticUpscaleScale {
-                    Text("Input \(Int((input * 100).rounded()))% · Output \(output)%")
-                } else {
-                    Text("Output \(output)%")
-                }
-            }
-        }
-        .font(.caption.monospacedDigit())
-        .foregroundStyle(.secondary)
+        let q = appModel.renderMetrics.renderQuality
+        Text(q > 0 ? "now \(Int((q * 100).rounded()))%" : "")
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
     }
 }

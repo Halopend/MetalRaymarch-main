@@ -393,12 +393,10 @@ extension Renderer {
                 boundSpaceSize: resolvedRoomBounds.sizeWorld,
                 boundAmbientStrength: settingsSnapshot.boundAmbientStrength)
 
-            var eye = assembleUniforms(settings: settingsSnapshot, effectiveScale: effectiveScale,
-                                       time: frameTime, platform: platform)
-            // Include Sphere Projection Mismatch in both live geometry and
-            // march-guide invalidation, leaving authored color iterations alone.
-            settingsSnapshot.applyCompositorGeometry(to: &eye)
-            return eye
+            return assembleUniforms(settings: settingsSnapshot,
+                                    effectiveScale: effectiveScale,
+                                    time: frameTime,
+                                    platform: platform)
         }
 
         self.uniforms[0].uniforms.0 = uniforms(forViewIndex: 0)

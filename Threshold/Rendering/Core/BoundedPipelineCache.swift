@@ -67,14 +67,6 @@ struct BoundedPipelineCache<Value> {
         }
     }
 
-    /// Probe without changing recency until a compatible pipeline wins.
-    mutating func mostRecent(where matches: (Value) -> Bool) -> Value? {
-        for key in recency.reversed() {
-            if let value = values[key], matches(value) { return self[key] }
-        }
-        return nil
-    }
-
     var keys: Dictionary<String, Value>.Keys { values.keys }
     var count: Int { values.count }
 

@@ -37,11 +37,7 @@ struct CellDiagram: View {
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 12))
         .environment(\.colorScheme, .dark)
-        #if os(visionOS) && SPATIAL_PREVIEWS
-        .accessibilityElement(children: .contain)
-        #else
         .accessibilityElement(children: .ignore)
-        #endif
         .accessibilityLabel(Text("\(figure.name) with one \(figure.solid.name) highlighted", tableName: "Learning"))
         .accessibilityValue(figure.solid.faceSummary)
     }
@@ -67,13 +63,6 @@ struct CellDiagram: View {
     }
 
     private var wireframe: some View {
-        #if os(visionOS) && SPATIAL_PREVIEWS
-        let mesh = figure.mesh
-        let projection = CellProjection(mesh: mesh, cell: cell, turns: turns)
-        let framing = mesh.framing
-        return SpatialPlot.cell(projection, mesh: mesh, yaw: framing.yaw, tilt: framing.tilt)
-            .modifier(RotateByDragging(move: onDrag))
-        #else
         Canvas { ctx, size in
             let mesh = figure.mesh
             let projection = CellProjection(mesh: mesh, cell: cell, turns: turns)
@@ -109,7 +98,6 @@ struct CellDiagram: View {
             }
         }
         .modifier(RotateByDragging(move: onDrag))
-        #endif
     }
 }
 

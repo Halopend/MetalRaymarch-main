@@ -11,13 +11,6 @@ struct SpatialRadialLabelAtlas {
     let uvByNodeID: [String: SIMD4<Float>]
 }
 
-private struct SpatialRadialResources {
-    let pipeline: MTLRenderPipelineState
-    let depth: MTLDepthStencilState
-    let instances: MTLBuffer
-    let atlas: SpatialRadialLabelAtlas
-}
-
 private struct SpatialRadialGPUInstance {
     var centerAndKind: SIMD4<Float>
     var rightAndHalfWidth: SIMD4<Float>
@@ -53,8 +46,8 @@ extension Renderer {
     func presentSpatialRadialMenu(
         focusing nodeID: String?,
         generation: UInt64
-    ) async -> SpatialRadialPresentationResult {
-        guard !hasStopped, !Task.isCancelled, generation > spatialRadialPresentationGeneration else {
+    ) -> SpatialRadialPresentationResult {
+        guard generation > spatialRadialPresentationGeneration else {
             return .superseded
         }
         spatialRadialPresentationGeneration = generation
@@ -62,10 +55,14 @@ extension Renderer {
         // therefore leaves the compositor reducer inactive.
         spatialRadialInteraction.reset()
 
-        // Consume this request's exact activation sample before suspending.
-        // Newer commands can arrive while the cold pipeline waits for idle.
-        let pose = pendingSpatialActivationPose ?? latestSpatialHandPose
-        let headPosition = latestDevicePosition
+        guard spatialHandTrackingIsRunning,
+              hasValidDevicePose,
+              ensureSpatialRadialResources(),
+              let pose = pendingSpatialActivationPose ?? latestSpatialHandPose else {
+            pendingSpatialActivationPose = nil
+            pendingSpatialActivationHand = nil
+            return .unavailable
+        }
         pendingSpatialActivationPose = nil
 
         let preferred = pendingSpatialActivationHand
@@ -73,30 +70,19 @@ extension Renderer {
         pendingSpatialActivationHand = nil
         let fallback: SpatialRadialHand = preferred == .left ? .right : .left
 
-        guard spatialHandTrackingIsRunning, hasValidDevicePose,
-              let pose, pose.timestamp > lastSpatialHandTrackingLossTime,
-              let selected = trackedPalm(for: preferred, in: pose)
+        guard let selected = trackedPalm(for: preferred, in: pose)
             .map({ (preferred, $0) })
             ?? trackedPalm(for: fallback, in: pose).map({ (fallback, $0) })
         else {
             return .unavailable
         }
 
-        let ready = await ensureSpatialRadialResources(generation: generation, poseTime: pose.timestamp)
-        guard !hasStopped, !Task.isCancelled, generation == spatialRadialPresentationGeneration else {
-            return .superseded
-        }
-        guard ready, spatialHandTrackingIsRunning, hasValidDevicePose,
-              pose.timestamp > lastSpatialHandTrackingLossTime,
-              let current = latestSpatialHandPose, trackedPalm(for: selected.0, in: current) != nil else {
-            return .unavailable
-        }
         return spatialRadialInteraction.activate(
             at: SpatialRadialGeometry.plantedOrigin(
                 handPosition: selected.1,
-                headPosition: headPosition
+                headPosition: latestDevicePosition
             ),
-            headPosition: headPosition,
+            headPosition: latestDevicePosition,
             hand: selected.0,
             focusing: nodeID,
             in: spatialRadialHierarchy
@@ -145,7 +131,6 @@ extension Renderer {
     /// every available hand sample even while scene parameter gestures are busy.
     func updateSpatialRadialHandInteraction(with pose: HandPoseSnapshot?) {
         guard spatialRadialInteraction.isActive else { return }
-        ShaderCompilationGate.recordInteraction()
 
         let position: SIMD3<Float>?
         let pinchStrength: Float?
@@ -279,7 +264,7 @@ extension Renderer {
         return nil
     }
 
-    private func ensureSpatialRadialResources(generation: UInt64, poseTime: TimeInterval) async -> Bool {
+    private func ensureSpatialRadialResources() -> Bool {
         if spatialRadialPipeline != nil,
            spatialRadialDepthState != nil,
            spatialRadialInstanceBuffer != nil,
@@ -287,53 +272,21 @@ extension Renderer {
             return true
         }
 
-        while true {
-            do {
-                try await ShaderCompilationGate.waitUntilIdle()
-                guard !hasStopped, generation == spatialRadialPresentationGeneration,
-                      poseTime > lastSpatialHandTrackingLossTime else { return false }
-                guard let resources = try await Self.buildSpatialRadialResources(
-                    device: device, target: CompositorRenderTarget(layerRenderer: layerRenderer),
-                    rasterSampleCount: rasterSampleCount, hierarchy: spatialRadialHierarchy
-                ), !hasStopped, !Task.isCancelled, generation == spatialRadialPresentationGeneration else {
-                    return false
-                }
-                spatialRadialPipeline = resources.pipeline
-                spatialRadialDepthState = resources.depth
-                spatialRadialInstanceBuffer = resources.instances
-                spatialRadialLabelAtlas = resources.atlas
-                return true
-            } catch is ShaderCompilationGate.Deferred {
-                // Another gesture began between admission and the compiler call.
-                continue
-            } catch {
-                return false
-            }
-        }
-    }
-
-    /// Keep both Metal preparation and Core Text atlas generation off the render actor.
-    @concurrent
-    private static func buildSpatialRadialResources(
-        device: MTLDevice, target: CompositorRenderTarget,
-        rasterSampleCount: Int, hierarchy: NavigationHierarchy
-    ) async throws -> sending SpatialRadialResources? {
-        try Task.checkCancellation()
-        try ShaderCompilationGate.checkAdmission()
         guard let library = Renderer.bundledDefaultLibrary(device: device),
               let vertex = library.makeFunction(name: "spatialRadialVertex"),
               let fragment = library.makeFunction(name: "spatialRadialFragment") else {
-            return nil
+            return false
         }
 
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "Planted Spatial Radial Menu"
         descriptor.vertexFunction = vertex
         descriptor.fragmentFunction = fragment
-        descriptor.colorAttachments[0].pixelFormat = target.colorFormat
-        descriptor.depthAttachmentPixelFormat = target.depthFormat
+        descriptor.colorAttachments[0].pixelFormat = layerRenderer.configuration.colorFormat
+        descriptor.depthAttachmentPixelFormat = layerRenderer.configuration.depthFormat
         descriptor.rasterSampleCount = rasterSampleCount
-        descriptor.maxVertexAmplificationCount = max(1, target.viewCount)
+        descriptor.maxVertexAmplificationCount =
+            max(1, layerRenderer.properties.viewCount)
 
         let color = descriptor.colorAttachments[0]!
         color.isBlendingEnabled = true
@@ -344,10 +297,9 @@ extension Renderer {
         color.destinationRGBBlendFactor = .oneMinusSourceAlpha
         color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
 
-        try Task.checkCancellation()
-        try ShaderCompilationGate.checkAdmission()
-        let pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
-        try Task.checkCancellation()
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor) else {
+            return false
+        }
 
         let depthDescriptor = MTLDepthStencilDescriptor()
         // Controls remain readable over the raymarched surface, while writing
@@ -355,7 +307,7 @@ extension Renderer {
         depthDescriptor.depthCompareFunction = .always
         depthDescriptor.isDepthWriteEnabled = true
         guard let depthState = device.makeDepthStencilState(descriptor: depthDescriptor) else {
-            return nil
+            return false
         }
 
         let stride = MemoryLayout<SpatialRadialGPUInstance>.stride
@@ -364,15 +316,19 @@ extension Renderer {
         guard let instanceBuffer = device.makeBuffer(
             length: bufferLength,
             options: .storageModeShared
-        ), let atlas = makeSpatialRadialLabelAtlas(device: device, hierarchy: hierarchy) else {
-            return nil
+        ), let atlas = makeSpatialRadialLabelAtlas() else {
+            return false
         }
         instanceBuffer.label = "Spatial Radial Instances"
 
-        return SpatialRadialResources(pipeline: pipeline, depth: depthState, instances: instanceBuffer, atlas: atlas)
+        spatialRadialPipeline = pipeline
+        spatialRadialDepthState = depthState
+        spatialRadialInstanceBuffer = instanceBuffer
+        spatialRadialLabelAtlas = atlas
+        return true
     }
 
-    private static func makeSpatialRadialLabelAtlas(device: MTLDevice, hierarchy: NavigationHierarchy) -> SpatialRadialLabelAtlas? {
+    private func makeSpatialRadialLabelAtlas() -> SpatialRadialLabelAtlas? {
         var nodes: [NavigationHierarchy.Node] = []
         func append(_ candidates: [NavigationHierarchy.Node]) {
             for node in candidates {
@@ -380,7 +336,7 @@ extension Renderer {
                 append(node.children)
             }
         }
-        append(hierarchy.roots)
+        append(spatialRadialHierarchy.roots)
         guard !nodes.isEmpty else { return nil }
 
         // The fragment shader maps a full atlas cell across a full card quad,

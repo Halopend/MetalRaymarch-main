@@ -155,16 +155,12 @@ final class PipelineBinaryArchive: @unchecked Sendable {
     func makeRenderPipeline(device: MTLDevice,
                             descriptor: MTLRenderPipelineDescriptor) throws -> MTLRenderPipelineState {
         guard let archive else {
-            try ShaderCompilationGate.checkAdmission()
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
         let wait = RenderTrace.begin("Pipeline Archive Wait")
         lock.lock()
         RenderTrace.end("Pipeline Archive Wait", wait)
         defer { lock.unlock() }
-        // A build admitted before a gesture may have waited for another build
-        // under this lock. Never sleep here holding the shared archive.
-        try ShaderCompilationGate.checkAdmission()
         let build = RenderTrace.begin("Archived Pipeline Build")
         defer { RenderTrace.end("Archived Pipeline Build", build) }
         descriptor.binaryArchives = [archive]
@@ -178,11 +174,7 @@ final class PipelineBinaryArchive: @unchecked Sendable {
         }
         RenderTrace.event("Pipeline Archive Miss")
         // Miss: compile, capture for the next launch, and mark dirty.
-        try ShaderCompilationGate.checkAdmission()
         let pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-        // Capturing functions can issue more compiler work. Keep the new
-        // in-memory pipeline even if a gesture started during its compilation.
-        guard ShaderCompilationGate.canCompile else { return pipeline }
         do {
             try archive.addRenderPipelineFunctions(descriptor: descriptor)
             dirty = true

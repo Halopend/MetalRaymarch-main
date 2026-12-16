@@ -46,7 +46,6 @@ final class RenderMetrics {
     var drawableWidth: Int = 0
     var drawableHeight: Int = 0
     var renderQuality: Float = 0      // current target, driven by the resolution slider
-    var automaticUpscaleScale: Float?
     var foveationEnabled: Bool = false
     var renderPath: String = "—"
     /// Active Mac presentation path. Updated only when the renderer switches
@@ -207,9 +206,7 @@ class AppModel {
     private static let runtimeViewModeDefaultsKey = "AppModel.runtimeViewMode"
     private nonisolated static let immersionStyleDefaultsKey = "immersionStylePreference"
 
-    var immersiveSpaceState = ImmersiveSpaceState.closed {
-        didSet { if oldValue != immersiveSpaceState { refreshSceneLoadingWindow() } }
-    }
+    var immersiveSpaceState = ImmersiveSpaceState.closed
     /// True while the controls are broken out into their own macOS window (via the
     /// "Detach" / "Merge" toggle). The main window's
     /// slide-over sidebar suppresses itself while this is set so the controls
@@ -397,7 +394,6 @@ class AppModel {
     /// What Bake Parameters did for the last drawn frame. Shown on the Acceleration page.
     @ObservationIgnored nonisolated(unsafe) var shaderBakeState: ShaderBakeState = .off
     
-    @ObservationIgnored lazy var cycleInputs = CycleInputs(settings: renderSettings)
     nonisolated let renderSettings = RenderSettings()
     nonisolated let parameterPipeline = ParameterPipeline()
     nonisolated let sceneFrameEvaluator = SceneFrameEvaluator()
@@ -680,17 +676,7 @@ class AppModel {
         let id: UUID
         let formulaName: String
     }
-    var customFormulaCompileStatus: CustomFormulaCompileStatus? {
-        didSet { refreshSceneLoadingWindow() }
-    }
-
-    // A scene can be waiting for its first frame after the menu has closed
-    // and after the custom formula compiler has returned.
-    @ObservationIgnored var loadingSceneGeneration: UInt64?
-    @ObservationIgnored var completedSceneGeneration: UInt64?
-    @ObservationIgnored var setSceneLoadingWindowVisible: ((Bool) -> Void)?
-    @ObservationIgnored var sceneLoadingWindowTask: Task<Void, Never>?
-    @ObservationIgnored var sceneLoadingWindowVisible = false
+    var customFormulaCompileStatus: CustomFormulaCompileStatus?
 
     /// The formula currently installed in the renderer (if any). Used to avoid
     /// redundant recompilation when the same formula is referenced multiple times

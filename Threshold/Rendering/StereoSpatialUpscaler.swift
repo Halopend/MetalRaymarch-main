@@ -242,9 +242,6 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
             state.buildingCancelled = false
             return (true, false)
         }
-        // The planner asks again on the next frame. Leave an existing
-        // serving entry in place while the user is interacting.
-        guard ShaderCompilationGate.canCompile else { return (false, false) }
         state.wanted = key
         guard !state.draining else { return (true, false) }
         state.draining = true
@@ -325,13 +322,6 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
                     scaler creation failed \(scalerFailed), published \(published)
                     """)
             case .failure(let error):
-                if error is ShaderCompilationGate.Deferred {
-                    state.withLock { state in
-                        state.building = nil
-                        state.buildingCancelled = false
-                    }
-                    continue
-                }
                 state.withLock { state in
                     state.building = nil
                     state.buildingCancelled = false
@@ -369,7 +359,7 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
         let scalable = allowScalers && key.isTrueUpscale
             && min(key.contentSize.width, key.contentSize.height) >= minimumInputShortEdge
             && ScalerSet.isSupported(device: device)
-        let scalers = scalable ? try ScalerSet.make(device: device, key: key) : nil
+        let scalers = scalable ? ScalerSet.make(device: device, key: key) : nil
 
         func array(_ size: FoveatedUpscale.Size, _ format: MTLPixelFormat, _ usage: MTLTextureUsage,
                    _ label: String) throws -> MTLTexture {
@@ -422,12 +412,10 @@ final class StereoSpatialUpscaler: @unchecked Sendable {
     /// Encodes the spatial reconstruction of every eye: `entry.lowColor`'s
     /// content region to `entry.output`. False, having encoded nothing, when
     /// the entry has no scalers; the frame then lands bilinear.
-    static func encode(commandBuffer: MTLCommandBuffer, entry: Entry,
-                       contentSize: FoveatedUpscale.Size? = nil) -> Bool {
-        let input = contentSize ?? entry.key.contentSize
-        guard let scalers = entry.scalers, input.isPositive, input.fits(in: entry.key.contentSize) else { return false }
+    static func encode(commandBuffer: MTLCommandBuffer, entry: Entry) -> Bool {
+        guard let scalers = entry.scalers else { return false }
         scalers.encode(commandBuffer: commandBuffer, colorViews: entry.lowColorViews,
-                       outputViews: entry.outputViews, contentSize: input)
+                       outputViews: entry.outputViews, contentSize: entry.key.contentSize)
         retain(entry, until: commandBuffer)
         return true
     }
@@ -452,7 +440,7 @@ private struct ScalerSet: @unchecked Sendable {
         MTLFXSpatialScalerDescriptor.supportsDevice(device)
     }
 
-    static func make(device: MTLDevice, key: FoveatedUpscale.EntryKey) throws -> ScalerSet? {
+    static func make(device: MTLDevice, key: FoveatedUpscale.EntryKey) -> ScalerSet? {
         let descriptor = MTLFXSpatialScalerDescriptor()
         // The whole low-res texture, margin included: the scaler reads two
         // texels past the content region it is given per frame.
@@ -475,7 +463,6 @@ private struct ScalerSet: @unchecked Sendable {
         descriptor.colorProcessingMode = .perceptual
         var scalers: [MTLFXSpatialScaler] = []
         for _ in 0..<key.viewCount {
-            try ShaderCompilationGate.checkAdmission()
             guard let scaler = descriptor.makeSpatialScaler(device: device) else { return nil }
             scalers.append(scaler)
         }
@@ -502,7 +489,7 @@ private struct ScalerSet: @unchecked Sendable {
 /// No MetalFX on this platform: no entry ever has scalers.
 private struct ScalerSet: Sendable {
     static func isSupported(device: MTLDevice) -> Bool { false }
-    static func make(device: MTLDevice, key: FoveatedUpscale.EntryKey) throws -> ScalerSet? { nil }
+    static func make(device: MTLDevice, key: FoveatedUpscale.EntryKey) -> ScalerSet? { nil }
 
     var colorUsage: MTLTextureUsage { [] }
     var outputUsage: MTLTextureUsage { [] }

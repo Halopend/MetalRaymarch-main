@@ -100,24 +100,6 @@ A fractal type selects the rule Threshold uses to estimate the distance from a s
 
 To build a variation, choose a primitive, add a mirror fold and a scale, then group the steps. Increase the group’s **Iterations** to feed each result into the next pass. **Add group input after each pass** adds the point that entered the group back to each result. This feedback changes the rule itself. Changing the seed leaves the editable steps in place.
 
-### Explore a fractal
-
-Open **Mandelbrot and Julia sets** in the shape encyclopedia to explore the maps independently. In **Transformations → Julia Step**, open the diagram to edit the scene's real and imaginary offsets by dragging the Mandelbrot marker. Drag the Julia marker to change the starting point for the example. Pick one of the first five iterations to locate it on the orbit. A star marks a value calculated beyond the escape cutoff. The 16- and 96-step map settings leave the scene's iteration slider unchanged.
-
-In **Menger cross-sections**, switch between a horizontal and a diagonal cut and slide the plane through the sponge. Both views use the same finite construction.
-
-Vision Pro uses 2D previews for scenes, transformations and the Julia guide. The immersive renderer stays stereoscopic.
-
-### Keeping Vision Pro responsive
-
-Vision Pro starts with fixed scaling. **Auto Quality** starts from your saved Render Quality, clamped to 60–80%. It adjusts the upscaler input between 30% and 80% of each eye’s output width and height. If the GPU stays over budget at 30% input, the renderer can lower Render Quality in small steps down to **60%**. The same floor applies when upscaling is unavailable. The renderer waits until you stop interacting before raising either setting. Manual settings are preserved.
-
-The renderer keeps the most specialized compatible shader during input. When a change invalidates the **settled** shader, the **balanced** shader can keep numbers live and the **interactive** shader can also handle changing features. The five most recently edited controls stay live for up to 20 seconds. The renderer can reuse up to eight cached combinations.
-
-During interaction the app uses compatible cached pipelines and defers new compilation requests. A new custom formula may have to wait for idle time before it can appear. Metal can still finish work submitted before input began.
-
-If a scene takes longer than a quarter of a second to load, a **Loading scene…** indicator appears in the immersive space even when the controls are closed. It tells you when shader preparation is waiting for input to stop. It closes after the GPU finishes the first frame of the new scene.
-
 ### How a sequence becomes a cheaper calculation
 
 A ray can sample the same formula many times. Even a small saving per sample adds up.
@@ -132,7 +114,7 @@ Selecting a built-in type uses its dedicated formula. Simplifying an editable st
 - **Performance:** Threshold is built for responsive, real-time fractal rendering. Rendering quality and performance work are measured on the target device rather than inferred from a simulator.
 - **Scene data that travels:** Manage scenes, animations, music presets, and formulas on-device or in **iCloud Drive**. Exported files use the native share sheet, including **AirDrop** wherever it is available.
 - **Assignable spatial interaction:** On visionOS, assign scalar controls or linked **X/Y/Z** parameter triplets to individual fingers for direct, multi-axis scene interaction.
-- **Platform reach:** Threshold supports macOS, iPhone, iPadOS, and visionOS. The Apple TV viewer plays bundled scenes with a Siri Remote.
+- **Platform reach:** Threshold currently supports macOS, iPhone, iPadOS, and visionOS. If project resources allow, we would like to bring this workflow to more platforms without compromising its real-time focus.
 - **MIDI (planned):** MIDI control and integration are planned for a future release; they are not supported in the current build.
 - **Interaction shaping (planned):** A future control-mapping layer will let you insert a function between an input and its target, tuning the response and feel of an interaction.
 
@@ -232,7 +214,7 @@ This file is the fast orientation for a fresh clone. Deeper docs:
 [`Context/PERF_PUSH.md`](Context/PERF_PUSH.md) (perf backlog) · [`Context/`](Context/) (architecture).
 
 ## Requirements
-- **Xcode 26 or newer with the macOS/iOS/visionOS or tvOS 26 SDK for your destination** (Swift 6). All app targets set `*_DEPLOYMENT_TARGET = 26.0`.
+- **Xcode 26 or newer with the macOS/iOS/visionOS 26 SDKs** (Swift 6). All three targets set `*_DEPLOYMENT_TARGET = 26.0`.
 - The build scripts prefer `/Applications/Xcode-beta.app`, then use the active full Xcode selected by `xcode-select`. Override explicitly when needed:
   ```sh
   DEVELOPER_DIR="/path/to/Xcode.app/Contents/Developer" Scripts/build.sh mac
@@ -244,19 +226,10 @@ This file is the fast orientation for a fresh clone. Deeper docs:
 Scripts/build.sh mac       # ThresholdMac (fastest iteration; fragment render path)
 Scripts/build.sh vision    # Threshold (visionOS; compute render path)
 Scripts/build.sh ios       # ThresholdiOS
-Scripts/build.sh tv        # ThresholdTV (Apple TV, tvOS 26+)
 Scripts/build.sh test      # clean test — the ONLY trustworthy test run (see below)
 Scripts/build.sh embeds    # generate an inspection copy of the embedded Metal sources
 ```
 Local builds run with `CODE_SIGNING_ALLOWED=NO` (no provisioning needed).
-
-### Apple TV viewer
-
-Select the **ThresholdTV** scheme and a tvOS 26+ destination in Xcode. The viewer uses the shared Metal renderer and the scenes in `Threshold/Examples/Scenes`. It targets 720p at 30 fps. Choose **Hold** to pause the orbit. In full screen, swipe left or right to change scenes and press Back for controls. Scene editing stays on the other platforms.
-
-- **Apple Music** requires the [MusicKit App Service](https://developer.apple.com/documentation/musickit/using-automatic-token-generation-for-apple-music-api) on the signed app ID and a subscription for catalog playback. Open Music, search, grant access and select a song. The results form the playback queue.
-- **Spotify** plays independently. Choose external playback to stop the in-app player. Use the [Spotify TV app or Spotify Connect](https://support.spotify.com/us/article/spotify-on-tv/) to start and control music. If the TV stops playback when switching apps, use a separate Connect speaker. Threshold does not sign into Spotify or read its tracks.
-- Orbit speed is independent of both services. No streaming audio is captured or analyzed.
 
 # Experimental focus and current boundaries
 

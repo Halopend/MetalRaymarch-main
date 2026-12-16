@@ -52,11 +52,7 @@ struct QualityConfigCodableTests {
         #expect(QualityConfig.maximumResolutionScale == 0.50)
         #expect(ControlCatalog.resolutionScale.range.upperBound == 0.50)
         #else
-        #if os(macOS)
-        #expect(QualityConfig.minimumResolutionScale == 0.30)
-        #else
         #expect(QualityConfig.minimumResolutionScale == 0.33)
-        #endif
         #expect(QualityConfig.maximumResolutionScale == 1.0)
         #expect(ControlCatalog.resolutionScale.range.upperBound == 1.0)
         #endif
@@ -126,11 +122,7 @@ struct QualityConfigCodableTests {
 #else
         #expect(QualityConfig().resolutionScale == 0.33)
         #expect(ControlCatalog.resolutionScale.defaultValue == 0.33)
-        #if os(macOS)
-        #expect(QualityConfig.minimumResolutionScale == 0.30)
-        #else
         #expect(QualityConfig.minimumResolutionScale == 0.33)
-        #endif
 #endif
 
         #if os(macOS) || os(iOS)
@@ -181,17 +173,11 @@ struct QualityConfigCodableTests {
         #expect(settings.resolutionScale == QualityConfig.maximumResolutionScale)
     }
 
-    @Test("Vision Pro starts with fixed scaling and preserves explicit Auto Quality choices")
+    @Test("Vision Pro defaults: 80% render quality, Auto Quality off, 50% upscale")
     func visionRenderQualityDefaults() throws {
         #expect(QualityConfig.visionDefaultRenderQuality == 0.8)
         #expect(QualityConfig().renderQuality == 0.8)
-        #expect(!QualityConfig().adaptiveRenderQualityEnabled)
-        let automatic = try JSONDecoder().decode(QualityConfig.self,
-            from: Data(#"{"adaptiveRenderQualityEnabled":true,"renderQuality":0.6}"#.utf8))
-        #expect(automatic.adaptiveRenderQualityEnabled && automatic.renderQuality == 0.6)
-        let manual = try JSONDecoder().decode(QualityConfig.self,
-            from: Data(#"{"adaptiveRenderQualityEnabled":false,"visionUpscaleScale":0.75}"#.utf8))
-        #expect(!manual.adaptiveRenderQualityEnabled && manual.visionUpscaleScale == 0.75)
+        #expect(QualityConfig().adaptiveRenderQualityEnabled == false)
         #expect(QualityConfig().visionUpscaleScale == 0.5)
 
         // The live settings and the Codable fallback agree, so a settings blob

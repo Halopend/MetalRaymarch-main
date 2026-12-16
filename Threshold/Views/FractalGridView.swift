@@ -115,9 +115,6 @@ struct FractalGridView: View {
     /// created under Scenes/ (or the legacy Music Presets/) becomes a category
     /// here — see CONTENT_MODEL_PROPOSAL.md §2.4.
     @SceneStorage("FractalGridView.selectedCategory") private var selectedCategoryPathRaw: String?
-    #if os(visionOS) && SPATIAL_PREVIEWS
-    @State private var spatialPreview: FractalPreset?
-    #endif
     @State private var selectedStaticSceneForEdit: FractalPreset?
     @State private var pendingSceneDeletion: FractalPreset?
     @State private var sceneShareItem: ExportShareItem?
@@ -263,9 +260,6 @@ struct FractalGridView: View {
             releaseSceneShareAdjustment()
             finishSceneDeletion()
         }
-        #if os(visionOS) && SPATIAL_PREVIEWS
-        .sheet(item: $spatialPreview) { SpatialScenePreview(preset: $0) }
-        #endif
         .sheet(item: $selectedStaticSceneForEdit, onDismiss: releaseSceneEditorAdjustment) { preset in
             if let presetManager {
                 StaticSceneSettingsView(preset: preset, presetManager: presetManager, captureCurrentScene: captureCurrentScene)
@@ -398,7 +392,6 @@ struct FractalGridView: View {
                             _ = presetManager?.updatePreset(rated)
                         },
                         isSelected: activeSelection == .staticPreset(preset.id),
-                        preview: preset,
                         onEdit: staticSceneEditAction(for: preset),
                         deleteTitle: sceneDeleteTitle(for: preset),
                         onDelete: { requestSceneDeletion(preset) },
@@ -1208,7 +1201,7 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, preview: FractalPreset? = nil, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, hasPendingEdits: Bool = false, action: @escaping () -> Void) -> some View {
+    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, hasPendingEdits: Bool = false, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
                 if usesListLayout {
@@ -1314,11 +1307,6 @@ struct FractalGridView: View {
             if onEdit != nil || onDelete != nil || onShare != nil || tagTarget != nil {
                 card
                 .contextMenu {
-                    #if os(visionOS) && SPATIAL_PREVIEWS
-                    if let preview, preview.fractalType != .custom {
-                        Button("3D Preview", systemImage: "cube") { spatialPreview = preview }
-                    }
-                    #endif
                     if let onEdit {
                         Button("Edit Scene…", systemImage: "slider.horizontal.3", action: onEdit)
                     }

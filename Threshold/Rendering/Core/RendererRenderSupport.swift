@@ -289,14 +289,15 @@ extension Renderer {
     /// Translates the drawable into the upscale's inputs and plans the frame.
     ///
     /// Nil means the frame is drawn by the direct pass. With the setting off
-    /// nothing but the scale is looked at. Otherwise sizes come
+    /// (the default) nothing but the scale is looked at. Otherwise sizes come
     /// from each eye's rate map layer, never from the texture, and colour
     /// lands in `colorOverride` (the convolution source, indexed by eye) when
     /// an output filter is active, depth always in the drawable.
     func prepareUpscaleFrame(drawable: LayerRenderer.Drawable, slot: Int,
                              colorOverride: MTLTexture?) -> FoveatedUpscaleDriver.Frame? {
-        let automatic = adaptiveRenderQuality.automaticUpscaleScale
-        let scale = frameUpscaleScale
+        // The stored setting, or THRESHOLD_VISION_UPSCALE when it is set;
+        // off, whatever either says, while a benchmark sweep runs.
+        let scale = appModel.renderSettings.resolvedVisionUpscaleScale()
         guard FoveatedUpscale.engages(scale),
               let color = drawable.colorTextures.first, let depth = drawable.depthTextures.first else {
             foveatedUpscale.turnOff()
@@ -307,13 +308,12 @@ extension Renderer {
                                        textureIndex: view.textureMap.textureIndex,
                                        sliceIndex: view.textureMap.sliceIndex)
         }
-        var inputs = FoveatedUpscale.inputs(
+        let inputs = FoveatedUpscale.inputs(
             textureSize: .init(width: color.width, height: color.height),
             colorFormat: color.pixelFormat, depthFormat: depth.pixelFormat,
             layered: layerRenderer.configuration.layout == .layered,
             views: views, rateMaps: drawable.rasterizationRateMaps, scale: scale,
-            qualityPinned: automatic != nil || !appModel.renderSettings.adaptiveRenderQualityEnabled)
-        inputs.automaticScale = frameRequestsAutoUpscale
+            qualityPinned: !appModel.renderSettings.adaptiveRenderQualityEnabled)
         if FoveatedUpscale.ineligibility(inputs) == nil {
             prepareUpscaleLandingIfNeeded(colorFormat: inputs.colorFormat, depthFormat: inputs.depthFormat)
         }
@@ -332,12 +332,9 @@ extension Renderer {
     /// "Spatial", "Basic" or "Direct" in the render diagnostics, as the Mac
     /// viewport publishes its own path; only hops to the main actor on a change.
     func publishUpscalerPath(_ path: String) {
-        let scale = path == FoveatedUpscale.Path.direct.rawValue ? nil : adaptiveRenderQuality.automaticUpscaleScale
-        guard publishedUpscalerPath != path || publishedAutoUpscaleScale != scale else { return }
+        guard publishedUpscalerPath != path else { return }
         publishedUpscalerPath = path
-        publishedAutoUpscaleScale = scale
         Task { @MainActor [weak appModel] in
-            appModel?.renderMetrics.automaticUpscaleScale = scale
             appModel?.renderMetrics.upscalerPath = path
         }
     }
@@ -354,28 +351,17 @@ extension Renderer {
         drawableWidth: Int,
         drawableHeight: Int
     ) {
-        if let generation = frameBreakdown.sceneGeneration, generation == awaitingSceneCompletion {
-            awaitingSceneCompletion = nil
-            Task { @MainActor [appModel, renderLoopID] in
-                appModel.updateSceneLoading(generation: generation, completed: true, renderLoopID: renderLoopID)
-            }
-        }
         let shouldLogSlowFrame = consumeSlowFrameLogPermit(nowTime: nowTime, frameTimeSeconds: frameTimeSeconds)
         // Frames complete in order: everything recorded before this one was
         // drawn by the previous upscale path or scale, so it goes with the
         // model that was reset when this frame was encoded.
-        // Late frames from the other controller use different units, even
-        // when the two percentages happen to agree.
-        let autoScale = frameBreakdown.automaticUpscaleScale
-        if (autoScale != nil) == (adaptiveRenderQuality.automaticUpscaleScale != nil) {
-            if frameBreakdown.upscaleCostModelReset { adaptiveRenderQuality.resetCostModel() }
-            adaptiveRenderQuality.recordVisionGPUFrame(
-                ms: gpuMs, renderQuality: frameBreakdown.renderQuality, automaticUpscaleScale: autoScale,
-                now: CACurrentMediaTime(),
-                transient: frameBreakdown.governorTransient
-                    || (autoScale != nil && frameBreakdown.upscalePath == FoveatedUpscale.Path.direct.rawValue)
-            )
-        }
+        if frameBreakdown.upscaleCostModelReset { adaptiveRenderQuality.resetCostModel() }
+        adaptiveRenderQuality.recordGPUFrame(
+            ms: gpuMs,
+            renderQuality: frameBreakdown.renderQuality,
+            now: CACurrentMediaTime(),
+            transient: frameBreakdown.governorTransient
+        )
         Self.recordFramePerf(
             frameTimeSeconds: frameTimeSeconds,
             cpuEncodeMs: cpuEncodeMs,
@@ -472,9 +458,7 @@ extension Renderer {
         let renderEncodeText = String(format: "%.2f", frameBreakdown.renderPathEncodeMs)
 
         let fps = frameTimeSeconds > 0 ? (1.0 / frameTimeSeconds) : 0
-        let inputScale = frameBreakdown.automaticUpscaleScale.map { String(format: "%.2f", $0) } ?? "manual"
-        let outputQuality = frameBreakdown.renderQuality.map { String(format: "%.2f", $0) } ?? "n/a"
-        print("⚠️ Slow frame: ft=\(String(format: "%.2f", frameMs))ms fps=\(String(format: "%.1f", fps)) gpu=\(gpuText)ms cpu=\(String(format: "%.2f", cpuEncodeMs))ms wait=\(clockWaitText)ms inflight=\(inFlightWaitText)ms hand=\(handTrackingText)ms settings=\(settingsUpdateText)ms snap=\(snapshotText)ms game=\(gameStateText)ms encode=\(renderEncodeText)ms path=fragment shader=\(frameBreakdown.pipelineVariant ?? "unknown") input=\(inputScale) output=\(outputQuality) upscale=\(frameBreakdown.upscaleDescription) rt=\(drawableWidth)x\(drawableHeight) tile=\(settingsSnapshot.tileSize) iters=\(settingsSnapshot.fractalIterations) steps=\(settingsSnapshot.maxRaySteps) views=\(viewCount)")
+        print("⚠️ Slow frame: ft=\(String(format: "%.2f", frameMs))ms fps=\(String(format: "%.1f", fps)) gpu=\(gpuText)ms cpu=\(String(format: "%.2f", cpuEncodeMs))ms wait=\(clockWaitText)ms inflight=\(inFlightWaitText)ms hand=\(handTrackingText)ms settings=\(settingsUpdateText)ms snap=\(snapshotText)ms game=\(gameStateText)ms encode=\(renderEncodeText)ms path=fragment upscale=\(frameBreakdown.upscaleDescription) rt=\(drawableWidth)x\(drawableHeight) tile=\(settingsSnapshot.tileSize) iters=\(settingsSnapshot.fractalIterations) steps=\(settingsSnapshot.maxRaySteps) views=\(viewCount)")
     }
 }
 
