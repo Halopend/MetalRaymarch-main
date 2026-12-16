@@ -153,6 +153,8 @@ struct QualityConfig: Codable, Equatable, Sendable {
     static var minimumResolutionScale: Float {
         #if os(iOS)
         0.10
+        #elseif os(macOS)
+        0.30
         #else
         0.33
         #endif

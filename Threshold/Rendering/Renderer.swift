@@ -42,8 +42,14 @@ actor Renderer {
     
     /// Unified pipeline cache - all specialized pipelines keyed by function constant signature
     var pipelineCache = BoundedPipelineCache<MTLRenderPipelineState>()
-    var parameterBakeTracker = ShaderParameterBakeTracker()
-    var literalPipelineCache = BoundedPipelineCache<MTLRenderPipelineState>(capacity: 2)
+    var parameterBakeTracker = ShaderParameterBakeTracker(settleTime: 6, rebuildInterval: 6)
+    struct LiteralVariant {
+        let identity: FragmentPipelineIdentity
+        let plan: ShaderParameterBakePlan
+        let pipeline: MTLRenderPipelineState
+    }
+    var literalPipelineCache = BoundedPipelineCache<LiteralVariant>(capacity: ShaderParameterBakeTracker.planHistoryLimit)
+    var nextLiteralBuildTime: TimeInterval = 0
 
     /// Cache keys currently being built asynchronously by `enqueueBackgroundPipelineBuild`.
     /// Used to suppress duplicate background builds while a cache miss is being served

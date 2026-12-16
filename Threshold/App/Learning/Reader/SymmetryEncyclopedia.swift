@@ -300,6 +300,8 @@ struct SymmetryEncyclopedia: View {
         switch topic {
         case .symmetry:
             TriangleLesson()
+        case .conway:
+            ConwayLesson()
         case .building:
             SimplexBuilder { chosen in
                 study.simplex = chosen
@@ -325,6 +327,10 @@ struct SymmetryEncyclopedia: View {
             TilingLesson(sample: $study.sample)
         case .coxeter:
             CoxeterLesson(sample: $study.sample)
+        case .julia:
+            JuliaLesson()
+        case .menger:
+            MengerLesson()
         case .marching:
             MarchingLesson()
         case .lipschitz:

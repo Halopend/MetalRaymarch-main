@@ -11,7 +11,7 @@ struct TransformGuideDiagramTests {
     func guideHandles() throws {
         let interactive: Set<SpaceWarpKind> = [
             .mirror, .offsetFold, .mengerFold, .boxFold, .planeFold, .tiling,
-            .inversion, .shells, .scaleRepeat, .scale, .rotate, .mandelboxStep, .coxeter, .icosahedralCut,
+            .inversion, .shells, .scaleRepeat, .scale, .rotate, .shear, .mandelboxStep, .coxeter, .icosahedralCut,
             .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat
         ]
         for kind in SpaceWarpKind.allCases {
@@ -621,6 +621,19 @@ struct TransformGuideDiagramTests {
             ops.append(cSpaceWarpStack(from: [op]).ops.0)
             inputs.append(SIMD3<Float>(input))
             expected.append(SIMD3<Float>(output))
+        }
+
+        for (plane, a, b) in [(0, 0, 1), (1, 0, 2), (2, 1, 2)] {
+            for swap in [false, true] {
+                for k: Float in [-1.5, 0.75] {
+                    let op = warpOp(.shear, strength: k, p1: Float(plane), p2: swap ? 1 : 0)
+                    let input = V(1, 2, -3)
+                    var output = input
+                    output[swap ? b : a] += Double(k) * input[swap ? a : b]
+                    #expect(TransformGuideArt.sheared(input, op: op) == output)
+                    sample(op, input, output, divisor: (abs(k) + sqrt(k * k + 4)) / 2)
+                }
+            }
         }
 
         // Both sides of the Box Frame's +Z seam must fold to the same

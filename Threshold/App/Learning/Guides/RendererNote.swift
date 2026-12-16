@@ -34,6 +34,10 @@ struct RendererNote: View {
 
     static func text(_ topic: SymmetryTopic) -> Text? {
         switch topic {
+        case .julia:
+            Text("Julia Step squares the XY coordinates as a complex number and adds c. It leaves depth unchanged. The scene uses up to 16 steps. The 96-step map is for closer inspection.", tableName: "Learning")
+        case .menger:
+            Text("This model uses the classical cube construction. In a scene, the Menger formula folds space to estimate distance. Changing the scale, offsets or rotation can change the pattern of openings.", tableName: "Learning")
         case .marching:
             Text("Threshold samples a fractal distance estimate along each ray. A smaller hit threshold asks the ray to get closer, which can take more steps.", tableName: "Learning")
         case .lipschitz:
@@ -50,7 +54,7 @@ struct RendererNote: View {
             Text("On a sphere or a plane the fold only reflects, so distances stay the same. In the hyperbolic disk the third mirror is a sphere. Folding across it changes lengths, and the renderer rescales the distance estimate to match.", tableName: "Learning")
         case .coxeter:
             Text("This fold runs on every distance sample, before the formula. A ray takes many samples, so each added mirror pass costs time across the whole image.", tableName: "Learning")
-        case .building, .simplexes, .notation, .duals, .cross, .cells, .cellChambers:
+        case .conway, .building, .simplexes, .notation, .duals, .cross, .cells, .cellChambers:
             nil
         }
     }

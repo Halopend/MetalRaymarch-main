@@ -89,7 +89,7 @@ struct MusicTabContent: View {
         switch canonical {
         case .songs, .playlists, .albums:
             return .playback
-        case .parameters, .playback, .reactive, .mappings, .presets:
+        case .parameters, .cycling, .playback, .reactive, .mappings, .presets:
             return canonical
         }
         #else
@@ -135,7 +135,7 @@ struct MusicTabContent: View {
         VStack(spacing: 10) {
             Group {
                 switch effectiveTabSelection.wrappedValue {
-                case .parameters:
+                case .parameters, .cycling:
                     // ContentView owns the full parameter page so it can share
                     // the same scene-control surface with gesture and radial
                     // navigation. This branch keeps the binding exhaustive for

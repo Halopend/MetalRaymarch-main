@@ -39,6 +39,29 @@ extension String {
     }
 }
 
+/// Stored in p1. The first coordinate moves unless Swap Axes is on.
+enum ShearPlane: Int, CaseIterable {
+    case xy, xz, yz
+
+    init(packed: Float) {
+        self = packed < 0.5 ? .xy : packed < 1.5 ? .xz : .yz
+    }
+
+    var label: String {
+        switch self {
+        case .xy: "XY"
+        case .xz: "XZ"
+        case .yz: "YZ"
+        }
+    }
+
+    func axes(swapped: Bool) -> (moved: Int, driver: Int) {
+        let a = self == .yz ? 1 : 0
+        let b = self == .xy ? 1 : 2
+        return swapped ? (b, a) : (a, b)
+    }
+}
+
 /// The built-in domain-warp catalog. Raw values MUST match the GPU `applyWarpOp`
 /// switch + `warp<Name>` functions in Shaders.metal.
 enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
@@ -75,6 +98,8 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     case helicalRepeat = 26
     case mandelbulbStep = 27 // one triplex-power step, zⁿ + original p (or a Julia constant)
 
+    case shear = 28
+
     var id: Int32 { rawValue }
 
     /// The single descriptor for this kind (all metadata + GPU bridge).
@@ -102,7 +127,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
             return true
         case .twist, .bend, .ripple, .scale, .mandelboxStep, .compressionShells,
              .rotate, .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
-             .mandelbulbStep:
+             .mandelbulbStep, .shear:
             return false
         }
     }
@@ -117,7 +142,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     }
 
     func isDiscreteParameter(_ slot: Int) -> Bool {
-        (self == .coxeter && slot <= 2) || (self == .kaleidoscope && slot == 1)
+        (self == .coxeter && slot <= 2) || ((self == .kaleidoscope || self == .shear) && slot == 1)
     }
 
     /// Clamp the displayed value of older scenes without rewriting them on load.
@@ -250,6 +275,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .offsetFold:   return "p ↦ mix(p, |p + c|, strength)   — mirror fold about an off-origin centre c"
         case .mandelboxStep:return "z ↦ scale · sphereFold(boxFold(z)) + p₀   — one Mandelbox recurrence step (sphere fold between Min Radius and Fixed Radius)"
         case .icosahedralCut:return "rotate by −α, fold into the {5,3} icosahedral chamber, rotate back by α, then blend by Cut"
+        case .shear:        return "u′ = u + k · v,  v′ = v   — u and v are the selected plane axes"
         case .rotate:       return "p ↦ p cos θ + (axis × p) sin θ + axis (axis·p)(1 − cos θ)   — turn space by θ about the axis"
         case .translate:    return "p ↦ p + offset · amount   — shift space; pair two to pivot the ops between them"
         case .vortex:       return "θ = Turn · (1 − smoothstep(0, Radius, |p|)). Rotate p about the axis by θ."
@@ -596,6 +622,13 @@ enum WarpCatalog {
                        toggle: WarpToggleSpec(label: "Reverse Twist", icon: "arrow.uturn.backward"),
                        gpuApplyFn: "warpTwist",
                        blurb: "Rotates space progressively along an axis. Reverse Twist changes the handedness of the spiral."),
+        WarpDescriptor(.shear, "Shear", icon: "arrow.left.and.right.square",
+                       family: .distortion, tagline: "Slant space in a coordinate plane",
+                       amountLabel: "Shear", defaultStrength: 0.5, strengthRange: -2...2,
+                       params: [WarpParamSpec(slot: 1, label: "Plane", icon: "square.on.square", range: 0...2, defaultValue: 0)],
+                       toggle: WarpToggleSpec(label: "Swap Axes", icon: "arrow.left.arrow.right"),
+                       gpuApplyFn: "warpShear", gpuDEScaleFn: "warpShearDEScale",
+                       blurb: "In XY, each sample shifts along X by Shear times Y. Swap Axes moves Y instead. Negative values reverse the slant. The third coordinate stays fixed."),
         WarpDescriptor(.bend, "Bend", icon: "wind",
                        family: .distortion, tagline: "Bow space around an axis",
                        amountLabel: "Bend", usesAxis: true, defaultStrength: 0.6,
@@ -1268,6 +1301,9 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
         let bailout = max(v.p1, 1.5)
         return SpaceWarpOp(type: v.type, strength: 0, p1: bailout * bailout, p2: v.p2 > 0.5 ? 1 : 0,
                            axisX: v.axis.x, axisY: v.axis.y, axisZ: v.axis.z, groupControl: 0)
+    case .shear:
+        p1 = Float(ShearPlane(packed: v.p1).rawValue)
+        p2 = v.p2 > 0.5 ? 1 : 0
     case .bend, .planeFold, .mengerFold, .scale, .rotate:
         break                  // axis pre-normalized at top; planeFold p1 = plane distance;
                                // mengerFold uses no fields; scale reads strength as the factor;

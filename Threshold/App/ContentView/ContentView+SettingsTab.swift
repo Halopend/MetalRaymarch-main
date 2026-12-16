@@ -119,7 +119,7 @@ extension ContentView {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let animationManager = appModel.animationManager {
-                    // Live session recording moved here from the bottom bar.
+                    // Also available in the workspace bottom bar.
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Session").font(.headline)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {

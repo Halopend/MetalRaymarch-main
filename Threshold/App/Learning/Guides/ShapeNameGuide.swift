@@ -66,6 +66,7 @@ struct ShapePair: View {
     let compareNames: Bool
     @State private var showFace = false
     @State private var resting = false
+    @State private var rotation = DiagramRotation()
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -84,7 +85,10 @@ struct ShapePair: View {
                     PolygonDiagram(sides: n, tint: face, corner: vertex, allCorners: matchCount)
                 }
                 plot(name, count: solid.faceSummary) {
-                    SolidDiagram(solid: solid, tint: face, corner: vertex, rest: resting ? 1 : 0)
+                    SolidDiagram(solid: solid, tint: face, corner: vertex, rest: resting ? 1 : 0, rotation: rotation)
+                        #if os(visionOS) && SPATIAL_PREVIEWS
+                        .modifier(RotateByDragging { rotation = rotation.dragged(by: $0) })
+                        #endif
                 }
             }
             HStack(spacing: 6) {
@@ -113,18 +117,26 @@ struct ShapePair: View {
             .buttonStyle(.plain)
             .foregroundStyle(face)
         }
-        .onChange(of: solid) { resting = false }
+        .onChange(of: solid) { resting = false; rotation = DiagramRotation() }
     }
 
     private func plot(_ name: String, count: String, @ViewBuilder art: () -> some View) -> some View {
         VStack(spacing: 2) {
             Text(name).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.78)
+            #if os(visionOS) && SPATIAL_PREVIEWS
+            art().frame(height: 150)
+            #else
             art().frame(height: 100).accessibilityHidden(true)
+            #endif
             Text(count).foregroundStyle(.secondary)
         }
         .padding(.vertical, 6)
         .frame(minWidth: 0, maxWidth: .infinity)
         .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+        #if os(visionOS) && SPATIAL_PREVIEWS
+        .accessibilityElement(children: .contain)
+        #else
         .accessibilityElement(children: .combine)
+        #endif
     }
 }

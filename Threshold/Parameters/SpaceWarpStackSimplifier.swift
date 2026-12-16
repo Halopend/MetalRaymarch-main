@@ -96,7 +96,7 @@ enum SpaceWarpStackSimplifier {
             return false // At zero turn, the copies still repeat.
         case .mandelboxStep, .mandelbulbStep, nil:
             return false // Mandelbulb Step's strength is its power, never an amount.
-        case .rotate, .vortex, .pinchBulge:
+        case .shear, .rotate, .vortex, .pinchBulge:
             return op.strength == 0
         case .juliaStep:
             return op.strength < 0.5 // Metal rounds to a whole number of iterations.

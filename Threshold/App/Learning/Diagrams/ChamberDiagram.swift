@@ -6,7 +6,7 @@ struct ChamberDiagram: View {
     @Environment(\.colorScheme) private var scheme
     @State private var coverage = Coverage.one
 
-    private enum Coverage { case one, face, all }
+    enum Coverage { case one, face, all }
 
     private var description: Text {
         let count = 2 * solid.p
@@ -28,7 +28,11 @@ struct ChamberDiagram: View {
                 panel(Text("One face", tableName: "Learning"), faces: faces, flat: true)
                 panel(Text(solid.name), faces: faces, flat: false)
             }
+            #if os(visionOS) && SPATIAL_PREVIEWS
+            .accessibilityElement(children: .contain)
+            #else
             .accessibilityElement(children: .ignore)
+            #endif
             .accessibilityLabel(Text("\(solid.name) mirror chambers", tableName: "Learning"))
             .accessibilityValue(description)
             Picker(selection: $coverage) {
@@ -49,7 +53,7 @@ struct ChamberDiagram: View {
         let copy = CoxeterAngle.q.color(in: scheme)
         return VStack(spacing: 2) {
             title.font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
-            Canvas { context, size in
+            let projection = Canvas { context, size in
                 // Undo the mesh's initial tip to see the selected face square on.
                 // Both panels show the same triangle from the very same mesh.
                 let distance = simd_length(faces[0].centre)
@@ -92,8 +96,19 @@ struct ChamberDiagram: View {
                     }
                 }
             }
-            .aspectRatio(1, contentMode: .fit)
-            .frame(maxHeight: 140)
+            #if os(visionOS) && SPATIAL_PREVIEWS
+            if flat {
+                projection.aspectRatio(1, contentMode: .fit).frame(maxHeight: 140)
+            } else {
+                SpatialPlot.chambers(faces, coverage: coverage, tint: tint, copy: copy,
+                                     yaw: solid == .tetrahedron || solid == .cube ? 0.79 : 0.33)
+                    .spatialRotation()
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxHeight: 140)
+            }
+            #else
+            projection.aspectRatio(1, contentMode: .fit).frame(maxHeight: 140)
+            #endif
         }
         .padding(.vertical, 6)
         .frame(minWidth: 0, maxWidth: .infinity)

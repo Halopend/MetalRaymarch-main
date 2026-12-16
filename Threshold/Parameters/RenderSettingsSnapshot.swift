@@ -10,13 +10,41 @@ struct ShaderKeyframeChannels: OptionSet, Sendable {
     static let projection = Self(rawValue: 4)
 }
 
+enum ShaderControl: Equatable, Sendable {
+    case parameter(String)
+    case warp(UUID, SpaceWarpField)
+}
+
+struct RecentShaderControls {
+    private var edits: [(control: ShaderControl, time: TimeInterval)] = []
+
+    mutating func touch(_ control: ShaderControl, at time: TimeInterval) {
+        edits.removeAll { $0.control == control }
+        edits.append((control, time))
+        if edits.count > 5 { edits.removeFirst() }
+    }
+
+    func isInteracting(at time: TimeInterval) -> Bool {
+        guard let last = edits.last else { return false }
+        return time - last.time < 2
+    }
+
+    mutating func active(at time: TimeInterval, lifetime: TimeInterval = 5) -> [ShaderControl] {
+        edits.removeAll { time - $0.time >= lifetime }
+        return edits.map(\.control)
+    }
+}
+
 /// Driver assignments captured in the same settings transaction as the values.
 /// The collections share their backing storage with the authored configuration.
 struct ShaderParameterDrivers: Equatable, Sendable {
+    var recentControls: [ShaderControl] = []
+    var recentWarpSlots: [UUID: Int] = [:]
     var mappings: [MusicReactiveMapping] = []
     var isolatedMapping: UUID?
     var gestures: [String: GestureActionBinding] = [:]
     var playing = false
+    var cycleSlots: [Int] = []
     var animatedFormulaCount = 0
     var keyframeChannels: ShaderKeyframeChannels = []
     var packedWarpSlots = PackedWarpSlots()
@@ -62,6 +90,7 @@ final class SceneShaderBinding: @unchecked Sendable {
 /// Immutable render input captured at a completed scene transaction.
 @dynamicMemberLookup
 struct RenderSettingsSnapshot: Sendable {
+    var deferLiteralBuild = false
     var shaderParameterDrivers = ShaderParameterDrivers()
     let geometry: GeometryConfig
     let color: ColorConfig

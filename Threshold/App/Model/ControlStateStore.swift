@@ -156,6 +156,13 @@ final class ControlStateStore {
         orbitMode = mode
         settings?.orbitMode = mode
     }
+    private(set) var cycleSignals: [CycleSignal] = []
+
+    func setCycleSignals(_ values: [CycleSignal]) {
+        settings?.cycleSignals = values
+        cycleSignals = values
+    }
+
     var orbitEnabled = false
 
     func setOrbitEnabled(_ enabled: Bool) {
@@ -261,6 +268,8 @@ final class ControlStateStore {
         let newLighting = settings.lightingConfig
         if lighting != newLighting { lighting = newLighting }
         if orbitMode != settings.orbitMode { orbitMode = settings.orbitMode }
+        let signals = settings.cycleSignals
+        if cycleSignals != signals { cycleSignals = signals }
         if orbitEnabled != settings.orbitEnabled { orbitEnabled = settings.orbitEnabled }
         refreshZoomControls()
         let newAudioReactive = settings.audioReactiveConfig
@@ -380,7 +389,14 @@ final class ControlStateStore {
         guard let index = updated.firstIndex(where: { $0.id == id }) else { return false }
         let previous = updated[index]
         mutate(&updated[index])
-        guard updated[index] != previous else { return true }
+        let edited = updated[index]
+        guard edited != previous else { return true }
+        if edited.strength != previous.strength { settings.recordControlEdit(.warp(id, .strength)) }
+        if edited.p1 != previous.p1 { settings.recordControlEdit(.warp(id, .param1)) }
+        if edited.p2 != previous.p2 { settings.recordControlEdit(.warp(id, .param2)) }
+        if edited.axis.x != previous.axis.x { settings.recordControlEdit(.warp(id, .axisX)) }
+        if edited.axis.y != previous.axis.y { settings.recordControlEdit(.warp(id, .axisY)) }
+        if edited.axis.z != previous.axis.z { settings.recordControlEdit(.warp(id, .axisZ)) }
         settings.spaceWarpStack = updated
         spaceWarpStack = updated
         if zoomControls.motion.infiniteZoomEnabled, zoomControls.leadingRepeat != nil,

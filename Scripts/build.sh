@@ -11,6 +11,7 @@
 # Usage:
 #   Scripts/build.sh mac       # build ThresholdMac (all Swift + Metal) — fastest full compile check
 #   Scripts/build.sh vision    # build the visionOS Threshold scheme (generic device)
+#   Scripts/build.sh tv        # build ThresholdTV (generic Apple TV)
 #   Scripts/build.sh ios       # build the iOS scheme (generic device)
 #   Scripts/build.sh test      # TRUSTWORTHY unit run: clean + serial (a green here is real)
 #   Scripts/build.sh testfast  # fast incremental tests — ⚠️ can run STALE, don't trust a pass
@@ -84,6 +85,7 @@ TEST_FLAGS=(-parallel-testing-enabled NO)
 
 build_mac()      { xcodebuild build "${COMMON_FLAGS[@]}" -scheme ThresholdMac  -destination 'platform=macOS'; }
 build_vision()   { xcodebuild build "${COMMON_FLAGS[@]}" -scheme Threshold     -destination 'generic/platform=visionOS'; }
+build_tv()       { xcodebuild build "${COMMON_FLAGS[@]}" -scheme ThresholdTV -destination "generic/platform=tvOS"; }
 build_ios()      { xcodebuild build "${COMMON_FLAGS[@]}" -scheme ThresholdiOS  -destination 'generic/platform=iOS'; }
 run_xcode_tests() {
     # Hosted unit tests exercise Metal explicitly; avoid a competing live viewport
@@ -106,9 +108,10 @@ case "${1:-mac}" in
     mac)      build_mac ;;
     vision)   build_vision ;;
     ios)      build_ios ;;
+    tv)       build_tv ;;
     test)     run_tests ;;
     testfast) run_tests_fast ;;
     embeds)   regen_embeds ;;
     all)      regen_embeds && build_mac && build_ios && build_vision && run_tests ;;
-    *) echo "Unknown command: $1 (expected: mac | vision | ios | test | testfast | embeds | all)" >&2; exit 2 ;;
+    *) echo "Unknown command: $1 (expected: mac | vision | ios | tv | test | testfast | embeds | all)" >&2; exit 2 ;;
 esac

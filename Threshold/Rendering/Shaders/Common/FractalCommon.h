@@ -750,6 +750,21 @@ FORCE_INLINE float3 warpHelicalRepeat(float3 p, SpaceWarpOp op) { // 26
     return float3(c * p.x + s * p.z - op.p2, p.y - layer * op.p1, c * p.z - s * p.x);
 }
 
+// In-plane shear (28). The orthogonal coordinate is unchanged.
+FORCE_INLINE float3 warpShear(float3 p, SpaceWarpOp op) {
+    int a = op.p1 == 2.0f ? 1 : 0;
+    int b = op.p1 == 0.0f ? 1 : 2;
+    if (op.p2 > 0.5f) p[b] += op.strength * p[a];
+    else p[a] += op.strength * p[b];
+    return p;
+}
+
+// Largest singular value of [[1,k],[0,1]], identical for the transpose.
+FORCE_INLINE float warpShearDEScale(float3 p, SpaceWarpOp op) {
+    float k = abs(op.strength);
+    return 0.5f * (k + sqrt(k * k + 4.0f));
+}
+
 // Dispatch discriminator. When the baked mask names exactly one warp kind, every
 // packed op is of that kind (the mask is a superset of the packed stack's
 // types), so the kind is a compile-time constant and the switches below fold to
@@ -793,6 +808,7 @@ FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
         case 24: return WARP_HAS(24) ? warpJuliaStep(p, op) : p;
         case 25: return WARP_HAS(25) ? warpPinchBulge(p, op) : p;
         case 26: return WARP_HAS(26) ? warpHelicalRepeat(p, op) : p;
+        case 28: return WARP_HAS(28) ? warpShear(p, op) : p;
         case 27: return WARP_HAS(27) ? warpMandelbulbStep(p, stackOrigin, 1.0f, 1.0f, op).point : p;
     }
 }
@@ -813,6 +829,7 @@ FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
         case 22: return WARP_HAS(22) ? warpVortexDEScale(p, op) : 1.0f;
         case 23: return WARP_HAS(23) ? warpSpiralRepeatDEScale(p, op) : 1.0f;
         case 24: return WARP_HAS(24) ? warpJuliaStepDEScale(p, op) : 1.0f;
+        case 28: return WARP_HAS(28) ? warpShearDEScale(p, op) : 1.0f;
         case 25: return WARP_HAS(25) ? warpPinchBulgeDEScale(p, op) : 1.0f;
         case 11: case 18: return (WARP_HAS(11) || WARP_HAS(18)) ? warpCoxeterDEScale(p, op) : 1.0f;
         default: return 1.0f;
@@ -951,6 +968,11 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             r.point = warpScale(p, op);
             return r;
         case 16: if (WARP_HAS(16)) r.point = warpOffsetFold(p, op); return r;
+        case 28:
+            if (!WARP_HAS(28)) return r;
+            r.point = warpShear(p, op);
+            r.deScale *= warpShearDEScale(p, op);
+            return r;
         case 20: if (WARP_HAS(20)) r.point = warpRotate(p, op); return r;
         case 21: if (WARP_HAS(21)) r.point = warpTranslate(p, op); return r;
         case 22: return WARP_HAS(22) ? warpVortex(p, op, r.deScale) : r;

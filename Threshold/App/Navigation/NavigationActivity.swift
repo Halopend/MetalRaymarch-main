@@ -23,7 +23,7 @@ extension ControlStateStore {
         case .route(.look(.atmosphere)):
             return lighting.glowEffect.enabled || lighting.bloomEffect.enabled
                 || lighting.fogEffect.enabled
-        case .route(.look(.motion)):
+        case .route(.input(.cycling)):
             return activeDynamicEffectCount > 0
         case .route(.input(.reactive)):
             return audioReactive.fractalAudioReactiveEnabled
@@ -42,7 +42,7 @@ extension ControlStateStore {
     }
 
     var activeDynamicEffectCount: Int {
-        var count = 0
+        var count = cycleSignals.filter(\.enabled).count
         if lighting.gradientCycleEffect.enabled { count += 1 }
         if lighting.hueRotationEffect.enabled { count += 1 }
         if lighting.fogEffect.hueRotateEnabled { count += 1 }

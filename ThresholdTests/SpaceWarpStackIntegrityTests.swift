@@ -18,6 +18,21 @@ import Testing
 @Suite("Space warp stack integrity — groups and live simplification")
 struct SpaceWarpStackIntegrityTests {
 
+    @Test("Shear retains the signed slope and selected axes across scene and GPU packing")
+    func shearRoundTrip() throws {
+        for plane in ShearPlane.allCases {
+            let op = warpOp(.shear, strength: -0.75, p1: Float(plane.rawValue), p2: 1)
+            let restored = try JSONDecoder().decode(SpaceWarpOpValue.self, from: JSONEncoder().encode(op))
+            #expect(restored == op)
+            let packed = try #require(packedOps(cSpaceWarpStack(from: [restored])).first)
+            #expect(packed.type == 28)
+            #expect(packed.strength == -0.75)
+            #expect(packed.p1 == Float(plane.rawValue))
+            #expect(packed.p2 == 1)
+        }
+        #expect(SpaceWarpStackSimplifier.simplify([warpOp(.shear, strength: 0)]).isEmpty)
+    }
+
     /// The editor's invariant: once a groupID's contiguous run ends, that id
     /// never appears again later in the stack.
     private func groupRunsAreContiguous(_ stack: [SpaceWarpOpValue]) -> Bool {

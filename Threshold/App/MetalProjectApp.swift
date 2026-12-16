@@ -15,10 +15,16 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
         configuration.depthFormat = .depth32Float
         configuration.colorFormat = .bgra8Unorm_srgb
 
-        // Enable foveation but don't force foveation-enabled layouts
-        configuration.isFoveationEnabled = capabilities.supportsFoveation
-
-        let supportedLayouts = capabilities.supportedLayouts(options: [])
+        var options: LayerRenderer.Capabilities.SupportedLayoutsOptions = []
+        if capabilities.supportsFoveation {
+            options.insert(.foveationEnabled)
+        }
+        var supportedLayouts = capabilities.supportedLayouts(options: options)
+        if !supportedLayouts.contains(.layered) && !supportedLayouts.contains(.dedicated) {
+            options = []
+            supportedLayouts = capabilities.supportedLayouts(options: options)
+        }
+        configuration.isFoveationEnabled = options.contains(.foveationEnabled)
 
         configuration.layout = supportedLayouts.contains(.layered) ? .layered : .dedicated
 
@@ -45,7 +51,7 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
         // Renderer.encodeDrawableRenderContextPass.
         var progressiveImmersionEnabled = false
         if configuration.layout == .layered,
-           capabilities.supportedLayouts(options: [.progressiveImmersionEnabled]).contains(.layered) {
+           capabilities.supportedLayouts(options: options.union(.progressiveImmersionEnabled)).contains(.layered) {
             let stencilFormats = capabilities.drawableRenderContextSupportedStencilFormats
             // The portal pass uses the compositor's depth texture and a
             // separate stencil attachment. A packed depth/stencil fallback
@@ -94,6 +100,9 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
 struct MetalProjectTestApp: App {
     @State private var appModel = AppModel()
     @State private var spatialRadialMenu = SpatialRadialMenuModel()
+    #if SPATIAL_PREVIEWS
+    @State private var spatialViewer = SpatialViewer()
+    #endif
     @State private var sliderPreview = ParameterSliderPreview()
     @AppStorage(VisionSliderFocusSettings.defaultsKey)
     private var fadeWindowWhileAdjustingSliders = VisionSliderFocusSettings.defaultValue
@@ -169,6 +178,9 @@ struct MetalProjectTestApp: App {
                 if hasCompletedIntroOnboarding {
                     ContentView()
                         .environment(appModel)
+                        #if SPATIAL_PREVIEWS
+                        .environment(spatialViewer)
+                        #endif
                         .environment(spatialRadialMenu)
                         .environment(\.parameterSliderPreview, sliderPreview)
                         .modifier(ThresholdSliderFocusPresentation(
@@ -233,6 +245,16 @@ struct MetalProjectTestApp: App {
         // `.suppressed` also stops the app icon re-presenting this window.
         .defaultLaunchBehavior(hasCompletedIntroOnboarding ? .presented : .suppressed)
 
+        #if SPATIAL_PREVIEWS
+        WindowGroup(id: SpatialViewer.id, for: String.self) { _ in
+            SpatialVolume(viewer: spatialViewer)
+        }
+        .windowStyle(.volumetric)
+        .defaultSize(width: 0.4, height: 0.4, depth: 0.4, in: .meters)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        #endif
+
         Window("Welcome", id: AppModel.onboardingWindowID) {
             FirstLaunchWindowView()
                 .environment(appModel)
@@ -267,6 +289,9 @@ struct MetalProjectTestApp: App {
         Window("Fractal Browser", id: AppModel.fractalBrowserWindowID) {
             FractalBrowserWindow()
                 .environment(appModel)
+                #if SPATIAL_PREVIEWS
+                .environment(spatialViewer)
+                #endif
         }
         .defaultSize(width: 980, height: 700)
         .defaultWindowPlacement { _, context in

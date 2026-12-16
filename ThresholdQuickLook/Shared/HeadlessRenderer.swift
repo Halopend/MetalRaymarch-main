@@ -627,10 +627,12 @@ final class HeadlessRenderer: @unchecked Sendable {
             guard encodeDraw(uniforms: uniforms, passDescriptor: rpd, width: side, height: side,
                              pipeline: pipeline, commandBuffer: cmd) else { return nil }
         }
+        #if os(macOS)
         if let blit = cmd.makeBlitCommandEncoder() {
             blit.synchronize(resource: colorTex)
             blit.endEncoding()
         }
+        #endif
         cmd.commit()
         cmd.waitUntilCompleted()
         if cmd.error != nil { return nil }

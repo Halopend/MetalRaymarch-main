@@ -261,6 +261,7 @@ final class ParameterPipeline: @unchecked Sendable {
             // Manual gesture edit: the .gesture layer already re-anchors the base
             // (same stack the audio layer uses); also re-zero the engine's
             // accumulated drift/decay/phase so variation restarts around it.
+            settings.recordControlEdit(.parameter(operation.targetID))
             settings.requestMusicRecenter(targetID: operation.targetID)
         }
 

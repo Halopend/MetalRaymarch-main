@@ -52,7 +52,11 @@ struct QualityConfigCodableTests {
         #expect(QualityConfig.maximumResolutionScale == 0.50)
         #expect(ControlCatalog.resolutionScale.range.upperBound == 0.50)
         #else
+        #if os(macOS)
+        #expect(QualityConfig.minimumResolutionScale == 0.30)
+        #else
         #expect(QualityConfig.minimumResolutionScale == 0.33)
+        #endif
         #expect(QualityConfig.maximumResolutionScale == 1.0)
         #expect(ControlCatalog.resolutionScale.range.upperBound == 1.0)
         #endif
@@ -122,7 +126,11 @@ struct QualityConfigCodableTests {
 #else
         #expect(QualityConfig().resolutionScale == 0.33)
         #expect(ControlCatalog.resolutionScale.defaultValue == 0.33)
+        #if os(macOS)
+        #expect(QualityConfig.minimumResolutionScale == 0.30)
+        #else
         #expect(QualityConfig.minimumResolutionScale == 0.33)
+        #endif
 #endif
 
         #if os(macOS) || os(iOS)

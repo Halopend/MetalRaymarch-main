@@ -128,6 +128,7 @@ enum AppRoute: Codable, Hashable, Sendable {
         case "shape.Formula": return .shape(.formula)
         case "shape.Parameters": return .shape(.parameters)
         case "shape.Performance": return .shape(.performance)
+        case "look.Cycling": return .input(.cycling)
         case "look.Reactive": return .look(.reactive)
         default: return nil
         }
@@ -414,6 +415,8 @@ final class NavigationStore {
             return .shape(.formula)
         case .shape(.performance):
             return .quality(.tuning)
+        case .look(.motion):
+            return .input(.cycling)
         case .look(.reactive):
             return .input(.reactive)
         case .input(let section):

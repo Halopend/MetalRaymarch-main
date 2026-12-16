@@ -361,7 +361,6 @@ enum RadialTransformNodeFactory {
         ))
 
         for spec in kind.params {
-            // Coxeter's p and q are integer mirror orders; its Size is continuous.
             let isDiscrete = kind.isDiscreteParameter(spec.slot)
             controls.append(sliderNode(
                 id: "\(idPrefix).param\(spec.slot)",
@@ -375,7 +374,8 @@ enum RadialTransformNodeFactory {
                     update(opID) { $0[spec.field] = $0.sliderParameter(value, spec: spec) }
                 },
                 isEnabled: { read(opID)?.isEnabled == true },
-                format: isDiscrete ? { String(Int($0.rounded())) }
+                format: kind == .shear ? { ShearPlane(packed: $0).label }
+                    : isDiscrete ? { String(Int($0.rounded())) }
                     : kind == .juliaStep ? { String(format: "%.3f", $0) } : valueFormat(for: spec.range)
             ))
         }

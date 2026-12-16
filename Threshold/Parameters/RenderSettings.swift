@@ -212,6 +212,7 @@ struct ViewMovement: Equatable, Sendable {
 /// it is authored or persisted; it is advanced once per frame by the evaluator
 /// inside the scene transaction.
 struct FrameDynamics {
+    var cycles = CycleRuntime()
     var audioLevel: Float = 0.0
     var bassLevel: Float = 0.0
     var midLevel: Float = 0.0
@@ -352,6 +353,7 @@ final class RenderSettings: @unchecked Sendable {
     func selectFormulaShader(_ formula: EmbeddedFormula?) {
         withSceneTransaction {
             selectedFormula = formula
+            resolveCyclesLocked()
             selectedFormulaDescriptor = formula.map { FractalTypeDescriptor.custom($0) } ?? .customPlaceholder
             requestedShaderHash = shaderSelectionKey(formula, surface: surfaceEffect)
             selectedShader = requestedShaderHash.flatMap { preparedShaders[$0] }
@@ -843,6 +845,48 @@ final class RenderSettings: @unchecked Sendable {
     }
     /// Signed continuous-zoom rate in log-units/sec (e^(rate·dt) per frame).
     /// Positive dives in; negative pulls out. Clamped to ±infiniteZoomMaxRate.
+    private var cycleParametersLocked: [FormulaParamDescriptor] {
+        if authored.geometry.fractalType == .custom { return selectedFormula?.params ?? [] }
+        return FormulaCatalog.shared.descriptor(for: authored.geometry.fractalType)?.params ?? []
+    }
+
+    var cycleParameters: [FormulaParamDescriptor] { withLock { cycleParametersLocked } }
+
+    private func resolveCyclesLocked() {
+        let signals = authored.motion.signals ?? []
+        dynamics.cycles.configure(signals, params: signals.isEmpty ? [] : cycleParametersLocked)
+    }
+
+    var cycleSignals: [CycleSignal] {
+        get { withLock { authored.motion.signals ?? [] } }
+        set {
+            withLock {
+                var seen = Set<UUID>()
+                let signals = newValue.filter { seen.insert($0.id).inserted }
+                authored.motion.signals = signals.isEmpty ? nil : signals
+                resolveCyclesLocked()
+            }
+        }
+    }
+
+    func cyclePreview(_ id: UUID) -> (turns: Float, input: SIMD3<Float>) {
+        withLock {
+            let cycles = dynamics.cycles
+            guard let lane = cycles.lanes.first(where: { $0.signal.id == id }) else { return (0, .zero) }
+            return (Float(lane.turns), lane.signal.source == .midi ? cycles.midi : cycles.osc)
+        }
+    }
+
+    func receiveCycleInput(_ source: CycleSignal.Source, value: SIMD3<Float>) {
+        withLock {
+            switch source {
+            case .midi: dynamics.cycles.midi = value
+            case .osc: dynamics.cycles.osc = value
+            default: break
+            }
+        }
+    }
+
     var infiniteZoomRate: Float {
         get { withLock { authored.motion.infiniteZoomRate } }
         set { withLock { authored.motion.infiniteZoomRate = max(-Self.infiniteZoomMaxRate, min(Self.infiniteZoomMaxRate, newValue)) } }
@@ -1454,6 +1498,7 @@ final class RenderSettings: @unchecked Sendable {
             withLock {
                 let oldValue = authored.geometry.fractalType
                 authored.geometry.fractalType = newValue
+                resolveCyclesLocked()
                 // Single descriptor lookup — reused for params and gesture validation.
                 let definition = FormulaCatalog.shared.definition(for: newValue)
                 let desc = definition.metadata
@@ -2449,6 +2494,7 @@ final class RenderSettings: @unchecked Sendable {
             // dynamics.lightAnimTime is scaled by the master variation rate so the user can slow
             // down flashy hue/pulse/gradient cycling without freezing camera motion.
             dynamics.colorAnimTime += deltaTime * dynamics.animationActivityFactor
+            dynamics.cycles.advance(deltaTime * dynamics.animationActivityFactor)
             let lightStep = deltaTime * dynamics.animationActivityFactor * authored.lighting.lightVariationRate
             dynamics.lightAnimTime += lightStep
 
@@ -2819,6 +2865,7 @@ final class RenderSettings: @unchecked Sendable {
             var frameGeometry = authored.geometry
             frameGeometry.position = railPosition
             frameGeometry.formulaParams = fp
+            dynamics.cycles.apply(to: &frameGeometry, bindings: frameDescriptor.geometryBindings)
             // Apply motion to a copy after audio modulation. Keep the cached
             // operands, authored phase and saved scene independent of time.
             var packedWarps = packedSpaceWarpStackLocked()
@@ -2827,13 +2874,29 @@ final class RenderSettings: @unchecked Sendable {
                 let phase = packedWarps.ops.0.p2 + Float(dynamics.repeatZoomPhase)
                 packedWarps.ops.0.p2 = phase - floorf(phase)
             }
+            let now = ProcessInfo.processInfo.systemUptime
+            #if os(visionOS)
+            // Leave room for pauses between hand gestures without rebaking.
+            let active = recentControls.active(at: now, lifetime: 20)
+            #else
+            let active = recentControls.active(at: now)
+            #endif
+            var slots: [UUID: Int] = [:]
+            for case let .warp(id, _) in active {
+                slots[id] = authored.space.warpStack.firstIndex { $0.id == id }
+            }
             return RenderSettingsSnapshot(
+                deferLiteralBuild: _isMenuInteractionActive || dynamics.isGeometryGestureActive
+                        || dynamics.isViewRotating || recentControls.isInteracting(at: now),
                 shaderParameterDrivers: ShaderParameterDrivers(
+                    recentControls: active,
+                    recentWarpSlots: slots,
                     mappings: authored.audioReactive.fractalAudioReactiveEnabled
                         ? authored.audioReactive.musicReactiveMappings : [],
                     isolatedMapping: _isolatedMusicReactiveMappingID,
                     gestures: shaderGestureBindingsLocked,
                     playing: playback.isAnimationPlaying,
+                    cycleSlots: dynamics.cycles.slots,
                     animatedFormulaCount: playback.isAnimationPlaying ? playback.animatedFormulaCount : 0,
                     keyframeChannels: playback.isAnimationPlaying ? playback.shaderKeyframeChannels : [],
                     packedWarpSlots: _spaceWarpPacker.packedSlotMap,
@@ -3309,7 +3372,14 @@ final class RenderSettings: @unchecked Sendable {
     private var _sceneTransitionDuration: Float = 0
     /// Snapshot taken before a preset load is applied.
     /// Whether an eased transition is currently in progress.
-    private var _sceneLoadGeneration: UInt64 = 0
+    private var _sceneLoadGeneration: UInt64 = 0 {
+        didSet { recentControls = RecentShaderControls() }
+    }
+    private var recentControls = RecentShaderControls()
+
+    func recordControlEdit(_ control: ShaderControl) {
+        withLock { recentControls.touch(control, at: ProcessInfo.processInfo.systemUptime) }
+    }
     /// Targets whose music "center of variation" the user just reset manually
     /// (slider/gesture). Drained by the music-reactive engine each frame. Only
     /// populated while audio reactivity is enabled, so the set stays bounded.
@@ -4257,6 +4327,7 @@ final class RenderSettings: @unchecked Sendable {
         withLock {
             dynamics.repeatZoomPhase = 0
             dynamics.colorAnimTime = 0
+            for i in dynamics.cycles.lanes.indices { dynamics.cycles.lanes[i].turns = 0 }
             dynamics.lightAnimTime = 0
             dynamics.huePhase = 0
             dynamics.pulsePhase = 0
@@ -4406,7 +4477,7 @@ final class RenderSettings: @unchecked Sendable {
         set {
             var value = newValue
             value.scenePrimitives = Array(value.scenePrimitives.prefix(ScenePrimitive.maximumCount))
-            withLock { authored.geometry = value }
+            withLock { authored.geometry = value; resolveCyclesLocked() }
         }
     }
 

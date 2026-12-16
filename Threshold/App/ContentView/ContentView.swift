@@ -645,7 +645,7 @@ struct ContentView: View {
         }
     }
 
-    @State var cyclingShowsMotion = true
+    @State var cyclingPage = 0
     @State var orbitAngularSpeed: Float = 0.15
     @State var orbitRandomWander: Float = 0.5
     @State var orbitBeatReactive = false
@@ -665,6 +665,13 @@ struct ContentView: View {
 
     private var updateResetPointAction: some View {
         Button("Update Reset Point") { isConfirmingResetReplacement = true }
+    }
+
+    @ViewBuilder
+    private var recordControl: some View {
+        if let manager = appModel.animationManager {
+            LiveSessionRecordingControl(manager: manager)
+        }
     }
 
     private var resetControl: some View {
@@ -961,6 +968,7 @@ struct ContentView: View {
             Divider()
 
             HStack(spacing: 10) {
+                recordControl
                 resetControl
 
                 Spacer(minLength: 8)
@@ -1110,6 +1118,7 @@ struct ContentView: View {
                 phoneWorkspaceTab(node)
             }
 
+            recordControl
             phoneMoreTab
         }
         .padding(.horizontal, 2)
@@ -1310,6 +1319,7 @@ struct ContentView: View {
 
     private var compactBottomBar: some View {
         HStack(spacing: 10) {
+            recordControl
             resetControl
 
             Spacer(minLength: 8)
@@ -1708,10 +1718,8 @@ struct ContentView: View {
     @ViewBuilder
     private func topDockBadge(for root: WorkspaceRoot) -> some View {
         switch root {
-        case .look where cache.activeDynamicEffectCount > 0:
-            countBadge(cache.activeDynamicEffectCount, color: .pink)
-        case .input where activeMusicPermutationCount > 0:
-            countBadge(activeMusicPermutationCount, color: .green)
+        case .input where activeMusicPermutationCount + cache.activeDynamicEffectCount > 0:
+            countBadge(activeMusicPermutationCount + cache.activeDynamicEffectCount, color: .green)
         case .shape where cache.isSphericalInversionActive:
             dotBadge(color: .indigo)
         default:
@@ -1976,7 +1984,7 @@ struct ContentView: View {
                 animateTabContent
             case .look(.color), .look(.mapping), .look(.grading):
                 coloringTabContent
-            case .look(.motion), .look(.surface), .look(.atmosphere):
+            case .input(.cycling), .look(.motion), .look(.surface), .look(.atmosphere):
                 effectsTabContent
             case .input, .look(.reactive):
                 MusicTabContent(cache: cache,
@@ -2021,6 +2029,7 @@ struct ContentView: View {
     private var bottomBar: some View {
         HStack(spacing: 14) {
             HStack(spacing: 10) {
+                recordControl
                 resetControl
                 #if os(iOS)
                 if !usesPhoneWorkspaceLayout {

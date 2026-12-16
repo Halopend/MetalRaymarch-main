@@ -39,6 +39,7 @@ struct TransformGuideDiagram: View {
     let read: () -> SpaceWarpOpValue?
     let focus: TransformGuideFocus
     var coxeterUpdate: CoxeterEditor.Update? = nil
+    var juliaParameter: Binding<SIMD2<Double>>? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(macOS)
@@ -46,7 +47,11 @@ struct TransformGuideDiagram: View {
     @State private var holdingMenu = false
     #endif
     @State private var turn = 0.0
-    @State private var sample: SIMD3<Double>?
+    @State private var picked: SIMD3<Double>?
+    private var sample: SIMD3<Double>? {
+        get { picked ?? (juliaParameter == nil ? nil : .zero) }
+        nonmutating set { picked = newValue }
+    }
     @State private var framing = CoxeterCamera.Framing()
     #if !os(iOS)
     private enum DragOrigin {
@@ -72,6 +77,13 @@ struct TransformGuideDiagram: View {
     }
 
     var body: some View {
+        if let juliaParameter {
+            JuliaExplorer(c: juliaParameter, seed: Binding(
+                get: { SIMD2(sample?.x ?? 0, sample?.y ?? 0) },
+                set: { sample = SIMD3($0.x, $0.y, 0) }))
+            Label("Scene warp · current iterations", systemImage: "point.3.connected.trianglepath.dotted")
+                .font(.caption.weight(.semibold))
+        }
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             if let op = read() {
                 // A fixed pose lets the user compare points while editing a value.
@@ -356,7 +368,7 @@ struct TransformGuideDiagram: View {
                             Image(systemName: "arrow.counterclockwise").frame(width: 22, height: 22)
                         }
                         .buttonStyle(.plain)
-                        .disabled(sample == nil && turn == 0 && !framing.canReset)
+                        .disabled(picked == nil && turn == 0 && !framing.canReset)
                         .help("Reset point and view")
                         .accessibilityLabel("Reset point and view")
                     }
@@ -870,7 +882,7 @@ enum TransformGuideArt {
             return String(localized: "\(highlight.letter) · \(highlight.pairName) meet at \(String(format: "%.2f", angle)) radians.")
         }
         let s = Double(op.strength)
-        if s <= 0 && op.kind != .inversion && op.kind != .scale && op.kind != .rotate && op.kind != .mandelboxStep
+        if s <= 0 && !(op.kind == .shear && s < 0) && op.kind != .inversion && op.kind != .scale && op.kind != .rotate && op.kind != .mandelboxStep
             && op.kind != .vortex && op.kind != .spiralRepeat && op.kind != .helicalRepeat && op.kind != .pinchBulge {
             return String(localized: "Every point stays in place at this setting")
         }
@@ -886,6 +898,10 @@ enum TransformGuideArt {
             return String(localized: "The farther a line is from the shared axis, the more it tilts")
         case .ripple:
             return String(localized: "The wave bunches and spreads evenly spaced sheets along the axis")
+        case .shear:
+            let axes = ShearPlane(packed: op.p1).axes(swapped: op.p2 > 0.5)
+            let labels = ["X", "Y", "Z"]
+            return "\(labels[axes.moved])′ = \(labels[axes.moved]) + (\(fmt(s))) × \(labels[axes.driver])"
         case .rotate:
             return String(localized: "The dashed cube turns \(fmt(s))° about the axis")
         case .vortex:
@@ -1508,6 +1524,12 @@ enum TransformGuideArt {
             var p = edges * (box ? 0.18 : 0.2)
             p[axis] = largest * (box ? (hall ? 2.6 : 1.8) : 1.2)
             example = p
+        case .shear:
+            let k = abs(Double(op.strength))
+            let stretch = (k + sqrt(k * k + 4)) / 2
+            camera.extent = 1.12 * stretch
+            camera.yaw += 0.55
+            return GuideHandle(projection: camera, point: point ?? V(0.5, 0.5, -0.5), radius: 0.95)
         case .rotate:
             camera.extent = 1.5
             example = V(0.5, 0.5, -0.5)
@@ -1533,7 +1555,8 @@ enum TransformGuideArt {
             // Every preimage of the unit circle lies inside R² − |c| = R.
             let bound = 0.5 + sqrt(0.25 + hypot(Double(op.p1), Double(op.p2)))
             let plot = CGSize(width: size.width >= 200 ? size.width - 104 : size.width, height: size.height)
-            camera = GuideProjection(size: plot, extent: max(1.85, bound * 1.1), tilt: 0)
+            let reach = simd_length(point ?? juliaExample) / 0.9
+            camera = GuideProjection(size: plot, extent: max(1.85, bound * 1.1, reach), tilt: 0)
             example = juliaExample
         case .helicalRepeat:
             let rise = max(Double(op.p1), 0.05), orbit = max(Double(op.p2), 0)
@@ -1570,6 +1593,13 @@ enum TransformGuideArt {
         }
         let peak = heights.reduce(0) { max($0, abs($1)) }
         return (heights, max(1.9, sqrt(peak * peak + 0.72) * 1.05))
+    }
+
+    static func sheared(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        let axes = ShearPlane(packed: op.p1).axes(swapped: op.p2 > 0.5)
+        var result = p
+        result[axes.moved] += Double(op.strength) * p[axes.driver]
+        return result
     }
 
     static func draw(_ op: SpaceWarpOpValue, time: Double, turn: Double, tiling: CGImage?, chamber: CGImage?,
@@ -1639,12 +1669,13 @@ enum TransformGuideArt {
                          middle ? GuidePen.tint : GuidePen.ink, width: middle ? 1.5 : 0.9, closed: true)
             }
 
-        case .rotate:
+        case .rotate, .shear:
             let theta = guideAngle(op)
             func turned(_ p: V) -> V {
-                p * cos(theta) + simd_cross(f.n, p) * sin(theta) + f.n * (simd_dot(f.n, p) * (1 - cos(theta)))
+                if op.kind == .shear { return sheared(p, op: op) }
+                return p * cos(theta) + simd_cross(f.n, p) * sin(theta) + f.n * (simd_dot(f.n, p) * (1 - cos(theta)))
             }
-            pen.line(f.n * -1.4, f.n * 1.4, GuidePen.faint, dash: [3, 3])
+            if op.kind == .rotate { pen.line(f.n * -1.4, f.n * 1.4, GuidePen.faint, dash: [3, 3]) }
             pen.box(V(repeating: -0.5), V(repeating: 0.5), GuidePen.ink, dash: [3, 3])
             for i in 0..<8 {
                 let a = V(i & 1 == 0 ? -0.5 : 0.5, i & 2 == 0 ? -0.5 : 0.5, i & 4 == 0 ? -0.5 : 0.5)
@@ -1901,19 +1932,20 @@ enum TransformGuideArt {
     }
 
     /// The shader's clamp on Iterations.
-    static let juliaMaxSteps = 16
+    static let juliaMaxSteps = JuliaExplorerMath.liveSteps
 
     private static func juliaCount(_ op: SpaceWarpOpValue) -> Int {
         Int(min(Float(juliaMaxSteps), max(0, op.strength.rounded())))
     }
 
     static func juliaStep(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
-        var z = p
+        let c = SIMD2(Double(op.p1), Double(op.p2))
+        var z = SIMD2(p.x, p.y)
         for _ in 0..<juliaCount(op) {
             if z.x * z.x + z.y * z.y > 16 { break }
-            z = V(z.x * z.x - z.y * z.y + Double(op.p1), 2 * z.x * z.y + Double(op.p2), z.z)
+            z = JuliaExplorerMath.next(z, c: c)
         }
-        return z
+        return V(z.x, z.y, p.z)
     }
 
     static let juliaExample = SIMD3<Double>(0.55, 0.2, 0)
@@ -1921,14 +1953,11 @@ enum TransformGuideArt {
     /// The start followed by the point after each completed step, ending at
     /// `juliaStep`. A point past radius 4 takes no further steps.
     static func juliaOrbit(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> (points: [SIMD3<Double>], escaped: Bool) {
-        var points = [p]
-        var z = p
-        for _ in 0..<juliaCount(op) {
-            if z.x * z.x + z.y * z.y > 16 { return (points, true) }
-            z = V(z.x * z.x - z.y * z.y + Double(op.p1), 2 * z.x * z.y + Double(op.p2), z.z)
-            points.append(z)
-        }
-        return (points, false)
+        let count = juliaCount(op)
+        let orbit = JuliaExplorerMath.orbit(seed: SIMD2(p.x, p.y), c: SIMD2(Double(op.p1), Double(op.p2)), steps: count)
+        // The warp tests its input before each step, so only a crossing
+        // before the last requested step truncates the scene's path.
+        return (orbit.points.map { V($0.x, $0.y, p.z) }, orbit.points.count <= count)
     }
 
     private static func drawLocalWarp(_ op: SpaceWarpOpValue, initial: SpaceWarpOpValue?,

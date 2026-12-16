@@ -10,6 +10,38 @@
 
 import SwiftUI
 
+struct LiveSessionRecordingControl: View {
+    let manager: AnimationManager
+
+    var body: some View {
+        let recording = manager.isRecording
+        Button {
+            manager.toggleRecording()
+        } label: {
+            VStack(spacing: 1) {
+                Image(systemName: recording ? AppIcons.stopFill : AppIcons.recordCircle)
+                    .font(.system(size: 18, weight: .semibold))
+                if recording {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(verbatim: DisplayFormat.minutesSeconds(manager.recordingElapsed))
+                            .font(.caption2.monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                }
+            }
+            .frame(width: 44, height: 44)
+            .background(Color.red.opacity(recording ? 0.18 : 0.08), in: Circle())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.red)
+        .disabled(manager.isPlaying && !recording)
+        .accessibilityLabel(recording ? Text("Stop live session recording") : Text("Record Session"))
+        .help(recording ? Text("Stop live session recording") : Text("Record the live session as an animation scene"))
+    }
+}
+
 /// A plain Reset button that restores the current fractal to its saved settings.
 struct ResetControl: View {
     let onReset: () -> Void

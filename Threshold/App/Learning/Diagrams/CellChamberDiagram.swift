@@ -130,6 +130,23 @@ struct CellChamberDiagram: View {
     }
 
     private var drawing: some View {
+        chamber
+            .frame(maxWidth: .infinity, minHeight: 220, idealHeight: 250, maxHeight: 290)
+            .modifier(RotateByDragging { rotation = rotation.dragged(by: $0) })
+            #if os(visionOS) && SPATIAL_PREVIEWS
+            .accessibilityElement(children: .contain)
+            #else
+            .accessibilityElement(children: .ignore)
+            #endif
+            .accessibilityLabel(Text("\(solid.name) with one tetrahedral piece highlighted", tableName: "Learning"))
+            .accessibilityValue(explanation)
+    }
+
+    private var chamber: some View {
+        #if os(visionOS) && SPATIAL_PREVIEWS
+        SpatialPlot.cellChamber(piece: piece, vertices: vertices, lastMirror: lastMirror, colors: colors,
+                                gold: gold, yaw: 0.60 + rotation.yaw, tilt: 0.30 + rotation.tilt)
+        #else
         Canvas { ctx, size in
             let camera = GuideProjection(size: size, extent: 1.06, yaw: 0.60 + rotation.yaw, tilt: 0.30 + rotation.tilt)
             let points = vertices
@@ -174,10 +191,6 @@ struct CellChamberDiagram: View {
                 ctx.fill(dot, with: .color(colors[i]))
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 220, idealHeight: 250, maxHeight: 290)
-        .modifier(RotateByDragging { rotation = rotation.dragged(by: $0) })
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(solid.name) with one tetrahedral piece highlighted", tableName: "Learning"))
-        .accessibilityValue(explanation)
+        #endif
     }
 }

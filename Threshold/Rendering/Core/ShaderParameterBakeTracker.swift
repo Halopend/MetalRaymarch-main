@@ -95,9 +95,14 @@ struct ShaderParameterBakeTracker {
     /// already built for one of them draws the same image as the unbaked variant.
     func standIns(_ first: Uniforms, second: Uniforms? = nil) -> [ShaderParameterBakePlan] {
         history.filter { candidate in
-            withUnsafePointer(to: first) { candidate.matchesUniforms($0) }
-                && (second.map { eye in withUnsafePointer(to: eye) { candidate.matchesUniforms($0) } } ?? true)
+            canReuse(candidate, first, second: second)
         }.sorted { $0.bakedCount > $1.bakedCount }
+    }
+
+    func canReuse(_ candidate: ShaderParameterBakePlan, _ first: Uniforms, second: Uniforms?) -> Bool {
+        withUnsafePointer(to: first) { candidate.matchesUniforms($0) }
+            && dynamicWords.allSatisfy { candidate.words[$0] == nil }
+            && (second.map { eye in withUnsafePointer(to: eye) { candidate.matchesUniforms($0) } } ?? true)
     }
 
     /// The first break is free: one edit re-bakes after the normal settle time.
@@ -183,6 +188,16 @@ struct ShaderParameterBakeTracker {
 }
 
 private extension ShaderParameterDrivers {
+    /// On Vision Pro the head, and the gestures that move, turn and resize the
+    /// scene, change the camera's place relative to the scene on any frame. Every
+    /// word that follows from it is never baked there: a literal that happened to
+    /// hold still would only force a rebuild the next time either one moves.
+    #if os(visionOS)
+    static let cameraAlwaysLive = true
+    #else
+    static let cameraAlwaysLive = false
+    #endif
+
     /// Rebuilt on assignment changes. Per-frame validation also covers a
     /// formula's derived values and direct slider edits outside the catalog.
     func excludedWords() -> IndexSet {
@@ -317,6 +332,13 @@ private extension ShaderParameterDrivers {
                 }
             }
         }
+        for control in recentControls {
+            switch control {
+            case .parameter(let id): target(id)
+            case .warp(let id, let field):
+                if let slot = recentWarpSlots[id] { warpTarget(slot, field: field) }
+            }
+        }
         if let animatedRepeatSlot { warpTarget(animatedRepeatSlot, field: .param2) }
         for mapping in mappings where isolatedMapping.map({ $0 == mapping.id }) ?? mapping.isEnabled {
             if let slot = mapping.target.spaceWarpSlot {
@@ -336,6 +358,7 @@ private extension ShaderParameterDrivers {
             case .parameterTriplet: break
             }
         }
+        for index in cycleSlots { formulaTarget(index) }
         if playing {
             for action in [FingerGestureAction.minDistance, .foldingLimit, .sphereRadius, .fractalScale] {
                 geometry(action)
@@ -369,7 +392,16 @@ private extension ShaderParameterDrivers {
             exclude(\.precomputedLighting.spotLightPosition)
             exclude(\.precomputedLighting.lightIntensity)
         }
-        if animatesZoom {
+        if Self.cameraAlwaysLive {
+            exclude(\.modelViewMatrix)
+            exclude(\.inverseModelViewMatrix)
+            exclude(\.modelToBoundSpaceMatrix)
+            exclude(\.floorPlane)
+            exclude(\.floorCenterRadius)
+            exclude(\.boundingShapeCenter)
+            exclude(\.handField)
+        }
+        if animatesZoom || Self.cameraAlwaysLive {
             exclude(\.marchEpsilonScale)
             exclude(\.maxViewDistance)
             exclude(\.safetyBubbleRadius)

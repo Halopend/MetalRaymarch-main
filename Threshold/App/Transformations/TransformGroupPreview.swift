@@ -5,12 +5,15 @@ import UIKit
 import simd
 @preconcurrency import Metal
 
-/// One oblique cross-section through the domain. Vary all three coordinates
-/// so a transform along any principal axis can be seen from the initial view.
+/// The 2D preview samples an oblique section. Spatial previews sample a volume.
 struct TransformGroupGrid: Sendable {
+    static let radius: Float = 1.6
+    #if os(visionOS) && SPATIAL_PREVIEWS
+    static let samples = SpatialLattice.samples
+    static let input = SpatialLattice.points(radius: radius)
+    #else
     static let divisions = 8
     static let samples = 129
-    static let radius: Float = 1.6
     static let input: [SIMD3<Float>] = {
         let normal = simd_normalize(SIMD3<Float>(-0.45, 0.32, 1))
         let x = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), normal))
@@ -28,6 +31,7 @@ struct TransformGroupGrid: Sendable {
         }
         return points
     }()
+    #endif
 
     let result: [SIMD3<Float>]
     let isDense: Bool
@@ -45,7 +49,11 @@ struct TransformGroupGrid: Sendable {
         unchanged = result == Self.input
         collapsedPoint = result.allSatisfy { $0 == result[0] } ? result[0] : nil
         let typical = max(Double(Self.radius), radii[(radii.count - 1) * 98 / 100])
+        #if os(visionOS) && SPATIAL_PREVIEWS
+        limit = max(Double(Self.radius) * sqrt(3.0), typical * 1.1)
+        #else
         limit = typical * 1.5
+        #endif
         // Keep the same samples for dense folds, but give the two central
         // lines visual priority when the traces repeatedly cross one another.
         var length = 0.0
@@ -53,7 +61,7 @@ struct TransformGroupGrid: Sendable {
             let d = simd_distance(SIMD3<Double>(result[i - 1]), SIMD3<Double>(result[i]))
             if d.isFinite { length += min(d, typical) }
         }
-        isDense = length > Double(Self.divisions + 1) * 8 * typical
+        isDense = length > Double(result.count / Self.samples) * 4 * typical
     }
 }
 
@@ -418,6 +426,9 @@ private struct TransformGroupPlot: View {
     var tilt: Double = 0
 
     var body: some View {
+        #if os(visionOS) && SPATIAL_PREVIEWS
+        SpatialPlot.grid(grid, progress: progress, yaw: yaw, tilt: tilt)
+        #else
         Canvas { context, size in
             var projection = GuideProjection(size: size, yaw: 0.4 + yaw, tilt: 0.32 + tilt)
             let large = size.height > 100
@@ -491,6 +502,7 @@ private struct TransformGroupPlot: View {
         }
         .contentShape(Rectangle())
         .accessibilityHidden(true)
+        #endif
     }
 }
 
@@ -634,8 +646,14 @@ private struct TransformDetail: View {
                 } else if grid.collapsedPoint != nil {
                     Text("Grid collapses to one point")
                 } else {
+                    #if os(visionOS) && SPATIAL_PREVIEWS
+                    legend("X", .cyan)
+                    legend("Y", .orange)
+                    legend("Z", .mint)
+                    #else
                     legend("Original", .white.opacity(0.5))
                     legend("Top edge", .orange)
+                    #endif
                 }
                 Spacer(minLength: 0)
                 if !grid.unchanged && grid.collapsedPoint == nil {

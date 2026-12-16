@@ -232,18 +232,35 @@ extension Renderer {
             appModel.shaderBakeState = .off
             return nil
         }
-        let plan = parameterBakeTracker.observe(uniforms.pointee.uniforms.0,
-                                                second: eyeCount > 1 ? uniforms.pointee.uniforms.1 : nil,
-                                                settings: settings, at: CACurrentMediaTime())
-        appModel.shaderBakeState = plan == nil ? .settling : .compiling
-        guard lastSelectedVariant == "exact", let identity = lastSelectedIdentity, let plan else { return nil }
-        let key = identity.cacheKey + "_LB" + plan.cacheKey
-        if let ready = literalPipelineCache[key] {
-            appModel.shaderBakeState = .baked
-            return ready
+        let now = CACurrentMediaTime()
+        let first = uniforms.pointee.uniforms.0
+        let second = eyeCount > 1 ? uniforms.pointee.uniforms.1 : nil
+        let plan = parameterBakeTracker.observe(first, second: second, settings: settings, at: now)
+        appModel.shaderBakeState = .settling
+        guard lastSelectedVariant == "exact", let identity = lastSelectedIdentity else { return nil }
+        if let plan {
+            let key = identity.cacheKey + "_LB" + plan.cacheKey
+            if let ready = literalPipelineCache[key] {
+                appModel.shaderBakeState = .baked
+                return ready.pipeline
+            }
+            if pendingPipelineBuildKeys.contains(key) {
+                appModel.shaderBakeState = .compiling
+            } else if !settings.deferLiteralBuild, now >= nextLiteralBuildTime,
+                      pendingPipelineBuildKeys.count == 0,
+                      enqueueBackgroundPipelineBuild(cacheKey: key, identity: identity, bakePlan: plan) != nil {
+                nextLiteralBuildTime = now + 6
+                appModel.shaderBakeState = .compiling
+            }
         }
-        if pendingPipelineBuildKeys.count == 0 {
-            enqueueBackgroundPipelineBuild(cacheKey: key, identity: identity, bakePlan: plan)
+        // Only compiled variants occupy these slots. A drag can produce many
+        // transient plans without evicting a reusable stereo pipeline.
+        let tracker = parameterBakeTracker
+        if let ready = literalPipelineCache.mostRecent(where: {
+            $0.identity == identity && tracker.canReuse($0.plan, first, second: second)
+        }) {
+            appModel.shaderBakeState = .standIn
+            return ready.pipeline
         }
         return nil
     }
@@ -265,7 +282,7 @@ extension Renderer {
     /// Renderer actor only; the background-build helper hops back here once
     /// compilation finishes.
     func insertBuiltRenderPipeline(_ pipeline: MTLRenderPipelineState, ticket: PipelineBuildRegistry.Ticket,
-                                   parameterLiterals: Bool = false) {
+                                   identity: FragmentPipelineIdentity, bakePlan: ShaderParameterBakePlan?) {
         let key = ticket.key
         let completion = pendingPipelineBuildKeys.complete(ticket)
         guard completion != .unknown else { return }
@@ -276,8 +293,8 @@ extension Renderer {
             if RENDERER_DEBUG { print("⏭️ [Pipeline] Dropped stale async custom render pipeline: \(key)") }
             return
         }
-        if parameterLiterals {
-            literalPipelineCache[key] = pipeline
+        if let bakePlan {
+            literalPipelineCache[key] = LiteralVariant(identity: identity, plan: bakePlan, pipeline: pipeline)
             return
         }
         pipelineCache[key] = pipeline
@@ -392,7 +409,7 @@ extension Renderer {
         // safely into the detached build.
         let archiveTask = bakePlan == nil ? pipelineArchiveTask() : nil
 
-        let buildTask = Task.detached(priority: .utility) { [weak self] in
+        let buildTask = Task.detached(priority: bakePlan == nil ? .utility : .background) { [weak self] in
             guard !Task.isCancelled else { return }
             do {
                 let pipeline = try Renderer.buildSpecializedPipeline(
@@ -406,7 +423,7 @@ extension Renderer {
                     archive: await archiveTask?.value,
                     bakePlan: bakePlan
                 )
-                await self?.insertBuiltRenderPipeline(pipeline, ticket: ticket, parameterLiterals: bakePlan != nil)
+                await self?.insertBuiltRenderPipeline(pipeline, ticket: ticket, identity: identity, bakePlan: bakePlan)
             } catch {
                 if RENDERER_DEBUG {
                     print("❌ [Pipeline] Background build failed for \(cacheKey): \(error)")

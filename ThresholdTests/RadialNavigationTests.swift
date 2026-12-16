@@ -853,6 +853,22 @@ struct RadialNavigationProjectionTests {
         #expect(state.read(op.id)?.strength == 1.4)
     }
 
+    @Test("Shear plane selection steps through XY, XZ and YZ")
+    func shearPlaneSelection() throws {
+        let op = SpaceWarpOpValue(kind: .shear)
+        let state = TransformStackState([op])
+        let branch = transformBranch(op, state: state)
+        let plane = try #require(branch.children.first { $0.title == "Plane" }?.slider)
+        for (index, name) in ["XY", "XZ", "YZ"].enumerated() {
+            if index > 0 { plane.step(by: 1) }
+            let value = try #require(state.read(op.id)?.p1)
+            #expect(value == Float(index))
+            #expect(plane.format(value) == name)
+        }
+        plane.writeIfEnabled(99)
+        #expect(state.read(op.id)?.p1 == 2)
+    }
+
     @Test("Transform controls clamp authored ranges and step discrete values by one")
     func transformControlRangesAndDiscreteSteps() {
         var coxeter = SpaceWarpOpValue(kind: .coxeter)

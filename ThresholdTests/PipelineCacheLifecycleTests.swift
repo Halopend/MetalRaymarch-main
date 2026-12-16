@@ -4,6 +4,20 @@ import Testing
 
 @Suite("Specialized pipeline lifecycle")
 struct PipelineCacheLifecycleTests {
+    @Test("A compatible stand-in becomes recent without refreshing rejected variants")
+    func compatibleStandIn() {
+        var cache = BoundedPipelineCache<Int>(capacity: 3)
+        cache["a"] = 1
+        cache["b"] = 2
+        cache["c"] = 3
+        let newest = cache.mostRecent { $0 < 3 }
+        #expect(newest == 2)
+        let oldest = cache.mostRecent { $0 == 1 }
+        #expect(oldest == 1)
+        cache["d"] = 4
+        #expect(Set(cache.keys) == ["a", "b", "d"])
+    }
+
     @Test("Invalidation retains compiler capacity and rejects the old completion")
     func visionBuildInvalidation() {
         var builds = PipelineBuildRegistry()

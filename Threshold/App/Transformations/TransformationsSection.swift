@@ -638,7 +638,19 @@ struct TransformationsSection: View {
                 onEditingChanged: guideEditing(op, field: .strength))
                 .environment(\.sliderMinimum, kind.strengthMinimum)
 
-            if kind == .coxeter {
+            if kind == .shear {
+                Picker("Plane", selection: Binding(
+                    get: { ShearPlane(packed: (liveOp(op.id) ?? op).p1) },
+                    set: { plane in
+                        update(op.id) { $0.p1 = Float(plane.rawValue) }
+                        refresh &+= 1
+                    })) {
+                    ForEach(ShearPlane.allCases, id: \.self) { plane in
+                        Text(verbatim: plane.label).tag(plane)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } else if kind == .coxeter {
                 coxeterSizeRow(liveOp(op.id) ?? op)
             } else {
                 ForEach(kind.params) { spec in
@@ -1177,9 +1189,23 @@ struct TransformationsSection: View {
 
     @ViewBuilder
     private func guideDiagram(_ op: SpaceWarpOpValue) -> some View {
-        TransformGuideDiagram(kind: op.kind, read: { liveOp(op.id) }, focus: guideFocus,
-                              coxeterUpdate: op.kind == .coxeter ? coxeterUpdate(op.id) : nil)
-            .padding(.vertical, 4)
+        if op.kind == .juliaStep {
+            LiveTransformOperation(cache: cache, id: op.id) { live in
+                TransformGuideDiagram(kind: .juliaStep, read: { liveOp(op.id) }, focus: guideFocus,
+                                      juliaParameter: Binding(get: { SIMD2(Double(live.p1), Double(live.p2)) },
+                                                              set: { c in
+                    update(op.id) { $0.p1 = Float(c.x); $0.p2 = Float(c.y) }
+                }))
+            }
+            EncyclopediaLink(topic: .julia)
+        } else {
+            TransformGuideDiagram(kind: op.kind, read: { liveOp(op.id) }, focus: guideFocus,
+                                  coxeterUpdate: op.kind == .coxeter ? coxeterUpdate(op.id) : nil)
+                .padding(.vertical, 4)
+        }
+        if op.kind == .mengerFold {
+            EncyclopediaLink(topic: .menger)
+        }
         if op.kind == .scale {
             EncyclopediaLink(topic: .lipschitz)
         }

@@ -394,6 +394,7 @@ class AppModel {
     /// What Bake Parameters did for the last drawn frame. Shown on the Acceleration page.
     @ObservationIgnored nonisolated(unsafe) var shaderBakeState: ShaderBakeState = .off
     
+    @ObservationIgnored lazy var cycleInputs = CycleInputs(settings: renderSettings)
     nonisolated let renderSettings = RenderSettings()
     nonisolated let parameterPipeline = ParameterPipeline()
     nonisolated let sceneFrameEvaluator = SceneFrameEvaluator()
