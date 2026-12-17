@@ -13,6 +13,7 @@ extension ContentView {
         case none = "None"
         case edgeDetection = "Edge Detection (Canny-style)"
         case convolution = "Convolution"
+        case differenceOfGaussians = "Difference of Gaussians"
 
         var id: Self { self }
     }
@@ -382,6 +383,8 @@ extension ContentView {
                     edgeDetectionFilterControls
                 case .convolution:
                     convolutionFilterControls
+                case .differenceOfGaussians:
+                    differenceOfGaussiansControls
                 }
             }
             .environment(\.sliderSensitivityEnabled, false)
@@ -392,7 +395,9 @@ extension ContentView {
     }
 
     private var selectedOutputFilter: OutputFilter {
-        if cache.lighting.convolutionEffect.enabled { return .convolution }
+        if cache.lighting.convolutionEffect.enabled {
+            return cache.lighting.convolutionEffect.mode == .differenceOfGaussians ? .differenceOfGaussians : .convolution
+        }
         if cache.lighting.edgeDetectionEffect.enabled { return .edgeDetection }
         return .none
     }
@@ -407,8 +412,11 @@ extension ContentView {
                 if !cache.lighting.edgeDetectionEffect.isActive {
                     cache.lighting.edgeDetectionEffect.setStrength(0.8)
                 }
-            case .convolution:
+            case .convolution, .differenceOfGaussians:
+                // Both draw through the output convolution pass; the mode
+                // picks the kernel or the Difference of Gaussians outline.
                 cache.lighting.edgeDetectionEffect.setStrength(0)
+                cache.lighting.convolutionEffect.mode = filter == .differenceOfGaussians ? .differenceOfGaussians : .kernel
                 if !cache.lighting.convolutionEffect.isActive {
                     cache.lighting.convolutionEffect.setStrength(0.8)
                 }
@@ -483,6 +491,65 @@ extension ContentView {
             onChanged: { cache.commitConvolutionEffect() },
             showToggle: false, allowsRangeOverride: false
         )
+    }
+
+    /// Difference of Gaussians: an outline along the zero-crossings of two
+    /// blurs sized to the upscale, so it stays smooth over upscaled stair steps.
+    @ViewBuilder
+    private var differenceOfGaussiansControls: some View {
+        EffectSliderRow(
+            icon: "circle.lefthalf.filled", label: "Amount",
+            value: Binding(
+                get: { cache.lighting.convolutionEffect.strength },
+                set: { cache.lighting.convolutionEffect.setStrength($0) }
+            ),
+            range: 0...1,
+            enabled: .constant(true),
+            onChanged: { cache.commitConvolutionEffect() },
+            showToggle: false, allowsRangeOverride: false
+        )
+        HStack {
+            Text("Style")
+                .font(.subheadline)
+            Spacer()
+            Picker("Style", selection: Binding(
+                get: { cache.lighting.convolutionEffect.dogStyle },
+                set: { style in editConvolution { $0.dogStyle = style } }
+            )) {
+                Text("Ink").tag(ConvolutionEffect.OutlineStyle.ink)
+                Text("Blackout").tag(ConvolutionEffect.OutlineStyle.blackout)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 240)
+        }
+        Text(cache.lighting.convolutionEffect.dogStyle == .ink
+             ? "Keeps the colours and darkens the edges."
+             : "Turns the image black and draws the edges in its colours.")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        convolutionSlider("Line Width", icon: "pencil.line", key: \.dogLineWidth,
+                          range: ConvolutionEffect.dogLineWidthRange)
+            .help("Outline width in display pixels. Zero draws no outline and keeps only the smoothing.")
+        convolutionSlider("Size", icon: "circle.dashed", key: \.dogSize, range: ConvolutionEffect.dogSizeRange)
+            .help("How wide the blur is that finds edges. Larger ignores more small detail and stair steps.")
+        convolutionSlider("Threshold", icon: ControlCatalog.edgeThreshold.icon, key: \.dogThreshold,
+                          range: ConvolutionEffect.dogThresholdRange)
+            .help("Edge contrast where the outline starts. Raise it to keep lines off soft shading.")
+        convolutionSlider("Softness", icon: ControlCatalog.edgeSoftness.icon, key: \.dogSoftness,
+                          range: ConvolutionEffect.dogSoftnessRange)
+            .help("How gradually the outline fades in above the threshold.")
+        convolutionSlider("Smoothing", icon: "waveform", key: \.dogSmoothing)
+            .help("Blend in the blurred image near the outline to soften stair steps.")
+        Toggle(isOn: Binding(
+            get: { cache.lighting.convolutionEffect.dogFollowsUpscaling },
+            set: { value in editConvolution { $0.dogFollowsUpscaling = value } }
+        )) {
+            Text("Follow Upscaling")
+                .font(.subheadline)
+        }
+        .tint(.cyan)
+        .help("Scale Size by the upscale factor, so the blur spans the upscaled pixels.")
     }
 
     @ViewBuilder

@@ -519,7 +519,7 @@ enum ControlCatalog {
 
     static let edgeAntiAliasing = ControlSpec(
         id: "post.edge.antiAliasing", name: "Edge Anti-Aliasing", icon: "circle.dotted",
-        range: 0.0...1.0, defaultValue: 0.0)
+        range: 0.0...1.0, defaultValue: 0.5)
 
     static let colorSchemeAutoInterval = ControlSpec(
         id: "color.autoInterval", name: "Auto Transition Interval", icon: "timer",

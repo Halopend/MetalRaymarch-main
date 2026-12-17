@@ -27,7 +27,11 @@ final class StereoSceneFixture {
     /// Nil when the device cannot run the path at all. Every Apple-silicon
     /// Mac can, so there a missing capability is recorded as a failure rather
     /// than letting the suite pass having checked nothing.
-    static func make(colorFormat: MTLPixelFormat, screenSize: Int = 1024) async throws -> StereoSceneFixture? {
+    /// - Parameter configure: sets up the scene in place of the fixture's
+    ///   Mandelbox (for example by applying a scene file); its shader is then
+    ///   the scene's own main-pass specialization.
+    static func make(colorFormat: MTLPixelFormat, screenSize: Int = 1024,
+                     configure: ((RenderSettings) -> Void)? = nil) async throws -> StereoSceneFixture? {
         let device = try #require(MTLCreateSystemDefaultDevice())
         guard device.supportsVertexAmplificationCount(2), device.supportsRasterizationRateMap(layerCount: 2),
               let queue = device.makeCommandQueue(),
@@ -38,11 +42,11 @@ final class StereoSceneFixture {
             return nil
         }
         return try await StereoSceneFixture(device: device, queue: queue, library: library,
-                                            colorFormat: colorFormat, screenSize: screenSize)
+                                            colorFormat: colorFormat, screenSize: screenSize, configure: configure)
     }
 
     private init(device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary, colorFormat: MTLPixelFormat,
-                 screenSize: Int) async throws {
+                 screenSize: Int, configure: ((RenderSettings) -> Void)? = nil) async throws {
         self.device = device
         self.queue = queue
         self.colorFormat = colorFormat
@@ -50,6 +54,10 @@ final class StereoSceneFixture {
 
         let live = RenderSettings()
         live.withPersistenceSuppressed {
+            if let configure {
+                configure(live)
+                return
+            }
             live.fractalType = .mandelbox
             live.baseFractalIterations = 10
             live.fractalIterations = 10
@@ -63,7 +71,9 @@ final class StereoSceneFixture {
 
         // The scene's specialized shader, hands left dynamic, guide baked:
         // what Renderer.mainPassConstants builds.
-        var identity = FragmentPipelineIdentity(settings: settings, iterations: 10, neon: false)
+        var identity = configure == nil
+            ? FragmentPipelineIdentity(settings: settings, iterations: 10, neon: false)
+            : FragmentPipelineIdentity.mainPass(for: settings)
         identity.hands = nil
         let constants = identity.makeConstants()
         MarchGuide.bake(into: constants)

@@ -19,7 +19,7 @@ struct LightingConfig: Codable, Equatable, Sendable {
     var glowEffect: GlowEffect = GlowEffect()
     var bloomEffect: BloomEffect = BloomEffect()
     var edgeDetectionEffect: EdgeDetectionEffect = EdgeDetectionEffect()
-    var convolutionEffect: ConvolutionEffect = ConvolutionEffect()
+    var convolutionEffect: ConvolutionEffect = .off
     var fogEffect: FogEffect = FogEffect()
     var gradientCycleEffect: GradientCycleEffect = GradientCycleEffect()
     var linearRailEffect: LinearRailEffect = LinearRailEffect()
@@ -43,7 +43,7 @@ struct LightingConfig: Codable, Equatable, Sendable {
         glowEffect = try container.decodeIfPresent(GlowEffect.self, forKey: .glowEffect) ?? GlowEffect()
         bloomEffect = try container.decodeIfPresent(BloomEffect.self, forKey: .bloomEffect) ?? BloomEffect()
         edgeDetectionEffect = try container.decodeIfPresent(EdgeDetectionEffect.self, forKey: .edgeDetectionEffect) ?? EdgeDetectionEffect()
-        convolutionEffect = try container.decodeIfPresent(ConvolutionEffect.self, forKey: .convolutionEffect) ?? ConvolutionEffect()
+        convolutionEffect = try container.decodeIfPresent(ConvolutionEffect.self, forKey: .convolutionEffect) ?? .off
         fogEffect = try container.decodeIfPresent(FogEffect.self, forKey: .fogEffect) ?? FogEffect()
         gradientCycleEffect = try container.decodeIfPresent(GradientCycleEffect.self, forKey: .gradientCycleEffect) ?? GradientCycleEffect()
         linearRailEffect = try container.decodeIfPresent(LinearRailEffect.self, forKey: .linearRailEffect) ?? LinearRailEffect()

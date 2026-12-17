@@ -13,7 +13,7 @@ struct ConvolutionEffectTests {
         #expect(kernel.isValid)
         #expect(kernel.size == size)
         #expect(kernel.values.count == size * size)
-        // Every default is a sharpen: it leaves a flat image unchanged.
+        // A sharpen stays a sharpen: it leaves a flat image unchanged.
         #expect(kernel.values.reduce(0, +) == 1)
         if size == 3 { #expect(kernel.values == [0, -1, 0, -1, 5, -1, 0, -1, 0]) }
         if size == 5 { #expect(kernel.values[12] == 17 && kernel.values[2] == -1 && kernel.values[7] == -2) }
@@ -62,9 +62,9 @@ struct ConvolutionEffectTests {
         #expect(sharpen.kernelText.split(whereSeparator: \.isWhitespace).count == 16)
         #expect(sharpen.parsedKernel.values == full)
         sharpen.setKernelSize(9)
-        #expect(sharpen.symmetric && sharpen.parsedKernel.values == ConvolutionEffect.defaultKernel(size: 9))
+        #expect(sharpen.symmetric && sharpen.parsedKernel.values == ConvolutionEffect.presetKernel(.sharpen, size: 9))
         sharpen.setSymmetric(false)
-        #expect(sharpen.parsedKernel.values == ConvolutionEffect.defaultKernel(size: 9))
+        #expect(sharpen.parsedKernel.values == ConvolutionEffect.presetKernel(.sharpen, size: 9))
 
         // A kernel that is not mirrored becomes its mirrored average.
         var lopsided = ConvolutionEffect(enabled: true, strength: 1, kernelSize: 3, kernelText: "4 0 0 0 1 0 0 0 0")
@@ -116,7 +116,7 @@ struct ConvolutionEffectTests {
         #expect(effect.taps.map(\.weight) == scaled)
         let program = ConvolutionTapProgram(effect)
         #expect(program?.params == ConvolutionTapParams(blend: 1, count: 4, combine: 1))
-        #expect(MemoryLayout<ConvolutionTapParams>.stride == 24)
+        #expect(MemoryLayout<ConvolutionTapParams>.stride == 44)
     }
 
     @Test("Scenes saved before the new fields load unchanged, and unused fields are not written")
@@ -405,6 +405,108 @@ struct ConvolutionEffectTests {
         // Each four-pixel step has pixels partly covered on both sides of it.
         #expect(graded >= 12, "only \(graded) graded pixels")
     }
+    @Test("Difference of Gaussians is its own mode: active without a kernel, drawn from its taps, saved only when changed")
+    func differenceOfGaussiansMode() throws {
+        var effect = ConvolutionEffect.off
+        effect.mode = .differenceOfGaussians
+        effect.kernelText = "not a kernel"
+        effect.setStrength(0.8)
+        #expect(effect.isActive && effect.usesTapList)
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let json = String(decoding: try encoder.encode(effect), as: UTF8.self)
+        #expect(json.contains(#""mode":"differenceOfGaussians""#))
+        #expect(!json.contains("dogSize") && !json.contains("dogFollowsUpscaling"))
+        var tuned = effect
+        tuned.dogSize = 1.5
+        tuned.dogLineWidth = 2.5
+        tuned.dogThreshold = 0.03
+        tuned.dogSoftness = 0.05
+        tuned.dogSmoothing = 0.2
+        tuned.dogFollowsUpscaling = false
+        tuned.dogStyle = .blackout
+        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: encoder.encode(tuned)) == tuned)
+        // A mode written by a later version reads as the kernel.
+        let future = #"{"enabled":true,"kernelSize":3,"kernelText":"1 1 1 1 1 1 1 1 1","strength":1,"mode":"bilateral"}"#
+        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(future.utf8)).mode == .kernel)
+        // An off Difference of Gaussians is never mistaken for an untouched old default.
+        var off = ConvolutionEffect()
+        off.mode = .differenceOfGaussians
+        #expect(!off.isUntouchedLegacyDefault)
+
+        var wild = tuned
+        wild.dogSize = 99
+        wild.dogLineWidth = .nan
+        wild.dogThreshold = -1
+        wild.normalize()
+        #expect(wild.dogSize == ConvolutionEffect.dogSizeRange.upperBound)
+        #expect(wild.dogLineWidth == ConvolutionEffect.defaultDogLineWidth)
+        #expect(wild.dogThreshold == ConvolutionEffect.dogThresholdRange.lowerBound)
+    }
+
+    @Test("The Difference of Gaussians program: two normalized Gaussians, spaced by Size times the upscale")
+    func differenceOfGaussiansProgram() throws {
+        var effect = ConvolutionEffect.off
+        effect.mode = .differenceOfGaussians
+        effect.setStrength(0.8)
+        let taps = ConvolutionTapProgram.differenceOfGaussiansTaps
+        #expect(taps.count == 49)
+        #expect(abs(taps.map(\.z).reduce(0, +) - 1) < 1e-5)
+        #expect(abs(taps.map(\.w).reduce(0, +) - 1) < 1e-5)
+        #expect(taps.contains { $0.x == 0 && $0.y == 0 && $0.z > $0.w })
+
+        let program = try #require(ConvolutionTapProgram(effect, upscaleFactor: 3))
+        #expect(program.params.combine == 4 && program.params.count == 49 && program.params.blend == 0.8)
+        #expect(program.params.sampleSpacing == 3 && program.params.ratio == ConvolutionEffect.dogRatio)
+        #expect(program.params.lineWidth == ConvolutionEffect.defaultDogLineWidth && program.params.style == 0)
+        var blackout = effect
+        blackout.dogStyle = .blackout
+        #expect(try #require(ConvolutionTapProgram(blackout, upscaleFactor: 3)).params.style == 1)
+        effect.dogSize = 0.5
+        #expect(try #require(ConvolutionTapProgram(effect, upscaleFactor: 2)).params.sampleSpacing == 1)
+        effect.dogFollowsUpscaling = false
+        #expect(try #require(ConvolutionTapProgram(effect, upscaleFactor: 2)).params.sampleSpacing == 0.5)
+        // Nothing upscaled (or a nonsense factor): Size alone.
+        effect.dogFollowsUpscaling = true
+        #expect(try #require(ConvolutionTapProgram(effect, upscaleFactor: .nan)).params.sampleSpacing == 0.5)
+        #expect(try #require(ConvolutionTapProgram(effect, upscaleFactor: 0.5)).params.sampleSpacing == 0.5)
+    }
+
+    @Test("Difference of Gaussians darkens a line along an edge and leaves flat colour as it was")
+    func differenceOfGaussiansDrawsAnOutline() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let size = 32
+        // A bright disc on black, blocky as if upscaled 2x.
+        let source = try PostPassHarness.texture(device: device, size: size) { x, y in
+            let bx = Float(x / 2 * 2) + 1, by = Float(y / 2 * 2) + 1
+            return (bx - 16) * (bx - 16) + (by - 16) * (by - 16) < 81 ? 0.8 : 0
+        }
+        var effect = ConvolutionEffect.off
+        effect.mode = .differenceOfGaussians
+        effect.setStrength(1)
+        effect.dogSmoothing = 0
+        let program = try #require(ConvolutionTapProgram(effect, upscaleFactor: 2))
+        let buffer = try #require(program.taps.withUnsafeBytes {
+            device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
+        })
+        let pipeline = try ConvolutionTapFilter.buildPipeline(device: device, format: .rgba16Float, layout: .mono)
+        let prepared = ConvolutionTapFilter.Prepared(params: program.params, taps: buffer, pipeline: pipeline)
+        let image = try await PostPassHarness.render(device: device, source: source, size: size) {
+            ConvolutionTapFilter.bind(prepared, to: $0)
+        }
+        // Flat inside and outside: unchanged.
+        #expect(abs(image[16 * size + 16] - 0.8) < 0.01)
+        #expect(abs(image[2 * size + 2]) < 0.01)
+        // Along the rim, inside the disc: darker than the disc, never brighter.
+        let rim = (0..<size * size).filter { index in
+            let x = Float(index % size) + 0.5, y = Float(index / size) + 0.5
+            let r = ((x - 16) * (x - 16) + (y - 16) * (y - 16)).squareRoot()
+            return r > 7.5 && r < 9
+        }
+        #expect(rim.contains { image[$0] < 0.4 })
+        #expect(image.allSatisfy { $0 <= 0.8 + 1e-3 })
+    }
 }
 
 /// Draws one full-screen post pass over a single-channel pattern and reads
@@ -455,5 +557,153 @@ private enum PostPassHarness {
                             from: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0)
         }
         return (0..<size * size).map { Float(pixels[$0 * 4]) }
+    }
+    @Test("A new convolution is off and starts from a 5×5 Outline with 50% Smoothing and Anti-Aliasing")
+    func newEffectDefaults() throws {
+        let effect = ConvolutionEffect.off
+        #expect(!effect.enabled && effect.strength == 0 && !effect.isActive)
+        #expect(effect.kernelSize == 5)
+        #expect(effect.parsedKernel.values == ConvolutionEffect.presetKernel(.outline, size: 5))
+        #expect(effect.resolvedWeights.reduce(0, +) == 0)
+        #expect(effect.smoothing == 0.5 && effect.antiAliasing == 0.5)
+        #expect(LightingConfig().convolutionEffect == .off)
+        // Raising Amount turns the default on.
+        var raised = effect
+        raised.setStrength(0.8)
+        #expect(raised.isActive && raised.usesTapList)
+        // Survives a save and load.
+        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: JSONEncoder().encode(raised)) == raised)
+        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: JSONEncoder().encode(effect)) == effect)
+    }
+
+    @Test("An untouched convolution from an older scene loads as the new default; a used one is kept")
+    func legacyUntouchedDefaultMigrates() throws {
+        let untouched = #"{"enabled":false,"kernelSize":3,"kernelText":"0 -1 0\n-1 5 -1\n0 -1 0","strength":0}"#
+        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(untouched.utf8)) == .off)
+        let used = #"{"enabled":true,"kernelSize":3,"kernelText":"0 -1 0\n-1 5 -1\n0 -1 0","strength":0.8}"#
+        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(used.utf8)) == .sharpen)
+        let edited = #"{"enabled":false,"kernelSize":3,"kernelText":"0 1 0\n1 1 1\n0 1 0","strength":0}"#
+        let kept = try JSONDecoder().decode(ConvolutionEffect.self, from: Data(edited.utf8))
+        #expect(kept.kernelSize == 3 && kept.smoothing == 0 && kept.antiAliasing == 0)
+    }
+
+    @Test("A preset keeps its shape when the size changes")
+    func presetFollowsSize() {
+        var effect = ConvolutionEffect.off
+        for size in [3, 7, 1, 5] where size > 1 {
+            effect.setKernelSize(size)
+            #expect(effect.parsedKernel.values == ConvolutionEffect.presetKernel(.outline, size: size), "\(size)")
+        }
+    }
+
+    /// The tap fragment's sum, on the CPU: bilinear reads in pixel
+    /// coordinates (texel centres at i + 0.5), clamped to the edge.
+    private static func bilinear(_ image: [Double], _ size: Int, _ x: Double, _ y: Double) -> Double {
+        let px = x - 0.5, py = y - 0.5
+        let x0 = px.rounded(.down), y0 = py.rounded(.down)
+        let fx = px - x0, fy = py - y0
+        func at(_ i: Int, _ j: Int) -> Double {
+            image[min(max(j, 0), size - 1) * size + min(max(i, 0), size - 1)]
+        }
+        let i = Int(x0), j = Int(y0)
+        return (1 - fx) * (1 - fy) * at(i, j) + fx * (1 - fy) * at(i + 1, j)
+            + (1 - fx) * fy * at(i, j + 1) + fx * fy * at(i + 1, j + 1)
+    }
+
+    /// convolutionResult as written for combine 0 (spacing, smoothing, AA).
+    private static func unfolded(_ effect: ConvolutionEffect, _ image: [Double], _ size: Int,
+                                 _ cx: Double, _ cy: Double) -> Double {
+        let samples = effect.antiAliasing > 0 ? 4 : 1
+        var total = 0.0
+        for j in 0..<samples {
+            let o = 0.25 * Double(effect.antiAliasing)
+            let ox = samples == 1 ? 0 : ((j & 1) != 0 ? o : -o)
+            let oy = samples == 1 ? 0 : ((j & 2) != 0 ? o : -o)
+            var result = 0.0
+            for tap in effect.taps {
+                let px = cx + ox + Double(tap.x) * Double(effect.sampleSpacing)
+                let py = cy + oy + Double(tap.y) * Double(effect.sampleSpacing)
+                let color: Double
+                if effect.smoothing > 0 {
+                    let a = 0.5 * Double(effect.smoothing)
+                    color = 0.25 * (bilinear(image, size, px - a, py - a) + bilinear(image, size, px + a, py + a)
+                                  + bilinear(image, size, px - a, py + a) + bilinear(image, size, px + a, py - a))
+                } else {
+                    color = bilinear(image, size, px, py)
+                }
+                result += color * Double(tap.weight)
+            }
+            total += max(result, 0)
+        }
+        return total / Double(samples)
+    }
+
+    /// The folded program, read the way the fragment reads it.
+    private static func folded(_ program: ConvolutionTapProgram, _ image: [Double], _ size: Int,
+                               _ cx: Double, _ cy: Double) -> Double {
+        let subsamples = program.params.combine == 3 ? 4 : 1
+        var results = [Double](repeating: 0, count: subsamples)
+        for i in 0..<Int(program.params.count) {
+            let a = program.taps[i * (subsamples == 4 ? 2 : 1)]
+            let color = bilinear(image, size, cx + Double(a.x), cy + Double(a.y))
+            if subsamples == 4 {
+                let b = program.taps[i * 2 + 1]
+                for (j, w) in [a.z, a.w, b.x, b.y].enumerated() { results[j] += color * Double(w) }
+            } else {
+                results[0] += color * Double(a.z)
+            }
+        }
+        return results.map { max($0, 0) }.reduce(0, +) / Double(subsamples)
+    }
+
+    @Test("Smoothing and Anti-Aliasing fold into whole-pixel taps that draw the same image")
+    func foldedSumMatchesUnfolded() throws {
+        let size = 24
+        let image = (0..<size * size).map { Double((($0 % size) * 7 + ($0 / size) * 3) % 11) / 8 }
+        var cases: [ConvolutionEffect] = []
+        var outline = ConvolutionEffect.off
+        outline.setStrength(1)
+        cases.append(outline)
+        var wide = outline
+        wide.sampleSpacing = 1.5
+        wide.smoothing = 0.35
+        wide.antiAliasing = 0.8
+        cases.append(wide)
+        var aaOnly = outline
+        aaOnly.smoothing = 0
+        cases.append(aaOnly)
+        var large = outline
+        large.setKernelSize(7)
+        large.sampleSpacing = 0.75
+        large.smoothing = 1
+        large.antiAliasing = 1
+        cases.append(large)
+        for effect in cases {
+            let program = try #require(ConvolutionTapProgram(effect))
+            #expect(program.params.smoothing == 0 && program.params.antiAliasing == 0)
+            #expect(program.params.combine == (effect.antiAliasing > 0 ? 3 : 0))
+            var worst = 0.0
+            for y in 6..<18 {
+                for x in 6..<18 {
+                    let cx = Double(x) + 0.5, cy = Double(y) + 0.5
+                    worst = max(worst, abs(Self.unfolded(effect, image, size, cx, cy)
+                                         - Self.folded(program, image, size, cx, cy)))
+                }
+            }
+            #expect(worst < 1e-4, "\(effect.kernelSize) spacing \(effect.sampleSpacing)")
+        }
+        // The default reads 37 texels where the unfolded kernel read 208.
+        let program = try #require(ConvolutionTapProgram(outline))
+        #expect(program.params.count == 37 && program.taps.count == 74)
+        // Folding that would read more is skipped: 3×3 sharpen with smoothing only.
+        var small = ConvolutionEffect.sharpen
+        small.smoothing = 0.5
+        let unfoldedProgram = try #require(ConvolutionTapProgram(small))
+        #expect(unfoldedProgram.params.smoothing == 0.5 && unfoldedProgram.params.count == 5)
+        // Brightest and darkest are never folded.
+        var brightest = outline
+        brightest.applyPreset(.box)
+        brightest.combine = .brightest
+        #expect(try #require(ConvolutionTapProgram(brightest)).params.combine == 1)
     }
 }

@@ -1499,9 +1499,16 @@ final class ViewportRenderer {
         let frameSlot = uniformBufferIndex
         let uniformBuffer = uniformBuffers[frameSlot]
         uniformBufferIndex = (uniformBufferIndex + 1) % uniformBuffers.count
+        // Difference of Gaussians sizes its blur to the upscale the frame
+        // went through (display pixels per rendered pixel). The Basic
+        // upscale hands over the rendered image itself, whose pixels the
+        // filter's offsets are already measured in.
+        let outputUpscaleFactor: Float = (temporalPass != nil || spatialPass != nil)
+            ? 1 / max(resolutionScale, 0.01) : 1
         let tapConvolution = needsOutputFilter
             ? tapConvolutionFilter.prepare(convolutionEffect, device: device,
-                                           format: blitDestination.pixelFormat)
+                                           format: blitDestination.pixelFormat,
+                                           upscaleFactor: outputUpscaleFactor)
             : nil
         // Single-frame upscales may antialias the rendered image before the
         // scaler reads it.

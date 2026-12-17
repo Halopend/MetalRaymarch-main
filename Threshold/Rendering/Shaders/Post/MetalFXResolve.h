@@ -317,11 +317,20 @@ fragment float4 macBlitFragment(MacBlitVertexOut in [[stage_in]],
 struct ConvolutionTapParams {
     float blend;
     uint count;
-    // 0 = weighted sum, 1 = brightest weighted tap, 2 = darkest tap.
+    // 0 = weighted sum, 1 = brightest weighted tap, 2 = darkest tap,
+    // 3 = folded sum, two taps per texel (one weight per AA subsample),
+    // 4 = Difference of Gaussians.
     uint combine;
     float sampleSpacing;
     float smoothing;
     float antiAliasing;
+    // Difference of Gaussians only.
+    float threshold;
+    float softness;
+    float lineWidth;
+    float ratio;
+    // 0 = ink (darken edges over colour), 1 = blackout (coloured edges over black).
+    uint style;
 };
 
 // xy = offset from the centre in pixels, z = weight.
@@ -353,6 +362,66 @@ template<typename Source>
 inline float3 convolutionResult(Source source, uint eye, float2 center, float2 lo, float2 hi,
                                 constant ConvolutionTapParams& params,
                                 const device ConvolutionTap* taps) {
+    // Difference of Gaussians (ConvolutionEffect.Mode.differenceOfGaussians).
+    // Taps hold a narrow (σ = 1) and a wide (σ = ratio) Gaussian on a grid
+    // of sampleSpacing display pixels, sized to span the upscaled blocks.
+    // Their difference of perceptual luma crosses zero along edges at that
+    // scale, where the stair steps are already blurred away, so a line of
+    // fixed width drawn along the crossing is smooth. The difference's
+    // gradient, from the same reads, gives the distance to the crossing and
+    // the edge's contrast.
+    if (params.combine == 4u) {
+        float3 blurred = 0.0f;
+        float difference = 0.0f;
+        float2 gradient = 0.0f;
+        float inverseWide = 1.0f / max(params.ratio * params.ratio, 1e-4f);
+        for (uint i = 0; i < params.count; ++i) {
+            ConvolutionTap tap = taps[i];
+            float3 color = convolutionRead(source, eye, center + tap.xy * params.sampleSpacing, lo, hi);
+            float perceived = sqrt(max(dot(color, postLumaWeights), 0.0f));
+            blurred += color * tap.z;
+            difference += perceived * (tap.z - tap.w);
+            gradient += perceived * tap.xy * (tap.z - tap.w * inverseWide);
+        }
+        float3 original = convolutionRead(source, eye, center, lo, hi);
+        float slope = length(gradient);
+        float edgeWeight = smoothstep(params.threshold, params.threshold + max(params.softness, 1e-4f), slope);
+        float toCrossing = abs(difference) / max(slope / max(params.sampleSpacing, 1e-4f), 1e-6f);
+        float halfWidth = 0.5f * params.lineWidth;
+        // Below one pixel the line fades rather than thins: 0 draws none.
+        float lineMask = (1.0f - smoothstep(halfWidth - 0.5f, halfWidth + 0.5f, toCrossing))
+            * edgeWeight * saturate(params.lineWidth);
+        float nearEdge = (1.0f - smoothstep(0.0f, params.sampleSpacing, toCrossing)) * edgeWeight;
+        if (params.style == 1u) {
+            // Blackout: the outline alone, in the colour of the edge's bright
+            // side. The narrow blur carries it across the crossing, where the
+            // pixel itself may be the dark side; doubled because a step edge
+            // halves it there.
+            float3 lineColor = max(original, 2.0f * blurred);
+            return max(lineColor * lineMask, float3(0.0f));
+        }
+        float3 base = mix(original, blurred, params.smoothing * nearEdge);
+        // Colour kept, edges darkened, as postEdgeOutline does: the fragment's
+        // blend by Amount makes this color · (1 − line · Amount).
+        return max(base * (1.0f - lineMask), float3(0.0f));
+    }
+    // Folded sum (ConvolutionTapProgram.foldedSum): spacing, smoothing and
+    // the bilinear weights are already in the taps, so each texel is read
+    // once at a whole-pixel offset and feeds all four subsamples.
+    if (params.combine == 3u) {
+        float3 r0 = 0.0f, r1 = 0.0f, r2 = 0.0f, r3 = 0.0f;
+        for (uint i = 0; i < params.count; ++i) {
+            float4 a = taps[2u * i];
+            float4 b = taps[2u * i + 1u];
+            float3 color = convolutionRead(source, eye, center + a.xy, lo, hi);
+            r0 += color * a.z;
+            r1 += color * a.w;
+            r2 += color * b.x;
+            r3 += color * b.y;
+        }
+        return 0.25f * (max(r0, float3(0.0f)) + max(r1, float3(0.0f))
+                      + max(r2, float3(0.0f)) + max(r3, float3(0.0f)));
+    }
     // Smoothing filters each input tap. AA integrates the finished kernel,
     // including its nonlinear min/max and negative-value clipping.
     float3 total = 0.0f;

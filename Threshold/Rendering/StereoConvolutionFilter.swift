@@ -47,8 +47,9 @@ final class StereoConvolutionFilter {
     /// nil while its pipeline compiles.
     func prepareTaps(_ effect: ConvolutionEffect, device: MTLDevice,
                      format: MTLPixelFormat,
-                     archive: Task<PipelineBinaryArchive?, Never>? = nil) -> PreparedEffect? {
-        tapFilter.prepare(effect, device: device, format: format, archive: archive)
+                     archive: Task<PipelineBinaryArchive?, Never>? = nil,
+                     upscaleFactor: Float = 1) -> PreparedEffect? {
+        tapFilter.prepare(effect, device: device, format: format, archive: archive, upscaleFactor: upscaleFactor)
             .map { PreparedEffect(params: ViewportBlitParams(), taps: $0) }
     }
 

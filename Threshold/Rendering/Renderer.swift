@@ -1273,8 +1273,13 @@ actor Renderer {
         var defersEdgeDetection = false
         if convolutionEffect.isActive, convolutionEffect.usesTapList {
             let format = drawable.colorTextures[0].pixelFormat
+            // Difference of Gaussians sizes its blur to the upscale: the
+            // pass reads the landed image, 1 / scale display pixels per
+            // raymarched one.
+            let upscaleFactor: Float = FoveatedUpscale.engages(upscale) ? 1 / upscale : 1
             guard let effect = convolutionFilter.prepareTaps(convolutionEffect, device: device, format: format,
-                                                             archive: pipelineArchiveTask()),
+                                                             archive: pipelineArchiveTask(),
+                                                             upscaleFactor: upscaleFactor),
                   let taps = effect.taps,
                   let source = prepareConvolutionSource(for: drawable) else { return nil }
             convolution = PreparedConvolution(effect: effect, pipeline: taps.pipeline,

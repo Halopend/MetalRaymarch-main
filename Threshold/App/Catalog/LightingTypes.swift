@@ -270,7 +270,7 @@ struct EdgeDetectionEffect: LightingEffect {
     var windowRadius: Int = 1
     var sampleSpacing: Float = 1
     var smoothing: Float = 0.5
-    var antiAliasing: Float = 0
+    var antiAliasing: Float = 0.5
 
     var isActive: Bool {
         enabled && strength > Self.activationEpsilon
@@ -345,7 +345,50 @@ struct ConvolutionEffect: LightingEffect {
     static let maxCompactKernelDimension = 5
     static let maxKernelTextLength = 8_192
     static let activationEpsilon: Float = 0.001
-    static let defaultKernelText = "0 -1 0\n-1 5 -1\n0 -1 0"
+    /// The 3×3 sharpen every convolution started from before December 2026.
+    /// The memberwise defaults below still hold it (and Smoothing and
+    /// Anti-Aliasing at zero) because scene files omit fields left at those
+    /// values; new effects start from `off` instead.
+    static let legacyDefaultKernelText = "0 -1 0\n-1 5 -1\n0 -1 0"
+    /// What a new convolution starts from, on every device: a 5×5 Outline,
+    /// with Smoothing and Anti-Aliasing at 50%. Off until Amount is raised.
+    static let defaultKernelPreset: KernelPreset = .outline
+    static let defaultKernelSize = 5
+    static let defaultSmoothing: Float = 0.5
+    static let defaultAntiAliasing: Float = 0.5
+
+    /// Difference of Gaussians defaults. Its two Gaussians are σ = 1 and
+    /// `dogRatio` grid units (1.6 approximates a Laplacian of Gaussian); a
+    /// grid unit is `dogSize` display pixels, times the upscale factor when
+    /// `dogFollowsUpscaling` is on, so the blur spans the upscaled blocks.
+    static let dogRatio: Float = 1.6
+    static let defaultDogSize: Float = 1
+    static let defaultDogLineWidth: Float = 1.5
+    static let defaultDogThreshold: Float = 0.01
+    static let defaultDogSoftness: Float = 0.02
+    static let defaultDogSmoothing: Float = 0.5
+    static let dogSizeRange: ClosedRange<Float> = 0.25...3
+    static let dogLineWidthRange: ClosedRange<Float> = 0...4
+    static let dogThresholdRange: ClosedRange<Float> = 0.001...0.1
+    static let dogSoftnessRange: ClosedRange<Float> = 0.001...0.1
+
+    /// What the output pass draws.
+    enum Mode: String, Codable, CaseIterable, Sendable {
+        /// The typed kernel (Convolution in the Filter menu).
+        case kernel
+        /// An outline along the zero-crossings of a Difference of Gaussians,
+        /// sized to the upscale (Difference of Gaussians in the Filter menu).
+        case differenceOfGaussians
+    }
+
+    /// How the Difference of Gaussians outline is drawn.
+    enum OutlineStyle: String, Codable, CaseIterable, Sendable {
+        /// Colour kept, edges darkened, as the Edge Detection outline does.
+        case ink
+        /// Black, with the outline drawn in the scene's colours (the look
+        /// of the Blackout scene).
+        case blackout
+    }
 
     /// How the taps under the kernel become one pixel.
     enum Combine: String, Codable, CaseIterable, Sendable {
@@ -362,7 +405,7 @@ struct ConvolutionEffect: LightingEffect {
     var kernelSize: Int = 3
     /// Row-major coefficients. With `symmetric` on this is only the top-left
     /// corner, `(kernelSize + 1) / 2` values a side, ending at the centre.
-    var kernelText: String = ConvolutionEffect.defaultKernelText
+    var kernelText: String = ConvolutionEffect.legacyDefaultKernelText
     var symmetric: Bool = false
     /// Divide a summed kernel by the total of its weights, so whole numbers
     /// can be typed without changing overall brightness.
@@ -371,6 +414,20 @@ struct ConvolutionEffect: LightingEffect {
     var sampleSpacing: Float = 1
     var smoothing: Float = 0
     var antiAliasing: Float = 0
+    var mode: Mode = .kernel
+    /// Difference of Gaussians: σ of the narrow Gaussian, in display pixels
+    /// (times the upscale factor when `dogFollowsUpscaling`).
+    var dogSize: Float = ConvolutionEffect.defaultDogSize
+    /// Width of the outline in display pixels.
+    var dogLineWidth: Float = ConvolutionEffect.defaultDogLineWidth
+    /// Edge contrast (slope of the difference, perceptual luma) where the
+    /// outline starts, and how far above it the outline reaches full strength.
+    var dogThreshold: Float = ConvolutionEffect.defaultDogThreshold
+    var dogSoftness: Float = ConvolutionEffect.defaultDogSoftness
+    /// Blends the narrow Gaussian in near the outline, softening stair steps.
+    var dogSmoothing: Float = ConvolutionEffect.defaultDogSmoothing
+    var dogFollowsUpscaling: Bool = true
+    var dogStyle: OutlineStyle = .ink
 
     var primaryValue: Float {
         get { strength }
@@ -389,12 +446,13 @@ struct ConvolutionEffect: LightingEffect {
     }
 
     var isActive: Bool {
-        enabled && strength > Self.activationEpsilon && parsedKernel.isValid
+        enabled && strength > Self.activationEpsilon && (mode == .differenceOfGaussians || parsedKernel.isValid)
     }
 
     /// Custom sampling uses the same fractional taps at every kernel size.
+    /// Difference of Gaussians is always drawn from its own tap list.
     var usesTapList: Bool {
-        kernelSize > Self.maxCompactKernelDimension || combine != .sum
+        mode == .differenceOfGaussians || kernelSize > Self.maxCompactKernelDimension || combine != .sum
             || sampleSpacing != 1 || smoothing != 0 || antiAliasing != 0
     }
 
@@ -408,6 +466,14 @@ struct ConvolutionEffect: LightingEffect {
         sampleSpacing = min(2, max(0.5, sampleSpacing.isFinite ? sampleSpacing : 1))
         smoothing = min(1, max(0, smoothing.isFinite ? smoothing : 0))
         antiAliasing = min(1, max(0, antiAliasing.isFinite ? antiAliasing : 0))
+        func clamped(_ value: Float, _ range: ClosedRange<Float>, _ fallback: Float) -> Float {
+            value.isFinite ? min(range.upperBound, max(range.lowerBound, value)) : fallback
+        }
+        dogSize = clamped(dogSize, Self.dogSizeRange, Self.defaultDogSize)
+        dogLineWidth = clamped(dogLineWidth, Self.dogLineWidthRange, Self.defaultDogLineWidth)
+        dogThreshold = clamped(dogThreshold, Self.dogThresholdRange, Self.defaultDogThreshold)
+        dogSoftness = clamped(dogSoftness, Self.dogSoftnessRange, Self.defaultDogSoftness)
+        dogSmoothing = clamped(dogSmoothing, 0...1, Self.defaultDogSmoothing)
         if !Self.supportedKernelSizes.contains(kernelSize) { kernelSize = 3 }
         if kernelText.count > Self.maxKernelTextLength {
             kernelText = String(kernelText.prefix(Self.maxKernelTextLength))
@@ -418,14 +484,29 @@ struct ConvolutionEffect: LightingEffect {
         }
     }
 
-    static var off: ConvolutionEffect { ConvolutionEffect() }
+    /// A new convolution: off, holding the default kernel and sampling, so
+    /// raising Amount starts from them.
+    static var off: ConvolutionEffect {
+        ConvolutionEffect(kernelSize: defaultKernelSize,
+                          kernelText: defaultKernelText(size: defaultKernelSize),
+                          smoothing: defaultSmoothing, antiAliasing: defaultAntiAliasing)
+    }
+
+    /// Whether this is the convolution scenes saved before December 2026
+    /// carried when nobody had touched it: off, with the old 3×3 sharpen and
+    /// no sampling changes. Loading one gives the current default instead;
+    /// it draws nothing either way.
+    var isUntouchedLegacyDefault: Bool {
+        !enabled && mode == .kernel && kernelSize == 3 && kernelText == Self.legacyDefaultKernelText && !symmetric
+            && !normalizeWeights && combine == .sum && sampleSpacing == 1 && smoothing == 0 && antiAliasing == 0
+    }
 
     static var sharpen: ConvolutionEffect {
         ConvolutionEffect(
             enabled: true,
             strength: 0.8,
             kernelSize: 3,
-            kernelText: defaultKernelText
+            kernelText: legacyDefaultKernelText
         )
     }
 
@@ -471,6 +552,7 @@ extension ConvolutionEffect {
     private enum CodingKeys: String, CodingKey {
         case enabled, strength, kernelSize, kernelText, symmetric, normalizeWeights, combine
         case sampleSpacing, smoothing, antiAliasing
+        case mode, dogSize, dogLineWidth, dogThreshold, dogSoftness, dogSmoothing, dogFollowsUpscaling, dogStyle
     }
 
     /// Scenes saved before a field existed load with its default.
@@ -488,6 +570,15 @@ extension ConvolutionEffect {
         antiAliasing = try container.decodeIfPresent(Float.self, forKey: .antiAliasing) ?? antiAliasing
         // A combine written by a later version reads as the default.
         combine = (try? container.decodeIfPresent(Combine.self, forKey: .combine)) ?? combine
+        mode = (try? container.decodeIfPresent(Mode.self, forKey: .mode)) ?? mode
+        dogSize = try container.decodeIfPresent(Float.self, forKey: .dogSize) ?? dogSize
+        dogLineWidth = try container.decodeIfPresent(Float.self, forKey: .dogLineWidth) ?? dogLineWidth
+        dogThreshold = try container.decodeIfPresent(Float.self, forKey: .dogThreshold) ?? dogThreshold
+        dogSoftness = try container.decodeIfPresent(Float.self, forKey: .dogSoftness) ?? dogSoftness
+        dogSmoothing = try container.decodeIfPresent(Float.self, forKey: .dogSmoothing) ?? dogSmoothing
+        dogFollowsUpscaling = try container.decodeIfPresent(Bool.self, forKey: .dogFollowsUpscaling) ?? dogFollowsUpscaling
+        dogStyle = (try? container.decodeIfPresent(OutlineStyle.self, forKey: .dogStyle)) ?? dogStyle
+        if isUntouchedLegacyDefault { self = .off }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -503,6 +594,14 @@ extension ConvolutionEffect {
         if smoothing != 0 { try container.encode(smoothing, forKey: .smoothing) }
         if antiAliasing != 0 { try container.encode(antiAliasing, forKey: .antiAliasing) }
         if combine != .sum { try container.encode(combine, forKey: .combine) }
+        if mode != .kernel { try container.encode(mode, forKey: .mode) }
+        if dogSize != Self.defaultDogSize { try container.encode(dogSize, forKey: .dogSize) }
+        if dogLineWidth != Self.defaultDogLineWidth { try container.encode(dogLineWidth, forKey: .dogLineWidth) }
+        if dogThreshold != Self.defaultDogThreshold { try container.encode(dogThreshold, forKey: .dogThreshold) }
+        if dogSoftness != Self.defaultDogSoftness { try container.encode(dogSoftness, forKey: .dogSoftness) }
+        if dogSmoothing != Self.defaultDogSmoothing { try container.encode(dogSmoothing, forKey: .dogSmoothing) }
+        if !dogFollowsUpscaling { try container.encode(dogFollowsUpscaling, forKey: .dogFollowsUpscaling) }
+        if dogStyle != .ink { try container.encode(dogStyle, forKey: .dogStyle) }
     }
 }
 
@@ -546,9 +645,16 @@ extension ConvolutionEffect {
         var normalizes: Bool { isBlur || self == .unsharp }
     }
 
-    /// The sharpen kernel a size starts from: -1 at the rim of a diamond,
-    /// growing by one toward the centre, which holds the total plus one.
-    static func defaultKernel(size: Int) -> [Float] { presetKernel(.sharpen, size: size) }
+    /// The kernel a new effect starts from, at `size`: the default preset
+    /// (Outline: -1 at the rim of a diamond, growing by one toward the
+    /// centre, which balances the total to zero).
+    static func defaultKernel(size: Int) -> [Float] { presetKernel(defaultKernelPreset, size: size) }
+
+    /// The preset `values` were generated from at `size`, if any. Random
+    /// Speckle is left out: its values depend on a seed.
+    static func preset(matching values: [Float], size: Int) -> KernelPreset? {
+        KernelPreset.allCases.first { $0 != .speckle && presetKernel($0, size: size) == values }
+    }
 
     static func defaultKernelText(size: Int, symmetric: Bool = false) -> String {
         text(for: defaultKernel(size: size), size: size, symmetric: symmetric)
@@ -682,10 +788,10 @@ extension ConvolutionEffect {
         return "\(value)"
     }
 
-    /// Changes the size and gives the editor a kernel of that size: the new
-    /// size's default while the kernel is still a default (or does not parse),
-    /// otherwise the kernel that was typed, padded or cropped about its centre.
-    /// Text already written for the new size is kept as typed.
+    /// Changes the size and gives the editor a kernel of that size: a preset
+    /// stays that preset at the new size, a kernel that does not parse becomes
+    /// the new size's default, and a typed kernel is padded or cropped about
+    /// its centre. Text already written for the new size is kept as typed.
     mutating func setKernelSize(_ size: Int) {
         guard Self.supportedKernelSizes.contains(size), size != kernelSize else { return }
         let current = parsedKernel
@@ -693,10 +799,14 @@ extension ConvolutionEffect {
             kernelSize = size
             return
         }
-        let keepsTyped = current.isValid && current.values != Self.defaultKernel(size: current.size)
-        let values = keepsTyped
-            ? Self.resized(current.values, from: current.size, to: size)
-            : Self.defaultKernel(size: size)
+        let values: [Float]
+        if !current.isValid {
+            values = Self.defaultKernel(size: size)
+        } else if let preset = Self.preset(matching: current.values, size: current.size) {
+            values = Self.presetKernel(preset, size: size)
+        } else {
+            values = Self.resized(current.values, from: current.size, to: size)
+        }
         kernelSize = size
         kernelText = Self.text(for: values, size: size, symmetric: symmetric)
     }
