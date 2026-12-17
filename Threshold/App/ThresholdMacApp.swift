@@ -193,13 +193,7 @@ private struct ThresholdControlsWindowView: View {
             .allowsHitTesting(false)
         }
         .frame(minWidth: 980, minHeight: 576)
-        .controlPanelSurface(in: Rectangle(), system: Color(nsColor: .windowBackgroundColor))
-        // A see-through Custom fill or Glass needs a clear window behind it;
-        // otherwise the window's own opaque background shows instead.
-        .containerBackground(panelBackground.replacesSystemSurface
-                             ? AnyShapeStyle(Color.clear)
-                             : AnyShapeStyle(Color(nsColor: .windowBackgroundColor)),
-                             for: .window)
+        .modifier(ControlsWindowBackground(seeThrough: panelBackground.replacesSystemSurface))
         .onAppear {
             // A Window-menu request (or an in-flight open request) must not
             // punch through recording mode after its hide transition has won.
@@ -227,6 +221,26 @@ private struct ThresholdControlsWindowView: View {
                 appModel.requestControlsWindowDismissal()
                 dismissWindow(id: AppModel.controlsWindowID)
             }
+        }
+    }
+}
+
+/// The detached controls window's background. System: the standard window
+/// and title bar. Custom or Glass: a clear window, so a see-through fill or
+/// glass shows what is behind it, with that same surface carried up under
+/// the title bar; otherwise the title bar would be an empty clear strip.
+private struct ControlsWindowBackground: ViewModifier {
+    let seeThrough: Bool
+
+    func body(content: Content) -> some View {
+        if seeThrough {
+            content
+                .controlPanelSurface(in: Rectangle(), system: Color(nsColor: .windowBackgroundColor),
+                                     extendsUnder: .top)
+                .containerBackground(Color.clear, for: .window)
+        } else {
+            content
+                .controlPanelSurface(in: Rectangle(), system: Color(nsColor: .windowBackgroundColor))
         }
     }
 }

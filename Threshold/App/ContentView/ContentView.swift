@@ -1428,25 +1428,106 @@ struct ContentView: View {
     // MARK: - Top Dock
 
     private var topDockBar: some View {
+        #if os(macOS)
+        macTopDockBar
+        #else
         HStack(spacing: 10) {
             ForEach(navigationHierarchy.workspaceRoots) { node in
                 workspaceRootPill(node)
             }
 
-            #if os(macOS)
-            // Find floats at the window's right edge.
-            Spacer(minLength: 10)
-            #else
             Divider()
                 .frame(height: 24)
-            #endif
 
             findControlsButton
-            #if os(macOS)
-                .padding(.trailing, 6)
-            #endif
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    /// Mac: the scene workspaces as one segmented track on the left; Quality,
+    /// which is about the renderer rather than the scene, sits apart on the
+    /// right beside Find.
+    private var macTopDockBar: some View {
+        let roots = navigationHierarchy.workspaceRoots
+        let isQuality: (NavigationHierarchy.Node) -> Bool = { node in
+            if case .workspace(.quality) = node.target { return true }
+            return false
+        }
+        return HStack(spacing: 8) {
+            HStack(spacing: 2) {
+                ForEach(roots.filter { !isQuality($0) }) { node in
+                    workspaceSegment(node)
+                }
+            }
+            .padding(3)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color.secondary.opacity(0.12)))
+
+            Spacer(minLength: 10)
+
+            ForEach(roots.filter(isQuality)) { node in
+                workspaceRootPill(node, compact: true)
+            }
+
+            Button(action: presentControlFinder) {
+                Image(systemName: AppIcons.magnifyingglass)
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.secondary.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.secondary.opacity(0.16), lineWidth: 1))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Find any control or setting (⌘K)")
+            .accessibilityLabel("Find controls")
+            .padding(.trailing, 6)
         }
     }
+
+    /// One workspace in the Mac segmented track: the selected one is raised.
+    @ViewBuilder
+    private func workspaceSegment(_ node: NavigationHierarchy.Node) -> some View {
+        if case .workspace(let root) = node.target {
+            let isActive = activeWorkspaceRoot == root && isPrimaryWorkspaceSelection
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    activateNavigationNode(node)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: node.systemImage)
+                            .font(.system(size: 13, weight: .semibold))
+                        topDockBadge(for: root)
+                    }
+                    Text(node.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background {
+                    if isActive {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color(nsColor: .controlBackgroundColor).opacity(colorScheme == .dark ? 0.55 : 1))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+                            .shadow(color: .black.opacity(0.12), radius: 1, y: 0.5)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(isActive ? .primary : .secondary)
+            .navigationActivityBadge(for: node.target)
+            .accessibilityAddTraits(isActive ? .isSelected : [])
+        }
+    }
+    #endif
 
     /// Narrow-iPad variant of the dock. The single scrolling row fits only the
     /// first three workspaces in the inspector column, and with no scroll
@@ -1502,7 +1583,8 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func workspaceRootPill(_ node: NavigationHierarchy.Node, fillsGridCell: Bool = false) -> some View {
+    private func workspaceRootPill(_ node: NavigationHierarchy.Node, fillsGridCell: Bool = false,
+                                   compact: Bool = false) -> some View {
         if case .workspace(let root) = node.target {
             let isActive = activeWorkspaceRoot == root && isPrimaryWorkspaceSelection
             Button {
@@ -1520,8 +1602,8 @@ struct ContentView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, compact ? 12 : 14)
+                .padding(.vertical, compact ? 6 : 10)
                 .frame(maxWidth: fillsGridCell ? .infinity : nil)
                 .background(
                     Capsule()
@@ -1595,8 +1677,13 @@ struct ContentView: View {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(panelBackground.chromeFill ?? Color(nsColor: .windowBackgroundColor))
+            // A rule, not `Divider()`: this bar sits in an HStack, which turns
+            // a Divider vertical — it drew a full-height line down the middle
+            // of the bar, between Look and Quality.
             .overlay(alignment: .bottom) {
-                Divider()
+                Rectangle()
+                    .fill(.separator)
+                    .frame(height: 1)
             }
 #endif
     }
