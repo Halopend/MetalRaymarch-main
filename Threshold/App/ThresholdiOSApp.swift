@@ -116,7 +116,8 @@ private struct ThresholdiOSRootView: View {
             profile: appModel.platformProfile,
             allowsCustomScenes: true,
             includesGestureEditing: appModel.platformProfile.supports(.gestureEditing),
-            includesMixedRealityScenes: MixedRealitySceneCatalogSettings.includesScenes
+            includesMixedRealityScenes: MixedRealitySceneCatalogSettings.includesScenes,
+            includesQuickToggles: appModel.navigationStore.allowsQuickToggles
         ))
         // The phone's bottom bar shows the top level only.
         guard usesSidebarPopouts else { return base }
@@ -271,6 +272,11 @@ private struct ThresholdiOSRootView: View {
                               height: proxy.size.height + insets.top + insets.bottom)
             } action: { size in
                 windowSize = size
+                // The Shortcut page is offered only while the window is
+                // wider than it is tall.
+                if size != .zero {
+                    appModel.navigationStore.allowsQuickToggles = size.width > size.height
+                }
             }
             .environment(\.usesPhoneLayout, isPhone)
     }
@@ -318,7 +324,6 @@ private struct ThresholdiOSRootView: View {
                         hierarchy: sidebarHierarchy,
                         usesPopouts: usesSidebarPopouts,
                         viewportWidth: proxy.size.width,
-                        maxPopoutWidth: sidebarPopoutMaxWidth(for: proxy.size),
                         isRailVisible: isStartupWorkDone && !isFormulaEditorPresented && !radialMenu.isPresented,
                         selectedLibraryNodeID: librarySelection.railNodeID,
                         onActivate: activateSidebarNode
@@ -536,19 +541,6 @@ private struct ThresholdiOSRootView: View {
         return (min: minWidth, ideal: idealWidth, max: maxWidth)
     }
 
-    /// Widest a sidebar pop-out may grow. The iPhone Duo keeps a phone-width
-    /// pop-out on each screen; an iPhone or iPad held in landscape gives the
-    /// controls most of the width and leaves a slice of the artwork beside
-    /// them.
-    private func sidebarPopoutMaxWidth(for size: CGSize) -> CGFloat {
-        let duoPopoutWidth: CGFloat = 460
-        if SidebarPopoutLayout.applies(to: windowSize) { return duoPopoutWidth }
-        let width = max(size.width, 1)
-        let share: CGFloat = isPhone ? 0.78 : 0.62
-        let ceiling: CGFloat = isPhone ? .infinity : 760
-        return min(ceiling, max(duoPopoutWidth, width * share))
-    }
-
     private func setControlsVisible(_ isVisible: Bool) {
         if isVisible { dismissRadialMenu() }
         withAnimation(reduceMotion ? nil : controlsAnimation) {
@@ -675,8 +667,6 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
         let usesPopouts: Bool
         /// Width of the viewport's safe area.
         let viewportWidth: CGFloat
-        /// Widest the pop-out may grow before the viewport limits it.
-        let maxPopoutWidth: CGFloat
         let isRailVisible: Bool
         /// The library row on show under Explore.
         let selectedLibraryNodeID: String
@@ -746,7 +736,8 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
         let hasStatusColumn = !placement.isLeading && controlInset >= HierarchyRail.itemWidth + 8
         let railColumn = hasStatusColumn ? controlInset : HierarchyRail.itemWidth + 12
         let edgeInset = hasStatusColumn ? 0 : controlInset
-        let popoutWidth = max(1, min(sidebar.maxPopoutWidth, sidebar.viewportWidth
+        // The encyclopedia is for reading, so it takes the width beside the rail.
+        let popoutWidth = max(1, min(isReading ? .infinity : 460, sidebar.viewportWidth
                                      - (hasStatusColumn ? 0 : railColumn) - 16))
         let store = appModel.navigationStore
         let openRoot = isShowingControls
@@ -784,8 +775,7 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                 }) {
                     ThresholdiOSInspectorContent()
                         .environment(\.parameterSliderPreview, sliderPreview)
-                        // The pop-out keeps the single-column phone controls,
-                        // even where landscape makes it wider.
+                        // The pop-out is phone-width on both screens.
                         .environment(\.usesPhoneLayout, true)
                         .environment(\.usesPopoutControls, true)
                 }
@@ -801,6 +791,11 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: placement.isLeading ? .bottomLeading : .bottomTrailing)
         .opacity(appModel.isAudioReactivityIsolationPreviewActive ? 0 : 1)
         .ignoresSafeArea(.all, edges: placement.edges)
+    }
+
+    /// The encyclopedia is open in the controls.
+    private var isReading: Bool {
+        appModel.navigationStore.currentRoute == .shape(.encyclopedia)
     }
 
     /// Height the Duo's status items (camera, clock, connectivity) take at
@@ -825,7 +820,7 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                         if isShowingControls {
                             let availableHeight = max(0, geometry.size.height - safeAreaInsets.top)
                             let panelHeight = min(availableHeight,
-                                                  max(320, availableHeight * (phoneControlsExpanded ? 0.94 : 0.78)))
+                                                  max(320, availableHeight * (phoneControlsExpanded || isReading ? 0.94 : 0.78)))
 
                             VStack(spacing: 0) {
                                 Button {
@@ -916,7 +911,8 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                         ThresholdiOSInspectorContent()
                             .environment(\.parameterSliderPreview, sliderPreview)
                     }
-                    .frame(width: widths.ideal)
+                    // Reading takes the widest panel the window allows.
+                    .frame(width: isReading ? widths.max : widths.ideal)
                     .frame(maxHeight: .infinity)
                     .padding(.bottom, safeAreaInsets.bottom)
                     // Extend the material to the edge, keeping controls inside the safe area.

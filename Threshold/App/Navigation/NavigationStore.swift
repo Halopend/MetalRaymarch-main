@@ -85,6 +85,22 @@ enum AppRoute: Codable, Hashable, Sendable {
 
     var isPinnable: Bool { workspaceRoot != nil }
 
+    /// Whether the page edits the scene, so Reset can restore what it shows.
+    /// Browsing, reading, playback, settings and gesture pages leave the scene
+    /// alone; they hide Reset (and, on iPhone and iPad, the bar that holds it).
+    var editsScene: Bool {
+        switch self {
+        case .explore, .settings, .gestures, .animationLibrary: return false
+        case .shape(.encyclopedia): return false
+        case .input(let section):
+            switch section.canonical {
+            case .parameters, .reactive: return true
+            default: return false
+            }
+        case .shape, .look, .quality, .quickToggles: return true
+        }
+    }
+
     var title: String {
         switch self {
         case .explore(let section): return section.rawValue.localizedDisplay
@@ -225,6 +241,17 @@ final class NavigationStore {
     @ObservationIgnored private let decoder = JSONDecoder()
 
     var currentRoute: AppRoute { state.currentRoute }
+
+    /// The Shortcut page is offered only while the window is wider than it is
+    /// tall. The iOS host updates this as the window turns; leaving the page
+    /// open when it turns upright returns to the page it was opened from.
+    var allowsQuickToggles = true {
+        didSet {
+            guard oldValue != allowsQuickToggles, !allowsQuickToggles,
+                  state.currentRoute == .quickToggles else { return }
+            select(state.returnRoute ?? .explore(.jumpingOff))
+        }
+    }
     var pinnedRouteIDs: [String] { state.pinnedRouteIDs }
 
     init(
@@ -286,6 +313,7 @@ final class NavigationStore {
 
     func select(_ proposedRoute: AppRoute) {
         let route = canonical(proposedRoute)
+        if route == .quickToggles && !allowsQuickToggles { return }
         if let root = route.workspaceRoot {
             state.currentRoute = route
             state.returnRoute = route

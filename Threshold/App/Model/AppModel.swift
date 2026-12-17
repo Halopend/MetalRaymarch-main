@@ -1229,6 +1229,8 @@ class AppModel {
     }
 
     func openQuickTogglesFromGesture() {
+        // Upright iOS windows don't offer the Shortcut page.
+        guard navigationStore.allowsQuickToggles else { return }
         if immersiveSpaceState == .open, let presentSpatialMenuHandler {
             presentSpatialMenuHandler("utility.quickToggles")
             return

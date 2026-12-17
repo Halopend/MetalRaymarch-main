@@ -109,32 +109,88 @@ extension ContentView {
     /// its home tab — this is just one place to find them all.
     var quickTogglesTabContent: some View {
         let sections = quickToggleSections
+        let candidates = quickToggleCandidates(sections)
+        let saved = QuickToggleArrangement.shared.itemIDs
         return ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 18) {
-                Label(AppRoute.quickToggles.title, systemImage: "switch.2")
-                    .font(.headline)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Label(AppRoute.quickToggles.title, systemImage: "switch.2")
+                        .font(.headline)
+                    Spacer(minLength: 8)
+                    QuickToggleCustomizeButton(candidates: candidates)
+                }
                 Text("Tap a tile to flip a feature on or off. Lit tiles are on. Each tile is resolved from the same semantic control catalog as radial and spatial controls.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if let animationManager = appModel.animationManager {
-                    // Live session recording moved here from the bottom bar.
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Session").font(.headline)
+                if let saved {
+                    // The user's own selection and order, as one grid.
+                    let shown = QuickToggleArrangement.shown(saved: saved, offered: candidates.map(\.id))
+                    if shown.isEmpty {
+                        Text("No tiles shown. Use Customize to add some.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {
-                            quickRecordSessionTile(animationManager)
+                            ForEach(shown, id: \.self) { id in quickToggleItem(id) }
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                } else {
+                    if let animationManager = appModel.animationManager {
+                        // Live session recording moved here from the bottom bar.
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Session").font(.headline)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {
+                                quickRecordSessionTile(animationManager)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
 
-                ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                    quickToggleSection(section.name, descriptors: section.descriptors)
+                    ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                        quickToggleSection(section.name, descriptors: section.descriptors)
+                    }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+        }
+    }
+
+    /// Every tile on offer, in the default (grouped) order.
+    private func quickToggleCandidates(
+        _ sections: [(name: String, descriptors: [ToggleDescriptor])]
+    ) -> [QuickToggleCandidate] {
+        var items: [QuickToggleCandidate] = []
+        if appModel.animationManager != nil {
+            items.append(QuickToggleCandidate(
+                id: QuickToggleArrangement.recordSessionID,
+                name: String(localized: "Record Session"),
+                icon: AppIcons.recordCircle
+            ))
+        }
+        var seen = Set<String>()
+        for section in sections {
+            for descriptor in section.descriptors where seen.insert(descriptor.controlID.rawValue).inserted {
+                items.append(QuickToggleCandidate(
+                    id: descriptor.controlID.rawValue,
+                    name: descriptor.name,
+                    icon: descriptor.icon
+                ))
+            }
+        }
+        return items
+    }
+
+    @ViewBuilder
+    private func quickToggleItem(_ id: String) -> some View {
+        if id == QuickToggleArrangement.recordSessionID {
+            if let animationManager = appModel.animationManager {
+                quickRecordSessionTile(animationManager)
+            }
+        } else if case .toggle(let descriptor) = ParameterCatalog.semanticByID[ControlID(id)] {
+            quickToggleTile(descriptor)
         }
     }
 
@@ -530,14 +586,18 @@ extension ContentView {
     }
 #endif
 
-    /// Hand-dominance picker. Affects which hand the renderer treats as
-    /// the dominant one for asymmetric controls (e.g. the "menu" hand).
+    /// Which physical edge the controls use, stored as `leftHandedMode`.
+    /// On Vision Pro it is also the hand that opens the spatial menu, so it is
+    /// asked as a dominant hand there. On iPhone, iPhone Duo, iPad and Mac it
+    /// only places the control rail and panel, the movement pad and the
+    /// rotation sphere, in every orientation, so it is asked as a side.
     private var handednessSection: some View {
         let handedBinding = Binding<Bool>(
             get: { appModel.renderSettings.leftHandedMode },
             set: { appModel.renderSettings.leftHandedMode = $0 }
         )
         return VStack(alignment: .leading, spacing: 8) {
+#if os(visionOS)
             Label("Handedness", systemImage: AppIcons.handPointUpLeftFill)
                 .font(.headline)
             Picker("Dominant hand", selection: handedBinding) {
@@ -548,6 +608,18 @@ extension ContentView {
             Text("The movement pad and rotation sphere appear on this side in View.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+#else
+            Label("Control Alignment", systemImage: "rectangle.split.2x1")
+                .font(.headline)
+            Picker("Align controls to", selection: handedBinding) {
+                Label("Left", systemImage: "sidebar.left").tag(true)
+                Label("Right", systemImage: "sidebar.right").tag(false)
+            }
+            .pickerStyle(.segmented)
+            Text("The controls, movement pad and rotation sphere sit on this side of the screen in every orientation.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+#endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)

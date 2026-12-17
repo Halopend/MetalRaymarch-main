@@ -549,6 +549,8 @@ struct ControlFinderView: View {
     let profile: PlatformProfile
     let onSelect: (ControlFinderDestination) -> Void
     let onDismiss: () -> Void
+    /// False while an iOS window is upright, where the Shortcut page is not offered.
+    var includesQuickToggles = true
 
     @State private var query = ""
     @State private var highlightedDestinationID: String?
@@ -562,11 +564,13 @@ struct ControlFinderView: View {
     init(
         profile: PlatformProfile = .current,
         onSelect: @escaping (ControlFinderDestination) -> Void,
-        onDismiss: @escaping () -> Void
+        onDismiss: @escaping () -> Void,
+        includesQuickToggles: Bool = true
     ) {
         self.profile = profile
         self.onSelect = onSelect
         self.onDismiss = onDismiss
+        self.includesQuickToggles = includesQuickToggles
     }
 
     /// The body and the key handlers read `results` many times per keystroke;
@@ -581,7 +585,10 @@ struct ControlFinderView: View {
         if let key = resultsMemo.key, key.query == query, key.profile == profile {
             return resultsMemo.value
         }
-        let value = ControlFinderDestination.results(matching: query, on: profile)
+        var value = ControlFinderDestination.results(matching: query, on: profile)
+        if !includesQuickToggles {
+            value.removeAll { $0.target == .route(.quickToggles) }
+        }
         resultsMemo.key = (query, profile)
         resultsMemo.value = value
         return value

@@ -12,6 +12,8 @@ struct NavigationAvailability: Sendable {
     let shapeSections: [ShapeRailSection]
     let musicSections: [MusicRailSection]
     let includesGestureEditing: Bool
+    /// False while the iOS window is upright; see `NavigationStore.allowsQuickToggles`.
+    var includesQuickToggles: Bool = true
 
     /// Runtime feature flags remain explicit inputs; platform support comes
     /// from the injected profile rather than target-conditional navigation.
@@ -22,7 +24,8 @@ struct NavigationAvailability: Sendable {
         profile: PlatformProfile,
         allowsCustomScenes: Bool,
         includesGestureEditing: Bool,
-        includesMixedRealityScenes: Bool
+        includesMixedRealityScenes: Bool,
+        includesQuickToggles: Bool = true
     ) -> NavigationAvailability {
         let shapeSections = ShapeRailSection.allCases.filter {
             $0 != .hands || profile.supports(.handTracking)
@@ -33,7 +36,8 @@ struct NavigationAvailability: Sendable {
             includesMixedRealityScenes: includesMixedRealityScenes,
             shapeSections: shapeSections,
             musicSections: MusicRailSection.availableCases(for: profile),
-            includesGestureEditing: includesGestureEditing && profile.supports(.gestureEditing)
+            includesGestureEditing: includesGestureEditing && profile.supports(.gestureEditing),
+            includesQuickToggles: includesQuickToggles
         )
     }
 }
@@ -229,6 +233,9 @@ struct NavigationHierarchy: Sendable {
                 }
             )
         ]
+        if !availability.includesQuickToggles {
+            utilities.removeAll { $0.id == "utility.quickToggles" }
+        }
         if availability.includesGestureEditing {
             utilities.insert(
                 Node(

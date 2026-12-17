@@ -80,7 +80,9 @@ struct SymmetryEncyclopedia: View {
                                 relatedConcepts
                             }
                         }
-                        .font(wide ? .body : .callout)
+                        // Body size in every width: the reader is for reading, and the
+                        // narrow layout already drops the contents column for room.
+                        .font(.body)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, wide ? 24 : 16)

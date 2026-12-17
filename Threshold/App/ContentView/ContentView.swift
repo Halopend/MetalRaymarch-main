@@ -248,8 +248,15 @@ struct ContentView: View {
             profile: appModel.platformProfile,
             allowsCustomScenes: true,
             includesGestureEditing: supportsGestureEditing,
-            includesMixedRealityScenes: includesMixedRealityScenes
+            includesMixedRealityScenes: includesMixedRealityScenes,
+            includesQuickToggles: appModel.navigationStore.allowsQuickToggles
         ))
+    }
+
+    /// Reset only restores scene values, so pages that don't edit the scene
+    /// leave it out. See `AppRoute.editsScene`.
+    private var showsResetControl: Bool {
+        appModel.navigationStore.currentRoute.editsScene
     }
 
     private var activeWorkspaceNavigationNodes: [NavigationHierarchy.Node] {
@@ -534,7 +541,8 @@ struct ContentView: View {
             ControlFinderView(
                 profile: appModel.platformProfile,
                 onSelect: navigateFromControlFinder,
-                onDismiss: { isControlFinderPresented = false }
+                onDismiss: { isControlFinderPresented = false },
+                includesQuickToggles: appModel.navigationStore.allowsQuickToggles
             )
         }
         #if os(iOS)
@@ -921,9 +929,13 @@ struct ContentView: View {
 
             contentPanel
 
-            Divider()
+            // On iPhone and iPad the bar holds only scene actions, so pages
+            // that don't edit the scene give its height to their content.
+            if showsResetControl {
+                Divider()
 
-            compactBottomBar
+                compactBottomBar
+            }
         }
     }
 
@@ -958,6 +970,7 @@ struct ContentView: View {
         AnyView(VStack(spacing: 0) {
             contentPanel
 
+            if showsResetControl {
             Divider()
 
             HStack(spacing: 10) {
@@ -981,6 +994,7 @@ struct ContentView: View {
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 4)
+            }
         })
     }
 
@@ -1168,13 +1182,15 @@ struct ContentView: View {
 
             sliderRangeMenuItems
 
-            Divider()
+            if showsResetControl {
+                Divider()
 
-            Button(action: resetCurrentFractalSettings) {
-                Label("Reset", systemImage: AppIcons.arrowCounterclockwise)
+                Button(action: resetCurrentFractalSettings) {
+                    Label("Reset", systemImage: AppIcons.arrowCounterclockwise)
+                }
+
+                updateResetPointAction
             }
-
-            updateResetPointAction
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: "ellipsis.circle")
@@ -1308,6 +1324,8 @@ struct ContentView: View {
         .accessibilityValue(isActive ? "Active" : "")
     }
 
+    /// Scene actions only. Find and the utility pages sit in the dock above,
+    /// so they stay reachable on pages that drop this bar.
     private var compactBottomBar: some View {
         HStack(spacing: 10) {
             resetControl
@@ -1315,19 +1333,23 @@ struct ContentView: View {
             Spacer(minLength: 8)
 
             if !usesPhoneWorkspaceLayout {
-                compactUtilityButton("Find", systemImage: AppIcons.magnifyingglass) {
-                    presentControlFinder()
-                }
-                compactUtilityButton(AppRoute.quickToggles.title, systemImage: "switch.2", isEmphasized: true) {
-                    withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
-                        appModel.navigationStore.select(.quickToggles)
+                if appModel.navigationStore.allowsQuickToggles {
+                    compactUtilityButton(AppRoute.quickToggles.title, systemImage: "switch.2", isEmphasized: true) {
+                        withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
+                            appModel.navigationStore.select(.quickToggles)
+                        }
                     }
                 }
-                compactUtilityButton("Settings", systemImage: "gearshape.fill") {
-                    withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
-                        appModel.navigationStore.select(.settings(.display))
-                    }
+                Menu {
+                    sliderRangeMenuItems
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 38, height: 38)
+                        .contentShape(Rectangle())
                 }
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("More actions")
             }
         }
         .padding(.horizontal, 4)
@@ -1392,8 +1414,41 @@ struct ContentView: View {
                     workspaceRootPill(node, fillsGridCell: true)
                 }
             }
-
+            // Find and the utility pages live here rather than in the bottom
+            // bar, which only scene pages show.
+            HStack(spacing: 8) {
+                ForEach(navigationHierarchy.utilityRoots) { node in
+                    utilityRootButton(node)
+                }
+                Spacer(minLength: 0)
+                findControlsButton
+            }
         }
+    }
+
+    private func utilityRootButton(_ node: NavigationHierarchy.Node) -> some View {
+        let isActive: Bool = {
+            guard case .route(let route) = node.target else { return false }
+            let current = appModel.navigationStore.currentRoute
+            if case .settings = route, case .settings = current { return true }
+            return route == current
+        }()
+        return Button {
+            withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
+                activateNavigationNode(node)
+            }
+        } label: {
+            Image(systemName: node.systemImage)
+                .font(.system(size: 15, weight: .semibold))
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(isActive ? Color.blue.opacity(0.18) : Color.secondary.opacity(0.08)))
+                .overlay(Circle().strokeBorder(isActive ? Color.blue.opacity(0.22) : Color.secondary.opacity(0.16), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isActive ? .primary : .secondary)
+        .accessibilityLabel(node.title)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .help(node.title)
     }
 
     @ViewBuilder
@@ -2021,7 +2076,12 @@ struct ContentView: View {
     private var bottomBar: some View {
         HStack(spacing: 14) {
             HStack(spacing: 10) {
+                // The desktop bar keeps its height on every page; pages that
+                // don't edit the scene leave the Reset slot empty.
                 resetControl
+                    .opacity(showsResetControl ? 1 : 0)
+                    .allowsHitTesting(showsResetControl)
+                    .accessibilityHidden(!showsResetControl)
                 #if os(iOS)
                 if !usesPhoneWorkspaceLayout {
                     Menu {
