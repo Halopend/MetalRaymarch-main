@@ -346,9 +346,6 @@ class PresetManager {
         updated.sceneState?.quality.baseMaxRaySteps = bundled.maxRaySteps
         updated.spaceWarpOps = []
         updated.sceneState?.space.warpStack = []
-        // Built-in Kleinian ignored this multiplier. Custom DEs honor it.
-        updated.audioReactiveConfig?.tripletMusicGains["Mins"] = nil
-        updated.sceneState?.audioReactive.tripletMusicGains["Mins"] = nil
         return updated
     }
 

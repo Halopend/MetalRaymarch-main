@@ -351,10 +351,11 @@ struct ConvolutionEffect: LightingEffect {
     /// values; new effects start from `off` instead.
     static let legacyDefaultKernelText = "0 -1 0\n-1 5 -1\n0 -1 0"
     /// What a new convolution starts from, on every device: a 5×5 Outline,
-    /// with Smoothing and Anti-Aliasing at 50%. Off until Amount is raised.
+    /// with Smoothing at its maximum and Anti-Aliasing at 50%. Off until
+    /// Amount is raised.
     static let defaultKernelPreset: KernelPreset = .outline
     static let defaultKernelSize = 5
-    static let defaultSmoothing: Float = 0.5
+    static let defaultSmoothing: Float = 1
     static let defaultAntiAliasing: Float = 0.5
 
     /// Difference of Gaussians defaults. Its two Gaussians are σ = 1 and
@@ -366,7 +367,7 @@ struct ConvolutionEffect: LightingEffect {
     static let defaultDogLineWidth: Float = 1.5
     static let defaultDogThreshold: Float = 0.01
     static let defaultDogSoftness: Float = 0.02
-    static let defaultDogSmoothing: Float = 0.5
+    static let defaultDogSmoothing: Float = 1
     static let dogSizeRange: ClosedRange<Float> = 0.25...3
     static let dogLineWidthRange: ClosedRange<Float> = 0...4
     static let dogThresholdRange: ClosedRange<Float> = 0.001...0.1
@@ -566,7 +567,12 @@ extension ConvolutionEffect {
         symmetric = try container.decodeIfPresent(Bool.self, forKey: .symmetric) ?? symmetric
         normalizeWeights = try container.decodeIfPresent(Bool.self, forKey: .normalizeWeights) ?? normalizeWeights
         sampleSpacing = try container.decodeIfPresent(Float.self, forKey: .sampleSpacing) ?? sampleSpacing
-        smoothing = try container.decodeIfPresent(Float.self, forKey: .smoothing) ?? smoothing
+        // Before December 2026 a Smoothing of 0 was left out of the file, so
+        // read a missing one as 0 only to recognise the untouched legacy
+        // default below; otherwise a scene with no saved Smoothing gets the
+        // maximum. Smoothing is always written now, so 0 survives.
+        let savedSmoothing = try container.decodeIfPresent(Float.self, forKey: .smoothing)
+        smoothing = savedSmoothing ?? 0
         antiAliasing = try container.decodeIfPresent(Float.self, forKey: .antiAliasing) ?? antiAliasing
         // A combine written by a later version reads as the default.
         combine = (try? container.decodeIfPresent(Combine.self, forKey: .combine)) ?? combine
@@ -575,10 +581,14 @@ extension ConvolutionEffect {
         dogLineWidth = try container.decodeIfPresent(Float.self, forKey: .dogLineWidth) ?? dogLineWidth
         dogThreshold = try container.decodeIfPresent(Float.self, forKey: .dogThreshold) ?? dogThreshold
         dogSoftness = try container.decodeIfPresent(Float.self, forKey: .dogSoftness) ?? dogSoftness
-        dogSmoothing = try container.decodeIfPresent(Float.self, forKey: .dogSmoothing) ?? dogSmoothing
+        dogSmoothing = try container.decodeIfPresent(Float.self, forKey: .dogSmoothing) ?? Self.defaultDogSmoothing
         dogFollowsUpscaling = try container.decodeIfPresent(Bool.self, forKey: .dogFollowsUpscaling) ?? dogFollowsUpscaling
         dogStyle = (try? container.decodeIfPresent(OutlineStyle.self, forKey: .dogStyle)) ?? dogStyle
-        if isUntouchedLegacyDefault { self = .off }
+        if isUntouchedLegacyDefault {
+            self = .off
+        } else if savedSmoothing == nil {
+            smoothing = Self.defaultSmoothing
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -591,7 +601,8 @@ extension ConvolutionEffect {
         if symmetric { try container.encode(symmetric, forKey: .symmetric) }
         if normalizeWeights { try container.encode(normalizeWeights, forKey: .normalizeWeights) }
         if sampleSpacing != 1 { try container.encode(sampleSpacing, forKey: .sampleSpacing) }
-        if smoothing != 0 { try container.encode(smoothing, forKey: .smoothing) }
+        // Always written: a missing value loads as the maximum.
+        try container.encode(smoothing, forKey: .smoothing)
         if antiAliasing != 0 { try container.encode(antiAliasing, forKey: .antiAliasing) }
         if combine != .sum { try container.encode(combine, forKey: .combine) }
         if mode != .kernel { try container.encode(mode, forKey: .mode) }
@@ -599,7 +610,7 @@ extension ConvolutionEffect {
         if dogLineWidth != Self.defaultDogLineWidth { try container.encode(dogLineWidth, forKey: .dogLineWidth) }
         if dogThreshold != Self.defaultDogThreshold { try container.encode(dogThreshold, forKey: .dogThreshold) }
         if dogSoftness != Self.defaultDogSoftness { try container.encode(dogSoftness, forKey: .dogSoftness) }
-        if dogSmoothing != Self.defaultDogSmoothing { try container.encode(dogSmoothing, forKey: .dogSmoothing) }
+        try container.encode(dogSmoothing, forKey: .dogSmoothing)
         if !dogFollowsUpscaling { try container.encode(dogFollowsUpscaling, forKey: .dogFollowsUpscaling) }
         if dogStyle != .ink { try container.encode(dogStyle, forKey: .dogStyle) }
     }

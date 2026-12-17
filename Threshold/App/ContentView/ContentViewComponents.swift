@@ -411,14 +411,14 @@ struct PerformanceMetricsView: View {
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(m.fpsReadout)
-                        .font(.system(size: 44, weight: .bold, design: .rounded))
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(fpsColor(m.fps))
                     Text(m.fpsLabel)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                Divider().frame(height: 44)
+                Divider().frame(height: 36)
                 VStack(alignment: .leading, spacing: 3) {
                     metricLine("GPU frame", m.gpuFrameMs > 0 ? LocaleFormat.milliseconds(m.gpuFrameMs) : "—")
                     metricLine("Path", m.renderPath)
@@ -544,7 +544,7 @@ struct PerformanceMetricsView: View {
             .tint(.cyan)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding()
+        .padding(12)
         .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 

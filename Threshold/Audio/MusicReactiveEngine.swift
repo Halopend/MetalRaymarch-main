@@ -40,7 +40,6 @@ final class MusicReactiveEngine {
         let sign: Float
         let inputScale: Float
         let inputOffset: Float
-        let formulaParamSlot: Int?
         let spaceWarpSlot: Int?
         let spaceWarpField: SpaceWarpField
         let smoothingTime: Float
@@ -67,9 +66,6 @@ final class MusicReactiveEngine {
 
     /// Rebuilt only when the active fractal type or triplet-gain dictionary
     /// changes — the per-frame hot path must not recompute this from scratch.
-    private var cachedFractalType: FractalModelType?
-    private var cachedTripletGains: [String: Float] = [:]
-    private var cachedSlotGainLookup: [Int: Float] = [:]
 
     // MARK: - Reusable per-frame buffers
 
@@ -191,9 +187,6 @@ final class MusicReactiveEngine {
             }
         }
 
-        let slotGainLookup = slotGainLookup(for: activeFractalType,
-                                            tripletGains: settings.tripletMusicGains)
-
         // Transform-stack targets bypass the dispatcher: their smoothed offset is
         // folded straight into the selected spaceWarpStack[slot] field at snapshot
         // time. Collected here and written atomically below (empty write clears
@@ -304,13 +297,7 @@ final class MusicReactiveEngine {
             let rawTargetValue = delta + lfoOffset
 
             // ── 6. Dispatch to parameter system (LayerStack handles smoothing) ──
-            // Apply triplet gain for formula param targets
-            let finalOffset: Float
-            if let slot = mapping.formulaParamSlot, let gain = slotGainLookup[slot] {
-                finalOffset = rawTargetValue * gain
-            } else {
-                finalOffset = rawTargetValue
-            }
+            let finalOffset = rawTargetValue
 
             if let warpSlot = mapping.spaceWarpSlot {
                 // Additive delta for the chosen field, folded into the live op at
@@ -461,7 +448,6 @@ final class MusicReactiveEngine {
                     sign: mapping.amount >= 0 ? 1.0 : -1.0,
                     inputScale: mapping.inputScale,
                     inputOffset: mapping.inputOffset,
-                    formulaParamSlot: mapping.target.formulaParamSlot,
                     spaceWarpSlot: mapping.target.spaceWarpSlot,
                     spaceWarpField: mapping.spaceWarpField,
                     smoothingTime: max(0.02, mapping.smoothingWindow),
@@ -518,34 +504,5 @@ final class MusicReactiveEngine {
         decayByMapping = decayByMapping.filter { activeKeys.contains($0.key) }
         driftByMapping = driftByMapping.filter { activeKeys.contains($0.key) }
         lfoPhaseByMapping = lfoPhaseByMapping.filter { activeKeys.contains($0.key) }
-    }
-
-    /// Returns the cached `formulaParamSlot → gain` lookup, rebuilding it only
-    /// when the active fractal type or triplet-gain dictionary actually changes.
-    private func slotGainLookup(for activeFractalType: FractalModelType,
-                                tripletGains: [String: Float]) -> [Int: Float] {
-        if cachedFractalType != activeFractalType || cachedTripletGains != tripletGains {
-            cachedFractalType = activeFractalType
-            cachedTripletGains = tripletGains
-            cachedSlotGainLookup.removeAll(keepingCapacity: true)
-
-            // The Kleinian family bypasses the rest of the engine and hides its
-            // Gain slider, so a saved triplet gain must not scale it unseen.
-            let ignoresTripletGains = activeFractalType == .kleinian
-                || activeFractalType == .theliPseudoKleinian
-            if !tripletGains.isEmpty && !ignoresTripletGains {
-                let triplets = ParameterNodeRegistry.shared.gestureBindableTriplets(for: activeFractalType)
-                let floatParams = MusicReactiveTarget.floatFormulaParams(for: activeFractalType)
-                for triplet in triplets {
-                    guard let gain = tripletGains[triplet.groupName], gain != 1.0 else { continue }
-                    for formulaIndex in [triplet.xFormulaIndex, triplet.yFormulaIndex, triplet.zFormulaIndex] {
-                        if let slot = floatParams.firstIndex(where: { $0.index == formulaIndex }) {
-                            cachedSlotGainLookup[slot] = gain
-                        }
-                    }
-                }
-            }
-        }
-        return cachedSlotGainLookup
     }
 }

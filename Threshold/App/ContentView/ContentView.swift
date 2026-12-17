@@ -68,6 +68,8 @@ struct ContentView: View {
     @AppStorage("MacTabLauncher.style") var macTabLauncherStyle: NavigationPresentationStyle = .controlPanel
     @State var performanceReportStatus: String?
 #endif
+    /// Width of the Quality page, for its one- or two-column layout.
+    @State var qualityPageWidth: CGFloat = 0
     @AppStorage("RadialMenu.enabled") var radialMenuEnabled = false
     @AppStorage("ContentView.showPerformanceInMenu") var showPerformanceInMenu: Bool = false
     @AppStorage("ContentView.showFPSInHUD") var showFPSInHUD: Bool = false

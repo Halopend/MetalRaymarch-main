@@ -173,7 +173,7 @@ struct ControlFinderDestination: Identifiable {
         destination(
             VisualizationsRailSection.color,
             description: String(localized: "Choose, save, and edit gradient colors."),
-            keywords: ["gradient", "palette", "colour", "color stops", "preset"]
+            keywords: ["gradient", "gradients", "gradient colors", "gradient colours", "palette", "colour", "color stops", "preset"]
         ),
         destination(
             VisualizationsRailSection.lighting,

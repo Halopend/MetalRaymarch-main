@@ -155,30 +155,6 @@ extension AppModel {
         }
     }
 
-    /// Returns false if any save failed; those scenes keep their edits.
-    @discardableResult
-    func saveAllSceneEdits() -> Bool {
-        captureCurrentSceneEdits()
-        var allSaved = true
-        for id in pendingSceneEdits.sceneIDs where !saveSceneEdits(id) {
-            allSaved = false
-        }
-        return allSaved
-    }
-
-    func discardAllSceneEdits() {
-        let openID = editingScene?.source.id
-        let openHadEdits = openID.map { pendingSceneEdits.entry(for: $0) != nil } ?? false
-        pendingSceneEdits.discardAll()
-        pendingSceneEdits.backupIfNeeded()
-        if openHadEdits, let openID {
-            editingScene = nil
-            if let library = libraryScene(openID) {
-                loadStaticScene(library)
-            }
-        }
-    }
-
     /// A scene saved elsewhere (Edit Scene, a rating) may now match its kept
     /// edits, or the live view. Only identical content clears anything.
     func sceneWasSaved(_ preset: FractalPreset) {

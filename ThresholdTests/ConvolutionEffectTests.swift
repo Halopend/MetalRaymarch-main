@@ -119,14 +119,22 @@ struct ConvolutionEffectTests {
         #expect(MemoryLayout<ConvolutionTapParams>.stride == 44)
     }
 
-    @Test("Scenes saved before the new fields load unchanged, and unused fields are not written")
+    @Test("Scenes saved before the new fields load with Smoothing at its maximum, and unused fields are not written")
     func codable() throws {
         let old = #"{"enabled":true,"kernelSize":3,"kernelText":"0 -1 0\n-1 5 -1\n0 -1 0","strength":0.8}"#
         let decoded = try JSONDecoder().decode(ConvolutionEffect.self, from: Data(old.utf8))
-        #expect(decoded == ConvolutionEffect.sharpen)
+        var expected = ConvolutionEffect.sharpen
+        expected.smoothing = ConvolutionEffect.defaultSmoothing
+        #expect(decoded == expected && decoded.smoothing == 1)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        #expect(String(decoding: try encoder.encode(decoded), as: UTF8.self) == old)
+        let written = String(decoding: try encoder.encode(decoded), as: UTF8.self)
+        #expect(written.contains(#""smoothing":1"#))
+        #expect(!written.contains("symmetric") && !written.contains("combine") && !written.contains("dogSize"))
+        // A Smoothing of 0 is written, so it is not read back as the maximum.
+        var none = decoded
+        none.smoothing = 0
+        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: encoder.encode(none)).smoothing == 0)
 
         var modern = decoded
         modern.setKernelSize(9)
@@ -150,7 +158,10 @@ struct ConvolutionEffectTests {
         #expect(decoded.combine == .brightest && decoded.isActive)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        #expect(String(decoding: try encoder.encode(decoded), as: UTF8.self) == plain)
+        let written = String(decoding: try encoder.encode(decoded), as: UTF8.self)
+        #expect(!written.contains("space"))
+        #expect(written == String(decoding: try encoder.encode(
+            try JSONDecoder().decode(ConvolutionEffect.self, from: Data(plain.utf8))), as: UTF8.self))
     }
 
     @Test("The stereo tap list matches the fixed-parameter kernel")
@@ -558,14 +569,17 @@ private enum PostPassHarness {
         }
         return (0..<size * size).map { Float(pixels[$0 * 4]) }
     }
-    @Test("A new convolution is off and starts from a 5×5 Outline with 50% Smoothing and Anti-Aliasing")
+}
+
+extension ConvolutionEffectTests {
+    @Test("A new convolution is off and starts from a 5×5 Outline with full Smoothing and 50% Anti-Aliasing")
     func newEffectDefaults() throws {
         let effect = ConvolutionEffect.off
         #expect(!effect.enabled && effect.strength == 0 && !effect.isActive)
         #expect(effect.kernelSize == 5)
         #expect(effect.parsedKernel.values == ConvolutionEffect.presetKernel(.outline, size: 5))
         #expect(effect.resolvedWeights.reduce(0, +) == 0)
-        #expect(effect.smoothing == 0.5 && effect.antiAliasing == 0.5)
+        #expect(effect.smoothing == 1 && effect.antiAliasing == 0.5)
         #expect(LightingConfig().convolutionEffect == .off)
         // Raising Amount turns the default on.
         var raised = effect
@@ -581,10 +595,13 @@ private enum PostPassHarness {
         let untouched = #"{"enabled":false,"kernelSize":3,"kernelText":"0 -1 0\n-1 5 -1\n0 -1 0","strength":0}"#
         #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(untouched.utf8)) == .off)
         let used = #"{"enabled":true,"kernelSize":3,"kernelText":"0 -1 0\n-1 5 -1\n0 -1 0","strength":0.8}"#
-        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(used.utf8)) == .sharpen)
+        var usedExpected = ConvolutionEffect.sharpen
+        usedExpected.smoothing = ConvolutionEffect.defaultSmoothing
+        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(used.utf8)) == usedExpected)
         let edited = #"{"enabled":false,"kernelSize":3,"kernelText":"0 1 0\n1 1 1\n0 1 0","strength":0}"#
         let kept = try JSONDecoder().decode(ConvolutionEffect.self, from: Data(edited.utf8))
-        #expect(kept.kernelSize == 3 && kept.smoothing == 0 && kept.antiAliasing == 0)
+        // No saved Smoothing: the maximum.
+        #expect(kept.kernelSize == 3 && kept.smoothing == 1 && kept.antiAliasing == 0)
     }
 
     @Test("A preset keeps its shape when the size changes")

@@ -89,7 +89,7 @@ struct ControlFinderDestinationTests {
         #expect(iPadOptedIn.count == iPad.count)
     }
 
-    @Test("Lighting controls open Color while image filters stay in Post Processing")
+    @Test("Lighting controls open Look › Colour › Lighting while image filters stay in Post Processing")
     func lightingControlRoutes() throws {
         let lighting = [
             ControlCatalog.colorSchemeContrast, ControlCatalog.colorSchemeGamma, ControlCatalog.colorSchemeCurve,
@@ -99,12 +99,11 @@ struct ControlFinderDestinationTests {
         ]
         for spec in lighting {
             let result = try #require(ControlFinderDestination.catalog.first { $0.id == "control.\(spec.id)" })
-            #expect(result.target == .route(.look(.color)))
-            #expect(result.colorPanel == .lighting)
+            #expect(result.target == .route(.look(.lighting)))
         }
         for term in ["lighting", "contrast", "midtone curve", "ambient occlusion"] {
             let results = ControlFinderDestination.results(matching: term, on: .macOS)
-            #expect(results.first?.colorPanel == .lighting)
+            #expect(results.first?.target == .route(.look(.lighting)))
             #expect(!results.contains { $0.target == .route(.look(.grading)) })
         }
         for term in ["edge detection", "convolution"] {

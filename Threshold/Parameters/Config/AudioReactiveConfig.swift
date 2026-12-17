@@ -41,9 +41,6 @@ struct AudioReactiveConfig: Codable, Equatable, Sendable {
     // Per-target music-reactive mappings
     var musicReactiveMappings: [MusicReactiveMapping] = []
 
-    // Per-triplet gain multiplier (keyed by triplet groupName, default 1.0)
-    var tripletMusicGains: [String: Float] = [:]
-
     // MARK: - Validation
 
     init() {}
@@ -59,7 +56,6 @@ struct AudioReactiveConfig: Codable, Equatable, Sendable {
         trebleSensitivity = try container.decodeIfPresent(Float.self, forKey: .trebleSensitivity) ?? 1.0
         beatSensitivity = try container.decodeIfPresent(Float.self, forKey: .beatSensitivity) ?? 1.0
         musicReactiveMappings = try container.decodeIfPresent([MusicReactiveMapping].self, forKey: .musicReactiveMappings) ?? []
-        tripletMusicGains = try container.decodeIfPresent([String: Float].self, forKey: .tripletMusicGains) ?? [:]
         clamp()
     }
     // `CodingKeys` and `encode(to:)` are both synthesized; `init(from:)` stays
@@ -76,9 +72,5 @@ struct AudioReactiveConfig: Codable, Equatable, Sendable {
         midSensitivity      = midSensitivity.isFinite      ? midSensitivity.clamped(to: 0.0...2.0)      : 1.0
         trebleSensitivity   = trebleSensitivity.isFinite   ? trebleSensitivity.clamped(to: 0.0...2.0)   : 1.0
         beatSensitivity     = beatSensitivity.isFinite     ? beatSensitivity.clamped(to: 0.0...2.0)     : 1.0
-        // Sanitize per-triplet gain map: remove any NaN/Inf or out-of-range entries.
-        tripletMusicGains = tripletMusicGains.mapValues { v in
-            v.isFinite ? v.clamped(to: 0.0...4.0) : 1.0
-        }
     }
 }

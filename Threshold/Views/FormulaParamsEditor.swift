@@ -546,11 +546,6 @@ private struct ParameterNodeRow: View {
 
     // MARK: - Helpers
 
-    private var sensitivityIsCustom: Bool {
-        abs(GestureSensitivityStore.shared.sensitivity(for: node.id)
-            - GestureSensitivityStore.defaultSensitivity) > 0.01
-    }
-
     private var floatGestureBinding: GestureActionBinding? {
         guard node.kind == .scalar else { return nil }
         let floatNode = node
@@ -653,35 +648,6 @@ private struct TripletRow: View {
         cache.gestureSlot(for: binding)
     }
 
-    private var hasTripletMusicMapping: Bool {
-        let floatParams = MusicReactiveTarget.floatFormulaParams(for: cache.fractalType)
-        let indices = [triplet.xFormulaIndex, triplet.yFormulaIndex, triplet.zFormulaIndex]
-        for formulaIndex in indices {
-            guard let slotIndex = floatParams.firstIndex(where: { $0.index == formulaIndex }) else { continue }
-            let target: MusicReactiveTarget?
-            switch slotIndex {
-            case 0: target = .formulaParam0
-            case 1: target = .formulaParam1
-            case 2: target = .formulaParam2
-            case 3: target = .formulaParam3
-            default: target = nil
-            }
-            if let t = target, cache.audioReactive.musicReactiveMappings.contains(where: { $0.target == t && $0.isEnabled }) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private var tripletGain: Float {
-        cache.audioReactive.tripletMusicGains[triplet.groupName] ?? 1.0
-    }
-
-    private func setTripletGain(_ value: Float) {
-        cache.audioReactive.tripletMusicGains[triplet.groupName] = value
-        cache.push(\.tripletMusicGains, value: cache.audioReactive.tripletMusicGains)
-    }
-
     private var supportsGestureShortcuts: Bool {
 #if os(visionOS)
         true
@@ -753,31 +719,6 @@ private struct TripletRow: View {
                 }
             }
 
-            // The Kleinian family bypasses the rest of the engine, so a triplet gain does nothing there.
-            if hasTripletMusicMapping && cache.fractalType != .theliPseudoKleinian && cache.fractalType != .kleinian {
-                HStack(spacing: 4) {
-                    #if !os(iOS)
-                    Image(systemName: AppIcons.waveformCircleFill)
-                        .font(.caption)
-                        .foregroundStyle(.pink)
-                        .frame(width: 16)
-                    Text("Gain")
-                        .font(.caption2)
-                        .foregroundStyle(.pink)
-                        .frame(width: 32, alignment: .leading)
-                    #endif
-                    ParameterSlider(
-                        value: Binding(
-                            get: { tripletGain },
-                            set: { setTripletGain($0) }
-                        ),
-                        in: 0...2, title: "Gain", display: String(format: "%.2f", locale: .current, tripletGain),
-                        icon: AppIcons.waveformCircleFill, valueWidth: 32
-                    )
-                    .tint(.pink)
-                }
-                .padding(.leading, 16)
-            }
         }
     }
 }

@@ -137,7 +137,6 @@ private struct SceneQuitChecklist: View {
 struct PendingSceneEditsView: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
-    @State private var isConfirmingDiscardAll = false
 
     private var edits: PendingSceneEdits { appModel.pendingSceneEdits }
 
@@ -157,7 +156,7 @@ struct PendingSceneEditsView: View {
                                 row(edit)
                             }
                         } footer: {
-                            Text("Unsaved changes are kept while Threshold is open, and backed up for a week in case it closes unexpectedly.")
+                            Text("Kept while Threshold is open, and backed up for a week in case it quits unexpectedly.")
                         }
                     }
                 }
@@ -167,81 +166,126 @@ struct PendingSceneEditsView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .navigation) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                }
-                if !edits.isEmpty {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Discard All…", role: .destructive) {
-                            isConfirmingDiscardAll = true
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
-                        .confirmationDialog(
-                            "Discard changes to all scenes?",
-                            isPresented: $isConfirmingDiscardAll,
-                            titleVisibility: .visible
-                        ) {
-                            Button("Discard All", role: .destructive) {
-                                appModel.discardAllSceneEdits()
-                            }
-                        } message: {
-                            Text("This cannot be undone.")
-                        }
-                    }
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !edits.isEmpty {
-                    VStack(spacing: 0) {
-                        Divider()
-                        HStack {
-                            Spacer()
-                            Button("Save All") { appModel.saveAllSceneEdits() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.blue)
-                        .padding(.horizontal)
-                        .padding(.vertical, 10)
-                    }
-                    .background(.bar)
                 }
             }
         }
         #if os(macOS)
-        .frame(minWidth: 380, minHeight: 320)
+        .frame(minWidth: 420, idealWidth: 460, minHeight: 320)
+        // A Mac sheet ignores clicks outside it; close on one instead.
+        // Nothing is lost: unsaved changes stay listed until saved or discarded.
+        .background(DismissOnOutsideClick { dismiss() })
         #endif
         .onAppear { appModel.captureCurrentSceneEdits() }
+        // Done once every change is saved or discarded.
+        .onChange(of: edits.isEmpty) { _, empty in
+            if empty { dismiss() }
+        }
     }
 
     private func row(_ edit: PendingSceneEdit) -> some View {
         let isOpen = appModel.editingScene?.source.id == edit.id
+        let recovered = edits.recoveredSceneIDs.contains(edit.id)
         return HStack(spacing: 10) {
             PendingEditsDot()
             VStack(alignment: .leading, spacing: 2) {
                 Text(edit.source.name)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                Text(isOpen
-                     ? String(localized: "Open now · changed \(edit.updatedAt.formatted(.relative(presentation: .named)))")
-                     : String(localized: "Changed \(edit.updatedAt.formatted(.relative(presentation: .named)))"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if edits.recoveredSceneIDs.contains(edit.id) {
-                    Text("Recovered from the last session")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
+                // One quiet line: open now, where it lives, when it changed,
+                // and whether it came back from the last session.
+                HStack(spacing: 4) {
+                    if isOpen {
+                        Text("Open now").foregroundStyle(.tint)
+                        Text(verbatim: "·")
+                    }
+                    if let path = edit.source.categoryPath, !path.isEmpty {
+                        Text(path.joined(separator: " / "))
+                            .truncationMode(.middle)
+                        Text(verbatim: "·")
+                    }
+                    Text(edit.updatedAt, format: .relative(presentation: .named))
+                    if recovered {
+                        Text(verbatim: "·")
+                        Text("Recovered").foregroundStyle(.orange)
+                    }
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
             Spacer(minLength: 8)
             Button("Discard", role: .destructive) { appModel.discardSceneEdits(edit.id) }
                 .buttonStyle(.borderless)
+                .accessibilityLabel(Text("Discard changes to \(edit.source.name)"))
             Button("Save") { appModel.saveSceneEdits(edit.id) }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityLabel(Text("Save \(edit.source.name)"))
         }
         .padding(.vertical, 2)
+        .help(edit.source.name)
     }
 }
+
+#if os(macOS)
+/// Calls `action` when the mouse goes down in any window other than the one
+/// this view is in, such as the window a sheet is attached to.
+private struct DismissOnOutsideClick: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.view = view
+        context.coordinator.action = action
+        context.coordinator.start()
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.action = action
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.stop()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    @MainActor
+    final class Coordinator {
+        weak var view: NSView?
+        var action: () -> Void = {}
+        private var monitor: Any?
+
+        func start() {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self, let own = self.view?.window,
+                      let clicked = event.window, !Self.belongs(clicked, to: own) else { return event }
+                self.action()
+                return event
+            }
+        }
+
+        /// The sheet's own window, or one attached under it (a confirmation
+        /// dialog), counts as inside.
+        private static func belongs(_ window: NSWindow, to own: NSWindow) -> Bool {
+            var current: NSWindow? = window
+            while let candidate = current {
+                if candidate === own { return true }
+                current = candidate.sheetParent
+            }
+            return false
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+    }
+}
+#endif
 
 /// The small mark on a scene with unsaved edits.
 struct PendingEditsDot: View {

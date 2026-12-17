@@ -175,7 +175,6 @@ struct ExampleSceneDecodeTests {
             .fractalScale, .formulaParam0, .formulaParam1, .formulaParam2, .formulaParam3,
             .glow, .fog, .bloom, .gradientOffset
         ])
-        #expect(audio.tripletMusicGains["Mins"] == nil)
         #expect(preset.sceneState?.audioReactive == audio)
         let source = try CustomShaderCompiler.synthesizeSource(fractal: de, spaceWarp: nil)
         #expect(source.contains("float DE_Kleinian_Dist("))
@@ -200,8 +199,6 @@ struct ExampleSceneDecodeTests {
         ]
         old.spaceWarpOps = stack
         old.sceneState?.space.warpStack = stack
-        old.audioReactiveConfig?.tripletMusicGains["Mins"] = 2
-        old.sceneState?.audioReactive.tripletMusicGains["Mins"] = 2
         let updated = try #require(PresetManager.upgradingClowningAround(old, from: bundled))
         #expect(updated.embeddedFormula == bundled.embeddedFormula)
         #expect(updated.showFormulaInFractalMenu == false)

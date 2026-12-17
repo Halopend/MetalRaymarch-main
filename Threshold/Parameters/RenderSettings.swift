@@ -1261,13 +1261,6 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
-    var tripletMusicGains: [String: Float] {
-        get { withLock { authored.audioReactive.tripletMusicGains } }
-        set {
-            withLock { authored.audioReactive.tripletMusicGains = newValue }
-            persistAudioReactive()
-        }
-    }
     
     // ═══════════════════════════════════════════════════════════════════════════
     // AUDIO MODULATION SETTERS (bypass lighting preset tracking)

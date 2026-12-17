@@ -798,7 +798,7 @@ extension ContentView {
                 }
             }
           }
-          .padding()
+          .padding(12)
           .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
         }
     }
@@ -1060,49 +1060,6 @@ extension ContentView {
         }
     }
 
-    #if os(visionOS)
-    /// The setup picker — the headline framing at the very top of
-    /// the Bounding tab. Picking a canonical mode applies its exclusive combo
-    /// (and promotes its card to the top of the tab); tapping the derived
-    /// "Custom" segment is a no-op (applyMixedContainment guards it) — Custom
-    /// is only reachable via the side toggles.
-    private var containmentModePickerSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "circle.dashed.inset.filled").foregroundStyle(.cyan)
-                Text("How should it fit?").font(.headline)
-                Spacer()
-            }
-            Picker("Fractal bounds", selection: Binding(
-                get: { cache.mixedContainment },
-                set: { cache.applyMixedContainment($0) }
-            )) {
-                ForEach(MixedContainment.allCases) { mode in
-                    Text(mode.rawValue.localizedDisplay).tag(mode)
-                }
-            }
-            .pickerStyle(.menu)
-            Text(cache.mixedContainment.help)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var enabledContainmentSections: [ContainmentSection] {
-        cache.containmentSectionOrder.filter { section in
-            switch section {
-            case .space: return cache.quality.boundToSpaceEnabled
-            case .shape: return cache.quality.boundingSphereSkipEnabled
-            }
-        }
-    }
-
-    private var inactiveContainmentSections: [ContainmentSection] {
-        cache.containmentSectionOrder.filter { !enabledContainmentSections.contains($0) }
-    }
-    #endif
-
     /// The edge treatment applies to both authored space and shape bounds.
     private var boundingEdgeTreatmentActive: Bool {
         cache.quality.boundingSphereSkipEnabled || cache.quality.boundToSpaceEnabled
@@ -1122,22 +1079,6 @@ extension ContentView {
         usesPhoneWorkspaceLayout
     }
 
-    /// Tuning header with the headline metric always one glance away when space
-    /// and ordering permit it.
-    private func performanceSectionHeader(
-        _ title: String,
-        systemImage: String,
-        showsFPSIndicator: Bool = true
-    ) -> some View {
-        HStack {
-            Label(title.localizedDisplay, systemImage: systemImage).font(.headline)
-            Spacer()
-            if showsFPSIndicator {
-                FPSIndicatorView()
-            }
-        }
-    }
-
     /// Standard Performance-tab card chrome — matches the Acceleration section so
     /// every Tuning group reads as the same kind of panel.
     @ViewBuilder
@@ -1146,23 +1087,17 @@ extension ContentView {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
+        .padding(12)
         .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 
     #if os(macOS)
     private var performanceReportCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Share a performance report", systemImage: "waveform.path.ecg")
-                    .font(.headline)
-                Spacer()
-                Text("MetricKit automatic")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.green)
-            }
-
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
+                Label("Performance Report", systemImage: "waveform.path.ecg")
+                    .font(.headline)
+                Spacer(minLength: 4)
                 Button {
                     performanceReportStatus = String(localized: "Submitting…")
                     let report = appModel.makePerformanceReport()
@@ -1178,18 +1113,19 @@ extension ContentView {
                 } label: {
                     Label("Submit", systemImage: "arrow.up.circle")
                 }
+                .controlSize(.small)
                 .disabled(!UsageAnalytics.shared.analyticsEnabled)
             }
 
-            if let performanceReportStatus {
-                Text(performanceReportStatus)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-            }
+            Text(performanceReportStatus
+                 ?? String(localized: "Sends this device's frame timings anonymously. MetricKit reports are sent automatically."))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
+        .padding(12)
         .background(Color.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
     }
     #endif
@@ -1197,118 +1133,12 @@ extension ContentView {
     /// Every performance control and diagnostic in one place: live metrics, shader
     /// recompilation, iteration/ray-step budget, render quality, and acceleration.
     private var performanceTuningContent: some View {
-        VStack(spacing: 12) {
-            // Keep the large card trees out of one deeply nested SwiftUI type;
-            // runtime metadata decoding otherwise overflows while opening Tuning.
-            AnyView(performanceSectionHeader(
-                "Tuning",
-                systemImage: "slider.horizontal.3",
-                showsFPSIndicator: !usesPhonePerformanceOrdering
-            ))
-
-            // ── Budget card: formula iterations and ray steps, with the
-            //    Simplified/Advanced goal picker in the header. ──
-            AnyView(perfCard {
-                HStack(spacing: 6) {
-                    Image(systemName: "chart.bar.fill").foregroundStyle(.cyan)
-                    Text("Budget").font(.headline)
-                    Spacer()
-                    Picker("Budget Goal", selection: Binding(
-                        get: { qualityGoalPreference },
-                        set: { newValue in
-                            qualityGoalPreferenceRaw = newValue.rawValue
-                        }
-                    )) {
-                        ForEach(QualityGoalPreference.allCases, id: \.rawValue) { goal in
-                            Text(goal.displayName).tag(goal)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 220)
-                }
-
-                // Formula and raymarch budgets. Transform-group passes are surfaced
-                // alongside them because they also run inside every distance sample.
-                if !cache.usesFormulaIterations {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
-                            Label("Analytic Base Shape", systemImage: "function")
-                                .font(.caption.weight(.semibold))
-                            Spacer()
-                            Text("1 EVALUATION")
-                                .font(.caption2.monospacedDigit().weight(.bold))
-                                .foregroundStyle(.green)
-                        }
-                    }
-                    .padding(8)
-                    .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                }
-
-                TransformGroupIterationControls(cache: cache)
-
-                if qualityGoalPreference != .advanced {
-                    HStack(spacing: 8) {
-                        ForEach(QualityPreset.allCases, id: \.rawValue) { preset in
-                            Button {
-                                let values = preset.values(for: cache.fractalType)
-                                if cache.usesFormulaIterations {
-                                    cache.quality.baseFractalIterations = values.fractalIterations
-                                    cache.push(\.baseFractalIterations, value: values.fractalIterations)
-                                }
-                                cache.quality.baseMaxRaySteps = values.raySteps
-                                cache.push(\.baseMaxRaySteps, value: values.raySteps)
-                                appModel.animationManager?.markIterationBudgetUserOverridden()
-                                appModel.preparePipeline(iterations: cache.quality.baseFractalIterations, raySteps: values.raySteps)
-                            } label: {
-                                VStack(spacing: 2) {
-                                    Image(systemName: preset.icon).font(.caption)
-                                    Text(preset.displayName).font(.caption2)
-                                }
-                                .frame(maxWidth: .infinity).padding(.vertical, 6)
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(QualityPreset.detect(
-                                fractalIterations: cache.quality.baseFractalIterations,
-                                raySteps: cache.quality.baseMaxRaySteps,
-                                fractalType: cache.fractalType
-                            ) == preset ? .blue : .secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    VStack(spacing: 12) {
-                        formulaIterationsSlider
-
-                        CompactValueSlider(
-                            title: "Max Ray Steps",
-                            value: Binding(
-                                get: { Float(cache.quality.baseMaxRaySteps) },
-                                set: {
-                                    cache.quality.baseMaxRaySteps = Int($0)
-                                    cache.push(\.baseMaxRaySteps, value: Int($0))
-                                    appModel.animationManager?.markIterationBudgetUserOverridden()
-                                }
-                            ),
-                            range: ControlCatalog.maxRaySteps.range,
-                            step: 8,
-                            display: "\(cache.quality.baseMaxRaySteps)",
-                            tint: .cyan,
-                            onEditingChanged: { isEditing in
-                                guard !isEditing else { return }
-                                appModel.preparePipeline(
-                                    iterations: cache.quality.baseFractalIterations,
-                                    raySteps: cache.quality.baseMaxRaySteps
-                                )
-                            }
-                        )
-                    }
-                }
-
-            })
-
-            // ── Resolution card: how many pixels are drawn (MetalFX on Mac
-            //    and iOS, render quality and upscaling on Vision Pro). ──
+        // Two masonry columns once the panel is wide enough for two cards;
+        // controls (Budget, Resolution, Acceleration) still come first.
+        // Keep the large card trees out of one deeply nested SwiftUI type;
+        // runtime metadata decoding otherwise overflows while opening Tuning.
+        SettingsMasonryLayout(columns: qualityPageWidth >= 688 ? 2 : 1, spacing: 12, rowSpacing: 12) {
+            AnyView(performanceBudgetCard)
             AnyView(ExplanationScope { explained in
                 perfCard {
                     HStack(spacing: 6) {
@@ -1320,19 +1150,146 @@ extension ContentView {
                     performanceQualityControls(explained: explained.wrappedValue)
                 }
             })
-
-            // ── Acceleration card (already carries its own card chrome) ──
             AnyView(fractalAccelerationSection)
-
-            // Live performance dashboard sits last so the actionable controls —
-            // Budget, Resolution, Acceleration — lead the page on every device.
-            // It carries its own FPS headline, so the phone needs no second one.
+            // The live dashboard leads with its own FPS figure.
             AnyView(PerformanceMetricsView(cache: cache))
-
             #if os(macOS)
             AnyView(performanceReportCard)
             #endif
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { qualityPageWidth = $0 }
+    }
+
+    /// Formula iterations and ray steps: presets (Simplified) or sliders
+    /// (Advanced), plus transform-group passes, which also run inside every
+    /// distance sample.
+    private var performanceBudgetCard: some View {
+        let activePreset = QualityPreset.detect(
+            fractalIterations: cache.quality.baseFractalIterations,
+            raySteps: cache.quality.baseMaxRaySteps,
+            fractalType: cache.fractalType
+        )
+        return perfCard {
+            HStack(spacing: 6) {
+                Image(systemName: "chart.bar.fill").foregroundStyle(.cyan)
+                Text("Budget").font(.headline)
+                Spacer(minLength: 4)
+                // The live FPS badge rides along when it fits; the metrics
+                // card carries the full readout either way.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        budgetGoalPicker
+                        if !usesPhonePerformanceOrdering { FPSIndicatorView() }
+                    }
+                    budgetGoalPicker
+                }
+            }
+
+            if !cache.usesFormulaIterations {
+                HStack {
+                    Label("Analytic Base Shape", systemImage: "function")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text("1 EVALUATION")
+                        .font(.caption2.monospacedDigit().weight(.bold))
+                        .foregroundStyle(.green)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
+
+            TransformGroupIterationControls(cache: cache)
+
+            if qualityGoalPreference != .advanced {
+                HStack(spacing: 6) {
+                    ForEach(QualityPreset.allCases, id: \.rawValue) { preset in
+                        Button {
+                            applyQualityPreset(preset)
+                        } label: {
+                            Label(preset.displayName, systemImage: preset.icon)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .tint(activePreset == preset ? .blue : .secondary)
+                    }
+                }
+                // What the presets actually set, so Simplified is not a black box.
+                HStack(spacing: 4) {
+                    if cache.usesFormulaIterations {
+                        Text("\(cache.quality.baseFractalIterations) iterations")
+                        Text(verbatim: "·")
+                    }
+                    Text("\(cache.quality.baseMaxRaySteps) ray steps")
+                    if activePreset == nil {
+                        Text(verbatim: "·")
+                        Text("Custom").foregroundStyle(.orange)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 10) {
+                    formulaIterationsSlider
+
+                    CompactValueSlider(
+                        title: "Max Ray Steps",
+                        value: Binding(
+                            get: { Float(cache.quality.baseMaxRaySteps) },
+                            set: {
+                                cache.quality.baseMaxRaySteps = Int($0)
+                                cache.push(\.baseMaxRaySteps, value: Int($0))
+                                appModel.animationManager?.markIterationBudgetUserOverridden()
+                            }
+                        ),
+                        range: ControlCatalog.maxRaySteps.range,
+                        step: 8,
+                        display: "\(cache.quality.baseMaxRaySteps)",
+                        tint: .cyan,
+                        onEditingChanged: { isEditing in
+                            guard !isEditing else { return }
+                            appModel.preparePipeline(
+                                iterations: cache.quality.baseFractalIterations,
+                                raySteps: cache.quality.baseMaxRaySteps
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private var budgetGoalPicker: some View {
+        Picker("Budget Goal", selection: Binding(
+            get: { qualityGoalPreference },
+            set: { newValue in
+                qualityGoalPreferenceRaw = newValue.rawValue
+            }
+        )) {
+            ForEach(QualityGoalPreference.allCases, id: \.rawValue) { goal in
+                Text(goal.displayName).tag(goal)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    private func applyQualityPreset(_ preset: QualityPreset) {
+        let values = preset.values(for: cache.fractalType)
+        if cache.usesFormulaIterations {
+            cache.quality.baseFractalIterations = values.fractalIterations
+            cache.push(\.baseFractalIterations, value: values.fractalIterations)
+        }
+        cache.quality.baseMaxRaySteps = values.raySteps
+        cache.push(\.baseMaxRaySteps, value: values.raySteps)
+        appModel.animationManager?.markIterationBudgetUserOverridden()
+        appModel.preparePipeline(iterations: cache.quality.baseFractalIterations, raySteps: values.raySteps)
     }
 
     private var formulaIterationsSlider: some View {
@@ -1369,27 +1326,31 @@ extension ContentView {
     /// raymarch input scale where supported.
     @ViewBuilder
     private func performanceQualityControls(explained: Bool) -> some View {
-        // Every control here reads the same way: left = faster, right = sharper.
+        // Every slider here runs from faster (left) to sharper (right).
         #if os(macOS) || os(iOS)
         // ── MetalFX (Mac/iOS): pick the path, then how many pixels to render. ──
         let mode = MetalFXModeSetting.shared.mode
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("MetalFX", systemImage: "wand.and.rays")
-                Spacer()
-                LiveUpscalerPathText()
-            }
-
-            Picker("MetalFX", selection: Binding(
-                get: { MetalFXModeSetting.shared.mode },
-                set: { MetalFXModeSetting.shared.mode = $0 }
-            )) {
-                ForEach(MetalFXModeSetting.Mode.available) { m in
-                    Text(m.title).tag(m)
+            // Label, path picker and what the renderer is actually using, on
+            // one line when they fit.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Label("MetalFX", systemImage: "wand.and.rays")
+                        .lineLimit(1)
+                        .fixedSize()
+                    metalFXModePicker
+                    Spacer(minLength: 4)
+                    LiveUpscalerPathText()
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Label("MetalFX", systemImage: "wand.and.rays")
+                        Spacer()
+                        LiveUpscalerPathText()
+                    }
+                    metalFXModePicker
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
 
             if explained {
                 Text(mode.help)
@@ -1399,10 +1360,15 @@ extension ContentView {
             }
 
             if mode != .off {
-                Toggle("Antialiasing", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { MetalFXModeSetting.shared.antialiases },
                     set: { MetalFXModeSetting.shared.antialiases = $0 }
-                ))
+                )) {
+                    Text("Antialiasing").font(.caption)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(.cyan)
                 if explained {
                     Text(mode == .temporal
                          ? "Smooths stair-stepped edges before a Spatial upscale. Temporal smooths edges itself, so this applies only while it falls back to a single-frame upscale."
@@ -1413,15 +1379,12 @@ extension ContentView {
                 }
             }
 
-            HStack {
+            // The slider shows its own value, so the label shares its row.
+            HStack(spacing: 8) {
                 Text("Render Scale")
-                Spacer()
-                Text(mode == .off ? "100%" : "\(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale))%")
-                    .fontWeight(.bold)
-                    .monospacedDigit()
-            }
-            HStack(spacing: 10) {
-                qualityEndLabel("Faster")
+                    .font(.caption)
+                    .lineLimit(1)
+                    .fixedSize()
                 ParameterSlider(value: Binding(
                     get: { cache.quality.resolutionScale },
                     set: { newValue in
@@ -1435,7 +1398,6 @@ extension ContentView {
                    notch: QualityConfig.halfResolutionScale,
                    dragSnap: QualityConfig.snapResolutionDrag)
                 .accessibilityLabel(Text("Render Scale"))
-                qualityEndLabel("Sharper")
             }
             .disabled(mode == .off)
             .opacity(mode == .off ? 0.45 : 1)
@@ -1473,7 +1435,6 @@ extension ContentView {
                         .monospacedDigit()
                 }
                 HStack(spacing: 10) {
-                    qualityEndLabel("Faster")
                     ParameterSlider(value: Binding(
                         get: { cache.quality.renderQuality },
                         set: { newValue in
@@ -1485,7 +1446,6 @@ extension ContentView {
                        display: Double(cache.quality.renderQuality).formatted(.percent.precision(.fractionLength(0))),
                        entry: .percent, allowsRangeOverride: false)
                     .accessibilityLabel(Text("Render Quality"))
-                    qualityEndLabel("Sharper")
                 }
             }
 
@@ -1531,7 +1491,6 @@ extension ContentView {
                 }
             }
             HStack(spacing: 10) {
-                qualityEndLabel("Faster")
                 ParameterSlider(value: Binding(
                     get: { Double(stopIndex) },
                     set: { newValue in
@@ -1542,7 +1501,6 @@ extension ContentView {
                 ), in: 0...Double(stops.count - 1), step: 1, showsValue: false)
                 .tint(.cyan)
                 .accessibilityLabel(Text("Upscaling"))
-                qualityEndLabel("Sharper")
             }
             if explained {
                 Text("Renders a fraction of the pixels and reconstructs the rest. Off renders every pixel.")
@@ -1563,6 +1521,21 @@ extension ContentView {
         #endif
     }
 
+    #if os(macOS) || os(iOS)
+    private var metalFXModePicker: some View {
+        Picker("MetalFX", selection: Binding(
+            get: { MetalFXModeSetting.shared.mode },
+            set: { MetalFXModeSetting.shared.mode = $0 }
+        )) {
+            ForEach(MetalFXModeSetting.Mode.available) { m in
+                Text(m.title).tag(m)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+    #endif
+
     /// Upscaling slider stops, left (fastest) to right (Off = every pixel).
     static let visionUpscaleStops: [Float] = [
         QualityConfig.visionUpscaleScale33,
@@ -1572,14 +1545,6 @@ extension ContentView {
         QualityConfig.visionUpscaleScale75,
         QualityConfig.visionUpscaleScaleOff,
     ]
-
-    private func qualityEndLabel(_ text: String) -> some View {
-        Text(text.localizedDisplay)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .fixedSize()
-    }
 
     private func setDetailScale(_ value: Float) {
         let clamped = max(0.05, min(20.0, value))

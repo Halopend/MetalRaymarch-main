@@ -1609,7 +1609,6 @@ struct KeyframeEditorView: View {
                                     summaryRow("Amount", value: musicConfig.fractalAudioAmount)
                                     summaryRow("Drop", value: musicConfig.fractalBeatPunch)
                                     summaryRow("Mappings", text: "\(musicConfig.musicReactiveMappings.count)")
-                                    summaryRow("Groups", text: "\(musicConfig.tripletMusicGains.count)")
                                 }
                             }
                         }
