@@ -155,6 +155,11 @@ actor Renderer {
     // user's slider (the ceiling) when it has headroom. Updated once per frame;
     // GPU times arrive from `recordFramePerf`, FPS is a secondary signal.
     var adaptiveRenderQuality = AdaptiveRenderQualityController()
+    // Auto Upscaling: the Upscaling stop as a gear under the governor's
+    // Render Quality throttle. Its `stop` is nil while it is off.
+    var autoUpscale = AutoUpscaleController()
+    // Last Auto Upscaling stop published to the Quality page (0 = off).
+    var publishedAutoUpscaleStop: Float = -1
     // Display frame interval, estimated from presentation-time deltas (the
     // compositor reports no refresh rate). Sets the governor's GPU budget.
     var displayFrameInterval = DisplayFrameIntervalEstimator()
@@ -801,16 +806,38 @@ actor Renderer {
         let renderQualityCeiling = appModel.renderSettings.adaptiveRenderQualityEnabled
             ? QualityConfig.visionMaxRenderQuality
             : appModel.renderSettings.renderQuality
-        let effectiveRenderQuality = adaptiveRenderQuality.update(
+        let governorNow = CACurrentMediaTime()
+        var effectiveRenderQuality = adaptiveRenderQuality.update(
             smoothedFPS: smoothedFPS,
             ceiling: renderQualityCeiling,
             // No per-scene floor: every scene renders under the same adaptive
             // policy, so the governor floor is the constant global minimum.
             sceneFloor: QualityConfig.visionMinRenderQuality,
-            now: CACurrentMediaTime(),
+            now: governorNow,
             enabled: appModel.renderSettings.adaptiveRenderQualityEnabled,
             frameInterval: displayFrameInterval.interval
         )
+        // Auto Upscaling changes gear only after Render Quality has sat at
+        // one end of its range; a shift hands the governor the Render Quality
+        // to continue from. Settled before any upscale work reads the scale.
+        if let shift = autoUpscale.update(
+            enabled: autoUpscaleAllowed,
+            manualStop: appModel.renderSettings.visionUpscaleScale,
+            quality: effectiveRenderQuality,
+            ceiling: renderQualityCeiling,
+            gpuMs: adaptiveRenderQuality.filteredGPUMs,
+            budgetMs: AdaptiveRenderQualityLaw.gpuBudgetMs(
+                frameInterval: displayFrameInterval.interval ?? adaptiveRenderQuality.tuning.fallbackFrameInterval,
+                tuning: adaptiveRenderQuality.tuning),
+            now: governorNow
+        ) {
+            effectiveRenderQuality = adaptiveRenderQuality.rebase(
+                quality: shift.quality, ceiling: renderQualityCeiling, now: governorNow)
+            if RENDERER_DEBUG {
+                print("⚙️ Auto Upscaling → \(Int((shift.stop * 100).rounded()))%, Render Quality \(String(format: "%.2f", effectiveRenderQuality))")
+            }
+        }
+        publishAutoUpscaleStop(autoUpscale.stop)
         applyRenderQualityIfNeeded(renderQuality: effectiveRenderQuality)
         frameBreakdown.renderQuality = effectiveRenderQuality
 
@@ -1260,7 +1287,7 @@ actor Renderer {
         guard let pipeline = selectFragmentPipeline(for: frame.settings) else { return nil }
         let convolution: PreparedConvolution?
         let convolutionEffect = frame.settings.convolutionEffect
-        let upscale = appModel.renderSettings.resolvedVisionUpscaleScale()
+        let upscale = upscaleScaleForFrame()
         // With Upscaling below 100% the edge outline moves out of the scene,
         // so it is measured in display pixels instead of being enlarged with
         // the rendered image. The upscale's landing draws it for free (see

@@ -600,6 +600,7 @@ final class RenderSettings: @unchecked Sendable {
         #endif
         value.smartAdvanceEnabled = loadBool("smartAdvanceEnabled", default: QualityConfig.defaultSmartAdvanceEnabled)
         value.adaptiveRenderQualityEnabled = loadBool("adaptiveRenderQualityEnabled", default: QualityConfig.defaultAdaptiveRenderQualityEnabled)
+        value.adaptiveUpscaleEnabled = loadBool("adaptiveUpscaleEnabled", default: QualityConfig.defaultAdaptiveUpscaleEnabled)
         value.coneMarchStrength = ControlCatalog.coneMarchStrength.clamp(
             loadFloat("coneMarchStrength", default: QualityConfig.defaultConeMarchStrength)
         )  // 0 = off; defaults to 84%, with an extended range up to 200%

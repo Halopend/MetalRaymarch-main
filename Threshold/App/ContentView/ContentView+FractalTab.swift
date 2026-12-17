@@ -1554,14 +1554,41 @@ extension ContentView {
             #if !targetEnvironment(simulator)
             let stops = Self.visionUpscaleStops
             let stopIndex = stops.firstIndex(of: QualityConfig.nearestVisionUpscaleScaleOption(cache.quality.visionUpscaleScale)) ?? stops.count - 1
+            // Auto Upscaling works under Auto Quality: the governor's Render
+            // Quality is the throttle, the Upscaling stop the gear.
+            let autoUpscaling = cache.quality.adaptiveRenderQualityEnabled && cache.quality.adaptiveUpscaleEnabled
             HStack {
                 Text("Upscaling")
                 Spacer()
-                Text(stops[stopIndex] >= QualityConfig.visionUpscaleScaleOff ? "Off" : "\(Int((stops[stopIndex] * 100).rounded()))%")
+                Text(autoUpscaling ? String(localized: "Auto") : (stops[stopIndex] >= QualityConfig.visionUpscaleScaleOff ? String(localized: "Off") : Double(stops[stopIndex]).formatted(.percent.precision(.fractionLength(0)))))
                     .fontWeight(.bold)
                     .monospacedDigit()
             }
             .padding(.top, 4)
+            if cache.quality.adaptiveRenderQualityEnabled {
+                Toggle(isOn: Binding(
+                    get: { cache.quality.adaptiveUpscaleEnabled },
+                    set: { v in
+                        cache.quality.adaptiveUpscaleEnabled = v
+                        cache.push(\.adaptiveUpscaleEnabled, value: v)
+                    }
+                )) {
+                    HStack {
+                        Text("Auto Upscaling")
+                        Spacer()
+                        if autoUpscaling {
+                            LiveUpscaleStopText()
+                        }
+                    }
+                }
+                .tint(.cyan)
+                if explained {
+                    Text("Changes the upscaling step when Auto Quality stays at one end of its range for a few seconds. Starts from the step below.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             HStack(spacing: 10) {
                 qualityEndLabel("Faster")
                 ParameterSlider(value: Binding(
@@ -1632,6 +1659,19 @@ private struct LiveUpscalerPathText: View {
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             .help("What the renderer is using right now.")
+    }
+}
+
+/// Upscaling step Auto Upscaling is using, isolated like
+/// `LiveRenderQualityText`.
+private struct LiveUpscaleStopText: View {
+    @Environment(AppModel.self) private var appModel
+
+    var body: some View {
+        let stop = appModel.renderMetrics.upscaleScale
+        Text(stop <= 0 ? "" : (stop >= QualityConfig.visionUpscaleScaleOff ? String(localized: "now Off") : String(localized: "now \(Double(stop).formatted(.percent.precision(.fractionLength(0))))")))
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
     }
 }
 

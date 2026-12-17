@@ -295,9 +295,10 @@ extension Renderer {
     /// an output filter is active, depth always in the drawable.
     func prepareUpscaleFrame(drawable: LayerRenderer.Drawable, slot: Int,
                              colorOverride: MTLTexture?) -> FoveatedUpscaleDriver.Frame? {
-        // The stored setting, or THRESHOLD_VISION_UPSCALE when it is set;
-        // off, whatever either says, while a benchmark sweep runs.
-        let scale = appModel.renderSettings.resolvedVisionUpscaleScale()
+        // Auto Upscaling's gear while it runs; otherwise the stored setting,
+        // or THRESHOLD_VISION_UPSCALE when it is set; off, whatever either
+        // says, while a benchmark sweep runs.
+        let scale = upscaleScaleForFrame()
         guard FoveatedUpscale.engages(scale),
               let color = drawable.colorTextures.first, let depth = drawable.depthTextures.first else {
             foveatedUpscale.turnOff()
@@ -327,6 +328,38 @@ extension Renderer {
         return foveatedUpscale.prepare(inputs: inputs, slot: slot,
                                        matrices: Array(matrices.prefix(inputs.viewCount)),
                                        destinations: destinations)
+    }
+
+    /// Auto Upscaling may pick the stop: Auto Quality and Auto Upscaling are
+    /// on, the upscale exists on this device, and neither a benchmark sweep
+    /// nor THRESHOLD_VISION_UPSCALE has fixed the scale.
+    var autoUpscaleAllowed: Bool {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        let settings = appModel.renderSettings
+        return settings.adaptiveRenderQualityEnabled && settings.adaptiveUpscaleEnabled
+            && !settings.visionUpscaleForcedOff && QualityConfig.visionUpscaleOverrideScale() == nil
+            && layerRenderer.configuration.layout == .layered
+        #endif
+    }
+
+    /// The Upscaling scale this frame is drawn with: Auto Upscaling's stop
+    /// while it runs (`autoUpscale.update` runs first in the frame),
+    /// otherwise `resolvedVisionUpscaleScale()`.
+    func upscaleScaleForFrame() -> Float {
+        autoUpscale.stop ?? appModel.renderSettings.resolvedVisionUpscaleScale()
+    }
+
+    /// The live Auto Upscaling stop for the Quality page (0 while it is off);
+    /// only hops to the main actor on a change.
+    func publishAutoUpscaleStop(_ stop: Float?) {
+        let value = stop ?? 0
+        guard publishedAutoUpscaleStop != value else { return }
+        publishedAutoUpscaleStop = value
+        Task { @MainActor [weak appModel] in
+            appModel?.renderMetrics.upscaleScale = value
+        }
     }
 
     /// "Spatial", "Basic" or "Direct" in the render diagnostics, as the Mac

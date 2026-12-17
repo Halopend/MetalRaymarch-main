@@ -380,6 +380,22 @@ struct AdaptiveRenderQualityController {
         arrivalGPUMs = nil
     }
 
+    /// Continue from `quality` (clamped into the floor and `ceiling`), for
+    /// Auto Upscaling: a gear change raises Render Quality to keep the
+    /// raymarched pixel count, and changes what a frame costs at any quality.
+    /// The cost model is dropped and the cooldown restarts, so the next
+    /// decision waits for samples taken at the new gear.
+    @discardableResult
+    mutating func rebase(quality: Float, ceiling: Float, now: CFTimeInterval) -> Float {
+        let ceiling = QualityConfig.clampedVisionRenderQuality(ceiling)
+        let value = quality.isFinite ? quality : ceiling
+        let applied = min(ceiling, max(QualityConfig.visionMinRenderQuality, value))
+        effective = applied
+        resetCostModel()
+        if now.isFinite { lastAdjust = now }
+        return applied
+    }
+
     /// Call for frames that present no scene (loading frames): drops the
     /// samples and restarts the cooldowns, so nothing is decided from a
     /// smoothed FPS that is not being updated.

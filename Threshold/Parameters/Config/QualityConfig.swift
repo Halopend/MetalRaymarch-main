@@ -240,6 +240,10 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// First-launch Auto Quality (the FPS-holding render-quality governor).
     static let defaultAdaptiveRenderQualityEnabled = false
 
+    /// First-launch Auto Upscaling (the Upscaling gearbox that works under
+    /// Auto Quality; see `AutoUpscaleController`).
+    static let defaultAdaptiveUpscaleEnabled = false
+
     /// First-launch Smart Advance: on for every platform. A saved choice
     /// (including turning it off) still wins over this default.
     static let defaultSmartAdvanceEnabled = true
@@ -546,6 +550,11 @@ struct DeviceQualityValues: Equatable, Sendable {
     // `AdaptiveRenderQualityController`.
     var adaptiveRenderQualityEnabled: Bool = QualityConfig.defaultAdaptiveRenderQualityEnabled
 
+    // Vision Pro: while Auto Quality runs, also pick the Upscaling stop
+    // (a gear under the governor's Render Quality throttle). The stored
+    // `visionUpscaleScale` is the first gear. See `AutoUpscaleController`.
+    var adaptiveUpscaleEnabled: Bool = QualityConfig.defaultAdaptiveUpscaleEnabled
+
     var bakeStableShaderParameters: Bool = true
 
     // Smart advance: grazing-aware lead-ahead sphere tracing. It replaces fixed
@@ -589,6 +598,7 @@ struct DeviceQualityValues: Equatable, Sendable {
         ConfigField("tileSize", \.tileSize),
         ConfigField("visionUpscaleScale", \.visionUpscaleScale),
         ConfigField("adaptiveRenderQualityEnabled", \.adaptiveRenderQualityEnabled),
+        ConfigField("adaptiveUpscaleEnabled", \.adaptiveUpscaleEnabled),
         ConfigField("bakeStableShaderParameters", \.bakeStableShaderParameters),
         ConfigField("smartAdvanceEnabled", \.smartAdvanceEnabled),
         ConfigField("coneMarchStrength", \.coneMarchStrength),

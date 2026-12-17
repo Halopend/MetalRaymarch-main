@@ -46,6 +46,8 @@ final class RenderMetrics {
     var drawableWidth: Int = 0
     var drawableHeight: Int = 0
     var renderQuality: Float = 0      // current target, driven by the resolution slider
+    /// Vision Pro Upscaling stop Auto Upscaling is using (0 while it is off).
+    var upscaleScale: Float = 0
     var foveationEnabled: Bool = false
     var renderPath: String = "—"
     /// Active Mac presentation path. Updated only when the renderer switches
