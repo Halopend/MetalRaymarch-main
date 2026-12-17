@@ -83,7 +83,7 @@ struct FormulaEditorWindowView: View {
             guard model == nil else { return }
             let editor = FormulaEditorModel(
                 library: appModel.formulaLibrary,
-                compileHandler: { [weak appModel] draft in
+                compileHandler: { [weak appModel = appModel] draft in
                     guard let appModel else { return .rendererUnavailable }
                     let outcome = await appModel.installEmbeddedFormulaForLiveEdit(draft)
                     if case .ready = outcome {
@@ -91,7 +91,7 @@ struct FormulaEditorWindowView: View {
                     }
                     return outcome
                 },
-                definitionChangedHandler: { [weak appModel] draft in
+                definitionChangedHandler: { [weak appModel = appModel] draft in
                     if draft.effectKind == .fractal { appModel?.controlStateStore.noteCustomFormulaDefinitionChanged(draft) }
                 }
             )
