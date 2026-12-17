@@ -126,7 +126,7 @@ struct ViewMovementPad: View {
 struct FocusedViewControl<Control: View, Details: View, Readout: View>: View {
     @Environment(\.parameterSliderPreview) private var preview
     @State private var controlID = UUID()
-    private var placement = HandedControlPlacement()
+    var placement = HandedControlPlacement()
     #if os(visionOS)
     @AppStorage(VisionSliderFocusSettings.defaultsKey) private var fadeEnabled = VisionSliderFocusSettings.defaultValue
     #else

@@ -357,7 +357,8 @@ struct FractalGridView: View {
                                 var shared = preset
                                 shared.rating = 0
                                 shared.categoryPath = nil
-                                shareScene { PresetManager.exportPresetFile(shared) }
+                                let cleanCopy = shared
+                                shareScene { PresetManager.exportPresetFile(cleanCopy) }
                             },
                             revealURL: storedFileURLs[preset.id],
                             tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
@@ -439,7 +440,8 @@ struct FractalGridView: View {
                             onShare: {
                                 var shared = scene
                                 shared.categoryPath = nil
-                                shareScene { AnimationManager.exportSceneFile(shared) }
+                                let cleanCopy = shared
+                                shareScene { AnimationManager.exportSceneFile(cleanCopy) }
                             },
                             tagTarget: animationManager == nil ? nil : .animation(scene.id)
                         ) {

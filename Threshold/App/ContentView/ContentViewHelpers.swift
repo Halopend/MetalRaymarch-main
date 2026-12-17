@@ -70,7 +70,7 @@ struct HandedControlPlacement: DynamicProperty {
 
 /// Swap only the columns. Preserve text direction and drag coordinates inside them.
 struct HandedControlRow<Control: View, Details: View>: View {
-    private var placement = HandedControlPlacement()
+    var placement = HandedControlPlacement()
     var alignment: VerticalAlignment = .center
     var spacing: CGFloat = 16
     @ViewBuilder let control: Control
