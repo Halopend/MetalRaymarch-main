@@ -194,9 +194,7 @@ If you feel we have missed a credit or you would like to add your own work to th
 This file is the fast orientation for a fresh clone. Deeper docs:
 [`Context/CUSTOM_SCENES.md`](Context/CUSTOM_SCENES.md) (custom-scene and embedded-DE guide) ·
 [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) (current data practices) ·
-[`CONTRIBUTING.md`](CONTRIBUTING.md) (full build/test guide) ·
-[`ROADMAP.md`](ROADMAP.md) (ordered active work) ·
-[`TECH_DEBT.md`](TECH_DEBT.md) + [`Context/TECH_DEBT_AUDIT_2026-07-07.md`](Context/TECH_DEBT_AUDIT_2026-07-07.md) (debt register) ·
+[`Context/CLEANUP_AUDIT.md`](Context/CLEANUP_AUDIT.md) (cleanup audit) ·
 [`Context/PERF_PUSH.md`](Context/PERF_PUSH.md) (perf backlog) · [`Context/`](Context/) (architecture).
 
 ## Requirements
