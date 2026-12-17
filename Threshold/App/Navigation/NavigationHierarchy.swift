@@ -74,6 +74,18 @@ struct NavigationHierarchy: Sendable {
         }
 
         var isBranch: Bool { !children.isEmpty }
+
+        /// The nodes from this one down to the one that targets `route`,
+        /// this node first; empty when `route` is not under this node. A
+        /// branch shares its first child's target, so the deepest match wins.
+        func path(to route: AppRoute, canonical: (AppRoute) -> AppRoute) -> [Node] {
+            for child in children {
+                let below = child.path(to: route, canonical: canonical)
+                if !below.isEmpty { return [self] + below }
+            }
+            if case .route(let candidate) = target, canonical(candidate) == route { return [self] }
+            return []
+        }
     }
 
     struct KeyboardTarget: Equatable, Sendable {
@@ -163,13 +175,32 @@ struct NavigationHierarchy: Sendable {
                 route: .shape(section)
             )
         }
-        let visualizations = VisualizationsRailSection.allCases.map { section in
-            leaf(
-                title: section.title,
-                systemImage: section.icon,
-                route: .look(section)
-            )
+        func lookLeaf(_ section: VisualizationsRailSection, title: String? = nil, systemImage: String? = nil) -> Node {
+            leaf(title: title ?? section.title, systemImage: systemImage ?? section.icon, route: .look(section))
         }
+        // A page with sub-pages is a branch: it opens its first sub-page and
+        // lists the rest beneath it, one level deeper, in every presentation.
+        func branch(id: String, title: String, systemImage: String, children: [Node]) -> Node {
+            Node(id: id, title: title, systemImage: systemImage, target: children[0].target,
+                 rootPlacement: .workspace, children: children)
+        }
+        let visualizations: [Node] = [
+            branch(id: "branch.look.color", title: VisualizationsRailSection.color.title,
+                   systemImage: VisualizationsRailSection.color.icon, children: [
+                lookLeaf(.color, title: String(localized: "Gradients"), systemImage: "paintbrush.fill"),
+                lookLeaf(.lighting),
+            ]),
+            lookLeaf(.mapping),
+            lookLeaf(.surface),
+            lookLeaf(.atmosphere),
+            lookLeaf(.grading),
+            branch(id: "branch.look.cycling", title: String(localized: "Cycling"),
+                   systemImage: VisualizationsRailSection.motion.icon, children: [
+                lookLeaf(.motion, systemImage: "arrow.triangle.2.circlepath"),
+                lookLeaf(.colorCycling, title: VisualizationsRailSection.color.title),
+            ]),
+            lookLeaf(.transition),
+        ]
         let music = availability.musicSections.map { section in
             leaf(
                 title: section.title,

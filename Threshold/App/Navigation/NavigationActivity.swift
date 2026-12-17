@@ -13,7 +13,7 @@ extension ControlStateStore {
             return safetyBubble.enabled
         case .route(.shape(.bounding)):
             return quality.boundingSphereSkipEnabled || quality.boundToSpaceEnabled
-        case .route(.look(.color)):
+        case .route(.look(.lighting)):
             return color.cellShadingEnabled || color.vignetteStrength > 0
                 || color.tonemapStrength > 0 || color.aoStrength > 0
         case .route(.look(.grading)):
@@ -23,7 +23,7 @@ extension ControlStateStore {
         case .route(.look(.atmosphere)):
             return lighting.glowEffect.enabled || lighting.bloomEffect.enabled
                 || lighting.fogEffect.enabled
-        case .route(.look(.motion)):
+        case .route(.look(.motion)), .route(.look(.colorCycling)):
             return activeDynamicEffectCount > 0
         case .route(.input(.reactive)):
             return audioReactive.fractalAudioReactiveEnabled

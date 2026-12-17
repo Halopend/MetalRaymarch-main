@@ -109,9 +109,13 @@ enum PerformanceRailSection: String, CaseIterable, Codable, Hashable, Sendable {
 
 enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     case color = "Color"
+    /// Lighting finish and colour grade; was a segmented panel inside Color.
+    case lighting = "Lighting"
     case mapping = "Mapping"
     case grading = "Grading"
     case motion = "Cycling"
+    /// Colour and light cycling; was the second half of Cycling.
+    case colorCycling = "Color Cycling"
     case surface = "Surface Effects"
     case atmosphere = "Atmosphere"
     case transition = "Transition"
@@ -119,7 +123,7 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
     case reactive = "Reactive"
 
     static let allCases: [VisualizationsRailSection] = [
-        .color, .mapping, .surface, .atmosphere, .grading, .motion, .transition,
+        .color, .lighting, .mapping, .surface, .atmosphere, .grading, .motion, .colorCycling, .transition,
     ]
 
     /// A safe destination when opening the top-level Look workspace. Older
@@ -138,6 +142,8 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
             return String(localized: "Post Processing")
         case .reactive:
             return String(localized: "Audio Reactive")
+        case .motion:
+            return String(localized: "Motion")
         default:
             return rawValue.localizedDisplay
         }
@@ -146,6 +152,8 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
     var icon: String {
         switch self {
         case .color: return "paintpalette.fill"
+        case .lighting: return "sun.max.fill"
+        case .colorCycling: return "circle.hexagongrid"
         case .mapping: return "target"
         case .grading: return "camera.filters"
         case .motion: return "sparkles"

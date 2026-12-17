@@ -23,25 +23,12 @@ extension ContentView {
     // ═══════════════════════════════════════════════════════════════════════════
     
     var coloringTabContent: some View {
-        @Bindable var navigation = appModel.navigationStore
-        return VStack(spacing: 0) {
-            if currentRoute == .look(.color) {
-                Picker("Color Controls", selection: $navigation.colorPanel) {
-                    ForEach(NavigationStore.ColorPanel.allCases, id: \.self) { panel in
-                        Text(panel.rawValue.localizedDisplay).tag(panel)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16).padding(.top, 8)
-            }
+        VStack(spacing: 0) {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 12) {
                     switch currentRoute {
-                    case .look(.color):
-                        switch navigation.colorPanel {
-                        case .gradients: coloringGradientContent
-                        case .lighting: coloringLightingContent
-                        }
+                    case .look(.color): coloringGradientContent
+                    case .look(.lighting): coloringLightingContent
                     case .look(.mapping): coloringMappingContent
                     case .look(.grading): coloringGradingContent
                     default: EmptyView()
@@ -49,7 +36,6 @@ extension ContentView {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
             }
-            .id(navigation.colorPanel)
         }
     }
     

@@ -240,15 +240,20 @@ final class ParameterPipeline: @unchecked Sendable {
         // UI and external inputs now use exactly the same layer history and
         // playback composition. The cache is a projection, never a second owner.
         apply(operation, settings: settings)
-        if let formulaID = ParameterTargetID.parseFormulaID(operation.targetID) {
-            var params = settings.formulaParams
+        if let formulaID = ParameterTargetID.parseFormulaID(operation.targetID),
+           formulaID.fractalType == settings.fractalType {
+            // Update only the edited parameter's slider. Copying the renderer's
+            // whole array (as this used to) snapped every OTHER slider to that
+            // instant's music-modulated value, so editing one control appeared
+            // to move the others, and a range bar's two ends drifted apart.
             // The slider follows the manual base, not base + music: otherwise
             // every drag step reads back the modulated value and the thumb
             // jumps (or pins at the range end) under a strong music mapping.
             // The derived-value ghost shows the modulated value instead.
-            if let live = liveValue(for: operation.targetID) {
-                FormulaCatalog.setParam(&params, index: formulaID.formulaIndex, value: live.base)
-            }
+            let value = liveValue(for: operation.targetID)?.base
+                ?? FormulaCatalog.getParam(settings.formulaParams, index: formulaID.formulaIndex)
+            var params = cache.formulaParams
+            FormulaCatalog.setParam(&params, index: formulaID.formulaIndex, value: value)
             cache.formulaParams = params
         }
     }

@@ -26,8 +26,114 @@ struct FormulaParamDescriptor: Codable, Identifiable, Sendable {
     /// order). Optional — names like "Mins.x" / "CSize X" / "OffsetX" are
     /// grouped automatically (see `FormulaTripletDetector`).
     var tripletGroup: String?
+    /// Explicit min/max tie: the param with `rangeRole` .lower and the one
+    /// with .upper in the same `rangeGroup` edit together on one range bar
+    /// (three of each make an XYZ box). Optional — "Min Radius"/"Max Radius",
+    /// "Mins.x"/"Maxs.x" and "Inner"/"Outer" names pair automatically (see
+    /// `FormulaRangeDetector`).
+    var rangeGroup: String?
+    var rangeRole: FormulaRangeRole?
     
     var id: String { "\(index)-\(name)" }
+}
+
+enum FormulaRangeRole: String, Codable, Sendable {
+    case lower = "min"
+    case upper = "max"
+}
+
+/// Finds min/max pairs in a formula's parameters, for the range-bar editor.
+///
+/// 1. Explicit: `rangeGroup` + `rangeRole` (pragma `rangeMin=Name` /
+///    `rangeMax=Name`), one or three params on each side.
+/// 2. Automatic: two params, or two XYZ triplets, whose names differ only by a
+///    min/max word — Min/Max, Mins/Maxs, Minimum/Maximum, Lower/Upper,
+///    Inner/Outer — at the start or end ("Min Radius", "Radius Max").
+enum FormulaRangeDetector {
+    struct Pair: Equatable {
+        let title: String
+        /// Formula param indexes: one, or three in x/y/z order.
+        let lower: [Int]
+        let upper: [Int]
+    }
+
+    private static let words: [(word: String, family: Int, role: FormulaRangeRole)] = [
+        ("minimum", 0, .lower), ("maximum", 0, .upper),
+        ("mins", 0, .lower), ("maxs", 0, .upper),
+        ("min", 0, .lower), ("max", 0, .upper),
+        ("lower", 1, .lower), ("upper", 1, .upper),
+        ("inner", 2, .lower), ("outer", 2, .upper),
+    ]
+    private static let separators: Set<Character> = [" ", ".", "_", "-", ":"]
+
+    /// ("Radius", family, role) for "Min Radius"; nil for names with no min/max word.
+    static func classify(_ name: String) -> (rest: String, family: Int, role: FormulaRangeRole)? {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        let lower = trimmed.lowercased()
+        for entry in words {
+            if lower.hasPrefix(entry.word) {
+                let rest = trimmed.dropFirst(entry.word.count)
+                // A word boundary must follow: "Min Radius", "MinRadius", "Mins".
+                if let next = rest.first, !(separators.contains(next) || next.isUppercase || next.isNumber) { continue }
+                return (String(rest).trimmingCharacters(in: CharacterSet(charactersIn: " ._-:")), entry.family, entry.role)
+            }
+            if lower.hasSuffix(entry.word), lower.count > entry.word.count {
+                let rest = trimmed.dropLast(entry.word.count)
+                guard let previous = rest.last, separators.contains(previous) || trimmed[rest.endIndex].isUppercase else { continue }
+                return (String(rest).trimmingCharacters(in: CharacterSet(charactersIn: " ._-:")), entry.family, entry.role)
+            }
+        }
+        return nil
+    }
+
+    static func pairs(in params: [FormulaParamDescriptor]) -> [Pair] {
+        let scalars = params.filter { !($0.isBool ?? false) && !($0.isHidden ?? false) }
+        var result: [Pair] = []
+        var used = Set<Int>()
+
+        // 1. Explicit.
+        var explicit: [String: (lower: [FormulaParamDescriptor], upper: [FormulaParamDescriptor])] = [:]
+        for p in scalars {
+            guard let group = p.rangeGroup?.trimmingCharacters(in: .whitespaces), !group.isEmpty,
+                  let role = p.rangeRole else { continue }
+            if role == .lower { explicit[group, default: ([], [])].lower.append(p) }
+            else { explicit[group, default: ([], [])].upper.append(p) }
+        }
+        func ordered(_ members: [FormulaParamDescriptor]) -> [Int] {
+            var byAxis: [Int: FormulaParamDescriptor] = [:]
+            for m in members { if let a = FormulaTripletDetector.axisSplit(m.name)?.axis, byAxis[a] == nil { byAxis[a] = m } }
+            if members.count == 3, byAxis.count == 3 { return [byAxis[0]!.index, byAxis[1]!.index, byAxis[2]!.index] }
+            return members.sorted { $0.index < $1.index }.map(\.index)
+        }
+        for (group, members) in explicit.sorted(by: { $0.key < $1.key })
+        where members.lower.count == members.upper.count && [1, 3].contains(members.lower.count) {
+            let pair = Pair(title: group, lower: ordered(members.lower), upper: ordered(members.upper))
+            result.append(pair)
+            used.formUnion(pair.lower + pair.upper)
+        }
+
+        // 2. Automatic: triplets pair with triplets, single params with single params.
+        let triplets = FormulaTripletDetector.triplets(in: scalars)
+        let inTriplet = Set(triplets.flatMap { [$0.x.index, $0.y.index, $0.z.index] })
+        var units: [(name: String, indexes: [Int])] = triplets.map { ($0.groupName, [$0.x.index, $0.y.index, $0.z.index]) }
+        units += scalars.filter { !inTriplet.contains($0.index) }.map { ($0.name, [$0.index]) }
+        units.removeAll { $0.indexes.contains(where: used.contains) }
+
+        var lowers: [String: (name: String, indexes: [Int], rest: String)] = [:]
+        var uppers: [String: (name: String, indexes: [Int], rest: String)] = [:]
+        for unit in units {
+            guard let (rest, family, role) = classify(unit.name) else { continue }
+            let key = "\(family)|\(unit.indexes.count)|\(rest.lowercased())"
+            if role == .lower { if lowers[key] == nil { lowers[key] = (unit.name, unit.indexes, rest) } }
+            else if uppers[key] == nil { uppers[key] = (unit.name, unit.indexes, rest) }
+        }
+        for (key, low) in lowers.sorted(by: { $0.value.indexes[0] < $1.value.indexes[0] }) {
+            guard let high = uppers[key] else { continue }
+            let title = low.rest.isEmpty ? "\(low.name) – \(high.name)" : low.rest
+            result.append(Pair(title: title, lower: low.indexes, upper: high.indexes))
+        }
+        return result
+    }
 }
 
 /// Finds the XYZ triplets in a formula's parameters — the single source for

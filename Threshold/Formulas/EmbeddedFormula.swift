@@ -507,7 +507,9 @@ extension EmbeddedFormula {
                 step: param.step,
                 isBool: param.isBool,
                 isHidden: param.isHidden,
-                tripletGroup: param.tripletGroup
+                tripletGroup: param.tripletGroup,
+                rangeGroup: param.rangeGroup,
+                rangeRole: param.rangeRole
             )
         }
         if type == .mandelbox {

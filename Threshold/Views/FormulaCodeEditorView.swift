@@ -514,7 +514,7 @@ private struct FormulaEditorContent: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Parameters", systemImage: "slider.horizontal.3")
                     .font(.headline)
-                Text(model.effectKind == .surface ? "Declared by // @param pragmas. Controls update after a successful compile; values then drive the surface immediately." : "Declared by // @param pragmas; sliders regenerate as you type. Values drive the running shader immediately.")
+                Text(model.effectKind == .surface ? "Declared by // @param pragmas. Controls update after a successful compile; values then drive the surface immediately." : "Declared by // @param pragmas; sliders regenerate as you type. Values drive the running shader immediately. Add rangeMin=Name to one param and rangeMax=Name to another to edit them as one min/max range bar.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                 if model.effectKind == .surface {

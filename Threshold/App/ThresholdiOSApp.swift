@@ -744,12 +744,16 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
             ? sidebar.hierarchy.root(for: store.currentRoute)
                 ?? sidebar.hierarchy.workspaceRoots.first
             : nil
-        let openChild = openRoot?.children.first { child in
-            if child.id == sidebar.selectedLibraryNodeID { return true }
-            guard case .route(let route) = child.target else { return false }
-            return store.canonical(route) == store.currentRoute
-        }
-        let openPath = [openRoot, openChild].compactMap { $0 }
+        // Down to the open page, however deep it is nested.
+        let openPath: [NavigationHierarchy.Node] = openRoot.map { root in
+            if let library = root.children.first(where: { $0.id == sidebar.selectedLibraryNodeID }) {
+                return [root, library]
+            }
+            let below = root.children.lazy
+                .map { $0.path(to: store.currentRoute, canonical: store.canonical) }
+                .first { !$0.isEmpty } ?? []
+            return [root] + below
+        } ?? []
 
         HandedControlRow(alignment: .bottom, spacing: 0) {
             HierarchyRail(

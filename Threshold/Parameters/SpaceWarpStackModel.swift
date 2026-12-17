@@ -128,6 +128,34 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         return value
     }
     var params: [WarpParamSpec] { descriptor.params }
+    /// Two params that are the ends of one range ("Min Radius"/"Max Radius",
+    /// "Inner Radius"/"Outer Radius"), edited together on a range bar.
+    var rangePair: (lower: WarpParamSpec, upper: WarpParamSpec, title: String)? {
+        for low in params {
+            guard let (rest, family, role) = FormulaRangeDetector.classify(low.label), role == .lower else { continue }
+            if let high = params.first(where: { candidate in
+                guard let other = FormulaRangeDetector.classify(candidate.label) else { return false }
+                return other.role == .upper && other.family == family && other.rest.lowercased() == rest.lowercased()
+            }) {
+                return (low, high, rest.isEmpty ? low.label : rest)
+            }
+        }
+        return nil
+    }
+
+    /// The axis is a direction (not an offset, size or point), edited by
+    /// turning it about X, Y and Z on three rings.
+    var axisIsDirection: Bool {
+        usesAxis && descriptor.axisLabel == "Axis" && axisRange == -1.0...1.0
+    }
+
+    /// The Amount is a turn in degrees, edited on an angle ring.
+    var amountIsAngle: Bool {
+        switch self {
+        case .rotate, .vortex, .spiralRepeat, .helicalRepeat: return true
+        default: return amountLabel.contains("°")
+        }
+    }
     var toggle: WarpToggleSpec? { descriptor.toggle }
     var sourceAngle: WarpAngleSpec? { descriptor.sourceAngle }
     var tagline: String { descriptor.tagline.localizedDisplay }
@@ -300,6 +328,8 @@ struct WarpParamSpec: Identifiable {
     let range: ClosedRange<Float>
     let defaultValue: Float
     var id: Int { slot }
+    /// Degrees, edited on an angle ring ("Rotation (°)", "Phase (°)").
+    var isAngle: Bool { label.contains("°") }
     var field: SpaceWarpField {
         switch slot {
         case 1: return .param1

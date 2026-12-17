@@ -263,6 +263,20 @@ struct ContentView: View {
         navigationHierarchy.children(ofWorkspace: activeWorkspaceRoot)
     }
 
+    /// The workspace's nodes from its section down to the open page.
+    private var activeNavigationPath: [NavigationHierarchy.Node] {
+        let store = appModel.navigationStore
+        return activeWorkspaceNavigationNodes.lazy
+            .map { $0.path(to: store.currentRoute, canonical: store.canonical) }
+            .first { !$0.isEmpty } ?? []
+    }
+
+    /// The sub-page rows to show under the section bar: the children of each
+    /// open branch, outermost first. Empty when the open page isn't nested.
+    private var activeSubsectionLevels: [[NavigationHierarchy.Node]] {
+        activeNavigationPath.filter(\.isBranch).map(\.children)
+    }
+
     private var activeMusicPermutationCount: Int {
         guard cache.audioReactive.fractalAudioReactiveEnabled else { return 0 }
         return cache.audioReactive.musicReactiveMappings.count
@@ -628,7 +642,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var menuSurfaceBackground: some View {
-        if usesSliderFocusPresentation || panelBackground.mode == .custom {
+        if usesSliderFocusPresentation || panelBackground.replacesSystemSurface {
             // The host panel (or visionOS glass) owns the continuous background,
             // so slider focus can fade the entire surface together.
             Color.clear
@@ -653,7 +667,6 @@ struct ContentView: View {
         }
     }
 
-    @State var cyclingShowsMotion = true
     @State var orbitAngularSpeed: Float = 0.15
     @State var orbitRandomWander: Float = 0.5
     @State var orbitBeatReactive = false
@@ -925,6 +938,8 @@ struct ContentView: View {
 
             compactSectionBar
 
+            subsectionRows
+
             Divider()
 
             contentPanel
@@ -953,6 +968,9 @@ struct ContentView: View {
                 if activeWorkspaceRoot == .explore {
                     phoneExploreTabs
                 } else {
+                    subsectionRows
+                        .padding(.horizontal, 8)
+                        .padding(.top, 6)
                     phoneSectionTabs
                 }
                 Divider()
@@ -996,6 +1014,36 @@ struct ContentView: View {
             .padding(.vertical, 4)
             }
         })
+    }
+
+    /// One row per open branch: the sub-pages of the open section (and of
+    /// any open sub-page below it), under the section bar.
+    @ViewBuilder
+    private var subsectionRows: some View {
+        let levels = activeSubsectionLevels
+        if !levels.isEmpty {
+            VStack(spacing: 6) {
+                ForEach(Array(levels.enumerated()), id: \.offset) { _, nodes in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.turn.down.right")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                            ForEach(nodes) { node in
+                                compactSectionButton(
+                                    title: node.title,
+                                    systemImage: node.systemImage,
+                                    isSelected: isNavigationNodeSelected(node),
+                                    isActive: cache.showsActivityDot(for: node.target)
+                                ) { activateNavigationNode(node) }
+                            }
+                        }
+                        .padding(.horizontal, 2)
+                    }
+                }
+            }
+        }
     }
 
     private var phoneSectionTabs: some View {
@@ -1533,7 +1581,7 @@ struct ContentView: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(panelBackground.customColor ?? (colorScheme == .dark ? Color.black.opacity(0.82) : Color.white.opacity(0.72)))
+                .fill(panelBackground.chromeFill ?? (colorScheme == .dark ? Color.black.opacity(0.82) : Color.white.opacity(0.72)))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -1544,7 +1592,7 @@ struct ContentView: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(panelBackground.customColor ?? Color(nsColor: .windowBackgroundColor))
+            .background(panelBackground.chromeFill ?? Color(nsColor: .windowBackgroundColor))
             .overlay(alignment: .bottom) {
                 Divider()
             }
@@ -1561,14 +1609,7 @@ struct ContentView: View {
                         exploreLibraryRail
                     } else {
                         ForEach(activeWorkspaceNavigationNodes) { node in
-                            railButton(
-                                title: node.title,
-                                systemImage: node.systemImage,
-                                isSelected: isNavigationNodeSelected(node),
-                                pinControl: pinnedRailControl(for: node.target)
-                            ) {
-                                activateNavigationNode(node)
-                            }
+                            railBranch(node, depth: 0)
                         }
                     }
                 }
@@ -1784,17 +1825,53 @@ struct ContentView: View {
         }
     }
 
+    /// A rail entry and, while it is open, its sub-pages indented beneath it.
+    private func railBranch(_ node: NavigationHierarchy.Node, depth: Int) -> AnyView {
+        let isOpen = node.isBranch && isNavigationNodeSelected(node)
+        return AnyView(VStack(spacing: 6) {
+            railButton(
+                title: node.title,
+                systemImage: node.systemImage,
+                // An open branch is a heading; its open sub-page is the selection.
+                isSelected: !node.isBranch && isNavigationNodeSelected(node),
+                pinControl: node.isBranch ? nil : pinnedRailControl(for: node.target),
+                disclosure: node.isBranch ? isOpen : nil,
+                // Nested rows are narrower; the indent rule stands in for the icon.
+                showsIcon: depth == 0
+            ) {
+                activateNavigationNode(node)
+            }
+            if isOpen {
+                VStack(spacing: 6) {
+                    ForEach(node.children) { child in
+                        railBranch(child, depth: depth + 1)
+                    }
+                }
+                .padding(.leading, 8)
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.secondary.opacity(0.25))
+                        .frame(width: 2)
+                        .padding(.leading, 2)
+                        .padding(.vertical, 6)
+                }
+            }
+        })
+    }
+
     @ViewBuilder
-    private func railButton(title: String, systemImage: String, isSelected: Bool, emphasis: Color? = nil, pinControl: AppRoute? = nil, action: @escaping () -> Void) -> some View {
+    private func railButton(title: String, systemImage: String, isSelected: Bool, emphasis: Color? = nil, pinControl: AppRoute? = nil, disclosure: Bool? = nil, showsIcon: Bool = true, action: @escaping () -> Void) -> some View {
         let isPinned = pinControl.map { pinnedRailControls.contains($0) } ?? false
         let isActive = cache.showsActivityDot(for: pinControl.map(AppNavigationTarget.route))
 
         HStack(spacing: 2) {
             Button(action: action) {
                 HStack(spacing: 10) {
-                    Image(systemName: systemImage)
-                        .font(.system(size: IconSize.medium, weight: .semibold))
-                        .frame(width: 18)
+                    if showsIcon {
+                        Image(systemName: systemImage)
+                            .font(.system(size: IconSize.medium, weight: .semibold))
+                            .frame(width: 18)
+                    }
 
                     Text(title.localizedDisplay)
                         .font(.footnote.weight(.semibold))
@@ -1804,6 +1881,14 @@ struct ContentView: View {
                     if isActive {
                         Spacer(minLength: 0)
                         NavigationActivityDot()
+                    }
+                    if let disclosure {
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: IconSize.small, weight: .bold))
+                            .rotationEffect(.degrees(disclosure ? 90 : 0))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
                     }
                 }
                 .padding(.leading, 10)
@@ -1933,6 +2018,9 @@ struct ContentView: View {
     }
 
     private func isNavigationNodeSelected(_ node: NavigationHierarchy.Node) -> Bool {
+        if node.isBranch {
+            return activeNavigationPath.contains { $0.id == node.id }
+        }
         switch node.target {
         case .workspace(let root):
             return isPrimaryWorkspaceSelection && activeWorkspaceRoot == root
@@ -2029,9 +2117,9 @@ struct ContentView: View {
                 parameterTabContent
             case .animationLibrary:
                 animateTabContent
-            case .look(.color), .look(.mapping), .look(.grading):
+            case .look(.color), .look(.lighting), .look(.mapping), .look(.grading):
                 coloringTabContent
-            case .look(.motion), .look(.surface), .look(.atmosphere):
+            case .look(.motion), .look(.colorCycling), .look(.surface), .look(.atmosphere):
                 effectsTabContent
             case .input, .look(.reactive):
                 MusicTabContent(cache: cache,

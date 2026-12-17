@@ -211,8 +211,41 @@ struct MusicTabContent: View {
         }
     }
 
+    private var hasEnabledMappings: Bool {
+        cache.audioReactive.musicReactiveMappings.contains(where: \.isEnabled)
+    }
+
+    /// Audio is arriving, but nothing turns it into motion: React is off (a
+    /// scene loaded with it off, or the microphone started at launch), or no
+    /// mapping is enabled.
+    @ViewBuilder
+    private var idleInputNotice: some View {
+        let isLive = audioHub.sourceDescriptors.contains { $0.kind == .capture && $0.isActive }
+        let reacts = cache.audioReactive.fractalAudioReactiveEnabled
+        if isLive, !reacts || !hasEnabledMappings {
+            HStack(spacing: 10) {
+                Image(systemName: "waveform.badge.exclamationmark")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                Text(reacts ? "Audio is coming in, but no control is mapped to it."
+                            : "Audio is coming in, but React is off for this scene.")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(reacts ? "Add Default Mix" : "Turn On") {
+                    if reacts { applyPreset(.electronic) } else { reactToMusicBinding.wrappedValue = true }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.12)))
+        }
+    }
+
     private var inputReactivePage: some View {
         VStack(spacing: 10) {
+            idleInputNotice
             if !isIPhone {
                 visualizationHeaderSection
                 // Pinned on larger layouts so every mapping stays one tap away
@@ -367,6 +400,9 @@ struct MusicTabContent: View {
                 if isOn {
                     cache.display.lightingMode = .audioReactive
                     cache.push(\.lightingMode, value: .audioReactive)
+                    // React with nothing mapped looks broken: the meters move
+                    // and the fractal doesn't. Start from the default mix.
+                    if !hasEnabledMappings { applyPreset(.electronic) }
                 }
             }
         )
@@ -1394,25 +1430,18 @@ struct MusicTabContent: View {
                                 }
 
                                 if canEditMappingTarget(mapping.target) {
-                                    Picker("Source", selection: Binding(
-                                        get: { mappingAt(index)?.source ?? .composite },
-                                        set: { newValue in updateMapping(index) { $0.source = newValue } }
-                                    )) {
-                                        ForEach(sourceOptions(for: mappingAt(index)), id: \.self) { source in
-                                            Text(source.displayName).tag(source)
+                                    // Side by side when the card is wide enough for
+                                    // both at their natural width; stacked otherwise.
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(spacing: 8) {
+                                            mappingSourcePicker(index)
+                                            mappingCurvePicker(index)
+                                        }
+                                        VStack(spacing: 4) {
+                                            mappingSourcePicker(index)
+                                            mappingCurvePicker(index)
                                         }
                                     }
-                                    .pickerStyle(.segmented)
-
-                                    Picker("Curve", selection: Binding(
-                                        get: { mappingAt(index)?.responseCurve ?? .drift },
-                                        set: { newValue in updateMapping(index) { $0.responseCurve = newValue } }
-                                    )) {
-                                        ForEach(ResponseCurve.pickerCases, id: \.self) { curve in
-                                            Label(curve.displayName, systemImage: curve.icon).tag(curve)
-                                        }
-                                    }
-                                    .pickerStyle(.segmented)
 
                                     if (mappingAt(index)?.responseCurve ?? .drift) == .hybrid {
                                         sliderRow(label: "Living", value: Binding(
@@ -1936,6 +1965,30 @@ struct MusicTabContent: View {
     }
 
     // MARK: - Helpers
+
+    private func mappingSourcePicker(_ index: Int) -> some View {
+        Picker("Source", selection: Binding(
+            get: { mappingAt(index)?.source ?? .composite },
+            set: { newValue in updateMapping(index) { $0.source = newValue } }
+        )) {
+            ForEach(sourceOptions(for: mappingAt(index)), id: \.self) { source in
+                Text(source.displayName).tag(source)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    private func mappingCurvePicker(_ index: Int) -> some View {
+        Picker("Curve", selection: Binding(
+            get: { mappingAt(index)?.responseCurve ?? .drift },
+            set: { newValue in updateMapping(index) { $0.responseCurve = newValue } }
+        )) {
+            ForEach(ResponseCurve.pickerCases, id: \.self) { curve in
+                Label(curve.displayName, systemImage: curve.icon).tag(curve)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
 
     private func sliderRow(label: String, value: Binding<Float>, range: ClosedRange<Float>,
                            showsFlashingWarning: Bool = false, display: String? = nil,

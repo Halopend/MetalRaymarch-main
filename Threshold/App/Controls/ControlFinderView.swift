@@ -45,7 +45,6 @@ struct ControlFinderDestination: Identifiable {
     let searchKeywords: [String]
     let requiredCapabilities: PlatformCapability
     let target: AppNavigationTarget
-    let colorPanel: NavigationStore.ColorPanel?
 
     var path: String { pathComponents.joined(separator: " › ") }
 
@@ -58,8 +57,7 @@ struct ControlFinderDestination: Identifiable {
         icon: String,
         searchKeywords: [String] = [],
         requiredCapabilities: PlatformCapability = [],
-        target: AppNavigationTarget,
-        colorPanel: NavigationStore.ColorPanel? = nil
+        target: AppNavigationTarget
     ) {
         self.id = id ?? target.stableID
         self.title = title.localizedDisplay
@@ -70,12 +68,10 @@ struct ControlFinderDestination: Identifiable {
         self.searchKeywords = searchKeywords
         self.requiredCapabilities = requiredCapabilities
         self.target = target
-        self.colorPanel = colorPanel
     }
 
     @MainActor
     func activate(in navigation: NavigationStore) -> AppCommand? {
-        if let colorPanel { navigation.colorPanel = colorPanel }
         return navigation.activate(target)
     }
 
@@ -179,17 +175,11 @@ struct ControlFinderDestination: Identifiable {
             description: String(localized: "Choose, save, and edit gradient colors."),
             keywords: ["gradient", "palette", "colour", "color stops", "preset"]
         ),
-        ControlFinderDestination(
-            id: "look.Color.lighting",
-            title: "Lighting",
-            category: .look,
-            pathComponents: [WorkspaceRoot.look.displayName, VisualizationsRailSection.color.title, "Lighting"],
+        destination(
+            VisualizationsRailSection.lighting,
             description: String(localized: "Adjust contrast, color grading, shading, and tonemapping."),
-            icon: "sun.max",
-            searchKeywords: ["grade", "contrast", "saturation", "gamma", "midtone curve", "vibrance", "shadows",
-                             "highlights", "softness", "toon", "cell shading", "ambient occlusion", "filmic", "tonemap", "vignette"],
-            target: .route(.look(.color)),
-            colorPanel: .lighting
+            keywords: ["grade", "contrast", "saturation", "gamma", "midtone curve", "vibrance", "shadows",
+                       "highlights", "softness", "toon", "cell shading", "ambient occlusion", "filmic", "tonemap", "vignette"]
         ),
         destination(
             VisualizationsRailSection.mapping,
@@ -203,8 +193,13 @@ struct ControlFinderDestination: Identifiable {
         ),
         destination(
             VisualizationsRailSection.motion,
-            description: String(localized: "Animate color with cycling, pulse, hue, rail, and formula-specific effects."),
-            keywords: ["dynamic color", "cycling", "hue rotation", "pulse", "gradient cycle", "linear rail"]
+            description: String(localized: "Animate the view with auto rotation, the linear rail, and formula-specific motion."),
+            keywords: ["cycling", "motion", "auto rotation", "orbit", "linear rail", "polar rotation"]
+        ),
+        destination(
+            VisualizationsRailSection.colorCycling,
+            description: String(localized: "Cycle colour with gradient cycling, hue rotation, and pulse."),
+            keywords: ["dynamic color", "cycling", "hue rotation", "pulse", "gradient cycle", "color shift"]
         ),
         destination(
             VisualizationsRailSection.surface,
@@ -341,18 +336,16 @@ struct ControlFinderDestination: Identifiable {
             metadata = (descriptor.name, descriptor.icon, .command(descriptor.command))
         }
 
-        let colorPanel: NavigationStore.ColorPanel? = route == .look(.color) ? .lighting : nil
         return ControlFinderDestination(
             id: "control.\(semantic.id.rawValue)",
             title: metadata.name,
             category: category(for: route),
-            pathComponents: [route.workspaceRoot?.displayName ?? String(localized: "Workflow"), route.title, colorPanel?.rawValue ?? section],
+            pathComponents: [route.workspaceRoot?.displayName ?? String(localized: "Workflow"), route.title, section],
             description: String(localized: "Open the full controls for \(metadata.name)."),
             icon: metadata.icon,
             searchKeywords: [section, route.title, semantic.id.rawValue],
             requiredCapabilities: semantic.requiredPlatformCapabilities,
-            target: metadata.target,
-            colorPanel: colorPanel
+            target: metadata.target
         )
     }
 
@@ -483,8 +476,7 @@ struct ControlFinderDestination: Identifiable {
             icon: section.icon,
             searchKeywords: keywords,
             requiredCapabilities: requiredCapabilities,
-            target: .route(.look(section)),
-            colorPanel: section == .color ? .gradients : nil
+            target: .route(.look(section))
         )
     }
 

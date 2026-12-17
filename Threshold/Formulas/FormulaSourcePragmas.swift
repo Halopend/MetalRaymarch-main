@@ -104,7 +104,8 @@ enum FormulaPragmaParser {
                         default: Swift.min(Swift.max(descriptor.default, descriptor.min), descriptor.max),
                         min: descriptor.min, max: descriptor.max, step: descriptor.step,
                         isBool: descriptor.isBool, isHidden: descriptor.isHidden,
-                        tripletGroup: descriptor.tripletGroup)
+                        tripletGroup: descriptor.tripletGroup,
+                        rangeGroup: descriptor.rangeGroup, rangeRole: descriptor.rangeRole)
                 }
                 params[descriptor.index] = descriptor
             case .failure(let message):
@@ -207,6 +208,8 @@ enum FormulaPragmaParser {
         var isBool = false
         var isHidden = false
         var tripletGroup: String?
+        var rangeGroup: String?
+        var rangeRole: FormulaRangeRole?
         var warnings: [String] = []
 
         while true {
@@ -257,6 +260,15 @@ enum FormulaPragmaParser {
                     } else {
                         tripletGroup = trimmed
                     }
+                case "rangeMin", "rangeMax":
+                    // Min/max tie: the two ends edit together on one range bar.
+                    let trimmed = valueText.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                    if trimmed.isEmpty {
+                        warnings.append(String(localized: "\(token)= needs a name; ignored."))
+                    } else {
+                        rangeGroup = trimmed
+                        rangeRole = token == "rangeMin" ? .lower : .upper
+                    }
                 default:
                     // Unknown keys warn and are skipped — their value need
                     // not be numeric (a future `curve=log` must not brick
@@ -292,7 +304,9 @@ enum FormulaPragmaParser {
             step: stepValue ?? defaultStep(min: minValue, max: maxValue),
             isBool: isBool ? true : nil,
             isHidden: isHidden ? true : nil,
-            tripletGroup: tripletGroup
+            tripletGroup: tripletGroup,
+            rangeGroup: rangeGroup,
+            rangeRole: rangeRole
         )
         return .success(descriptor, warnings: warnings)
     }
@@ -384,6 +398,9 @@ enum FormulaPragmaParser {
                 if param.isHidden == true { line += " hidden" }
                 if let group = param.tripletGroup, !group.isEmpty, !group.contains(" ") {
                     line += " group=\(group)"
+                }
+                if let group = param.rangeGroup, !group.isEmpty, !group.contains(" "), let role = param.rangeRole {
+                    line += role == .lower ? " rangeMin=\(group)" : " rangeMax=\(group)"
                 }
                 return line
             }

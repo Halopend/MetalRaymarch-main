@@ -17,6 +17,15 @@ struct ParameterNodeGroup: Identifiable {
     let id: String
     let triplet: GestureBindableTriplet?
     let nodes: [ParameterNode]
+    /// Set when the group is a min/max pair edited on range bars.
+    var range: ParameterRangeGroup? = nil
+}
+
+/// A min/max pair from `FormulaRangeDetector`: one bar, or three for XYZ.
+struct ParameterRangeGroup {
+    let title: String
+    let lower: [ParameterNode]
+    let upper: [ParameterNode]
 }
 
 private struct FormulaParameterSection: Identifiable {
@@ -60,6 +69,22 @@ struct FormulaParamsEditor: View {
                 groups.append(ParameterNodeGroup(id: node.id, triplet: nil, nodes: [node]))
                 processedIDs.insert(node.id)
             }
+        }
+
+        // Min/max pairs: merge the two sides into one range group where the
+        // first of them was.
+        guard let params = batch.definition.parameters?.params else { return groups }
+        for pair in FormulaRangeDetector.pairs(in: params) {
+            let lower = pair.lower.compactMap { batch.floatNodeByFormulaIndex[$0] }
+            let upper = pair.upper.compactMap { batch.floatNodeByFormulaIndex[$0] }
+            guard lower.count == pair.lower.count, upper.count == pair.upper.count else { continue }
+            let ids = Set((lower + upper).map(\.id))
+            guard let position = groups.firstIndex(where: { $0.nodes.contains { ids.contains($0.id) } }) else { continue }
+            groups.removeAll { $0.nodes.contains { ids.contains($0.id) } }
+            groups.insert(ParameterNodeGroup(
+                id: "range.\(pair.title)", triplet: nil, nodes: lower + upper,
+                range: ParameterRangeGroup(title: pair.title, lower: lower, upper: upper)
+            ), at: min(position, groups.count))
         }
         return groups
     }
@@ -150,7 +175,11 @@ struct FormulaParamsEditor: View {
                                 .padding(.top, 6)
                         }
                         ForEach(section.groups) { group in
-                            if let triplet = group.triplet {
+                            if let range = group.range {
+                                ParameterRangeRows(cache: cache, range: range)
+                                    .padding(8)
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
+                            } else if let triplet = group.triplet {
                                 VStack(spacing: 6) {
                                     TripletRow(cache: cache, triplet: triplet, displayTitle: section.title == "Menger Base" ? "Menger Offset" : section.title)
 
@@ -195,6 +224,66 @@ struct FormulaParamsEditor: View {
                 cachedGroups = Self.buildNodeGroups(for: cache.fractalType)
             }
         }
+    }
+}
+
+/// A min/max pair on range bars: one bar, or X/Y/Z bars for a box.
+private struct ParameterRangeRows: View {
+    @Bindable var cache: ControlStateStore
+    let range: ParameterRangeGroup
+
+    private static let axes: [(String, Color)] = [
+        ("X", Color(red: 1.0, green: 0.6, blue: 0.48)),
+        ("Y", Color(red: 0.53, green: 0.88, blue: 0.56)),
+        ("Z", Color(red: 0.42, green: 0.7, blue: 1.0)),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.left.and.right.square")
+                    .font(.caption)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                Text(range.title.localizedDisplay)
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("min … max")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            ForEach(Array(zip(range.lower, range.upper).enumerated()), id: \.offset) { index, ends in
+                let isBox = range.lower.count == 3
+                RangeBarRow(
+                    label: isBox ? Self.axes[index].0 : range.title,
+                    labelColor: isBox ? Self.axes[index].1 : .primary,
+                    lower: value(of: ends.0),
+                    upper: value(of: ends.1),
+                    bounds: min(ends.0.range.lowerBound, ends.1.range.lowerBound)...max(ends.0.range.upperBound, ends.1.range.upperBound),
+                    tint: isBox ? Self.axes[index].1 : .purple,
+                    labelWidth: isBox ? 16 : 0
+                )
+            }
+        }
+    }
+
+    private func value(of node: ParameterNode) -> Binding<Float> {
+        Binding(
+            get: { node.readValue(cache) },
+            set: { value in
+                // Same limits as the node's own slider, widened ranges included;
+                // the pipeline applies the final clamp.
+                let limits = ParameterRangeOverrides.clampRange(
+                    forFormula: node.id, default: node.range, step: node.countStep ?? 0)
+                let clamped = min(max(value, limits.lowerBound), limits.upperBound)
+                cache.dispatchParameterOperation(ParameterOperation(
+                    targetID: node.id, source: .slider, value: clamped,
+                    frameIndex: UInt64(Date().timeIntervalSince1970 * 1000)
+                ))
+            }
+        )
     }
 }
 

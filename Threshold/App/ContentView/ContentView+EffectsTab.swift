@@ -20,7 +20,12 @@ extension ContentView {
                     switch currentRoute {
                     case .look(.surface): surfaceEffectsContent
                     case .look(.atmosphere): effectsStaticContent
-                    case .look(.motion): effectsDynamicContent
+                    case .look(.motion):
+                        dynamicPresetDisclosure
+                        cyclingMotionContent
+                    case .look(.colorCycling):
+                        dynamicPresetDisclosure
+                        cyclingColourContent
                     default: EmptyView()
                     }
                 }
@@ -113,31 +118,13 @@ extension ContentView {
         .moduleCard(.orange)
     }
 
-    private var effectsDynamicContent: some View {
-        VStack(spacing: 12) {
-            dynamicPresetDisclosure
-
-            Picker("Cycling Controls", selection: $cyclingShowsMotion) {
-                Text("Motion").tag(true)
-                Text("Colour & Light").tag(false)
-            }
-            .pickerStyle(.segmented)
-
-            if cyclingShowsMotion {
-                cyclingMotionContent
-            } else {
-                cyclingColourContent
-            }
-        }
-    }
-
     private var cyclingColourContent: some View {
         VStack(spacing: 12) {
             lightVariationControls
 
             // ── Color Animation ──
             VStack(spacing: 4) {
-                CatalogSliderRow(spec: ControlCatalog.gradientCycleSpeed, cache: cache, label: "Gradient Cycle", icon: "arrow.trianglehead.2.clockwise.rotate.90",
+                CatalogSpinDialRow(spec: ControlCatalog.gradientCycleSpeed, cache: cache, label: "Gradient Cycle", icon: "arrow.trianglehead.2.clockwise.rotate.90",
                     enabled: cacheBinding(\.lighting.gradientCycleEffect.enabled),
                     showToggle: true)
                 if cache.lighting.gradientCycleEffect.enabled {
@@ -163,17 +150,17 @@ extension ContentView {
                     .frame(height: 32)
                 }
                 Divider().padding(.leading, 159)
-                CatalogSliderRow(spec: ControlCatalog.hueSpeed, cache: cache, label: "Hue Rotation", icon: "paintpalette.fill",
+                CatalogSpinDialRow(spec: ControlCatalog.hueSpeed, cache: cache, label: "Hue Rotation", icon: "paintpalette.fill",
                     enabled: cacheBinding(\.lighting.hueRotationEffect.enabled),
                     showToggle: true)
                 CatalogSliderRow(spec: ControlCatalog.hueRotationIntensity, cache: cache, label: "Hue Intensity", icon: "circle.lefthalf.filled",
                     enabled: cacheBinding(\.lighting.hueRotationEffect.enabled))
                 Divider().padding(.leading, 159)
-                CatalogSliderRow(spec: ControlCatalog.fogHueRotationSpeed, cache: cache, label: "Fog Hue Cycle", icon: "cloud.fog.fill",
+                CatalogSpinDialRow(spec: ControlCatalog.fogHueRotationSpeed, cache: cache, label: "Fog Hue Cycle", icon: "cloud.fog.fill",
                     enabled: cacheBinding(\.lighting.fogEffect.hueRotateEnabled),
                     showToggle: true)
                 if cache.lighting.fogEffect.hueRotateEnabled {
-                    Text("Cycles the Fog Tint's hue over time, separate from Hue Rotation. Pick a vivid Fog Tint in the Static tab to see it.")
+                    Text("Cycles the Fog Tint's hue over time, separate from Hue Rotation. Pick a vivid Fog Tint on the Atmosphere page to see it.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -182,12 +169,12 @@ extension ContentView {
             }
             .moduleCard(.blue)
             
-            CatalogSliderGroup(rows: [
-                CatalogSliderRow(spec: ControlCatalog.pulseSpeed, cache: cache, label: "Pulse Speed", icon: "waveform.path.ecg",
-                    enabled: cacheBinding(\.lighting.pulseEffect.enabled), showToggle: true),
+            VStack(spacing: 4) {
+                CatalogSpinDialRow(spec: ControlCatalog.pulseSpeed, cache: cache, label: "Pulse Speed", icon: "waveform.path.ecg",
+                    enabled: cacheBinding(\.lighting.pulseEffect.enabled), showToggle: true, tint: .purple)
                 CatalogSliderRow(spec: ControlCatalog.pulseAmount, cache: cache, label: "Pulse Amount", icon: "waveform.path",
                     enabled: cacheBinding(\.lighting.pulseEffect.enabled))
-            ], dividers: false)
+            }
             .moduleCard(.purple)
         }
     }
@@ -195,7 +182,6 @@ extension ContentView {
     private var cyclingMotionContent: some View {
         VStack(spacing: 12) {
             orbitControls
-            effectSizeAndDefinitionControls
             linearRailControls
 
             // ── Polar Rotation (fractal-specific) ──
@@ -220,7 +206,7 @@ extension ContentView {
                         .frame(maxWidth: 180)
                     }
                     if cache.lighting.polarRotationEffect.enabled {
-                        CatalogSliderRow(spec: ControlCatalog.polarRotationSpeed, cache: cache, label: "Speed", icon: "gauge.with.dots.needle.50percent")
+                        CatalogSpinDialRow(spec: ControlCatalog.polarRotationSpeed, cache: cache, label: "Speed", icon: "gauge.with.dots.needle.50percent", tint: .green)
                     }
                 }
                 .moduleCard(.green)
@@ -248,7 +234,8 @@ extension ContentView {
                  ? "Rotates around the scene origin."
                  : "Turns the view in place without moving through the scene.")
                 .font(.caption).foregroundStyle(.secondary)
-            orbitSlider("Angular Speed", value: $orbitAngularSpeed, range: 0...1)
+            SpinDialRow(icon: "arrow.triangle.2.circlepath", label: "Angular Speed",
+                        value: $orbitAngularSpeed, range: 0...1, tint: .green)
                 .onChange(of: orbitAngularSpeed) { _, value in appModel.renderSettings.orbitSpeed = value }
             orbitSlider("Random Wander", value: $orbitRandomWander, range: 0...1)
                 .onChange(of: orbitRandomWander) { _, value in appModel.renderSettings.orbitWander = value }
@@ -297,94 +284,6 @@ extension ContentView {
         .moduleCard(.teal)
     }
 
-    /// Display controls for the animated visual itself. These live beside the
-    /// periodic/chaotic effect controls so users can tune the feature's scale
-    /// and legibility without jumping to another tab.
-    private var effectSizeAndDefinitionControls: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Label("Visual", systemImage: "viewfinder")
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Text(String(format: "%.2f×", locale: .current, cache.liveDetailScale))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-
-            EffectSliderRow(
-                icon: "arrow.up.left.and.arrow.down.right",
-                label: "Size",
-                value: Binding(
-                    get: { cache.liveDetailScale },
-                    set: { newValue in
-                        let clamped = max(0.05, min(20.0, newValue))
-                        appModel.renderSettings.detailScale = clamped
-                        appModel.renderSettings.targetDetailScale = clamped
-                        cache.liveDetailScale = clamped
-                    }
-                ),
-                range: 0.05...20.0,
-                enabled: .constant(true),
-                onChanged: {},
-                showToggle: false, allowsRangeOverride: false
-            )
-
-            #if os(visionOS)
-            // Only meaningful with Auto Quality off (Auto picks the quality).
-            if !cache.quality.adaptiveRenderQualityEnabled {
-            EffectSliderRow(
-                icon: "sparkles",
-                label: "Definition",
-                value: Binding(
-                    get: { cache.quality.renderQuality },
-                    set: { newValue in
-                        let snapped = (newValue * 20).rounded() / 20
-                        cache.quality.renderQuality = snapped
-                        cache.push(\.renderQuality, value: snapped)
-                    }
-                ),
-                range: QualityConfig.visionMinRenderQuality...QualityConfig.visionMaxRenderQuality,
-                enabled: .constant(true),
-                onChanged: {},
-                showToggle: false, allowsRangeOverride: false
-            )
-            }
-            #else
-            EffectSliderRow(
-                icon: "sparkles",
-                label: "Definition",
-                value: Binding(
-                    get: { cache.quality.resolutionScale },
-                    set: { newValue in
-                        let clamped = ControlCatalog.resolutionScale.clamp(newValue)
-                        // Temporal/scaler construction is keyed by input size.
-                        // Use coarse interaction steps so a drag cannot churn a
-                        // fresh configuration for every pointer pixel, while still
-                        // preserving the platform's exact minimum.
-                        let coarse = (clamped * 20).rounded() / 20
-                        let minimum = ControlCatalog.resolutionScale.range.lowerBound
-                        let snapped = clamped < (minimum * 20).rounded(.up) / 20
-                            ? minimum
-                            : coarse
-                        cache.quality.resolutionScale = snapped
-                        cache.push(\.resolutionScale, value: snapped)
-                    }
-                ),
-                range: ControlCatalog.resolutionScale.range,
-                enabled: .constant(true),
-                onChanged: {},
-                showToggle: false, allowsRangeOverride: false
-            )
-            #endif
-
-            Text("Size changes the visible zoom. Definition trades render sharpness against frame rate.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .moduleCard(.purple)
-    }
-
     private var linearRailControls: some View {
         VStack(spacing: 8) {
             HStack {
@@ -405,7 +304,7 @@ extension ContentView {
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 230)
             }
-            CatalogSliderRow(spec: ControlCatalog.linearRailSpeed, cache: cache, label: "Rail Speed", icon: "point.3.connected.trianglepath.dotted",
+            CatalogSpinDialRow(spec: ControlCatalog.linearRailSpeed, cache: cache, label: "Rail Speed", icon: "point.3.connected.trianglepath.dotted",
                 enabled: cacheBinding(\.lighting.linearRailEffect.enabled),
                 showToggle: true)
             if cache.lighting.linearRailEffect.enabled {
@@ -413,7 +312,7 @@ extension ContentView {
                 CatalogSliderRow(spec: ControlCatalog.linearRailMultiplier, cache: cache, label: "Harmonic", icon: "waveform")
                 CatalogSliderRow(spec: ControlCatalog.linearRailOrbitAmount, cache: cache, label: "Orbit", icon: "circle.dotted")
                 if cache.lighting.linearRailEffect.orbitAmount > 0.0001 {
-                    CatalogSliderRow(spec: ControlCatalog.linearRailOrbitSpeed, cache: cache, label: "Orbit Speed", icon: "arrow.triangle.2.circlepath")
+                    CatalogSpinDialRow(spec: ControlCatalog.linearRailOrbitSpeed, cache: cache, label: "Orbit Speed", icon: "arrow.triangle.2.circlepath")
                 }
             }
         }

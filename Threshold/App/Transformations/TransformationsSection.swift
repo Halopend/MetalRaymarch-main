@@ -626,6 +626,14 @@ struct TransformationsSection: View {
                 CoxeterEditor(op: liveOp(op.id) ?? op, update: coxeterUpdate(op.id))
             }
 
+            if kind.amountIsAngle {
+                AngleRingRow(
+                    icon: kind.icon, label: kind.amountLabel.replacingOccurrences(of: " (°)", with: ""),
+                    degrees: Binding(get: { liveOp(op.id)?.strength ?? op.strength },
+                                     set: { v in update(op.id) { $0.strength = kind.sliderStrength(v) } }),
+                    range: kind.strengthRange,
+                    onEditingChanged: guideEditing(op, field: .strength))
+            } else {
             EffectSliderRow(
                 icon: kind.icon, label: kind.amountLabel,
                 value: Binding(get: { kind.sliderStrength(liveOp(op.id)?.strength ?? op.strength) },
@@ -637,13 +645,29 @@ struct TransformationsSection: View {
                 step: kind == .juliaStep ? 1 : nil,
                 onEditingChanged: guideEditing(op, field: .strength))
                 .environment(\.sliderMinimum, kind.strengthMinimum)
+            }
 
             if kind == .coxeter {
                 coxeterSizeRow(liveOp(op.id) ?? op)
             } else {
-                ForEach(kind.params) { spec in
+                let rangePair = kind.rangePair
+                if let rangePair {
+                    rangePairRow(op, rangePair)
+                }
+                ForEach(kind.params.filter { spec in
+                    rangePair.map { spec.slot != $0.lower.slot && spec.slot != $0.upper.slot } ?? true
+                }) { spec in
                     let discrete = kind.isDiscreteParameter(spec.slot)
                     let current = liveOp(op.id) ?? op
+                    if spec.isAngle {
+                        AngleRingRow(
+                            icon: spec.icon, label: spec.label.replacingOccurrences(of: " (°)", with: ""),
+                            degrees: Binding(
+                                get: { (liveOp(op.id) ?? op)[spec.field] },
+                                set: { value in update(op.id) { $0[spec.field] = $0.sliderParameter(value, spec: spec) } }),
+                            range: current.parameterSliderRange(spec),
+                            onEditingChanged: guideEditing(op, field: spec.field))
+                    } else {
                     EffectSliderRow(
                         icon: spec.icon, label: spec.label,
                         value: Binding(
@@ -659,6 +683,7 @@ struct TransformationsSection: View {
                         step: discrete ? 1 : nil,
                         onEditingChanged: guideEditing(op, field: spec.field))
                         .environment(\.sliderMinimum, current.parameterMinimum(spec.slot))
+                    }
                 }
             }
 
@@ -681,22 +706,27 @@ struct TransformationsSection: View {
             }
 
             if let sourceAngle = kind.sourceAngle {
-                EffectSliderRow(
+                // Stored in radians; edited in degrees on the ring.
+                AngleRingRow(
                     icon: sourceAngle.icon, label: sourceAngle.label,
-                    value: Binding(
-                        get: { (liveOp(op.id) ?? op).axis.z },
-                        set: { value in update(op.id) { $0.axis.z = value } }
+                    degrees: Binding(
+                        get: { (liveOp(op.id) ?? op).axis.z * 180 / .pi },
+                        set: { value in update(op.id) { $0.axis.z = value * .pi / 180 } }
                     ),
-                    range: sourceAngle.range,
-                    enabled: .constant(true), onChanged: {}, showToggle: false,
-                    valueFormat: {
-                        String(format: "%.0f°", locale: .current, $0 * 180 / Float.pi)
-                    },
+                    range: (sourceAngle.range.lowerBound * 180 / .pi)...(sourceAngle.range.upperBound * 180 / .pi),
                     onEditingChanged: guideEditing(op, field: .axisZ)
                 )
             }
 
-            if kind.usesAxis {
+            if kind.axisIsDirection {
+                AxisRotationRings(
+                    icon: "move.3d", label: kind.axisLabel,
+                    axis: Binding(get: { (liveOp(op.id) ?? op).axis },
+                                  set: { value in update(op.id) { $0.axis = value } }),
+                    onEditingChanged: { index, editing in
+                        guideEditing(op, field: [.axisX, .axisY, .axisZ][index])(editing)
+                    })
+            } else if kind.usesAxis {
                 axisRow(op, "\(kind.axisLabel) X", "arrow.left.and.right", .axisX)
                 axisRow(op, "\(kind.axisLabel) Y", "arrow.up.and.down", .axisY)
                 axisRow(op, "\(kind.axisLabel) Z", "arrow.up.left.and.arrow.down.right", .axisZ)
@@ -705,6 +735,37 @@ struct TransformationsSection: View {
         .opacity(enabled ? 1.0 : 0.4)
         .disabled(!enabled)
 
+    }
+
+    /// Min/max params of one op on a single range bar.
+    private func rangePairRow(_ op: SpaceWarpOpValue,
+                              _ pair: (lower: WarpParamSpec, upper: WarpParamSpec, title: String)) -> some View {
+        let current = liveOp(op.id) ?? op
+        let lowRange = current.parameterSliderRange(pair.lower)
+        let highRange = current.parameterSliderRange(pair.upper)
+        func end(_ spec: WarpParamSpec, _ range: ClosedRange<Float>) -> Binding<Float> {
+            Binding(
+                get: { (liveOp(op.id) ?? op)[spec.field] },
+                set: { value in
+                    let clamped = min(max(value, range.lowerBound), range.upperBound)
+                    update(op.id) { $0[spec.field] = $0.sliderParameter(clamped, spec: spec) }
+                })
+        }
+        return HStack(spacing: 8) {
+            Image(systemName: pair.upper.icon)
+                .font(.caption)
+                .frame(width: 16)
+                .accessibilityHidden(true)
+            RangeBarRow(
+                label: pair.title,
+                lower: end(pair.lower, lowRange),
+                upper: end(pair.upper, highRange),
+                bounds: min(lowRange.lowerBound, highRange.lowerBound)...max(lowRange.upperBound, highRange.upperBound),
+                tint: .indigo,
+                labelWidth: 135,
+                onEditingChanged: guideEditing(op, field: pair.upper.field)
+            )
+        }
     }
 
     private func operationExpandedBinding(_ id: UUID) -> Binding<Bool> {

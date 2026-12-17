@@ -176,6 +176,7 @@ private struct ThresholdControlsWindowView: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var appearanceGeneration: UInt?
+    private var panelBackground = ControlPanelBackground()
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -193,6 +194,12 @@ private struct ThresholdControlsWindowView: View {
         }
         .frame(minWidth: 980, minHeight: 576)
         .controlPanelSurface(in: Rectangle(), system: Color(nsColor: .windowBackgroundColor))
+        // A see-through Custom fill or Glass needs a clear window behind it;
+        // otherwise the window's own opaque background shows instead.
+        .containerBackground(panelBackground.replacesSystemSurface
+                             ? AnyShapeStyle(Color.clear)
+                             : AnyShapeStyle(Color(nsColor: .windowBackgroundColor)),
+                             for: .window)
         .onAppear {
             // A Window-menu request (or an in-flight open request) must not
             // punch through recording mode after its hide transition has won.
