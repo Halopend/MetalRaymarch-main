@@ -29,7 +29,13 @@ struct BenchmarkSweepTests {
                 #expect(resolved == 1 && !FoveatedUpscale.engages(resolved), "override \(override ?? "nil")")
             }
             #expect(settings.tileSize == 0)
+            // Only the headset sweep forces the direct path; a viewport sweep
+            // keeps the user's render scale as part of the configuration under test.
+            #if os(visionOS)
             #expect(settings.resolutionScale == 1)
+            #else
+            #expect(settings.resolutionScale == 0.75)
+            #endif
             #expect(settings.renderQuality == 0.5)
             #expect(settings.visionUpscaleScale == 1)
             #expect(!settings.adaptiveRenderQualityEnabled)

@@ -442,8 +442,9 @@ struct ICloudStoreDeletionTests {
     func automaticBundledCatalogUpdateSeedsOnce() async throws {
         let root = makeStoreRoot()
         let bundled = PresetManager.bundledPresetsForBenchmark()
-        let mountain = try #require(bundled.first { $0.name == "Mountain" })
-        let previouslySeenIDs = bundled.lazy.map(\.id).filter { $0 != mountain.id }
+        // Any bundled preset will do; treat the last one as newly added.
+        let newPreset = try #require(bundled.last)
+        let previouslySeenIDs = bundled.lazy.map(\.id).filter { $0 != newPreset.id }
         try isoEncoder.encode(Array(previouslySeenIDs)).write(
             to: root.appendingPathComponent(PresetManager.bundledCatalogMarkerFileName)
         )
@@ -452,7 +453,7 @@ struct ICloudStoreDeletionTests {
         let manager = PresetManager()
         await manager.loadPresetsNow()
 
-        #expect(presetFileExists(id: mountain.id, in: root))
+        #expect(presetFileExists(id: newPreset.id, in: root))
         let marker = root.appendingPathComponent(PresetManager.bundledCatalogMarkerFileName)
         let recordedIDs = try isoDecoder.decode([UUID].self, from: Data(contentsOf: marker))
         #expect(Set(recordedIDs) == Set(bundled.map(\.id)))
@@ -469,13 +470,13 @@ struct ICloudStoreDeletionTests {
                           let data = try? Data(contentsOf: url),
                           let preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: isoDecoder)
                     else { return false }
-                    return preset.id == mountain.id
+                    return preset.id == newPreset.id
                 }
         )
         try FileManager.default.removeItem(at: deletedURL)
 
         await manager.loadPresetsNow()
-        #expect(!presetFileExists(id: mountain.id, in: root),
+        #expect(!presetFileExists(id: newPreset.id, in: root),
                 "an automatically discovered preset must not resurrect after deletion")
     }
 }
