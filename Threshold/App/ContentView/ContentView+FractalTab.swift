@@ -78,8 +78,13 @@ extension ContentView {
                     showsLibraryScopeMenu: !showsOuterNavigation,
                     usesListLayout: usesPortraitIPadLayout,
                     captureCurrentScene: { original in
-                        appModel.snapshotForSceneEdits(original)
-                            .carryingMetadata(from: original)
+                        // Keeps device views; on a device with its own view
+                        // the live camera goes there, not to the shared one.
+                        original.storing(appModel.snapshotForSceneEdits(original),
+                                         from: .current)
+                    },
+                    captureDeviceView: { preset, includingQuality in
+                        appModel.liveDeviceFraming(for: preset, includingQuality: includingQuality)
                     },
                     onCreateScene: openNewSceneEditor,
                     onCreateAnimation: { openAnimationEditor() },

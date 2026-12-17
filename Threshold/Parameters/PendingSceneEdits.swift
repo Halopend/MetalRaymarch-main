@@ -235,22 +235,3 @@ final class PendingSceneEdits {
         try? FileManager.default.removeItem(at: backupURL)
     }
 }
-
-extension FractalPreset {
-    /// This scene's content with `original`'s name and library details, for
-    /// saving edits made to `original`. Edited snapshots are made with the
-    /// scene's own id (`fromSettings(id:)`), so the identity already matches.
-    func carryingMetadata(from original: FractalPreset) -> FractalPreset {
-        var preset = self
-        preset.name = original.name
-        preset.createdAt = original.createdAt
-        preset.tags = original.tags
-        preset.platformVisibility = original.platformVisibility
-        preset.categoryPath = original.categoryPath
-        preset.jumpingOff = original.jumpingOff
-        preset.showFormulaInFractalMenu = original.showFormulaInFractalMenu
-        preset.rating = original.rating
-        preset.mixedModeScene = original.mixedModeScene
-        return preset
-    }
-}

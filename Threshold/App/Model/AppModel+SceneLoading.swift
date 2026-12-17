@@ -247,18 +247,28 @@ extension AppModel {
         guard !Task.isCancelled, loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return }
         guard persistImportedPreset(preset, options: options) else { return }
         customSceneDiagnostic("🔬 [CSDiag] applyLoadedScene committing prepared scene")
+        // This device's own view, when the scene keeps one. Reopened edits are
+        // snapshots with no device views, so they come back exactly as left.
+        let device = SceneDeviceClass.current
+        let shown = preset.resolved(for: device)
         // Snapshot the currently displayed parameters so the load can ease
         // from them toward the new preset.
         renderSettings.withSceneTransaction {
             renderSettings.beginSceneTransitionSnapshot()
             let heldBounding = overridesSceneBounding ? HeldBounding(renderSettings) : nil
             presetManager.loadPreset(
-                preset,
+                shown,
                 into: renderSettings,
                 includePerformance: false,
                 resetEnvironment: true,
                 scope: options.restoreScope
             )
+            if let quality = shown.framing(for: device)?.quality {
+                // A quality level kept for this device was chosen by hand, so
+                // the raise-only ray-step policy for scene loads does not apply.
+                renderSettings.baseFractalIterations = quality.fractalIterations
+                renderSettings.baseMaxRaySteps = quality.maxRaySteps
+            }
             heldBounding?.restore(into: renderSettings)
             // The preset is now authoritative. Discard layer-stack history from
             // the previous scene before the next audio tick can resolve an old
@@ -267,11 +277,11 @@ extension AppModel {
             // Ease displayed parameters toward the new preset's values over the
             // configured "Same Scene Transition Time" instead of snapping.
             renderSettings.commitSceneTransition()
-            applyPresetGestureOverridesIfNeeded(for: preset)
+            applyPresetGestureOverridesIfNeeded(for: shown)
         }
         syncGestureProcessor()
-        rememberActiveResetPreset(preset)
-        finishSceneOpen(preset, options: options)
+        rememberActiveResetPreset(shown)
+        finishSceneOpen(shown, options: options)
         if options.contains(.persistLastState) {
             saveLastState()
         }

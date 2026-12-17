@@ -373,6 +373,10 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     /// Canonical domain-shaped scene snapshot. Flat fields remain alongside it
     /// for older builds and externally-authored v1/v2 scenes.
     var sceneState: SceneState?
+    /// The view this scene opens with on particular device classes, keyed by
+    /// `SceneDeviceClass.rawValue`. A class without an entry uses the scene's
+    /// own camera. Older builds ignore the field and keep it out of their saves.
+    var deviceFraming: [String: SceneDeviceFraming]?
     /// Decode-only/apply routing for a valid schema-3 document that contains the
     /// canonical envelope but omits the legacy compatibility projection. Current
     /// writers normally dual-write; retaining this marker makes a decode/encode
@@ -443,6 +447,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         case audioReactiveConfig    // canonical — full config
         case embeddedFormula        // optional self-contained DE shader payload
         case schemaVersion, modules, sceneState, canonicalStateOnly // canonical state + legacy module layer
+        case deviceFraming          // per-device-class camera (and optional quality)
         // Additional scene state (previously dropped on save)
         case platformEnabled, platformRadius
         case mixedModeScene, boundingShapeEnabled, boundingShapeRadius
@@ -803,6 +808,10 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         modules = try container.decodeIfPresent([String: ModuleParamBlock].self, forKey: .modules)
         sceneState = decodedSceneState
         appliesLegacyFlatFields = !explicitlyCanonicalOnly && (decodedSceneState == nil || hasLegacyCore)
+        // A damaged entry is dropped on its own; the scene still loads.
+        let framing = (try? container.decodeIfPresent([String: LossyDeviceFraming].self, forKey: .deviceFraming))?
+            .compactMapValues(\.value)
+        deviceFraming = (framing?.isEmpty ?? true) ? nil : framing
 
         // Additional scene state (previously dropped) — all optional/backward-compatible.
     }
@@ -848,6 +857,9 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         try container.encodeIfPresent(schemaVersion, forKey: .schemaVersion)
         try container.encodeIfPresent(modules, forKey: .modules)
         try container.encodeIfPresent(sceneState, forKey: .sceneState)
+        if let deviceFraming, !deviceFraming.isEmpty {
+            try container.encode(deviceFraming, forKey: .deviceFraming)
+        }
         if !appliesLegacyFlatFields {
             try container.encode(true, forKey: .canonicalStateOnly)
         }
@@ -1235,6 +1247,199 @@ extension FractalPreset {
     /// excluding custom embedded-formula scenes.
     var isKeyboardSwitchableStaticPreset: Bool {
         !isCustomScenePreset
+    }
+}
+
+// MARK: - Per-device framing
+
+/// Device classes a scene can keep its own view for. Stored by raw value, so
+/// an entry for a class a newer build adds survives a save from this one.
+enum SceneDeviceClass: String, Codable, CaseIterable, Sendable {
+    case mac
+    case iPad
+    case iPhone
+    case visionPro
+
+    /// Product names, so not translated.
+    var displayName: String {
+        switch self {
+        case .mac: return "Mac"
+        case .iPad: return "iPad"
+        case .iPhone: return "iPhone"
+        case .visionPro: return "Vision Pro"
+        }
+    }
+}
+
+/// The view a scene opens with on one device class: camera position, world
+/// rotation, base scale and zoom. `quality`, when set, also keeps that class's
+/// quality level; when nil the class uses the scene's own quality.
+struct SceneDeviceFraming: Codable, Equatable, Sendable {
+    var position: SIMD3<Float>
+    var scale: Float
+    /// World rotation quaternion as (x, y, z, w).
+    var rotation: SIMD4<Float>
+    var detailScale: Float
+    var quality: SceneDeviceQuality?
+
+    init(position: SIMD3<Float>, scale: Float, worldRotation: simd_quatf,
+         detailScale: Float, quality: SceneDeviceQuality? = nil) {
+        self.position = position
+        self.scale = scale
+        self.rotation = worldRotation.vector
+        self.detailScale = detailScale
+        self.quality = quality
+    }
+
+    var worldRotation: simd_quatf {
+        let q = simd_quatf(vector: rotation)
+        return q.length > 1e-6 ? q.normalized : simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+    }
+
+    /// Scene files are external input: reject values the renderer cannot use.
+    var isUsable: Bool {
+        position.x.isFinite && position.y.isFinite && position.z.isFinite
+            && scale.isFinite && scale > 0
+            && detailScale.isFinite && detailScale > 0
+            && rotation.x.isFinite && rotation.y.isFinite && rotation.z.isFinite && rotation.w.isFinite
+    }
+
+    /// Same view within float noise, so re-saving an unchanged view writes nothing new.
+    func matches(_ other: SceneDeviceFraming) -> Bool {
+        func near(_ a: Float, _ b: Float) -> Bool { abs(a - b) <= 1e-4 * max(1, abs(a), abs(b)) }
+        let sameRotation = abs(simd_dot(worldRotation.vector, other.worldRotation.vector)) >= 1 - 1e-6
+        return near(position.x, other.position.x) && near(position.y, other.position.y)
+            && near(position.z, other.position.z) && near(scale, other.scale)
+            && near(detailScale, other.detailScale) && sameRotation && quality == other.quality
+    }
+}
+
+/// A quality level kept for one device class: the same pair the Low…Ultra
+/// presets set.
+struct SceneDeviceQuality: Codable, Equatable, Sendable {
+    var fractalIterations: Int
+    var maxRaySteps: Int
+}
+
+private struct LossyDeviceFraming: Decodable {
+    let value: SceneDeviceFraming?
+    init(from decoder: Decoder) throws {
+        value = (try? SceneDeviceFraming(from: decoder)).flatMap { $0.isUsable ? $0 : nil }
+    }
+}
+
+extension FractalPreset {
+    func framing(for device: SceneDeviceClass) -> SceneDeviceFraming? {
+        deviceFraming?[device.rawValue]
+    }
+
+    /// Classes this build knows that have their own view, in display order.
+    var framedDeviceClasses: [SceneDeviceClass] {
+        SceneDeviceClass.allCases.filter { framing(for: $0) != nil }
+    }
+
+    mutating func setFraming(_ framing: SceneDeviceFraming?, for device: SceneDeviceClass) {
+        var all = deviceFraming ?? [:]
+        all[device.rawValue] = framing
+        deviceFraming = all.isEmpty ? nil : all
+    }
+
+    /// The view this preset itself opens with, read from whichever layer
+    /// `apply` lets win.
+    func ownFraming(includingQuality: Bool) -> SceneDeviceFraming {
+        if let state = sceneState, !appliesLegacyFlatFields {
+            let g = state.geometry
+            return SceneDeviceFraming(
+                position: g.position, scale: g.scale, worldRotation: g.worldRotation,
+                detailScale: g.detailScale,
+                quality: includingQuality
+                    ? SceneDeviceQuality(fractalIterations: state.quality.baseFractalIterations,
+                                         maxRaySteps: state.quality.baseMaxRaySteps)
+                    : nil)
+        }
+        let rotation: simd_quatf
+        if let x = worldRotationX, let y = worldRotationY, let z = worldRotationZ, let w = worldRotationW {
+            rotation = simd_quatf(ix: x, iy: y, iz: z, r: w)
+        } else {
+            rotation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        }
+        return SceneDeviceFraming(
+            position: position, scale: scale, worldRotation: rotation,
+            detailScale: detailScale ?? 1.0,
+            quality: includingQuality
+                ? SceneDeviceQuality(fractalIterations: fractalIterations, maxRaySteps: maxRaySteps)
+                : nil)
+    }
+
+    /// Writes a view into both the canonical state and the legacy fields, so
+    /// either apply path opens with it. Quality is written only if the view has one.
+    mutating func applyFraming(_ framing: SceneDeviceFraming) {
+        let rotation = framing.worldRotation
+        position = framing.position
+        scale = framing.scale
+        worldRotationX = rotation.imag.x
+        worldRotationY = rotation.imag.y
+        worldRotationZ = rotation.imag.z
+        worldRotationW = rotation.real
+        detailScale = framing.detailScale
+        sceneState?.geometry.position = framing.position
+        sceneState?.geometry.scale = framing.scale
+        sceneState?.geometry.worldRotation = rotation
+        sceneState?.geometry.detailScale = framing.detailScale
+        if let quality = framing.quality {
+            fractalIterations = quality.fractalIterations
+            maxRaySteps = quality.maxRaySteps
+            sceneState?.quality.baseFractalIterations = quality.fractalIterations
+            sceneState?.quality.baseMaxRaySteps = quality.maxRaySteps
+        }
+    }
+
+    /// The scene as `device` shows it: its own view when it has one. Applying
+    /// it twice changes nothing.
+    func resolved(for device: SceneDeviceClass) -> FractalPreset {
+        guard let framing = framing(for: device) else { return self }
+        var preset = self
+        preset.applyFraming(framing)
+        return preset
+    }
+
+    /// Lives here, not in PendingSceneEdits.swift, because `storing(_:from:)`
+    /// uses it and the Quick Look targets compile this file alone.
+    ///
+    /// This scene's content with `original`'s name and library details, for
+    /// saving edits made to `original`. Edited snapshots are made with the
+    /// scene's own id (`fromSettings(id:)`), so the identity already matches.
+    /// Per-device views are not carried: a snapshot is already in one device's
+    /// view, so loading it must not apply a device view again. To save a
+    /// snapshot over a stored scene, use `storing(_:from:)`, which keeps them.
+    func carryingMetadata(from original: FractalPreset) -> FractalPreset {
+        var preset = self
+        preset.name = original.name
+        preset.createdAt = original.createdAt
+        preset.tags = original.tags
+        preset.platformVisibility = original.platformVisibility
+        preset.categoryPath = original.categoryPath
+        preset.jumpingOff = original.jumpingOff
+        preset.showFormulaInFractalMenu = original.showFormulaInFractalMenu
+        preset.rating = original.rating
+        preset.mixedModeScene = original.mixedModeScene
+        return preset
+    }
+
+    /// What to store when `captured`, a snapshot of this scene as shown on
+    /// `device`, is saved over this stored scene. If the device has its own
+    /// view, the captured camera (and quality, if the view keeps one) updates
+    /// that view and the scene's shared camera is kept. Otherwise the capture
+    /// replaces the shared camera, as before.
+    func storing(_ captured: FractalPreset, from device: SceneDeviceClass) -> FractalPreset {
+        var stored = captured.carryingMetadata(from: self)
+        stored.deviceFraming = deviceFraming
+        guard let kept = framing(for: device) else { return stored }
+        let keepsQuality = kept.quality != nil
+        let shown = captured.ownFraming(includingQuality: keepsQuality)
+        stored.setFraming(shown.matches(kept) ? kept : shown, for: device)
+        stored.applyFraming(ownFraming(includingQuality: keepsQuality))
+        return stored
     }
 }
 

@@ -124,7 +124,8 @@ extension AppModel {
         if editingScene?.source.id == id { captureCurrentSceneEdits() }
         guard let edit = pendingSceneEdits.entry(for: id) else { return true }
         let library = libraryScene(id) ?? edit.source
-        let saved = edit.edited.carryingMetadata(from: library)
+        // On a device with its own view, the edited camera updates that view.
+        let saved = library.storing(edit.edited, from: .current)
         switch presetManager.updatePreset(saved) {
         case .saved, .queuedForStorage:
             pendingSceneEdits.discard(id)
@@ -181,14 +182,16 @@ extension AppModel {
     /// A scene saved elsewhere (Edit Scene, a rating) may now match its kept
     /// edits, or the live view. Only identical content clears anything.
     func sceneWasSaved(_ preset: FractalPreset) {
+        // Snapshots are in this device's view, so compare against that view.
+        let shown = preset.resolved(for: .current)
         if let edit = pendingSceneEdits.entry(for: preset.id),
-           !PendingSceneEdits.differs(edit.edited, from: preset, includingView: true) {
+           !PendingSceneEdits.differs(edit.edited, from: shown, includingView: true) {
             pendingSceneEdits.discard(preset.id)
         }
         guard var context = editingScene, context.source.id == preset.id else { return }
         context.source = preset
         let current = snapshotForSceneEdits(preset)
-        if !PendingSceneEdits.differs(current, from: preset, includingView: true) {
+        if !PendingSceneEdits.differs(current, from: shown, includingView: true) {
             // The last periodic capture can predate the tweaks just saved.
             pendingSceneEdits.discard(preset.id)
             context.baseline = current

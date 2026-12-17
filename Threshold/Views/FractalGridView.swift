@@ -77,6 +77,7 @@ struct FractalGridView: View {
     let libraryStore: LibraryStore?
     let usesListLayout: Bool
     var captureCurrentScene: ((FractalPreset) -> FractalPreset)? = nil
+    var captureDeviceView: ((FractalPreset, Bool) -> SceneDeviceFraming?)? = nil
     var onCreateScene: (() -> Void)? = nil
     var onCreateAnimation: (() -> Void)? = nil
     var onEditScene: ((AnimationScene) -> Void)? = nil
@@ -145,6 +146,7 @@ struct FractalGridView: View {
         showsLibraryScopeMenu: Bool = true,
         usesListLayout: Bool = false,
         captureCurrentScene: ((FractalPreset) -> FractalPreset)? = nil,
+        captureDeviceView: ((FractalPreset, Bool) -> SceneDeviceFraming?)? = nil,
         onCreateScene: (() -> Void)? = nil,
         onCreateAnimation: (() -> Void)? = nil,
         onEditScene: ((AnimationScene) -> Void)? = nil,
@@ -156,6 +158,7 @@ struct FractalGridView: View {
         self.activeStaticSceneID = activeStaticSceneID
         self.libraryStore = libraryStore
         self.captureCurrentScene = captureCurrentScene
+        self.captureDeviceView = captureDeviceView
         self.onCreateScene = onCreateScene
         self.usesListLayout = usesListLayout
         self.librarySelection = librarySelection
@@ -262,7 +265,9 @@ struct FractalGridView: View {
         }
         .sheet(item: $selectedStaticSceneForEdit, onDismiss: releaseSceneEditorAdjustment) { preset in
             if let presetManager {
-                StaticSceneSettingsView(preset: preset, presetManager: presetManager, captureCurrentScene: captureCurrentScene)
+                StaticSceneSettingsView(preset: preset, presetManager: presetManager,
+                                        captureCurrentScene: captureCurrentScene,
+                                        captureDeviceView: captureDeviceView)
             }
         }
         .sheet(item: $sceneShareItem, onDismiss: releaseSceneShareAdjustment) { item in
@@ -1492,8 +1497,15 @@ struct StaticSceneSettingsView: View {
     @State var preset: FractalPreset
     let presetManager: PresetManager
     var captureCurrentScene: ((FractalPreset) -> FractalPreset)? = nil
+    /// The live view of the scene on this device, or nil when it is not open.
+    /// The Bool asks for the current quality level as well.
+    var captureDeviceView: ((FractalPreset, Bool) -> SceneDeviceFraming?)? = nil
     var onCreated: ((FractalPreset) -> Void)? = nil
     @FocusState private var nameFocused: Bool
+    /// For a device without its own view yet: whether keeping the view also
+    /// keeps the quality level. Off by default.
+    @State private var includeQualityInDeviceView = false
+    @State private var deviceViewNotice: String?
     @State private var parameterJSON = ""
     @State private var saveError: String?
     @State private var currentTweaksApplied = false
@@ -1539,6 +1551,10 @@ struct StaticSceneSettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                }
+
+                if !isCreating {
+                    deviceViewSection
                 }
 
                 Section("Inside This Scene") {
@@ -1680,6 +1696,88 @@ struct StaticSceneSettingsView: View {
         } message: {
             Text(saveError ?? String(localized: "The scene could not be saved."))
         }
+    }
+
+    // MARK: View on this device
+
+    @ViewBuilder
+    private var deviceViewSection: some View {
+        let device = SceneDeviceClass.current
+        let kept = preset.framing(for: device)
+        let others = preset.framedDeviceClasses.filter { $0 != device }
+        Section {
+            LabeledContent(device.displayName) {
+                if kept == nil {
+                    Text("Uses the scene's view")
+                } else if kept?.quality == nil {
+                    Text("Own view")
+                } else {
+                    Text("Own view and quality")
+                }
+            }
+            Toggle("Include Quality Level", isOn: Binding(
+                get: { kept.map { $0.quality != nil } ?? includeQualityInDeviceView },
+                set: { setDeviceViewKeepsQuality($0) }
+            ))
+            .help("Also keep this device's iterations and ray steps for this scene.")
+            if captureDeviceView != nil {
+                if kept == nil {
+                    Button("Keep Current View on \(device.displayName)", systemImage: "camera.viewfinder") {
+                        keepCurrentDeviceView()
+                    }
+                } else {
+                    Button("Update to Current View", systemImage: "camera.viewfinder") {
+                        keepCurrentDeviceView()
+                    }
+                }
+            }
+            if kept != nil {
+                Button("Use the Scene's View", systemImage: "arrow.uturn.backward", role: .destructive) {
+                    updateParameterDraft { $0.setFraming(nil, for: device) }
+                    deviceViewNotice = nil
+                }
+            }
+            ForEach(others, id: \.self) { other in
+                LabeledContent(other.displayName) {
+                    Button("Remove", role: .destructive) {
+                        updateParameterDraft { $0.setFraming(nil, for: other) }
+                    }
+                }
+            }
+            if let deviceViewNotice {
+                Text(deviceViewNotice)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("View on This Device")
+        } footer: {
+            Text("Keeps the camera position, rotation, scale and zoom for every \(device.displayName). Other devices keep the scene's view. While this device has its own view, Use Current Tweaks and saved edits update it rather than the shared view.")
+        }
+    }
+
+    private func keepCurrentDeviceView() {
+        let device = SceneDeviceClass.current
+        let keepsQuality = preset.framing(for: device).map { $0.quality != nil } ?? includeQualityInDeviceView
+        guard let view = captureDeviceView?(preset, keepsQuality) else {
+            deviceViewNotice = String(localized: "Open this scene to keep its current view for this device.")
+            return
+        }
+        updateParameterDraft { $0.setFraming(view, for: device) }
+        deviceViewNotice = String(localized: "View copied to this draft. Choose Save to keep it.")
+    }
+
+    private func setDeviceViewKeepsQuality(_ keeps: Bool) {
+        let device = SceneDeviceClass.current
+        guard var kept = preset.framing(for: device) else {
+            includeQualityInDeviceView = keeps
+            return
+        }
+        // The live level when the scene is open, otherwise the scene's own.
+        kept.quality = keeps
+            ? (captureDeviceView?(preset, true)?.quality ?? preset.ownFraming(includingQuality: true).quality)
+            : nil
+        updateParameterDraft { $0.setFraming(kept, for: device) }
     }
 
     /// Preserve pending JSON edits and keep the displayed document in sync
