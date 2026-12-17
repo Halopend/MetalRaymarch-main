@@ -241,7 +241,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .ripple:       return "p ↦ p + axis · strength · sin((p·axis) · frequency + phase)"
         case .circle:       return "sphere fold confined to the plane across the axis (inner/outer radius)"
         case .shells:       return "r = |p| − o,  o = offset · d. At full strength the new radius is |r − d·round(r/d)|"
-        case .scaleRepeat:  return "p ↦ p · s^(−⌊log_s|p| − φ⌋ − φ)   — map |p| into the base octave [1, s); the phase φ zooms through one octave and loops"
+        case .scaleRepeat:  return "k = ⌊log_s|p| − φ⌋,  p ↦ p ÷ s^(k + φ)   — shrink p into the kept band 1 ≤ |p| < s; the band reappears ×s in every ring, and φ grows the copies through one ring and loops"
         case .coxeter:      return "rotate by −α, fold into the {p,q} or {p,q,r} chamber, rotate back by α, then blend by Mirror"
         case .planeFold:    return "if p·n < d:  p −= 2 (p·n − d) · n · strength   — reflect when behind the plane"
         case .mengerFold:   return "p ↦ abs(p), then sort so |x|≥|y|≥|z|   — fold + permute into one octant (Menger prep)"
@@ -542,11 +542,11 @@ enum WarpCatalog {
                        gpuApplyFn: "warpJuliaStep", gpuDEScaleFn: "warpJuliaStepDEScale",
                        blurb: "Treat X and Y as one complex number. Each step squares it and adds the same offset. Try a sphere and raise Iterations to see the outline branch. To change the plane between steps, group a single iteration with Rotate and repeat the group."),
         WarpDescriptor(.scaleRepeat, "Scale Repeat", icon: "infinity",
-                       family: .selfSimilar, tagline: "Self-similar copies at growing scale",
+                       family: .selfSimilar, tagline: "Nested copies, each one bigger by the Scale Factor",
                        params: [WarpParamSpec(slot: 1, label: "Scale Factor", icon: "infinity", range: 1.1...4.0, defaultValue: 2.0),
                                 WarpParamSpec(slot: 2, label: "Zoom Phase", icon: "arrow.up.left.and.arrow.down.right", range: 0.0...1.0, defaultValue: 0)],
                        gpuApplyFn: "warpScaleRepeat", gpuDEScaleFn: "warpScaleRepeatDEScale",
-                       blurb: "Repeats the fractal self-similarly at exponentially GROWING scales (log-radial Droste) — each ring ×Scale-Factor bigger than the last, an infinite-zoom nesting. Zoom Phase slides through one octave and lands back where it started, so sweeping it is an endless zoom. Contrast: Shells repeat at a FIXED spacing; this one grows."),
+                       blurb: "Keeps only the part of the shape between radius 1 and the Scale Factor, and repeats it in every ring inward and outward, each ring Scale Factor times bigger than the one inside it, like nested dolls. Anything outside that band never appears. Zoom Phase grows every copy until it takes the place of the next one, so sweeping it from 0 to 1 is an endless zoom that loops. Contrast: Shells repeat at an even spacing; here each ring is bigger than the last."),
         WarpDescriptor(.spiralRepeat, "Spiral Repeat", icon: "arrow.triangle.2.circlepath",
                        family: .selfSimilar, tagline: "Turn each nested copy as its size changes",
                        amountLabel: "Turn per Copy", usesAxis: true, defaultAxis: SIMD3<Float>(0, 0, 1),
@@ -594,12 +594,12 @@ enum WarpCatalog {
                        family: .distortion, tagline: "Screw space around an axis",
                        amountLabel: "Twist", usesAxis: true, defaultStrength: 0.6,
                        toggle: WarpToggleSpec(label: "Reverse Twist", icon: "arrow.uturn.backward"),
-                       gpuApplyFn: "warpTwist",
+                       gpuApplyFn: "warpTwist", gpuDEScaleFn: "warpTwistDEScale",
                        blurb: "Rotates space progressively along an axis. Reverse Twist changes the handedness of the spiral."),
         WarpDescriptor(.bend, "Bend", icon: "wind",
                        family: .distortion, tagline: "Bow space around an axis",
                        amountLabel: "Bend", usesAxis: true, defaultStrength: 0.6,
-                       gpuApplyFn: "warpBend",
+                       gpuApplyFn: "warpBend", gpuDEScaleFn: "warpBendDEScale",
                        blurb: "Bows space around an axis, curving straight structure into arcs. Contrast: Twist rotates about the axis; Bend curves toward it."),
         WarpDescriptor(.ripple, "Ripple", icon: "waveform.path",
                        family: .distortion, tagline: "Wavy displacement along an axis",
@@ -1560,6 +1560,20 @@ func coxeterMirrors(p: Float, q: Float, size: Float = 1) -> CoxeterMirrorData {
     let denominator = sqrtf(cq * cq - sp * sp)
     return CoxeterMirrorData(p1: -cp, p2: sp,
                              axisX: size * cq / denominator, axisY: -size * sp / denominator)
+}
+
+/// Fixed fold passes for a spherical [p,q] group, read from its packed mirrors
+/// exactly as `coxeterSphericalPasses` in FractalCommon.h reads them (cp = −p1,
+/// cq = −axisX · p2). Keep the two in step; `CoxeterFoldPassTests` checks this
+/// one against folding sample points from every chamber.
+func coxeterSphericalPasses(_ mirrors: CoxeterMirrorData) -> Int {
+    let cp = -mirrors.p1
+    let cq = -mirrors.axisX * mirrors.p2
+    if min(cp, cq) < 0.25 {
+        let c = max(cp, cq)
+        return c < 0.25 ? 1 : c < 0.76 ? 2 : c < 0.88 ? 3 : 4
+    }
+    return max(cp, cq) > 0.76 ? 5 : 3
 }
 
 /// GPU mirror data for the rank-4 Coxeter group [p,q,r]: the {p,q,r} honeycomb

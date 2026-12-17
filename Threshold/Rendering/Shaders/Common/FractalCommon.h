@@ -371,6 +371,25 @@ FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
 // p1 = n1.x, p2 = n2.y, and a fourth mirror facing +z — the plane z = axisX when
 // axisY = 0 (Euclidean), else a sphere centred (0, 0, axisX) with radius axisY.
 // `deScale` receives the accumulated stretch of the fold (1 unless hyperbolic).
+// Passes of the three-mirror fold (n0, n1, n2 in that order) that reach the
+// chamber of a spherical [p,q] group from ANY start point. The count depends
+// only on the starting chamber, so it was found by folding samples from every
+// chamber of every group the editor allows (p, q in 2…8), in float32 with this
+// mirror order; SpaceWarpStackModel's `coxeterSphericalPasses` and its test
+// pin the same table:
+//   polyhedral {3,3} {3,4} {4,3} → 3, {3,5} {5,3} → 5
+//   dihedral {2,m} {m,2}         → ⌈m / 2⌉  (m = 2…8)
+// cp = cos(π/p) and cq = cos(π/q) come straight from the packed mirrors, so no
+// acos is needed: cos(π/2) = 0, cos(π/3) = 0.5, cos(π/4) ≈ 0.707,
+// cos(π/5) ≈ 0.809, cos(π/6) ≈ 0.866, cos(π/7) ≈ 0.901, cos(π/8) ≈ 0.924.
+FORCE_INLINE int coxeterSphericalPasses(float cp, float cq) {
+    if (min(cp, cq) < 0.25f) {                 // a right angle: dihedral × mirror
+        float c = max(cp, cq);                 // the other order m
+        return c < 0.25f ? 1 : c < 0.76f ? 2 : c < 0.88f ? 3 : 4;
+    }
+    return max(cp, cq) > 0.76f ? 5 : 3;        // order 5 present → icosahedral
+}
+
 FORCE_INLINE float3 warpCoxeterFold(float3 p, SpaceWarpOp op, thread float &deScale) {
     deScale = 1.0f;
     float t = clamp(op.strength, 0.0f, 1.0f);
@@ -432,15 +451,16 @@ FORCE_INLINE float3 warpCoxeterFold(float3 p, SpaceWarpOp op, thread float &deSc
             }
         }
     } else if (op.axisY > 0.0f) {
-        // Spherical: a finite group, so a few passes always reach the chamber.
+        // Spherical: a finite group, so a fixed number of passes always reaches
+        // the chamber (see coxeterSphericalPasses). No early exit: every lane
+        // does the same work, and with baked operands the loop fully unrolls.
         // Reflections are isometries → deScale stays 1.
         float3 n2 = float3(0.0f, op.axisX, op.axisY);  // (0, −cos(π/q)/sin(π/p), √…)
-        for (int i = 0; i < 16; ++i) {
-            bool folded = false;
-            float d0 = dot(q, n0); if (d0 < 0.0f) { q -= 2.0f * d0 * n0; folded = true; }
-            float d1 = dot(q, n1); if (d1 < 0.0f) { q -= 2.0f * d1 * n1; folded = true; }
-            float d2 = dot(q, n2); if (d2 < 0.0f) { q -= 2.0f * d2 * n2; folded = true; }
-            if (!folded) break;   // inside the fundamental domain
+        int passes = coxeterSphericalPasses(-op.p1, -op.axisX * op.p2);
+        for (int i = 0; i < passes; ++i) {
+            q -= 2.0f * min(dot(q, n0), 0.0f) * n0;
+            q -= 2.0f * min(dot(q, n1), 0.0f) * n1;
+            q -= 2.0f * min(dot(q, n2), 0.0f) * n2;
         }
     } else if (op.axisY == 0.0f) {
         // Euclidean: the third mirror is the plane y = axisX. Each pass walks one

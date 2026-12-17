@@ -105,3 +105,30 @@ enum SpaceWarpStackSimplifier {
         }
     }
 }
+
+// ── Endless repetition ──────────────────────────────────────────────────────
+extension SpaceWarpOpValue {
+    /// The step fills all of space with copies, so a ray that misses the shape
+    /// marches all the way to the view distance unless a bound stops it. The
+    /// raymarcher's March Bounds group uses this to suggest one.
+    var repeatsWithoutEnd: Bool {
+        guard isEffectivelyEnabled, !SpaceWarpStackSimplifier.isSkipped(self) else { return false }
+        switch kind {
+        case .tiling:
+            return axis.x > 0 || axis.y > 0 || axis.z > 0   // a 0 cell stops that axis
+        case .boxFold:
+            return p2 > 0.5                                  // Hall of Mirrors
+        case .coxeter:
+            // Flat and hyperbolic tilings, and every honeycomb the shader
+            // builds. An invalid {p,q,r} makes `coxeterHoneycombMirrors`
+            // return nil, and the shader then folds the finite rank-3 group.
+            let p = max(p1.rounded(), 2), q = max(p2.rounded(), 2), r = max(axis.x.rounded(), 0)
+            if r >= 3, coxeterHoneycombMirrors(p: p, q: q, r: r) != nil { return true }
+            return 1 / p + 1 / q <= 0.5 + 1e-4
+        case .shells, .scaleRepeat, .spiralRepeat, .helicalRepeat:
+            return true
+        default:
+            return false
+        }
+    }
+}
