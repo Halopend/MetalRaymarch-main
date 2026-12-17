@@ -40,6 +40,7 @@ Traces
 *.profraw
 # The optimization profile Release builds compile against; regenerate with Scripts/pgo.sh
 *.profdata
+!OptimizationProfiles/Threshold.profdata
 /Threshold/uml-generated/*.err
 /Threshold/uml-generated/*.puml
 /Threshold/CLASS_DIAGRAM.md

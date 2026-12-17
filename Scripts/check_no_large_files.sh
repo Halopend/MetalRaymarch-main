@@ -8,6 +8,7 @@
 # staged (but not yet committed) during the 2026-08-02 audit — hence this gate.
 #
 # Large media belongs outside the repo (or in Git LFS), not in a normal commit.
+# Files tracked by Git LFS (see .gitattributes) are skipped.
 #
 # Usage:
 #   Scripts/check_no_large_files.sh          # scan files staged for commit
@@ -37,6 +38,8 @@ offenders=""
 while IFS= read -r f; do
     [[ -z "$f" ]] && continue
     [[ -f "$f" ]] || continue
+    # Git LFS stores only a small pointer in history; the real file lives on the LFS server.
+    [[ "$(git check-attr filter -- "$f" | sed 's/.*: //')" == lfs ]] && continue
     # stat -f%z is BSD/macOS; -c%s is GNU. Support both so CI (Linux) agrees.
     size=$(stat -f%z "$f" 2>/dev/null || stat -c%s "$f" 2>/dev/null || echo 0)
     if (( size > max_bytes )); then

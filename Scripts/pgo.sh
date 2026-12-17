@@ -21,9 +21,9 @@
 # then drops them without a word. An archive therefore ships with the profile
 # applied; nothing extra to do at release time except refreshing it.
 #
-# The .profdata is not in git (it is over 10 MB and changes wholesale on every
-# run): a fresh checkout has none, so run this script once before the first
-# Release build or archive. Rerun it before a release so the profile matches
+# The .profdata is stored in Git LFS (it is over 10 MB and changes wholesale on
+# every run), so clones, including Xcode Cloud, get it without running this
+# script. Rerun it before a release and commit the new profile so it matches
 # the shipped code. Functions that changed since the profile was taken are
 # compiled without it (no error), so a stale profile only loses gain.
 #
