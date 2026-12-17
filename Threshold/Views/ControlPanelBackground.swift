@@ -29,7 +29,7 @@ struct ControlPanelBackground: DynamicProperty {
 }
 
 private struct ControlPanelSurface<Plate: Shape>: ViewModifier {
-    private var background = ControlPanelBackground()
+    var background = ControlPanelBackground()
     let plate: Plate
     let system: AnyShapeStyle
     let systemOpacity: Double
