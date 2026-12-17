@@ -41,10 +41,13 @@ FAMILY = re.compile(r'^\s*case \w+\s*=\s*"([A-Z][^"]*)"\s*$', re.M)
 MODEL = SOURCES / "Parameters" / "SpaceWarpStackModel.swift"
 NAME = re.compile(r'\bname:\s*"((?:[^"\\]|\\.)+)"')
 DISPLAY_NAME = re.compile(r'\bdisplayName:\s*"((?:[^"\\]|\\.)+)"')
+# Built-in fractal type descriptions (Parameters page), see FractalModelType.summary.
+SUMMARY = re.compile(r'\bsummary:\s*"((?:[^"\\]|\\.)+)"')
 NAMED_TABLES = [
     ("Parameters/ControlSpec.swift", NAME),
     ("Parameters/ParameterNodeSystem.swift", NAME),
     ("App/Catalog/FractalTypeDescriptor.swift", DISPLAY_NAME),
+    ("App/Catalog/FractalTypeDescriptor.swift", SUMMARY),
 ]
 RAW_VALUE_TITLES = [
     "App/Navigation/NavigationDestinations.swift",

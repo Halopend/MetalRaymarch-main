@@ -754,7 +754,8 @@
 			knownRegions = (
 				en,
 				Base,
-				fr,
+				"en-CA",
+				"fr-CA",
 			);
 			mainGroup = D7D716882CEAC4B100CEEA51;
 			minimizedProjectReferenceProxies = 1;
