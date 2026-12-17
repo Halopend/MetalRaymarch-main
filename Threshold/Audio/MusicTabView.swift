@@ -55,12 +55,18 @@ struct MusicTabContent: View {
     @AppStorage(AudioInputLaunchPreference.microphoneStartsAtLaunchDefaultsKey)
     private var microphoneStartsAtLaunch = false
     @State private var isShowingVisualizationAddPopover = false
-    @State private var isQuickMixExpanded = false
     @State private var isHoldingVisualizationAddAdjustment = false
     /// The mapping currently being pressed for a temporary isolation preview.
     /// Keeping the identity locally prevents a cancelled or overlapping gesture
     /// from clearing another mapping's session.
     @State private var heldIsolationMappingID: UUID?
+    /// One-shot request for the mapping list to scroll to a card (Audio Targets jump).
+    @State private var scrollToMappingID: UUID?
+    /// Card briefly highlighted after a jump so the eye lands on it.
+    @State private var highlightedMappingID: UUID?
+    /// Natural height of the Audio Targets content, so the pinned copy can hug
+    /// short lists and only scroll once it reaches its cap.
+    @State private var audioTargetsContentHeight: CGFloat = 0
 
     private var transformationExperienceMode: TransformationExperienceMode {
         TransformationExperienceMode.decode(transformationExperienceModeRaw)
@@ -209,28 +215,42 @@ struct MusicTabContent: View {
         VStack(spacing: 10) {
             if !isIPhone {
                 visualizationHeaderSection
+                // Pinned on larger layouts so every mapping stays one tap away
+                // while the card list scrolls underneath.
+                if showsAudioTargets {
+                    pinnedAudioTargetsSection
+                }
             }
 
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(spacing: 10) {
-                    // Share the mappings' scroll on phone: the audio controls
-                    // and Quick Mix move away as the user focuses on a mapping.
-                    if isIPhone {
-                        visualizationHeaderSection
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(spacing: 10) {
+                        // Share the mappings' scroll on phone: the audio controls
+                        // and Quick Mix move away as the user focuses on a mapping.
+                        if isIPhone {
+                            visualizationHeaderSection
+                        }
+                        if isIPhone && showsAudioTargets {
+                            audioTargetsSection
+                        }
+                        reactivitySection
+                        presetsSection
+                        #if !os(macOS)
+                        // Source owns the live signal monitor on Mac. Other
+                        // platforms do not expose that capture dashboard, so keep
+                        // the meters here for them.
+                        levelMeters
+                        #endif
                     }
-                    if !transformAudioAssignments.isEmpty {
-                        transformAudioAssignmentsSection
-                    }
-                    reactivitySection
-                    presetsSection
-                    #if !os(macOS)
-                    // Source owns the live signal monitor on Mac. Other
-                    // platforms do not expose that capture dashboard, so keep
-                    // the meters here for them.
-                    levelMeters
-                    #endif
+                    .padding(.bottom, 10)
                 }
-                .padding(.bottom, 10)
+                .onChange(of: scrollToMappingID) { _, id in
+                    guard let id else { return }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+                        proxy.scrollTo(id, anchor: .top)
+                    }
+                    scrollToMappingID = nil
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -352,11 +372,14 @@ struct MusicTabContent: View {
         )
     }
 
-    private var visualizationAddButton: some View {
+    private var visualizationAddButton: some View { visualizationAddButton(compact: false) }
+
+    /// `compact` shortens the label to "Add" for the one-row iPhone header.
+    private func visualizationAddButton(compact: Bool) -> some View {
         Button {
             isShowingVisualizationAddPopover.toggle()
         } label: {
-            Label("Add Control", systemImage: AppIcons.plusCircleFill)
+            Label(compact ? "Add" : "Add Control", systemImage: AppIcons.plusCircleFill)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(canAddVisualizationMapping ? .blue : .secondary)
                 .padding(.horizontal, 10)
@@ -394,32 +417,75 @@ struct MusicTabContent: View {
 
     private var visualizationHeaderSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Audio Reactivity")
-                .font(.subheadline.bold())
-            if !isIPhone {
-                Text("Tune the mix and map audio to scene controls")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
             if isIPhone {
-                // Keep the action row and full-width mix at the top of the
-                // shared scroll, without reserving space above the mappings.
-                visualizationControlTile
+                // One row for title, live count, Add and the master switch;
+                // the Quick Mix dials sit underneath, always visible.
+                HStack(spacing: 8) {
+                    Text("Audio Reactivity")
+                        .font(.subheadline.bold())
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    activeMappingCountBadge
+                    Spacer(minLength: 0)
+                    if cache.audioReactive.fractalAudioReactiveEnabled {
+                        visualizationAddButton(compact: true)
+                    }
+                    Toggle("React to Audio", isOn: reactToMusicBinding)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
 
                 if cache.audioReactive.fractalAudioReactiveEnabled {
-                    quickMixTile
+                    HStack(spacing: 0) {
+                        QuickMixDial(label: "Amount", value: quickMixAmountBinding,
+                                     display: quickMixPercent(cache.audioReactive.fractalAudioAmount),
+                                     entry: .percent, showsFlashingWarning: hasFlashingVisualMappings)
+                            .frame(maxWidth: .infinity)
+                        QuickMixDial(label: "Drop", value: quickMixDropBinding,
+                                     display: quickMixPercent(cache.audioReactive.fractalBeatPunch),
+                                     entry: .percent)
+                            .frame(maxWidth: .infinity)
+                        QuickMixDial(label: "Damping", value: quickMixDampingPositionBinding,
+                                     display: quickMixPercent(cache.audioReactive.fractalAudioDamping),
+                                     entry: quickMixDampingEntry)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .padding(.top, 2)
                 }
             } else {
-                HStack(alignment: .bottom, spacing: 10) {
-                    // Quick Mix — only visible when reactive is on
-                    if cache.audioReactive.fractalAudioReactiveEnabled {
-                        quickMixTile
-                    }
+                // One row for title, live count, Add Control and the master
+                // switch; the Quick Mix sliders sit directly underneath with
+                // no nested tiles or reserved height.
+                HStack(spacing: 10) {
+                    Text("Audio Reactivity")
+                        .font(.subheadline.bold())
+                    activeMappingCountBadge
 
                     Spacer(minLength: 0)
 
-                    visualizationControlTile
+                    if cache.audioReactive.fractalAudioReactiveEnabled {
+                        visualizationAddButton
+                    }
+                    Toggle("React to Audio", isOn: reactToMusicBinding)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+
+                if cache.audioReactive.fractalAudioReactiveEnabled {
+                    // Quick Mix: three scrub fields on one line. Drag sideways
+                    // to change a value; double-click its readout to type one.
+                    HStack(spacing: 6) {
+                        QuickMixScrubField(label: "Amount", value: quickMixAmountBinding,
+                                           display: quickMixPercent(cache.audioReactive.fractalAudioAmount),
+                                           entry: .percent, showsFlashingWarning: hasFlashingVisualMappings)
+                        QuickMixScrubField(label: "Drop", value: quickMixDropBinding,
+                                           display: quickMixPercent(cache.audioReactive.fractalBeatPunch),
+                                           entry: .percent)
+                        QuickMixScrubField(label: "Damping", value: quickMixDampingPositionBinding,
+                                           display: quickMixPercent(cache.audioReactive.fractalAudioDamping),
+                                           entry: quickMixDampingEntry)
+                    }
                 }
             }
 
@@ -521,180 +587,57 @@ struct MusicTabContent: View {
         .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.25)))
     }
 
-    private var quickMixTile: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if isIPhone {
-                Button {
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
-                        isQuickMixExpanded.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Label("Quick Mix", systemImage: "slider.horizontal.3")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer(minLength: 0)
-                        if !isQuickMixExpanded {
-                            Text(cache.audioReactive.fractalAudioAmount, format: .percent.precision(.fractionLength(0)))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        Image(systemName: "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .rotationEffect(.degrees(isQuickMixExpanded ? 180 : 0))
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-                .accessibilityValue(isQuickMixExpanded ? "Expanded" : "Collapsed")
-                .accessibilityHint("Show or hide Amount, Drop, and Damping")
-            } else {
-                Text("Quick Mix")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-
-            if !isIPhone || isQuickMixExpanded {
-                quickMixControls
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
+    /// Live mapping count next to the section title.
+    private var activeMappingCountBadge: some View {
+        HStack(spacing: 4) {
+            Image(systemName: cache.audioReactive.fractalAudioReactiveEnabled ? AppIcons.waveformCircleFill : AppIcons.waveformCircle)
+            Text("\(activeMusicPermutationCount)")
+                .monospacedDigit()
         }
-        .padding(12)
-        #if os(iOS)
-        // The iOS rows are taller scrub fields; let the tile take its full
-        // natural height so the final Damping control cannot be compressed.
-        .fixedSize(horizontal: false, vertical: true)
-        #else
-        .frame(minHeight: 148, alignment: .topLeading)
-        #endif
-        .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.blue.opacity(0.10))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.blue.opacity(0.18), lineWidth: 1)
-        )
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(cache.audioReactive.fractalAudioReactiveEnabled ? .blue : .secondary)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(activeMusicPermutationCount) active mappings")
     }
 
-    private var quickMixControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sliderRow(label: "Amount", value: Binding(
-                get: { cache.audioReactive.fractalAudioAmount },
-                set: { v in cache.audioReactive.fractalAudioAmount = v; cache.push(\.fractalAudioAmount, value: v) }
-            ), range: 0...1, showsFlashingWarning: hasFlashingVisualMappings)
+    // MARK: Quick Mix values
 
-            sliderRow(label: "Drop", value: Binding(
-                get: { cache.audioReactive.fractalBeatPunch },
-                set: { v in cache.audioReactive.fractalBeatPunch = v; cache.push(\.fractalBeatPunch, value: v) }
-            ), range: 0...1)
-
-            // The slider works in curved position space (see
-            // AudioReactiveConfig.damping(fromSliderPosition:)); the readout
-            // shows the real damping value.
-            sliderRow(label: "Damping", value: Binding(
-                get: { AudioReactiveConfig.sliderPosition(fromDamping: cache.audioReactive.fractalAudioDamping) },
-                set: { p in
-                    let v = AudioReactiveConfig.damping(fromSliderPosition: p)
-                    cache.audioReactive.fractalAudioDamping = v
-                    cache.push(\.fractalAudioDamping, value: v)
-                }
-            ), range: 0...1,
-               display: Double(cache.audioReactive.fractalAudioDamping).formatted(.percent.precision(.fractionLength(0))),
-               entry: .custom(
-                   toEntry: { Double(AudioReactiveConfig.damping(fromSliderPosition: Float($0))) * 100 },
-                   fromEntry: { Double(AudioReactiveConfig.sliderPosition(fromDamping: Float($0 / 100))) },
-                   monotonic: true
-               ))
-        }
+    private func quickMixPercent(_ value: Float) -> String {
+        Double(value).formatted(.percent.precision(.fractionLength(0)))
     }
 
-    private var visualizationControlTile: some View {
-        Group {
-            if isIPhone {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Audio Reactive")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-
-                        HStack(spacing: 6) {
-                            Image(systemName: cache.audioReactive.fractalAudioReactiveEnabled ? AppIcons.waveformCircleFill : AppIcons.waveformCircle)
-                                .font(.caption)
-                            Text("\(activeMusicPermutationCount)")
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                        }
-                        .foregroundStyle(cache.audioReactive.fractalAudioReactiveEnabled ? .blue : .secondary)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    Toggle("React to Audio", isOn: reactToMusicBinding)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-
-                    if cache.audioReactive.fractalAudioReactiveEnabled {
-                        visualizationAddButton
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill((cache.audioReactive.fractalAudioReactiveEnabled ? Color.blue : Color.secondary).opacity(0.10))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder((cache.audioReactive.fractalAudioReactiveEnabled ? Color.blue : Color.secondary).opacity(0.18), lineWidth: 1)
-                )
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Audio Reactive")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-
-                            HStack(spacing: 6) {
-                                Image(systemName: cache.audioReactive.fractalAudioReactiveEnabled ? AppIcons.waveformCircleFill : AppIcons.waveformCircle)
-                                    .font(.caption)
-                                Text("\(activeMusicPermutationCount)")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                            }
-                            .foregroundStyle(cache.audioReactive.fractalAudioReactiveEnabled ? .blue : .secondary)
-                        }
-
-                        Spacer(minLength: 0)
-
-                        Toggle("React to Audio", isOn: reactToMusicBinding)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    if cache.audioReactive.fractalAudioReactiveEnabled {
-                        visualizationAddButton
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                }
-                .padding(12)
-                .frame(width: 148, height: 112, alignment: .topLeading)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill((cache.audioReactive.fractalAudioReactiveEnabled ? Color.blue : Color.secondary).opacity(0.10))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder((cache.audioReactive.fractalAudioReactiveEnabled ? Color.blue : Color.secondary).opacity(0.18), lineWidth: 1)
-                )
-            }
-        }
+    private var quickMixAmountBinding: Binding<Float> {
+        Binding(
+            get: { cache.audioReactive.fractalAudioAmount },
+            set: { v in cache.audioReactive.fractalAudioAmount = v; cache.push(\.fractalAudioAmount, value: v) })
     }
+
+    private var quickMixDropBinding: Binding<Float> {
+        Binding(
+            get: { cache.audioReactive.fractalBeatPunch },
+            set: { v in cache.audioReactive.fractalBeatPunch = v; cache.push(\.fractalBeatPunch, value: v) })
+    }
+
+    /// Damping is set in curved position space (see
+    /// AudioReactiveConfig.damping(fromSliderPosition:)); the readout and typed
+    /// values are the real damping.
+    private var quickMixDampingPositionBinding: Binding<Float> {
+        Binding(
+            get: { AudioReactiveConfig.sliderPosition(fromDamping: cache.audioReactive.fractalAudioDamping) },
+            set: { p in
+                let v = AudioReactiveConfig.damping(fromSliderPosition: p)
+                cache.audioReactive.fractalAudioDamping = v
+                cache.push(\.fractalAudioDamping, value: v)
+            })
+    }
+
+    private var quickMixDampingEntry: ParameterValueEntry {
+        .custom(
+            toEntry: { Double(AudioReactiveConfig.damping(fromSliderPosition: Float($0))) * 100 },
+            fromEntry: { Double(AudioReactiveConfig.sliderPosition(fromDamping: Float($0 / 100))) },
+            monotonic: true)
+    }
+
     private var librarySearchBinding: Binding<String> {
         Binding(get: { viewModel.librarySearch }, set: { viewModel.librarySearch = $0 })
     }
@@ -1530,6 +1473,12 @@ struct MusicTabContent: View {
                             }
                             .padding(8)
                             .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.22)))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .strokeBorder(Color.purple, lineWidth: 2)
+                                    .opacity(highlightedMappingID == mapping.id ? 1 : 0)
+                            )
+                            .id(mapping.id)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .top)
@@ -1592,7 +1541,7 @@ struct MusicTabContent: View {
         appModel.isAudioReactivityIsolationPreviewActive = false
     }
 
-    // MARK: - Transformation Audio Assignment
+    // MARK: - Audio Target Assignment
 
     /// The live stack is the source of this UI. Each field comes from the
     /// transform's `WarpDescriptor`, so a newly authored transform parameter is
@@ -1616,84 +1565,213 @@ struct MusicTabContent: View {
         }
     }
 
-    private var transformAudioAssignmentsSection: some View {
-        let assignments = transformAudioAssignments
-        return VStack(alignment: .leading, spacing: 8) {
+    /// Formula-param slots of the current fractal type. These are exposed as
+    /// direct toggles (like transform fields) instead of living in Add Control.
+    private var formulaAudioTargets: [MusicReactiveTarget] {
+        MusicReactiveTarget.availableCases(for: cache.fractalType).filter {
+            $0.isFormulaParam && canEditMappingTarget($0)
+        }
+    }
+
+    private var showsAudioTargets: Bool {
+        cache.audioReactive.fractalAudioReactiveEnabled
+            && (!transformAudioAssignments.isEmpty || !formulaAudioTargets.isEmpty)
+    }
+
+    /// Audio Targets fixed above the mapping list (non-phone). Sized to its
+    /// content up to a cap, then scrolls internally.
+    private var pinnedAudioTargetsSection: some View {
+        ScrollView(.vertical, showsIndicators: true) {
+            audioTargetsSection
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    audioTargetsContentHeight = $0
+                }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(max(audioTargetsContentHeight, 1), 240))
+    }
+
+    /// One audio-drivable parameter shown as a chip in Audio Targets.
+    private struct AudioTargetChip: Identifiable {
+        let id: String
+        let label: String
+        let key: MusicReactiveMappingKey
+        let showsFlashingWarning: Bool
+        let accessibilityName: String
+        let setMapped: (Bool) -> Void
+    }
+
+    /// A titled run of chips (the fractal's formula params, or one transform).
+    private struct AudioTargetChipGroup: Identifiable {
+        let id: String
+        let title: String
+        let systemImage: String
+        let chips: [AudioTargetChip]
+    }
+
+    private var audioTargetChipGroups: [AudioTargetChipGroup] {
+        var groups: [AudioTargetChipGroup] = []
+        let formulaTargets = formulaAudioTargets
+        if !formulaTargets.isEmpty {
+            groups.append(AudioTargetChipGroup(
+                id: "formula",
+                title: cache.fractalType.displayName,
+                systemImage: AppIcons.function,
+                chips: formulaTargets.map { target in
+                    let name = target.displayName(for: cache.fractalType)
+                    return AudioTargetChip(
+                        id: target.rawValue,
+                        label: name,
+                        key: MusicReactiveMappingKey(target: target),
+                        showsFlashingWarning: target.hasFlashingRisk,
+                        accessibilityName: name,
+                        setMapped: { setFormulaMapping(target, isMapped: $0) })
+                }))
+        }
+        for assignment in transformAudioAssignments {
+            groups.append(AudioTargetChipGroup(
+                id: assignment.opID.uuidString,
+                title: "\(assignment.slot + 1). \(assignment.kind.displayName)",
+                systemImage: assignment.kind.icon,
+                chips: assignment.fields.map { field in
+                    AudioTargetChip(
+                        id: "\(assignment.opID.uuidString)/\(field.id)",
+                        label: field.label,
+                        key: assignment.mappingKey(for: field.field),
+                        showsFlashingWarning: false,
+                        accessibilityName: "\(assignment.kind.displayName) \(field.label)",
+                        setMapped: { setTransformMapping(assignment, field: field.field, isMapped: $0) })
+                }))
+        }
+        return groups
+    }
+
+    /// Overview of which transform fields and fractal params are driven by
+    /// audio, as one wrapping flow of split chips: the name toggles the
+    /// mapping, and a mapped chip's › jumps to its card in the list below.
+    private var audioTargetsSection: some View {
+        let groups = audioTargetChipGroups
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Label("Transformation Inputs", systemImage: "circle.hexagongrid")
+                Label("Audio Targets", systemImage: AppIcons.waveformPathEcg)
                     .font(.caption.weight(.semibold))
-                Spacer()
-                Text("Adjust or map controls")
+                Spacer(minLength: 4)
+                Text("Name: toggle · ›: go to card")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
-            Text("Adjust your scene’s transformations here. Enable Audio for a control to map it to sound.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-
-            ForEach(assignments) { assignment in
-                transformAudioAssignmentRow(assignment)
+            AudioTargetFlowLayout(spacing: 4, lineSpacing: 4) {
+                ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                    // The group label (and the divider before it) stays glued to
+                    // its first chip so it never ends a line on its own.
+                    HStack(spacing: 4) {
+                        if index > 0 {
+                            Rectangle()
+                                .fill(.secondary.opacity(0.4))
+                                .frame(width: 1, height: 14)
+                                .padding(.horizontal, 2)
+                        }
+                        Label(group.title, systemImage: group.systemImage)
+                            .labelStyle(AudioTargetGroupLabelStyle())
+                            .font(.caption2.weight(.semibold))
+                            .lineLimit(1)
+                            .fixedSize()
+                        if let first = group.chips.first {
+                            audioTargetChip(first)
+                        }
+                    }
+                    ForEach(group.chips.dropFirst()) { chip in
+                        audioTargetChip(chip)
+                    }
+                }
             }
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.indigo.opacity(0.08)))
     }
 
-    private func transformAudioAssignmentRow(_ assignment: TransformAudioAssignment) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: assignment.kind.icon)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("\(assignment.slot + 1). \(assignment.kind.displayName)")
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-
-            ForEach(assignment.fields) { field in
-                HStack(spacing: 8) {
-                    EffectSliderRow(
-                        icon: field.icon, label: field.label,
-                        value: transformControlBinding(for: assignment, field: field.field),
-                        range: field.range,
-                        enabled: .constant(true), onChanged: {}, showToggle: false,
-                        valueFormat: { String(format: "%.2f", locale: .current, $0) })
-                    Toggle("Audio", isOn: transformMappingBinding(for: assignment, field: field.field))
-                        .toggleStyle(.button)
-                        .controlSize(.small)
-                        .fixedSize()
-                        .accessibilityLabel("Map \(assignment.kind.displayName) \(field.label) to audio")
+    /// Split chip: the name toggles the audio mapping; once mapped, a › segment
+    /// appears that scrolls the list to the mapping's card.
+    private func audioTargetChip(_ chip: AudioTargetChip) -> some View {
+        let mappingID = cache.audioReactive.musicReactiveMappings.first { $0.identityKey == chip.key }?.id
+        let isMapped = mappingID != nil
+        return HStack(spacing: 0) {
+            Button {
+                chip.setMapped(!isMapped)
+            } label: {
+                HStack(spacing: 3) {
+                    if isMapped {
+                        Image(systemName: AppIcons.waveform)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Color.purple)
+                    }
+                    Text(chip.label.localizedDisplay)
+                        .font(.caption.weight(isMapped ? .semibold : .regular))
+                        .lineLimit(1)
+                    if chip.showsFlashingWarning {
+                        FlashingLightIndicator()
+                    }
                 }
+                .padding(.leading, 8)
+                .padding(.trailing, isMapped ? 6 : 8)
+                .frame(minHeight: 22)
+                .contentShape(Rectangle())
             }
-            if let option = assignment.kind.toggle {
-                Toggle(option.label, isOn: Binding(
-                    get: { cache.spaceWarpStack.first { $0.id == assignment.opID }?.p2 ?? 0 > 0.5 },
-                    set: { value in
-                        cache.updateSpaceWarpOp(id: assignment.opID) { $0.p2 = value ? 1 : 0 }
-                    }))
-                    .font(.caption)
+            .buttonStyle(.plain)
+            .accessibilityLabel(chip.accessibilityName)
+            .accessibilityValue(isMapped ? "Mapped to audio" : "Not mapped")
+            .accessibilityHint(isMapped ? "Removes the audio mapping" : "Maps to audio")
+
+            if let mappingID {
+                Rectangle()
+                    .fill(Color.purple.opacity(0.4))
+                    .frame(width: 1)
+                    .padding(.vertical, 4)
+                Button {
+                    jumpToMapping(mappingID)
+                } label: {
+                    Image(systemName: AppIcons.chevronRight)
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Color.purple)
+                        .padding(.horizontal, 6)
+                        .frame(minHeight: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Show this mapping in the list below")
+                .accessibilityLabel("Show \(chip.accessibilityName) mapping")
             }
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.quaternary.opacity(0.25)))
+        .fixedSize()
+        .background(Capsule().fill(isMapped ? Color.purple.opacity(0.18) : Color.secondary.opacity(0.16)))
+        .overlay(Capsule().strokeBorder(isMapped ? Color.purple.opacity(0.55) : Color.clear, lineWidth: 1))
+        .animation(.easeOut(duration: 0.15), value: isMapped)
     }
 
-    private func transformControlBinding(for assignment: TransformAudioAssignment,
-                                         field: SpaceWarpField) -> Binding<Float> {
-        Binding(
-            get: { cache.spaceWarpStack.first { $0.id == assignment.opID }?[field] ?? 0 },
-            set: { value in cache.updateSpaceWarpOp(id: assignment.opID) { $0[field] = value } })
+    /// Scrolls the mapping list to a card and briefly highlights it.
+    private func jumpToMapping(_ id: UUID) {
+        scrollToMappingID = id
+        highlightedMappingID = id
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.2))
+            if highlightedMappingID == id {
+                withAnimation(.easeOut(duration: 0.3)) { highlightedMappingID = nil }
+            }
+        }
     }
 
-    private func transformMappingBinding(for assignment: TransformAudioAssignment,
-                                         field: SpaceWarpField) -> Binding<Bool> {
-        let key = assignment.mappingKey(for: field)
-        return Binding(
-            get: { cache.audioReactive.musicReactiveMappings.contains { $0.identityKey == key } },
-            set: { isMapped in setTransformMapping(assignment, field: field, isMapped: isMapped) }
-        )
+    private func setFormulaMapping(_ target: MusicReactiveTarget, isMapped: Bool) {
+        let key = MusicReactiveMappingKey(target: target)
+        if isMapped {
+            addMapping(target)
+        } else {
+            var mappings = cache.audioReactive.musicReactiveMappings
+            guard mappings.contains(where: { $0.identityKey == key }) else { return }
+            mappings.removeAll { $0.identityKey == key }
+            cache.setMusicReactiveMappings(mappings)
+        }
     }
 
     private func setTransformMapping(_ assignment: TransformAudioAssignment,
@@ -1703,23 +1781,14 @@ struct MusicTabContent: View {
         guard canEditMappingTarget(target) else { return }
 
         let key = assignment.mappingKey(for: field)
-        var mappings = cache.audioReactive.musicReactiveMappings
         if isMapped {
-            guard !mappings.contains(where: { $0.identityKey == key }) else { return }
-            var mapping = target.defaultMapping(
-                for: cache.fractalType,
-                enabled: true,
-                spaceWarpField: field
-            )
-            // Newly assigned controls begin with the calm Follow response.
-            mapping.responseCurve = .drift
-            mappings.append(mapping)
+            addMapping(target, spaceWarpField: field)
         } else {
+            var mappings = cache.audioReactive.musicReactiveMappings
             guard mappings.contains(where: { $0.identityKey == key }) else { return }
             mappings.removeAll { $0.identityKey == key }
+            cache.setMusicReactiveMappings(mappings)
         }
-
-        cache.setMusicReactiveMappings(mappings)
     }
 
     private func mappingDisplayName(_ mapping: MusicReactiveMapping) -> String {
@@ -1757,10 +1826,12 @@ struct MusicTabContent: View {
 
     private var availableMappingTargetsToAdd: [MusicReactiveTarget] {
         let existing = Set(cache.audioReactive.musicReactiveMappings.map(\.identityKey))
-        // Transform fields have their own direct, descriptor-derived toggle strip
-        // above. The Add Control popover remains for global and formula controls.
+        // Transform fields and fractal formula params have their own direct
+        // toggle chips (Audio Targets). Add Control remains for global controls.
         return MusicReactiveTarget.availableCases(for: cache.fractalType).filter {
-            !existing.contains(MusicReactiveMappingKey(target: $0)) && canEditMappingTarget($0)
+            !$0.isFormulaParam
+                && !existing.contains(MusicReactiveMappingKey(target: $0))
+                && canEditMappingTarget($0)
         }
     }
 
@@ -1814,7 +1885,8 @@ struct MusicTabContent: View {
         )
         // Newly added controls default to Follow (the calm, drift response).
         mapping.responseCurve = .drift
-        mappings.append(mapping)
+        // Newest mapping goes first so it's visible without scrolling.
+        mappings.insert(mapping, at: 0)
         cache.setMusicReactiveMappings(mappings)
     }
 
@@ -2199,6 +2271,214 @@ private struct VisualizationAddPopover: View {
                     }
                 }
                 .padding(.top, 2)
+            }
+        }
+    }
+}
+
+/// Compact icon + title for an Audio Targets group label.
+private struct AudioTargetGroupLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.foregroundStyle(.secondary)
+            configuration.title
+        }
+    }
+}
+
+/// Left-aligned wrapping layout (CSS flex-wrap): places subviews in rows and
+/// starts a new row when the next one would exceed the proposed width.
+private struct AudioTargetFlowLayout: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(subviews, maxWidth: proposal.width ?? .infinity)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(subviews, maxWidth: bounds.width) {
+            var x = bounds.minX
+            for (index, size) in zip(row.indices, row.sizes) {
+                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                                      proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var sizes: [CGSize] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func arrange(_ subviews: Subviews, maxWidth: CGFloat) -> [Row] {
+        var rows: [Row] = []
+        var row = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            if !row.indices.isEmpty && needed > maxWidth {
+                rows.append(row)
+                row = Row()
+            }
+            row.width = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            row.height = max(row.height, size.height)
+            row.indices.append(index)
+            row.sizes.append(size)
+        }
+        if !row.indices.isEmpty { rows.append(row) }
+        return rows
+    }
+}
+
+// MARK: - Quick Mix controls
+
+/// A value you change by dragging sideways anywhere on the field; the fill
+/// shows the level (0...1). Double-click the readout to type a value. Holding
+/// Option while dragging gives fine control.
+private struct QuickMixScrubField: View {
+    let label: LocalizedStringResource
+    @Binding var value: Float
+    let display: String
+    var entry: ParameterValueEntry
+    var showsFlashingWarning = false
+
+    @State private var dragStart: Float?
+    @State private var width: CGFloat = 200
+
+    var body: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 3) {
+                Text(label)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if showsFlashingWarning {
+                    FlashingLightIndicator()
+                        .help("Can produce flashing or rapidly changing light.")
+                }
+            }
+            Spacer(minLength: 4)
+            ParameterValueField($value, in: 0...1, display: display, entry: entry)
+                .fontWeight(.semibold)
+                .monospacedDigit()
+        }
+        .font(.caption)
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(alignment: .leading) {
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.secondary.opacity(0.16))
+                Rectangle()
+                    .fill(Color.blue.opacity(dragStart == nil ? 0.32 : 0.45))
+                    .frame(width: width * CGFloat(min(max(value, 0), 1)))
+            }
+        }
+        // The drag maps the field's full width to the full range.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .contentShape(RoundedRectangle(cornerRadius: 6))
+        .gesture(
+            DragGesture(minimumDistance: 2)
+                .onChanged { drag in
+                    let start = dragStart ?? value
+                    if dragStart == nil { dragStart = start }
+                    var delta = Float(drag.translation.width / width)
+                    #if os(macOS)
+                    if NSEvent.modifierFlags.contains(.option) { delta *= 0.2 }
+                    #endif
+                    value = min(max(start + delta, 0), 1)
+                }
+                .onEnded { _ in dragStart = nil }
+        )
+        #if os(macOS)
+        .onHover { inside in
+            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+        }
+        #endif
+        .help("Drag sideways to change. Double-click the value to type one.")
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(display)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: value = min(value + 0.05, 1)
+            case .decrement: value = max(value - 0.05, 0)
+            @unknown default: break
+            }
+        }
+    }
+}
+
+/// A mixer-style dial: a 270° arc showing the level (0...1). Drag up or down
+/// on it to change the value; double-tap the readout to type one.
+private struct QuickMixDial: View {
+    let label: LocalizedStringResource
+    @Binding var value: Float
+    let display: String
+    var entry: ParameterValueEntry
+    var showsFlashingWarning = false
+    var size: CGFloat = 56
+
+    @State private var dragStart: Float?
+
+    private let sweep: CGFloat = 0.75
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ZStack {
+                Circle()
+                    .trim(from: 0, to: sweep)
+                    .stroke(Color.secondary.opacity(0.25), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                Circle()
+                    .trim(from: 0, to: sweep * CGFloat(min(max(value, 0), 1)))
+                    .stroke(Color.blue, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                ParameterValueField($value, in: 0...1, display: display, entry: entry)
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .rotationEffect(.degrees(-135))
+            }
+            .rotationEffect(.degrees(135))
+            .frame(width: size, height: size)
+            .scaleEffect(dragStart == nil ? 1 : 1.06)
+            .animation(.easeOut(duration: 0.12), value: dragStart == nil)
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { drag in
+                        let start = dragStart ?? value
+                        if dragStart == nil { dragStart = start }
+                        // A 160-point vertical drag spans the whole range.
+                        value = min(max(start - Float(drag.translation.height / 160), 0), 1)
+                    }
+                    .onEnded { _ in dragStart = nil }
+            )
+
+            HStack(spacing: 3) {
+                Text(label)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if showsFlashingWarning {
+                    FlashingLightIndicator()
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(display)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: value = min(value + 0.05, 1)
+            case .decrement: value = max(value - 0.05, 0)
+            @unknown default: break
             }
         }
     }

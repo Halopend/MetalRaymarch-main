@@ -893,6 +893,25 @@ final class ControlStateStore {
         pushEffectParam(ParameterTargetID.Effect.gradientOffset, value: color.gradientState.gradient.offset)
     }
 
+    /// Fractal scale. Persists the base, then routes through the layer stack so
+    /// an active music mapping composes with (rather than overwrites) the edit.
+    func commitFractalScale() {
+        push(\.targetFractalScale, value: fractalScale)
+        pushEffectParam(ParameterTargetID.Core.fractalScale, value: fractalScale)
+    }
+
+    /// Trap / iteration color mix. Routed like `commitFractalScale`.
+    func commitColorMix() {
+        push(\.colorMix, value: color.colorMix)
+        pushEffectParam(ParameterTargetID.Core.colorMix, value: color.colorMix)
+    }
+
+    /// Safety-bubble radius. Routed like `commitFractalScale`.
+    func commitSafetyBubbleRadius() {
+        push(\.safetyBubbleRadius, value: safetyBubble.radius)
+        pushEffectParam(ParameterTargetID.Effect.safetyBubbleRadius, value: safetyBubble.radius)
+    }
+
     // MARK: - Containment Section Ordering
 
     /// The containment enable flags as a comparable pair — the only

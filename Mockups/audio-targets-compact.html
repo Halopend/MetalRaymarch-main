@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Audio Targets — compact mockups</title>
+<style>
+  :root {
+    --bg: #1c1c1e; --panel: #2c2c2e; --panel2: #3a3a3c; --text: #f2f2f7; --sec: #8e8e93;
+    --purple: #bf5af2; --purpleBg: rgba(191,90,242,.18); --indigo: rgba(94,92,230,.10);
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #111; color: var(--text); font-family: var(--font); font-size: 13px; }
+  header { padding: 20px 24px 8px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  header p { color: var(--sec); margin: 0 0 12px; max-width: 760px; line-height: 1.45; }
+  .ctrl { display: flex; gap: 12px; align-items: center; color: var(--sec); }
+  .ctrl input { width: 260px; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--w)), 1fr)); gap: 28px; padding: 16px 24px 48px; }
+  .card { width: var(--w); }
+  .card h2 { font-size: 14px; margin: 0 0 2px; }
+  .card .why { color: var(--sec); font-size: 12px; margin: 0 0 10px; line-height: 1.4; min-height: 34px; }
+  .pane { background: var(--bg); border-radius: 12px; padding: 10px; border: 1px solid #333; }
+  .section { background: var(--indigo); border-radius: 8px; padding: 8px; }
+  .hdr { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; margin-bottom: 6px; }
+  .hdr .hint { margin-left: auto; color: var(--sec); font-weight: 400; font-size: 10px; }
+  .icon { font-size: 11px; opacity: .8; width: 13px; text-align: center; display: inline-block; }
+  .below { margin-top: 10px; color: var(--sec); font-size: 11px; border-top: 1px dashed #444; padding-top: 8px; }
+  .wrap { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+
+  /* chips */
+  .chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px;
+          background: var(--panel2); color: var(--text); font-size: 11px; cursor: pointer; user-select: none;
+          border: 1px solid transparent; white-space: nowrap; transition: background .12s; }
+  .chip:hover { filter: brightness(1.15); }
+  .chip.on { background: var(--purpleBg); border-color: rgba(191,90,242,.55); color: #f0d9ff; font-weight: 600; }
+  .chip .wv { color: var(--purple); font-size: 10px; display: none; }
+  .chip.on .wv { display: inline; }
+  .chip .flash { color: #ffd60a; font-size: 10px; }
+  .grp { font-size: 10px; font-weight: 600; color: var(--sec); text-transform: none; display: inline-flex; gap: 3px; align-items: center; padding: 0 2px 0 4px; white-space: nowrap; }
+  .grp.lead { color: var(--text); }
+  .sep { width: 1px; height: 14px; background: #48484a; margin: 0 3px; }
+  .unit { display: inline-flex; gap: 4px; align-items: center; }
+
+  /* B: label column */
+  .rowsB { display: grid; grid-template-columns: max-content 1fr; gap: 4px 8px; align-items: start; }
+  .rowsB .grp { height: 22px; }
+
+  /* D: split chip */
+  .split { display: inline-flex; height: 22px; border-radius: 11px; overflow: hidden; background: var(--panel2); font-size: 11px; border: 1px solid transparent; }
+  .split.on { background: var(--purpleBg); border-color: rgba(191,90,242,.55); }
+  .split > span { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+  .split.on .n { font-weight: 600; color: #f0d9ff; }
+  .split .j { display: none; border-left: 1px solid rgba(191,90,242,.4); padding: 0 6px; color: var(--purple); }
+  .split.on .j { display: inline-flex; }
+
+  /* E: dot grid */
+  .dot { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid #636366; display: inline-block; }
+  .chip.on .dot, .tiny.on .dot { background: var(--purple); border-color: var(--purple); }
+  .tiny { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 4px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .tiny.on { color: #f0d9ff; font-weight: 600; }
+  .tiny:hover { background: #2c2c2e; }
+
+  /* C: summary */
+  .summary { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .btn { font-size: 11px; color: var(--purple); cursor: pointer; margin-left: auto; padding: 2px 6px; border-radius: 5px; }
+  .btn:hover { background: var(--purpleBg); }
+  .empty { color: var(--sec); font-size: 11px; }
+
+  /* current (reference) */
+  .grid210 { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+  .rowCur { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 11px; }
+  .rowCur.on { background: var(--purpleBg); }
+  .rowCur .t { margin-left: auto; padding: 2px 8px; border-radius: 5px; background: var(--panel2); font-size: 11px; cursor: pointer; }
+  .rowCur.on .t { background: var(--purple); color: #fff; }
+  .box { background: rgba(255,255,255,.04); border-radius: 7px; padding: 8px; margin-top: 6px; }
+  .tag { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: #48484a; color: var(--sec); margin-left: 6px; font-weight: 500; }
+  .rec { background: #30d158; color: #000; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Audio Targets: compact layouts</h1>
+  <p>Example data: Mandelbulb with 3 formula params, and 3 transforms (Twist, Box Fold, Kaleidoscope) with 2–4 fields each.
+     Click any chip to toggle its audio mapping. Drag the slider to see how each one wraps at different panel widths
+     (≈320 for iPhone, ≈380 for the Mac/iPad sidebar).</p>
+  <div class="ctrl">Panel width <input id="w" type="range" min="260" max="640" value="360"><span id="wv">360px</span></div>
+</header>
+<main id="main"></main>
+
+<script>
+const DATA = [
+  { title: "Mandelbulb", icon: "ƒ", fields: [["Power", "✳︎"], ["Phase", "◐", true], ["Bailout", "◎"]] },
+  { title: "1. Twist", icon: "↻", fields: [["Strength", "≋"], ["Axis X", "x"], ["Axis Y", "y"], ["Axis Z", "z"]] },
+  { title: "2. Box Fold", icon: "▣", fields: [["Limit", "⊡"], ["Fold", "⧉"]] },
+  { title: "3. Kaleidoscope", icon: "✺", fields: [["Segments", "◔"], ["Rotation", "↺"]] },
+];
+const state = new Set(["Mandelbulb/Power", "1. Twist/Strength"]);
+const key = (g, f) => g.title + "/" + f[0];
+const flash = f => f[2] ? '<span class="flash" title="Flashing-light risk">⚡︎</span>' : "";
+
+function chip(g, f, extra = "") {
+  const k = key(g, f), on = state.has(k);
+  return `<span class="chip ${on ? "on" : ""}" data-k="${k}">${extra}<span class="wv">〰︎</span>${f[0]}${flash(f)}</span>`;
+}
+const hdr = (hint = "Tap to map · tap again to unmap") =>
+  `<div class="hdr"><span class="icon">〰︎</span>Audio Targets<span class="hint">${hint}</span></div>`;
+// Group label (and the separator before it) glued to its first chip so it never orphans at a line end.
+function flow(item) {
+  return DATA.map((g, i) => {
+    const items = g.fields.map(f => item(g, f));
+    const lead = (i ? '<span class="sep"></span>' : "") + `<span class="grp lead"><span class="icon">${g.icon}</span>${g.title.replace(/^\d+\. /, "")}</span>`;
+    return `<span class="unit">${lead}${items[0]}</span>` + items.slice(1).join("");
+  }).join("");
+}
+const below = `<div class="below">↓ mapping cards (Power, Twist · Strength…)</div>`;
+
+const VARIANTS = [
+  {
+    name: "Current (reference)", tag: "too wide",
+    why: "210pt-min grid cells, one row per param, with a separate Audio button on each row. Shown for comparison.",
+    render: () => hdr("Tap a mapped name to edit it below") + DATA.map(g => `<div class="box"><div class="hdr"><span class="icon">${g.icon}</span>${g.title}</div><div class="grid210">${
+      g.fields.map(f => { const on = state.has(key(g, f)); return `<div class="rowCur ${on ? "on" : ""}"><span class="icon">${f[1]}</span>${f[0]}${flash(f)}<span class="t" data-k="${key(g, f)}">Audio</span></div>`; }).join("")
+    }</div></div>`).join("")
+  },
+  {
+    name: "A · One flow, inline group labels", tag: "most compact", rec: true,
+    why: "Everything goes in one flex-wrap. Each group label starts its own run of chips, so a group takes no extra row. The chip is the toggle; mapped chips get a fill and a 〰︎ mark. Long-press or context menu jumps to the card.",
+    render: () => hdr() + `<div class="wrap">${flow(chip)}</div>`
+  },
+  {
+    name: "B · Label column + wrapping chips",
+    why: "Two-column grid: the group name sits in a narrow left column and its chips wrap on the right. Easier to scan than A, costing about one row per group.",
+    render: () => hdr() + `<div class="rowsB">${DATA.map(g =>
+      `<span class="grp lead"><span class="icon">${g.icon}</span>${g.title}</span><div class="wrap">${g.fields.map(f => chip(g, f)).join("")}</div>`
+    ).join("")}</div>`
+  },
+  {
+    name: "C · Summary line, expand to edit",
+    why: "Collapsed, it is a single line listing only the mapped targets. Each one jumps to its card, and × removes it. Edit opens the chips from A. Smallest when it's idle.",
+    render: (el) => {
+      const open = el.dataset.open === "1";
+      const mapped = [];
+      DATA.forEach(g => g.fields.forEach(f => { if (state.has(key(g, f))) mapped.push([g, f]); }));
+      const sum = `<div class="summary"><span class="hdr" style="margin:0"><span class="icon">〰︎</span>Audio</span>${
+        mapped.length ? mapped.map(([g, f]) => `<span class="chip on" data-k="${key(g, f)}" title="Tap: jump · ×: unmap"><span class="wv">〰︎</span>${g.title.startsWith("Mandel") ? "" : g.title.replace(/^\d+\. /, "") + " · "}${f[0]} <span style="opacity:.6">×</span></span>`).join("") : '<span class="empty">Nothing mapped</span>'
+      }<span class="btn" data-toggle>${open ? "Done" : "Edit…"}</span></div>`;
+      const body = open ? `<div class="wrap" style="margin-top:8px">${flow(chip)}</div>` : "";
+      return sum + body;
+    }
+  },
+  {
+    name: "D · Split chip (toggle | jump)",
+    why: "Same flow as A, but a mapped chip grows a › segment. The name toggles and › jumps, so there is no hidden gesture. It is a bit wider only when mapped.",
+    render: () => hdr("Name: toggle · ›: go to card") + `<div class="wrap">${flow((g, f) => { const k = key(g, f), on = state.has(k);
+        return `<span class="split ${on ? "on" : ""}"><span class="n" data-k="${k}">${on ? '<span style="color:var(--purple);font-size:10px">〰︎</span>' : ""}${f[0]}${flash(f)}</span><span class="j" title="Go to card">›</span></span>`; })}</div>`
+  },
+  {
+    name: "E · Dot list (no chrome)",
+    why: "A plain wrapped list where a dot shows the state. It is the densest option and reads like the old layout without the sliders, but has the smallest touch targets on iPhone.",
+    render: () => hdr() + DATA.map(g => `<div class="wrap" style="margin-bottom:3px"><span class="grp lead" style="min-width:84px"><span class="icon">${g.icon}</span>${g.title.replace(/^\d+\. /, "")}</span>${
+      g.fields.map(f => `<span class="tiny ${state.has(key(g, f)) ? "on" : ""}" data-k="${key(g, f)}"><span class="dot"></span>${f[0]}${flash(f)}</span>`).join("")}</div>`).join("")
+  },
+];
+
+const main = document.getElementById("main");
+function draw() {
+  main.innerHTML = "";
+  VARIANTS.forEach((v, i) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<h2>${v.name}${v.tag ? `<span class="tag ${v.rec ? "rec" : ""}">${v.tag}</span>` : ""}</h2><p class="why">${v.why}</p><div class="pane"><div class="section" data-v="${i}"></div>${below}</div>`;
+    main.appendChild(card);
+    const sec = card.querySelector(".section");
+    sec.dataset.open = (window._open || {})[i] ? "1" : "0";
+    sec.innerHTML = v.render(sec);
+  });
+}
+main.addEventListener("click", e => {
+  const t = e.target.closest("[data-toggle]");
+  if (t) { const i = t.closest(".section").dataset.v; window._open = window._open || {}; window._open[i] = !window._open[i]; draw(); return; }
+  const k = e.target.closest("[data-k]");
+  if (k) { const id = k.dataset.k; state.has(id) ? state.delete(id) : state.add(id); draw(); }
+});
+const w = document.getElementById("w");
+const setW = () => { document.documentElement.style.setProperty("--w", w.value + "px"); document.getElementById("wv").textContent = w.value + "px"; };
+w.addEventListener("input", setW); setW(); draw();
+</script>
+</body>
+</html>

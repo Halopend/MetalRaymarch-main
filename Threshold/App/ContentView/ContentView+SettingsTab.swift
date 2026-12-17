@@ -90,10 +90,12 @@ extension ContentView {
         wide: Bool, spacing: CGFloat, @ViewBuilder content: () -> Content
     ) -> some View {
         #if os(macOS)
-        // Two 320-point sections, a 16-point gutter and 16-point page margins.
-        let column = GridItem(.flexible(), spacing: 16, alignment: .topLeading)
-        LazyVGrid(columns: Array(repeating: column, count: wide ? 2 : 1),
-                  alignment: .leading, spacing: spacing, content: content)
+        // Two 320-point columns, a 16-point gutter and 16-point page margins.
+        // Masonry, not a row grid: a short card next to a tall one would
+        // otherwise leave a hole the height of the difference.
+        SettingsMasonryLayout(columns: wide ? 2 : 1, spacing: 16, rowSpacing: spacing) {
+            content()
+        }
         #else
         VStack(alignment: .leading, spacing: spacing, content: content)
         #endif
@@ -412,8 +414,7 @@ extension ContentView {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))
+        .settingsCard()
     }
 #endif
 
@@ -438,8 +439,7 @@ extension ContentView {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .settingsCard()
     }
 
 #if os(macOS)
@@ -458,8 +458,7 @@ extension ContentView {
             .tint(.orange)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.07)))
+        .settingsCard()
     }
 
     private var macPerformanceDisplaySection: some View {
@@ -483,8 +482,7 @@ extension ContentView {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .settingsCard()
     }
 
     private var macLauncherSection: some View {
@@ -504,8 +502,7 @@ extension ContentView {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .settingsCard()
     }
 
 #endif
@@ -524,8 +521,7 @@ extension ContentView {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .settingsCard()
     }
 
     /// Canonical home for the visionOS glass-floor platform controls.
@@ -558,8 +554,7 @@ extension ContentView {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.cyan.opacity(0.07)))
+        .settingsCard()
     }
 #endif
 
@@ -581,8 +576,7 @@ extension ContentView {
             .tint(.cyan)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.cyan.opacity(0.07)))
+        .settingsCard()
     }
 #endif
 
@@ -622,8 +616,7 @@ extension ContentView {
 #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.07)))
+        .settingsCard()
     }
 
     /// Menu text size (visionOS). Enlarges the menu's text via Dynamic Type so it
@@ -665,8 +658,7 @@ extension ContentView {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.07)))
+        .settingsCard()
     }
 #endif
 
@@ -727,8 +719,7 @@ extension ContentView {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DS.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.cyan.opacity(0.07)))
+        .settingsCard()
     }
 
     private var communitySharingSection: some View {
@@ -784,8 +775,7 @@ extension ContentView {
                 .font(.caption)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DS.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.blue.opacity(0.07)))
+        .settingsCard()
     }
 
     // (Old `settingsGeneralContent` removed — the settings tab now
@@ -834,8 +824,9 @@ extension ContentView {
 
                 HStack(spacing: 10) {
                     Button {
-                        let preset = FractalPreset.fromSettings(
-                            appModel.renderSettings,
+                        // Settled, so music/gesture modulation isn't baked in as authored.
+                        let preset = FractalPreset.fromState(
+                            appModel.parameterPipeline.settledSceneState(in: appModel.renderSettings),
                             name: "Export",
                             embeddedFormula: appModel.activeEmbeddedFormula
                         )
@@ -853,8 +844,9 @@ extension ContentView {
                 let hasMusicMappings = !(appModel.renderSettings.musicReactiveMappings.isEmpty)
                 if hasMusicMappings {
                     Button {
-                        var preset = FractalPreset.fromSettings(
-                            appModel.renderSettings,
+                        // Settled, so music/gesture modulation isn't baked in as authored.
+                        var preset = FractalPreset.fromState(
+                            appModel.parameterPipeline.settledSceneState(in: appModel.renderSettings),
                             name: "Music Export",
                             embeddedFormula: appModel.activeEmbeddedFormula
                         )
@@ -871,8 +863,7 @@ extension ContentView {
                     .tint(.purple)
                 }
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(themeColor.opacity(0.06)))
+            .settingsCard()
 
             // ── Saved Presets Export ─────────────────────────────────────
             VStack(spacing: 8) {
@@ -923,8 +914,7 @@ extension ContentView {
                     }
                 }
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(themeColor.opacity(0.06)))
+            .settingsCard()
 
             // ── Custom Formula Export ────────────────────────────────────
             if let formula = appModel.activeEmbeddedFormula {
@@ -961,8 +951,7 @@ extension ContentView {
                         .tint(.orange)
                     }
                 }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.06)))
+                .settingsCard()
             }
 
             // ── Animation Scene Export ───────────────────────────────────
@@ -1016,8 +1005,7 @@ extension ContentView {
                         .font(.subheadline)
                 }
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.blue.opacity(0.06)))
+            .settingsCard()
 
             // ── File Format Reference ───────────────────────────────────
             VStack(spacing: 8) {
@@ -1033,8 +1021,7 @@ extension ContentView {
                     }
                 }
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.gray.opacity(0.06)))
+            .settingsCard()
         }
         .sheet(item: $exportShareItem) { item in
             // Use the same native share UI as the Presets library so the two
@@ -1103,8 +1090,7 @@ extension ContentView {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .background(themeColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .settingsCard()
 
             // Raymarcher acceleration controls were removed from here: they
             // duplicated Performance → Acceleration through a second binding
@@ -1119,8 +1105,7 @@ extension ContentView {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .background(themeColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .settingsCard()
 
             // ── Performance Sweep (per-build Vision Pro perf log) ──
             VStack(alignment: .leading, spacing: 8) {
@@ -1154,9 +1139,62 @@ extension ContentView {
                     .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .background(themeColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .settingsCard()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Settings card chrome and layout
+
+extension View {
+    /// Shared chrome for a top-level Settings section, so every card on every
+    /// Settings page has the same padding, corner radius and fill.
+    func settingsCard() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Masonry columns: each section, in order, goes into the column that is
+/// currently shortest, so cards stack tightly with no row-height gaps.
+struct SettingsMasonryLayout: Layout {
+    var columns: Int
+    var spacing: CGFloat
+    var rowSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 640
+        let heights = place(subviews, width: width).heights
+        return CGSize(width: width, height: heights.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let columnWidth = self.columnWidth(for: bounds.width)
+        for (index, origin) in place(subviews, width: bounds.width).origins.enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
+                                  proposal: ProposedViewSize(width: columnWidth, height: nil))
+        }
+    }
+
+    private func columnWidth(for width: CGFloat) -> CGFloat {
+        let count = CGFloat(max(columns, 1))
+        return max((width - spacing * (count - 1)) / count, 0)
+    }
+
+    private func place(_ subviews: Subviews, width: CGFloat) -> (origins: [CGPoint], heights: [CGFloat]) {
+        let count = max(columns, 1)
+        let columnWidth = self.columnWidth(for: width)
+        var heights = Array(repeating: CGFloat(0), count: count)
+        var origins: [CGPoint] = []
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: columnWidth, height: nil))
+            let column = heights.indices.min { heights[$0] < heights[$1] } ?? 0
+            let y = heights[column] == 0 ? 0 : heights[column] + rowSpacing
+            origins.append(CGPoint(x: CGFloat(column) * (columnWidth + spacing), y: y))
+            heights[column] = y + size.height
+        }
+        return (origins, heights)
     }
 }

@@ -213,7 +213,8 @@ extension ContentView {
 
             Divider()
 
-            // Formula-specific parameters (auto-generated from catalog.json)
+            // Formula-specific parameters (auto-generated from catalog.json;
+            // Mandelbox's Scale is added inside the same card).
             FormulaParamsEditor(cache: cache)
 
             if hasShapeMusicMapping {
@@ -250,13 +251,6 @@ extension ContentView {
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.08)))
             }
 
-            // Scale slider — only visible for Mandelbox (the only fractal whose
-            // distance estimator uses this uniform).
-            if cache.fractalType == .mandelbox {
-                Divider()
-                CatalogSliderRow(spec: ControlCatalog.fractalScale, cache: cache, label: "Scale", icon: "arrow.up.left.and.arrow.down.right",
-                    musicTargetID: ParameterTargetID.Core.fractalScale)
-            }
         }
     }
 
@@ -782,9 +776,6 @@ extension ContentView {
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.cyan.opacity(0.08)))
 
-            // ── March bounds: where each ray starts and stops. ──
-            marchBoundsGroup
-
             // ── Everything else. ──
             LazyVGrid(columns: twoCol, alignment: .leading, spacing: 8) {
                 accelToggleCompact("Smart Advance",
@@ -812,64 +803,9 @@ extension ContentView {
         }
     }
 
-    /// The Bounding Shape (and the Room on visionOS) as the raymarcher's global
-    /// early exit: the march starts where a ray enters the bound and stops where
-    /// it leaves, and a ray that misses it is not marched. Same state as the
-    /// Bounding page, which keeps the shape picker and the edge fade.
-    private var marchBoundsGroup: some View {
-        let _ = cache.spaceWarpPreviewRevision   // the stack itself is not observed
-        let shapeOn = cache.quality.boundingSphereSkipEnabled
-        let roomOn = cache.quality.boundToSpaceEnabled
-        let endless = cache.spaceWarpStack.contains { $0.repeatsWithoutEnd }
-        return VStack(alignment: .leading, spacing: 8) {
-            Explained(help: "Rays start where they enter the bounding shape and stop where they leave it. Rays that miss it are not marched at all. Anything outside the shape is cut away.") {
-                Toggle(isOn: Binding(get: { shapeOn }, set: { cache.setBoundingShapeEnabled($0) })) {
-                    Label("Bounding Shape", systemImage: "circle.dashed.inset.filled")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .toggleStyle(.switch)
-                .tint(Self.boundingShapeColor)
-            }
-            if shapeOn {
-                accelSliderCompact("Size",
-                            value: cache.quality.boundingShapeRadius,
-                            range: ControlCatalog.boundingShapeRadius.range,
-                            display: String(format: "%.2f", locale: .current, cache.quality.boundingShapeRadius),
-                            help: "Radius of the boundary in model units. Smaller is faster, but cuts away more.") { v in
-                    cache.quality.boundingShapeRadius = v; cache.push(\.boundingShapeRadius, value: v)
-                }
-            }
-            #if os(visionOS)
-            accelToggleCompact("Room",
-                        isOn: roomOn,
-                        help: "Rays start and stop at the walls of your room, measured in metres. Keeps the fractal inside the room.") { v in
-                cache.setBoundToSpaceEnabled(v)
-            }
-            #endif
-            if endless && !shapeOn && !roomOn {
-                Label("This stack repeats without end, so every ray that misses marches to the view distance. A bound stops it.",
-                      systemImage: "infinity")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button {
-                openQuickToggleRoute(.shape(.bounding))
-            } label: {
-                Label("Shape and edge fade", systemImage: "arrow.up.forward")
-            }
-            .font(.caption)
-            .buttonStyle(.borderless)
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Self.boundingShapeColor.opacity(0.08)))
-    }
-
     // MARK: - Shape tab (rail sub-tab: Bounding)
 
-    /// Bounding Shape/Radius/Fog controls on their own Shape rail tab. The bound
-    /// is also the raymarcher's global early exit, so Acceleration repeats its
-    /// switch and Size (`marchBoundsGroup`) over the same state.
+    /// Bounding Shape/Radius/Fog controls on their own Shape rail tab.
     /// The containment cards beneath the Containment picker follow the
     /// selection: the card of whichever system was picked last (picker segment
     /// or side toggle) rises to the top, directly under the picker — even when

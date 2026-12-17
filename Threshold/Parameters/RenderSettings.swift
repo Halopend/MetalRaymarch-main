@@ -2242,7 +2242,7 @@ final class RenderSettings: @unchecked Sendable {
     var colorSchemeSaturation: Float {
         get { withLock { authored.color.colorSchemeSaturation } }
         set {
-            withLock { authored.color.colorSchemeSaturation = max(0.0, min(3.0, newValue)) }
+            withLock { authored.color.colorSchemeSaturation = ControlCatalog.saturation.clamp(newValue) }
             persistColor()
         }
     }
@@ -4212,10 +4212,11 @@ final class RenderSettings: @unchecked Sendable {
         SettingsPersistence.saveDebounced(gestureConfig, domain: .gesture)
     }
 
-    /// Persist the display config (called after HUD/music shortcut changes).
+    /// Persist the display config (throttled like the other domains — the Float
+    /// subscript fires per slider tick; lifecycle flushes still write it promptly).
     private func persistDisplay() {
         guard !persistenceIsSuppressed else { return }
-        SettingsPersistence.save(displayConfig, domain: .display)
+        SettingsPersistence.saveDebounced(displayConfig, domain: .display)
     }
 
     /// Persist the color config (throttled — sliders/gradients may fire at 90fps).

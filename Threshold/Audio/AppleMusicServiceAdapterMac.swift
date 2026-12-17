@@ -16,7 +16,10 @@ final class AppleMusicServiceAdapter: MusicServiceProvider {
         case .denied:
             return .error(String(localized: "Access denied. Enable Apple Music access in System Settings."))
         case .restricted:
-            return .error(String(localized: "Apple Music is restricted on this Mac."))
+            // The macOS manager is a stub that always reports `.restricted`:
+            // Apple Music isn't part of the Mac build, which is not a device
+            // restriction the user could lift. Say so plainly.
+            return .error(String(localized: "Apple Music playback and library access are not included in this macOS build."))
         case .notDetermined:
             return .disconnected
         @unknown default:
@@ -31,7 +34,7 @@ final class AppleMusicServiceAdapter: MusicServiceProvider {
     var nowPlaying: UnifiedTrack? {
         guard !manager.nowPlayingTitle.isEmpty else { return nil }
         return UnifiedTrack(
-            id: manager.nowPlayingID ?? UUID().uuidString,
+            id: manager.nowPlayingID ?? "apple-music-now-playing",
             serviceID: serviceID,
             title: manager.nowPlayingTitle,
             artist: manager.nowPlayingArtist,

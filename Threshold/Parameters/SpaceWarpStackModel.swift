@@ -1112,9 +1112,16 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
 
     /// Add a music offset to one field, clamped to that field's range for this kind.
     /// Used by the snapshot fold so audio modulation stays inside valid bounds.
+    /// The range is widened to include the authored value, so a value the user
+    /// set past the catalog range (slider range override) is not snapped back on
+    /// the first audio frame — the same rule `ParameterRangeOverrides` gives the
+    /// routed controls. GPU-safety floors are still applied by the packer.
     mutating func applyAudioDelta(_ delta: Float, field: SpaceWarpField) {
+        let base = self[field]
         let r = kind.range(for: field)
-        self[field] = min(r.upperBound, max(r.lowerBound, self[field] + delta))
+        let lower = min(r.lowerBound, base)
+        let upper = max(r.upperBound, base)
+        self[field] = min(upper, max(lower, base + delta))
     }
 }
 

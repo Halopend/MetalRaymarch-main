@@ -253,7 +253,8 @@ struct PendingEditsDot: View {
     }
 }
 
-/// Shown above the scene grid only while scenes have unsaved edits.
+/// Shown in the scene library header only while scenes have unsaved edits.
+/// Sized like the header's Current pill so the two sit on one line.
 struct PendingSceneEditsChip: View {
     @Environment(AppModel.self) private var appModel
 
@@ -264,13 +265,14 @@ struct PendingSceneEditsChip: View {
                 appModel.captureCurrentSceneEdits()
                 appModel.isSceneEditsReviewPresented = true
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     PendingEditsDot()
                     Text("\(count) edited")
-                        .font(.caption.weight(.semibold))
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
                 .background(Capsule().fill(Color.orange.opacity(0.15)))
             }
             .buttonStyle(.plain)

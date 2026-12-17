@@ -131,6 +131,16 @@ struct FormulaParamsEditor: View {
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
+                // Mandelbox's Scale is the shared `fractalScale` setting, not a
+                // catalog parameter, so it is added here to sit with the rest.
+                if cache.fractalType == .mandelbox {
+                    CatalogSliderRow(spec: ControlCatalog.fractalScale, cache: cache, label: "Scale",
+                                     icon: "arrow.up.left.and.arrow.down.right",
+                                     musicTargetID: ParameterTargetID.Core.fractalScale)
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
+                }
+
                 ForEach(editorSections) { section in
                     VStack(alignment: .leading, spacing: 6) {
                         if let title = section.title, section.groups.count != 1 || section.groups.first?.triplet == nil {

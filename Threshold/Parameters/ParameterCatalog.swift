@@ -231,14 +231,14 @@ enum ParameterCatalog {
             placement: .presented(route: .input(.parameters), section: "Geometry", order: 0, presentations: .all),
             gesture: GestureFacet(isMappable: true, tripletGroupKey: nil),
             ui: UIBinding.cached({ \.fractalScale },
-                commit: { $0.push(\.targetFractalScale, value: $0.fractalScale) })),
+                commit: { $0.commitFractalScale() })),
 
         routedDescriptor(
             ControlCatalog.colorMix,
             placement: .presented(route: .look(.mapping), section: "Gradient Mapping", order: 0, presentations: .all),
             gesture: GestureFacet(isMappable: true, tripletGroupKey: nil),
             ui: UIBinding.cached({ \.color.colorMix },
-                commit: { $0.push(\.colorMix, value: $0.color.colorMix) })),
+                commit: { $0.commitColorMix() })),
 
         routedDescriptor(
             ControlCatalog.iterations,
@@ -297,16 +297,16 @@ enum ParameterCatalog {
             placement: .presented(route: .shape(.space), section: "Safety", order: 0, presentations: .all),
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
             ui: UIBinding.cached({ \.safetyBubble.radius },
-                commit: { $0.push(\.safetyBubbleRadius, value: $0.safetyBubble.radius) })),
+                commit: { $0.commitSafetyBubbleRadius() })),
 
-        // Gradient phase offset ("Color Offset"). Routed like saturation but without
-        // the animation-playback offset path (no playback binding), matching colorMix.
+        // Gradient phase offset ("Color Offset"). Committed through
+        // `commitGradientOffset`, which routes the layer stack like saturation.
         routedDescriptor(
             ControlCatalog.gradientOffset,
             placement: .presented(route: .look(.mapping), section: "Gradient Mapping", order: 1, presentations: .all),
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
             ui: UIBinding.cached({ \.color.gradientState.gradient.offset },
-                commit: { $0.push(\.gradientOffset, value: $0.color.gradientState.gradient.offset) })),
+                commit: { $0.commitGradientOffset() })),
 
         // MARK: Space transforms (cross-fractal)
 

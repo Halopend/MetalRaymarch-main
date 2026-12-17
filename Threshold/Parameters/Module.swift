@@ -30,10 +30,17 @@ struct ModuleParam: Sendable {
         resolve = { value in decode(value).map { SceneSettingPatch(target, value: $0) } }
     }
 
+    /// `spec` clamps the decoded value the same way the domain config's `clamp()`
+    /// does. Needed for fields written through a generic keypath setter, which
+    /// (unlike the whole-config setters) doesn't re-clamp, so a scene file could
+    /// otherwise push a hard-limited value past its limit.
     init(_ name: String,
          float keyPath: ReferenceWritableKeyPath<RenderSettings, Float> & Sendable,
+         spec: ControlSpec? = nil,
          requires: (@Sendable (FractalModelType) -> Bool)? = nil) {
-        self.init(name, target: keyPath, requires: requires, decode: { $0.floatValue })
+        self.init(name, target: keyPath, requires: requires, decode: { value in
+            value.floatValue.map { spec?.clamp($0) ?? $0 }
+        })
     }
 
     init(_ name: String,
@@ -118,55 +125,55 @@ extension Module {
 extension Module {
     static let lighting = Module(key: .lighting, params: [
         // ── Master ──
-        ModuleParam("lightVariationRate", float: \.lightVariationRate),
+        ModuleParam("lightVariationRate", float: \.lightVariationRate, spec: ControlCatalog.lightVariationRate),
         ModuleParam("lightingMode", target: \.lightingMode, decode: { $0.stringValue.flatMap(lightingMode(from:)) }),
 
         // ── Hue Rotation ──
         ModuleParam("hueRotationEnabled", bool: \.hueRotationEffect.enabled),
-        ModuleParam("hueRotationSpeed", float: \.hueRotationEffect.speed),
-        ModuleParam("hueRotationIntensity", float: \.hueRotationEffect.intensity),
+        ModuleParam("hueRotationSpeed", float: \.hueRotationEffect.speed, spec: ControlCatalog.hueSpeed),
+        ModuleParam("hueRotationIntensity", float: \.hueRotationEffect.intensity, spec: ControlCatalog.hueRotationIntensity),
 
         // ── Pulse ──
         ModuleParam("pulseEnabled", bool: \.pulseEffect.enabled),
-        ModuleParam("pulseSpeed", float: \.pulseEffect.speed),
-        ModuleParam("pulseAmount", float: \.pulseEffect.amount),
+        ModuleParam("pulseSpeed", float: \.pulseEffect.speed, spec: ControlCatalog.pulseSpeed),
+        ModuleParam("pulseAmount", float: \.pulseEffect.amount, spec: ControlCatalog.pulseAmount),
 
         // ── Glow ──
         ModuleParam("glowEnabled", bool: \.glowEffect.enabled),
-        ModuleParam("glowIntensity", float: \.glowEffect.intensity),
+        ModuleParam("glowIntensity", float: \.glowEffect.intensity, spec: ControlCatalog.glow),
         ModuleParam("glowColorR", float: \.glowEffect.color.x),
         ModuleParam("glowColorG", float: \.glowEffect.color.y),
         ModuleParam("glowColorB", float: \.glowEffect.color.z),
 
         // ── Bloom ──
         ModuleParam("bloomEnabled", bool: \.bloomEffect.enabled),
-        ModuleParam("bloomStrength", float: \.bloomEffect.strength),
+        ModuleParam("bloomStrength", float: \.bloomEffect.strength, spec: ControlCatalog.bloom),
         ModuleParam("bloomColorR", float: \.bloomEffect.color.x),
         ModuleParam("bloomColorG", float: \.bloomEffect.color.y),
         ModuleParam("bloomColorB", float: \.bloomEffect.color.z),
 
         // ── Fog ──
         ModuleParam("fogEnabled", bool: \.fogEffect.enabled),
-        ModuleParam("fogIntensity", float: \.fogEffect.intensity),
+        ModuleParam("fogIntensity", float: \.fogEffect.intensity, spec: ControlCatalog.fog),
         ModuleParam("fogHueRotateEnabled", bool: \.fogEffect.hueRotateEnabled),
-        ModuleParam("fogHueRotateSpeed", float: \.fogEffect.hueRotateSpeed),
+        ModuleParam("fogHueRotateSpeed", float: \.fogEffect.hueRotateSpeed, spec: ControlCatalog.fogHueRotationSpeed),
         ModuleParam("fogColorR", float: \.fogEffect.color.x),
         ModuleParam("fogColorG", float: \.fogEffect.color.y),
         ModuleParam("fogColorB", float: \.fogEffect.color.z),
 
         // ── Gradient Cycle ──
         ModuleParam("gradientCycleEnabled", bool: \.gradientCycleEffect.enabled),
-        ModuleParam("gradientCycleSpeed", float: \.gradientCycleEffect.speed),
+        ModuleParam("gradientCycleSpeed", float: \.gradientCycleEffect.speed, spec: ControlCatalog.gradientCycleSpeed),
         ModuleParam("gradientCycleMirrorLoop", bool: \.gradientCycleEffect.mirrorLoop),
 
         // ── Linear Rail ──
         ModuleParam("linearRailEnabled", bool: \.linearRailEffect.enabled),
         ModuleParam("linearRailAxis", target: \.linearRailEffect.axis, decode: { $0.stringValue.flatMap(LinearRailAxis.init(rawValue:)) }),
-        ModuleParam("linearRailSpeed", float: \.linearRailEffect.speed),
-        ModuleParam("linearRailAmplitude", float: \.linearRailEffect.amplitude),
-        ModuleParam("linearRailMultiplier", float: \.linearRailEffect.multiplier),
-        ModuleParam("linearRailOrbitAmount", float: \.linearRailEffect.orbitAmount),
-        ModuleParam("linearRailOrbitSpeed", float: \.linearRailEffect.orbitSpeed),
+        ModuleParam("linearRailSpeed", float: \.linearRailEffect.speed, spec: ControlCatalog.linearRailSpeed),
+        ModuleParam("linearRailAmplitude", float: \.linearRailEffect.amplitude, spec: ControlCatalog.linearRailAmplitude),
+        ModuleParam("linearRailMultiplier", float: \.linearRailEffect.multiplier, spec: ControlCatalog.linearRailMultiplier),
+        ModuleParam("linearRailOrbitAmount", float: \.linearRailEffect.orbitAmount, spec: ControlCatalog.linearRailOrbitAmount),
+        ModuleParam("linearRailOrbitSpeed", float: \.linearRailEffect.orbitSpeed, spec: ControlCatalog.linearRailOrbitSpeed),
 
         // ── Beat Flash ──
         ModuleParam("beatFlashEnabled", bool: \.beatFlashEffect.enabled),
@@ -174,7 +181,7 @@ extension Module {
 
         // ── Polar Rotation (fractal-gated) ──
         ModuleParam("polarRotationDirection", target: \.polarRotationEffect.direction, requires: { $0.supports(.polarRotation) }, decode: { $0.stringValue.flatMap(PolarRotationDirection.init(rawValue:)) }),
-        ModuleParam("polarRotationSpeed", float: \.polarRotationEffect.speed, requires: { $0.supports(.polarRotation) }),
+        ModuleParam("polarRotationSpeed", float: \.polarRotationEffect.speed, spec: ControlCatalog.polarRotationSpeed, requires: { $0.supports(.polarRotation) }),
 
         // ── Julia Drift (fractal-gated) ──
         ModuleParam("juliaDriftEnabled", bool: \.juliaDriftEffect.enabled, requires: { $0.supports(.juliaDrift) }),

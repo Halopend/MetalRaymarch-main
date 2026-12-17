@@ -626,7 +626,7 @@ class AppModel {
                         pendingPresetSceneNavigationRequest = nil
                         await applyLoadedScene(
                             queued,
-                            options: [],
+                            options: pendingPresetLoadOptions,
                             manualSceneNavigationRequest: navigationRequest
                         )
                     }
@@ -693,6 +693,10 @@ class AppModel {
     /// and on every successful direct (non-deferred) load.
     @ObservationIgnored var pendingPresetForActivation: FractalPreset?
     @ObservationIgnored var pendingPresetSceneNavigationRequest: ManualSceneNavigationRequest?
+    /// Apply-time load options for `pendingPresetForActivation`. Only the options
+    /// that change how the scene is applied (preview, draft scope) are kept; the
+    /// one-shot side effects (library save, sheet close) ran when it was queued.
+    @ObservationIgnored var pendingPresetLoadOptions: StaticSceneLoadOptions = []
 
     /// The deferred-import poll task started by
     /// `queuePresetApplyAfterFormulaActivation`. Stored so a newer import or a

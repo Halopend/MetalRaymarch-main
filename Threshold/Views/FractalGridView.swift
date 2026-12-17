@@ -321,63 +321,10 @@ struct FractalGridView: View {
                     visibleAnimationScenes: [],
                     staticScenePresets: presets
                 ),
-                accentColor: .teal
+                accentColor: .teal,
+                showsPendingEdits: true
             )
 
-            PendingSceneEditsChip()
-
-            if presets.isEmpty, let status = presetManager?.loadingStatus {
-                LibraryLoadingBanner(status: status)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 18)
-            } else if presets.isEmpty {
-                ContentUnavailableView {
-                    Label("No Scenes Here", systemImage: "folder")
-                } description: {
-                    Text(hasActiveFilters
-                         ? "The tag or type filter hides every scene in this folder."
-                         : "Save or import scenes into this folder to see them here.")
-                } actions: {
-                    clearFiltersButton
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 18)
-            } else {
-                sceneCollectionLayout {
-                    ForEach(Array(presets.enumerated()), id: \.offset) { _, preset in
-                        sceneCard(
-                            title: preset.name,
-                            subtitle: preset.embeddedFormula?.name ?? preset.fractalType.displayName,
-                            detail: staticSceneDetail(for: preset),
-                            systemImage: "photo",
-                            tags: preset.tags,
-                            hasCustomDistanceEstimator: preset.embeddedFormula != nil,
-                            rating: preset.rating,
-                            onRate: { value in
-                                var rated = preset
-                                rated.rating = value
-                                _ = presetManager?.updatePreset(rated)
-                            },
-                            isSelected: activeSelection == .staticPreset(preset.id),
-                            onEdit: staticSceneEditAction(for: preset),
-                            deleteTitle: sceneDeleteTitle(for: preset),
-                            onDelete: { requestSceneDeletion(preset) },
-                            onShare: {
-                                // Share a clean copy: the rating and folder are
-                                // this library's bookkeeping, not the scene's.
-                                var shared = preset
-                                shared.rating = 0
-                                shared.categoryPath = nil
-                                shareScene { PresetManager.exportPresetFile(shared) }
-                            },
-                            revealURL: storedFileURLs[preset.id],
-                            tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
-                            hasPendingEdits: appModel.pendingSceneEdits.entry(for: preset.id) != nil
-                        ) {
-                            onLoadStaticScene?(preset)
-                        }
-                    }
-                }
             sceneCollectionLayout {
                 if let onCreateScene {
                     newSceneCard(action: onCreateScene)
@@ -540,8 +487,7 @@ struct FractalGridView: View {
                             onShare: {
                                 var shared = scene
                                 shared.categoryPath = nil
-                                let cleanCopy = shared
-                                shareScene { AnimationManager.exportSceneFile(cleanCopy) }
+                                shareScene { AnimationManager.exportSceneFile(shared) }
                             },
                             tagTarget: animationManager == nil ? nil : .animation(scene.id)
                         ) {
@@ -1161,7 +1107,11 @@ struct FractalGridView: View {
         return origin + " · " + detail
     }
 
-    private func browserHeader(title: String, systemImage: String, description: String, current: String, accentColor: Color) -> some View {
+    /// `showsPendingEdits` puts the "N edited" chip in the header's free
+    /// leading corner (beside the Current pill in the list layout) so it never
+    /// takes a row of its own above the grid.
+    private func browserHeader(title: String, systemImage: String, description: String, current: String, accentColor: Color,
+                               showsPendingEdits: Bool = false) -> some View {
         // The title block is centred in the full width, so overlaying the
         // "Current:" pill on top of it only reads correctly while the column is
         // wide enough that the two never meet. In the iPad inspector they do —
@@ -1195,12 +1145,19 @@ struct FractalGridView: View {
             if usesListLayout {
                 VStack(spacing: 6) {
                     titleBlock
-                    currentPill
+                    HStack(spacing: 6) {
+                        if showsPendingEdits { PendingSceneEditsChip() }
+                        currentPill
+                    }
                 }
             } else {
-                ZStack(alignment: .topTrailing) {
+                ZStack(alignment: .top) {
                     titleBlock
-                    currentPill
+                    HStack(spacing: 6) {
+                        if showsPendingEdits { PendingSceneEditsChip() }
+                        Spacer(minLength: 0)
+                        currentPill
+                    }
                 }
             }
         }

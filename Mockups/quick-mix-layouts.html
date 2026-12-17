@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quick Mix — layout options</title>
+<style>
+  :root {
+    --bg: #1c1c1e; --card: #26262a; --panel2: #3a3a3c; --text: #f2f2f7; --sec: #8e8e93; --ter: #5a5a5f;
+    --blue: #0a84ff; --blueBg: rgba(10,132,255,.10); --purple: #bf5af2; --orange: #ff9f0a;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0e0e10; color: var(--text); font-family: var(--font); font-size: 13px; }
+  header { padding: 20px 24px 4px; max-width: 1100px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  header p { color: var(--sec); margin: 0; line-height: 1.45; }
+  section.opt { padding: 22px 24px; border-bottom: 1px solid #222; }
+  .opt h2 { font-size: 15px; margin: 0 0 3px; display: flex; gap: 8px; align-items: center; }
+  .opt .why { color: var(--sec); margin: 0 0 14px; max-width: 900px; line-height: 1.45; font-size: 12px; }
+  .tag { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: #3a3a3c; color: var(--sec); font-weight: 500; }
+  .tag.rec { background: #30d158; color: #000; }
+  .row { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+  .dev { display: flex; flex-direction: column; gap: 6px; }
+  .dev .lbl { font-size: 11px; color: var(--sec); }
+  .mac { width: 560px; background: var(--bg); border-radius: 12px; border: 1px solid #333; padding: 10px; }
+  .phone { width: 375px; background: #000; border-radius: 36px; border: 6px solid #2a2a2e; padding: 14px 12px; }
+  .ctx { color: var(--ter); font-size: 11px; border: 1px dashed #333; border-radius: 10px; padding: 10px; margin-top: 8px; }
+  .ctx b { color: var(--sec); font-weight: 600; }
+
+  .box { background: var(--blueBg); border-radius: 12px; padding: 10px; }
+  .phone .box { border-radius: 16px; padding: 12px; }
+  .hrow { display: flex; align-items: center; gap: 10px; }
+  .title { font-weight: 700; font-size: 13px; white-space: nowrap; }
+  .count { color: var(--blue); font-size: 11px; font-weight: 600; display: inline-flex; gap: 3px; align-items: center; }
+  .sp { flex: 1; }
+  .add { font-size: 11px; color: var(--blue); background: rgba(10,132,255,.16); border-radius: 6px; padding: 3px 8px; white-space: nowrap; }
+  .phone .add { font-size: 13px; padding: 6px 10px; border-radius: 8px; }
+  .sw { width: 30px; height: 18px; border-radius: 9px; background: #30d158; position: relative; flex: none; }
+  .sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+  .phone .sw { width: 46px; height: 28px; border-radius: 14px; }
+  .phone .sw::after { width: 24px; height: 24px; }
+  .warn { color: #ffd60a; font-size: 10px; }
+
+  /* plain slider row */
+  .srow { display: grid; grid-template-columns: 58px 1fr 44px; align-items: center; gap: 8px; font-size: 11px; }
+  .srow .v { text-align: right; color: var(--sec); font-variant-numeric: tabular-nums; }
+  .track { height: 4px; border-radius: 2px; background: #48484a; position: relative; cursor: ew-resize; }
+  .track .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--blue); }
+  .track .knob { position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; background: #fff; transform: translate(-50%, -50%); box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+  .phone .srow { font-size: 13px; grid-template-columns: 70px 1fr 48px; }
+  .phone .track { height: 6px; } .phone .track .knob { width: 24px; height: 24px; }
+
+  /* scrub field: the whole capsule is the slider */
+  .scrub { position: relative; height: 22px; border-radius: 6px; background: #2f2f33; overflow: hidden; cursor: ew-resize; user-select: none; flex: 1; min-width: 0; }
+  .scrub .fill { position: absolute; inset: 0 auto 0 0; background: rgba(10,132,255,.38); }
+  .scrub .in { position: relative; display: flex; justify-content: space-between; align-items: center; height: 100%; padding: 0 8px; font-size: 11px; gap: 6px; white-space: nowrap; }
+  .scrub .in .k { color: #d1d1d6; } .scrub .in .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .phone .scrub { height: 40px; border-radius: 10px; }
+  .phone .scrub .in { font-size: 13px; padding: 0 10px; flex-direction: column; justify-content: center; align-items: flex-start; gap: 0; }
+  .phone .scrub .in .k { font-size: 11px; color: #aeaeb2; }
+  .phone .scrub .in .v { font-size: 15px; }
+
+  /* ring dials */
+  .dial { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: ns-resize; user-select: none; }
+  .dial svg { display: block; }
+  .dial .k { font-size: 10px; color: var(--sec); }
+  .dial .v { font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .seg { display: inline-flex; background: #2f2f33; border-radius: 7px; padding: 2px; gap: 2px; }
+  .seg span { font-size: 11px; padding: 3px 9px; border-radius: 5px; color: #d1d1d6; cursor: pointer; white-space: nowrap; }
+  .seg span.on { background: #636366; color: #fff; }
+  .phone .seg span { font-size: 13px; padding: 6px 12px; }
+  .mini { font-size: 10px; color: var(--sec); }
+  .chev { color: var(--blue); font-size: 11px; }
+  .divider { height: 1px; background: rgba(255,255,255,.07); margin: 8px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Quick Mix (Amount · Drop · Damping): layout options</h1>
+  <p>Each option shows Mac (the 560pt control panel) and iPhone (375pt). Everything is live: drag any slider, scrub field or dial and the value updates in every option.
+     The dashed box stands in for the Audio Targets and mapping cards that come next, so you can compare how far down each option pushes them.</p>
+</header>
+<div id="root"></div>
+
+<script>
+const V = { amount: 1.0, drop: 1.0, damp: 0.62 };          // damp is slider position
+const META = {
+  amount: { k: "Amount", s: "Amt", fmt: v => Math.round(v * 100) + "%", warn: true },
+  drop:   { k: "Drop", s: "Drop",   fmt: v => Math.round(v * 100) + "%" },
+  damp:   { k: "Damping", s: "Damp",fmt: v => Math.round(Math.pow(v, 2.2) * 1400 + 10) + "%" }, // curved, like the real one
+};
+const KEYS = ["amount", "drop", "damp"];
+const warn = k => META[k].warn ? ' <span class="warn" title="Flashing-light risk">⚡︎</span>' : "";
+
+const header = (phone, extra = "") => `
+  <div class="hrow">
+    <span class="title">Audio Reactivity</span><span class="count">〰︎ 9</span>${extra}
+    <span class="sp"></span><span class="add">＋ ${phone ? "Add" : "Add Control"}</span><span class="sw"></span>
+  </div>`;
+const slider = k => `<div class="srow"><span>${META[k].k}${warn(k)}</span>
+  <div class="track" data-k="${k}"><div class="fill" style="width:${V[k]*100}%"></div><div class="knob" style="left:${V[k]*100}%"></div></div>
+  <span class="v">${META[k].fmt(V[k])}</span></div>`;
+const scrub = (k, short) => `<div class="scrub" data-k="${k}"><div class="fill" style="width:${V[k]*100}%"></div>
+  <div class="in"><span class="k">${short ? META[k].s : META[k].k}${short ? "" : warn(k)}</span><span class="v">${META[k].fmt(V[k])}</span></div></div>`;
+function dial(k, size) {
+  const r = size / 2 - 3, c = 2 * Math.PI * r, arc = 0.75;
+  const on = c * arc * V[k];
+  return `<div class="dial" data-k="${k}" data-dial="1">
+    <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="transform:rotate(135deg)">
+      <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#48484a" stroke-width="3.5" stroke-dasharray="${c*arc} ${c}" stroke-linecap="round"/>
+      <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--blue)" stroke-width="3.5" stroke-dasharray="${on} ${c}" stroke-linecap="round"/>
+    </svg><span class="v">${META[k].fmt(V[k])}</span><span class="k">${META[k].k}</span></div>`;
+}
+const ctx = `<div class="ctx"><b>Audio Targets</b> chips · <b>Mapped Parameters</b> cards …</div>`;
+let focusKey = "amount";
+let expanded = false;
+
+const OPTIONS = [
+  {
+    name: "Current (reference)",
+    why: "Mac: three thin sliders in a row under the header. iPhone: a separate toggle tile, then a collapsible Quick Mix tile that stacks three sliders. With it open, that is two tiles and four rows before any mapping.",
+    mac: () => `<div class="box">${header()}<div style="display:flex;gap:12px;margin-top:8px">${KEYS.map(k => `<div style="flex:1">${slider(k)}</div>`).join("")}</div></div>`,
+    phone: () => `<div class="title" style="margin-bottom:8px">Audio Reactivity</div>
+      <div class="box hrow"><div><div class="mini">Audio Reactive</div><span class="count">〰︎ 9</span></div><span class="sp"></span><span class="sw"></span><span class="add">＋ Add Control</span></div>
+      <div class="box" style="margin-top:10px"><div class="hrow" data-expand="1" style="cursor:pointer"><span style="color:var(--blue);font-weight:600">☰ Quick Mix</span><span class="sp"></span>${expanded ? "" : `<span class="mini">${META.amount.fmt(V.amount)}</span>`}<span class="chev">${expanded ? "▲" : "▼"}</span></div>
+      ${expanded ? `<div style="display:grid;gap:12px;margin-top:10px">${KEYS.map(slider).join("")}</div>` : ""}</div>`
+  },
+  {
+    name: "A · Scrub fields", tag: "most compact", rec: true,
+    why: "Each value is a field you drag sideways to change, with its fill showing the level; double-click to type a number. Mac: the three fields share one line under the header. iPhone: the toggle, count and Add Control merge into one header row, and the three fields sit side by side below it, always visible, with no collapsing.",
+    mac: () => `<div class="box">${header()}<div style="display:flex;gap:6px;margin-top:8px">${KEYS.map(k => scrub(k)).join("")}</div></div>`,
+    phone: () => `<div class="box">${header(true)}<div style="display:flex;gap:6px;margin-top:10px">${KEYS.map(k => scrub(k)).join("")}</div></div>`
+  },
+  {
+    name: "B · Scrub fields inside the header row (Mac)",
+    why: "Mac only gets tighter: the title shortens to “Audio”, labels shorten (Amt, Drop, Damp), and the three fields go into the header line itself, between the count and Add Control, so the whole section is one row. iPhone is too narrow for that, so it stays the same as A.",
+    mac: () => `<div class="box"><div class="hrow"><span class="title">Audio</span><span class="count">〰︎ 9</span>
+      <div style="display:flex;gap:4px;flex:1;min-width:0;margin:0 4px">${KEYS.map(k => scrub(k, true)).join("")}</div><span class="add">＋ Add</span><span class="sw"></span></div></div>`,
+    phone: () => `<div class="box">${header(true)}<div style="display:flex;gap:6px;margin-top:10px">${KEYS.map(k => scrub(k)).join("")}</div></div>`
+  },
+  {
+    name: "C · Amount slider + two small fields",
+    why: "Amount is the one you touch most, so it keeps a real slider on its own line. Drop and Damping become small scrub fields at its end. On iPhone the slider gets the full width with a big thumb, and Drop and Damping sit as two fields underneath.",
+    mac: () => `<div class="box">${header()}<div class="hrow" style="margin-top:8px"><div style="flex:1">${slider("amount")}</div>
+      <div style="display:flex;gap:4px;width:220px">${scrub("drop")}${scrub("damp")}</div></div></div>`,
+    phone: () => `<div class="box">${header(true)}<div style="margin-top:12px">${slider("amount")}</div>
+      <div style="display:flex;gap:6px;margin-top:10px">${scrub("drop")}${scrub("damp")}</div></div>`
+  },
+  {
+    name: "D · Dials",
+    why: "Three small dials like a mixer strip. Drag up or down on one to change it. Mac: they sit at the right end of the header, so the section is about one tall row. iPhone: a row of three larger dials under the header. It looks the most like a mixer, but a dial is harder to set precisely than a slider.",
+    mac: () => `<div class="box"><div class="hrow"><div style="display:flex;flex-direction:column;gap:6px"><div class="hrow"><span class="title">Audio Reactivity</span><span class="count">〰︎ 9</span></div>
+      <div class="hrow"><span class="add">＋ Add Control</span><span class="sw"></span></div></div><span class="sp"></span>
+      <div style="display:flex;gap:14px">${KEYS.map(k => dial(k, 34)).join("")}</div></div></div>`,
+    phone: () => `<div class="box">${header(true)}<div style="display:flex;justify-content:space-around;margin-top:12px">${KEYS.map(k => dial(k, 58)).join("")}</div></div>`
+  },
+  {
+    name: "E · One slider, a picker chooses which value",
+    why: "A small segmented control picks Amount, Drop or Damping, and one shared slider sets whichever is selected; each segment shows its current value. It's the smallest on iPhone, but you only see one slider at a time.",
+    mac: () => `<div class="box">${header()}<div class="hrow" style="margin-top:8px"><span class="seg">${KEYS.map(k => `<span data-focus="${k}" class="${k === focusKey ? "on" : ""}">${META[k].k} ${META[k].fmt(V[k])}</span>`).join("")}</span>
+      <div class="track" data-k="${focusKey}" style="flex:1"><div class="fill" style="width:${V[focusKey]*100}%"></div><div class="knob" style="left:${V[focusKey]*100}%"></div></div></div></div>`,
+    phone: () => `<div class="box">${header(true)}<div style="margin-top:10px;display:flex;justify-content:center"><span class="seg">${KEYS.map(k => `<span data-focus="${k}" class="${k === focusKey ? "on" : ""}">${META[k].k}</span>`).join("")}</span></div>
+      <div class="srow" style="margin-top:12px;grid-template-columns:1fr 48px"><div class="track" data-k="${focusKey}"><div class="fill" style="width:${V[focusKey]*100}%"></div><div class="knob" style="left:${V[focusKey]*100}%"></div></div><span class="v">${META[focusKey].fmt(V[focusKey])}</span></div></div>`
+  },
+];
+
+const root = document.getElementById("root");
+function draw() {
+  root.innerHTML = OPTIONS.map(o => `<section class="opt"><h2>${o.name}${o.tag ? `<span class="tag ${o.rec ? "rec" : ""}">${o.tag}</span>` : ""}</h2>
+    <p class="why">${o.why}</p><div class="row">
+    <div class="dev"><span class="lbl">Mac · 560pt panel</span><div class="mac">${o.mac()}${ctx}</div></div>
+    <div class="dev"><span class="lbl">iPhone · 375pt</span><div class="phone">${o.phone()}${ctx}</div></div></div></section>`).join("");
+}
+
+// Dragging: tracks and scrub fields horizontally, dials vertically.
+let drag = null;
+root.addEventListener("pointerdown", e => {
+  const f = e.target.closest("[data-focus]"); if (f) { focusKey = f.dataset.focus; draw(); return; }
+  if (e.target.closest("[data-expand]")) { expanded = !expanded; draw(); return; }
+  const el = e.target.closest("[data-k]"); if (!el) return;
+  const r = el.getBoundingClientRect();
+  drag = { k: el.dataset.k, dial: !!el.dataset.dial, x0: e.clientX, y0: e.clientY, v0: V[el.dataset.k], left: r.left, width: r.width };
+  if (!drag.dial && el.classList.contains("track")) { V[drag.k] = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); draw(); }
+  e.preventDefault();
+});
+window.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const d = drag.dial ? (drag.y0 - e.clientY) / 150 : (e.clientX - drag.x0) / Math.max(drag.width, 120);
+  V[drag.k] = Math.min(1, Math.max(0, drag.v0 + d)); draw();
+});
+window.addEventListener("pointerup", () => drag = null);
+draw();
+</script>
+</body>
+</html>

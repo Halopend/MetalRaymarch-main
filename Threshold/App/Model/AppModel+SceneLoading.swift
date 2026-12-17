@@ -126,6 +126,7 @@ extension AppModel {
         // `activeEmbeddedFormula` and the didSet consumes the queued preset.
         pendingPresetForActivation = preset
         pendingPresetSceneNavigationRequest = manualSceneNavigationRequest
+        pendingPresetLoadOptions = options.intersection([.externalPreview, .currentSceneDraft])
         // Auto-open the immersive space if the user is on the menu (or in
         // any state other than already-open). The view that owns
         // @Environment(\.openImmersiveSpace) observes the notification and
@@ -206,7 +207,7 @@ extension AppModel {
                 self.pendingPresetSceneNavigationRequest = nil
                 await self.applyLoadedScene(
                     preset,
-                    options: [],
+                    options: self.pendingPresetLoadOptions,
                     manualSceneNavigationRequest: manualSceneNavigationRequest
                 )
             }

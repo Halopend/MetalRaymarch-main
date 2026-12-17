@@ -77,7 +77,7 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     // 16 was FCIndexHasEnvScrunch (removed); the slot stays unused.
     FCIndexSphereProjection    = 17, // bool: Compile out per-fold sphere projection when unused
     FCIndexHasHandField        = 18, // bool: Compile out the tracked-hand DE tail when unused
-    FCIndexWarpTypeMask        = 19, // int: bitmask of space-warp op types in the authored stack (bit 20 = repeat groups)
+    FCIndexWarpTypeMask        = 19, // int: bitmask of space-warp op types in the authored stack (bit 30 = repeat groups, kWarpTypeMaskGroupBit)
     FCIndexHasScenePrimitives  = 20, // bool: Compile out the scene-primitive union tail when the scene has none
     FCIndexBubbleSphere        = 21, // bool: Safety bubble is the pure sphere (shape 0); only ever baked true
     FCIndexSmartAdvance        = 22, // bool: Bake the smart-advance march toggle
@@ -306,7 +306,8 @@ typedef struct
     // 24 Julia Step      iteration count, real offset, imaginary offset, unused
     // 25 Pinch & Bulge   signed amount, radius, unused, raw centre
     // 26 Helical Repeat  degrees per layer, rise, orbit radius, unused
-    int   type;       // SpaceWarpKind raw; 0...26
+    // 27 Mandelbulb Step power, bailout², Julia flag (0/1), raw Julia constant
+    int   type;       // SpaceWarpKind raw; 0...27
     float strength;   // Fold blend or warp magnitude; signed factor for Scale/Mandelbox Step; Rotate's angle in degrees (the shader reads p1/p2).
     float p1;         // PRECOMPUTED: boxFold L · sphere/circle minR² · inversion R² · kaleido seg(π/N) · ripple freq · shell/base spacing · scaleRepeat log(scale) · Rotate cos θ
     float p2;         // Sphere/circle maxR², Twist handedness (+1 or -1), Ripple phase (radians), Kaleidoscope rotation (radians), Shells offset (distance), Scale Repeat zoom phase (fraction), Tiling mirror-cells flag, Rotate sin θ

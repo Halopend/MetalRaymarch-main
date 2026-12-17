@@ -1105,7 +1105,7 @@ private struct KeyframeChannel: Sendable {
         .optional(\.gradientSmoothing, from: \.color.gradientState.gradient.smoothing, blend: KeyframeLerp.lerpOpt,
                   writingTo: \RenderSettings.gradientSmoothing),
         .optional(\.colorSchemeSaturation, from: \.color.colorSchemeSaturation, blend: KeyframeLerp.lerpOpt,
-                  writingTo: \RenderSettings.colorSchemeSaturation, policy: .keyframeValue, normalize: { max(0, min(3, $0)) }),
+                  writingTo: \RenderSettings.colorSchemeSaturation, policy: .keyframeValue, normalize: { ControlCatalog.saturation.clamp($0) }),
         .optional(\.colorSchemeContrast, from: \.color.colorSchemeContrast, blend: KeyframeLerp.lerpOpt,
                   writingTo: \RenderSettings.colorSchemeContrast),
         .optional(\.colorSchemeGamma, from: \.color.colorSchemeGamma, blend: KeyframeLerp.lerpOpt,

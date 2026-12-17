@@ -65,6 +65,10 @@ enum SpaceWarpStackSimplifier {
     /// The packed stack omits this step at its current values. The card for
     /// the step says so, using the same test that removes it here.
     static func isSkipped(_ op: SpaceWarpOpValue) -> Bool {
+        // A type this build doesn't know (a newer file) is never packed. The
+        // type mask already omits it, so if it reached the GPU the single-kind
+        // fast path would run it as whichever known kind the mask names.
+        guard SpaceWarpKind(rawValue: op.type) != nil else { return true }
         let recurrence = op.groupID != nil && op.effectiveGroupMode == .mandelboxRecurrence
         return !recurrence && isIdentity(op)
     }
@@ -95,7 +99,9 @@ enum SpaceWarpStackSimplifier {
         case .spiralRepeat, .helicalRepeat:
             return false // At zero turn, the copies still repeat.
         case .mandelboxStep, .mandelbulbStep, nil:
-            return false // Mandelbulb Step's strength is its power, never an amount.
+            // Mandelbulb Step's strength is its power, never an amount. Unknown
+            // types are dropped earlier, by `isSkipped`.
+            return false
         case .rotate, .vortex, .pinchBulge:
             return op.strength == 0
         case .juliaStep:
