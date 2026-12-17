@@ -332,16 +332,16 @@ final class MetalFXModeSetting {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .temporal: "Temporal"
-            case .spatial: "Spatial"
-            case .off: "Off"
+            case .temporal: String(localized: "Temporal")
+            case .spatial: String(localized: "Spatial")
+            case .off: String(localized: "Off")
             }
         }
         var help: String {
             switch self {
-            case .temporal: "Rebuilds detail from previous frames. Sharpest upscale; can smear fast motion."
-            case .spatial: "Upscales each frame on its own. No smearing; a little softer."
-            case .off: "Renders every pixel. Sharpest and slowest."
+            case .temporal: String(localized: "Rebuilds detail from previous frames. Sharpest upscale; can smear fast motion.")
+            case .spatial: String(localized: "Upscales each frame on its own. No smearing; a little softer.")
+            case .off: String(localized: "Renders every pixel. Sharpest and slowest.")
             }
         }
         /// Temporal needs more memory than iPad/iPhone reliably grant.

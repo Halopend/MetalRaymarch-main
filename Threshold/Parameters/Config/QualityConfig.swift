@@ -29,11 +29,11 @@ enum BoundingFogMode: Int, CaseIterable, Identifiable, Sendable {
     var help: String {
         switch self {
         case .off:
-            return "Hard clip at the bounding shape's edge."
+            return String(localized: "Hard clip at the bounding shape's edge.")
         case .ghostFade:
-            return "Fades the fractal out near the bounding shape's edge. In Partial/Mixed immersion the fade goes translucent, revealing passthrough."
+            return String(localized: "Fades the fractal out near the bounding shape's edge. In Partial/Mixed immersion the fade goes translucent, revealing passthrough.")
         case .innerShadow:
-            return "Darkens the fractal near the bounding shape's edge without ever going translucent — stays fully opaque, even in Partial/Mixed immersion. Depth slider controls how far the darkening reaches in."
+            return String(localized: "Darkens the fractal near the bounding shape's edge without ever going translucent — stays fully opaque, even in Partial/Mixed immersion. Depth slider controls how far the darkening reaches in.")
         }
     }
 }
@@ -58,11 +58,11 @@ enum BoundToSpaceMode: Int, CaseIterable, Identifiable, Sendable {
     var help: String {
         switch self {
         case .matchSpace:
-            return "Closed box: the fractal only renders inside the authored space — walls, floor, and ceiling."
+            return String(localized: "Closed box: the fractal only renders inside the authored space — walls, floor, and ceiling.")
         case .ceilingOpen:
-            return "Walls and floor bound the fractal; it can extend upward past the ceiling."
+            return String(localized: "Walls and floor bound the fractal; it can extend upward past the ceiling.")
         case .wallsOpen:
-            return "Only the floor and ceiling bound the fractal; it can extend outward past the walls."
+            return String(localized: "Only the floor and ceiling bound the fractal; it can extend outward past the walls.")
         }
     }
 }

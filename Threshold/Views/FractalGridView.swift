@@ -310,7 +310,7 @@ struct FractalGridView: View {
             browserHeader(
                 title: libraryScopeLabel,
                 systemImage: selectedCategoryPath == nil ? "square.grid.2x2" : "folder",
-                description: "Scenes stored in this folder and its subfolders.",
+                description: String(localized: "Scenes stored in this folder and its subfolders."),
                 current: currentSceneSelectionLabel(
                     selection: activeSelection,
                     visibleAnimationScenes: [],
@@ -486,7 +486,7 @@ struct FractalGridView: View {
             browserHeader(
                 title: libraryScopeLabel,
                 systemImage: AppIcons.sparklesRectangleStack,
-                description: "Keyframed motion studies in this folder and its subfolders.",
+                description: String(localized: "Keyframed motion studies in this folder and its subfolders."),
                 current: currentSceneSelectionLabel(
                     selection: activeSelection,
                     visibleAnimationScenes: animatedScenes,
@@ -522,8 +522,8 @@ struct FractalGridView: View {
                     ForEach(Array(animatedScenes.enumerated()), id: \.offset) { _, scene in
                         sceneCard(
                             title: scene.name,
-                            subtitle: scene.fractalType?.displayName ?? "Any fractal",
-                            detail: scene.attachedSong?.title ?? "Visual-only scene",
+                            subtitle: scene.fractalType?.displayName ?? String(localized: "Any fractal"),
+                            detail: scene.attachedSong?.title ?? String(localized: "Visual-only scene"),
                             systemImage: scene.attachedSong == nil ? AppIcons.sparklesRectangleStack : AppIcons.musicNote,
                             tags: scene.tags,
                             showsFlashingWarning: scene.name.localizedCaseInsensitiveContains("ambient blur"),
@@ -603,7 +603,7 @@ struct FractalGridView: View {
     }
 
     private func sceneDeleteTitle(for preset: FractalPreset) -> String {
-        presetManager?.isBundledPreset(preset) == true ? "Hide Built-in Scene…" : "Delete Scene…"
+        presetManager?.isBundledPreset(preset) == true ? String(localized: "Hide Built-in Scene…") : String(localized: "Delete Scene…")
     }
 
     private func requestSceneDeletion(_ preset: FractalPreset) {
@@ -908,7 +908,7 @@ struct FractalGridView: View {
         if let tag = effectiveLibrarySelection.wrappedValue.sidebarTag {
             return tag
         }
-        return sidebarSection.rows.first?.title ?? "All \(currentKind.displayName)"
+        return sidebarSection.rows.first?.title ?? String(localized: "All \(currentKind.displayName)")
     }
 
     @ViewBuilder
@@ -957,9 +957,10 @@ struct FractalGridView: View {
                 Button("Cancel", role: .cancel) { pendingTagDeletion = nil }
             } message: { tag in
                 let count = itemCount(taggedWith: tag)
+                let tagName = SceneTagging.displayName(tag)
                 Text(count == 0
-                     ? "\(tag) isn't on any scenes. It will be removed from your tags."
-                     : "\(tag) will be removed from \(count) \(count == 1 ? "scene" : "scenes"). The scenes themselves are kept.")
+                     ? String(localized: "\(tagName) isn't on any scenes. It will be removed from your tags.")
+                     : String(localized: "\(tagName) will be removed from \(count) scenes. The scenes themselves are kept."))
             }
         }
     }
@@ -1087,7 +1088,7 @@ struct FractalGridView: View {
 
     private var libraryScopePickerLabel: String {
         switch effectiveLibrarySelection.wrappedValue {
-        case .all(let kind): return "All \(kind.displayName)"
+        case .all(let kind): return String(localized: "All \(kind.displayName)")
         case .category(_, let path): return path.joined(separator: " / ")
         case .tag(_, let tag): return tag
         }
@@ -1117,7 +1118,7 @@ struct FractalGridView: View {
     ) -> String {
         switch selection {
         case .none:
-            return "Choose a scene"
+            return String(localized: "Choose a scene")
         case .animation(let sceneID):
             return visibleAnimationScenes.first(where: { $0.id == sceneID })?.name
                 ?? "Scene"
@@ -1148,10 +1149,10 @@ struct FractalGridView: View {
     private func staticSceneDetail(for preset: FractalPreset) -> String {
         let origin = presetManager?.isBundledPreset(preset) == true ? "Built-in" : "Custom"
         let detail: String
-        if preset.mixedModeScene == true { detail = "Mixed immersion scene" }
-        else if preset.isCustomScenePreset { detail = "Embedded formula" }
-        else if preset.hasMusicReactiveMappings { detail = "Music-reactive preset" }
-        else { detail = "Static starting scene" }
+        if preset.mixedModeScene == true { detail = String(localized: "Mixed immersion scene") }
+        else if preset.isCustomScenePreset { detail = String(localized: "Embedded formula") }
+        else if preset.hasMusicReactiveMappings { detail = String(localized: "Music-reactive preset") }
+        else { detail = String(localized: "Static starting scene") }
         return origin + " · " + detail
     }
 
@@ -1162,7 +1163,7 @@ struct FractalGridView: View {
         // the pill printed straight through the section title. The list layout
         // therefore stacks them instead of overlaying.
         let titleBlock = VStack(spacing: 4) {
-            Label(title, systemImage: systemImage)
+            Label(title.localizedDisplay, systemImage: systemImage)
                 .font(.headline)
                 .lineLimit(1)
 
@@ -1466,7 +1467,7 @@ struct FractalGridView: View {
     }
 
     private func cardDetail(_ detail: String, hasCustomDistanceEstimator: Bool) -> String {
-        hasCustomDistanceEstimator ? "Custom DE · \(detail)" : detail
+        hasCustomDistanceEstimator ? String(localized: "Custom DE · \(detail)") : detail
     }
 
     private func sceneCardIcon(systemImage: String) -> some View {
@@ -1677,7 +1678,7 @@ struct StaticSceneSettingsView: View {
         ) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(saveError ?? "The scene could not be saved.")
+            Text(saveError ?? String(localized: "The scene could not be saved."))
         }
     }
 
@@ -1709,7 +1710,7 @@ struct StaticSceneSettingsView: View {
     private func applyParameterDraft() throws {
         var edited = try JSONDecoder().decode(FractalPreset.self, from: Data(parameterJSON.utf8))
         guard edited.id == preset.id else {
-            throw NSError(domain: "SceneEditor", code: 1, userInfo: [NSLocalizedDescriptionKey: "The scene ID cannot be changed."])
+            throw NSError(domain: "SceneEditor", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "The scene ID cannot be changed.")])
         }
         edited.name = preset.name
         edited.rating = min(5, max(0, preset.rating))
@@ -1732,7 +1733,7 @@ struct StaticSceneSettingsView: View {
             return
         }
         guard !trimmedName.isEmpty else {
-            saveError = "Enter a scene name."
+            saveError = String(localized: "Enter a scene name.")
             return
         }
         preset.name = trimmedName
@@ -1777,7 +1778,7 @@ struct FractalGridCell: View {
                             .foregroundStyle(.blue)
                     }
                 }
-                Text(type.category)
+                Text(type.category.localizedDisplay)
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
@@ -1969,7 +1970,7 @@ struct FractalFormulaGrid: View {
     }
 
     private func formulaSectionLabel(_ text: String) -> some View {
-        Text(text)
+        Text(text.localizedDisplay)
             .font(.system(size: 10, weight: .bold))
             .foregroundStyle(.tertiary)
             .textCase(.uppercase)

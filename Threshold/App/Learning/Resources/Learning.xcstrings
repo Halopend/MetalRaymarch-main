@@ -8,6 +8,12 @@
             "state" : "new",
             "value" : "{%1$lld,%2$lld} · %3$@"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{%1$lld,%2$lld} · %3$@"
+          }
         }
       }
     },
@@ -18,14 +24,35 @@
             "state" : "new",
             "value" : "**%1$@** means %2$lld. Greek *hédra* means a seat or base."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**%1$@** signifie %2$lld. Le grec *hédra* signifie un siège ou une base."
+          }
         }
       }
     },
     "**≅** means *isomorphic*. The two descriptions match move for move. Combining reflections has the same effect as combining the corresponding swaps." : {
-      "comment" : "Keep the ≅ symbol. It means an isomorphism, preserving group composition."
+      "comment" : "Keep the ≅ symbol. It means an isomorphism, preserving group composition.",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**≅** signifie *isomorphe*. Les deux descriptions correspondent mouvement pour mouvement. Combiner des réflexions a le même effet que combiner les échanges correspondants."
+          }
+        }
+      }
     },
     "**A** is the Coxeter label for regular simplices. The small number, or **rank**, counts the mirrors around one region called a chamber." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**A** est l’étiquette de Coxeter des simplexes réguliers. Le petit nombre, ou **rang**, compte les miroirs autour d’une région appelée chambre."
+          }
+        }
+      }
     },
     "**Poly** means many. **%@** means %lld." : {
       "localizations" : {
@@ -34,14 +61,34 @@
             "state" : "new",
             "value" : "**Poly** means many. **%1$@** means %2$lld."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Poly** signifie plusieurs. **%1$@** signifie %2$lld."
+          }
         }
       }
     },
     "**S** stands for *symmetric group*. Its number counts the corner labels you can rearrange." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**S** désigne le *groupe symétrique*. Son nombre compte les étiquettes de sommets que vous pouvez réarranger."
+          }
+        }
+      }
     },
     "**S₁** is the symmetric group on one object. One point can only stay where it is, so the group has one move. It needs no mirrors." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**S₁** est le groupe symétrique sur un seul objet. Un point ne peut que rester où il est, donc le groupe n’a qu’un mouvement. Il n’a besoin d’aucun miroir."
+          }
+        }
+      }
     },
     "%@  %@" : {
       "localizations" : {
@@ -59,6 +106,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@  %2$@  ·  %3$lld vertices"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@  %2$@  ·  %3$lld sommets"
           }
         }
       }
@@ -80,6 +133,12 @@
             "state" : "new",
             "value" : "%1$@ · %2$lld symmetries"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld symétries"
+          }
         }
       }
     },
@@ -89,6 +148,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ · Why %2$@?"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · Pourquoi %2$@?"
           }
         }
       }
@@ -100,6 +165,12 @@
             "state" : "new",
             "value" : "%1$@ ↔ %2$@ · %3$@ stay put."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ↔ %2$@ · %3$@ restent en place."
+          }
         }
       }
     },
@@ -109,6 +180,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ ↔ %2$@ · %3$@ stays put."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ↔ %2$@ · %3$@ reste en place."
           }
         }
       }
@@ -120,26 +197,74 @@
             "state" : "new",
             "value" : "%1$@ ↔ %2$@ · Both ends swap."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ↔ %2$@ · Les deux extrémités s’échangent."
+          }
         }
       }
     },
     "%@ angle" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angle %@"
+          }
+        }
+      }
     },
     "%@ chambers" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ chambres"
+          }
+        }
+      }
     },
     "%@ mirror chambers" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ chambres de miroirs"
+          }
+        }
+      }
     },
     "%@ rad/s" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ rad/s"
+          }
+        }
+      }
     },
     "%@ radians" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ radians"
+          }
+        }
+      }
     },
     "%@ radians per second" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ radians par seconde"
+          }
+        }
+      }
     },
     "%@ sides per face · %@ faces at each vertex" : {
       "localizations" : {
@@ -148,11 +273,24 @@
             "state" : "new",
             "value" : "%1$@ sides per face · %2$@ faces at each vertex"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ côtés par face · %2$@ faces à chaque sommet"
+          }
         }
       }
     },
     "%@ speed" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vitesse %@"
+          }
+        }
+      }
     },
     "%@ with one %@ highlighted" : {
       "localizations" : {
@@ -161,11 +299,24 @@
             "state" : "new",
             "value" : "%1$@ with one %2$@ highlighted"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ avec un %2$@ mis en évidence"
+          }
         }
       }
     },
     "%@ with one tetrahedral piece highlighted" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ avec une pièce tétraédrique mise en évidence"
+          }
+        }
+      }
     },
     "%@, clockwise from the top, %@" : {
       "localizations" : {
@@ -174,29 +325,84 @@
             "state" : "new",
             "value" : "%1$@, clockwise from the top, %2$@"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, dans le sens horaire depuis le haut, %2$@"
+          }
         }
       }
     },
     "%@° in total" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@° au total"
+          }
+        }
+      }
     },
     "%lld basic mirrors" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld miroirs de base"
+          }
+        }
+      }
     },
     "%lld cells · %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld cellules · %2$@"
+          }
+        }
+      }
     },
     "%lld cells × %lld pieces × %lld chambers per piece" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld cellules × %2$lld pièces × %3$lld chambres par pièce"
+          }
+        }
+      }
     },
     "%lld cells × %lld pieces per cell" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld cellules × %2$lld pièces par cellule"
+          }
+        }
+      }
     },
     "%lld corners" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sommets"
+          }
+        }
+      }
     },
     "%lld faces" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld faces"
+          }
+        }
+      }
     },
     "%lld faces × %lld pieces = %lld chambers" : {
       "localizations" : {
@@ -204,6 +410,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$lld faces × %2$lld pieces = %3$lld chambers"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld faces × %2$lld pièces = %3$lld chambres"
           }
         }
       }
@@ -215,6 +427,12 @@
             "state" : "new",
             "value" : "%1$lld faces with %2$lld triangles each give %3$lld chambers."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld faces de %2$lld triangles chacune donnent %3$lld chambres."
+          }
         }
       }
     },
@@ -225,32 +443,94 @@
             "state" : "new",
             "value" : "%1$lld of %2$lld"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld sur %2$lld"
+          }
         }
       }
     },
     "%lld pentagons" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld pentagones"
+          }
+        }
+      }
     },
     "%lld per face" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld par face"
+          }
+        }
+      }
     },
     "%lld sides" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld côtés"
+          }
+        }
+      }
     },
     "%lld squares" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld carrés"
+          }
+        }
+      }
     },
     "%lld total" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld au total"
+          }
+        }
+      }
     },
     "%lld triangles" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld triangles"
+          }
+        }
+      }
     },
     "%lld triangles fill one face." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld triangles remplissent une face."
+          }
+        }
+      }
     },
     "%lld vertices" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sommets"
+          }
+        }
+      }
     },
     "%lld vertices · %lld edges" : {
       "localizations" : {
@@ -259,17 +539,44 @@
             "state" : "new",
             "value" : "%1$lld vertices · %2$lld edges"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld sommets · %2$lld arêtes"
+          }
         }
       }
     },
     "%lld wedges per half-turn" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld secteurs par demi-tour"
+          }
+        }
+      }
     },
     "%lld wedges. The first two mirrors enclose the highlighted wedge." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld secteurs. Les deux premiers miroirs encadrent le secteur mis en évidence."
+          }
+        }
+      }
     },
     "%lldD" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lldD"
+          }
+        }
+      }
     },
     "%lldD · %@" : {
       "localizations" : {
@@ -278,44 +585,128 @@
             "state" : "new",
             "value" : "%1$lldD · %2$@"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lldD · %2$@"
+          }
         }
       }
     },
     "%lldD cross-polytope" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polytope croisé en %lldD"
+          }
+        }
+      }
     },
     "%lldD hypercube" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hypercube en %lldD"
+          }
+        }
+      }
     },
     "%lldD simplex" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simplexe en %lldD"
+          }
+        }
+      }
     },
     "1 basic mirror" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 miroir de base"
+          }
+        }
+      }
     },
     "1 piece" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 pièce"
+          }
+        }
+      }
     },
     "1 vertex" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 sommet"
+          }
+        }
+      }
     },
     "2 vertices · 1 edge" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 sommets · 1 arête"
+          }
+        }
+      }
     },
     "3D · %@" : {
 
     },
     "5-cell" : {
-      "comment" : "The regular simplex in four dimensions."
+      "comment" : "The regular simplex in four dimensions.",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5-cellules"
+          }
+        }
+      }
     },
     "5-cell projected from 4D" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5-cellules projeté depuis la 4D"
+          }
+        }
+      }
     },
     "16-cell" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "16-cellules"
+          }
+        }
+      }
     },
     "24-cell" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "24-cellules"
+          }
+        }
+      }
     },
     "90° + %@° + %@°" : {
       "localizations" : {
@@ -328,88 +719,280 @@
       }
     },
     "120-cell" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "120-cellules"
+          }
+        }
+      }
     },
     "600-cell" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "600-cellules"
+          }
+        }
+      }
     },
     "A **cross-polytope** starts with a pair of opposite points on each axis. Each time you add a dimension, you add two points. A simplex adds one." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un **polytope croisé** commence par une paire de points opposés sur chaque axe. Chaque fois que vous ajoutez une dimension, vous ajoutez deux points. Un simplexe en ajoute un."
+          }
+        }
+      }
     },
     "A **mirror chamber** is one region between mirrors. On a regular solid, mark the centre of a face, the middle of an edge and a corner on that edge. The triangle they make is one chamber’s footprint." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une **chambre de miroirs** est une région entre des miroirs. Sur un solide régulier, marquez le centre d’une face, le milieu d’une arête et un sommet de cette arête. Le triangle qu’ils forment est l’empreinte d’une chambre."
+          }
+        }
+      }
     },
     "A **polygon** has many corners, from Greek *gōnía*. A **polyhedron** has many faces. The Greek word *hédra* means a seat or base." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un **polygone** a plusieurs angles, du grec *gōnía*. Un **polyèdre** a plusieurs faces. Le mot grec *hédra* signifie un siège ou une base."
+          }
+        }
+      }
     },
     "A **simplex reflection group** gets its name from the chamber. Imagine projecting the triangle onto a sphere around the solid. Its three curved sides mark where the mirrors cut the sphere." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un **groupe de réflexions simplicial** tient son nom de la chambre. Imaginez projeter le triangle sur une sphère autour du solide. Ses trois côtés courbes marquent l’endroit où les miroirs coupent la sphère."
+          }
+        }
+      }
     },
     "A **simplex** is the simplest shape that fills out a dimension. Start with a point. Add a corner in a new direction, join it to every old corner and fill in the space between them." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un **simplexe** est la forme la plus simple qui remplit une dimension. Partez d’un point. Ajoutez un sommet dans une nouvelle direction, reliez-le à chaque sommet existant et remplissez l’espace entre eux."
+          }
+        }
+      }
     },
     "A **symmetry** is a move that makes a shape fit its original outline exactly. Follow the letters to see which corners move." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une **symétrie** est un mouvement qui fait coïncider exactement une forme avec son contour d’origine. Suivez les lettres pour voir quels sommets bougent."
+          }
+        }
+      }
     },
     "A can only stay in place." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A ne peut que rester en place."
+          }
+        }
+      }
     },
     "A fold transform uses a symmetry in reverse. It sends every point to one representative position, so the fractal is measured once and appears everywhere the symmetry reaches." : {
       "comment" : "A description of how a fold transform works.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une transformation de pli utilise une symétrie à l’envers. Elle envoie chaque point vers une position représentative, de sorte que la fractale est mesurée une seule fois et apparaît partout où la symétrie s’étend."
+          }
+        }
+      }
     },
     "A half-turn is **180°**, or **π radians**. Divide it into %lld equal parts to get the angle between the mirrors. A bigger number gives a narrower wedge." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un demi-tour vaut **180°**, ou **π radians**. Divisez-le en %lld parties égales pour obtenir l’angle entre les miroirs. Un nombre plus grand donne un secteur plus étroit."
+          }
+        }
+      }
     },
     "A Lipschitz bound L tells us how fast a field can change. Over one unit of travel, its value can change by at most L. Here the field changes at exactly that rate." : {
       "comment" : "A paragraph describing the Lipschitz bound.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une borne de Lipschitz L indique à quelle vitesse un champ peut varier. Sur une unité de déplacement, sa valeur peut changer d’au plus L. Ici, le champ change exactement à ce rythme."
+          }
+        }
+      }
     },
     "A regular hexahedron is a cube. Set Box roundness to zero to make one." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un hexaèdre régulier est un cube. Réglez l’arrondi de Boîte à zéro pour en obtenir un."
+          }
+        }
+      }
     },
     "A regular tetragon is a square." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un tétragone régulier est un carré."
+          }
+        }
+      }
     },
     "A regular tetrahedron has four triangular faces. Hold one corner fixed and the other three can still trade places in all six ways a triangle can." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un tétraèdre régulier a quatre faces triangulaires. Fixez un sommet et les trois autres peuvent encore s’échanger des six façons possibles pour un triangle."
+          }
+        }
+      }
     },
     "A symmetry must keep opposite tips opposite. Try swapping the X and Y axes in your head. Then try reversing just one axis. Both moves preserve the whole shape." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une symétrie doit garder les pointes opposées à l’opposé. Essayez mentalement d’échanger les axes X et Y. Puis essayez d’inverser un seul axe. Les deux mouvements préservent la forme entière."
+          }
+        }
+      }
     },
     "Add plane" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter un plan"
+          }
+        }
+      }
     },
     "After" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Après"
+          }
+        }
+      }
     },
     "All six together form a **group**. Combine any two moves and you get another move in the set. Each has an undo, and staying still counts too." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les six ensemble forment un **groupe**. Combinez deux mouvements et vous obtenez un autre mouvement de l’ensemble. Chacun peut être annulé, et rester immobile compte aussi."
+          }
+        }
+      }
     },
     "An equilateral triangle has **six symmetries**. The first row keeps the corners in clockwise order. The three flips reverse that order." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un triangle équilatéral a **six symétries**. La première rangée garde les sommets dans l’ordre horaire. Les trois retournements inversent cet ordre."
+          }
+        }
+      }
     },
     "An equilateral triangle has three turns, counting the starting position, and three flips. Two different swaps in a row give a turn." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un triangle équilatéral a trois rotations, en comptant la position de départ, et trois retournements. Deux échanges différents à la suite donnent une rotation."
+          }
+        }
+      }
     },
     "An even number of swaps gives a rotation. The **12 rotations**, including doing nothing, form the alternating group **A₄**. The other 12 symmetries reverse orientation." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un nombre pair d’échanges donne une rotation. Les **12 rotations**, y compris ne rien faire, forment le groupe alterné **A₄**. Les 12 autres symétries inversent l’orientation."
+          }
+        }
+      }
     },
     "An order of 2 puts two mirrors at right angles. Here the mirrors give dihedral symmetry around an axis." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un ordre de 2 place deux miroirs à angle droit. Ici, les miroirs donnent une symétrie diédrale autour d’un axe."
+          }
+        }
+      }
     },
     "Angle · %lld°" : {
       "comment" : "A label showing the angle of the light source",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angle · %lld°"
+          }
+        }
+      }
     },
     "Angles & faces" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angles et faces"
+          }
+        }
+      }
     },
     "Both names count the same **%lld symmetries**, including the starting arrangement." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les deux noms comptent les mêmes **%lld symétries**, y compris la disposition de départ."
+          }
+        }
+      }
     },
     "Building a simplex" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Construire un simplexe"
+          }
+        }
+      }
     },
     "Cell %lld of %lld" : {
       "localizations" : {
@@ -418,35 +1001,104 @@
             "state" : "new",
             "value" : "Cell %1$lld of %2$lld"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cellule %1$lld sur %2$lld"
+          }
         }
       }
     },
     "Cell centre" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Centre de la cellule"
+          }
+        }
+      }
     },
     "Cells in 4D and beyond" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cellules en 4D et au-delà"
+          }
+        }
+      }
     },
     "Chambers inside cells" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chambres dans les cellules"
+          }
+        }
+      }
     },
     "Change one point" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changer un point"
+          }
+        }
+      }
     },
     "Choose a 4D face containing the cell, then a 5D face containing that face. Continue up to the %lldD faces. Multiplying the choices at each step gives **%@ = %lld chambers** that share this piece." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez une face 4D contenant la cellule, puis une face 5D contenant cette face. Continuez jusqu’aux faces en %1$lldD. Multiplier les choix à chaque étape donne **%2$@ = %3$lld chambres** qui partagent cette pièce."
+          }
+        }
+      }
     },
     "Choose a home for the first letter. There are **%lld choices**. The next has one fewer, until the last letter has just one." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez une place pour la première lettre. Il y a **%lld choix**. La suivante en a un de moins, jusqu’à la dernière lettre qui n’en a plus qu’un."
+          }
+        }
+      }
     },
     "Choose a pattern to compare three triangles. Each has a right angle and a 45° angle. Only the third angle changes." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez un motif pour comparer trois triangles. Chacun a un angle droit et un angle de 45°. Seul le troisième angle change."
+          }
+        }
+      }
     },
     "Choose a shape" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une forme"
+          }
+        }
+      }
     },
     "Choose a shape to try its symmetries." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez une forme pour essayer ses symétries."
+          }
+        }
+      }
     },
     "Choose any four of the %lld vertices of this simplex. They form a tetrahedron. There are **%lld tetrahedral cells** in total." : {
       "localizations" : {
@@ -455,11 +1107,24 @@
             "state" : "new",
             "value" : "Choose any four of the %1$lld vertices of this simplex. They form a tetrahedron. There are **%2$lld tetrahedral cells** in total."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez quatre des %1$lld sommets de ce simplexe. Ils forment un tétraèdre. Il y a **%2$lld cellules tétraédriques** au total."
+          }
         }
       }
     },
     "Choose four axes and pick one tip on each. The four tips form a tetrahedron. This cross-polytope has **%lld tetrahedral cells**." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez quatre axes et prenez une pointe sur chacun. Les quatre pointes forment un tétraèdre. Ce polytope croisé a **%lld cellules tétraédriques**."
+          }
+        }
+      }
     },
     "Choose three axes for a cube and fix each remaining axis at either end. There are %lld choices of axes and %lld positions for each, giving **%lld cubes**." : {
       "localizations" : {
@@ -468,28 +1133,78 @@
             "state" : "new",
             "value" : "Choose three axes for a cube and fix each remaining axis at either end. There are %1$lld choices of axes and %2$lld positions for each, giving **%3$lld cubes**."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez trois axes pour un cube et fixez chaque axe restant à l’une ou l’autre extrémité. Il y a %1$lld choix d’axes et %2$lld positions pour chacun, ce qui donne **%3$lld cubes**."
+          }
         }
       }
     },
     "Choose two letters to swap." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez deux lettres à échanger."
+          }
+        }
+      }
     },
     "Collapsed" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réduit"
+          }
+        }
+      }
     },
     "Compare names" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparer les noms"
+          }
+        }
+      }
     },
     "Contents" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sommaire"
+          }
+        }
+      }
     },
     "Coordinate scale" : {
       "comment" : "A label for the scale of the coordinate system.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échelle des coordonnées"
+          }
+        }
+      }
     },
     "Coordinate scale ×%@" : {
       "comment" : "A label showing the scale of the coordinates. The argument is the scale factor.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échelle des coordonnées ×%@"
+          }
+        }
+      }
     },
     "Corrected step · %@ ÷ %@ = 1" : {
       "comment" : "A step that is scaled by the coordinate scale.",
@@ -500,60 +1215,186 @@
             "state" : "new",
             "value" : "Corrected step · %1$@ ÷ %2$@ = 1"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas corrigé · %1$@ ÷ %2$@ = 1"
+          }
         }
       }
     },
     "Count the choices for each position. Each time you place a letter, you have one fewer choice left." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comptez les choix pour chaque position. Chaque fois que vous placez une lettre, il vous reste un choix de moins."
+          }
+        }
+      }
     },
     "Counting chambers" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compter les chambres"
+          }
+        }
+      }
     },
     "Coxeter folds" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plis de Coxeter"
+          }
+        }
+      }
     },
     "Cross-polytopes" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polytopes croisés"
+          }
+        }
+      }
     },
     "Cube" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cube"
+          }
+        }
+      }
     },
     "Cube cell" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cellule cubique"
+          }
+        }
+      }
     },
     "Dihedral symmetry" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Symétrie diédrale"
+          }
+        }
+      }
     },
     "Dimension" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dimension"
+          }
+        }
+      }
     },
     "Disk" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disque"
+          }
+        }
+      }
     },
     "Distance left to the nearest surface · %@" : {
       "comment" : "A label showing the distance from the ray’s current position to the nearest surface. The argument is the distance in the cart.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance restante jusqu’à la surface la plus proche · %@"
+          }
+        }
+      }
     },
     "Divisions in a half-turn" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Divisions d’un demi-tour"
+          }
+        }
+      }
     },
     "Dodeca" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodéca"
+          }
+        }
+      }
     },
     "Dodecagon" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodécagone"
+          }
+        }
+      }
     },
     "Dodecahedron" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodécaèdre"
+          }
+        }
+      }
     },
     "Dodecahedron cell" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cellule dodécaédrique"
+          }
+        }
+      }
     },
     "Done" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminé"
+          }
+        }
+      }
     },
     "Dots mark the face centres." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les points marquent les centres des faces."
+          }
+        }
+      }
     },
     "Drag sideways to turn in %@, then up or down to turn in %@. Each pair of letters names the two axes of a rotation plane. Drag the smaller cell to inspect it separately." : {
       "localizations" : {
@@ -562,23 +1403,64 @@
             "state" : "new",
             "value" : "Drag sideways to turn in %1$@, then up or down to turn in %2$@. Each pair of letters names the two axes of a rotation plane. Drag the smaller cell to inspect it separately."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glissez sur le côté pour tourner dans %1$@, puis vers le haut ou le bas pour tourner dans %2$@. Chaque paire de lettres nomme les deux axes d’un plan de rotation. Glissez la plus petite cellule pour l’examiner séparément."
+          }
         }
       }
     },
     "Drag the cell to turn it. Choose a point to reflect the gold piece across the wall formed by the other three points." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glissez la cellule pour la faire tourner. Choisissez un point pour refléter la pièce dorée par rapport à la paroi formée par les trois autres points."
+          }
+        }
+      }
     },
     "Drag to rotate" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glissez pour faire pivoter"
+          }
+        }
+      }
     },
     "Dual solids" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solides duaux"
+          }
+        }
+      }
     },
     "Each of the %lld faces has %lld edges. Choose either end of an edge as the vertex. That gives **%lld pieces per cell**." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chacune des %1$lld faces a %2$lld arêtes. Choisissez l’une ou l’autre extrémité d’une arête comme sommet. Cela donne **%3$lld pièces par cellule**."
+          }
+        }
+      }
     },
     "Each step adds **one vertex**. A triangle needs three corners in a plane. Lift a fourth point out of that plane to make a tetrahedron. The 5-cell needs a fourth dimension, so its drawing is a projection." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque étape ajoute **un sommet**. Un triangle a besoin de trois sommets dans un plan. Soulevez un quatrième point hors de ce plan pour obtenir un tétraèdre. Le 5-cellules nécessite une quatrième dimension; son dessin est donc une projection."
+          }
+        }
+      }
     },
     "Each tile has %lld sides, and %lld tiles meet at every corner. The pattern continues across the flat plane." : {
       "localizations" : {
@@ -586,6 +1468,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Each tile has %1$lld sides, and %2$lld tiles meet at every corner. The pattern continues across the flat plane."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque tuile a %1$lld côtés, et %2$lld tuiles se rencontrent à chaque sommet. Le motif se poursuit sur le plan euclidien."
           }
         }
       }
@@ -597,14 +1485,34 @@
             "state" : "new",
             "value" : "Each tile has %1$lld sides, and %2$lld tiles meet at every corner. The pattern continues across the hyperbolic plane."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque tuile a %1$lld côtés, et %2$lld tuiles se rencontrent à chaque sommet. Le motif se poursuit sur le plan hyperbolique."
+          }
         }
       }
     },
     "Each vertex comes from the centre of a face on the original solid." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque sommet provient du centre d’une face du solide d’origine."
+          }
+        }
+      }
     },
     "Edge" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arête"
+          }
+        }
+      }
     },
     "Edge %lld of %lld" : {
       "localizations" : {
@@ -613,44 +1521,134 @@
             "state" : "new",
             "value" : "Edge %1$lld of %2$lld"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arête %1$lld sur %2$lld"
+          }
         }
       }
     },
     "Edge midpoint" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Milieu de l’arête"
+          }
+        }
+      }
     },
     "Encyclopedia" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encyclopédie"
+          }
+        }
+      }
     },
     "Encyclopedia · %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encyclopédie · %@"
+          }
+        }
+      }
     },
     "Euclidean tiling" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pavage euclidien"
+          }
+        }
+      }
     },
     "Every pair of corners is the same distance apart. So every rearrangement preserves all distances and gives exactly one symmetry." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque paire de sommets est à la même distance. Ainsi, chaque réarrangement préserve toutes les distances et donne exactement une symétrie."
+          }
+        }
+      }
     },
     "Exactly 180° gives an ordinary triangle on a **flat plane**. You could keep reflecting it across a sheet of paper forever." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exactement 180° donne un triangle ordinaire sur un **plan euclidien**. Vous pourriez continuer à le refléter sur une feuille de papier indéfiniment."
+          }
+        }
+      }
     },
     "Exactly one symmetry takes the first triangle to each piece. That gives %lld symmetries, including reflections." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exactement une symétrie amène le premier triangle sur chaque pièce. Cela donne %lld symétries, réflexions comprises."
+          }
+        }
+      }
     },
     "Expanded" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Développé"
+          }
+        }
+      }
     },
     "Explore" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explorer"
+          }
+        }
+      }
     },
     "Explore polygons, polyhedra and cross-polytopes" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explorer les polygones, les polyèdres et les polytopes croisés"
+          }
+        }
+      }
     },
     "Explore simplices and see how mirrors generate symmetry groups." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explorez les simplexes et voyez comment les miroirs engendrent des groupes de symétrie."
+          }
+        }
+      }
     },
     "Face" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face"
+          }
+        }
+      }
     },
     "Face %lld of %lld" : {
       "localizations" : {
@@ -659,86 +1657,271 @@
             "state" : "new",
             "value" : "Face %1$lld of %2$lld"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face %1$lld sur %2$lld"
+          }
         }
       }
     },
     "Face centre" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Centre de la face"
+          }
+        }
+      }
     },
     "Flip A" : {
-      "comment" : "Reflect the triangle through the axis containing corner A."
+      "comment" : "Reflect the triangle through the axis containing corner A.",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retournement A"
+          }
+        }
+      }
     },
     "Flip B" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retournement B"
+          }
+        }
+      }
     },
     "Flip C" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retournement C"
+          }
+        }
+      }
     },
     "Follow one pixel’s ray from left to right. Each ring reaches the nearest point on the solid disk. Its interior is empty, so the ray can advance by the radius." : {
       "comment" : "A description of how a ray of light travels from one pixel to the next.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivez le rayon d’un pixel de gauche à droite. Chaque anneau atteint le point le plus proche du disque plein. Son intérieur est vide, donc le rayon peut avancer de la valeur du rayon."
+          }
+        }
+      }
     },
     "Follow the large dot from a face centre to a new corner. The dual is enlarged so you can see it." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivez le gros point du centre d’une face jusqu’à un nouveau sommet. Le dual est agrandi pour que vous puissiez le voir."
+          }
+        }
+      }
     },
     "For the cube and octahedron, **B₃** changes one 60° angle to 45°. Both shapes have the same mirror planes." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour le cube et l’octaèdre, **B₃** change un angle de 60° en 45°. Les deux formes ont les mêmes plans miroirs."
+          }
+        }
+      }
     },
     "For the icosahedron and dodecahedron, **H₃** changes one 60° angle to 36°. Both shapes have the same mirror planes." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour l’icosaèdre et le dodécaèdre, **H₃** change un angle de 60° en 36°. Les deux formes ont les mêmes plans miroirs."
+          }
+        }
+      }
     },
     "For unit vectors, the dot product is the cosine of their angle. At 60° this patch receives half the direct light. Beyond 90° the light is behind the surface, so we clamp negative values to zero." : {
       "comment" : "A description of how the dot product of two vectors is the cosine of their angle.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour des vecteurs unitaires, le produit scalaire est le cosinus de leur angle. À 60°, cette zone reçoit la moitié de la lumière directe. Au-delà de 90°, la lumière est derrière la surface; nous ramenons donc les valeurs négatives à zéro."
+          }
+        }
+      }
     },
     "Forward" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avant"
+          }
+        }
+      }
     },
     "Greek *dōdeka* combines two and ten. You can rest this solid on any of its 12 pentagons." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le grec *dōdeka* combine deux et dix. Vous pouvez poser ce solide sur n’importe lequel de ses 12 pentagones."
+          }
+        }
+      }
     },
     "Group notation" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notation des groupes"
+          }
+        }
+      }
     },
     "Hexa" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hexa"
+          }
+        }
+      }
     },
     "Hexagon" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hexagone"
+          }
+        }
+      }
     },
     "Hexahedron" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hexaèdre"
+          }
+        }
+      }
     },
     "Horizontal drag" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glissement horizontal"
+          }
+        }
+      }
     },
     "Hover over a half-circle to change its number." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Survolez un demi-cercle pour changer son nombre."
+          }
+        }
+      }
     },
     "Hyperbolic tiling" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pavage hyperbolique"
+          }
+        }
+      }
     },
     "Icosa" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icosa"
+          }
+        }
+      }
     },
     "Icosagon" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icosagone"
+          }
+        }
+      }
     },
     "Icosahedral group" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groupe icosaédrique"
+          }
+        }
+      }
     },
     "Icosahedron" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icosaèdre"
+          }
+        }
+      }
     },
     "Icosahedron cell" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cellule icosaédrique"
+          }
+        }
+      }
     },
     "Imagine a wall one unit ahead. Double the scale of the coordinates and the distance field reads two units at your feet. Walking that far would take you through the wall." : {
       "comment" : "A description of a map showing a wall and a distance field.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imaginez un mur à une unité devant vous. Doublez l’échelle des coordonnées et le champ de distance indique deux unités à vos pieds. Parcourir cette distance vous ferait traverser le mur."
+          }
+        }
+      }
     },
     "Imagine two mirrors meeting at a corner. Their reflections repeat a single wedge all the way around. The wedge is called a **chamber**." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imaginez deux miroirs qui se rejoignent en un coin. Leurs réflexions répètent un seul secteur tout autour. Ce secteur s’appelle une **chambre**."
+          }
+        }
+      }
     },
     "In **%@**, the first two numbers describe one cell, %@. The last number counts how many cells meet along each edge." : {
       "localizations" : {
@@ -747,18 +1930,46 @@
             "state" : "new",
             "value" : "In **%1$@**, the first two numbers describe one cell, %2$@. The last number counts how many cells meet along each edge."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans **%1$@**, les deux premiers nombres décrivent une cellule, %2$@. Le dernier nombre compte combien de cellules se rencontrent le long de chaque arête."
+          }
         }
       }
     },
     "In 4D, each piece marks one chamber. Join its four points to the centre of the whole figure to complete the chamber." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En 4D, chaque pièce marque une chambre. Reliez ses quatre points au centre de la figure entière pour compléter la chambre."
+          }
+        }
+      }
     },
     "In 5D, each cell belongs to two 4D faces. Two chambers share the gold piece, one for each choice of face." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En 5D, chaque cellule appartient à deux faces 4D. Deux chambres partagent la pièce dorée, une pour chaque choix de face."
+          }
+        }
+      }
     },
     "In the renderer" : {
       "comment" : "A label describing the content of the renderer.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans le moteur de rendu"
+          }
+        }
+      }
     },
     "In the Schläfli symbol **%@**, %lld counts sides on one face and %lld counts faces meeting at a corner." : {
       "localizations" : {
@@ -767,40 +1978,118 @@
             "state" : "new",
             "value" : "In the Schläfli symbol **%1$@**, %2$lld counts sides on one face and %3$lld counts faces meeting at a corner."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans le symbole de Schläfli **%1$@**, %2$lld compte les côtés d’une face et %3$lld compte les faces qui se rencontrent à un sommet."
+          }
         }
       }
     },
     "is isomorphic to" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "est isomorphe à"
+          }
+        }
+      }
     },
     "Join each edge of the square to either Z tip to make a triangle. The octahedron has 8 triangular faces." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reliez chaque arête du carré à l’une ou l’autre pointe Z pour former un triangle. L’octaèdre a 8 faces triangulaires."
+          }
+        }
+      }
     },
     "Join each triangle to either W tip to make a tetrahedron. This is a projection of a 4D polychoron, from Greek for “many spaces”. Its 16 cells are tetrahedra." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reliez chaque triangle à l’une ou l’autre pointe W pour former un tétraèdre. C’est la projection d’un polychore 4D, du grec signifiant « plusieurs espaces ». Ses 16 cellules sont des tétraèdres."
+          }
+        }
+      }
     },
     "Join the centres of its faces to make another tetrahedron." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reliez les centres de ses faces pour former un autre tétraèdre."
+          }
+        }
+      }
     },
     "Keep both ends in place or reflect the segment across its midpoint. That gives two ways to match the original." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gardez les deux extrémités en place ou reflétez le segment par rapport à son milieu. Cela donne deux façons de correspondre à l’original."
+          }
+        }
+      }
     },
     "Less than 180° gives a **hyperbolic** triangle. The disk shows an infinite plane. Equally sized chambers look smaller as they approach its rim." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moins de 180° donne un triangle **hyperbolique**. Le disque représente un plan infini. Des chambres de même taille paraissent plus petites en approchant de son bord."
+          }
+        }
+      }
     },
     "Lift solid" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soulever le solide"
+          }
+        }
+      }
     },
     "Light angle" : {
       "comment" : "The label for the slider that adjusts the angle of the light.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angle de la lumière"
+          }
+        }
+      }
     },
     "Lipschitz scale" : {
       "comment" : "Title of a learning topic related to the topic of the same name.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échelle de Lipschitz"
+          }
+        }
+      }
     },
     "Mark both ends of each axis equally far from the centre. Join every pair except opposites. Choose one tip per axis below." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marquez les deux extrémités de chaque axe à égale distance du centre. Reliez chaque paire sauf les opposées. Choisissez une pointe par axe ci-dessous."
+          }
+        }
+      }
     },
     "Mirror %lld, swap %@ and %@" : {
       "localizations" : {
@@ -809,114 +2098,362 @@
             "state" : "new",
             "value" : "Mirror %1$lld, swap %2$@ and %3$@"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Miroir %1$lld, échanger %2$@ et %3$@"
+          }
         }
       }
     },
     "Mirror angles" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angles des miroirs"
+          }
+        }
+      }
     },
     "Mirror chambers" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chambres de miroirs"
+          }
+        }
+      }
     },
     "Mirrors divide a regular figure into **chambers**. The gold tetrahedron shows the part of one chamber that lies in this 3D cell." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les miroirs divisent une figure régulière en **chambres**. Le tétraèdre doré montre la partie d’une chambre située dans cette cellule 3D."
+          }
+        }
+      }
     },
     "More than 180° gives a **spherical** triangle. The mirrors cut a sphere into a finite number of chambers. You see the front half here." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus de 180° donne un triangle **sphérique**. Les miroirs découpent une sphère en un nombre fini de chambres. Vous en voyez ici la moitié avant."
+          }
+        }
+      }
     },
     "Negative %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ négatif"
+          }
+        }
+      }
     },
     "Next topic, %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sujet suivant, %@"
+          }
+        }
+      }
     },
     "Normals and light" : {
       "comment" : "Title of a topic related to normals and lighting in 3D modeling.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Normales et lumière"
+          }
+        }
+      }
     },
     "Number of corners or faces" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombre de sommets ou de faces"
+          }
+        }
+      }
     },
     "Octa" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Octa"
+          }
+        }
+      }
     },
     "Octagon" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Octogone"
+          }
+        }
+      }
     },
     "Octahedral group" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groupe octaédrique"
+          }
+        }
+      }
     },
     "Octahedron" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Octaèdre"
+          }
+        }
+      }
     },
     "Octahedron cell" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cellule octaédrique"
+          }
+        }
+      }
     },
     "On a **regular simplex**, every pair of corners is the same distance apart. Any rearrangement of the corners fits the original shape." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur un **simplexe régulier**, chaque paire de sommets est à la même distance. Tout réarrangement des sommets correspond à la forme d’origine."
+          }
+        }
+      }
     },
     "On a sphere or a plane the fold only reflects, so distances stay the same. In the hyperbolic disk the third mirror is a sphere. Folding across it changes lengths, and the renderer rescales the distance estimate to match." : {
       "comment" : "A description of how a hyperbolic fold transform works.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur une sphère ou un plan, le pli ne fait que refléter, donc les distances restent les mêmes. Dans le disque hyperbolique, le troisième miroir est une sphère. Le pli par rapport à celle-ci change les longueurs, et le moteur de rendu remet l’estimation de distance à l’échelle en conséquence."
+          }
+        }
+      }
     },
     "One face" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une face"
+          }
+        }
+      }
     },
     "One triangle connects the face centre, a corner and the midpoint of an edge." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un triangle relie le centre de la face, un sommet et le milieu d’une arête."
+          }
+        }
+      }
     },
     "One X tip and one Y tip form an edge. Four edges enclose a square." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une pointe X et une pointe Y forment une arête. Quatre arêtes entourent un carré."
+          }
+        }
+      }
     },
     "Order  **%@**" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordre  **%@**"
+          }
+        }
+      }
     },
     "Original" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original"
+          }
+        }
+      }
     },
     "Pause %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettre %@ en pause"
+          }
+        }
+      }
     },
     "Pause all" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout mettre en pause"
+          }
+        }
+      }
     },
     "Pentagon" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pentagone"
+          }
+        }
+      }
     },
     "Plane" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan"
+          }
+        }
+      }
     },
     "Play %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire %@"
+          }
+        }
+      }
     },
     "Play all" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout lire"
+          }
+        }
+      }
     },
     "Point" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Point"
+          }
+        }
+      }
     },
     "Point · 1 symmetry" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Point · 1 symétrie"
+          }
+        }
+      }
     },
     "Positive %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ positif"
+          }
+        }
+      }
     },
     "Previous topic, %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sujet précédent, %@"
+          }
+        }
+      }
     },
     "Put a point at the centre of every face. Join the points on faces that share an edge. The new solid is the **dual**." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Placez un point au centre de chaque face. Reliez les points des faces qui partagent une arête. Le nouveau solide est le **dual**."
+          }
+        }
+      }
     },
     "Raw distance · %@" : {
       "comment" : "A label that says the raw distance is the distance between two points. The argument is the distance between two points.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance brute · %@"
+          }
+        }
+      }
     },
     "Ray marching" : {
       "comment" : "Title of a topic in the learning section.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raymarching"
+          }
+        }
+      }
     },
     "Read the Schläfli symbol" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire le symbole de Schläfli"
+          }
+        }
+      }
     },
     "Reflect across one mirror, then the other. Together the two flips make a **%@° turn**. The %lld turns and %lld flipped copies form a *dihedral group*." : {
       "localizations" : {
@@ -925,88 +2462,280 @@
             "state" : "new",
             "value" : "Reflect across one mirror, then the other. Together the two flips make a **%1$@° turn**. The %2$lld turns and %3$lld flipped copies form a *dihedral group*."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reflétez par rapport à un miroir, puis à l’autre. Ensemble, les deux retournements font une **rotation de %1$@°**. Les %2$lld rotations et les %3$lld copies retournées forment un *groupe diédral*."
+          }
         }
       }
     },
     "Regular solid" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solide régulier"
+          }
+        }
+      }
     },
     "Related concepts" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notions connexes"
+          }
+        }
+      }
     },
     "Remove %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer %@"
+          }
+        }
+      }
     },
     "Reset" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser"
+          }
+        }
+      }
     },
     "Reset rotation" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser la rotation"
+          }
+        }
+      }
     },
     "Reset vertex labels" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser les étiquettes des sommets"
+          }
+        }
+      }
     },
     "Rest on face" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poser sur une face"
+          }
+        }
+      }
     },
     "Reverse" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inverser"
+          }
+        }
+      }
     },
     "Reverse %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inverser %@"
+          }
+        }
+      }
     },
     "Rotation plane" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan de rotation"
+          }
+        }
+      }
     },
     "Rotation planes" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plans de rotation"
+          }
+        }
+      }
     },
     "Scenes that use it: %@" : {
       "comment" : "A list of scenes that use a given space warp kind.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scènes qui l’utilisent : %@"
+          }
+        }
+      }
     },
     "Segment" : {
-      "comment" : "A line segment with two ends."
+      "comment" : "A line segment with two ends.",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segment"
+          }
+        }
+      }
     },
     "Select a number to face its mirror angle. The first number sets the angle between mirrors 1 and 2. The second sets the angle between 2 and 3." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélectionnez un nombre pour faire face à son angle de miroir. Le premier nombre fixe l’angle entre les miroirs 1 et 2. Le second fixe l’angle entre 2 et 3."
+          }
+        }
+      }
     },
     "Shape" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forme"
+          }
+        }
+      }
     },
     "Shape names" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noms des formes"
+          }
+        }
+      }
     },
     "Show mirror chambers" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les chambres de miroirs"
+          }
+        }
+      }
     },
     "Show one face" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher une face"
+          }
+        }
+      }
     },
     "Simplex dimension" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dimension du simplexe"
+          }
+        }
+      }
     },
     "Simplex groups" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groupes simpliciaux"
+          }
+        }
+      }
     },
     "Six squares form the surface of a cube. Eight cubes form the boundary of a tesseract. Each of those cubes is a **cell**, a three-dimensional face." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Six carrés forment la surface d’un cube. Huit cubes forment la frontière d’un tesseract. Chacun de ces cubes est une **cellule**, une face tridimensionnelle."
+          }
+        }
+      }
     },
     "Sphere" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sphère"
+          }
+        }
+      }
     },
     "Square" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carré"
+          }
+        }
+      }
     },
     "Start" : {
-      "comment" : "Show the triangle before any move."
+      "comment" : "Show the triangle before any move.",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Départ"
+          }
+        }
+      }
     },
     "Staying still also counts. This symmetry is called the identity." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rester immobile compte aussi. Cette symétrie s’appelle l’identité."
+          }
+        }
+      }
     },
     "Steps taken · %lld" : {
       "comment" : "A stepper that lets the user select the number of steps taken in a marching ant simulation. The argument is the number of steps taken.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas effectués · %lld"
+          }
+        }
+      }
     },
     "Swap %@ and %@" : {
       "localizations" : {
@@ -1015,11 +2744,24 @@
             "state" : "new",
             "value" : "Swap %1$@ and %2$@"
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échanger %1$@ et %2$@"
+          }
         }
       }
     },
     "Swap %@ with another letter." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échangez %@ avec une autre lettre."
+          }
+        }
+      }
     },
     "Swap the numbers to find the dual, %@ %@. Both solids share the same mirrors." : {
       "localizations" : {
@@ -1028,38 +2770,114 @@
             "state" : "new",
             "value" : "Swap the numbers to find the dual, %1$@ %2$@. Both solids share the same mirrors."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échangez les nombres pour trouver le dual, %1$@ %2$@. Les deux solides partagent les mêmes miroirs."
+          }
         }
       }
     },
     "Symmetry groups" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groupes de symétrie"
+          }
+        }
+      }
     },
     "Tap a half-circle to change its number." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez un demi-cercle pour changer son nombre."
+          }
+        }
+      }
     },
     "Tesseract (8-cell)" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tesseract (8-cellules)"
+          }
+        }
+      }
     },
     "Tetra" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tétra"
+          }
+        }
+      }
     },
     "Tetragon" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tétragone"
+          }
+        }
+      }
     },
     "Tetrahedral group" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groupe tétraédrique"
+          }
+        }
+      }
     },
     "Tetrahedron" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tétraèdre"
+          }
+        }
+      }
     },
     "Tetrahedron cell" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cellule tétraédrique"
+          }
+        }
+      }
     },
     "The **3** counts the three basic mirrors around one chamber. The letters **A**, **B** and **H** are family names. They distinguish how the mirrors meet." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le **3** compte les trois miroirs de base autour d’une chambre. Les lettres **A**, **B** et **H** sont des noms de famille. Elles distinguent la façon dont les miroirs se rencontrent."
+          }
+        }
+      }
     },
     "The **Coxeter** transform folds points into one mirror chamber. Drag the hollow circle. The filled dot shows where that point lands after folding." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La transformation **Coxeter** plie les points dans une seule chambre de miroirs. Glissez le cercle vide. Le point plein montre où ce point arrive après le pli."
+          }
+        }
+      }
     },
     "The %lld faces of the first solid become the %lld vertices of its dual. Both share the same mirrors and all %lld symmetries." : {
       "localizations" : {
@@ -1068,30 +2886,86 @@
             "state" : "new",
             "value" : "The %1$lld faces of the first solid become the %2$lld vertices of its dual. Both share the same mirrors and all %3$lld symmetries."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les %1$lld faces du premier solide deviennent les %2$lld sommets de son dual. Les deux partagent les mêmes miroirs et les %3$lld symétries."
+          }
         }
       }
     },
     "The chamber leaves a triangular footprint, a 2D simplex. This solid has %lld corners. A 3D simplex has only four." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La chambre laisse une empreinte triangulaire, un simplexe 2D. Ce solide a %lld sommets. Un simplexe 3D n’en a que quatre."
+          }
+        }
+      }
     },
     "The coloured triangle is one chamber. The two shades show whether an even or odd number of reflections takes it to each copy." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le triangle coloré est une chambre. Les deux teintes indiquent si un nombre pair ou impair de réflexions l’amène sur chaque copie."
+          }
+        }
+      }
     },
     "The Coxeter transform reflects each sample point across the mirrors until no mirror is behind it. The point is then in one chamber, and the fractal is measured there. One measurement fills every chamber." : {
       "comment" : "A description of how a Coxeter fold transforms a point.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La transformation Coxeter reflète chaque point d’échantillonnage par rapport aux miroirs jusqu’à ce qu’aucun miroir ne soit derrière lui. Le point se trouve alors dans une seule chambre, où la fractale est mesurée. Une seule mesure remplit toutes les chambres."
+          }
+        }
+      }
     },
     "The dashed mirror line cuts the highlighted edge in half and passes through the corner that stays put." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La ligne de miroir en pointillés coupe l’arête mise en évidence en deux et passe par le sommet qui reste en place."
+          }
+        }
+      }
     },
     "The dashed mirror passes through %@. The other two corners trade places." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le miroir en pointillés passe par %@. Les deux autres sommets s’échangent."
+          }
+        }
+      }
     },
     "The examples are **regular** simplices. All their edges have the same length, even when they look different in the drawing." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les exemples sont des simplexes **réguliers**. Toutes leurs arêtes ont la même longueur, même si elles paraissent différentes sur le dessin."
+          }
+        }
+      }
     },
     "The face centre moves to the neighbouring face across the same edge. The dashed outline shows the previous piece." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le centre de la face passe à la face voisine de l’autre côté de la même arête. Le contour en pointillés montre la pièce précédente."
+          }
+        }
+      }
     },
     "The first two numbers describe one cell, %@. The last number tells you that %lld cells meet along each edge." : {
       "localizations" : {
@@ -1100,52 +2974,154 @@
             "state" : "new",
             "value" : "The first two numbers describe one cell, %1$@. The last number tells you that %2$lld cells meet along each edge."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les deux premiers nombres décrivent une cellule, %1$@. Le dernier nombre indique que %2$lld cellules se rencontrent le long de chaque arête."
+          }
         }
       }
     },
     "The five boundary pieces of a regular 5-cell are tetrahedra. Fix one corner and the other four form a tetrahedron with 24 symmetries. There are five choices for that first corner." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les cinq pièces de la frontière d’un 5-cellules régulier sont des tétraèdres. Fixez un sommet et les quatre autres forment un tétraèdre à 24 symétries. Il y a cinq choix pour ce premier sommet."
+          }
+        }
+      }
     },
     "The letter A has two uses. In Coxeter notation **A₄** names the mirror family of the 4D simplex. Writing **W(A₃) ≅ S₄** makes the Coxeter meaning explicit for the tetrahedron." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La lettre A a deux usages. En notation de Coxeter, **A₄** nomme la famille de miroirs du simplexe 4D. Écrire **W(A₃) ≅ S₄** rend explicite le sens de Coxeter pour le tétraèdre."
+          }
+        }
+      }
     },
     "The midpoint moves to the other edge at this vertex on the same face. The dashed outline shows the previous piece." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le milieu passe à l’autre arête de ce sommet sur la même face. Le contour en pointillés montre la pièce précédente."
+          }
+        }
+      }
     },
     "The nearest point lies below the ray at first. That’s why the first step falls short. As the rings shrink, the ray approaches the edge. Renderers usually count a hit once the gap falls below a small tolerance." : {
       "comment" : "A description of how a ray of light interacts with a series of concentric circles.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le point le plus proche se trouve d’abord sous le rayon. C’est pourquoi le premier pas reste court. À mesure que les anneaux rétrécissent, le rayon s’approche du bord. Les moteurs de rendu comptent généralement un impact quand l’écart descend sous une petite tolérance."
+          }
+        }
+      }
     },
     "The normal N points straight out of the surface. Move the light direction L away from it and watch the patch dim. At 90° the light skims the surface." : {
       "comment" : "A description of how the dot product of the normal and light vectors affects the light's intensity.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La normale N pointe droit hors de la surface. Éloignez-en la direction de la lumière L et regardez la zone s’assombrir. À 90°, la lumière rase la surface."
+          }
+        }
+      }
     },
     "The numbers on a Coxeter transform are these divisions. Order n places two of its mirrors π ÷ n apart." : {
       "comment" : "A description of the numbers on a Coxeter transform.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les nombres d’une transformation Coxeter sont ces divisions. L’ordre n place deux de ses miroirs à π ÷ n l’un de l’autre."
+          }
+        }
+      }
     },
     "The only move is to leave the point where it is. This is the identity." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le seul mouvement est de laisser le point où il est. C’est l’identité."
+          }
+        }
+      }
     },
     "The Scale transform multiplies sample coordinates by s. Threshold divides the distance estimate by |s|, with a minimum divisor of 0.001 near zero. A mirror fold alone needs no correction." : {
       "comment" : "A description of how the scale and threshold transforms affect the distance estimate of a ray.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La transformation Échelle multiplie les coordonnées d’échantillonnage par s. Threshold divise l’estimation de distance par |s|, avec un diviseur minimal de 0,001 près de zéro. Un pli miroir seul ne nécessite aucune correction."
+          }
+        }
+      }
     },
     "The shaded triangle shows the mirror inside the tetrahedron. It cuts the highlighted edge in half and passes through the two corners that stay put." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le triangle ombré montre le miroir à l’intérieur du tétraèdre. Il coupe l’arête mise en évidence en deux et passe par les deux sommets qui restent en place."
+          }
+        }
+      }
     },
     "The surface is where f reaches zero. If the reading is positive and the bound holds along the ray, the first possible hit is at least f ÷ L away. Try moving the scale back to 1 and watch the two steps line up." : {
       "comment" : "A description of the surface of a field and how it relates to the distance between two points.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La surface est là où f atteint zéro. Si la valeur est positive et que la borne tient le long du rayon, le premier impact possible est à au moins f ÷ L. Essayez de ramener l’échelle à 1 et regardez les deux pas s’aligner."
+          }
+        }
+      }
     },
     "The tetrahedron is its own dual. Its four faces give four new vertices, and swapping the two 3s leaves its symbol unchanged." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le tétraèdre est son propre dual. Ses quatre faces donnent quatre nouveaux sommets, et échanger les deux 3 laisse son symbole inchangé."
+          }
+        }
+      }
     },
     "The tetrahedron’s **A₃** mirrors meet at 60°, 60° and 90°." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les miroirs **A₃** du tétraèdre se rencontrent à 60°, 60° et 90°."
+          }
+        }
+      }
     },
     "The third number adds a fourth mirror. Its reflections repeat entire cells through space. This pattern is called a **honeycomb**." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le troisième nombre ajoute un quatrième miroir. Ses réflexions répètent des cellules entières dans l’espace. Ce motif s’appelle un **pavage de l’espace**."
+          }
+        }
+      }
     },
     "The three basic reflections generate **%lld symmetries**. Altogether there are %lld mirror planes." : {
       "localizations" : {
@@ -1154,11 +3130,24 @@
             "state" : "new",
             "value" : "The three basic reflections generate **%1$lld symmetries**. Altogether there are %2$lld mirror planes."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les trois réflexions de base engendrent **%1$lld symétries**. Au total, il y a %2$lld plans miroirs."
+          }
         }
       }
     },
     "The vertex moves to the other end of the same edge. The dashed outline shows the previous piece." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le sommet passe à l’autre extrémité de la même arête. Le contour en pointillés montre la pièce précédente."
+          }
+        }
+      }
     },
     "There are **%lld mirrors** in all, one for each pair of corners. Just **%lld** are enough because swapping neighbours can put the letters in any order." : {
       "localizations" : {
@@ -1167,47 +3156,141 @@
             "state" : "new",
             "value" : "There are **%1$lld mirrors** in all, one for each pair of corners. Just **%2$lld** are enough because swapping neighbours can put the letters in any order."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il y a **%1$lld miroirs** en tout, un pour chaque paire de sommets. **%2$lld** suffisent, car échanger des voisins peut mettre les lettres dans n’importe quel ordre."
+          }
         }
       }
     },
     "These are the six moves of the equilateral triangle. Its two basic mirrors meet at 60°." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voici les six mouvements du triangle équilatéral. Ses deux miroirs de base se rencontrent à 60°."
+          }
+        }
+      }
     },
     "These controls only change the example." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces commandes ne modifient que l’exemple."
+          }
+        }
+      }
     },
     "This fold runs on every distance sample, before the formula. A ray takes many samples, so each added mirror pass costs time across the whole image." : {
       "comment" : "A description of how a Coxeter transform works.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce pli s’exécute sur chaque échantillon de distance, avant la formule. Un rayon prend de nombreux échantillons, donc chaque passe de miroir ajoutée coûte du temps sur toute l’image."
+          }
+        }
+      }
     },
     "This is the simplex group **A₃** again. Counting triangles gives the same 24 as arranging four corners in 4 × 3 × 2 × 1 ways." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est encore le groupe simplicial **A₃**. Compter les triangles donne les mêmes 24 qu’arranger quatre sommets de 4 × 3 × 2 × 1 façons."
+          }
+        }
+      }
     },
     "This regular icosahedron has 20 triangles. The app’s irregular seed has 8 triangles and 12 heptagons." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet icosaèdre régulier a 20 triangles. Le germe irrégulier de l’app a 8 triangles et 12 heptagones."
+          }
+        }
+      }
     },
     "Three mirrors can enclose a triangle. Repeated reflections place a copy across each edge. The angles decide **where the copies fit**." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trois miroirs peuvent entourer un triangle. Des réflexions répétées placent une copie de l’autre côté de chaque arête. Les angles déterminent **où les copies s’emboîtent**."
+          }
+        }
+      }
     },
     "Threshold can estimate a normal by comparing distance samples around a hit. The direction of steepest increase points out of the surface and sets the angle used for shading." : {
       "comment" : "A description of how the threshold function works for normals.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Threshold peut estimer une normale en comparant des échantillons de distance autour d’un impact. La direction de plus forte croissance pointe hors de la surface et fixe l’angle utilisé pour l’ombrage."
+          }
+        }
+      }
     },
     "Threshold samples a fractal distance estimate along each ray. A smaller hit threshold asks the ray to get closer, which can take more steps." : {
       "comment" : "A description of how the threshold affects the distance estimate of a ray.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Threshold échantillonne une estimation de distance fractale le long de chaque rayon. Un seuil d’impact plus petit demande au rayon de s’approcher davantage, ce qui peut nécessiter plus de pas."
+          }
+        }
+      }
     },
     "Triangle" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Triangle"
+          }
+        }
+      }
     },
     "Triangle tilings" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pavages de triangles"
+          }
+        }
+      }
     },
     "Try **+ r** to add a fourth mirror and see how whole cells repeat through space." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essayez **+ r** pour ajouter un quatrième miroir et voir comment des cellules entières se répètent dans l’espace."
+          }
+        }
+      }
     },
     "Try the **M** buttons in order. Each mirror swaps two neighbours in the list. Watch the letter A travel from first to last." : {
-      "comment" : "M labels the mirror buttons. A is a vertex label, not the Coxeter family here."
+      "comment" : "M labels the mirror buttons. A is a vertex label, not the Coxeter family here.",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essayez les boutons **M** dans l’ordre. Chaque miroir échange deux voisins de la liste. Regardez la lettre A passer de la première à la dernière place."
+          }
+        }
+      }
     },
     "Turn clockwise by %@. %@ now sits at the top and the outline still fits." : {
       "localizations" : {
@@ -1216,42 +3299,119 @@
             "state" : "new",
             "value" : "Turn clockwise by %1$@. %2$@ now sits at the top and the outline still fits."
           }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tournez dans le sens horaire de %1$@. %2$@ est maintenant en haut et le contour correspond toujours."
+          }
         }
       }
     },
     "Use **M₁** to swap the ends. Use it again to undo the swap. These are the only two arrangements." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez **M₁** pour échanger les extrémités. Utilisez-le de nouveau pour annuler l’échange. Ce sont les deux seules dispositions."
+          }
+        }
+      }
     },
     "Vertex" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sommet"
+          }
+        }
+      }
     },
     "Vertex %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sommet %@"
+          }
+        }
+      }
     },
     "Vertex order, %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordre des sommets, %@"
+          }
+        }
+      }
     },
     "Vertical drag" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glissement vertical"
+          }
+        }
+      }
     },
     "Wall" : {
       "comment" : "The name of the wall in the Lipschitz lesson.",
-      "isCommentAutoGenerated" : true
+      "isCommentAutoGenerated" : true,
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paroi"
+          }
+        }
+      }
     },
     "Why %@?" : {
-      "comment" : "A relationship between symmetry group symbols, such as A₃ ≅ S₄."
+      "comment" : "A relationship between symmetry group symbols, such as A₃ ≅ S₄.",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pourquoi %@?"
+          }
+        }
+      }
     },
     "Why can’t we rearrange the corners freely here? Neighbours must stay neighbours. Swapping just any two corners can break an edge connection." : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pourquoi ne peut-on pas réarranger librement les sommets ici? Les voisins doivent rester voisins. Échanger n’importe quels deux sommets peut rompre une connexion d’arête."
+          }
+        }
+      }
     },
     "Why do rotations get called A₄?" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pourquoi les rotations s’appellent-elles A₄?"
+          }
+        }
+      }
     },
     "π ÷ %lld ≈ %@ rad · %@°" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
+            "value" : "π ÷ %1$lld ≈ %2$@ rad · %3$@°"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "π ÷ %1$lld ≈ %2$@ rad · %3$@°"
           }
         }

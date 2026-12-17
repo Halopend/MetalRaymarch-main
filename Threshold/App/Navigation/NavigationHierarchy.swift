@@ -57,6 +57,18 @@ struct NavigationHierarchy: Sendable {
         let rootPlacement: RootPlacement
         let children: [Node]
 
+        /// Titles arrive as English catalog keys or as text that is already
+        /// translated; translated text has no catalog entry and passes through.
+        init(id: String, title: String, systemImage: String, target: AppNavigationTarget,
+             rootPlacement: RootPlacement, children: [Node]) {
+            self.id = id
+            self.title = title.localizedDisplay
+            self.systemImage = systemImage
+            self.target = target
+            self.rootPlacement = rootPlacement
+            self.children = children
+        }
+
         var isBranch: Bool { !children.isEmpty }
     }
 

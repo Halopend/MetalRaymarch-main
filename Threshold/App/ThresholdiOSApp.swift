@@ -390,7 +390,7 @@ private struct ThresholdiOSRootView: View {
                     isObscured: radialMenu.isPresented
                         || isFormulaEditorPresented
                         || isAnimationEditorPresented,
-                    instruction: "Three-finger swipe · Swipe card",
+                    instruction: String(localized: "Three-finger swipe · Swipe card"),
                     // On the phone the card sits above the bottom bar, whether
                     // or not the bar is showing, so the two never overlap.
                     bottomPadding: isPhone && !usesSidebarPopouts
@@ -603,7 +603,7 @@ private struct ThresholdiOSRootView: View {
                         .tint(.white.opacity(0.82))
                 }
 
-                Text(appModel.libraryLoadingStatus?.title ?? "Preparing shaders…\nThe first launch can take a moment.")
+                Text(appModel.libraryLoadingStatus?.title ?? String(localized: "Preparing shaders…\nThe first launch can take a moment."))
                     .font(.callout)
                     .foregroundStyle(.white.opacity(0.82))
                     .multilineTextAlignment(.center)

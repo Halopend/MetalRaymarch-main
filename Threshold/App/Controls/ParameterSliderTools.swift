@@ -247,19 +247,17 @@ enum ParameterValueText {
         return min(5, max(2, Int((2 - log10(span)).rounded(.up))))
     }
 
-    static func string(_ value: Double, decimals: Int) -> String {
-        String(format: "%.\(decimals)f", value)
+    /// The readout in the reader's region: "0.25" in Toronto, "0,25" in Montréal.
+    static func string(_ value: Double, decimals: Int, locale: Locale = .current) -> String {
+        value.formatted(.number.precision(.fractionLength(decimals)).grouping(.never).locale(locale))
     }
 
     /// Text placed in the field when editing starts: enough precision to
     /// round-trip, without trailing zeros.
-    static func entryString(_ value: Double, decimals: Int) -> String {
-        var text = String(format: "%.\(entryDecimals(decimals))f", value)
-        if text.contains(".") {
-            while text.hasSuffix("0") { text.removeLast() }
-            if text.hasSuffix(".") { text.removeLast() }
-        }
-        return text == "-0" ? "0" : text
+    static func entryString(_ value: Double, decimals: Int, locale: Locale = .current) -> String {
+        let text = value.formatted(.number.precision(.fractionLength(0...entryDecimals(decimals)))
+            .grouping(.never).locale(locale))
+        return text == "-0" || text == "\u{2212}0" ? "0" : text
     }
 
     /// Decimal places offered while typing: two past the readout, within what
@@ -277,15 +275,37 @@ enum ParameterValueText {
         let integerDigits = max(1, String(format: "%.0f", largest.rounded(.down)).count) + extraIntegerDigits
         let signed = range.lowerBound < 0 || extraIntegerDigits > 0
         return (signed ? "-" : "") + String(repeating: "0", count: integerDigits)
-            + (places > 0 ? "." + String(repeating: "0", count: places) : "")
+            + (places > 0 ? (Locale.current.decimalSeparator ?? ".") + String(repeating: "0", count: places) : "")
     }
 
     /// Reads the first number in `text`, ignoring units ("35%", "1.5s",
-    /// "12 cm") and accepting a decimal comma.
-    static func parse(_ text: String) -> Double? {
-        let normalized = text
+    /// "12 cm") and accepting a decimal comma. Also reads digits from other
+    /// scripts (Arabic-Indic, Devanagari…), the Arabic decimal and grouping
+    /// signs, spaces that group digits ("1 234,5"), and, where the region
+    /// writes "1.234,5", points that group digits.
+    static func parse(_ text: String, locale: Locale = .current) -> Double? {
+        var normalized = String(text.map { character -> Character in
+            guard !character.isASCII, let scalar = character.unicodeScalars.first,
+                  character.unicodeScalars.count == 1,
+                  scalar.properties.numericType == .decimal,
+                  let digit = character.wholeNumberValue else { return character }
+            return Character(String(digit))
+        })
+        normalized = normalized
             .replacingOccurrences(of: "\u{2212}", with: "-")
-            .replacingOccurrences(of: ",", with: ".")
+            .replacingOccurrences(of: "\u{066B}", with: ".")
+            .replacingOccurrences(of: "\u{066C}", with: "")
+            .replacingOccurrences(of: #"(?<=\d)[\x{00A0}\x{202F}\x{2009} ](?=\d{3}(?!\d))"#,
+                                  with: "", options: .regularExpression)
+        if locale.decimalSeparator == ",", normalized.contains(",") {
+            normalized = normalized.replacingOccurrences(of: #"(?<=\d)\.(?=\d{3}(?!\d))"#,
+                                                         with: "", options: .regularExpression)
+        }
+        if locale.decimalSeparator != ",", normalized.contains("."), normalized.contains(",") {
+            normalized = normalized.replacingOccurrences(of: #"(?<=\d),(?=\d{3}(?!\d))"#,
+                                                         with: "", options: .regularExpression)
+        }
+        normalized = normalized.replacingOccurrences(of: ",", with: ".")
         guard let match = normalized.range(
             of: #"[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?"#,
             options: .regularExpression

@@ -230,7 +230,7 @@ extension ContentView {
             else { claimScalar(p, axis, hand, finger) }
         } label: {
             if isThisHere { Label("Remove \(axis.displayName)", systemImage: AppIcons.checkmark) }
-            else { Text("\(taken ? "Reclaim" : "Claim") \(axis.displayName)") }
+            else { Text(taken ? String(localized: "Reclaim \(axis.displayName)") : String(localized: "Claim \(axis.displayName)")) }
         }
     }
 
@@ -403,7 +403,7 @@ private struct PairChipLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: iconName).font(.system(size: 10, weight: .semibold))
-            Text(title).font(.caption2).lineLimit(1)
+            Text(title.localizedDisplay).font(.caption2).lineLimit(1)
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 4)

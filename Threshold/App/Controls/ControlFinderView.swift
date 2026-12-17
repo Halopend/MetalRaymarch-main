@@ -62,10 +62,10 @@ struct ControlFinderDestination: Identifiable {
         colorPanel: NavigationStore.ColorPanel? = nil
     ) {
         self.id = id ?? target.stableID
-        self.title = title
+        self.title = title.localizedDisplay
         self.category = category
-        self.pathComponents = pathComponents
-        self.description = description
+        self.pathComponents = pathComponents.map(\.localizedDisplay)
+        self.description = description.localizedDisplay
         self.icon = icon
         self.searchKeywords = searchKeywords
         self.requiredCapabilities = requiredCapabilities
@@ -101,8 +101,9 @@ struct ControlFinderDestination: Identifiable {
     }
 
     var availabilityAccessibilityDescription: String {
-        guard let availabilityLabel else { return "Available on every platform" }
-        return "Available on \(availabilityLabel.replacingOccurrences(of: " · ", with: ", "))"
+        guard let availabilityLabel else { return String(localized: "Available on every platform") }
+        let platforms = availabilityLabel.replacingOccurrences(of: " · ", with: ", ")
+        return String(localized: "Available on \(platforms)")
     }
 
     // MARK: Catalog
@@ -111,23 +112,23 @@ struct ControlFinderDestination: Identifiable {
         // Shape
         destination(
             ShapeRailSection.formula,
-            description: "Choose the fractal formula, or edit one in the Metal DE Studio.",
+            description: String(localized: "Choose the fractal formula, or edit one in the Metal DE Studio."),
             keywords: ["formula", "fractal type", "distance estimator", "metal de studio", "mandelbox", "mandelbulb", "menger", "julia"]
         ),
         destination(
             ShapeRailSection.primitives,
-            description: "Size analytic base solids independently of the transformation stack.",
+            description: String(localized: "Size analytic base solids independently of the transformation stack."),
             keywords: ["primitive", "solid", "sphere", "box", "torus", "capsule", "cylinder", "cone", "hex prism", "pyramid"]
         ),
         destination(
             ShapeRailSection.hands,
-            description: "Shape the fractal around tracked hands and forearms.",
+            description: String(localized: "Shape the fractal around tracked hands and forearms."),
             keywords: ["hand attraction", "tracking", "palm", "forearm", "pocket", "arkit"],
             requiredCapabilities: .handTracking
         ),
         destination(
             ShapeRailSection.space,
-            description: "Move forward or backward, strafe, zoom, and rotate the view.",
+            description: String(localized: "Move forward or backward, strafe, zoom, and rotate the view."),
             keywords: ["move", "movement", "pad", "joystick", "top speed", "travel speed", "camera", "forward", "back", "strafe", "zoom", "rotation", "trackball", "pitch", "yaw", "roll", "detail", "view", "space"]
         ),
         ControlFinderDestination(
@@ -135,23 +136,23 @@ struct ControlFinderDestination: Identifiable {
             title: "Infinite Zoom",
             category: .shape,
             pathComponents: [WorkspaceRoot.bounding.displayName, ShapeRailSection.space.title, "Infinite Zoom"],
-            description: "Start a recursive zoom, reverse direction, or adjust the speed of a camera zoom.",
+            description: String(localized: "Start a recursive zoom, reverse direction, or adjust the speed of a camera zoom."),
             icon: "infinity",
             searchKeywords: ["loop", "scale repeat", "spiral repeat", "recursive", "automatic", "auto zoom"],
             target: .route(.shape(.space))
         ),
         destination(
             ShapeRailSection.transformations,
-            description: "Edit the full transformation catalog directly.",
+            description: String(localized: "Edit the full transformation catalog directly."),
             keywords: ["transform", "warp", "sphere projection", "inversion", "twist", "fold stack", "space cut", "icosahedral", "coxeter"]
         ),
         destination(
             ShapeRailSection.bounding,
             description: {
                 #if os(visionOS)
-                "Choose how the fractal fits the room, set its outer shape, and keep it clear around your viewpoint."
+                String(localized: "Choose how the fractal fits the room, set its outer shape, and keep it clear around your viewpoint.")
                 #else
-                "Set the fractal’s room-sized bounds, outer shape, and viewpoint safety."
+                String(localized: "Set the fractal’s room-sized bounds, outer shape, and viewpoint safety.")
                 #endif
             }(),
             keywords: {
@@ -175,7 +176,7 @@ struct ControlFinderDestination: Identifiable {
         // Visualizations
         destination(
             VisualizationsRailSection.color,
-            description: "Choose, save, and edit gradient colors.",
+            description: String(localized: "Choose, save, and edit gradient colors."),
             keywords: ["gradient", "palette", "colour", "color stops", "preset"]
         ),
         ControlFinderDestination(
@@ -183,7 +184,7 @@ struct ControlFinderDestination: Identifiable {
             title: "Lighting",
             category: .look,
             pathComponents: [WorkspaceRoot.look.displayName, VisualizationsRailSection.color.title, "Lighting"],
-            description: "Adjust contrast, color grading, shading, and tonemapping.",
+            description: String(localized: "Adjust contrast, color grading, shading, and tonemapping."),
             icon: "sun.max",
             searchKeywords: ["grade", "contrast", "saturation", "gamma", "midtone curve", "vibrance", "shadows",
                              "highlights", "softness", "toon", "cell shading", "ambient occlusion", "filmic", "tonemap", "vignette"],
@@ -192,50 +193,50 @@ struct ControlFinderDestination: Identifiable {
         ),
         destination(
             VisualizationsRailSection.mapping,
-            description: "Choose how fractal distance and orbit data map into the gradient.",
+            description: String(localized: "Choose how fractal distance and orbit data map into the gradient."),
             keywords: ["mapping mode", "orbit trap", "distance", "color mix", "offset"]
         ),
         destination(
             VisualizationsRailSection.grading,
-            description: "Apply edge detection or a convolution filter to the rendered image.",
+            description: String(localized: "Apply edge detection or a convolution filter to the rendered image."),
             keywords: ["post processing", "filter", "canny", "edge", "outline", "contour", "convolution", "kernel"]
         ),
         destination(
             VisualizationsRailSection.motion,
-            description: "Animate color with cycling, pulse, hue, rail, and formula-specific effects.",
+            description: String(localized: "Animate color with cycling, pulse, hue, rail, and formula-specific effects."),
             keywords: ["dynamic color", "cycling", "hue rotation", "pulse", "gradient cycle", "linear rail"]
         ),
         destination(
             VisualizationsRailSection.surface,
-            description: "Choose, import, and edit surface shaders and light animation.",
+            description: String(localized: "Choose, import, and edit surface shaders and light animation."),
             keywords: ["surface", "lighting", "simple", "visualizer", "threshfx", "shader", "light animation"]
         ),
         destination(
             VisualizationsRailSection.atmosphere,
-            description: "Shape the scene's glow, bloom, fog, and atmospheric lighting.",
+            description: String(localized: "Shape the scene's glow, bloom, fog, and atmospheric lighting."),
             keywords: ["static effects", "glow", "bloom", "fog", "lighting", "atmosphere"]
         ),
         destination(
             VisualizationsRailSection.transition,
-            description: "Set scene-change timing and interpolation behavior.",
+            description: String(localized: "Set scene-change timing and interpolation behavior."),
             keywords: ["transition", "duration", "crossfade", "interpolation", "scene change"]
         ),
         // Performance
         destination(
             PerformanceRailSection.tuning,
-            description: "Inspect live metrics and balance renderer mode, iteration budget, resolution, and acceleration.",
+            description: String(localized: "Inspect live metrics and balance renderer mode, iteration budget, resolution, and acceleration."),
             keywords: ["quality", "performance", "metrics", "fps", "gpu", "hitch", "diagnostics", "benchmark", "renderer", "iterations", "ray steps", "metalfx", "adaptive compute", "speed"]
         ),
 
         // Input
         destination(
             MusicRailSection.parameters,
-            description: "Adjust the active fractal's primary shape parameters.",
+            description: String(localized: "Adjust the active fractal's primary shape parameters."),
             keywords: ["parameter", "slider", "sculpt", "fold", "scale", "radius", "iterations"]
         ),
         destination(
             MusicRailSection.reactive,
-            description: "Tune audio response, map bands and beats to scene controls, and manage reusable reactivity presets.",
+            description: String(localized: "Tune audio response, map bands and beats to scene controls, and manage reusable reactivity presets."),
             keywords: [
                 "audio reactive", "react to audio", "visualizer", "bass", "mid", "treble", "beat", "drop",
                 "audio mapping", "modulation", "target", "curve", "smoothing", "intensity",
@@ -244,24 +245,24 @@ struct ControlFinderDestination: Identifiable {
         ),
         destination(
             MusicRailSection.playback,
-            description: "Choose microphone, system audio, or music playback and monitor the live signal.",
+            description: String(localized: "Choose microphone, system audio, or music playback and monitor the live signal."),
             keywords: ["music app", "now playing", "microphone", "system audio", "transport", "visualizer"]
         ),
         destination(
             MusicRailSection.songs,
-            description: "Search the connected music library and play a song.",
+            description: String(localized: "Search the connected music library and play a song."),
             keywords: ["track", "library", "apple music", "search", "play"],
             requiredCapabilities: .musicLibraryBrowsing
         ),
         destination(
             MusicRailSection.playlists,
-            description: "Browse and play playlists from the connected music service.",
+            description: String(localized: "Browse and play playlists from the connected music service."),
             keywords: ["playlist", "library", "shuffle", "apple music"],
             requiredCapabilities: .musicLibraryBrowsing
         ),
         destination(
             MusicRailSection.albums,
-            description: "Browse and play albums from the connected music service.",
+            description: String(localized: "Browse and play albums from the connected music service."),
             keywords: ["album", "artist", "library", "apple music"],
             requiredCapabilities: .musicLibraryBrowsing
         ),
@@ -269,29 +270,29 @@ struct ControlFinderDestination: Identifiable {
         // Settings
         settingsDestination(
             .display,
-            description: "Choose the panel background, handedness, text size, and touch feedback.",
-            keywords: ["appearance", "panel background", "background color", "background colour", "theme", "handedness", "text size", "touch indicators", "launcher", "custom scenes"]
+            description: String(localized: "Choose the panel background, control alignment, text size, and touch feedback."),
+            keywords: ["appearance", "panel background", "background color", "background colour", "theme", "handedness", "control alignment", "left", "right", "side", "text size", "touch indicators", "launcher", "custom scenes"]
         ),
         settingsDestination(
             .sharing,
-            description: "Choose local or iCloud storage and control anonymous analytics.",
+            description: String(localized: "Choose local or iCloud storage and control anonymous analytics."),
             keywords: ["storage", "icloud", "sync", "privacy", "analytics", "files"]
         ),
         settingsDestination(
             .export,
-            description: "Export the current setup, saved presets, formulas, and animations.",
+            description: String(localized: "Export the current setup, saved presets, formulas, and animations."),
             keywords: ["share", "file", "scene", "preset", "animation", "thresh", "threshscene", "threshfx"]
         ),
         settingsDestination(
             .advanced,
-            description: "Open render diagnostics, advanced acceleration, and benchmark tools.",
+            description: String(localized: "Open render diagnostics, advanced acceleration, and benchmark tools."),
             keywords: ["developer", "diagnostics", "raymarcher", "benchmark", "foveation", "smart advance", "advanced"]
         ),
         ControlFinderDestination(
             title: "Gesture Controls",
             category: .settings,
             pathComponents: ["Settings", "Gestures"],
-            description: "Assign menu and finger gestures, and set gesture sensitivity, for hands-free control.",
+            description: String(localized: "Assign menu and finger gestures, and set gesture sensitivity, for hands-free control."),
             icon: "hand.draw",
             searchKeywords: ["gesture", "hands", "finger", "pinch", "menu", "sensitivity", "travel"],
             requiredCapabilities: .gestureEditing,
@@ -302,8 +303,8 @@ struct ControlFinderDestination: Identifiable {
         ControlFinderDestination(
             title: AppRoute.quickToggles.title,
             category: .workflow,
-            pathComponents: ["Workflow", AppRoute.quickToggles.title],
-            description: "See important feature switches together in one scannable grid.",
+            pathComponents: [String(localized: "Workflow"), AppRoute.quickToggles.title],
+            description: String(localized: "See important feature switches together in one scannable grid."),
             icon: "switch.2",
             searchKeywords: ["quick", "toggles", "switch", "enable", "disable", "effects", "space", "audio", "performance"],
             target: .route(.quickToggles)
@@ -311,8 +312,8 @@ struct ControlFinderDestination: Identifiable {
         ControlFinderDestination(
             title: "Animation Editor",
             category: .workflow,
-            pathComponents: ["Workflow", "Animation Editor"],
-            description: "Create scenes, capture keyframes, adjust timing, and preview animation.",
+            pathComponents: [String(localized: "Workflow"), String(localized: "Animation Editor")],
+            description: String(localized: "Create scenes, capture keyframes, adjust timing, and preview animation."),
             icon: "pencil.and.list.clipboard",
             searchKeywords: ["scene editor", "animation", "video", "keyframe", "timeline", "capture", "record"],
             target: .command(.openAnimationEditor)
@@ -345,8 +346,8 @@ struct ControlFinderDestination: Identifiable {
             id: "control.\(semantic.id.rawValue)",
             title: metadata.name,
             category: category(for: route),
-            pathComponents: [route.workspaceRoot?.displayName ?? "Workflow", route.title, colorPanel?.rawValue ?? section],
-            description: "Open the full controls for \(metadata.name).",
+            pathComponents: [route.workspaceRoot?.displayName ?? String(localized: "Workflow"), route.title, colorPanel?.rawValue ?? section],
+            description: String(localized: "Open the full controls for \(metadata.name)."),
             icon: metadata.icon,
             searchKeywords: [section, route.title, semantic.id.rawValue],
             requiredCapabilities: semantic.requiredPlatformCapabilities,
@@ -743,7 +744,7 @@ struct ControlFinderView: View {
             HStack(spacing: 7) {
                 Image(systemName: category.icon)
                     .font(.caption.weight(.semibold))
-                Text(category.rawValue)
+                Text(category.rawValue.localizedDisplay)
                     .font(.caption.weight(.bold))
                 Text("\(destinations.count)")
                     .font(.caption2.monospacedDigit())
@@ -787,7 +788,7 @@ struct ControlFinderView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            Text("\(results.count) \(results.count == 1 ? "destination" : "destinations")")
+            Text("\(results.count) destinations")
             Text("•")
             Text(profile.platform.displayName)
             Spacer()

@@ -448,21 +448,20 @@ struct ConvolutionEffect: LightingEffect {
         }
         let values = tokens.compactMap { Float($0) }
         guard values.count == tokens.count else {
-            return ParsedKernel(error: "Use numbers separated by spaces, commas, or new lines.")
+            return ParsedKernel(error: String(localized: "Use numbers separated by spaces, commas, or new lines."))
         }
 
         let entry = entryDimension(size: size, symmetric: symmetric)
         let expectedCount = entry * entry
         guard values.count == expectedCount else {
-            let shape = symmetric && size > 1
-                ? "A symmetric \(size)×\(size) kernel needs its \(entry)×\(entry) corner:"
-                : "A \(size)×\(size) kernel needs"
-            return ParsedKernel(
-                error: "\(shape) exactly \(expectedCount) values (found \(values.count))."
-            )
+            let found = values.count
+            let message = symmetric && size > 1
+                ? String(localized: "A symmetric \(size)×\(size) kernel needs its \(entry)×\(entry) corner: exactly \(expectedCount) values (found \(found)).")
+                : String(localized: "A \(size)×\(size) kernel needs exactly \(expectedCount) values (found \(found)).")
+            return ParsedKernel(error: message)
         }
         guard values.allSatisfy(\.isFinite) else {
-            return ParsedKernel(error: "Kernel values must be finite numbers.")
+            return ParsedKernel(error: String(localized: "Kernel values must be finite numbers."))
         }
         return ParsedKernel(size: size, values: symmetric ? mirrored(corner: values, size: size) : values, error: nil)
     }
@@ -1172,8 +1171,13 @@ enum LightingPreset: String, CaseIterable, Codable {
     
     var displayName: String {
         switch self {
+        case .off: return String(localized: "Off")
+        case .subtle: return String(localized: "Subtle")
+        case .dynamic: return String(localized: "Dynamic")
+        case .psychedelic: return String(localized: "Psychedelic")
+        case .atmospheric: return String(localized: "Atmospheric")
         case .edgeDetection: return String(localized: "Edge Detection (Canny-style)")
-        default: return rawValue
+        case .custom: return String(localized: "Custom")
         }
     }
     
@@ -1191,13 +1195,13 @@ enum LightingPreset: String, CaseIterable, Codable {
     
     var description: String {
         switch self {
-        case .off: return "No lighting effects"
-        case .subtle: return "Gentle ambient effects"
-        case .dynamic: return "Moderate animation"
-        case .psychedelic: return "Maximum visual intensity"
-        case .atmospheric: return "Moody fog and glow"
-        case .edgeDetection: return "Outline surfaces with a Canny-inspired luminance edge detector"
-        case .custom: return "Manual control"
+        case .off: return String(localized: "No lighting effects")
+        case .subtle: return String(localized: "Gentle ambient effects")
+        case .dynamic: return String(localized: "Moderate animation")
+        case .psychedelic: return String(localized: "Maximum visual intensity")
+        case .atmospheric: return String(localized: "Moody fog and glow")
+        case .edgeDetection: return String(localized: "Outline surfaces with a Canny-inspired luminance edge detector")
+        case .custom: return String(localized: "Manual control")
         }
     }
     

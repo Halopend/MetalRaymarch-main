@@ -700,7 +700,7 @@ struct SpatialGestureMapSnapshot: Equatable {
     leftActions: [PerFingerTapAction],
     rightActions: [PerFingerTapAction]
   ) -> SpatialGestureMapSnapshot {
-    let names = ["Thumb", "Index", "Middle", "Ring", "Pinky"]
+    let names = [String(localized: "Thumb"), String(localized: "Index"), String(localized: "Middle"), String(localized: "Ring"), String(localized: "Pinky")]
     let icons = [
       "hand.thumbsup.fill", "1.circle.fill", "2.circle.fill",
       "3.circle.fill", "4.circle.fill",

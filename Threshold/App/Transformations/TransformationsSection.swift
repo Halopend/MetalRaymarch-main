@@ -383,11 +383,11 @@ struct TransformationsSection: View {
             switch mode {
             case .education:
                 postAccessibilityAnnouncement(
-                    "Learn mode. \(progress) \(progress == 1 ? "lesson" : "lessons") mapped."
+                    String(localized: "Learn mode. \(progress) lessons mapped.")
                 )
             case .justUse:
                 postAccessibilityAnnouncement(
-                    "Edit mode. The full catalog is available and \(progress) Learn \(progress == 1 ? "mapping is" : "mappings are") preserved."
+                    String(localized: "Edit mode. The full catalog is available and \(progress) Learn mappings are preserved.")
                 )
             }
         }
@@ -432,11 +432,11 @@ struct TransformationsSection: View {
     private var emptyStackMessage: String {
         switch experienceMode {
         case .justUse:
-            return "No transformations yet. Choose Add to browse the full catalog."
+            return String(localized: "No transformations yet. Choose Add to browse the full catalog.")
         case .education where mappedLessons.isEmpty:
-            return "No transformations yet. Map an equation to discover the first one."
+            return String(localized: "No transformations yet. Map an equation to discover the first one.")
         case .education:
-            return "No transformations yet. Use Add to reuse a mapped transformation."
+            return String(localized: "No transformations yet. Use Add to reuse a mapped transformation.")
         }
     }
 
@@ -632,7 +632,7 @@ struct TransformationsSection: View {
                                set: { v in update(op.id) { $0.strength = kind.sliderStrength(v) } }),
                 range: kind.strengthRange,
                 enabled: .constant(true), onChanged: {}, showToggle: false,
-                valueFormat: kind.strengthFormat ?? { String(format: "%.2f", $0) },
+                valueFormat: kind.strengthFormat ?? { String(format: "%.2f", locale: .current, $0) },
                 allowsRangeOverride: !kind.mixesByStrength && kind != .juliaStep,
                 step: kind == .juliaStep ? 1 : nil,
                 onEditingChanged: guideEditing(op, field: .strength))
@@ -654,7 +654,7 @@ struct TransformationsSection: View {
                             set: { value in update(op.id) { $0[spec.field] = $0.sliderParameter(value, spec: spec) } }),
                         range: current.parameterSliderRange(spec),
                         enabled: .constant(true), onChanged: {}, showToggle: false,
-                        valueFormat: { String(format: discrete ? "%.0f" : (kind == .juliaStep ? "%.3f" : "%.2f"), $0) },
+                        valueFormat: { String(format: discrete ? "%.0f" : (kind == .juliaStep ? "%.3f" : "%.2f"), locale: .current, $0) },
                         allowsRangeOverride: !current.parameterIsFixed(spec.slot),
                         step: discrete ? 1 : nil,
                         onEditingChanged: guideEditing(op, field: spec.field))
@@ -690,7 +690,7 @@ struct TransformationsSection: View {
                     range: sourceAngle.range,
                     enabled: .constant(true), onChanged: {}, showToggle: false,
                     valueFormat: {
-                        String(format: "%.0f°", $0 * 180 / Float.pi)
+                        String(format: "%.0f°", locale: .current, $0 * 180 / Float.pi)
                     },
                     onEditingChanged: guideEditing(op, field: .axisZ)
                 )
@@ -727,7 +727,7 @@ struct TransformationsSection: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 transformTitle(kind.displayName, tagline: revealed ? kind.tagline
-                               : "Complete its Learn lesson to edit this scene operation")
+                               : String(localized: "Complete its Learn lesson to edit this scene operation"))
                 opMusicBadge(op, index: index)
                 if revealed { skippedNote(op.id) }
             }
@@ -790,7 +790,7 @@ struct TransformationsSection: View {
                 .foregroundStyle(.tint)
                 .help(all.map {
                     "\(kind.musicFieldLabel($0.spaceWarpField)) ← \($0.source.displayName) (\($0.responseCurve.displayName))"
-                }.joined(separator: "\n") + "\nEdit in the Music tab.")
+                }.joined(separator: "\n") + "\n" + String(localized: "Edit in the Music tab."))
         }
     }
 
@@ -1227,7 +1227,7 @@ struct TransformationsSection: View {
                 set: { v in update(op.id) { $0[field] = v } }),
             range: op.kind.axisRange,
             enabled: .constant(true), onChanged: {}, showToggle: false,
-            valueFormat: { String(format: "%.2f", $0) },
+            valueFormat: { String(format: "%.2f", locale: .current, $0) },
             allowsRangeOverride: op.kind != .mirror,
             onEditingChanged: guideEditing(op, field: field))
     }
@@ -1257,7 +1257,7 @@ struct TransformationsSection: View {
                     set: { value in update(op.id) { $0[size.field] = value } }),
                 range: size.range,
                 enabled: .constant(true), onChanged: {}, showToggle: false,
-                valueFormat: { String(format: "%.2f", $0) },
+                valueFormat: { String(format: "%.2f", locale: .current, $0) },
                 onEditingChanged: guideEditing(op, field: size.field))
         }
     }
@@ -2321,7 +2321,7 @@ enum CoxeterAngle: Int, CaseIterable {
 
     var letter: String { String(describing: self) }
     var mirrors: ClosedRange<Int> { rawValue...(rawValue + 1) }
-    var pairName: String { "Mirrors \(mirrors.lowerBound + 1) and \(mirrors.upperBound + 1)" }
+    var pairName: String { String(localized: "Mirrors \(mirrors.lowerBound + 1) and \(mirrors.upperBound + 1)") }
 
     func order(in op: SpaceWarpOpValue) -> Int {
         switch self {
@@ -2372,7 +2372,7 @@ struct CoxeterDynkinDiagram: View {
 
     private var name: String {
         let honeycomb = orders.count == 3 ? coxeterHoneycombName(p: orders[0], q: orders[1], r: orders[2]) : nil
-        return honeycomb ?? coxeterSymmetryName(p: orders[0], q: orders[1])
+        return (honeycomb ?? coxeterSymmetryName(p: orders[0], q: orders[1])).localizedDisplay
     }
 
     var body: some View {
@@ -2388,6 +2388,7 @@ struct CoxeterDynkinDiagram: View {
                 }
             }
             .padding(.horizontal, nodeSize / 2)
+            .environment(\.layoutDirection, .leftToRight)
 
             HStack(spacing: 4) {
                 Text(name)
@@ -2478,7 +2479,7 @@ struct CoxeterDynkinDiagram: View {
 
     private func orderButton(_ angle: CoxeterAngle, order: Int, increase: Bool, diameter: CGFloat) -> some View {
         let next = angle.nextOrder(in: orders, increase: increase)
-        let label = next == 0 ? "Turn off honeycomb r" : "\(increase ? "Increase" : "Decrease") \(angle.letter)"
+        let label = next == 0 ? String(localized: "Turn off honeycomb r") : (increase ? String(localized: "Increase \(angle.letter)") : String(localized: "Decrease \(angle.letter)"))
         let color = angle.color(in: scheme)
         return Button {
             stepOrder(angle, increase)

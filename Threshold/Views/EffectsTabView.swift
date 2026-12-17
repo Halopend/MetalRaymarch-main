@@ -17,6 +17,6 @@ struct EffectColorWell: View {
     let onChanged: () -> Void
 
     var body: some View {
-        PopoverColorPicker(title: "\(effectName) color", color: $color, onChanged: onChanged)
+        PopoverColorPicker(title: String(localized: "\(effectName) color"), color: $color, onChanged: onChanged)
     }
 }

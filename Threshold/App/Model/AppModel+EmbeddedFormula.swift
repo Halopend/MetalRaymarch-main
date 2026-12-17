@@ -82,7 +82,7 @@ extension AppModel {
         } catch {
             customSceneDiagnostic("🔬 [CSDiag] ❌ installEmbeddedFormula validation failed: \(error)")
             errorReporter.report(.preset(.importFailed(
-                "Failed to validate custom shader: \(error.localizedDescription)"
+                String(localized: "Failed to validate custom shader: \(error.localizedDescription)")
             )))
             return .failed
         }
@@ -93,7 +93,7 @@ extension AppModel {
         // failure.
         if formula.usesSceneFunctionContract {
             errorReporter.report(.preset(.importFailed(
-                "'\(formula.name)' is a scene-function formula. These render on Mac and iPad only for now."
+                String(localized: "'\(formula.name)' is a scene-function formula. These render on Mac and iPad only for now.")
             )))
             return .failed
         }
@@ -142,7 +142,7 @@ extension AppModel {
             guard generation == embeddedFormulaActivationGeneration else { return .failed }
             customSceneDiagnostic("🔬 [CSDiag] ❌ installEmbeddedFormula handler THREW: \(error)")
             errorReporter.report(.preset(.importFailed(
-                "Failed to compile custom shader: \(error.localizedDescription)"
+                String(localized: "Failed to compile custom shader: \(error.localizedDescription)")
             )))
             // Preparation failed: retain the previous working registration and shader.
             return .failed

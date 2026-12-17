@@ -146,24 +146,24 @@ enum TransformationEducationPath {
         .init(
             id: 1,
             numeral: "I",
-            title: "Foundations",
-            subtitle: "Scale, reflect, and repeat coordinates.",
+            title: String(localized: "Foundations"),
+            subtitle: String(localized: "Scale, reflect, and repeat coordinates."),
             kinds: [.scale, .mirror, .tiling, .translate],
             requiredToAdvance: 2
         ),
         .init(
             id: 2,
             numeral: "II",
-            title: "Folds & Directions",
-            subtitle: "Displace points and fold them across boundaries.",
+            title: String(localized: "Folds & Directions"),
+            subtitle: String(localized: "Displace points and fold them across boundaries."),
             kinds: [.ripple, .boxFold, .planeFold, .offsetFold],
             requiredToAdvance: 3
         ),
         .init(
             id: 3,
             numeral: "III",
-            title: "Curved & Repeating Space",
-            subtitle: "Work with radii, angles, shells, and logarithmic repetition.",
+            title: String(localized: "Curved & Repeating Space"),
+            subtitle: String(localized: "Work with radii, angles, shells, and logarithmic repetition."),
             kinds: [.sphereFold, .inversion, .shells, .compressionShells,
                     .kaleidoscope, .circle, .scaleRepeat, .spiralRepeat, .pinchBulge],
             requiredToAdvance: 4
@@ -171,16 +171,16 @@ enum TransformationEducationPath {
         .init(
             id: 4,
             numeral: "IV",
-            title: "Composition & Motion",
-            subtitle: "Combine coordinate ordering with axis-driven motion.",
+            title: String(localized: "Composition & Motion"),
+            subtitle: String(localized: "Combine coordinate ordering with axis-driven motion."),
             kinds: [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat],
             requiredToAdvance: 2
         ),
         .init(
             id: 5,
             numeral: "V",
-            title: "Systems & Recurrence",
-            subtitle: "Assemble reflection systems and repeat fractal steps.",
+            title: String(localized: "Systems & Recurrence"),
+            subtitle: String(localized: "Assemble reflection systems and repeat fractal steps."),
             kinds: [.coxeter, .icosahedralCut, .mandelboxStep, .juliaStep, .mandelbulbStep],
             requiredToAdvance: nil
         ),

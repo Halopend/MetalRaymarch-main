@@ -144,7 +144,7 @@ struct InfiniteZoomControls: View {
                     get: { abs(cache.zoomControls.motion.infiniteZoomRate) },
                     set: { cache.setZoomRate(rate < 0 ? -$0 : $0, in: scene) }
                 ), in: 0.01...RenderSettings.infiniteZoomMaxRate, title: "Zoom speed",
-                   display: String(format: "%.2f", abs(rate)), allowsRangeOverride: false)
+                   display: String(format: "%.2f", locale: .current, abs(rate)), allowsRangeOverride: false)
                 .accessibilityLabel("Zoom speed")
             }
         }

@@ -38,8 +38,8 @@
 
     var currentTitle: String {
       if isShowingQuickControls { return AppRoute.quickToggles.title }
-      if isShowingGestureMap { return "Gesture Map" }
-      return navigation.currentBranch(in: hierarchy)?.title ?? "Spatial Controls"
+      if isShowingGestureMap { return String(localized: "Gesture Map") }
+      return navigation.currentBranch(in: hierarchy)?.title ?? String(localized: "Spatial Controls")
     }
 
     var canGoBack: Bool {
@@ -48,15 +48,15 @@
 
     var guidance: String {
       if isShowingQuickControls {
-        return "Pinch a tile to toggle · center to go back"
+        return String(localized: "Pinch a tile to toggle · center to go back")
       }
       if isShowingGestureMap {
-        return "Pinch a shortcut to follow it · center to go back"
+        return String(localized: "Pinch a shortcut to follow it · center to go back")
       }
       if navigation.canGoBack {
-        return "Pinch a section · center to go back"
+        return String(localized: "Pinch a section · center to go back")
       }
-      return "Pinch a section · center to close"
+      return String(localized: "Pinch a section · center to close")
     }
 
     func configureHierarchy() {

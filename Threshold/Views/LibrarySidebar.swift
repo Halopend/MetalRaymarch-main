@@ -105,7 +105,7 @@ enum LibrarySidebarCatalog {
         var rows: [LibrarySidebarRow] = [
             LibrarySidebarRow(
                 selection: .all(kind),
-                title: "All \(kind.displayName)",
+                title: String(localized: "All \(kind.displayName)"),
                 icon: "square.grid.2x2",
                 depth: 0,
                 // Callers pass the browse catalog's count when they have it, so

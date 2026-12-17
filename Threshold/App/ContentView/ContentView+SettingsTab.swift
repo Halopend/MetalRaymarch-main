@@ -37,7 +37,7 @@ extension ContentView {
                 } else {
                     Picker("Settings section", selection: settingsSubTabBinding) {
                         ForEach(SettingsSubTab.visibleCases) { tab in
-                            Label(tab.rawValue, systemImage: tab.icon).tag(tab)
+                            Label(tab.rawValue.localizedDisplay, systemImage: tab.icon).tag(tab)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -162,7 +162,7 @@ extension ContentView {
         descriptors: [ToggleDescriptor]
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline)
+            Text(title.localizedDisplay).font(.headline)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {
                 ForEach(descriptors) { descriptor in quickToggleTile(descriptor) }
             }
@@ -269,7 +269,7 @@ extension ContentView {
         .accessibilityValue(on ? "On" : "Off")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { access.writeToggle(!on, to: descriptor.controlID) }
-        .help(home != nil ? "\(descriptor.name) — long-press to open its controls" : descriptor.name)
+        .help(home != nil ? String(localized: "\(descriptor.name) — long-press to open its controls") : descriptor.name)
 
         if let home {
             return AnyView(tile.accessibilityAction(named: Text("Open controls")) {
@@ -480,7 +480,7 @@ extension ContentView {
                     .font(.headline)
                 Spacer()
                 if cache.display.platformEnabled {
-                    Text(String(format: "%.1f m", cache.display.platformRadius))
+                    Text(LocaleFormat.length(meters: Double(cache.display.platformRadius)))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }

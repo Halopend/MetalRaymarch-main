@@ -359,7 +359,7 @@ extension ContentView {
         // editor; the Transformations rail edits warp instances instead.
         if let formula, formula.effectKind == .spaceWarp {
             appModel.errorReporter.report(
-                .preset(.importFailed("Space warps are edited in Transformations, not in the Metal DE Studio.")))
+                .preset(.importFailed(String(localized: "Space warps are edited in Transformations, not in the Metal DE Studio."))))
             return
         }
         appModel.formulaEditorSeed = formula.map {
@@ -402,18 +402,19 @@ extension ContentView {
 
                     CatalogSliderRow(spec: ControlCatalog.handAttractionStrength, cache: cache, label: "Repel \u{2190}\u{2192} Attract", icon: "arrow.left.and.right",
                         valueFormat: { v in
-                            if abs(v) < 0.02 { return "Off" }
-                            return v < 0 ? String(format: "Repel %.0f%%", -v * 100) : String(format: "Attract %.0f%%", v * 100)
+                            if abs(v) < 0.02 { return String(localized: "Off") }
+                            let amount = Double(abs(v)).formatted(.percent.precision(.fractionLength(0)))
+                            return v < 0 ? String(localized: "Repel \(amount)") : String(localized: "Attract \(amount)")
                         })
 
                     CatalogSliderRow(spec: ControlCatalog.handAttractionBallScale, cache: cache, label: "Ball Size", icon: "circle.fill",
-                        valueFormat: { v in String(format: "%.0f%% of radius", v * 100) })
+                        valueFormat: { v in let amount = Double(v).formatted(.percent.precision(.fractionLength(0))); return String(localized: "\(amount) of radius") })
 
                     CatalogSliderRow(spec: ControlCatalog.handAttractionSoftness, cache: cache, label: "Blend Softness", icon: "aqi.medium",
-                        valueFormat: { v in String(format: "%.2f\u{00D7}", v) })
+                        valueFormat: { v in String(format: "%.2f\u{00D7}", locale: .current, v) })
 
                     CatalogSliderRow(spec: ControlCatalog.handAttractionProjectionDistance, cache: cache, label: "Reach Offset", icon: "arrow.up.forward",
-                        valueFormat: { v in v < 0.005 ? "At hand" : String(format: "%.0f cm ahead", v * 100) })
+                        valueFormat: { v in v < 0.005 ? String(localized: "At hand") : String(localized: "\(Int((v * 100).rounded())) cm ahead") })
                     Text("Reach Offset projects the ball outward from your body through the hand, so it floats in front of the palm instead of on it.")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -436,14 +437,15 @@ extension ContentView {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if cache.handAttraction.forearmEnabled {
                         CatalogSliderRow(spec: ControlCatalog.handAttractionForearmRadius, cache: cache, label: "Forearm Radius", icon: "capsule",
-                            valueFormat: { v in String(format: "%.0f cm", v * 100) })
+                            valueFormat: { v in String(localized: "\(Int((v * 100).rounded())) cm") })
                     }
 
                     Divider()
                     CatalogSliderRow(spec: ControlCatalog.handPredictionOffset, cache: cache, label: "Prediction Offset", icon: "clock.arrow.circlepath",
                         valueFormat: { v in
-                            if abs(v) < 0.5 { return "ARKit default" }
-                            return v > 0 ? String(format: "+%.0f ms lead", v) : String(format: "%.0f ms lag", v)
+                            if abs(v) < 0.5 { return String(localized: "ARKit default") }
+                            let ms = Int(v.rounded())
+                            return v > 0 ? String(localized: "+\(ms) ms lead") : String(localized: "\(ms) ms lag")
                         })
                     Text("ARKit already predicts hands forward to the frame's trackable-anchor time. This trims that further to cover render latency: positive leads the hand, negative trails it. Too much lead makes the surface overshoot and snap back.")
                         .font(.caption2)
@@ -469,10 +471,10 @@ extension ContentView {
 
                         if cache.handAttraction.pocketEnabled {
                             CatalogSliderRow(spec: ControlCatalog.handAttractionPocketSize, cache: cache, label: "Pocket Size", icon: "circle.circle",
-                                valueFormat: { v in String(format: "%.0f%% of ball", v * 100) })
+                                valueFormat: { v in let amount = Double(v).formatted(.percent.precision(.fractionLength(0))); return String(localized: "\(amount) of ball") })
 
                             CatalogSliderRow(spec: ControlCatalog.handAttractionPocketSoftness, cache: cache, label: "Pocket Softness", icon: "aqi.low",
-                                valueFormat: { v in String(format: "%.2f\u{00D7}", v) })
+                                valueFormat: { v in String(format: "%.2f\u{00D7}", locale: .current, v) })
                         }
                     }
                 }
@@ -533,7 +535,7 @@ extension ContentView {
                             }
                         )) {
                             ForEach(SafetyBubbleShapeFamily.allCases) { family in
-                                Text(family.rawValue).tag(family)
+                                Text(family.rawValue.localizedDisplay).tag(family)
                             }
                         }
                         .pickerStyle(.segmented)
@@ -616,7 +618,7 @@ extension ContentView {
                 HStack {
                     Label("Zoom", systemImage: AppIcons.magnifyingglass).font(.caption)
                     Spacer()
-                    Text(String(format: "%.2f×", cache.liveDetailScale))
+                    Text(String(format: "%.2f×", locale: .current, cache.liveDetailScale))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -835,7 +837,7 @@ extension ContentView {
                 accelSliderCompact("Shadow Depth",
                             value: cache.quality.boundingShapeShadowDepth,
                             range: ControlCatalog.boundingShapeShadowDepth.range,
-                            display: "\(Int((cache.quality.boundingShapeShadowDepth * 100).rounded()))%",
+                            display: Double(cache.quality.boundingShapeShadowDepth).formatted(.percent.precision(.fractionLength(0))),
                             help: "How far the darkening reaches in from the bounding edge, as a fraction of its radius.") { v in
                     cache.quality.boundingShapeShadowDepth = v; cache.push(\.boundingShapeShadowDepth, value: v)
                 }
@@ -920,7 +922,7 @@ extension ContentView {
                     accelSliderCompact("Size",
                                 value: cache.quality.boundingShapeRadius,
                                 range: ControlCatalog.boundingShapeRadius.range,
-                                display: String(format: "%.2f", cache.quality.boundingShapeRadius),
+                                display: String(format: "%.2f", locale: .current, cache.quality.boundingShapeRadius),
                                 help: "Radius of the boundary in model units.") { v in
                         cache.quality.boundingShapeRadius = v; cache.push(\.boundingShapeRadius, value: v)
                     }
@@ -975,7 +977,7 @@ extension ContentView {
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: systemImage)
+            Label(title.localizedDisplay, systemImage: systemImage)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(color)
             content()
@@ -994,7 +996,7 @@ extension ContentView {
             accelSliderCompact("Ambient",
                         value: cache.quality.boundAmbientStrength,
                         range: ControlCatalog.boundAmbientStrength.range,
-                        display: String(format: "%.0f%%", cache.quality.boundAmbientStrength * 100),
+                        display: Double(cache.quality.boundAmbientStrength).formatted(.percent.precision(.fractionLength(0))),
                         help: "Contact shadow from the room boundary. 0% disables it.") { value in
                 cache.quality.boundAmbientStrength = value
                 cache.push(\.boundAmbientStrength, value: value)
@@ -1002,21 +1004,21 @@ extension ContentView {
             DisclosureGroup("Size before room scan") {
                 accelSliderCompact("Width", value: cache.quality.boundSpaceWidth,
                             range: ControlCatalog.boundSpaceWidth.range,
-                            display: String(format: "%.1f m", cache.quality.boundSpaceWidth),
+                            display: LocaleFormat.length(meters: Double(cache.quality.boundSpaceWidth)),
                             help: "Used until a complete room scan is available.") { value in
                     cache.quality.boundSpaceWidth = value
                     cache.push(\.boundSpaceWidth, value: value)
                 }
                 accelSliderCompact("Depth", value: cache.quality.boundSpaceDepth,
                             range: ControlCatalog.boundSpaceDepth.range,
-                            display: String(format: "%.1f m", cache.quality.boundSpaceDepth),
+                            display: LocaleFormat.length(meters: Double(cache.quality.boundSpaceDepth)),
                             help: "Used until a complete room scan is available.") { value in
                     cache.quality.boundSpaceDepth = value
                     cache.push(\.boundSpaceDepth, value: value)
                 }
                 accelSliderCompact("Height", value: cache.quality.boundSpaceHeight,
                             range: ControlCatalog.boundSpaceHeight.range,
-                            display: String(format: "%.1f m", cache.quality.boundSpaceHeight),
+                            display: LocaleFormat.length(meters: Double(cache.quality.boundSpaceHeight)),
                             help: "Used until a complete room scan is available.") { value in
                     cache.quality.boundSpaceHeight = value
                     cache.push(\.boundSpaceHeight, value: value)
@@ -1040,7 +1042,7 @@ extension ContentView {
                     cache.push(\.boundingShapeType, value: v)
                 }
             )) {
-                ForEach(SafetyBubbleShapeFamily.allCases) { f in Text(f.rawValue).tag(f) }
+                ForEach(SafetyBubbleShapeFamily.allCases) { f in Text(f.rawValue.localizedDisplay).tag(f) }
             }
             .pickerStyle(.segmented)
             if family == .platonic {
@@ -1078,7 +1080,7 @@ extension ContentView {
                 set: { cache.applyMixedContainment($0) }
             )) {
                 ForEach(MixedContainment.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
+                    Text(mode.rawValue.localizedDisplay).tag(mode)
                 }
             }
             .pickerStyle(.menu)
@@ -1130,7 +1132,7 @@ extension ContentView {
         showsFPSIndicator: Bool = true
     ) -> some View {
         HStack {
-            Label(title, systemImage: systemImage).font(.headline)
+            Label(title.localizedDisplay, systemImage: systemImage).font(.headline)
             Spacer()
             if showsFPSIndicator {
                 FPSIndicatorView()
@@ -1164,15 +1166,15 @@ extension ContentView {
 
             HStack(spacing: 8) {
                 Button {
-                    performanceReportStatus = "Submitting…"
+                    performanceReportStatus = String(localized: "Submitting…")
                     let report = appModel.makePerformanceReport()
                     Task { @MainActor in
                         let result = await UsageAnalytics.shared.submitPerformanceReport(report)
                         performanceReportStatus = switch result {
-                        case .submitted: "Report submitted."
-                        case .sharingDisabled: "Enable anonymous analytics to submit."
-                        case .unavailable: "CloudKit is unavailable right now."
-                        case .failed: "Submission failed; please try again later."
+                        case .submitted: String(localized: "Report submitted.")
+                        case .sharingDisabled: String(localized: "Enable anonymous analytics to submit.")
+                        case .unavailable: String(localized: "CloudKit is unavailable right now.")
+                        case .failed: String(localized: "Submission failed; please try again later.")
                         }
                     }
                 } label: {
@@ -1430,7 +1432,7 @@ extension ContentView {
                         cache.push(\.resolutionScale, value: snapped)
                     }
                 ), in: ControlCatalog.resolutionScale.range, step: 0.01,
-                   display: "\(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale))%",
+                   display: (Double(QualityConfig.displayedResolutionPercent(cache.quality.resolutionScale)) / 100).formatted(.percent.precision(.fractionLength(0))),
                    entry: .percent, allowsRangeOverride: false,
                    notch: QualityConfig.halfResolutionScale,
                    dragSnap: QualityConfig.snapResolutionDrag)
@@ -1482,7 +1484,7 @@ extension ContentView {
                             cache.push(\.renderQuality, value: snapped)
                         }
                     ), in: QualityConfig.visionMinRenderQuality...QualityConfig.visionMaxRenderQuality, step: 0.05,
-                       display: "\(Int((cache.quality.renderQuality * 100).rounded()))%",
+                       display: Double(cache.quality.renderQuality).formatted(.percent.precision(.fractionLength(0))),
                        entry: .percent, allowsRangeOverride: false)
                     .accessibilityLabel(Text("Render Quality"))
                     qualityEndLabel("Sharper")
@@ -1547,7 +1549,7 @@ extension ContentView {
     ]
 
     private func qualityEndLabel(_ text: String) -> some View {
-        Text(text)
+        Text(text.localizedDisplay)
             .font(.caption2)
             .foregroundStyle(.secondary)
             .lineLimit(1)
@@ -1569,7 +1571,7 @@ private struct LiveUpscalerPathText: View {
     @Environment(AppModel.self) private var appModel
 
     var body: some View {
-        Text(appModel.renderMetrics.upscalerPath)
+        Text(appModel.renderMetrics.upscalerPath.localizedDisplay)
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             .help("What the renderer is using right now.")
@@ -1583,7 +1585,7 @@ private struct LiveRenderQualityText: View {
 
     var body: some View {
         let q = appModel.renderMetrics.renderQuality
-        Text(q > 0 ? "now \(Int((q * 100).rounded()))%" : "")
+        Text(q > 0 ? String(localized: "now \(Double(q).formatted(.percent.precision(.fractionLength(0))))") : "")
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
     }

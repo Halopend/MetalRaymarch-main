@@ -227,7 +227,7 @@ struct HierarchyPopout<Content: View>: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Close \(path.first?.title ?? "controls")")
+                .accessibilityLabel(String(localized: "Close \(path.first?.title ?? String(localized: "controls"))"))
             } details: {
                 Label(path.map(\.title).joined(separator: " › "),
                       systemImage: path.last?.systemImage ?? "square")

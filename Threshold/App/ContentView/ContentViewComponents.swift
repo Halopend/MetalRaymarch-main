@@ -47,7 +47,7 @@ struct ExternalFileImportSheet: View {
         ThresholdExportFormat(fileExtension: request.fileExtension)
     }
 
-    private var fileKind: String { format?.displayName ?? "Threshold File" }
+    private var fileKind: String { format?.displayName ?? String(localized: "Threshold File") }
     private var accentColor: Color { format?.accentColor ?? .accentColor }
     private var iconName: String { format?.iconName ?? "doc" }
 
@@ -62,8 +62,8 @@ struct ExternalFileImportSheet: View {
         switch request.payload {
         case .preset(let preset): return preset.fractalType.displayName
         case .animation(let scene):
-            let duration = Self.durationFormatter.string(from: scene.totalDuration) ?? String(format: "%.1fs", scene.totalDuration)
-            return "\(scene.keyframes.count) keyframes, \(duration)"
+            let duration = Self.durationFormatter.string(from: scene.totalDuration) ?? LocaleFormat.seconds(scene.totalDuration)
+            return String(localized: "\(scene.keyframes.count) keyframes, \(duration)")
         }
     }
 
@@ -120,7 +120,7 @@ struct ExternalFileImportSheet: View {
                 VStack(spacing: 7) {
                     ForEach(detailRows, id: \.0) { label, value in
                         HStack(alignment: .firstTextBaseline) {
-                            Text(label)
+                            Text(label.localizedDisplay)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer(minLength: 12)
@@ -178,17 +178,17 @@ struct ExternalFileImportSheet: View {
         case .preset(let preset):
             let musicEnabled = preset.audioReactiveConfig?.fractalAudioReactiveEnabled ?? !(preset.musicReactiveMappings?.isEmpty ?? true)
             return [
-                ("Format", ".\(request.fileExtension)"),
-                ("Iterations", "\(preset.fractalIterations)"),
-                ("Ray Steps", "\(preset.maxRaySteps)"),
-                ("Music Reactive", musicEnabled ? "Yes" : "No")
+                (String(localized: "Format"), ".\(request.fileExtension)"),
+                (String(localized: "Iterations"), "\(preset.fractalIterations)"),
+                (String(localized: "Ray Steps"), "\(preset.maxRaySteps)"),
+                (String(localized: "Music Reactive"), musicEnabled ? String(localized: "Yes") : String(localized: "No"))
             ]
         case .animation(let scene):
             return [
-                ("Format", ".\(request.fileExtension)"),
-                ("Looping", scene.isLooping ? "Yes" : "No"),
-                ("Fractal", scene.fractalType?.displayName ?? "Scene default"),
-                ("Song", scene.attachedSong.map { "\($0.title) - \($0.artist)" } ?? "None")
+                (String(localized: "Format"), ".\(request.fileExtension)"),
+                (String(localized: "Looping"), scene.isLooping ? String(localized: "Yes") : String(localized: "No")),
+                (String(localized: "Fractal"), scene.fractalType?.displayName ?? String(localized: "Scene default")),
+                (String(localized: "Song"), scene.attachedSong.map { "\($0.title) - \($0.artist)" } ?? String(localized: "None"))
             ]
         }
     }
@@ -248,7 +248,7 @@ struct FPSIndicatorView: View {
                 pipelineStatus
             }
             if showFrameGapsInHUD && p99GapMs > 0 && !metrics.fpsIsRenderRate {
-                Text("p95 \(p95GapMs, specifier: "%.1f") · p99 \(p99GapMs, specifier: "%.1f") ms · \(hitchCount) hitch\(hitchCount == 1 ? "" : "es")")
+                Text("p95 \(p95GapMs, specifier: "%.1f") · p99 \(p99GapMs, specifier: "%.1f") ms · \(hitchCount) hitches")
                     .font(.caption2)
                     .foregroundStyle(p99GapMs > 33.3 ? Color.orange : .white.opacity(0.75))
                     .help("Rolling presented-frame gap percentiles and cumulative gaps over 33.3 ms (or twice the recent median).")
@@ -298,8 +298,8 @@ struct BottomPerformanceStripView: View {
         let metrics = appModel.renderMetrics
         return HStack(spacing: 10) {
             metric(metrics.fpsLabel, metrics.fpsReadout, color: fpsColor)
-            metric("GPU", metrics.gpuFrameMs > 0 ? String(format: "%.1f", metrics.gpuFrameMs) : "—", color: .cyan)
-            metric("Q", metrics.renderQuality > 0 ? "\(Int((metrics.renderQuality * 100).rounded()))%" : "—", color: .blue)
+            metric("GPU", metrics.gpuFrameMs > 0 ? String(format: "%.1f", locale: .current, metrics.gpuFrameMs) : "—", color: .cyan)
+            metric("Q", metrics.renderQuality > 0 ? Double(metrics.renderQuality).formatted(.percent.precision(.fractionLength(0))) : "—", color: .blue)
         }
         .padding(.horizontal, 10)
         .frame(height: 36)
@@ -353,7 +353,7 @@ struct RenderDiagnosticsView: View {
                 }
                 GridRow {
                     Text("Render quality").foregroundStyle(.secondary)
-                    Text(metrics.renderQuality > 0 ? "\(Int((metrics.renderQuality * 100).rounded()))%" : "—")
+                    Text(metrics.renderQuality > 0 ? Double(metrics.renderQuality).formatted(.percent.precision(.fractionLength(0))) : "—")
                 }
                 GridRow {
                     Text("Path").foregroundStyle(.secondary)
@@ -361,7 +361,7 @@ struct RenderDiagnosticsView: View {
                 }
                 GridRow {
                     Text("Upscaler").foregroundStyle(.secondary)
-                    Text(metrics.upscalerPath)
+                    Text(metrics.upscalerPath.localizedDisplay)
                 }
                 GridRow {
                     Text("Foveation").foregroundStyle(.secondary)
@@ -420,7 +420,7 @@ struct PerformanceMetricsView: View {
                 }
                 Divider().frame(height: 44)
                 VStack(alignment: .leading, spacing: 3) {
-                    metricLine("GPU frame", m.gpuFrameMs > 0 ? String(format: "%.1f ms", m.gpuFrameMs) : "—")
+                    metricLine("GPU frame", m.gpuFrameMs > 0 ? LocaleFormat.milliseconds(m.gpuFrameMs) : "—")
                     metricLine("Path", m.renderPath)
                 }
                 .font(.caption.monospacedDigit())
@@ -431,10 +431,10 @@ struct PerformanceMetricsView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 StatBox(label: "Iterations", value: "\(cache.liveFractalIterations)", color: .cyan)
                 StatBox(label: "Ray Steps", value: "\(cache.liveMaxRaySteps)", color: .cyan)
-                StatBox(label: "Scale", value: String(format: "%.2f", cache.liveFractalScale), color: .teal)
-                StatBox(label: "Detail", value: String(format: "%.1f×", cache.liveDetailScale), color: .teal)
+                StatBox(label: "Scale", value: String(format: "%.2f", locale: .current, cache.liveFractalScale), color: .teal)
+                StatBox(label: "Detail", value: String(format: "%.1f×", locale: .current, cache.liveDetailScale), color: .teal)
                 StatBox(label: "Quality",
-                        value: m.renderQuality > 0 ? "\(Int((m.renderQuality * 100).rounded()))%" : "—",
+                        value: m.renderQuality > 0 ? Double(m.renderQuality).formatted(.percent.precision(.fractionLength(0))) : "—",
                         color: .blue)
                 #if os(visionOS)
                 StatBox(label: "Foveation",
@@ -467,7 +467,7 @@ struct PerformanceMetricsView: View {
                         }
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(m.stepProfilingEnabled
-                                 ? (m.avgStepsPerPixel > 0 ? String(format: "%.1f", m.avgStepsPerPixel) : "…")
+                                 ? (m.avgStepsPerPixel > 0 ? String(format: "%.1f", locale: .current, m.avgStepsPerPixel) : "…")
                                  : "—")
                                 .font(.system(size: 30, weight: .bold, design: .rounded))
                                 .monospacedDigit()
@@ -550,7 +550,7 @@ struct PerformanceMetricsView: View {
 
     private func metricLine(_ label: String, _ value: String) -> some View {
         HStack(spacing: 6) {
-            Text(label).foregroundStyle(.secondary)
+            Text(label.localizedDisplay).foregroundStyle(.secondary)
             Spacer(minLength: 10)
             Text(value).fontWeight(.semibold).lineLimit(1)
         }

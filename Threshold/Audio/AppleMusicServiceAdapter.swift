@@ -31,8 +31,8 @@ final class AppleMusicServiceAdapter: MusicServiceProvider {
         }
         switch manager.authorizationStatus {
         case .authorized:    return .connected
-        case .denied:        return .error("Access denied. Enable in Settings.")
-        case .restricted:    return .error("Apple Music is restricted on this device.")
+        case .denied:        return .error(String(localized: "Access denied. Enable in Settings."))
+        case .restricted:    return .error(String(localized: "Apple Music is restricted on this device."))
         case .notDetermined: return .disconnected
         @unknown default:    return .disconnected
         }

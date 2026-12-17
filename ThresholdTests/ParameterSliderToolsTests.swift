@@ -112,6 +112,25 @@ struct ParameterSliderToolsTests {
         #expect(ParameterValueText.parse("") == nil)
     }
 
+    @Test("Typed text follows the reader's region")
+    func regionalParsing() {
+        let frCA = Locale(identifier: "fr_CA"), de = Locale(identifier: "de_DE")
+        let enUS = Locale(identifier: "en_US"), ar = Locale(identifier: "ar")
+        #expect(ParameterValueText.parse("1\u{202F}234,5", locale: frCA) == 1234.5)
+        #expect(ParameterValueText.parse("1\u{00A0}234,5", locale: frCA) == 1234.5)
+        #expect(ParameterValueText.parse("1.234,5", locale: de) == 1234.5)
+        #expect(ParameterValueText.parse("1,234.5", locale: enUS) == 1234.5)
+        #expect(ParameterValueText.parse("-0,25", locale: enUS) == -0.25)
+        #expect(ParameterValueText.parse("\u{0661}\u{0662}\u{066B}\u{0665}", locale: ar) == 12.5)
+        #expect(ParameterValueText.parse("12 cm", locale: frCA) == 12)
+        #expect(ParameterValueText.string(0.25, decimals: 2, locale: frCA) == "0,25")
+        #expect(ParameterValueText.string(1234.5, decimals: 1, locale: enUS) == "1234.5")
+        #expect(ParameterValueText.entryString(1.5, decimals: 1, locale: frCA) == "1,5")
+        #expect(ParameterValueText.entryString(2, decimals: 2, locale: frCA) == "2")
+        #expect(ParameterValueText.parse(ParameterValueText.entryString(0.125, decimals: 2, locale: frCA),
+                                         locale: frCA) == 0.125)
+    }
+
     @Test("Typed values convert, snap and clamp")
     func resolving() {
         #expect(ParameterValueText.resolve("50", entry: .percent, range: 0...1, step: nil) == 0.5)

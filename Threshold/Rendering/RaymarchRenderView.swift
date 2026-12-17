@@ -99,15 +99,17 @@ extension CustomShaderSession {
         await compiler(for: device).evictAll()  // force a true source recompile
 
         guard formula != nil || renderSettings.surfaceEffect.customEffect != nil else {
-            return "Cleared the pipeline cache — rebuilding on next frames."
+            return String(localized: "Cleared the pipeline cache — rebuilding on next frames.")
         }
         do {
             if let prepared = try await activate(formula, surfaceEffect: renderSettings.surfaceEffect, device: device, builder: builder, force: true) {
                 renderSettings.registerPreparedShader(prepared, for: formula)
             }
-            return "Recompiled '\(formula?.name ?? renderSettings.surfaceEffect.effect?.name ?? "Surface")' and cleared the pipeline cache."
+            let recompiledName = formula?.name ?? renderSettings.surfaceEffect.effect?.name ?? String(localized: "Surface")
+            return String(localized: "Recompiled '\(recompiledName)' and cleared the pipeline cache.")
         } catch {
-            return "⚠️ Recompile of '\(formula?.name ?? "Surface")' failed: \(error.localizedDescription)"
+            let failedName = formula?.name ?? String(localized: "Surface")
+            return "⚠️ " + String(localized: "Recompile of '\(failedName)' failed: \(error.localizedDescription)")
         }
     }
 }
@@ -2138,7 +2140,7 @@ final class ViewportRenderer {
                 tiled.evictAll()
                 do {
                     try await tiled.prepare(formula)
-                    return "Recompiled '\(formula.name)' for the tiled raymarcher."
+                    return String(localized: "Recompiled '\(formula.name)' for the tiled raymarcher.")
                 } catch {
                     return "⚠️ Recompile of '\(formula.name)' failed: \(error.localizedDescription)"
                 }

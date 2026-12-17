@@ -6,7 +6,6 @@
       "name": "Construction Primitive",
       "fractalType": 23,
       "category": "Primitives",
-      "description": "Precompiled analytic solid selected from the dedicated Primitives workspace.",
       "author": "Threshold",
       "params": [
         { "index": 0, "name": "Primitive", "default": 0.0, "min": 0.0, "max": 12.0, "step": 1.0, "isHidden": true },
@@ -19,7 +18,6 @@
       "name": "Mandelbox",
       "fractalType": 0,
       "category": "Box Folds",
-      "description": "Classic Mandelbox — box fold + sphere fold geometry.",
       "author": "Tom Lowe",
       "params": [
         {
@@ -56,7 +54,6 @@
       "name": "Mandelbulb",
       "fractalType": 1,
       "category": "Power / Quaternion",
-      "description": "Power-based 3D Mandelbrot. Higher powers produce more lobes. Julia iterates every point with the fixed constant C instead of its own position.",
       "author": "Daniel White & Paul Nylander",
       "params": [
         {
@@ -131,7 +128,6 @@
       "name": "Menger Sponge",
       "fractalType": 2,
       "category": "Kaleidoscopic IFS",
-      "description": "Classic Menger sponge — recursive box with cross-shaped holes.",
       "author": "Karl Menger",
       "params": [
         {
@@ -173,7 +169,6 @@
       "name": "Quaternion Julia",
       "fractalType": 6,
       "category": "Power / Quaternion",
-      "description": "4D quaternion Julia set sliced in 3D.",
       "author": "Alan Norton",
       "params": [
         {
@@ -223,7 +218,6 @@
       "name": "Octahedron",
       "fractalType": 11,
       "category": "Kaleidoscopic IFS",
-      "description": "Octahedron IFS — abs folds with scale + offset.",
       "author": "Knighty",
       "params": [
         {
@@ -265,7 +259,6 @@
       "name": "Menger Sphere",
       "fractalType": 14,
       "category": "Kaleidoscopic IFS",
-      "description": "Menger Sphere — menger folds with optional spherification.",
       "author": "Knighty",
       "params": [
         {
@@ -316,7 +309,6 @@
       "name": "Theli Pseudo Kleinian",
       "fractalType": 15,
       "category": "Hybrid Folds",
-      "description": "Scale-1 Julia-box fold combined with a Menger-style base shape.",
       "author": "Theli-at",
       "params": [
         {
@@ -454,7 +446,6 @@
       "name": "Kleinian",
       "fractalType": 17,
       "category": "Hybrid Folds",
-      "description": "Knighty's Pseudo Kleinian — box fold + sphere inversion with cylindrical cross-section.",
       "author": "Knighty",
       "params": [
         {

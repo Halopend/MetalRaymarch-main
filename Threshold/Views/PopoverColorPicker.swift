@@ -93,7 +93,7 @@ private struct ColorPickerPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title)
+            Text(title.localizedDisplay)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -192,6 +192,14 @@ private struct SaturationBrightnessField: View {
     let onEdit: () -> Void
 
     var body: some View {
+        geometricContent.environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// Geometry and drag coordinates here are physical, so they stay
+    /// left-to-right in right-to-left languages while the layout around
+    /// them mirrors.
+    @ViewBuilder
+    private var geometricContent: some View {
         GeometryReader { proxy in
             let size = proxy.size
             ZStack(alignment: .topLeading) {
@@ -237,6 +245,14 @@ private struct HueStrip: View {
     }
 
     var body: some View {
+        geometricContent.environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// Geometry and drag coordinates here are physical, so they stay
+    /// left-to-right in right-to-left languages while the layout around
+    /// them mirrors.
+    @ViewBuilder
+    private var geometricContent: some View {
         GeometryReader { proxy in
             let size = proxy.size
             ZStack(alignment: .topLeading) {

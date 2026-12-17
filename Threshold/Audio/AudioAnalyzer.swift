@@ -35,9 +35,9 @@ enum MacMicrophonePreflightFailure: Equatable, Sendable {
     var userMessage: String {
         switch self {
         case .audioComponentUnavailable:
-            return "macOS audio services are unavailable. Restart your Mac, then try Microphone again."
+            return String(localized: "macOS audio services are unavailable. Restart your Mac, then try Microphone again.")
         case .noDefaultInputDevice:
-            return "No audio input device is available. Connect or select one in System Settings → Sound → Input, then try again."
+            return String(localized: "No audio input device is available. Connect or select one in System Settings → Sound → Input, then try again.")
         }
     }
 }
@@ -341,7 +341,7 @@ class AudioAnalyzer {
             #if os(macOS)
             errorMessage = "Microphone access denied. Enable Threshold in System Settings -> Privacy & Security -> Microphone. If you recently changed the bundle identifier, macOS treats it as a new app and you must re-enable access."
             #else
-            errorMessage = "Microphone access denied. Enable in Settings."
+            errorMessage = String(localized: "Microphone access denied. Enable in Settings.")
             #endif
             return false
         }
@@ -494,10 +494,10 @@ class AudioAnalyzer {
         case .activated:
             break
         case .inputUnavailable:
-            errorMessage = "No microphone input is available on this device."
+            errorMessage = String(localized: "No microphone input is available on this device.")
             return
         case .failed(let message):
-            errorMessage = "Could not activate the audio session: \(message)"
+            errorMessage = String(localized: "Could not activate the audio session: \(message)")
             return
         }
         #endif
@@ -507,7 +507,7 @@ class AudioAnalyzer {
         let format = input.outputFormat(forBus: 0)
 
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            errorMessage = "No audio input available"
+            errorMessage = String(localized: "No audio input available")
 #if !os(macOS)
             await IOSAudioSessionController.deactivate()
 #endif
@@ -553,7 +553,7 @@ class AudioAnalyzer {
 #if !os(macOS)
             await IOSAudioSessionController.deactivate()
 #endif
-            self.errorMessage = "Failed to start audio: \(error.localizedDescription)"
+            self.errorMessage = String(localized: "Failed to start audio: \(error.localizedDescription)")
         }
     }
 
@@ -618,7 +618,7 @@ class AudioAnalyzer {
         guard decision == .restart else {
             core.deactivate()
             refreshCaptureState(resetLevelsWhenIdle: true)
-            errorMessage = "Microphone capture could not recover after repeated interruptions. Press Start to try again."
+            errorMessage = String(localized: "Microphone capture could not recover after repeated interruptions. Press Start to try again.")
             #if !os(macOS)
             await IOSAudioSessionController.deactivate()
             #endif

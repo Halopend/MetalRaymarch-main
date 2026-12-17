@@ -109,7 +109,7 @@ enum RadialMenuProjectionFactory {
                 systemImage: "slider.horizontal.3",
                 children: controls,
                 fallbackID: "\(sectionID).more",
-                fallbackTitle: "All \(section.name) Controls",
+                fallbackTitle: String(localized: "All \(section.name) Controls"),
                 fallbackAction: { onActivate(definition.target) },
                 fullControlsAction: { onActivate(definition.target) }
             )
@@ -137,7 +137,7 @@ enum RadialMenuProjectionFactory {
             overflowFallback: RadialOverflowFallback(
                 RadialNavigationNode(
                     id: "\(definition.id).more",
-                    title: "All \(definition.title) Controls",
+                    title: String(localized: "All \(definition.title) Controls"),
                     systemImage: "ellipsis.circle",
                     fallbackAction: { onActivate(definition.target) }
                 )
@@ -365,7 +365,7 @@ enum RadialMenuProjectionFactory {
 
     private static func valueFormatter(for range: ClosedRange<Float>) -> (Float) -> String {
         range.upperBound - range.lowerBound >= 8
-            ? { String(format: "%.1f", $0) }
-            : { String(format: "%.2f", $0) }
+            ? { String(format: "%.1f", locale: .current, $0) }
+            : { String(format: "%.2f", locale: .current, $0) }
     }
 }

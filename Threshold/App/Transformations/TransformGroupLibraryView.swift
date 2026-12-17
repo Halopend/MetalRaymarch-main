@@ -111,7 +111,7 @@ struct TransformLibraryView: View {
             ? library.rename(group.id, to: name)
             : library.save(group, named: name)
         if saved { closeEditor() }
-        else { error = "Couldn’t save this group. Check the library and try again." }
+        else { error = String(localized: "Couldn’t save this group. Check the library and try again.") }
     }
 
     private func closeEditor() {
@@ -208,7 +208,7 @@ struct TransformLibraryView: View {
                         didInsert(id)
                         dismiss()
                     } else {
-                        error = "The stack changed. Check the available slots and try again."
+                        error = String(localized: "The stack changed. Check the available slots and try again.")
                     }
                 }
                 .buttonStyle(.bordered)
@@ -241,9 +241,9 @@ struct TransformLibraryView: View {
 
     private func summary(_ group: SavedTransformGroup) -> some View {
         let sequence = group.steps.map { step in
-            let title = SpaceWarpKind(rawValue: step.type)?.displayName ?? "Unavailable"
+            let title = SpaceWarpKind(rawValue: step.type)?.displayName ?? String(localized: "Unavailable")
             return step.isEnabled ? title : "\(title) (off)"
-        }.joined(separator: " → ")
+        }.joined(separator: LocaleFormat.sequenceSeparator)
         return VStack(alignment: .leading, spacing: 4) {
             Text(sequence)
             TransformGroupSummary(steps: group.steps)

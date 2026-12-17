@@ -240,7 +240,7 @@ extension ContentView {
                 set: { cache.setOrbitMode($0) }
             )) {
                 ForEach(RenderSettings.OrbitMode.allCases, id: \.self) { mode in
-                    Text(mode.rawValue).tag(mode)
+                    Text(mode.rawValue.localizedDisplay).tag(mode)
                 }
             }
             .pickerStyle(.segmented)
@@ -306,7 +306,7 @@ extension ContentView {
                 Label("Visual", systemImage: "viewfinder")
                     .font(.subheadline.weight(.medium))
                 Spacer()
-                Text(String(format: "%.2f×", cache.liveDetailScale))
+                Text(String(format: "%.2f×", locale: .current, cache.liveDetailScale))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }

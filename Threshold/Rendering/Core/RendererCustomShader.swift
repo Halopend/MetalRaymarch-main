@@ -180,13 +180,15 @@ extension Renderer {
                 if let prepared = try await activateEmbeddedFormula(formula, surfaceEffect: surface, force: true) {
                     appModel.renderSettings.registerPreparedShader(prepared, for: formula)
                 }
-                return "Recompiled '\(formula?.name ?? surface.effect?.name ?? "Surface")' and cleared \(renderCount) render pipelines."
+                let recompiledName = formula?.name ?? surface.effect?.name ?? String(localized: "Surface")
+                return String(localized: "Recompiled '\(recompiledName)' and cleared \(renderCount) render pipelines.")
             } catch {
-                return "⚠️ Recompile of '\(formula?.name ?? "Surface")' failed: \(error.localizedDescription)"
+                let failedName = formula?.name ?? String(localized: "Surface")
+                return "⚠️ " + String(localized: "Recompile of '\(failedName)' failed: \(error.localizedDescription)")
             }
         }
 
-        return "Cleared \(renderCount) render pipelines — rebuilding on next frames."
+        return String(localized: "Cleared \(renderCount) render pipelines — rebuilding on next frames.")
     }
 
     // MARK: - Eviction

@@ -224,9 +224,9 @@ struct FractalBrowserWindow: View {
                         }
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(family.name)
+                            Text(family.name.localizedDisplay)
                                 .font(.subheadline.weight(.semibold))
-                            Text(family.summary)
+                            Text(family.summary.localizedDisplay)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(3)
@@ -260,9 +260,9 @@ struct FractalBrowserWindow: View {
 
     @ViewBuilder
     private func familyDetailContent(_ family: FractalFamilyInfo) -> some View {
-        Text(family.name)
+        Text(family.name.localizedDisplay)
             .font(.title3.bold())
-        Text(family.historicalInfo)
+        Text(family.historicalInfo.localizedDisplay)
             .font(.subheadline)
             .foregroundStyle(.secondary)
 
@@ -280,17 +280,17 @@ struct FractalBrowserWindow: View {
     private func familyTypeCard(_ info: FractalTypeBrowserInfo) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Label(info.title, systemImage: info.icon)
+                Label(info.title.localizedDisplay, systemImage: info.icon)
                     .font(.subheadline.bold())
                 Spacer()
                 familyTypeActionButton(info)
             }
 
-            Text(info.subtitle)
+            Text(info.subtitle.localizedDisplay)
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Text(info.historicalInfo)
+            Text(info.historicalInfo.localizedDisplay)
                 .font(.caption)
                 .foregroundStyle(.tertiary)
 
@@ -357,9 +357,9 @@ struct FractalBrowserWindow: View {
     private func variantRow(info: FractalTypeBrowserInfo, variant: FractalVariant) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(variant.name)
+                Text(variant.name.localizedDisplay)
                     .font(.caption.weight(.semibold))
-                Text(variant.summary)
+                Text(variant.summary.localizedDisplay)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

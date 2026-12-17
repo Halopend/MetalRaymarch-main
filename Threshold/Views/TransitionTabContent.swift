@@ -60,7 +60,7 @@ struct TransitionTabContent: View {
 
             Picker("Transition Type", selection: $animationManager.sceneTransitionStyle) {
                 ForEach(SceneTransitionStyle.allCases) { style in
-                    Text(style.rawValue).tag(style)
+                    Text(style.rawValue.localizedDisplay).tag(style)
                 }
             }
             ParameterSlider(
@@ -232,17 +232,17 @@ struct TransitionTabContent: View {
 
     private var durationLabel: String {
         if animationManager.sceneTransitionStyle == .instant || animationManager.sceneTransitionDuration <= 0 {
-            return "Instant"
+            return String(localized: "Instant")
         }
-        return String(format: "%.2f s", animationManager.sceneTransitionDuration)
+        return LocaleFormat.seconds(animationManager.sceneTransitionDuration, fractionDigits: 2)
     }
 
     private var cueThresholdLabel: String {
-        "\(Int((animationManager.musicCueThreshold * 100).rounded()))%"
+        Double(animationManager.musicCueThreshold).formatted(.percent.precision(.fractionLength(0)))
     }
 
     private var cueMinimumIntervalLabel: String {
-        String(format: "%.1f s", animationManager.musicCueMinimumInterval)
+        LocaleFormat.seconds(animationManager.musicCueMinimumInterval)
     }
 
     private func sceneSourceBinding(for source: MusicCueSceneSource) -> Binding<Bool> {
@@ -384,7 +384,7 @@ private struct MusicCueSceneGroupEditor: View {
     }
 
     private func targetSection(_ title: String, targets: [MusicCueSceneTarget]) -> some View {
-        Section(title) {
+        Section(title.localizedDisplay) {
             ForEach(targets) { target in
                 Toggle(isOn: selectionBinding(for: target)) {
                     HStack(spacing: 8) {

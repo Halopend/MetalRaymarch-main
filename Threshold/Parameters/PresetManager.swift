@@ -54,9 +54,9 @@ enum ThresholdExportFormat: CaseIterable, Sendable {
     /// One-line description shown in the export tab's format reference.
     var summary: String {
         switch self {
-        case .scenePreset: return "Scene (settings + optional audio mappings)"
-        case .animationScene: return "Animation scene (keyframe sequence)"
-        case .customFormula: return "Custom effect (standalone shader)"
+        case .scenePreset: return String(localized: "Scene (settings + optional audio mappings)")
+        case .animationScene: return String(localized: "Animation scene (keyframe sequence)")
+        case .customFormula: return String(localized: "Custom effect (standalone shader)")
         }
     }
 
@@ -648,7 +648,7 @@ class PresetManager {
             pendingRootWrites.removeValue(forKey: preset.id)
             return .saved
         }
-        return .failed(documents.lastWriteError ?? "The scene store could not be written.")
+        return .failed(documents.lastWriteError ?? String(localized: "The scene store could not be written."))
     }
 
     private func flushPendingRootWrites() {

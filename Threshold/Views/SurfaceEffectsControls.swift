@@ -40,9 +40,9 @@ struct SurfaceEffectsControls: View {
             .accessibilityLabel("Surface Effect")
             .accessibilityValue(config.effect?.name ?? "Standard")
             .disabled(isCompiling)
-            Text(config.effect?.formulaDescription ?? (config.effect == nil
-                ? "Scene colors with spotlight, sunlight, shadows, ambient occlusion, and specular highlights."
-                : "Surface shading defined by this effect, with its own controls and optional scene colors."))
+            Text(config.effect?.formulaDescription?.localizedDisplay ?? (config.effect == nil
+                ? String(localized: "Scene colors with spotlight, sunlight, shadows, ambient occlusion, and specular highlights.")
+                : String(localized: "Surface shading defined by this effect, with its own controls and optional scene colors.")))
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             SurfaceEffectParameters(appModel: appModel)
@@ -71,7 +71,7 @@ struct SurfaceEffectsControls: View {
             Button("New Effect…", systemImage: "plus") {
                 var effect = BundledSurfaceEffects.simple
                 effect.id = "user.surface.\(UUID().uuidString.lowercased())"
-                effect.name = "New Surface Effect"
+                effect.name = String(localized: "New Surface Effect")
                 edit(effect)
             }
             if let effect = config.effect {
@@ -108,7 +108,7 @@ struct SurfaceEffectsControls: View {
             case .ready: break
             case .invalid(let error), .compileFailed(let error):
                 if !Task.isCancelled { errorMessage = error.localizedDescription }
-            default: errorMessage = "Open the renderer to apply this effect."
+            default: errorMessage = String(localized: "Open the renderer to apply this effect.")
             }
         }
     }
@@ -161,7 +161,7 @@ struct SurfaceEffectParameters: View {
                 .font(.caption2).foregroundStyle(.secondary)
             ForEach(effect.params.filter { $0.isHidden != true }) { parameter in
                 if parameter.isBool == true {
-                    Toggle(parameter.name, isOn: Binding(get: { config.value(at: parameter.index) >= 0.5 }, set: { value in
+                    Toggle(parameter.name.localizedDisplay, isOn: Binding(get: { config.value(at: parameter.index) >= 0.5 }, set: { value in
                         update { $0.setValue(value ? 1 : 0, at: parameter.index) }
                     }))
                 } else if parameter.min < parameter.max {
@@ -169,7 +169,7 @@ struct SurfaceEffectParameters: View {
                     let key = step == nil && effect.id != BundledSurfaceEffects.simple.id ? "surface.\(effect.id).\(parameter.index)" : nil
                     VStack(alignment: .leading) {
                         HStack {
-                            Text(parameter.name)
+                            Text(parameter.name.localizedDisplay)
                             Spacer()
                             ParameterValueField(surfaceParameterBinding(parameter.index),
                                                 in: parameter.min...parameter.max, step: step,

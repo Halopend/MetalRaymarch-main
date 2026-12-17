@@ -18,7 +18,7 @@ import Observation
 @Observable
 final class PerfSweepRunner {
     private(set) var isRunning = false
-    private(set) var progressText = "Idle"
+    private(set) var progressText = String(localized: "Idle")
     private(set) var currentScene = 0
     private(set) var totalScenes = 0
     private(set) var lastResultPath: String?
@@ -50,7 +50,7 @@ final class PerfSweepRunner {
     private func run(appModel: AppModel, mode: PerfMeasurementMode) async {
         defer { isRunning = false; task = nil }
         let scenes = curatedScenes(appModel: appModel)
-        guard !scenes.isEmpty else { progressText = "No scenes to sweep"; return }
+        guard !scenes.isEmpty else { progressText = String(localized: "No scenes to sweep"); return }
 
         totalScenes = scenes.count
         lastResultPath = nil
@@ -76,9 +76,9 @@ final class PerfSweepRunner {
 
         var records: [PerfSceneRecord] = []
         for (i, scene) in scenes.enumerated() {
-            if Task.isCancelled { BenchmarkManager.shared.cancel(); progressText = "Cancelled"; return }
+            if Task.isCancelled { BenchmarkManager.shared.cancel(); progressText = String(localized: "Cancelled"); return }
             currentScene = i + 1
-            progressText = "Loading \(scene.name) (\(i + 1)/\(scenes.count))"
+            progressText = String(localized: "Loading \(scene.name) (\(i + 1)/\(scenes.count))")
             let previousGeneration = settings.sceneLoadGeneration
             appModel.loadStaticScene(scene)
             let loadGeneration = appModel.staticSceneLoadGeneration
@@ -93,20 +93,20 @@ final class PerfSweepRunner {
                 }
             } catch {
                 loadTask?.cancel()
-                progressText = "Cancelled"
+                progressText = String(localized: "Cancelled")
                 return
             }
-            guard !Task.isCancelled else { progressText = "Cancelled"; return }
+            guard !Task.isCancelled else { progressText = String(localized: "Cancelled"); return }
             guard appModel.staticSceneLoadGeneration == loadGeneration,
                   settings.sceneLoadGeneration != previousGeneration else {
-                progressText = "Stopped — scene activation did not complete"
+                progressText = String(localized: "Stopped — scene activation did not complete")
                 return
             }
             policy.apply(to: settings)
             do { try await Task.sleep(for: .seconds(settleSeconds)) }
-            catch { progressText = "Cancelled"; return }
+            catch { progressText = String(localized: "Cancelled"); return }
             guard appModel.staticSceneLoadGeneration == loadGeneration else {
-                progressText = "Stopped — scene changed during sweep"
+                progressText = String(localized: "Stopped — scene changed during sweep")
                 return
             }
 
@@ -114,17 +114,17 @@ final class PerfSweepRunner {
                                                sceneGeneration: settings.sceneLoadGeneration,
                                                expectedRenderQuality: policy.renderQuality,
                                                expectedIterationCollection: mode.collectsIterations)
-            progressText = "Measuring \(scene.name) (\(i + 1)/\(scenes.count))"
+            progressText = String(localized: "Measuring \(scene.name) (\(i + 1)/\(scenes.count))")
             do { try await Task.sleep(for: .seconds(holdSeconds)) }
-            catch { progressText = "Cancelled"; return }
+            catch { progressText = String(localized: "Cancelled"); return }
             guard appModel.staticSceneLoadGeneration == loadGeneration else {
-                progressText = "Stopped — scene changed during sweep"
+                progressText = String(localized: "Stopped — scene changed during sweep")
                 return
             }
 
             if let record = BenchmarkManager.shared.endScene(holdSeconds: holdSeconds) {
                 guard record.configurationStable != false else {
-                    progressText = "Stopped — render quality or configuration changed during measurement"
+                    progressText = String(localized: "Stopped — render quality or configuration changed during measurement")
                     return
                 }
                 records.append(record)
@@ -152,7 +152,7 @@ final class PerfSweepRunner {
         #endif
         lastResultPath = PerfLog.write(run)
         if records.isEmpty {
-            progressText = "Done — no frames captured (is the immersive view running?)"
+            progressText = String(localized: "Done — no frames captured (is the immersive view running?)")
         } else {
             let file = lastResultPath.map { ($0 as NSString).lastPathComponent } ?? "perf-log.jsonl"
             progressText = "Saved \(records.count) scenes → \(file)"

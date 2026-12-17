@@ -153,7 +153,7 @@ extension AppModel {
                     // newer import may have replaced the slot meanwhile.
                     if self.pendingPresetForActivation?.id == preset.id {
                         self.errorReporter.report(.preset(.importFailed(
-                            "Custom scene is queued. Enter the immersive space to compile and render the custom shader."
+                            String(localized: "Custom scene is queued. Enter the immersive space to compile and render the custom shader.")
                         )))
                     }
                     return
@@ -182,7 +182,7 @@ extension AppModel {
                     return
                 } catch {
                     self.errorReporter.report(.preset(.importFailed(
-                        "Failed to compile custom shader: \(error.localizedDescription)"
+                        String(localized: "Failed to compile custom shader: \(error.localizedDescription)")
                     )))
                     // Uninstall only when the failing formula is still active.
                     if self.activeEmbeddedFormulaHash == formula.shortHash {
@@ -237,7 +237,7 @@ extension AppModel {
                 try await prepare(preset.embeddedFormula, preset.resolvedSurfaceEffect)
             } catch is CancellationError { return }
             catch {
-                errorReporter.report(.preset(.importFailed("Failed to compile surface effect: \(error.localizedDescription)")))
+                errorReporter.report(.preset(.importFailed(String(localized: "Failed to compile surface effect: \(error.localizedDescription)"))))
                 return
             }
         } else if preset.resolvedSurfaceEffect.customEffect != nil {
@@ -307,7 +307,7 @@ extension AppModel {
     private func persistImportedPreset(_ preset: FractalPreset, options: StaticSceneLoadOptions) -> Bool {
         guard options.contains(.saveToLibrary) else { return true }
         if case .failed(let detail) = presetManager.importPreset(preset) {
-            errorReporter.report(.preset(.importFailed("Could not save \(preset.name): \(detail)")))
+            errorReporter.report(.preset(.importFailed(String(localized: "Could not save \(preset.name): \(detail)"))))
             return false
         }
         return true
@@ -341,7 +341,7 @@ extension AppModel {
             }
             if Date() > deadline {
                 errorReporter.report(.preset(.importFailed(
-                    "Custom scene is queued. Enter the immersive space to compile and render the custom shader."
+                    String(localized: "Custom scene is queued. Enter the immersive space to compile and render the custom shader.")
                 )))
                 return false
             }
@@ -350,7 +350,7 @@ extension AppModel {
         guard let handler = activateEmbeddedFormulaHandler else {
             // Lost the race: the renderer torn down between our poll and now.
             errorReporter.report(.preset(.importFailed(
-                "Custom scene is queued. Enter the immersive space to compile and render the custom shader."
+                String(localized: "Custom scene is queued. Enter the immersive space to compile and render the custom shader.")
             )))
             return false
         }
@@ -367,7 +367,7 @@ extension AppModel {
             return false
         } catch {
             errorReporter.report(.preset(.importFailed(
-                "Failed to compile custom shader: \(error.localizedDescription)"
+                String(localized: "Failed to compile custom shader: \(error.localizedDescription)")
             )))
             // Uninstall only when the failing formula is still active — a
             // later install may already have replaced it.

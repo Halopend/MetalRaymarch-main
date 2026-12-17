@@ -68,6 +68,10 @@ struct FractalTypeDescriptor: Sendable {
     let icon: String
     let category: String
     let codableString: String
+    /// One-line description shown on the Parameters page. A built-in type gives
+    /// English text that `FractalModelType.summary` translates through the
+    /// catalog; a custom formula keeps the description its author wrote.
+    var summary: String = ""
     var isSelectableInUI = true
     var parameterDefaults: [Float] = []
     var qualityPolicy: QualityPolicy = .preset
@@ -171,6 +175,7 @@ struct FractalTypeDescriptor: Sendable {
         // supply a reusable picker entry, even on first launch into a scene.
         var result = Self(rawValue: 1000, displayName: formula.name, icon: "scroll",
                           category: formula.category ?? "Custom", codableString: "custom", isSelectableInUI: false)
+        result.summary = formula.formulaDescription ?? ""
         result.geometryBindings = formula.shaderContract?.geometryBindings
         result.declaredMarchProfile = formula.shaderContract?.marchProfile
         result.polarRotation = formula.shaderContract?.polarRotation
@@ -187,6 +192,7 @@ struct FractalTypeDescriptor: Sendable {
         .mandelbox: Self(
             rawValue: 0, displayName: "Mandelbox", icon: "cube.transparent",
             category: "Box Folds", codableString: "mandelbox",
+            summary: "Classic Mandelbox — box fold + sphere fold geometry.",
             parameterDefaults: [0.8, 1, 0.5],
             qualityPolicy: .minimumRaySteps(88),
             equation: "p_{n+1} = scale * sphereFold(boxFold(p_n)) + c",
@@ -195,6 +201,7 @@ struct FractalTypeDescriptor: Sendable {
         .mandelbulb: Self(
             rawValue: 1, displayName: "Mandelbulb", icon: "globe",
             category: "Power / Quaternion", codableString: "mandelbulb",
+            summary: "Power-based 3D Mandelbrot. Higher powers produce more lobes. Julia iterates every point with the fixed constant C instead of its own position.",
             // [8] is the Julia toggle (off), [9...11] its constant C.
             parameterDefaults: [8, 4, 1, 0, 0, 0, 0, 0, 0, 0.2, -0.15, 0.35],
             qualityPolicy: .bulb,
@@ -213,11 +220,13 @@ struct FractalTypeDescriptor: Sendable {
         .menger: Self(
             rawValue: 2, displayName: "Menger Sponge", icon: "square.grid.3x3",
             category: "Kaleidoscopic IFS", codableString: "menger",
+            summary: "Classic Menger sponge — recursive box with cross-shaped holes.",
             parameterDefaults: [3, 1, 1, 1],
             equation: "p_{n+1} = scale * fold_menger(p_n) + c"),
         .quaternionJulia: Self(
             rawValue: 6, displayName: "Quaternion Julia", icon: "atom",
             category: "Power / Quaternion", codableString: "quaternionJulia",
+            summary: "4D quaternion Julia set sliced in 3D.",
             parameterDefaults: [-0.2, 0.8, 0, 0, 10],
             equation: "q_{n+1} = q_n^2 + c",
             polarRotation: .plane(x: 0, y: 1),
@@ -229,21 +238,25 @@ struct FractalTypeDescriptor: Sendable {
         .octahedron: Self(
             rawValue: 11, displayName: "Octahedron", icon: "diamond",
             category: "Kaleidoscopic IFS", codableString: "octahedron",
+            summary: "Octahedron IFS — abs folds with scale + offset.",
             parameterDefaults: [2, 1],
             equation: "p_{n+1} = scale * fold_octahedral(p_n) + c"),
         .mengerSphere: Self(
             rawValue: 14, displayName: "Menger Sphere", icon: "circle.grid.cross",
             category: "Kaleidoscopic IFS", codableString: "mengerSphere",
+            summary: "Menger Sphere — menger folds with optional spherification.",
             parameterDefaults: [3, 1, 1, 1],
             equation: "p_{n+1} = scale * blend_menger_sphere(p_n) + c"),
         .theliPseudoKleinian: Self(
             rawValue: 15, displayName: "Theli Pseudo Kleinian", icon: "cube",
             category: "Hybrid Folds", codableString: "theliPseudoKleinian",
+            summary: "Scale-1 Julia-box fold combined with a Menger-style base shape.",
             parameterDefaults: [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 3, 1, 1, 1],
             equation: "p_{n+1} = fold(p_n) + c"),
         .kleinian: Self(
             rawValue: 17, displayName: "Kleinian", icon: "wand.and.stars",
             category: "Hybrid Folds", codableString: "kleinian",
+            summary: "Knighty's Pseudo Kleinian — box fold + sphere inversion with cylindrical cross-section.",
             parameterDefaults: [-0.3252, -0.7862, -0.0948, 0.69, 0.35, 1, 1.22, 0.84],
             qualityPolicy: .minimumRaySteps(88),
             equation: "z_{n+1} = fold(z_n) + c",
@@ -253,7 +266,9 @@ struct FractalTypeDescriptor: Sendable {
             ]),
         .constructionPrimitive: Self(
             rawValue: 23, displayName: "Construction Primitive", icon: "cube.fill",
-            category: "Primitives", codableString: "constructionPrimitive", isSelectableInUI: false,
+            category: "Primitives", codableString: "constructionPrimitive",
+            summary: "Precompiled analytic solid selected from the dedicated Primitives workspace.",
+            isSelectableInUI: false,
             parameterDefaults: [0, 1, 0.25]),
         .custom: customPlaceholder,
     ]

@@ -55,11 +55,11 @@ enum TiledRaymarchError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .markerMissing:
-            return "The tiled raymarcher template has no \(TiledRaymarchCompiler.marker) line. Verify the Generate Metal Embeds build phase."
+            return String(localized: "The tiled raymarcher template has no \(TiledRaymarchCompiler.marker) line. Verify the Generate Metal Embeds build phase.")
         case .missingSceneDE:
-            return "The function must define sceneDE(float3 p, constant float *params, int iterations, float time)."
+            return String(localized: "The function must define sceneDE(float3 p, constant float *params, int iterations, float time).")
         case .notASceneFunction:
-            return "The formula does not use the scene-function contract."
+            return String(localized: "The formula does not use the scene-function contract.")
         case .compileFailed(let log):
             return log
         case .kernelMissing:

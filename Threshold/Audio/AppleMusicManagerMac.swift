@@ -68,28 +68,28 @@ final class AppleMusicManager {
     var totalTimeString: String { "0:00" }
 
     func requestAuthorization() {
-        libraryErrorMessage = "Apple Music playback and library access aren't included in the macOS build. Use microphone input by default, or enable Music.app audio capture in Advanced."
+        libraryErrorMessage = String(localized: "Apple Music playback and library access aren't included in the macOS build. Use microphone input by default, or enable Music.app audio capture in Advanced.")
         notifyStateDidChange()
     }
 
     func refreshLibrary() async {
-        clearLibrary(reason: "Apple Music library browsing isn't included in the macOS build.")
+        clearLibrary(reason: String(localized: "Apple Music library browsing isn't included in the macOS build."))
     }
 
     func playSong(id: String) async {
-        libraryErrorMessage = "Apple Music playback isn't included in the macOS build."
+        libraryErrorMessage = String(localized: "Apple Music playback isn't included in the macOS build.")
         notifyStateDidChange()
     }
 
     func playlistTracks(id: String) async -> [LibrarySong] { [] }
 
     func playPlaylist(id: String, shuffle: Bool = false) async {
-        libraryErrorMessage = "Apple Music playback isn't included in the macOS build."
+        libraryErrorMessage = String(localized: "Apple Music playback isn't included in the macOS build.")
         notifyStateDidChange()
     }
 
     func playAlbum(id: String, shuffle: Bool = false) async {
-        libraryErrorMessage = "Apple Music playback isn't included in the macOS build."
+        libraryErrorMessage = String(localized: "Apple Music playback isn't included in the macOS build.")
         notifyStateDidChange()
     }
 
@@ -106,7 +106,7 @@ final class AppleMusicManager {
     func ensurePlaybackMonitoringIfAuthorized() {}
 
     func createPlaylist(name: String, songIDs: [String]) async -> String? {
-        libraryErrorMessage = "Creating Apple Music playlists isn't included in the macOS build."
+        libraryErrorMessage = String(localized: "Creating Apple Music playlists isn't included in the macOS build.")
         notifyStateDidChange()
         return nil
     }

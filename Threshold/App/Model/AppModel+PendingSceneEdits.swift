@@ -136,7 +136,7 @@ extension AppModel {
             pendingSceneEdits.backupIfNeeded()
             return true
         case .failed(let detail):
-            errorReporter.report(.preset(.saveFailed("Could not save \(edit.source.name): \(detail)")))
+            errorReporter.report(.preset(.saveFailed(String(localized: "Could not save \(edit.source.name): \(detail)"))))
             return false
         }
     }

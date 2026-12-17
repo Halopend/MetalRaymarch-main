@@ -29,12 +29,12 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
 
         var description: String {
             switch self {
-            case .metalLibraryUnavailable:       return "Metal shader library unavailable"
-            case .commandQueueCreationFailed:     return "Failed to create Metal command queue"
-            case .uniformBufferCreationFailed:    return "Failed to create uniform buffer"
-            case .depthStencilCreationFailed:     return "Failed to create depth stencil state"
-            case .meshBuildFailed(let msg):       return "Mesh build failed: \(msg)"
-            case .frameEncodingFailed(let msg):   return "Frame encoding failed: \(msg)"
+            case .metalLibraryUnavailable:       return String(localized: "Metal shader library unavailable")
+            case .commandQueueCreationFailed:     return String(localized: "Failed to create Metal command queue")
+            case .uniformBufferCreationFailed:    return String(localized: "Failed to create uniform buffer")
+            case .depthStencilCreationFailed:     return String(localized: "Failed to create depth stencil state")
+            case .meshBuildFailed(let msg):       return String(localized: "Mesh build failed: \(msg)")
+            case .frameEncodingFailed(let msg):   return String(localized: "Frame encoding failed: \(msg)")
             }
         }
     }
@@ -49,11 +49,11 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
         var description: String {
             switch self {
             case .compilationFailed(let key, let detail):
-                return "Pipeline compilation failed [\(key)]: \(detail)"
+                return String(localized: "Pipeline compilation failed [\(key)]: \(detail)")
             case .computeCompilationFailed(let key, let detail):
-                return "Compute pipeline failed [\(key)]: \(detail)"
+                return String(localized: "Compute pipeline failed [\(key)]: \(detail)")
             case .cacheEviction(let count):
-                return "Evicted \(count) stale pipeline(s) from cache"
+                return String(localized: "Evicted \(count) stale pipeline(s) from cache")
             }
         }
     }
@@ -72,19 +72,19 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
         var description: String {
             switch self {
             case .authFailed(let svc, let reason):
-                return "\(svc) auth failed: \(reason)"
+                return String(localized: "\(svc) auth failed: \(reason)")
             case .tokenRefreshFailed(let svc):
-                return "\(svc) token refresh failed — please re-authenticate"
+                return String(localized: "\(svc) token refresh failed — please re-authenticate")
             case .playbackFailed(let svc, let reason):
-                return "\(svc) playback failed: \(reason)"
+                return String(localized: "\(svc) playback failed: \(reason)")
             case .libraryLoadFailed(let svc, let reason):
-                return "\(svc) library load failed: \(reason)"
+                return String(localized: "\(svc) library load failed: \(reason)")
             case .microphoneAccessDenied:
-                return "Microphone access denied. Enable in Settings."
+                return String(localized: "Microphone access denied. Enable in Settings.")
             case .audioEngineStartFailed(let detail):
-                return "Audio engine start failed: \(detail)"
+                return String(localized: "Audio engine start failed: \(detail)")
             case .noServiceConnected:
-                return "No music service connected"
+                return String(localized: "No music service connected")
             }
         }
     }
@@ -101,12 +101,12 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
 
         var description: String {
             switch self {
-            case .saveFailed(let msg):      return "Preset save failed: \(msg)"
-            case .loadFailed(let msg):      return "Preset load failed: \(msg)"
-            case .importFailed(let msg):    return "Preset import failed: \(msg)"
-            case .exportFailed(let msg):    return "Preset export failed: \(msg)"
-            case .backupFailed(let msg):    return "Backup failed: \(msg)"
-            case .corruptedData(let msg):   return "Corrupted preset data: \(msg)"
+            case .saveFailed(let msg):      return String(localized: "Preset save failed: \(msg)")
+            case .loadFailed(let msg):      return String(localized: "Preset load failed: \(msg)")
+            case .importFailed(let msg):    return String(localized: "Preset import failed: \(msg)")
+            case .exportFailed(let msg):    return String(localized: "Preset export failed: \(msg)")
+            case .backupFailed(let msg):    return String(localized: "Backup failed: \(msg)")
+            case .corruptedData(let msg):   return String(localized: "Corrupted preset data: \(msg)")
             }
         }
     }
@@ -121,10 +121,10 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
 
         var description: String {
             switch self {
-            case .saveFailed(let msg):   return "Animation save failed: \(msg)"
-            case .loadFailed(let msg):   return "Animation load failed: \(msg)"
-            case .importFailed(let msg): return "Animation import failed: \(msg)"
-            case .exportFailed(let msg): return "Animation export failed: \(msg)"
+            case .saveFailed(let msg):   return String(localized: "Animation save failed: \(msg)")
+            case .loadFailed(let msg):   return String(localized: "Animation load failed: \(msg)")
+            case .importFailed(let msg): return String(localized: "Animation import failed: \(msg)")
+            case .exportFailed(let msg): return String(localized: "Animation export failed: \(msg)")
             }
         }
     }

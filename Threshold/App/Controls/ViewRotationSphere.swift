@@ -59,6 +59,14 @@ struct ViewRotationSphere: View {
     #endif
 
     var body: some View {
+        geometricContent.environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// Geometry and drag coordinates here are physical, so they stay
+    /// left-to-right in right-to-left languages while the layout around
+    /// them mirrors.
+    @ViewBuilder
+    private var geometricContent: some View {
         let rotation = appModel.controlStateStore.liveWorldRotation
         let angles = ViewRotationDrag.degrees(rotation)
         FocusedViewControl(isDragging: drag != nil) {

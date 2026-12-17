@@ -9,9 +9,7 @@ import SwiftUI
 
 enum DisplayFormat {
     static func minutesSeconds(_ seconds: Double) -> String {
-        guard seconds.isFinite, seconds > 0 else { return "0:00" }
-        let total = Int(seconds)
-        return String(format: "%d:%02d", total / 60, total % 60)
+        LocaleFormat.clock(seconds: seconds)
     }
 }
 
@@ -583,6 +581,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
                 sensitivityIndicator
                 VStack(spacing: 2) {
                     nativeSlider
+                        .environment(\.layoutDirection, .leftToRight)
                         .accessibilityHint(allowsZoom ? sensitivityHint : Text(""))
                     zoomRow
                     rangeBoundsRow
@@ -738,6 +737,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
                         .frame(width: 2)
                         .offset(x: max(0, (geometry.size.width - 2) * fraction))
                 }
+                .environment(\.layoutDirection, .leftToRight)
             }
         }
         .overlay {
@@ -1046,7 +1046,7 @@ struct EffectSliderRow: View {
     }
 
     private var formattedValue: String {
-        valueFormat?(value) ?? String(format: "%.2f", value)
+        valueFormat?(value) ?? String(format: "%.2f", locale: .current, value)
     }
 
     @ViewBuilder

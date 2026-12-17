@@ -1,0 +1,328 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Change ${applicationName} fractal to ${fractal}" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changer la fractale de ${applicationName} pour ${fractal}"
+          }
+        }
+      }
+    },
+    "Increase beat punch in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Increase beat punch in ${applicationName}",
+              "More ${applicationName} beat punch"
+            ]
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accentuer les battements dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "More ${applicationName} beat punch" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus de punch dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Next track in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Next track in ${applicationName}",
+              "Skip track in ${applicationName}"
+            ]
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Piste suivante dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Pause ${applicationName}" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettre ${applicationName} en pause"
+          }
+        }
+      }
+    },
+    "Pause music in ${applicationName}" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettre la musique en pause dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Pause the animation in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Pause the animation in ${applicationName}",
+              "Pause ${applicationName}"
+            ]
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mettre l’animation en pause dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Play music in ${applicationName}" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire la musique dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Play or pause music in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Play or pause music in ${applicationName}",
+              "Play music in ${applicationName}",
+              "Pause music in ${applicationName}"
+            ]
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lire ou mettre en pause la musique dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Play the animation in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Play the animation in ${applicationName}",
+              "Start ${applicationName} animation"
+            ]
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lancer l’animation dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Previous track in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Previous track in ${applicationName}"
+            ]
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Piste précédente dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Set ${applicationName} audio sensitivity to ${level}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Set ${applicationName} audio sensitivity to ${level}",
+              "Set audio sensitivity in ${applicationName}"
+            ]
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Régler la sensibilité audio de ${applicationName} à ${level}"
+          }
+        }
+      }
+    },
+    "Set audio sensitivity in ${applicationName}" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Régler la sensibilité audio dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Show ${applicationName} from above" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher ${applicationName} vu d’en haut"
+          }
+        }
+      }
+    },
+    "Skip track in ${applicationName}" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passer la piste dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Start ${applicationName} animation" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer l’animation de ${applicationName}"
+          }
+        }
+      }
+    },
+    "Switch ${applicationName} to ${fractal}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Switch ${applicationName} to ${fractal}",
+              "Change ${applicationName} fractal to ${fractal}",
+              "Switch fractal in ${applicationName}"
+            ]
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Passer ${applicationName} à ${fractal}"
+          }
+        }
+      }
+    },
+    "Switch fractal in ${applicationName}" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changer de fractale dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Toggle audio reactivity in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Toggle audio reactivity in ${applicationName}",
+              "Turn on ${applicationName} audio",
+              "Turn off ${applicationName} audio"
+            ]
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Basculer la réactivité au son dans ${applicationName}"
+          }
+        }
+      }
+    },
+    "Turn off ${applicationName} audio" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactiver le son de ${applicationName}"
+          }
+        }
+      }
+    },
+    "Turn on ${applicationName} audio" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activer le son de ${applicationName}"
+          }
+        }
+      }
+    },
+    "View ${applicationName} from above" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "View ${applicationName} from above",
+              "Show ${applicationName} from above"
+            ]
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voir ${applicationName} d’en haut"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

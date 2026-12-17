@@ -10,13 +10,7 @@ import SwiftUI
 /// Compact duration label ("12.3s" under a minute, "2m 5s" over) shared by the
 /// scene rows and the scene editor (was duplicated verbatim in both).
 fileprivate func formatDuration(_ duration: TimeInterval) -> String {
-    if duration < 60 {
-        return String(format: "%.1fs", duration)
-    } else {
-        let minutes = Int(duration) / 60
-        let seconds = Int(duration) % 60
-        return "\(minutes)m \(seconds)s"
-    }
+    LocaleFormat.compactDuration(duration)
 }
 
 fileprivate enum AnimationEditorLayout {
@@ -304,7 +298,7 @@ struct SceneListView: View {
                         Label("Create Playlist from Scenes", systemImage: AppIcons.musicNoteList)
                     }
                     if let status = playlistCreationStatus {
-                        Text(status)
+                        Text(status.localizedDisplay)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -315,7 +309,7 @@ struct SceneListView: View {
         }
         .listStyle(.plain)
         .alert("Create Playlist", isPresented: $showCreatePlaylist) {
-            Button("Create") { createPlaylistFromScenes(name: "Threshold Scenes") }
+            Button("Create") { createPlaylistFromScenes(name: String(localized: "Threshold Scenes")) }
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("Create an Apple Music playlist with \(scenesWithSongs.count) song(s) from your scenes?")
@@ -395,9 +389,9 @@ struct SceneListView: View {
         playlistCreationStatus = "Creating\u{2026}"
         Task {
             if let result = await appModel.musicService.createPlaylist(name: name, from: attachments) {
-                playlistCreationStatus = "Created \"\(result)\""
+                playlistCreationStatus = String(localized: "Created \"\(result)\"")
             } else {
-                playlistCreationStatus = "Failed to create playlist"
+                playlistCreationStatus = String(localized: "Failed to create playlist")
             }
             try? await Task.sleep(for: .seconds(4))
             playlistCreationStatus = nil
@@ -1219,7 +1213,7 @@ struct SceneEditorView: View {
     private var durationControlRow: some View {
         #if os(iOS)
         ParameterSlider(value: $defaultDuration, in: 0.5...10, step: 0.5,
-                        title: "New segment", display: String(format: "%.1fs", defaultDuration))
+                        title: "New segment", display: LocaleFormat.seconds(defaultDuration))
             .help("Duration assigned to each newly captured keyframe after the first")
         #else
         HStack(spacing: 10) {
@@ -1227,7 +1221,7 @@ struct SceneEditorView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ParameterSlider(value: $defaultDuration, in: 0.5...10.0, step: 0.5, title: "New segment",
-                            display: String(format: "%.1fs", defaultDuration), entry: .raw)
+                            display: LocaleFormat.seconds(defaultDuration), entry: .raw)
                 .frame(minWidth: 192, maxWidth: 262)
         }
         .frame(minHeight: AnimationEditorLayout.defaultRowHeight)
@@ -1238,14 +1232,14 @@ struct SceneEditorView: View {
     private func settingsSliderRow(label: String, value: Binding<Float>, range: ClosedRange<Float>, step: Float, format: String = "%.2f") -> some View {
         #if os(iOS)
         ParameterSlider(value: value, in: range, step: step, title: label,
-                        display: String(format: format, value.wrappedValue))
+                        display: String(format: format, locale: .current, value.wrappedValue))
         #else
         HStack(spacing: 10) {
-            Text(label)
+            Text(label.localizedDisplay)
                 .font(.caption)
                 .frame(width: AnimationEditorLayout.settingsLabelWidth, alignment: .leading)
             ParameterSlider(value: value, in: range, step: step, title: label,
-                            display: String(format: format, value.wrappedValue), entry: .raw,
+                            display: String(format: format, locale: .current, value.wrappedValue), entry: .raw,
                             valueWidth: AnimationEditorLayout.settingsValueWidth)
                 .frame(minWidth: AnimationEditorLayout.settingsSliderMinWidth + AnimationEditorLayout.settingsValueWidth + 8,
                        maxWidth: AnimationEditorLayout.settingsSliderMaxWidth + AnimationEditorLayout.settingsValueWidth + 8)
@@ -1257,14 +1251,14 @@ struct SceneEditorView: View {
     private func settingsSliderRow(label: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String = "%.2f", suffix: String = "") -> some View {
         #if os(iOS)
         ParameterSlider(value: value, in: range, step: step, title: label,
-                        display: "\(String(format: format, value.wrappedValue))\(suffix)")
+                        display: "\(String(format: format, locale: .current, value.wrappedValue))\(suffix)")
         #else
         HStack(spacing: 10) {
-            Text(label)
+            Text(label.localizedDisplay)
                 .font(.caption)
                 .frame(width: AnimationEditorLayout.settingsLabelWidth, alignment: .leading)
             ParameterSlider(value: value, in: range, step: step, title: label,
-                            display: "\(String(format: format, value.wrappedValue))\(suffix)", entry: .raw,
+                            display: "\(String(format: format, locale: .current, value.wrappedValue))\(suffix)", entry: .raw,
                             valueWidth: AnimationEditorLayout.settingsValueWidth)
                 .frame(minWidth: AnimationEditorLayout.settingsSliderMinWidth + AnimationEditorLayout.settingsValueWidth + 8,
                        maxWidth: AnimationEditorLayout.settingsSliderMaxWidth + AnimationEditorLayout.settingsValueWidth + 8)
@@ -1343,7 +1337,7 @@ struct SceneEditorView: View {
         var copy = scene.keyframes[index]
         copy = AnimationKeyframe(
             id: UUID(),
-            name: copy.name + " Copy",
+            name: String(localized: "\(copy.name) Copy"),
             duration: copy.duration,
             minDistance: copy.minDistance,
             foldingLimit: copy.foldingLimit,
@@ -1375,7 +1369,7 @@ struct SceneEditorView: View {
         guard !scene.keyframes.isEmpty else { return }
 
         // Snapshot current lighting/effects once, then apply to all keyframes.
-        let snapshot = AnimationKeyframe(from: appModel.renderSettings, name: "Lighting Snapshot", duration: 0)
+        let snapshot = AnimationKeyframe(from: appModel.renderSettings, name: String(localized: "Lighting Snapshot"), duration: 0)
 
         for index in scene.keyframes.indices {
             scene.keyframes[index].lightingMode = snapshot.lightingMode
@@ -1433,13 +1427,13 @@ struct KeyframeRowView: View {
             // Duration (except for first keyframe) — draggable
             if index > 0 {
                 let displayDuration = isDraggingDuration ? dragDuration : keyframe.duration
-                Text("\(String(format: "%.1f", displayDuration))s")
+                Text("\(String(format: "%.1f", locale: .current, displayDuration))s")
                     .font(.caption.monospacedDigit())
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(isDraggingDuration ? Color.blue.opacity(0.3) : Color.secondary.opacity(0.2)))
                     .accessibilityLabel("Segment duration")
-                    .accessibilityValue("\(String(format: "%.1f", displayDuration)) seconds")
+                    .accessibilityValue("\(String(format: "%.1f", locale: .current, displayDuration)) seconds")
                     .gesture(
                         DragGesture(minimumDistance: 4)
                             .onChanged { value in
@@ -1528,14 +1522,14 @@ struct KeyframeEditorView: View {
                             .frame(height: AnimationEditorLayout.keyframeSheetControlRowHeight)
                             #if os(iOS)
                             ParameterSlider(value: $keyframe.duration, in: 0...30, step: 0.1,
-                                            title: "Duration", display: String(format: "%.1fs", keyframe.duration))
+                                            title: "Duration", display: LocaleFormat.seconds(keyframe.duration))
                             #else
                             HStack {
                                 Text("Duration").font(.caption).foregroundStyle(.secondary)
                                 Spacer()
                                 ParameterSlider(value: $keyframe.duration, in: 0.0...30.0, step: 0.1,
                                                 title: "Duration",
-                                                display: String(format: "%.1fs", keyframe.duration),
+                                                display: LocaleFormat.seconds(keyframe.duration),
                                                 entry: .raw, valueWidth: 46)
                                     .frame(maxWidth: 224)
                             }
@@ -1580,12 +1574,12 @@ struct KeyframeEditorView: View {
                             summarySection("Visual Effects") {
                                 optionalEffectRow("Lighting Mode", value: keyframe.lightingMode?.displayName)
                                 optionalEffectRow("Lighting Preset", value: keyframe.lightingPreset?.displayName)
-                                optionalEffectRow("Glow", effect: keyframe.glowEffect, describe: { "intensity \(String(format: "%.2f", $0.intensity))" })
-                                optionalEffectRow("Bloom", effect: keyframe.bloomEffect, describe: { "strength \(String(format: "%.2f", $0.strength))" })
-                                optionalEffectRow("Fog", effect: keyframe.fogEffect, describe: { "intensity \(String(format: "%.2f", $0.intensity))" })
-                                optionalEffectRow("Hue Rotation", effect: keyframe.hueRotationEffect, describe: { "speed \(String(format: "%.2f", $0.speed))" })
-                                optionalEffectRow("Pulse", effect: keyframe.pulseEffect, describe: { "speed \(String(format: "%.2f", $0.speed))" })
-                                optionalEffectRow("Gradient Cycle", effect: keyframe.gradientCycleEffect, describe: { "speed \(String(format: "%.2f", $0.speed))" })
+                                optionalEffectRow("Glow", effect: keyframe.glowEffect, describe: { String(localized: "intensity \(String(format: "%.2f", locale: .current, $0.intensity))") })
+                                optionalEffectRow("Bloom", effect: keyframe.bloomEffect, describe: { String(localized: "strength \(String(format: "%.2f", locale: .current, $0.strength))") })
+                                optionalEffectRow("Fog", effect: keyframe.fogEffect, describe: { String(localized: "intensity \(String(format: "%.2f", locale: .current, $0.intensity))") })
+                                optionalEffectRow("Hue Rotation", effect: keyframe.hueRotationEffect, describe: { String(localized: "speed \(String(format: "%.2f", locale: .current, $0.speed))") })
+                                optionalEffectRow("Pulse", effect: keyframe.pulseEffect, describe: { String(localized: "speed \(String(format: "%.2f", locale: .current, $0.speed))") })
+                                optionalEffectRow("Gradient Cycle", effect: keyframe.gradientCycleEffect, describe: { String(localized: "speed \(String(format: "%.2f", locale: .current, $0.speed))") })
                             }
                         }
                         
@@ -1625,7 +1619,7 @@ struct KeyframeEditorView: View {
                             summarySection("Formula Parameters") {
                                 ForEach(Array(vals.enumerated()), id: \.offset) { i, val in
                                     if val != 0 {
-                                        summaryRow("Param \(i)", value: val)
+                                        summaryRow(String(localized: "Param \(i)"), value: val)
                                     }
                                 }
                             }
@@ -1752,9 +1746,9 @@ struct KeyframeEditorView: View {
     
     private func summaryRow(_ label: String, value: Float, format: String = "%.3f") -> some View {
         HStack {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label.localizedDisplay).font(.caption).foregroundStyle(.secondary)
             Spacer()
-            Text(String(format: format, value))
+            Text(String(format: format, locale: .current, value))
                 .font(.caption.monospacedDigit())
         }
         .frame(height: AnimationEditorLayout.keyframeSheetRowHeight)
@@ -1762,7 +1756,7 @@ struct KeyframeEditorView: View {
     
     private func summaryRow(_ label: String, text: String) -> some View {
         HStack {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label.localizedDisplay).font(.caption).foregroundStyle(.secondary)
             Spacer()
             Text(text)
                 .font(.caption.monospacedDigit())
@@ -1803,7 +1797,7 @@ struct KeyframeEditorView: View {
                                    range: ClosedRange<Float>, step: Float? = nil, format: String = "%.3f") -> some View {
         #if os(iOS)
         ParameterSlider(value: value, in: range, step: step, title: label,
-                        display: String(format: format, value.wrappedValue), icon: icon)
+                        display: String(format: format, locale: .current, value.wrappedValue), icon: icon)
             .padding(.horizontal, AnimationEditorLayout.keyframeSheetHorizontalPadding)
         #else
         HStack(spacing: 8) {
@@ -1811,12 +1805,12 @@ struct KeyframeEditorView: View {
                 .font(.caption)
                 .foregroundStyle(.primary)
                 .frame(width: 18)
-            Text(label)
+            Text(label.localizedDisplay)
                 .font(.subheadline)
                 .frame(width: 72, alignment: .leading)
                 .lineLimit(1)
             ParameterSlider(value: value, in: range, step: step, title: label,
-                            display: String(format: format, value.wrappedValue), entry: .raw,
+                            display: String(format: format, locale: .current, value.wrappedValue), entry: .raw,
                             valueWidth: 54)
         }
         .frame(height: 36)
@@ -1826,7 +1820,7 @@ struct KeyframeEditorView: View {
     
     private func sectionHeader(_ title: String) -> some View {
         HStack {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+            Text(title.localizedDisplay).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
             Spacer()
         }
         .padding(.horizontal, AnimationEditorLayout.keyframeSheetHorizontalPadding)

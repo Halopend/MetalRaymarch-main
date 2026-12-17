@@ -23,7 +23,7 @@ struct SavedTransformGroup: Codable, Identifiable, Equatable {
             name = "Mandelbox Recurrence"
         } else {
             let sequence = members.map(\.kind.displayName).joined(separator: " + ")
-            name = sequence.count <= 32 ? sequence : "\(stack[start].kind.displayName) Group"
+            name = sequence.count <= 32 ? sequence : String(localized: "\(stack[start].kind.displayName) Group")
         }
     }
 
@@ -32,11 +32,11 @@ struct SavedTransformGroup: Codable, Identifiable, Equatable {
 
     func insertionIssue(stackCount: Int, allows: (SpaceWarpOpValue) -> Bool) -> String? {
         guard !steps.isEmpty, steps.allSatisfy({ SpaceWarpKind(rawValue: $0.type) != nil && allows($0) }) else {
-            return "This group contains an unavailable transformation."
+            return String(localized: "This group contains an unavailable transformation.")
         }
         let available = max(0, Int(kMaxSpaceWarpOps) - stackCount)
         guard steps.count <= available else {
-            return steps.count == 1 ? "Needs one free slot." : "Needs \(steps.count) slots. \(available) available."
+            return steps.count == 1 ? String(localized: "Needs one free slot.") : String(localized: "Needs \(steps.count) slots. \(available) available.")
         }
         return nil
     }

@@ -47,7 +47,7 @@ extension AppModel {
 
         guard let format = ThresholdExportFormat(fileExtension: url.pathExtension) else {
             externalImportLoadingFileName = nil
-            errorReporter.report(.preset(.importFailed("Unsupported Threshold file: \(url.lastPathComponent).")))
+            errorReporter.report(.preset(.importFailed(String(localized: "Unsupported Threshold file: \(url.lastPathComponent)."))))
             return
         }
 
@@ -166,9 +166,9 @@ extension AppModel {
             let detail = result.failureDescription.map { ": \($0)" } ?? ""
             switch format.category {
             case .animation:
-                errorReporter.report(.animation(.importFailed("Could not read \(fileName)\(detail)")))
+                errorReporter.report(.animation(.importFailed(String(localized: "Could not read \(fileName)\(detail)"))))
             case .preset, .formula:
-                errorReporter.report(.preset(.importFailed("Could not read \(fileName)\(detail)")))
+                errorReporter.report(.preset(.importFailed(String(localized: "Could not read \(fileName)\(detail)"))))
             }
             return
         }
@@ -189,7 +189,7 @@ extension AppModel {
 
         case .animation(let scene):
             guard animationManager != nil else {
-                errorReporter.report(.animation(.importFailed("Animation manager is unavailable.")))
+                errorReporter.report(.animation(.importFailed(String(localized: "Animation manager is unavailable."))))
                 return
             }
             pendingExternalImport = ExternalFileImportRequest(
@@ -233,7 +233,7 @@ extension AppModel {
 
         case .animation(let scene):
             guard animationManager != nil else {
-                errorReporter.report(.animation(.importFailed("Animation manager is unavailable.")))
+                errorReporter.report(.animation(.importFailed(String(localized: "Animation manager is unavailable."))))
                 return
             }
             openManagedAnimationScene(scene)

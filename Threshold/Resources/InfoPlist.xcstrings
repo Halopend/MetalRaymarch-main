@@ -1,0 +1,157 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "App name; not translated",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Threshold"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "CFBundleName" : {
+      "comment" : "App name; not translated",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Threshold"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "NSAppIntentsUsageDescription" : {
+      "comment" : "Explains App Intents / Siri support",
+      "extractionState" : "stale",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Threshold utilise App Intents pour offrir des commandes Siri : lecture et pause des animations, intensité de l’éclairage, tempo et amortissement, réglages selon l’ambiance et effets de transformation de l’espace."
+          }
+        }
+      }
+    },
+    "NSAppleMusicUsageDescription" : {
+      "comment" : "Permission prompt for Apple Music access",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Threshold uses Apple Music to let you browse your library, select songs and playlists, and drive audio-reactive visuals."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Threshold utilise Apple Music pour vous permettre de parcourir votre bibliothèque, de choisir des chansons et des listes de lecture, et d’animer les visuels réactifs au son."
+          }
+        }
+      }
+    },
+    "NSHandsTrackingUsageDescription" : {
+      "comment" : "Permission prompt for hand tracking (visionOS)",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le suivi des mains sert à interagir avec certains paramètres."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "Permission prompt for microphone access",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Threshold uses the microphone for real-time audio-reactive fractal visualization."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Threshold analyse le son capté par le microphone pour créer des visualisations fractales réactives à la musique, en temps réel."
+          }
+        }
+      }
+    },
+    "NSWorldSensingUsageDescription" : {
+      "comment" : "Permission prompt for world sensing (visionOS)",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette app utilise la détection de l’environnement pour suivre les gestes des mains qui contrôlent la visualisation fractale."
+          }
+        }
+      }
+    },
+    "Threshold Animation" : {
+      "comment" : "Document type name",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animation Threshold"
+          }
+        }
+      }
+    },
+    "Threshold Custom Formula" : {
+      "comment" : "Document type name",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Formule personnalisée Threshold"
+          }
+        }
+      }
+    },
+    "Threshold Fractal Scene" : {
+      "comment" : "Document type name",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scène fractale Threshold"
+          }
+        }
+      }
+    },
+    "Threshold Music Preset" : {
+      "comment" : "Document type name",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préréglage musical Threshold"
+          }
+        }
+      }
+    },
+    "Threshold Music Video Animation" : {
+      "comment" : "Document type name",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animation de vidéoclip Threshold"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

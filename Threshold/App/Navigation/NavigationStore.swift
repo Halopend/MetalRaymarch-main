@@ -87,14 +87,14 @@ enum AppRoute: Codable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .explore(let section): return section.rawValue
+        case .explore(let section): return section.rawValue.localizedDisplay
         case .input(let section): return section.canonical.title
         case .shape(let section): return section == .performance ? String(localized: "Tuning") : section.title
         case .look(let section): return section.title
-        case .quality(let section): return section.rawValue
+        case .quality(let section): return section.rawValue.localizedDisplay
         case .quickToggles: return String(localized: "Shortcut")
         case .gestures: return String(localized: "Gestures")
-        case .settings(let section): return section.rawValue
+        case .settings(let section): return section.rawValue.localizedDisplay
         case .animationLibrary: return String(localized: "Animation Library")
         }
     }

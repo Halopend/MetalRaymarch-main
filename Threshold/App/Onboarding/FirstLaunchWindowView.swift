@@ -148,10 +148,10 @@ struct FirstLaunchWindowView: View {
 
     private var onboardingStepLabel: String {
         switch currentPage {
-        case 0: "Overview"
-        case 1: "Safety"
-        case 2: "Controls"
-        default: "Setup"
+        case 0: String(localized: "Overview")
+        case 1: String(localized: "Safety")
+        case 2: String(localized: "Controls")
+        default: String(localized: "Setup")
         }
     }
 
@@ -545,11 +545,11 @@ struct FirstLaunchWindowView: View {
     private func fileFormatDescription(for format: ThresholdExportFormat) -> String {
         switch format {
         case .scenePreset:
-            return "A JSON scene document with render settings and optional audio mappings. It can also include a custom Metal distance estimator in its embeddedFormula field, keeping the scene and the formula that defines its geometry together in one shareable file."
+            return String(localized: "A JSON scene document with render settings and optional audio mappings. It can also include a custom Metal distance estimator in its embeddedFormula field, keeping the scene and the formula that defines its geometry together in one shareable file.")
         case .animationScene:
-            return "A JSON animation scene containing its keyframe sequence and the scene state needed to load and play it in Threshold."
+            return String(localized: "A JSON animation scene containing its keyframe sequence and the scene state needed to load and play it in Threshold.")
         case .customFormula:
-            return "A versioned JSON container for a standalone custom Metal formula or effect. It carries the Metal source and formula metadata so it can be imported and reused in Threshold."
+            return String(localized: "A versioned JSON container for a standalone custom Metal formula or effect. It carries the Metal source and formula metadata so it can be imported and reused in Threshold.")
         }
     }
 
@@ -570,7 +570,7 @@ struct FirstLaunchWindowView: View {
                     .frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(style.title)
+                        Text(style.title.localizedDisplay)
                             .font(.subheadline.weight(.semibold))
                         if style.mode.requiresBothHands {
                             Text("Two hands")
@@ -581,7 +581,7 @@ struct FirstLaunchWindowView: View {
                                 .background(Capsule().fill(Color.secondary.opacity(0.15)))
                         }
                     }
-                    Text(style.subtitle)
+                    Text(style.subtitle.localizedDisplay)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -606,24 +606,24 @@ struct FirstLaunchWindowView: View {
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(style.title)
-        .accessibilityHint(style.subtitle)
+        .accessibilityLabel(style.title.localizedDisplay)
+        .accessibilityHint(style.subtitle.localizedDisplay)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var viewportNavigationOnboardingDetail: String {
 #if os(iOS)
-        "Explore the scene directly in the viewport."
+        String(localized: "Explore the scene directly in the viewport.")
 #else
-        "Drag to orbit, right-drag to pan, scroll to zoom, or use WASD to move through the fractal."
+        String(localized: "Drag to orbit, right-drag to pan, scroll to zoom, or use WASD to move through the fractal.")
 #endif
     }
 
     private var phoneControlsOnboardingDetail: String {
 #if os(iOS)
-        "Tap Controls to tune the scene."
+        String(localized: "Tap Controls to tune the scene.")
 #else
-        "Use the labeled Controls button over the renderer to open the creative workspace."
+        String(localized: "Use the labeled Controls button over the renderer to open the creative workspace.")
 #endif
     }
 
@@ -632,8 +632,8 @@ struct FirstLaunchWindowView: View {
     private var movementTutorialVideoPlayer: some View {
         OnboardingTutorialVideoView(
             clip: .movementAndScale,
-            missingTitle: "Movement tutorial video",
-            missingDetail: "Add movement_and_scale.mp4 to Resources/OnboardingVideos to show the hand movement walkthrough here."
+            missingTitle: String(localized: "Movement tutorial video"),
+            missingDetail: String(localized: "Add movement_and_scale.mp4 to Resources/OnboardingVideos to show the hand movement walkthrough here.")
         )
     }
 
@@ -727,9 +727,9 @@ struct OnboardingPageShell<Primary: View, Detail: View>: View {
                 .frame(width: 52, height: 52)
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(title)
+                    Text(title.localizedDisplay)
                         .font(.title.weight(.bold))
-                    Text(subtitle)
+                    Text(subtitle.localizedDisplay)
                         .font(.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -767,9 +767,9 @@ private struct IntroTipRow: View {
             .frame(width: 28, height: 28)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(title.localizedDisplay)
                     .font(.subheadline.weight(.semibold))
-                Text(detail)
+                Text(detail.localizedDisplay)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

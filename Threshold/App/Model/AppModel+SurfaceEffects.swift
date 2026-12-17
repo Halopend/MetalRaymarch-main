@@ -51,7 +51,7 @@ extension AppModel {
             case .invalid(let error), .compileFailed(let error):
                 errorReporter.report(.preset(.importFailed(error.localizedDescription)))
             default:
-                errorReporter.report(.preset(.importFailed("Surface effect saved. Open the renderer to apply it.")))
+                errorReporter.report(.preset(.importFailed(String(localized: "Surface effect saved. Open the renderer to apply it."))))
             }
         }
     }
@@ -59,5 +59,5 @@ extension AppModel {
 
 private enum SurfaceEffectError: LocalizedError {
     case wrongKind
-    var errorDescription: String? { "Expected a surface effect." }
+    var errorDescription: String? { String(localized: "Expected a surface effect.") }
 }

@@ -27,9 +27,9 @@ enum MusicCueSceneSource: String, CaseIterable, Identifiable, Hashable, Sendable
 
     var shortDisplayName: String {
         switch self {
-        case .configuredGroup: return "Group"
-        case .animationLibrary: return "Animations"
-        case .staticSceneLibrary: return "Static Scenes"
+        case .configuredGroup: return String(localized: "Group")
+        case .animationLibrary: return String(localized: "Animations")
+        case .staticSceneLibrary: return String(localized: "Static Scenes")
         }
     }
 
@@ -43,9 +43,9 @@ enum MusicCueSceneSource: String, CaseIterable, Identifiable, Hashable, Sendable
 
     var detail: String {
         switch self {
-        case .configuredGroup: return "Only the scenes you select below"
-        case .animationLibrary: return "Every keyframed animation"
-        case .staticSceneLibrary: return "Every saved static scene"
+        case .configuredGroup: return String(localized: "Only the scenes you select below")
+        case .animationLibrary: return String(localized: "Every keyframed animation")
+        case .staticSceneLibrary: return String(localized: "Every saved static scene")
         }
     }
 }
@@ -78,11 +78,11 @@ enum MusicCueSceneTraversalMode: String, CaseIterable, Identifiable, Hashable, S
     var detail: String {
         switch self {
         case .ordered:
-            return "Move through the pool's stable order"
+            return String(localized: "Move through the pool's stable order")
         case .shuffleBag:
-            return "Visit each available scene before repeating"
+            return String(localized: "Visit each available scene before repeating")
         case .random:
-            return "Choose freely, without an immediate repeat"
+            return String(localized: "Choose freely, without an immediate repeat")
         }
     }
 }

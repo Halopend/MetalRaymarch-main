@@ -42,7 +42,7 @@ private struct SceneNavigationFeedbackCard: View {
         HStack(spacing: 10) {
             navigationButton(
                 systemImage: "chevron.left",
-                accessibilityLabel: "Previous scene",
+                accessibilityLabel: String(localized: "Previous scene"),
                 focus: .previous,
                 action: onPrevious
             )
@@ -78,7 +78,7 @@ private struct SceneNavigationFeedbackCard: View {
 
             navigationButton(
                 systemImage: "chevron.right",
-                accessibilityLabel: "Next scene",
+                accessibilityLabel: String(localized: "Next scene"),
                 focus: .next,
                 action: onNext
             )
@@ -327,15 +327,15 @@ private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
                 guard let feedback = appModel.sceneNavigationFeedback else { return }
                 do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
                 guard appModel.sceneNavigationFeedback?.id == feedback.id else { return }
-                PlatformAccessibilityAdapter.announce("Scene loaded: \(feedback.sceneName)")
+                PlatformAccessibilityAdapter.announce(String(localized: "Scene loaded: \(feedback.sceneName)"))
             }
     }
 
     private static var previewInstruction: String {
         #if os(macOS)
-        return "Right-click to import or discard"
+        return String(localized: "Right-click to import or discard")
         #else
-        return "Long-press to import or discard"
+        return String(localized: "Long-press to import or discard")
         #endif
     }
 

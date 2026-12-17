@@ -299,7 +299,7 @@ struct ContentView: View {
         QualityGoalPreference(rawValue: qualityGoalPreferenceRaw) ?? .simplified
     }
 
-    var effectiveDirectBudgetLabel: String { "Detail Budget" }
+    var effectiveDirectBudgetLabel: String { String(localized: "Detail Budget") }
 
 #if DEBUG
     @State var isBenchmarking = false
@@ -331,7 +331,7 @@ struct ContentView: View {
 
 
                 if let saveConfirmationMessage {
-                    Label(saveConfirmationMessage, systemImage: AppIcons.checkmarkCircleFill)
+                    Label(saveConfirmationMessage.localizedDisplay, systemImage: AppIcons.checkmarkCircleFill)
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 14)
@@ -339,7 +339,7 @@ struct ContentView: View {
                         .background(.ultraThinMaterial, in: Capsule())
                         .overlay(Capsule().strokeBorder(Color.green.opacity(0.45), lineWidth: 1))
                         .transition(.move(edge: .top).combined(with: .opacity))
-                        .accessibilityLabel(saveConfirmationMessage)
+                        .accessibilityLabel(saveConfirmationMessage.localizedDisplay)
                 }
             }
             .padding(.top, 8)
@@ -709,7 +709,7 @@ struct ContentView: View {
             appModel.rememberActiveResetPresetFromCurrent()
         }
         cache.loadFromSettings()
-        showSaveConfirmation("Reset point updated")
+        showSaveConfirmation(String(localized: "Reset point updated"))
     }
 
     func openNewSceneEditor() {
@@ -811,7 +811,7 @@ struct ContentView: View {
                                 .foregroundStyle(color)
                         }
                         .frame(width: 44, height: 44)
-                        Text(label)
+                        Text(label.localizedDisplay)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -1741,7 +1741,7 @@ struct ContentView: View {
                         .font(.system(size: IconSize.medium, weight: .semibold))
                         .frame(width: 18)
 
-                    Text(title)
+                    Text(title.localizedDisplay)
                         .font(.footnote.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)

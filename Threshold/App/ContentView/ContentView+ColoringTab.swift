@@ -27,7 +27,7 @@ extension ContentView {
             if currentRoute == .look(.color) {
                 Picker("Color Controls", selection: $navigation.colorPanel) {
                     ForEach(NavigationStore.ColorPanel.allCases, id: \.self) { panel in
-                        Text(panel.rawValue).tag(panel)
+                        Text(panel.rawValue.localizedDisplay).tag(panel)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -300,12 +300,12 @@ extension ContentView {
 
     private func mappingModeDescription(_ mode: ColorMappingMode) -> String {
         switch mode {
-        case .orbitTrap:  return "Distance to orbit trap"
-        case .iterations: return "Normalized iteration count"
-        case .zDepth:     return "Camera depth"
-        case .angle:      return "Polar trap angle"
-        case .normal:     return "Surface normal"
-        case .blended:    return "Trap + iteration mix"
+        case .orbitTrap:  return String(localized: "Distance to orbit trap")
+        case .iterations: return String(localized: "Normalized iteration count")
+        case .zDepth:     return String(localized: "Camera depth")
+        case .angle:      return String(localized: "Polar trap angle")
+        case .normal:     return String(localized: "Surface normal")
+        case .blended:    return String(localized: "Trap + iteration mix")
         }
     }
 
@@ -348,7 +348,7 @@ extension ContentView {
                 CatalogSliderRow(spec: ControlCatalog.aoStrength, cache: cache, label: "Ambient Occlusion", icon: "circle.lefthalf.striped.horizontal"),
                 CatalogSliderRow(spec: ControlCatalog.tonemapStrength, cache: cache, label: "Filmic Tonemap", icon: "camera.aperture"),
                 CatalogSliderRow(spec: ControlCatalog.vignetteStrength, cache: cache, label: "Vignette",
-                    valueFormat: { $0 <= 0.001 ? "Off" : String(format: "%.2f", $0) })
+                    valueFormat: { $0 <= 0.001 ? String(localized: "Off") : String(format: "%.2f", locale: .current, $0) })
             ])
             .moduleCard(.purple)
         }
@@ -366,7 +366,7 @@ extension ContentView {
                     Spacer()
                     Picker("Filter", selection: outputFilterBinding) {
                         ForEach(OutputFilter.allCases) { filter in
-                            Text(filter.rawValue).tag(filter)
+                            Text(filter.rawValue.localizedDisplay).tag(filter)
                         }
                     }
                     .labelsHidden()
@@ -601,7 +601,7 @@ extension ContentView {
             Spacer()
             Menu("Fill") {
                 ForEach(ConvolutionEffect.KernelPreset.allCases) { preset in
-                    Button(preset.rawValue) {
+                    Button(preset.rawValue.localizedDisplay) {
                         editConvolution { $0.applyPreset(preset, seed: UInt64.random(in: 1...UInt64.max)) }
                     }
                 }

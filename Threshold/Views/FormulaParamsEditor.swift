@@ -125,7 +125,7 @@ struct FormulaParamsEditor: View {
                     .help("Reset to defaults")
                 }
 
-                Text(desc.description)
+                Text(cache.fractalType.summary)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .lineLimit(2)
@@ -134,7 +134,7 @@ struct FormulaParamsEditor: View {
                 ForEach(editorSections) { section in
                     VStack(alignment: .leading, spacing: 6) {
                         if let title = section.title, section.groups.count != 1 || section.groups.first?.triplet == nil {
-                            Text(title)
+                            Text(title.localizedDisplay)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 6)
@@ -244,7 +244,7 @@ private struct ParameterNodeRow: View {
             let boolNode = node
             HStack(spacing: 8) {
                 Image(systemName: boolNode.icon).font(.caption).frame(width: 16)
-                Text(boolNode.name)
+                Text(boolNode.name.localizedDisplay)
                     .font(.subheadline)
                     .frame(width: 135, alignment: .leading)
                     .lineLimit(1)
@@ -375,7 +375,7 @@ private struct ParameterNodeRow: View {
                             .foregroundStyle(currentGestureSlot != nil ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                             .frame(width: 20)
                     }
-                    .help(currentGestureSlot.map { "\($0.hand.displayName) \($0.finger.displayName)" } ?? "Assign hand gesture")
+                    .help(currentGestureSlot.map { "\($0.hand.displayName) \($0.finger.displayName)" } ?? String(localized: "Assign hand gesture"))
                 }
 
             }
@@ -404,7 +404,7 @@ private struct ParameterNodeRow: View {
 
                   ParameterSlider(value: sensitivitySliderPosition,
                       in: 0...1, title: "Sensitivity",
-                      display: String(format: "%.1fx", sensitivityValue),
+                      display: String(format: "%.1fx", locale: .current, sensitivityValue),
                       // The track is log-spaced: 0 -> 0.1x, 0.5 -> 1x, 1 -> 10x.
                       entry: .custom(toEntry: { pow(10, $0 * 2 - 1) },
                                      fromEntry: { $0 > 0 ? (log10($0) + 1) / 2 : 0 }),
@@ -672,7 +672,7 @@ private struct TripletRow: View {
                             get: { tripletGain },
                             set: { setTripletGain($0) }
                         ),
-                        in: 0...2, title: "Gain", display: String(format: "%.2f", tripletGain),
+                        in: 0...2, title: "Gain", display: String(format: "%.2f", locale: .current, tripletGain),
                         icon: AppIcons.waveformCircleFill, valueWidth: 32
                     )
                     .tint(.pink)

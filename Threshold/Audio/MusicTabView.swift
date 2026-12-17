@@ -495,7 +495,7 @@ struct MusicTabContent: View {
                 Text(preset.name)
                     .font(.caption.bold())
                     .lineLimit(1)
-                Text("\(preset.mappings.count) mapping\(preset.mappings.count == 1 ? "" : "s")")
+                Text("\(preset.mappings.count) mappings")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -602,7 +602,7 @@ struct MusicTabContent: View {
                     cache.push(\.fractalAudioDamping, value: v)
                 }
             ), range: 0...1,
-               display: "\(Int((cache.audioReactive.fractalAudioDamping * 100).rounded()))%",
+               display: Double(cache.audioReactive.fractalAudioDamping).formatted(.percent.precision(.fractionLength(0))),
                entry: .custom(
                    toEntry: { Double(AudioReactiveConfig.damping(fromSliderPosition: Float($0))) * 100 },
                    fromEntry: { Double(AudioReactiveConfig.sliderPosition(fromDamping: Float($0 / 100))) },
@@ -1396,7 +1396,7 @@ struct MusicTabContent: View {
                                         applyPreset(preset)
                                     } label: {
                                         HStack(spacing: 8) {
-                                            Label(preset.rawValue, systemImage: preset.icon)
+                                            Label(preset.rawValue.localizedDisplay, systemImage: preset.icon)
                                             if preset.hasFlashingRisk {
                                                 FlashingLightIndicator()
                                             }
@@ -1659,7 +1659,7 @@ struct MusicTabContent: View {
                         value: transformControlBinding(for: assignment, field: field.field),
                         range: field.range,
                         enabled: .constant(true), onChanged: {}, showToggle: false,
-                        valueFormat: { String(format: "%.2f", $0) })
+                        valueFormat: { String(format: "%.2f", locale: .current, $0) })
                     Toggle("Audio", isOn: transformMappingBinding(for: assignment, field: field.field))
                         .toggleStyle(.button)
                         .controlSize(.small)
@@ -1870,12 +1870,12 @@ struct MusicTabContent: View {
                            entry: ParameterValueEntry? = .percent) -> some View {
         #if os(iOS)
         ParameterSlider(value: value, in: range, title: label,
-                        display: display ?? "\(Int(value.wrappedValue * 100))%",
+                        display: display ?? (Double(Int(value.wrappedValue * 100)) / 100).formatted(.percent.precision(.fractionLength(0))),
                         showsFlashingWarning: showsFlashingWarning, entry: entry)
         #else
         HStack {
             HStack(spacing: 6) {
-                Text(label)
+                Text(label.localizedDisplay)
                     .font(.caption)
                 if showsFlashingWarning {
                     FlashingLightIndicator()
@@ -1884,7 +1884,7 @@ struct MusicTabContent: View {
             }
             .frame(width: 96, alignment: .leading)
             ParameterSlider(value: value, in: range, title: label,
-                            display: display ?? "\(Int(value.wrappedValue * 100))%", entry: entry)
+                            display: display ?? (Double(Int(value.wrappedValue * 100)) / 100).formatted(.percent.precision(.fractionLength(0))), entry: entry)
         }
         #endif
     }
@@ -1901,7 +1901,7 @@ struct MusicTabContent: View {
                 }
             }
             .frame(height: 50)
-            Text(label)
+            Text(label.localizedDisplay)
                 .font(.system(size: 9))
                 .foregroundStyle(.secondary)
         }
@@ -2137,7 +2137,7 @@ private struct VisualizationAddPopover: View {
                         }
 
                         if !formulaTargets.isEmpty {
-                            disclosure(title: "\(fractalType.displayName) Params",
+                            disclosure(title: String(localized: "\(fractalType.displayName) Params"),
                                        systemImage: AppIcons.function,
                                        targets: formulaTargets)
                         }
@@ -2160,7 +2160,7 @@ private struct VisualizationAddPopover: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Label(title, systemImage: systemImage)
+                    Label(title.localizedDisplay, systemImage: systemImage)
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.primary)
                     Spacer()

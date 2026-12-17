@@ -54,7 +54,7 @@ final class FormulaEditorModel {
     // MARK: - Draft state (observable)
 
     var effectKind: EffectKind { loadedDefinition?.effectKind ?? .fractal }
-    var studioTitle: String { effectKind == .surface ? "Surface Effect Studio" : "Metal DE Studio" }
+    var studioTitle: String { effectKind == .surface ? String(localized: "Surface Effect Studio") : String(localized: "Metal DE Studio") }
     private(set) var formulaID: String
     private(set) var name: String
     private(set) var source: String
@@ -111,7 +111,7 @@ final class FormulaEditorModel {
         self.compileHandler = compileHandler
         self.definitionChangedHandler = definitionChangedHandler
         self.formulaID = "user.\(UUID().uuidString.lowercased())"
-        self.name = "New Formula"
+        self.name = String(localized: "New Formula")
         self.source = Self.newFormulaTemplate
         refreshParse()
     }
@@ -183,7 +183,7 @@ final class FormulaEditorModel {
         if effectKind == .surface {
             var draft = BundledSurfaceEffects.simple
             draft.id = "user.surface.\(UUID().uuidString.lowercased())"
-            draft.name = "New Surface Effect"
+            draft.name = String(localized: "New Surface Effect")
             load(draft)
             activate()
             return
@@ -191,7 +191,7 @@ final class FormulaEditorModel {
         loadedDefinition = nil
         setAutomaticallyCompilesEdits(true)
         formulaID = "user.\(UUID().uuidString.lowercased())"
-        name = "New Formula"
+        name = String(localized: "New Formula")
         source = Self.newFormulaTemplate
         savedEntry = nil
         isDirty = false
@@ -306,7 +306,7 @@ final class FormulaEditorModel {
             schemaVersion: EmbeddedFormula.currentSchemaVersion,
             kind: .fractal,
             id: "user.\(UUID().uuidString.lowercased())",
-            name: "New Scene Function",
+            name: String(localized: "New Scene Function"),
             category: "My Formulas",
             functionStem: EmbeddedFormula.sceneFunctionName,
             metalSource: Self.newSceneFunctionTemplate,
@@ -589,7 +589,7 @@ final class FormulaEditorModel {
             try save()
             return true
         } catch {
-            saveErrorMessage = "Couldn't save formula: \(error.localizedDescription)"
+            saveErrorMessage = String(localized: "Couldn't save formula: \(error.localizedDescription)")
             return false
         }
     }

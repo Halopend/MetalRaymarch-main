@@ -251,13 +251,13 @@ enum MixedContainment: String, CaseIterable, Identifiable {
     var help: String {
         switch self {
         case .bounded:
-            return "Clip the fractal to a chosen shape to give it a clear outer edge."
+            return String(localized: "Clip the fractal to a chosen shape to give it a clear outer edge.")
         case .space:
-            return "Fit the fractal to your scanned room. Fallback dimensions apply until room tracking is ready."
+            return String(localized: "Fit the fractal to your scanned room. Fallback dimensions apply until room tracking is ready.")
         case .free:
-            return "No outer limit. The fractal can fill outward freely."
+            return String(localized: "No outer limit. The fractal can fill outward freely.")
         case .custom:
-            return "More than one bound is active. Choose a setup above to return to one clear boundary."
+            return String(localized: "More than one bound is active. Choose a setup above to return to one clear boundary.")
         }
     }
 

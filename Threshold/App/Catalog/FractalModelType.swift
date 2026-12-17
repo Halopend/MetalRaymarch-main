@@ -45,6 +45,11 @@ enum FractalModelType: Int32, CaseIterable {
     /// A built-in formula's name through the catalog. A custom formula's own
     /// name has no entry and is shown as its author wrote it.
     var displayName: String { descriptor.displayName.localizedDisplay }
+
+    /// The Parameters page description. Built-in text comes from the type's
+    /// descriptor and is translated through the catalog; a custom formula's
+    /// own description has no entry and is shown as its author wrote it.
+    var summary: String { descriptor.summary.localizedDisplay }
     
     var supportedCoreGestureActions: [FingerGestureAction] { descriptor.supportedCoreGestureActions }
     var icon: String { descriptor.icon }

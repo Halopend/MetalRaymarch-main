@@ -641,7 +641,7 @@ class AppModel {
                 } catch {
                     guard generation == embeddedFormulaActivationGeneration else { return }
                     self.errorReporter.report(.preset(.importFailed(
-                        "Failed to compile custom shader: \(error.localizedDescription)"
+                        String(localized: "Failed to compile custom shader: \(error.localizedDescription)")
                     )))
                     // Uninstall only when the failing formula is still active.
                     if activeEmbeddedFormulaHash == formula?.shortHash {
@@ -758,7 +758,7 @@ class AppModel {
     /// states so they rebuild fresh, and recompiles any active custom formula
     /// from source. Returns a human-readable summary of what happened.
     func forceShaderRecompile() async -> String {
-        await forceShaderRecompileHandler?() ?? "No renderer is active."
+        await forceShaderRecompileHandler?() ?? String(localized: "No renderer is active.")
     }
     
     var parameterOperationDebugTrace: Bool = false {
@@ -1654,7 +1654,7 @@ class AppModel {
         sceneNavigationFeedback = SceneNavigationFeedback(
             id: request.id,
             direction: request.direction,
-            sceneName: trimmedName.isEmpty ? "Untitled Scene" : trimmedName
+            sceneName: trimmedName.isEmpty ? String(localized: "Untitled Scene") : trimmedName
         )
     }
 

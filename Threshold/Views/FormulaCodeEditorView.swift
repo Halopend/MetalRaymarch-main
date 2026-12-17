@@ -32,7 +32,7 @@ struct FormulaEditorWindowView: View {
         ZStack(alignment: .bottomTrailing) {
             NavigationStack {
                 editorBody
-                    .navigationTitle(model?.studioTitle ?? "Metal DE Studio")
+                    .navigationTitle(model?.studioTitle ?? String(localized: "Metal DE Studio"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -270,8 +270,8 @@ private struct FormulaEditorContent: View {
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
-                    Button("Duplicate") { performLibraryAction("duplicate") { try appModel.formulaLibrary.duplicate(entry) } }
-                    Button("Delete", role: .destructive) { performLibraryAction("delete") { try appModel.formulaLibrary.delete(entry) } }
+                    Button("Duplicate") { performLibraryAction(failure: { String(localized: "Couldn’t duplicate formula: \($0)") }) { try appModel.formulaLibrary.duplicate(entry) } }
+                    Button("Delete", role: .destructive) { performLibraryAction(failure: { String(localized: "Couldn’t delete formula: \($0)") }) { try appModel.formulaLibrary.delete(entry) } }
                 }
             }
             .listStyle(.sidebar)
@@ -286,12 +286,12 @@ private struct FormulaEditorContent: View {
         .padding(10)
     }
 
-    private func performLibraryAction(_ verb: String, _ action: () throws -> Void) {
+    private func performLibraryAction(failure: (String) -> String, _ action: () throws -> Void) {
         do {
             try action()
             libraryErrorMessage = nil
         } catch {
-            libraryErrorMessage = "Couldn't \(verb) formula: \(error.localizedDescription)"
+            libraryErrorMessage = failure(error.localizedDescription)
         }
     }
 
@@ -425,13 +425,13 @@ private struct FormulaEditorContent: View {
 
     private var statusPill: some View {
         let (text, color): (String, Color) = switch model.status {
-        case .idle: (model.automaticallyCompilesEdits ? "Idle" : "Manual compile", .secondary)
-        case .blockedByParseIssues: ("Fix pragmas", .orange)
-        case .compiling: ("Compiling…", .yellow)
-        case .live: ("Live", .green)
-        case .compileFailed: ("\(model.compileDiagnostics.filter { $0.severity == .error }.count) error(s)", .red)
-        case .disabled: ("Disabled", .secondary)
-        case .rendererUnavailable: ("Renderer starting…", .secondary)
+        case .idle: (model.automaticallyCompilesEdits ? String(localized: "Idle") : String(localized: "Manual compile"), .secondary)
+        case .blockedByParseIssues: (String(localized: "Fix pragmas"), .orange)
+        case .compiling: (String(localized: "Compiling…"), .yellow)
+        case .live: (String(localized: "Live"), .green)
+        case .compileFailed: (String(localized: "\(model.compileDiagnostics.filter { $0.severity == .error }.count) errors"), .red)
+        case .disabled: (String(localized: "Disabled"), .secondary)
+        case .rendererUnavailable: (String(localized: "Renderer starting…"), .secondary)
         }
         return Text(text)
             .font(.caption.weight(.semibold))
@@ -489,7 +489,7 @@ private struct FormulaEditorContent: View {
         VStack(spacing: 8) {
             Picker("Editor inspector", selection: $inspectorTab) {
                 ForEach(InspectorTab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
+                    Text(tab.rawValue.localizedDisplay).tag(tab)
                 }
             }
             .pickerStyle(.segmented)
@@ -621,8 +621,8 @@ private struct FormulaEditorContent: View {
                     .foregroundStyle(.tertiary)
 
                 performanceMetric(appModel.renderMetrics.fpsLabel, value: appModel.renderMetrics.fpsReadout)
-                performanceMetric("GPU frame", value: appModel.renderMetrics.gpuFrameMs > 0 ? String(format: "%.1f ms", appModel.renderMetrics.gpuFrameMs) : "—")
-                performanceMetric("Avg steps / px", value: appModel.renderMetrics.avgStepsPerPixel > 0 ? String(format: "%.0f", appModel.renderMetrics.avgStepsPerPixel) : "—")
+                performanceMetric("GPU frame", value: appModel.renderMetrics.gpuFrameMs > 0 ? LocaleFormat.milliseconds(appModel.renderMetrics.gpuFrameMs) : "—")
+                performanceMetric("Avg steps / px", value: appModel.renderMetrics.avgStepsPerPixel > 0 ? String(format: "%.0f", locale: .current, appModel.renderMetrics.avgStepsPerPixel) : "—")
                 performanceMetric("Hitches", value: "\(appModel.renderMetrics.hitchCount)")
 
                 let report = appModel.makePerformanceReport()
@@ -636,7 +636,7 @@ private struct FormulaEditorContent: View {
                             .font(.subheadline.weight(.semibold))
                         ForEach(report.findings) { finding in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(finding.title)
+                                Text(finding.title.localizedDisplay)
                                     .font(.caption.weight(.semibold))
                                 Text(finding.detail)
                                     .font(.caption2)
@@ -672,7 +672,7 @@ private struct FormulaEditorContent: View {
 
     private func performanceMetric(_ label: String, value: String) -> some View {
         HStack {
-            Text(label)
+            Text(label.localizedDisplay)
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -683,14 +683,14 @@ private struct FormulaEditorContent: View {
     }
 
     private func submitReport() {
-        reportSubmissionStatus = "Submitting…"
+        reportSubmissionStatus = String(localized: "Submitting…")
         let report = appModel.makePerformanceReport()
         Task { @MainActor in
             let result = await UsageAnalytics.shared.submitPerformanceReport(report)
             reportSubmissionStatus = switch result {
-            case .submitted: "Report submitted. Thanks — the findings are ready to parse."
-            case .sharingDisabled: "Anonymous analytics are off in Settings."
-            case .unavailable: "CloudKit is unavailable right now."
+            case .submitted: String(localized: "Report submitted. Thanks — the findings are ready to parse.")
+            case .sharingDisabled: String(localized: "Anonymous analytics are off in Settings.")
+            case .unavailable: String(localized: "CloudKit is unavailable right now.")
             case .failed: "Submission failed; please try again later."
             }
         }

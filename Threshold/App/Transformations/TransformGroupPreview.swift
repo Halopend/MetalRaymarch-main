@@ -215,6 +215,14 @@ struct TransformGroupFlow: View {
     }
 
     var body: some View {
+        geometricContent.environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// Geometry and drag coordinates here are physical, so they stay
+    /// left-to-right in right-to-left languages while the layout around
+    /// them mirrors.
+    @ViewBuilder
+    private var geometricContent: some View {
         let _ = cache.spaceWarpPreviewRevision
         let steps = cache.spaceWarpStack.filter { $0.groupID == groupID }
         let stages = TransformGroupStage.sequence(for: steps)
@@ -418,6 +426,14 @@ private struct TransformGroupPlot: View {
     var tilt: Double = 0
 
     var body: some View {
+        geometricContent.environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// Geometry and drag coordinates here are physical, so they stay
+    /// left-to-right in right-to-left languages while the layout around
+    /// them mirrors.
+    @ViewBuilder
+    private var geometricContent: some View {
         Canvas { context, size in
             var projection = GuideProjection(size: size, yaw: 0.4 + yaw, tilt: 0.32 + tilt)
             let large = size.height > 100

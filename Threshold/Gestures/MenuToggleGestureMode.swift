@@ -28,11 +28,11 @@ enum MenuToggleGestureMode: Int32, CaseIterable, Codable, Sendable {
     var guidance: String {
         switch self {
         case .middleAndRingToPalm:
-            return "Curl your middle and ring fingers to your palm while keeping index and pinky out."
+            return String(localized: "Curl your middle and ring fingers to your palm while keeping index and pinky out.")
         case .wristTap:
-            return "Tap your wrist with your other hand. This is the most deliberate two-handed option."
+            return String(localized: "Tap your wrist with your other hand. This is the most deliberate two-handed option.")
         case .middleOrRingToPalm:
-            return "Tap either your middle or ring finger to your palm. This is the most forgiving one-handed option."
+            return String(localized: "Tap either your middle or ring finger to your palm. This is the most forgiving one-handed option.")
         }
     }
 
@@ -92,11 +92,11 @@ enum MenuGestureStarterStyle: Int32, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .webslinger:
-            return "Curl your middle and ring fingers to your palm — like firing a web. Index and pinky stay out."
+            return String(localized: "Curl your middle and ring fingers to your palm — like firing a web. Index and pinky stay out.")
         case .palmer:
-            return "Tap your middle or ring finger to your palm. Forgiving, one-handed, and quick to recover."
+            return String(localized: "Tap your middle or ring finger to your palm. Forgiving, one-handed, and quick to recover.")
         case .wristTap:
-            return "Tap your wrist with your other hand. Two-handed and very hard to trigger by accident."
+            return String(localized: "Tap your wrist with your other hand. Two-handed and very hard to trigger by accident.")
         }
     }
 

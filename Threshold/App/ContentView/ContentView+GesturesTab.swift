@@ -133,7 +133,7 @@ extension ContentView {
     }
 
     private var gestureSensitivityDisplay: String {
-        "\(Int((cache.gesture.gestureTravelSensitivity * 100).rounded()))%"
+        Double(cache.gesture.gestureTravelSensitivity).formatted(.percent.precision(.fractionLength(0)))
     }
 
 }

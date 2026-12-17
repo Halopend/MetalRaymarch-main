@@ -160,7 +160,7 @@ struct ThresholdMacApp: App {
     private func openScene() {
         let panel = NSOpenPanel()
         panel.title = "Open Scene"
-        panel.message = "Choose a Threshold scene file."
+        panel.message = String(localized: "Choose a Threshold scene file.")
         panel.prompt = "Open"
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -635,7 +635,7 @@ private struct ThresholdMacRootView: View {
             }
             .sceneNavigationFeedbackOverlay(
                 isObscured: radialMenu.isPresented,
-                instruction: "Arrow keys · Swipe card",
+                instruction: String(localized: "Arrow keys · Swipe card"),
                 bottomPadding: panelPadding
             )
             .overlay(alignment: .bottomLeading) {
@@ -894,18 +894,18 @@ private struct ThresholdMacRootView: View {
         let title: String = {
             switch launcherStyle {
             case .separateWindow:
-                return "Open Controls"
+                return String(localized: "Open Controls")
             case .radial:
-                return radialMenu.isPresented ? "Hide Menu" : "Menu"
+                return radialMenu.isPresented ? String(localized: "Hide Menu") : String(localized: "Menu")
             case .controlPanel:
-                return shouldShowControls ? "Hide Controls" : "Controls"
+                return shouldShowControls ? String(localized: "Hide Controls") : String(localized: "Controls")
             }
         }()
 
         return Button {
             toggleSelectedNavigation(windowSize: windowSize)
         } label: {
-            Label(title, systemImage: launcherStyle.systemImage)
+            Label(title.localizedDisplay, systemImage: launcherStyle.systemImage)
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)

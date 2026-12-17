@@ -65,7 +65,7 @@ final class MusicTabViewModel {
 
     func refreshLibrary() {
         guard let activeID = activeProvider?.serviceID else {
-            commandErrorMessage = "Connect a service to load your library."
+            commandErrorMessage = String(localized: "Connect a service to load your library.")
             return
         }
         runLibraryCommand {
@@ -154,7 +154,7 @@ final class MusicTabViewModel {
 
     private func runTransportCommand(requiresActiveProvider: Bool, _ action: () -> Void) {
         guard !requiresActiveProvider || activeProvider != nil else {
-            commandErrorMessage = "No active music provider."
+            commandErrorMessage = String(localized: "No active music provider.")
             return
         }
         commandErrorMessage = nil
@@ -163,7 +163,7 @@ final class MusicTabViewModel {
 
     private func runLibraryCommand(_ action: () -> Void) {
         guard activeProvider != nil else {
-            commandErrorMessage = "Connect a music provider to use library actions."
+            commandErrorMessage = String(localized: "Connect a music provider to use library actions.")
             return
         }
         commandErrorMessage = nil

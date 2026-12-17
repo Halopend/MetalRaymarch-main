@@ -72,6 +72,14 @@ struct TransformGuideDiagram: View {
     }
 
     var body: some View {
+        geometricContent.environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// Geometry and drag coordinates here are physical, so they stay
+    /// left-to-right in right-to-left languages while the layout around
+    /// them mirrors.
+    @ViewBuilder
+    private var geometricContent: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             if let op = read() {
                 // A fixed pose lets the user compare points while editing a value.
@@ -805,7 +813,7 @@ private struct GuidePen {
 enum TransformGuideArt {
     private typealias V = SIMD3<Double>
 
-    private static func fmt(_ value: Double) -> String { String(format: "%.2f", value) }
+    private static func fmt(_ value: Double) -> String { String(format: "%.2f", locale: .current, value) }
     private static func fraction(_ value: Double) -> Double { value - value.rounded(.down) }
     private static func mix(_ a: V, _ b: V, _ t: Double) -> V { a + (b - a) * t }
 
@@ -867,7 +875,7 @@ enum TransformGuideArt {
     static func caption(_ op: SpaceWarpOpValue, point: SIMD3<Double>? = nil, highlight: CoxeterAngle? = nil) -> String {
         if op.kind == .coxeter, let highlight {
             let angle = CoxeterDynkinDiagram.mirrorAngleRadians(order: highlight.order(in: op))
-            return String(localized: "\(highlight.letter) · \(highlight.pairName) meet at \(String(format: "%.2f", angle)) radians.")
+            return String(localized: "\(highlight.letter) · \(highlight.pairName) meet at \(String(format: "%.2f", locale: .current, angle)) radians.")
         }
         let s = Double(op.strength)
         if s <= 0 && op.kind != .inversion && op.kind != .scale && op.kind != .rotate && op.kind != .mandelboxStep
@@ -876,7 +884,7 @@ enum TransformGuideArt {
         }
         // A partial fold can stop short of the mirror or target chamber.
         func blend(_ description: String) -> String {
-            s < 1 ? String(localized: "\(description) · \(String(format: "%.1f", 100 * s))% blend") : description
+            s < 1 ? String(localized: "\(description) · \(String(format: "%.1f", locale: .current, 100 * s))% blend") : description
         }
         switch op.kind {
         case .twist:
@@ -890,11 +898,11 @@ enum TransformGuideArt {
             return String(localized: "The dashed cube turns \(fmt(s))° about the axis")
         case .vortex:
             return s == 0 ? String(localized: "At zero turn the grid stays straight")
-                : String(localized: "The turn fades from \(String(format: "%.0f°", s)) at the centre to zero at the circle")
+                : String(localized: "The turn fades from \(String(format: "%.0f°", locale: .current, s)) at the centre to zero at the circle")
         case .spiralRepeat:
-            return String(localized: "Each smaller copy turns \(String(format: "%.0f°", s)). The arrow maps a point back to the original.")
+            return String(localized: "Each smaller copy turns \(String(format: "%.0f°", locale: .current, s)). The arrow maps a point back to the original.")
         case .helicalRepeat:
-            return String(localized: "Each layer rises \(fmt(max(0.05, Double(op.p1)))) and turns \(String(format: "%.0f°", s)) about Y. The arrow returns to the original.")
+            return String(localized: "Each layer rises \(fmt(max(0.05, Double(op.p1)))) and turns \(String(format: "%.0f°", locale: .current, s)) about Y. The arrow returns to the original.")
         case .juliaStep:
             let count = juliaCount(op)
             if count == 0 { return String(localized: "At zero iterations every point stays in place") }
@@ -927,10 +935,10 @@ enum TransformGuideArt {
             return blend(String(localized: "Drop the signs, then sort the coordinates from largest (X) to smallest (Z)"))
         case .kaleidoscope:
             let segments = max(Double(op.p1).rounded(), 2)
-            let count = String(format: "%.0f", segments)
+            let count = String(format: "%.0f", locale: .current, segments)
             let detail = segments > Double(maxKaleidoscopeSpokes)
                 ? String(localized: "selected edges shown")
-                : String(localized: "\(String(format: "%.4g", 360 / segments))° each")
+                : String(localized: "\(String(format: "%.4g", locale: .current, 360 / segments))° each")
             return blend(String(localized: "\(count) wedges fold toward the tinted wedge · \(detail)"))
         case .boxFold:
             return op.p2 > 0.5
@@ -965,7 +973,7 @@ enum TransformGuideArt {
             return blend(String(localized: "Each ring grows by ×\(fmt(max(Double(op.p1), 1.1))). Points move toward the shaded band"))
         case .compressionShells:
             let core = min(max(Double(op.axis.x), 0.05), 0.95)
-            return String(localized: "Adjacent shells push in opposite directions. The middle \(String(format: "%.0f", 100 * core))% of each shell shifts evenly.")
+            return String(localized: "Adjacent shells push in opposite directions. The middle \(String(format: "%.0f", locale: .current, 100 * core))% of each shell shifts evenly.")
         case .mandelboxStep:
             if s == 0 { return String(localized: "At zero scale, adding the start puts the point back where it began.") }
             return String(localized: "The grid shows the full warp. The arrows trace one point.")
@@ -983,7 +991,7 @@ enum TransformGuideArt {
             if !sample.finished { return String(localized: "\(symbol) reached the fold limit before settling.") }
             if sample.count == 0 { return String(localized: "\(symbol) · The point is already in the orange chamber.") }
             if s < 1 {
-                return String(localized: "\(symbol) · \(String(format: "%.1f", 100 * s))% of the way to the folded point in orange.")
+                return String(localized: "\(symbol) · \(String(format: "%.1f", locale: .current, 100 * s))% of the way to the folded point in orange.")
             }
             // The catalog supplies the singular and plural forms.
             return String(localized: "\(symbol) · \(sample.count) folds take the point into the orange chamber.")
@@ -1005,12 +1013,12 @@ enum TransformGuideArt {
 
         func value(_ op: SpaceWarpOpValue, _ field: SpaceWarpField) -> String {
             if field == .strength, let format = op.kind.strengthFormat { return format(op.strength) }
-            if op.kind == .juliaStep { return String(format: "%.3f", op[field]) }
+            if op.kind == .juliaStep { return String(format: "%.3f", locale: .current, op[field]) }
             // Source Angle is stored in radians but edited in degrees. Rotate
             // already stores degrees. Display the same units as the slider.
             if case .angle = detail {
                 let source = op.kind == .coxeter || op.kind == .icosahedralCut
-                return String(format: source ? "%.0f°" : "%.2f°", source ? op.axis.z * 180 / .pi : op.strength)
+                return String(format: source ? "%.0f°" : "%.2f°", locale: .current, source ? op.axis.z * 180 / .pi : op.strength)
             }
             return fmt(Double(op[field]))
         }
@@ -2259,7 +2267,7 @@ enum TransformGuideArt {
         let ctx = canvas.ctx
         let font = Font.system(size: 10, weight: .medium)
         func polar(_ v: V, _ angle: Double) -> String {
-            String(format: "%.2f ∠ %.0f°", hypot(v.x, v.y), angle * 180 / .pi)
+            String(format: "%.2f ∠ %.0f°", locale: .current, hypot(v.x, v.y), angle * 180 / .pi)
         }
         let offset = "\(fmt(Double(op.p1))) \(op.p2 < 0 ? "−" : "+") \(fmt(abs(Double(op.p2))))i"
         var steps: [(color: Color?, title: String, value: String)] = [
@@ -2444,7 +2452,7 @@ enum TransformGuideArt {
         pen.mappedPoint(p, result)
         guard !compact else { return }
         let inside = CGRect(origin: .zero, size: pen.size).insetBy(dx: 5, dy: 5).contains(pen.pt(result))
-        let detail = inside ? "Radius \(fmt(radius))" : "Result beyond grid"
+        let detail = inside ? String(localized: "Radius \(fmt(radius))") : String(localized: "Result beyond grid")
         let gridKey = Text("\(Text("Grid").foregroundStyle(.secondary)) → \(Text("Warped grid").foregroundStyle(GuidePen.tint))")
         let font = Font.system(size: 10, weight: .medium)
         let background: Color = pen.ctx.environment.colorScheme == .dark ? .black : .white
@@ -2526,12 +2534,12 @@ enum TransformGuideArt {
         }
         if shells {
             let nearest = ((start / step - phase).rounded() + phase) * step
-            reference = nearest < 0 ? ("Shell gap", fmt(abs(start - nearest))) : ("Nearest shell", fmt(nearest))
+            reference = nearest < 0 ? (String(localized: "Shell gap"), fmt(abs(start - nearest))) : (String(localized: "Nearest shell"), fmt(nearest))
             if nearest > 0 {
                 pen.ctx.stroke(ring(nearest), with: .color(GuidePen.tint), lineWidth: 1.6)
             }
         } else {
-            reference = ("Target band", "1 – \(fmt(step))")
+            reference = (String(localized: "Target band"), "1 – \(fmt(step))")
             var band = ring(step)
             band.addPath(ring(1))
             pen.ctx.fill(band, with: .color(GuidePen.wash), style: FillStyle(eoFill: true))
@@ -2542,7 +2550,7 @@ enum TransformGuideArt {
         view.dot(.zero, GuidePen.ink, radius: 1.8)
         view.mappedPoint(p, ray * result)
         guard width < pen.size.width else { return }
-        let rows = [("Start radius", fmt(start)), reference, ("Result radius", fmt(result))]
+        let rows = [(String(localized: "Start radius"), fmt(start)), reference, (String(localized: "Result radius"), fmt(result))]
         for (i, row) in rows.enumerated() {
             let y = centre.y + 46 * Double(i - 1)
             let font = Font.system(size: 11, weight: .medium)
@@ -2673,7 +2681,7 @@ enum TransformGuideArt {
                 if moved.count == 2 { return String(localized: "\(moved[0]) and \(moved[1]) reflect across the box walls.") }
                 return String(localized: "X, Y and Z reflect across the box walls.")
             case .sphere:
-                if Double(op.p2) > map.inner { return String(localized: "Min Radius stops at \(String(format: "%.3f", map.inner)), 99% of Fixed Radius.") }
+                if Double(op.p2) > map.inner { return String(localized: "Min Radius stops at \(String(format: "%.3f", locale: .current, map.inner)), 99% of Fixed Radius.") }
                 let radius = simd_length(input)
                 if radius >= map.fixed { return String(localized: "The sphere leaves radii of \(fmt(map.fixed)) and above unchanged.") }
                 if radius <= map.inner {
@@ -2776,9 +2784,9 @@ enum TransformGuideArt {
             }
         }
         guard left < pen.size.width else { return }
-        let labels = ["Start", "Box fold", "Sphere fold", "Scale", "Add start"]
+        let labels = [String(localized: "Start"), String(localized: "Box fold"), String(localized: "Sphere fold"), String(localized: "Scale"), String(localized: "Add start")]
         let font = Font.system(size: 10, weight: .medium)
-        ctx.draw(Text(compact ? "Step · radius" : "Step").font(font).foregroundColor(.secondary),
+        ctx.draw(Text(compact ? String(localized: "Step · radius") : String(localized: "Step")).font(font).foregroundColor(.secondary),
                  at: CGPoint(x: left, y: 16), anchor: .leading)
         let right = pen.size.width - 9
         if !compact {
@@ -2790,7 +2798,7 @@ enum TransformGuideArt {
             marker(i, at: CGPoint(x: left + 4, y: titleY))
             ctx.draw(Text(labels[i]).font(font), at: CGPoint(x: left + 14, y: titleY), anchor: .leading)
             let radius = simd_length(points[i])
-            let value = radius == 0 || (0.01..<100).contains(radius) ? fmt(radius) : String(format: "%.2g", radius)
+            let value = radius == 0 || (0.01..<100).contains(radius) ? fmt(radius) : String(format: "%.2g", locale: .current, radius)
             let position = compact ? CGPoint(x: left + 14, y: y + 6) : CGPoint(x: right, y: y)
             ctx.draw(Text(value).font(font.monospacedDigit()).foregroundColor(compact ? .secondary : .primary),
                      at: position, anchor: compact ? .leading : .trailing)
@@ -2818,13 +2826,13 @@ enum TransformGuideArt {
         switch step.stage {
         case .box:
             reach = max(abs(input.x), old.limit, upper)
-            measure = ["X", "Y", "Z"][axes[0]] + " coordinate"
+            measure = String(localized: "\(["X", "Y", "Z"][axes[0]]) coordinate")
         case .sphere:
             reach = max(old.fixed * 1.9, simd_length(input), field == .axisX ? 1.6 * upper : 0)
-            measure = "Radius"
+            measure = String(localized: "Radius")
         case .scale:
             reach = max(simd_length(input), old.fixed * 0.5) * max(abs(old.scale), upper)
-            measure = "Signed distance"
+            measure = String(localized: "Signed distance")
         }
 
         let plot = CGSize(width: size.width, height: max(1, size.height - 34))
@@ -2866,11 +2874,11 @@ enum TransformGuideArt {
 
         func number(_ v: V) -> String {
             let n = box ? v.x : simd_dot(v, ray)
-            return abs(n) >= 100 ? String(format: "%.2g", n) : fmt(n)
+            return abs(n) >= 100 ? String(format: "%.2g", locale: .current, n) : fmt(n)
         }
         let font = Font.system(size: 10, weight: .medium).monospacedDigit()
         let onGrid = CGRect(origin: .zero, size: plot).insetBy(dx: 5, dy: 5).contains(view.pt(output))
-        let label = onGrid ? measure : "Off grid · " + measure.lowercased()
+        let label = onGrid ? measure : String(localized: "Off grid · \(measure.lowercased())")
         ctx.draw(Text(label).font(font).foregroundColor(.secondary), at: CGPoint(x: size.width / 2, y: 7))
         let values = Text("\(number(input)) → \(Text(number(output)).foregroundStyle(GuidePen.tint))")
         ctx.draw(values.font(font), at: CGPoint(x: size.width / 2, y: size.height - 9))
@@ -2930,7 +2938,7 @@ enum TransformGuideArt {
         let font = Font.system(size: 10, weight: .medium)
         for (title, value, y) in [("Outward", up, 16.0), ("Inward", down, 140.0)] {
             ctx.draw(Text(title).font(font), at: CGPoint(x: left, y: y), anchor: .leading)
-            let amount = value == 0 ? "0" : String(format: "%+.3g", value)
+            let amount = value == 0 ? "0" : String(format: "%+.3g", locale: .current, value)
             ctx.draw(Text(amount).font(font.monospacedDigit()), at: CGPoint(x: right, y: y), anchor: .trailing)
         }
         if ringScale > 0 {
@@ -2999,7 +3007,7 @@ enum TransformGuideArt {
             ctx.stroke(curve, with: .color(before ? GuidePen.ink : GuidePen.tint),
                        style: before ? was : StrokeStyle(lineWidth: 1.8, lineJoin: .round))
         }
-        let amount = String(format: "%+.3g", shift(outer, op))
+        let amount = String(format: "%+.3g", locale: .current, shift(outer, op))
         ctx.draw(Text(amount).font(font).foregroundColor(GuidePen.tint), at: CGPoint(x: centre.x, y: size.height - 11))
     }
 

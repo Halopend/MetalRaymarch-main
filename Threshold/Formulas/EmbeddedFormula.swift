@@ -52,8 +52,8 @@ enum EffectKind: String, Codable, Equatable, Sendable {
     /// Metal contract, and these three labels.
     var librarySectionTitle: String {
         switch self {
-        case .fractal: return "Distance Estimators"
-        case .spaceWarp: return "Space Warps"
+        case .fractal: return String(localized: "Distance Estimators")
+        case .spaceWarp: return String(localized: "Space Warps")
         case .surface: return "Surface Effects"
         }
     }
@@ -523,7 +523,7 @@ extension EmbeddedFormula {
             name: descriptor.name,
             category: descriptor.category,
             author: descriptor.author,
-            formulaDescription: descriptor.description,
+            formulaDescription: type.summary,
             functionStem: studioStem,
             metalSource: editableSource,
             params: params,
@@ -767,31 +767,31 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
-        case .sphere: return "A smooth radial solid with one radius."
-        case .box: return "A cube with 6 square faces at zero roundness."
-        case .torus: return "A ring with independent major and tube radii."
-        case .octahedron: return "8 triangles, 4 at each vertex. The 3D cross-polytope."
-        case .capsule: return "A line segment swept by a sphere."
-        case .cylinder: return "A flat-capped round column."
-        case .cone: return "A centered, flat-based pointed solid."
-        case .hexagonalPrism: return "2 hexagons joined by 6 rectangles."
-        case .pyramid: return "4 triangles and a square base."
-        case .tetrahedron: return "4 triangles, 3 at each vertex."
-        case .icosahedron: return "20 triangles, 5 at each vertex."
-        case .dodecahedron: return "12 pentagons, 3 at each vertex."
-        case .mandelboxSeed: return "The terminal sphere used by the Mandelbox construction recipe."
-        case .mandelbulbSeed: return "The root for repeated Mandelbulb Step transforms. Alone it is a ball."
-        case .boxFrame: return "Only the 12 edges of a box."
-        case .infiniteCross: return "Three endless square bars, the Menger hole."
-        case .slab: return "An endless flat layer. Pair with Bounding."
-        case .ellipsoid: return "A sphere stretched or squashed in height."
-        case .superquadric: return "Exponent 1 is an octahedron, 2 a sphere, 8 a cube."
-        case .link: return "One link of a chain."
-        case .gyroid: return "An endless curved lattice. Pair with Bounding."
-        case .schwarzP: return "An endless lattice of tubes. Pair with Bounding."
-        case .cuboctahedron: return "8 triangles and 6 squares."
-        case .rhombicDodecahedron: return "12 rhombi. Copies fill space with no gaps."
-        case .stellatedOctahedron: return "Two tetrahedra through each other: a star."
+        case .sphere: return String(localized: "A smooth radial solid with one radius.")
+        case .box: return String(localized: "A cube with 6 square faces at zero roundness.")
+        case .torus: return String(localized: "A ring with independent major and tube radii.")
+        case .octahedron: return String(localized: "8 triangles, 4 at each vertex. The 3D cross-polytope.")
+        case .capsule: return String(localized: "A line segment swept by a sphere.")
+        case .cylinder: return String(localized: "A flat-capped round column.")
+        case .cone: return String(localized: "A centered, flat-based pointed solid.")
+        case .hexagonalPrism: return String(localized: "2 hexagons joined by 6 rectangles.")
+        case .pyramid: return String(localized: "4 triangles and a square base.")
+        case .tetrahedron: return String(localized: "4 triangles, 3 at each vertex.")
+        case .icosahedron: return String(localized: "20 triangles, 5 at each vertex.")
+        case .dodecahedron: return String(localized: "12 pentagons, 3 at each vertex.")
+        case .mandelboxSeed: return String(localized: "The terminal sphere used by the Mandelbox construction recipe.")
+        case .mandelbulbSeed: return String(localized: "The root for repeated Mandelbulb Step transforms. Alone it is a ball.")
+        case .boxFrame: return String(localized: "Only the 12 edges of a box.")
+        case .infiniteCross: return String(localized: "Three endless square bars, the Menger hole.")
+        case .slab: return String(localized: "An endless flat layer. Pair with Bounding.")
+        case .ellipsoid: return String(localized: "A sphere stretched or squashed in height.")
+        case .superquadric: return String(localized: "Exponent 1 is an octahedron, 2 a sphere, 8 a cube.")
+        case .link: return String(localized: "One link of a chain.")
+        case .gyroid: return String(localized: "An endless curved lattice. Pair with Bounding.")
+        case .schwarzP: return String(localized: "An endless lattice of tubes. Pair with Bounding.")
+        case .cuboctahedron: return String(localized: "8 triangles and 6 squares.")
+        case .rhombicDodecahedron: return String(localized: "12 rhombi. Copies fill space with no gaps.")
+        case .stellatedOctahedron: return String(localized: "Two tetrahedra through each other: a star.")
         }
     }
 
@@ -1399,31 +1399,31 @@ extension EmbeddedFormula {
         var description: String {
             switch self {
             case .invalidGeometryBindings:
-                return "Geometry bindings must reference distinct, declared numeric parameters."
+                return String(localized: "Geometry bindings must reference distinct, declared numeric parameters.")
             case .invalidMarchProfile:
-                return "The formula march profile requires finite values: omega in 1...2, positive hit scale, and nonnegative start distance."
+                return String(localized: "The formula march profile requires finite values: omega in 1...2, positive hit scale, and nonnegative start distance.")
             case .invalidSceneFunction:
-                return "A scene-function formula must be a distance estimator with a finite, positive bounds radius and a step scale above 0 and at most 1."
+                return String(localized: "A scene-function formula must be a distance estimator with a finite, positive bounds radius and a step scale above 0 and at most 1.")
             case .unsupportedSchemaVersion(let v):
-                return "Embedded formula schema version \(v) is not supported by this build."
+                return String(localized: "Embedded formula schema version \(v) is not supported by this build.")
             case .emptyId:
-                return "Embedded formula is missing an id."
+                return String(localized: "Embedded formula is missing an id.")
             case .invalidFunctionStem(let stem):
-                return "Embedded formula function stem '\(stem)' is invalid (must match [A-Za-z_][A-Za-z0-9_]*)."
+                return String(localized: "Embedded formula function stem '\(stem)' is invalid (must match [A-Za-z_][A-Za-z0-9_]*).")
             case .emptyMetalSource:
-                return "Embedded formula has empty Metal source."
+                return String(localized: "Embedded formula has empty Metal source.")
             case .metalSourceTooLong(let n):
-                return "Embedded formula Metal source is too long (\(n) bytes; max \(EmbeddedFormula.maxSourceBytes))."
+                return String(localized: "Embedded formula Metal source is too long (\(n) bytes; max \(EmbeddedFormula.maxSourceBytes)).")
             case .forbiddenToken(let tok):
-                return "Embedded formula contains forbidden token '\(tok)'."
+                return String(localized: "Embedded formula contains forbidden token '\(tok)'.")
             case .invalidSurfaceParameter(let name):
-                return "Surface parameter \(name) needs finite bounds and a positive step."
+                return String(localized: "Surface parameter \(name) needs finite bounds and a positive step.")
             case .missingFunctionDefinition(let name):
-                return "Embedded formula source does not appear to define '\(name)'."
+                return String(localized: "Embedded formula source does not appear to define '\(name)'.")
             case .duplicateParamIndex(let i):
-                return "Embedded formula has duplicate parameter index \(i)."
+                return String(localized: "Embedded formula has duplicate parameter index \(i).")
             case .paramIndexOutOfRange(let i):
-                return "Embedded formula parameter index \(i) is out of range (must be 0...15)."
+                return String(localized: "Embedded formula parameter index \(i) is out of range (must be 0...15).")
             }
         }
     }

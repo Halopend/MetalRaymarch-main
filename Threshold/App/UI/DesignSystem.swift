@@ -143,10 +143,10 @@ extension DS {
     /// Friendly label for a stored index, shown next to the slider.
     static func textSizeLabel(forIndex index: Int) -> String {
         switch textSize(forIndex: index) {
-        case .large:         return "Default"
-        case .xLarge:        return "Large"
-        case .xxLarge:       return "Larger"
-        case .xxxLarge:      return "Largest"
+        case .large:         return String(localized: "Default")
+        case .xLarge:        return String(localized: "Large")
+        case .xxLarge:       return String(localized: "Larger")
+        case .xxxLarge:      return String(localized: "Largest")
         case .accessibility1: return "XL"
         case .accessibility2: return "XXL"
         default:             return "Custom"

@@ -123,6 +123,26 @@ struct FormulaDescriptor: Codable, Identifiable, Sendable {
     let params: [FormulaParamDescriptor]
     /// Name(s) of the mathematician or artist who originated or popularized this formula.
     var author: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, fractalType, category, description, params, author
+    }
+}
+
+extension FormulaDescriptor {
+    /// Built-in entries in catalog.json carry no description: a built-in type's
+    /// text lives in `FractalTypeDescriptor.summary`. Custom formulas still
+    /// supply theirs.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        fractalType = try container.decode(Int32.self, forKey: .fractalType)
+        category = try container.decode(String.self, forKey: .category)
+        description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
+        params = try container.decode([FormulaParamDescriptor].self, forKey: .params)
+        author = try container.decodeIfPresent(String.self, forKey: .author)
+    }
 }
 
 private struct CatalogRoot: Codable {

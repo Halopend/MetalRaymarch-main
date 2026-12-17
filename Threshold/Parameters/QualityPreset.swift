@@ -22,7 +22,16 @@ enum QualityPreset: String, CaseIterable {
 
     var raySteps: Int { defaults.raySteps }
 
-    var displayName: String { rawValue }
+    /// Shown in the Quality budget buttons. The raw value stays English: it is
+    /// what saved settings and the analytics totals record.
+    var displayName: String {
+        switch self {
+        case .low: String(localized: "Low")
+        case .medium: String(localized: "Medium")
+        case .high: String(localized: "High")
+        case .ultra: String(localized: "Ultra")
+        }
+    }
 
     var icon: String { defaults.icon }
 

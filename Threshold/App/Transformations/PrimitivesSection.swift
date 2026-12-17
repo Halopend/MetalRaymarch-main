@@ -64,11 +64,11 @@ struct PrimitivesSection: View {
                                           @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title)
+                Text(title.localizedDisplay)
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.tertiary)
                     .textCase(.uppercase)
-                Text(subtitle)
+                Text(subtitle.localizedDisplay)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -191,7 +191,7 @@ struct PrimitivesSection: View {
                     ) {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 8) {
-                                Label(recipe.name, systemImage: recipe.icon)
+                                Label(recipe.name.localizedDisplay, systemImage: recipe.icon)
                                     .font(.caption.weight(.semibold))
                                 Spacer(minLength: 4)
                                 Button("Vary") {
@@ -207,7 +207,7 @@ struct PrimitivesSection: View {
                                 .buttonStyle(.borderedProminent)
                                 .accessibilityLabel("Apply \(recipe.name) to \(primitive.name)")
                             }
-                            Text(recipe.blurb)
+                            Text(recipe.blurb.localizedDisplay)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -251,7 +251,7 @@ struct PrimitivesSection: View {
     private func primitiveCard(_ primitive: FractalPrimitiveKind) -> some View {
         seedCard(icon: primitive.icon, name: primitive.name, summary: primitive.summary,
                  isSelected: selectedPrimitive == primitive,
-                 accessibilityName: "Primitive: \(primitive.name)") {
+                 accessibilityName: String(localized: "Primitive: \(primitive.name)")) {
             cache.pushConstructionPrimitive(primitive)
         }
     }
@@ -261,7 +261,7 @@ struct PrimitivesSection: View {
                  summary: formula.formulaDescription ?? String(localized: "Written in Metal DE Studio."),
                  isSelected: cache.fractalType == .custom
                     && cache.activeCustomFormulaHash == formula.shortHash,
-                 accessibilityName: "Your primitive: \(formula.name)") {
+                 accessibilityName: String(localized: "Your primitive: \(formula.name)")) {
             cache.pushCustomFormula(formula)
         }
         .contextMenu {
@@ -363,7 +363,7 @@ struct PrimitivesSection: View {
                     enabled: .constant(true),
                     onChanged: {},
                     showToggle: false,
-                    valueFormat: { String(format: "%.2f", $0) },
+                    valueFormat: { String(format: "%.2f", locale: .current, $0) },
                     rangeKey: ParameterNodeRegistry.shared.node(
                         for: .constructionPrimitive, formulaIndex: dimension.index
                     )?.id
@@ -501,7 +501,7 @@ struct PrimitivesSection: View {
 
     private func exactField(_ label: String, value: Binding<Float>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label)
+            Text(label.localizedDisplay)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             TextField(

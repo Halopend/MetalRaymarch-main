@@ -136,8 +136,8 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     /// Preserve the same units and iteration count in the editor and quick controls.
     var strengthFormat: ((Float) -> String)? {
         switch self {
-        case .juliaStep: return { String(format: "%.0f", $0.rounded()) }
-        case .vortex, .spiralRepeat, .helicalRepeat: return { String(format: "%.0f°", $0) }
+        case .juliaStep: return { String(format: "%.0f", locale: .current, $0.rounded()) }
+        case .vortex, .spiralRepeat, .helicalRepeat: return { String(format: "%.0f°", locale: .current, $0) }
         default: return nil
         }
     }

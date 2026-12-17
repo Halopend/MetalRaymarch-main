@@ -28,9 +28,9 @@ enum LibraryItemKind: String, CaseIterable, Sendable {
     /// Sidebar section title.
     var displayName: String {
         switch self {
-        case .scene: return "Scenes"
-        case .animation: return "Animations"
-        case .effect: return "Effects"
+        case .scene: return String(localized: "Scenes")
+        case .animation: return String(localized: "Animations")
+        case .effect: return String(localized: "Effects")
         }
     }
 

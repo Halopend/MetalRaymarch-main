@@ -8,9 +8,9 @@ struct LibraryLoadingStatus: Equatable, Sendable {
 
     var detail: String {
         if let completed, let total, total > 0 {
-            return "\(completed) of \(total) files · You can keep exploring"
+            return String(localized: "\(completed) of \(total) files · You can keep exploring")
         }
-        return "You can keep exploring while your library opens."
+        return String(localized: "You can keep exploring while your library opens.")
     }
 
     var fractionCompleted: Double? {

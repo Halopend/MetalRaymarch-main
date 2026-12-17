@@ -67,7 +67,7 @@ final class ParameterScrubTouchView: UIView, UIGestureRecognizerDelegate {
         backgroundColor = .clear
         isAccessibilityElement = true
         accessibilityTraits = .adjustable
-        accessibilityHint = "Drag horizontally to adjust. Swipe vertically to scroll."
+        accessibilityHint = String(localized: "Drag horizontally to adjust. Swipe vertically to scroll.")
         pan.delegate = self
         pan.maximumNumberOfTouches = 1
         addGestureRecognizer(pan)

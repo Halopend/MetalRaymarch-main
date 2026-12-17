@@ -173,9 +173,9 @@ struct PassthroughToggle: View {
     private var caption: String {
         switch appModel.immersionStylePreference {
         case .immersive:
-            return "Fills your view. Use the Digital Crown to adjust immersion."
+            return String(localized: "Fills your view. Use the Digital Crown to adjust immersion.")
         case .mixed:
-            return "Places the fractal in your room."
+            return String(localized: "Places the fractal in your room.")
         }
     }
 }
@@ -195,7 +195,7 @@ struct ControlIconTile: View {
                 Image(systemName: systemImage)
                     .font(.title3)
                     .symbolVariant(isOn ? .fill : .none)
-                Text(title)
+                Text(title.localizedDisplay)
                     .font(.caption2.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -213,7 +213,7 @@ struct ControlIconTile: View {
             #endif
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(title))
+        .accessibilityLabel(Text(title.localizedDisplay))
         .accessibilityValue(Text(isOn ? "On" : "Off"))
     }
 }

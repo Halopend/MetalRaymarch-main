@@ -507,7 +507,7 @@ final class UsageAnalytics {
         gradientPresetTimeAccum[gradName, default: 0] += dt
         
         // Accumulate lighting preset distribution
-        lightingPresetTimeAccum[lit.lightingPreset.displayName, default: 0] += dt
+        lightingPresetTimeAccum[lit.lightingPreset.rawValue, default: 0] += dt
         
         // Track feature usage
         if settings.displayConfig.lightingMode == .audioReactive {

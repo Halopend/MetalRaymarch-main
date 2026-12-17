@@ -14,9 +14,9 @@ final class AppleMusicServiceAdapter: MusicServiceProvider {
         case .authorized:
             return .connected
         case .denied:
-            return .error("Access denied. Enable Apple Music access in System Settings.")
+            return .error(String(localized: "Access denied. Enable Apple Music access in System Settings."))
         case .restricted:
-            return .error("Apple Music is restricted on this Mac.")
+            return .error(String(localized: "Apple Music is restricted on this Mac."))
         case .notDetermined:
             return .disconnected
         @unknown default:

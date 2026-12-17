@@ -167,13 +167,13 @@ enum FormulaPragmaParser {
             return .failure(#"Expected a parameter index after @param, e.g. // @param 0 "Name" default=1 min=0 max=2"#)
         }
         guard index >= 0, index <= maxParamIndex else {
-            return .failure("Parameter index \(index) is out of range 0…\(maxParamIndex).")
+            return .failure(String(localized: "Parameter index \(index) is out of range 0…\(maxParamIndex)."))
         }
 
         // "<Display Name>"
         skipWhitespace()
         guard scanner.first == "\"" else {
-            return .failure("Expected a double-quoted display name after the index.")
+            return .failure(String(localized: "Expected a double-quoted display name after the index."))
         }
         scanner = scanner.dropFirst()
         var name = ""
@@ -192,11 +192,11 @@ enum FormulaPragmaParser {
             scanner = scanner.dropFirst()
         }
         guard scanner.first == "\"" else {
-            return .failure("Unterminated display name — missing closing quote.")
+            return .failure(String(localized: "Unterminated display name — missing closing quote."))
         }
         scanner = scanner.dropFirst()
         guard !name.isEmpty else {
-            return .failure("The display name must not be empty.")
+            return .failure(String(localized: "The display name must not be empty."))
         }
 
         // key=value pairs and flags, any order.
@@ -219,7 +219,8 @@ enum FormulaPragmaParser {
                 // or an unterminated quote) stays a hard error.
                 let rest = String(scanner)
                 if !rest.contains("="), !rest.contains("\"") {
-                    warnings.append("Trailing text ignored: “\(rest.prefix(24))”")
+                    let trailing = String(rest.prefix(24))
+                    warnings.append(String(localized: "Trailing text ignored: “\(trailing)”"))
                     break
                 }
                 return .failure("Unexpected text “\(scanner.prefix(12))…” — expected key=value pairs or the bool/hidden flags.")
@@ -252,7 +253,7 @@ enum FormulaPragmaParser {
                     // same group move together.
                     let trimmed = valueText.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
                     if trimmed.isEmpty {
-                        warnings.append("group= needs a name; ignored.")
+                        warnings.append(String(localized: "group= needs a name; ignored."))
                     } else {
                         tripletGroup = trimmed
                     }
@@ -260,14 +261,14 @@ enum FormulaPragmaParser {
                     // Unknown keys warn and are skipped — their value need
                     // not be numeric (a future `curve=log` must not brick
                     // the whole pragma on older app versions).
-                    warnings.append("Unknown key “\(token)” ignored.")
+                    warnings.append(String(localized: "Unknown key “\(token)” ignored."))
                 }
             } else {
                 switch token {
                 case "bool": isBool = true
                 case "hidden": isHidden = true
                 default:
-                    warnings.append("Unknown flag “\(token)” ignored.")
+                    warnings.append(String(localized: "Unknown flag “\(token)” ignored."))
                 }
             }
         }
@@ -279,7 +280,7 @@ enum FormulaPragmaParser {
             return .failure("min must be strictly less than max (got min=\(format(minValue)) max=\(format(maxValue))).")
         }
         if let stepValue, stepValue <= 0 {
-            return .failure("step must be positive.")
+            return .failure(String(localized: "step must be positive."))
         }
 
         let descriptor = FormulaParamDescriptor(

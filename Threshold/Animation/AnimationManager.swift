@@ -535,7 +535,7 @@ final class AnimationManager {
                 kind: .animation,
                 sourceID: scene.id,
                 name: scene.name,
-                detail: "\(scene.keyframes.count) keyframes",
+                detail: String(localized: "\(scene.keyframes.count) keyframes"),
                 tags: scene.tags
             )
         }
@@ -567,25 +567,25 @@ final class AnimationManager {
 
     var musicCueSceneGroupSummary: String {
         let count = musicCueEligibleTargets.count
-        return count == 1 ? "1 scene" : "\(count) scenes"
+        return String(localized: "\(count) scenes")
     }
 
     var musicCueSceneSourceSummary: String {
         let names = MusicCueSceneSource.allCases
             .filter { musicCueSceneSources.contains($0) }
             .map(\.shortDisplayName)
-        return names.isEmpty ? "No sources" : names.joined(separator: " + ")
+        return names.isEmpty ? String(localized: "No sources") : names.joined(separator: " + ")
     }
 
     var musicCueSceneSelectionWarning: String? {
         guard !musicCueSceneSources.isEmpty else {
-            return "Choose at least one scene source."
+            return String(localized: "Choose at least one scene source.")
         }
         guard musicCueEligibleTargets.count > 1 else {
             if musicCueSceneSources == Set([.configuredGroup]) {
-                return "Choose at least two scenes in the configured group."
+                return String(localized: "Choose at least two scenes in the configured group.")
             }
-            return "This source combination needs at least two available scenes."
+            return String(localized: "This source combination needs at least two available scenes.")
         }
         return nil
     }
@@ -697,14 +697,14 @@ final class AnimationManager {
                let shuffledTarget = candidates.first(where: { $0.id == shuffledID }) {
                 return shuffledTarget.name
             }
-            return "Shuffled scene"
+            return String(localized: "Shuffled scene")
 
         case .random:
             if let historyID = forwardHistoryMusicCueTargetID,
                let historyTarget = candidates.first(where: { $0.id == historyID }) {
                 return historyTarget.name
             }
-            return "Random scene"
+            return String(localized: "Random scene")
         }
     }
 
@@ -1292,7 +1292,7 @@ final class AnimationManager {
                           self.currentScene?.baseline?.display.surfaceEffect == surface else { return }
                     self.play()
                 } catch is CancellationError {} catch {
-                    appModel.errorReporter.report(.preset(.importFailed("Failed to compile surface effect: \(error.localizedDescription)")))
+                    appModel.errorReporter.report(.preset(.importFailed(String(localized: "Failed to compile surface effect: \(error.localizedDescription)"))))
                 }
             }
             return
@@ -1914,7 +1914,7 @@ final class AnimationManager {
         }
         
         // Create the scene
-        var scene = AnimationScene(name: "Live Recording \(formattedTimestamp())")
+        var scene = AnimationScene(name: String(localized: "Live Recording \(formattedTimestamp())"))
         scene.keyframes = keyframes
         scene.isLooping = true
         scene.fractalType = recordedFractalType ?? renderSettings?.fractalType

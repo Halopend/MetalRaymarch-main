@@ -34,13 +34,13 @@ enum CustomShaderCompilerError: Error, CustomStringConvertible {
     var description: String {
         switch self {
         case .missingDispatchMarker(let m):
-            return "Embedded shader template is missing dispatch marker '\(m)'. Verify the Generate Metal Embeds build phase."
+            return String(localized: "Embedded shader template is missing dispatch marker '\(m)'. Verify the Generate Metal Embeds build phase.")
         case .metalCompileFailed(let name, let detail):
-            return "Custom shader '\(name)' failed to compile: \(detail)"
+            return String(localized: "Custom shader '\(name)' failed to compile: \(detail)")
         case .libraryUnavailable:
-            return "Custom shader library is unavailable (compiler not initialised)."
+            return String(localized: "Custom shader library is unavailable (compiler not initialised).")
         case .sceneFunctionNotSupported(let name):
-            return "'\(name)' uses the scene-function contract, which this renderer cannot draw. It renders in the Mac and iPad viewport."
+            return String(localized: "'\(name)' uses the scene-function contract, which this renderer cannot draw. It renders in the Mac and iPad viewport.")
         }
     }
 }
@@ -197,7 +197,7 @@ actor CustomShaderCompiler {
                             continuation.resume(returning: library)
                         } else {
                             continuation.resume(throwing: error ?? CustomShaderCompilerError.metalCompileFailed(
-                                formula: formulaName, detail: "Metal returned no library and no error."))
+                                formula: formulaName, detail: String(localized: "Metal returned no library and no error.")))
                         }
                     }
                 }

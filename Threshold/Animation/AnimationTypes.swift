@@ -217,7 +217,7 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
     var formulaParamValues: [Float]?
     
     /// Create a keyframe from current render settings
-    init(from settings: RenderSettings, name: String = "Keyframe", duration: TimeInterval = 2.0) {
+    init(from settings: RenderSettings, name: String = String(localized: "Keyframe"), duration: TimeInterval = 2.0) {
         self.init(name: name, duration: duration, minDistance: 0.8, foldingLimit: 1,
                   sphereRadius: 0.5, fractalScale: 2.8, position: .zero)
         let state = settings.captureSceneState()

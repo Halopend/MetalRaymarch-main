@@ -112,7 +112,7 @@ enum SystemOutputCapturePolicy: Equatable, Sendable {
     case approvedApplicationBundleIDs(Set<String>)
 
     static let requiresExplicitApproval = SystemOutputCapturePolicy.blocked(
-        reason: "System audio capture is disabled until a policy-approved application allowlist is configured."
+        reason: String(localized: "System audio capture is disabled until a policy-approved application allowlist is configured.")
     )
 
     var blockReason: String? {
@@ -193,15 +193,15 @@ enum AudioCapabilityRegistry {
         case .granted:
             availability = .available
         case .undetermined:
-            availability = .permissionRequired("Microphone permission is requested only when you start this source.")
+            availability = .permissionRequired(String(localized: "Microphone permission is requested only when you start this source."))
         case .denied:
-            availability = .unavailable("Microphone access is denied in system settings.")
+            availability = .unavailable(String(localized: "Microphone access is denied in system settings."))
         }
 
         return AudioSourceDescriptor(
             id: .microphone,
             kind: .capture,
-            displayName: "Microphone",
+            displayName: String(localized: "Microphone"),
             systemImage: "mic",
             capabilities: [.pcmFrames, .captureLifecycle],
             availability: availability,
@@ -214,7 +214,7 @@ enum AudioCapabilityRegistry {
                                                policy: SystemOutputCapturePolicy) -> AudioSourceDescriptor {
         let availability: AudioSourceAvailability
         if platform != .macOS {
-            availability = .unavailable("System-output capture is not offered on this platform.")
+            availability = .unavailable(String(localized: "System-output capture is not offered on this platform."))
         } else if let reason = policy.blockReason {
             availability = .policyBlocked(reason)
         } else {
@@ -222,16 +222,16 @@ enum AudioCapabilityRegistry {
             case .granted:
                 availability = .available
             case .undetermined:
-                availability = .permissionRequired("System-output capture is not included in this release.")
+                availability = .permissionRequired(String(localized: "System-output capture is not included in this release."))
             case .denied:
-                availability = .unavailable("System-output capture is not included in this release.")
+                availability = .unavailable(String(localized: "System-output capture is not included in this release."))
             }
         }
 
         return AudioSourceDescriptor(
             id: .systemOutput,
             kind: .capture,
-            displayName: "System Audio",
+            displayName: String(localized: "System Audio"),
             systemImage: "speaker.wave.2",
             capabilities: [.pcmFrames, .captureLifecycle, .systemOutput],
             availability: availability,
@@ -248,7 +248,7 @@ enum AudioCapabilityRegistry {
             capabilities: [.nowPlaying, .transport, .library, .metadataTempo],
             availability: isAvailable
                 ? .available
-                : .unavailable("Apple Music playback and library access are not included in this build."),
+                : .unavailable(String(localized: "Apple Music playback and library access are not included in this build.")),
             provenance: .metadataSynthetic
         )
     }
@@ -262,7 +262,7 @@ enum AudioCapabilityRegistry {
             capabilities: [.nowPlaying, .transport, .library],
             availability: visualSyncApproved
                 ? .available
-                : .policyBlocked("Spotify visual synchronization requires product and policy approval before it can drive reactive visuals."),
+                : .policyBlocked(String(localized: "Spotify visual synchronization requires product and policy approval before it can drive reactive visuals.")),
             provenance: nil
         )
     }

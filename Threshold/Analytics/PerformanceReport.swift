@@ -148,8 +148,8 @@ enum PerformanceReportAnalyzer {
             findings.append(PerformanceFinding(
                 area: .gpu,
                 severity: render.gpuFrameMs >= 25 ? .critical : .warning,
-                title: "GPU frame cost is above the 60 Hz budget",
-                detail: String(format: "The render path averaged %.1f ms per frame. Start with DE iteration count, secondary marches, and expensive effect tails.", render.gpuFrameMs)
+                title: String(localized: "GPU frame cost is above the 60 Hz budget"),
+                detail: String(localized: "The render path averaged \(Double(render.gpuFrameMs).formatted(.number.precision(.fractionLength(1)))) ms per frame. Start with DE iteration count, secondary marches, and expensive effect tails.")
             ))
         }
 
@@ -157,8 +157,8 @@ enum PerformanceReportAnalyzer {
             findings.append(PerformanceFinding(
                 area: .raymarch,
                 severity: render.avgStepsPerPixel >= 140 ? .critical : .warning,
-                title: "Raymarch work is heavy",
-                detail: String(format: "The renderer averaged %.0f converged steps per pixel. Check the distance bound, over-relaxation recovery, and early exits before adding more math to the DE.", render.avgStepsPerPixel)
+                title: String(localized: "Raymarch work is heavy"),
+                detail: String(localized: "The renderer averaged \(Int(Double(render.avgStepsPerPixel).rounded())) converged steps per pixel. Check the distance bound, over-relaxation recovery, and early exits before adding more math to the DE.")
             ))
         }
 
@@ -166,8 +166,8 @@ enum PerformanceReportAnalyzer {
             findings.append(PerformanceFinding(
                 area: .presentation,
                 severity: render.frameGapP99Ms >= 80 ? .critical : .warning,
-                title: "Presentation hitches are visible",
-                detail: String(format: "The p95 frame gap was %.1f ms with %d recorded hitches. Separate GPU saturation from shader/pipeline compilation and drawable starvation.", render.frameGapP95Ms, render.hitchCount)
+                title: String(localized: "Presentation hitches are visible"),
+                detail: String(localized: "The p95 frame gap was \(Double(render.frameGapP95Ms).formatted(.number.precision(.fractionLength(1)))) ms with \(Int(render.hitchCount)) recorded hitches. Separate GPU saturation from shader/pipeline compilation and drawable starvation.")
             ))
         }
 
@@ -175,8 +175,8 @@ enum PerformanceReportAnalyzer {
             findings.append(PerformanceFinding(
                 area: .adaptiveQuality,
                 severity: .note,
-                title: "Adaptive quality is compensating",
-                detail: String(format: "The current render quality is %.0f%%. This is a useful symptom: compare the same scene at a fixed quality before changing the DE.", render.renderQuality * 100)
+                title: String(localized: "Adaptive quality is compensating"),
+                detail: String(localized: "The current render quality is \(Double(render.renderQuality).formatted(.percent.precision(.fractionLength(0)))). This is a useful symptom: compare the same scene at a fixed quality before changing the DE.")
             ))
         }
 
@@ -184,8 +184,8 @@ enum PerformanceReportAnalyzer {
             findings.append(PerformanceFinding(
                 area: .metricKit,
                 severity: .note,
-                title: "MetricKit has diagnostic payloads",
-                detail: "The archive includes OS-delivered diagnostic payloads. Parse their hang, memory, and crash sections alongside this frame sample."
+                title: String(localized: "MetricKit has diagnostic payloads"),
+                detail: String(localized: "The archive includes OS-delivered diagnostic payloads. Parse their hang, memory, and crash sections alongside this frame sample.")
             ))
         }
 
@@ -205,10 +205,10 @@ enum PerformanceReportArchiveError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .archiveTooShort: "The performance report archive is incomplete."
-        case .compressionFailed: "The performance report could not be compressed."
-        case .decompressionFailed: "The performance report could not be decompressed."
-        case .invalidUncompressedLength: "The performance report declares an invalid size."
+        case .archiveTooShort: String(localized: "The performance report archive is incomplete.")
+        case .compressionFailed: String(localized: "The performance report could not be compressed.")
+        case .decompressionFailed: String(localized: "The performance report could not be decompressed.")
+        case .invalidUncompressedLength: String(localized: "The performance report declares an invalid size.")
         }
     }
 }

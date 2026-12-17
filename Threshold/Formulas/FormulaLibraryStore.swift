@@ -57,8 +57,8 @@ struct EffectPickerEntry: Identifiable, Equatable {
     /// Caption telling the user where this effect comes from.
     var provenanceLabel: String {
         switch provenance {
-        case .library: return "Library"
-        case .embedded: return "Embedded"
+        case .library: return String(localized: "Library")
+        case .embedded: return String(localized: "Embedded")
         }
     }
 

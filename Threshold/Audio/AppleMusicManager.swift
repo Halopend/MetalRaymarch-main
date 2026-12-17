@@ -162,7 +162,7 @@ final class AppleMusicManager {
         // Avoid touching it: on current runtimes it can block while repeatedly
         // reporting ICError -7013 (account-store entitlement denied).
         authorizationStatus = .restricted
-        connectionErrorMessage = "Apple Music requires a physical device."
+        connectionErrorMessage = String(localized: "Apple Music requires a physical device.")
         return
         #else
         // MediaPlayer status checks can consult the Apple-account backend too;
@@ -223,7 +223,7 @@ final class AppleMusicManager {
                     self.ensurePlaybackMonitoringIfAuthorized()
                 } else {
                     self.stopMonitoring()
-                    self.clearLibrary(reason: "Apple Music access is required to browse songs and playlists.")
+                    self.clearLibrary(reason: String(localized: "Apple Music access is required to browse songs and playlists."))
                 }
                 self.onStateDidChange?()
             }
@@ -233,7 +233,7 @@ final class AppleMusicManager {
 
     func requestAuthorization() {
         #if targetEnvironment(simulator)
-        connectionErrorMessage = "Apple Music requires a physical device."
+        connectionErrorMessage = String(localized: "Apple Music requires a physical device.")
         onStateDidChange?()
         return
         #else
@@ -255,7 +255,7 @@ final class AppleMusicManager {
             try? await Task.sleep(for: .seconds(15))
             guard !Task.isCancelled, self?.isRequestingAuthorization == true else { return }
             self?.isRequestingAuthorization = false
-            self?.connectionErrorMessage = "Apple Music did not respond. Verify MusicKit is enabled for this App ID, then try again on a physical device."
+            self?.connectionErrorMessage = String(localized: "Apple Music did not respond. Verify MusicKit is enabled for this App ID, then try again on a physical device.")
             self?.onStateDidChange?()
         }
 
@@ -274,7 +274,7 @@ final class AppleMusicManager {
                     self.ensurePlaybackMonitoringIfAuthorized()
                 } else {
                     self.stopMonitoring()
-                    self.clearLibrary(reason: "Apple Music access is required to browse songs and playlists.")
+                    self.clearLibrary(reason: String(localized: "Apple Music access is required to browse songs and playlists."))
                 }
                 self.onStateDidChange?()
             }
@@ -284,7 +284,7 @@ final class AppleMusicManager {
 
     func refreshLibrary() {
         guard isAuthorized else {
-            clearLibrary(reason: "Apple Music access is required to browse songs and playlists.")
+            clearLibrary(reason: String(localized: "Apple Music access is required to browse songs and playlists."))
             return
         }
 
@@ -298,9 +298,9 @@ final class AppleMusicManager {
             .map {
                 LibrarySong(
                     id: $0.persistentID,
-                    title: $0.title ?? "Unknown Title",
-                    artist: $0.artist ?? "Unknown Artist",
-                    album: $0.albumTitle ?? "Unknown Album"
+                    title: $0.title ?? String(localized: "Unknown Title"),
+                    artist: $0.artist ?? String(localized: "Unknown Artist"),
+                    album: $0.albumTitle ?? String(localized: "Unknown Album")
                 )
             }
             .sorted {
@@ -314,7 +314,7 @@ final class AppleMusicManager {
             .map {
                 LibraryPlaylist(
                     id: $0.persistentID,
-                    name: $0.name ?? "Untitled Playlist",
+                    name: $0.name ?? String(localized: "Untitled Playlist"),
                     trackCount: $0.count
                 )
             }
@@ -327,8 +327,8 @@ final class AppleMusicManager {
                 guard let representative = collection.representativeItem else { return nil }
                 return LibraryAlbum(
                     id: collection.persistentID,
-                    title: representative.albumTitle ?? "Unknown Album",
-                    artist: representative.albumArtist ?? representative.artist ?? "Unknown Artist",
+                    title: representative.albumTitle ?? String(localized: "Unknown Album"),
+                    artist: representative.albumArtist ?? representative.artist ?? String(localized: "Unknown Artist"),
                     trackCount: collection.count
                 )
             }
@@ -351,7 +351,7 @@ final class AppleMusicManager {
             refreshLibrary()
         }
         guard let item = songLookup[id] else {
-            libraryErrorMessage = "Song unavailable in your Apple Music library."
+            libraryErrorMessage = String(localized: "Song unavailable in your Apple Music library.")
             return
         }
 
@@ -371,8 +371,8 @@ final class AppleMusicManager {
         return playlist.items.map { item in
             LibrarySong(
                 id: item.persistentID,
-                title: item.title ?? "Unknown Title",
-                artist: item.artist ?? "Unknown Artist",
+                title: item.title ?? String(localized: "Unknown Title"),
+                artist: item.artist ?? String(localized: "Unknown Artist"),
                 album: item.albumTitle ?? ""
             )
         }
@@ -388,7 +388,7 @@ final class AppleMusicManager {
             refreshLibrary()
         }
         guard let playlist = playlistLookup[id] else {
-            libraryErrorMessage = "Playlist unavailable in your Apple Music library."
+            libraryErrorMessage = String(localized: "Playlist unavailable in your Apple Music library.")
             return
         }
 
@@ -412,7 +412,7 @@ final class AppleMusicManager {
             refreshLibrary()
         }
         guard let album = albumLookup[id] else {
-            libraryErrorMessage = "Album unavailable in your Apple Music library."
+            libraryErrorMessage = String(localized: "Album unavailable in your Apple Music library.")
             return
         }
 
@@ -609,7 +609,7 @@ final class AppleMusicManager {
         }
 
         guard productIDs.count == items.count else {
-            libraryErrorMessage = "Some Apple Music tracks can't be added to playlists because they don't have a store catalog ID."
+            libraryErrorMessage = String(localized: "Some Apple Music tracks can't be added to playlists because they don't have a store catalog ID.")
             logger.warning(
                 "Skipping Apple Music playlist creation because \(items.count - productIDs.count, privacy: .public) selected tracks lack playbackStoreID values."
             )
@@ -617,7 +617,7 @@ final class AppleMusicManager {
         }
 
         let metadata = MPMediaPlaylistCreationMetadata(name: name)
-        metadata.descriptionText = "Created by Threshold"
+        metadata.descriptionText = String(localized: "Created by Threshold")
 
         return await withCheckedContinuation { continuation in
             MPMediaLibrary.default().getPlaylist(

@@ -21,11 +21,11 @@ enum NavigationPresentationStyle: String, CaseIterable {
     var explanation: String {
         switch self {
         case .separateWindow:
-            return "Keeps the complete navigation and controls in their own movable window, leaving the viewport unobscured."
+            return String(localized: "Keeps the complete navigation and controls in their own movable window, leaving the viewport unobscured.")
         case .radial:
-            return "Opens navigation around the pointer. Destinations that need a full page open a compact content panel without repeating the top dock or section rail."
+            return String(localized: "Opens navigation around the pointer. Destinations that need a full page open a compact content panel without repeating the top dock or section rail.")
         case .controlPanel:
-            return "Uses the complete top dock, section rail, and controls together in a panel that reveals from the viewport edge."
+            return String(localized: "Uses the complete top dock, section rail, and controls together in a panel that reveals from the viewport edge.")
         }
     }
 
@@ -2092,8 +2092,8 @@ private struct RadialMenuButton: View {
         }
         .help(item.isBranch
             ? isExpanded
-                ? "\(item.title): click to go back one level; double-click to open full controls"
-                : "\(item.title): hover or press Right Arrow to reveal; double-click to open full controls"
+                ? String(localized: "\(item.title): click to go back one level; double-click to open full controls")
+                : String(localized: "\(item.title): hover or press Right Arrow to reveal; double-click to open full controls")
             : item.title)
         .accessibilityHint(item.isBranch
             ? isExpanded
@@ -2298,12 +2298,18 @@ private struct RadialTogglePill: View {
                 onHoverChanged(false)
             }
         }
-        .help(enabled ? "\(node.title): \(value ? "On" : "Off")" : "\(node.title) is unavailable")
+        .help(enabled
+            ? (value ? String(localized: "\(node.title): On") : String(localized: "\(node.title): Off"))
+            : String(localized: "\(node.title) is unavailable"))
         .accessibilityLabel(node.title)
-        .accessibilityValue(enabled ? (value ? "On" : "Off") : "\(value ? "On" : "Off"), unavailable")
+        .accessibilityValue(enabled
+            ? (value ? String(localized: "On") : String(localized: "Off"))
+            : (value ? String(localized: "On, unavailable") : String(localized: "Off, unavailable")))
         .accessibilityHint(enabled
-            ? "Activate to turn \(value ? "off" : "on"). Left Arrow turns off; Right Arrow turns on."
-            : "This setting is currently unavailable.")
+            ? (value
+                ? String(localized: "Activate to turn off. Left Arrow turns off; Right Arrow turns on.")
+                : String(localized: "Activate to turn on. Left Arrow turns off; Right Arrow turns on."))
+            : String(localized: "This setting is currently unavailable."))
     }
 }
 
@@ -2436,11 +2442,11 @@ private struct RadialSliderPill: View {
                     if !enabled { resetInteractionState() }
                 }
                 .help(isEnabled
-                    ? "\(node.title): use Left/Right, drag, or scroll to adjust"
-                    : "\(node.title) is unavailable")
+                    ? String(localized: "\(node.title): use Left/Right, drag, or scroll to adjust")
+                    : String(localized: "\(node.title) is unavailable"))
                 .accessibilityElement()
                 .accessibilityLabel(node.title)
-                .accessibilityValue(isEnabled ? formattedValue : "\(formattedValue), unavailable")
+                .accessibilityValue(isEnabled ? formattedValue : String(localized: "\(formattedValue), unavailable"))
                 .accessibilityHint(isEnabled
                     ? "Use Left or Right, drag, scroll, or accessibility adjustment actions to change the value."
                     : "This setting is currently unavailable.")

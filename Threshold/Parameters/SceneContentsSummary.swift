@@ -47,7 +47,7 @@ struct SceneContentsSummary: Equatable {
                 names.append(enabled[index].kind.displayName)
                 index += 1
             }
-            result.append("(" + names.joined(separator: " → ") + ") × \(op.effectiveGroupIterations)")
+            result.append("(" + names.joined(separator: LocaleFormat.sequenceSeparator) + ") × \(op.effectiveGroupIterations)")
         }
         return result
     }

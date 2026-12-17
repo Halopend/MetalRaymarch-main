@@ -223,7 +223,7 @@ struct GradientStopRow: View {
     var body: some View {
         HStack(spacing: 8) {
             // Color swatch
-            PopoverColorPicker(title: "Color stop \(index + 1)", color: $localColor,
+            PopoverColorPicker(title: String(localized: "Color stop \(index + 1)"), color: $localColor,
                                swatchSize: CGSize(width: 30, height: 20))
                 .onChange(of: localColor) { _, newColor in
                     var updated = stop
@@ -270,6 +270,14 @@ struct GradientPreviewBar: View {
     private static let renderWidth = 256
 
     var body: some View {
+        geometricContent.environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// Geometry and drag coordinates here are physical, so they stay
+    /// left-to-right in right-to-left languages while the layout around
+    /// them mirrors.
+    @ViewBuilder
+    private var geometricContent: some View {
         GeometryReader { geo in
             if let image = renderedImage {
                 Image(decorative: image, scale: 1)

@@ -45,7 +45,7 @@ final class MicrophoneCaptureSource: AudioCaptureSource {
     var descriptor: AudioSourceDescriptor {
         let availability: AudioSourceAvailability
 #if targetEnvironment(simulator)
-        availability = .unavailable("Microphone capture is unavailable in iPad Simulator. Run Threshold on a physical iPad to use audio input.")
+        availability = .unavailable(String(localized: "Microphone capture is unavailable in iPad Simulator. Run Threshold on a physical iPad to use audio input."))
 #else
         if analyzer.isMicrophoneCapturing {
             availability = .active
@@ -54,7 +54,7 @@ final class MicrophoneCaptureSource: AudioCaptureSource {
             case .denied, .restricted:
                 availability = .unavailable(microphoneSettingsMessage)
             case .notDetermined:
-                availability = .permissionRequired("Microphone permission is requested only when you start this source.")
+                availability = .permissionRequired(String(localized: "Microphone permission is requested only when you start this source."))
             case .authorized:
                 if let errorMessage = analyzer.errorMessage {
                     availability = .failed(errorMessage)
@@ -62,7 +62,7 @@ final class MicrophoneCaptureSource: AudioCaptureSource {
                     availability = .available
                 }
             @unknown default:
-                availability = .failed("Microphone permission status could not be determined.")
+                availability = .failed(String(localized: "Microphone permission status could not be determined."))
             }
         }
 #endif
@@ -70,7 +70,7 @@ final class MicrophoneCaptureSource: AudioCaptureSource {
         return AudioSourceDescriptor(
             id: sourceID,
             kind: .capture,
-            displayName: "Microphone",
+            displayName: String(localized: "Microphone"),
             systemImage: analyzer.isMicrophoneCapturing ? "mic.fill" : "mic",
             capabilities: [.pcmFrames, .captureLifecycle],
             availability: availability,
@@ -127,9 +127,9 @@ final class MicrophoneCaptureSource: AudioCaptureSource {
 
     private var microphoneSettingsMessage: String {
         #if os(macOS)
-        return "Microphone access is denied. Enable Threshold in System Settings → Privacy & Security → Microphone."
+        return String(localized: "Microphone access is denied. Enable Threshold in System Settings → Privacy & Security → Microphone.")
         #else
-        return "Microphone access is denied. Enable it in Settings."
+        return String(localized: "Microphone access is denied. Enable it in Settings.")
         #endif
     }
 }
@@ -161,7 +161,7 @@ final class AppleMusicMetadataFeatureSource {
             displayName: "Apple Music",
             systemImage: "apple.logo",
             capabilities: [.nowPlaying, .transport, .library, .metadataTempo],
-            availability: .unavailable("Apple Music playback and library access are not included in this macOS build."),
+            availability: .unavailable(String(localized: "Apple Music playback and library access are not included in this macOS build.")),
             provenance: .metadataSynthetic
         )
         #else

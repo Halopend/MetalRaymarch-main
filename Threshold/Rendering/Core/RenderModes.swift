@@ -35,15 +35,15 @@ enum LightingMode: Int32, CaseIterable {
     var description: String {
         switch self {
         case .staticLight:
-            return "Keeps the spotlight fixed at a steady intensity. Choose this for consistent lighting as you explore."
+            return String(localized: "Keeps the spotlight fixed at a steady intensity. Choose this for consistent lighting as you explore.")
         case .animated:
-            return "Moves the spotlight continuously and gently varies its intensity, adding motion without audio input."
+            return String(localized: "Moves the spotlight continuously and gently varies its intensity, adding motion without audio input.")
         case .audioReactive:
-            return "Moves and brightens the spotlight in response to audio. Bass widens its movement, mids shift its height, and treble changes its speed. Requires an active audio input."
+            return String(localized: "Moves and brightens the spotlight in response to audio. Bass widens its movement, mids shift its height, and treble changes its speed. Requires an active audio input.")
         case .visualizer:
-            return "Creates more dramatic audio-driven lighting, with wide orbits, bass-driven brightness, and jumps on beats. Requires an active audio input."
+            return String(localized: "Creates more dramatic audio-driven lighting, with wide orbits, bass-driven brightness, and jumps on beats. Requires an active audio input.")
         case .simple:
-            return "Uses fixed directional light, ambient fill, and a height-based palette, matching the web renderer. Grading and atmosphere still apply."
+            return String(localized: "Uses fixed directional light, ambient fill, and a height-based palette, matching the web renderer. Grading and atmosphere still apply.")
         }
     }
 }

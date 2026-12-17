@@ -1262,8 +1262,8 @@ enum SceneFileCodec {
         case tooLarge, invalidCompressedFile
         var errorDescription: String? {
             switch self {
-            case .tooLarge: return "The scene exceeds the 64 MB file size limit."
-            case .invalidCompressedFile: return "The compressed scene is damaged or uses an unsupported format."
+            case .tooLarge: return String(localized: "The scene exceeds the 64 MB file size limit.")
+            case .invalidCompressedFile: return String(localized: "The compressed scene is damaged or uses an unsupported format.")
             }
         }
     }

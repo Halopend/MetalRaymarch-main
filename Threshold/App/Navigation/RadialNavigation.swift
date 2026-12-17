@@ -187,7 +187,7 @@ struct RadialNavigationNode: Identifiable {
             "Overflow fallbacks must be routed action leaves."
         )
         self.id = id
-        self.title = title
+        self.title = title.localizedDisplay
         self.systemImage = systemImage
         self.target = target
         self.isSelected = isSelected
@@ -259,7 +259,7 @@ struct RadialSliderBinding {
         write: @escaping (Float) -> Void,
         isEnabled: @escaping () -> Bool = { true },
         keyboardStep: Float? = nil,
-        format: @escaping (Float) -> String = { String(format: "%.2f", $0) }
+        format: @escaping (Float) -> String = { String(format: "%.2f", locale: .current, $0) }
     ) {
         self.range = range
         self.read = read
@@ -376,7 +376,7 @@ enum RadialTransformNodeFactory {
                 },
                 isEnabled: { read(opID)?.isEnabled == true },
                 format: isDiscrete ? { String(Int($0.rounded())) }
-                    : kind == .juliaStep ? { String(format: "%.3f", $0) } : valueFormat(for: spec.range)
+                    : kind == .juliaStep ? { String(format: "%.3f", locale: .current, $0) } : valueFormat(for: spec.range)
             ))
         }
 
@@ -428,7 +428,7 @@ enum RadialTransformNodeFactory {
                 read: { read(opID)?.axis.z },
                 write: { value in update(opID) { $0.axis.z = value } },
                 isEnabled: { read(opID)?.isEnabled == true },
-                format: { String(format: "%.0f°", $0 * 180 / Float.pi) }
+                format: { String(format: "%.0f°", locale: .current, $0 * 180 / Float.pi) }
             ))
         }
 
@@ -512,8 +512,8 @@ enum RadialTransformNodeFactory {
     private static func valueFormat(for range: ClosedRange<Float>) -> (Float) -> String {
         let span = range.upperBound - range.lowerBound
         return span >= 8
-            ? { String(format: "%.1f", $0) }
-            : { String(format: "%.2f", $0) }
+            ? { String(format: "%.1f", locale: .current, $0) }
+            : { String(format: "%.2f", locale: .current, $0) }
     }
 }
 

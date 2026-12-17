@@ -29,7 +29,7 @@ struct HandTrackingStatusView: View {
             Circle()
                 .fill(statusColor)
                 .frame(width: 8, height: 8)
-            Text(state.gestureStatus)
+            Text(state.gestureStatus.localizedDisplay)
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
