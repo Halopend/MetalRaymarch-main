@@ -77,7 +77,9 @@ struct LinearWarpMatrixTests {
         var grouped = warpGroup([warpOp(.tensor), warpOp(.rgbMatrix)], iterations: 2)
         grouped.append(warpOp(.parallelepiped))
         let mask = spaceWarpTypeMask(grouped)
-        #expect(mask == (1 << 30) | (1 << 29) | (1 << 28) | (1 << kSpaceWarpTypeMaskGroupBit))
+        // Int32, not Int: the group bit is the sign bit, so an Int literal would be +2³¹.
+        let expected: Int32 = (1 << 30) | (1 << 29) | (1 << 28) | (1 << kSpaceWarpTypeMaskGroupBit)
+        #expect(mask == expected)
         #expect(spaceWarpTypeMask(packed: cSpaceWarpStack(from: grouped)) == mask)
     }
 }

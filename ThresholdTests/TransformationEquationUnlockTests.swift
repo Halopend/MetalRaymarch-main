@@ -10,7 +10,7 @@ struct TransformationEquationUnlockTests {
         let lessonIDs = lessons.map(\.id)
         let kindIDs = SpaceWarpKind.allCases.map(\.rawValue)
 
-        #expect(lessons.count == 27)
+        #expect(lessons.count == 31)
         #expect(lessons.count == SpaceWarpKind.allCases.count)
         #expect(Set(lessonIDs) == Set(SpaceWarpKind.allCases.map(TransformationLessonID.core)))
         #expect(Set(lessonIDs).count == lessons.count)
@@ -226,19 +226,20 @@ struct TransformationEquationUnlockTests {
             after: after
         ).map(\.id) == [2, 3, 4, 5])
         #expect(TransformationEducationPath.preferredLesson(mappedIDs: after)?.kind == .coxeter)
-        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: after) == 16)
+        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: after) == SpaceWarpKind.allCases.count - after.count)
 
         let finalLevelComplete = after.union([
             .core(.coxeter),
             .core(.icosahedralCut),
             .core(.mandelboxStep),
             .core(.juliaStep),
+            .core(.mandelbulbStep),
         ])
         #expect(TransformationEducationPath.isComplete(
             TransformationEducationPath.levels[4],
             mappedIDs: finalLevelComplete
         ))
-        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: finalLevelComplete) == 12)
+        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: finalLevelComplete) == SpaceWarpKind.allCases.count - finalLevelComplete.count)
     }
 
     @Test("Edit opens the catalog without granting Learn progress")

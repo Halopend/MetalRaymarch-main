@@ -630,8 +630,8 @@ struct SpaceWarpStackIntegrityTests {
                                                  SpaceWarpOpValue(kind: .sphereFold),
                                                  SpaceWarpOpValue(kind: .scale)], iterations: 3)
             let grouped = settings.snapshot()
-            #expect(grouped.spaceWarpTypeMask
-                    == (1 << 3) | (1 << 4) | (1 << 15) | (1 << kSpaceWarpTypeMaskGroupBit))
+            let groupedMask: Int32 = (1 << 3) | (1 << 4) | (1 << 15) | (1 << kSpaceWarpTypeMaskGroupBit)
+            #expect(grouped.spaceWarpTypeMask == groupedMask)
             let groupedIdentity = FragmentPipelineIdentity(settings: grouped, iterations: 10, neon: false)
             #expect(groupedIdentity != twistIdentity)
             #expect(groupedIdentity.cacheKey != twistIdentity.cacheKey)

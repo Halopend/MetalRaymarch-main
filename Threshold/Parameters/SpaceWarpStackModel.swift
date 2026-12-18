@@ -1512,7 +1512,7 @@ private func blendedTensorOp(_ full: SpaceWarpOp, amount: Float) -> SpaceWarpOp 
 enum LinearWarpMatrix {
     static let maxSkewDegrees: Float = 75
     /// Unit grey diagonal (1, 1, 1)/√3 — the hue axis of the RGB matrix.
-    static let greyAxis = SIMD3<Float>(repeating: 1 / 3.0.squareRoot())
+    static let greyAxis = SIMD3<Float>(repeating: 1 / Float(3).squareRoot())
 
     /// `(S⁻¹)ₓᵧ, (S⁻¹)ₓ_z, (S⁻¹)ᵧ_z` for the shear S whose Y edge leans toward X by
     /// Skew XY and whose Z edge leans toward X and Y by Skew XZ and Skew YZ.
