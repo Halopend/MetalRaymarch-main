@@ -56,6 +56,10 @@ struct MusicTabContent: View {
     private var microphoneStartsAtLaunch = false
     @State private var isShowingVisualizationAddPopover = false
     @State private var isQuickMixExpanded = false
+    /// Setup (service picker, fallback order, launch and shortcut options)
+    /// lives behind a long-press / right-click on the Sources heading so the
+    /// page itself is just the three source entries.
+    @State private var isShowingSourcesSetup = false
     @State private var isHoldingVisualizationAddAdjustment = false
     /// The mapping currently being pressed for a temporary isolation preview.
     /// Keeping the identity locally prevents a cancelled or overlapping gesture
@@ -142,32 +146,7 @@ struct MusicTabContent: View {
                     // callers that use MusicTabContent directly.
                     EmptyView()
                 case .playback:
-                    #if os(macOS)
-                    macAudioVisualizerDashboard
-                    #else
-                    ScrollView(.vertical, showsIndicators: true) {
-                        VStack(spacing: 10) {
-                            serviceToggle
-
-                            nowPlayingCard
-
-                            if let commandErrorMessage = viewModel.commandErrorMessage {
-                                Text(commandErrorMessage)
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-
-                            connectionsSection
-
-                            if viewModel.hasMultipleConnectedProviders {
-                                servicePrioritySection
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                    }
-                    #endif
+                    sourcesPage
 
                 case .songs:
                     librarySongsSection
@@ -252,91 +231,127 @@ struct MusicTabContent: View {
 #endif
     }
 
-    #if os(macOS)
-    private var macAudioVisualizerDashboard: some View {
+    // MARK: - Sources Page
+
+    /// Sources is split into one entry per source: Microphone, Apple Music and
+    /// Spotify. Setup is deliberately not a row on this page; it opens from the
+    /// heading's context menu (long-press on iPhone, iPad and Vision Pro,
+    /// right-click or Control-click on Mac).
+    private var sourcesPage: some View {
         ScrollView(.vertical, showsIndicators: true) {
             VStack(spacing: 10) {
-                macAudioInputHero
+                sourcesHeading
+
+                microphoneSourceEntry
+                appleMusicSourceEntry
+                spotifySourceEntry
+
+                if let commandErrorMessage = viewModel.commandErrorMessage {
+                    Text(commandErrorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                #if os(macOS)
                 levelMeters
+                #else
+                nowPlayingCard
+                #endif
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-    }
-
-    private var macAudioInputHero: some View {
-        let microphone = descriptor(for: .microphone)
-        let microphoneIsStarting = audioHub.isStarting(.microphone)
-        let microphoneCanStart = audioHub.canStart(.microphone)
-        let isLive = audioHub.sourceDescriptors.contains { $0.kind == .capture && $0.isActive }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Audio Input Visualizer")
-                        .font(.headline)
-                    Text("Use the Mac microphone or a policy-approved application source for reactive visuals.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 0)
-
-                // Freshness-aware status: a capture source can claim to be live
-                // while its route has stalled (device unplugged, stream dead).
-                // The snapshot goes inactive within 0.35 s of samples stopping,
-                // so "Live but inactive snapshot" means no signal is arriving.
-                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                    let hasFreshSignal = audioHub.latestSnapshot().isActive
-                    Label(isLive ? (hasFreshSignal ? "Live" : "No Signal") : "Ready",
-                          systemImage: isLive ? AppIcons.waveformCircleFill : AppIcons.circleDashed)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(isLive ? (hasFreshSignal ? AnyShapeStyle(.green) : AnyShapeStyle(.orange)) : AnyShapeStyle(.secondary))
-                }
-            }
-
-            HStack(spacing: 8) {
-                Button(microphone?.isActive == true ? "Stop Input" : (microphoneIsStarting ? "Starting…" : "Start Input")) {
-                    toggleAudioSource(.microphone, preset: .electronic)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(microphone?.isActive != true && !microphoneCanStart)
-
-                Button("Reactivity") {
-                    effectiveTabSelection.wrappedValue = .reactive
-                }
-                .buttonStyle(.bordered)
-            }
-
-            Toggle("Start microphone at launch", isOn: $microphoneStartsAtLaunch)
-                .font(.caption)
-                .help("Automatically start microphone input when Threshold opens.")
-
-            if let microphone, case .failed(let message) = microphone.availability {
-                Text(message)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let microphone, case .unavailable(let message) = microphone.availability {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(message)
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("Open Settings") {
-                        audioHub.openSettings(for: .microphone)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-            }
-
+        .sheet(isPresented: $isShowingSourcesSetup) {
+            sourcesSetupSheet
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.blue.opacity(0.08)))
     }
-    #endif
+
+    private var sourcesHeading: some View {
+        let isLive = audioHub.sourceDescriptors.contains { $0.kind == .capture && $0.isActive }
+        return HStack(spacing: 8) {
+            Text("Sources")
+                .font(.headline)
+            Spacer(minLength: 0)
+            // Freshness-aware status: a capture source can claim to be live
+            // while its route has stalled (device unplugged, stream dead).
+            // The snapshot goes inactive within 0.35 s of samples stopping,
+            // so "Live but inactive snapshot" means no signal is arriving.
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                let hasFreshSignal = audioHub.latestSnapshot().isActive
+                Label(isLive ? (hasFreshSignal ? "Live" : "No Signal") : "Ready",
+                      systemImage: isLive ? AppIcons.waveformCircleFill : AppIcons.circleDashed)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isLive ? (hasFreshSignal ? AnyShapeStyle(.green) : AnyShapeStyle(.orange)) : AnyShapeStyle(.secondary))
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button {
+                isShowingSourcesSetup = true
+            } label: {
+                Label("Setup…", systemImage: AppIcons.gearshape)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: Text("Setup")) {
+            isShowingSourcesSetup = true
+        }
+        .accessibilityHint(Text("Long-press or right-click for Setup."))
+        .help("Right-click for Setup")
+    }
+
+    private var sourcesSetupSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Microphone") {
+                    Toggle("Start microphone at launch", isOn: $microphoneStartsAtLaunch)
+                        .help("Automatically start microphone input when Threshold opens.")
+                    if audioHub.canOpenSettings(for: .microphone) {
+                        Button("Open Microphone Settings") {
+                            audioHub.openSettings(for: .microphone)
+                        }
+                    }
+                }
+
+                if musicService.connectedProviders.count > 1 {
+                    Section {
+                        serviceToggle
+                    }
+                }
+
+                if viewModel.hasMultipleConnectedProviders {
+                    Section {
+                        servicePrioritySection
+                    }
+                }
+
+                Section("Display") {
+                    Toggle("Show Parameter Shortcuts", isOn: Binding(
+                        get: { cache.display.showMusicShortcuts },
+                        set: { isOn in
+                            cache.display.showMusicShortcuts = isOn
+                            cache.push(\.showMusicShortcuts, value: isOn)
+                        }
+                    ))
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Sources Setup")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        isShowingSourcesSetup = false
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 380, minHeight: 360)
+        #endif
+    }
 
     private var reactToMusicBinding: Binding<Bool> {
         Binding(
@@ -899,106 +914,64 @@ struct MusicTabContent: View {
             .frame(width: 56, height: 56)
     }
 
-    // MARK: - Service Connections
+    // MARK: - Source Entries
 
-    private var connectionsSection: some View {
-        let music = musicService
-        return VStack(spacing: 6) {
-            HStack {
-                Text("Services")
-                    .font(.subheadline.bold())
-                Spacer()
-                Menu {
-                    Button {
-                        cache.display.showMusicShortcuts.toggle()
-                        cache.push(\.showMusicShortcuts, value: cache.display.showMusicShortcuts)
-                    } label: {
-                        Label(cache.display.showMusicShortcuts ? "Hide Parameter Shortcuts" : "Show Parameter Shortcuts", systemImage: cache.display.showMusicShortcuts ? AppIcons.checkmarkCircleFill : AppIcons.circle)
-                    }
-                } label: {
-                    Label("Settings", systemImage: AppIcons.gearshape)
-                        .font(.caption)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+    /// Shared chrome for one entry on the Sources page.
+    private func sourceEntry<Trailing: View, Detail: View>(
+        title: String,
+        systemImage: String,
+        tint: Color,
+        isActive: Bool,
+        @ViewBuilder trailing: () -> Trailing,
+        @ViewBuilder detail: () -> Detail
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.title3)
+                    .foregroundStyle(isActive ? AnyShapeStyle(tint) : AnyShapeStyle(.secondary))
+                    .frame(width: 28)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 0)
+                trailing()
             }
-
-            // Dynamic rows for every registered provider
-            ForEach(music.providers, id: \.serviceID) { provider in
-                serviceRow(provider)
-                if provider.serviceID != music.providers.last?.serviceID {
-                    Divider()
-                }
-            }
-
-            Divider()
-
-            ForEach(audioHub.sourceDescriptors.filter { $0.kind == .capture }) { source in
-                audioCaptureSourceRow(source)
-                if source.id != audioHub.sourceDescriptors.last(where: { $0.kind == .capture })?.id {
-                    Divider()
-                }
-            }
-
-            let mediaContexts = audioHub.sourceDescriptors.filter { $0.kind == .mediaContext }
-            if !mediaContexts.isEmpty {
-                Divider()
-                Text("Media Context")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                ForEach(mediaContexts) { context in
-                    mediaContextRow(context)
-                }
-            }
+            detail()
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.gray.opacity(0.10)))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(tint.opacity(isActive ? 0.14 : 0.07)))
     }
 
-    /// One data-driven row for any real capture adapter. Adding a USB, file, or
-    /// shared-content source now means registering a descriptor with AudioHub;
-    /// the music tab does not gain another platform-specific branch.
-    private func audioCaptureSourceRow(_ source: AudioSourceDescriptor) -> some View {
-        let isStarting = audioHub.isStarting(source.id)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: source.systemImage)
-                    .font(.caption)
-                    .foregroundStyle(source.isActive ? .green : .secondary)
-                Text(source.displayName)
-                    .font(.subheadline)
-                Spacer()
-                Button(source.isActive ? "Stop" : (isStarting ? "Starting…" : "Start")) {
-                    toggleAudioSource(source.id, preset: .electronic)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(!source.isActive && !audioHub.canStart(source.id))
+    private var microphoneSourceEntry: some View {
+        let microphone = descriptor(for: .microphone)
+        let isActive = microphone?.isActive == true
+        let isStarting = audioHub.isStarting(.microphone)
+        return sourceEntry(
+            title: microphone?.displayName ?? String(localized: "Microphone"),
+            systemImage: microphone?.systemImage ?? "mic.fill",
+            tint: .blue,
+            isActive: isActive
+        ) {
+            Button(isActive ? "Stop" : (isStarting ? "Starting…" : "Start")) {
+                toggleAudioSource(.microphone, preset: .electronic)
             }
-
-            if source.id == .microphone {
-                Toggle("Start microphone at launch", isOn: $microphoneStartsAtLaunch)
-                    .font(.caption)
-                    .help("Automatically start microphone input when Threshold opens.")
-            }
-
-            if let message = source.availability.detail {
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(!isActive && !audioHub.canStart(.microphone))
+        } detail: {
+            if let microphone, let message = microphone.availability.detail {
                 Text(message)
                     .font(.caption2)
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
-                if source.availability.isUnavailable && audioHub.canOpenSettings(for: source.id) {
+                if microphone.availability.isUnavailable && audioHub.canOpenSettings(for: .microphone) {
                     Button("Open Settings") {
-                        audioHub.openSettings(for: source.id)
+                        audioHub.openSettings(for: .microphone)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
-            } else {
-                Text("Uses microphone permission. Select a system or virtual audio input in device settings when needed.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .task {
@@ -1006,28 +979,71 @@ struct MusicTabContent: View {
         }
     }
 
-    private func descriptor(for sourceID: AudioSourceID) -> AudioSourceDescriptor? {
-        audioHub.sourceDescriptors.first { $0.id == sourceID }
+    private var appleMusicSourceEntry: some View {
+        musicServiceSourceEntry(
+            serviceID: "appleMusic",
+            sourceID: .appleMusic,
+            title: String(localized: "Apple Music"),
+            fallbackImage: AppIcons.musicNote,
+            fallbackTint: .pink,
+            fallbackDetail: String(localized: "Apple Music isn't available in this build.")
+        )
     }
 
-    private func mediaContextRow(_ context: AudioSourceDescriptor) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: context.systemImage)
-                .font(.caption)
-                .foregroundStyle(context.availability.isPolicyBlocked ? .orange : .secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(context.displayName)
-                    .font(.subheadline)
-                Text(context.availability.detail ?? "Transport and now-playing context; not a raw audio capture source.")
+    private var spotifySourceEntry: some View {
+        musicServiceSourceEntry(
+            serviceID: "spotify",
+            sourceID: .spotify,
+            title: String(localized: "Spotify"),
+            fallbackImage: "dot.radiowaves.left.and.right",
+            fallbackTint: Color(red: 0.12, green: 0.84, blue: 0.38),
+            fallbackDetail: String(localized: "Spotify can't be connected in this build yet. Start the microphone to react to Spotify playing nearby.")
+        )
+    }
+
+    /// One music-service entry. Uses the registered provider when there is one
+    /// (connect / disconnect), and otherwise shows the media-context policy
+    /// reason so the entry is still visible on every platform.
+    private func musicServiceSourceEntry(
+        serviceID: String,
+        sourceID: AudioSourceID,
+        title: String,
+        fallbackImage: String,
+        fallbackTint: Color,
+        fallbackDetail: String
+    ) -> some View {
+        let provider = musicService.provider(for: serviceID)
+        let context = descriptor(for: sourceID)
+        return sourceEntry(
+            title: title,
+            systemImage: provider?.iconName ?? fallbackImage,
+            tint: provider?.accentColor ?? fallbackTint,
+            isActive: provider?.isConnected == true
+        ) {
+            if let provider {
+                serviceConnectionControl(provider)
+            } else {
+                Text("Unavailable")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } detail: {
+            if let detail = context?.availability.detail {
+                Text(detail)
                     .font(.caption2)
-                    .foregroundStyle(context.availability.detail == nil ? Color.secondary : Color.orange)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if provider == nil {
+                Text(fallbackDetail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
-            Text(context.provenance == .metadataSynthetic ? "Metadata" : "Context")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
         }
+    }
+
+    private func descriptor(for sourceID: AudioSourceID) -> AudioSourceDescriptor? {
+        audioHub.sourceDescriptors.first { $0.id == sourceID }
     }
 
     private func toggleAudioSource(_ sourceID: AudioSourceID, preset: ReactivityPreset) {
@@ -1052,45 +1068,38 @@ struct MusicTabContent: View {
         applyPreset(preset)
     }
 
-    /// A single service connection row — works for any provider.
-    private func serviceRow(_ provider: MusicServiceProvider) -> some View {
-        HStack {
-            Image(systemName: provider.iconName)
-                .font(.caption)
-                .foregroundStyle(provider.isConnected ? provider.accentColor : .secondary)
-            Text(provider.displayName)
-                .font(.subheadline)
-            Spacer()
-            switch provider.connectionStatus {
-            case .connected:
-                if provider.serviceID == "appleMusic" {
-                    Text("Connected")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                } else {
-                    Button("Disconnect") {
-                        viewModel.disconnect(provider)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .tint(.red)
-                }
-            case .error(let msg):
-                Text(msg)
-                    .font(.caption2)
-                    .foregroundStyle(.red)
-                    .lineLimit(1)
-            case .connecting:
-                ProgressView()
-                    .controlSize(.small)
-            case .disconnected:
-                Button("Connect") {
-                    viewModel.connect(provider)
+    /// Connect / disconnect control for one music-service source entry.
+    @ViewBuilder
+    private func serviceConnectionControl(_ provider: MusicServiceProvider) -> some View {
+        switch provider.connectionStatus {
+        case .connected:
+            if provider.serviceID == "appleMusic" {
+                Text("Connected")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            } else {
+                Button("Disconnect") {
+                    viewModel.disconnect(provider)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .tint(provider.accentColor)
+                .tint(.red)
             }
+        case .error(let msg):
+            Text(msg)
+                .font(.caption2)
+                .foregroundStyle(.red)
+                .lineLimit(1)
+        case .connecting:
+            ProgressView()
+                .controlSize(.small)
+        case .disconnected:
+            Button("Connect") {
+                viewModel.connect(provider)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(provider.accentColor)
         }
     }
 
