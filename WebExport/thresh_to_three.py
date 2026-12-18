@@ -301,7 +301,9 @@ def clamp_f(x):
     return min(max(float(x), 0.0), 10.0)
 
 
-def build(scene, music_scale=0.4):
+def prepare(scene, music_scale=0.4):
+    """Check the scene against what is ported and work out everything the
+    shader and page need, independent of the shading language."""
     st = scene.get('sceneState')
     if not st:
         sys.exit('Scene has no sceneState block (pre-schema-4 file); open and re-save it in Threshold first.')
@@ -369,74 +371,51 @@ def build(scene, music_scale=0.4):
     audio = music_mappings(st, ftype, all_ops, params, ignored)
     live_cox = {m['target']['slot'] for m in audio['mappings'] if m['target']['kind'] == 'cox'}
     cox_angles = {i: all_ops[i]['axis'][2] for i in live_cox}
-    helpers, calls = [], []
-    for i, o in ops:
-        h, c = WARPS[o['type']](i, o, live=i in live_cox)
-        if h:
-            helpers.append(h)
-        calls.append(c)
-    warp = '\n'.join(helpers) + '\nvoid warp(inout vec3 p, inout float ds) {\n' + '\n'.join(calls) + '\n}\n'
 
-    stops = grad['stops'][:8]
-    stops_glsl = 'const int STOP_COUNT = %d;\nconst vec4 STOPS[%d] = vec4[%d](%s);' % (
-        len(stops), len(stops), len(stops),
-        ', '.join('vec4(%s, %s, %s, %s)' % (f(s['color'][0]), f(s['color'][1]), f(s['color'][2]), f(s['position'])) for s in stops))
-    mode = grad['mappingMode']
-    mapping = {0: 'sqrt(clamp(trap, 0.0, 1.0))',
-               1: 'float(trapIter) / float(ITERATIONS)',
-               5: 'mix(sqrt(clamp(trap, 0.0, 1.0)), float(trapIter) / float(ITERATIONS), %s)' % f(min(max(col['colorMix'], 0), 1))}[mode]
-
+    stops = [(s['color'][0], s['color'][1], s['color'][2], s['position']) for s in grad['stops'][:8]]
     rgb10 = lambda c: [round(min(max(x, 0), 1) * 1023) / 1023 for x in c]
     glow, bloom, fog = light['glowEffect'], light['bloomEffect'], light['fogEffect']
     fog_i = fog['intensity'] if fog.get('enabled') else 0.0
-    B = lambda b: 'true' if b else 'false'
-    consts = '\n'.join([
-        '#define ITERATIONS %d' % iterations,
-        '#define NORMAL_ITERATIONS %d' % normal_iters,
-        '#define TRAP_ITERATIONS %d' % trap_iters,
-        '#define MAX_STEPS %d' % max(int(qual['baseMaxRaySteps']), 4),
-        'const float HIT_SCALE = %s;' % f(F['hit']),
-        'const float START_DIST = %s;' % f(F['start']),
-        'const float SMART_CAP = %s;' % f(1 + (F['omega'] - 1) * 3),
-        'const float GLOW_INTENSITY = %s;' % f(glow['intensity']),
-        'const bool BUBBLE_ON = %s;' % B(bub.get('enabled') and bub.get('strength', 0) >= 0.001),
-        'const bool BUBBLE_FADE = %s;' % B(bub.get('fadeEnabled')),
-        'const float BUBBLE_STRENGTH = %s;' % f(bub.get('strength', 0)),
-        'const float AMBIENT = %s;' % f(min(max((surf.get('parameterValues') or [0.16])[0], 0), 1)),
-        'const bool USE_SCENE_COLORS = %s;' % B(surf.get('useSceneColors', True)),
-        'const float GRAD_REPEAT = %s;' % f(grad['repeatCount']),
-        'const float GRAD_SMOOTH = %s;' % f(grad['smoothing']),
-        stops_glsl,
-        'const float FOG_INTENSITY = %s;' % f(fog_i),
-        'const vec3 FOG_COLOR = %s;' % v3((fog['colorRed'], fog['colorGreen'], fog['colorBlue'])),
-        'const float SATURATION = %s;' % f(col['colorSchemeSaturation']),
-        'const float CONTRAST = %s;' % f(col['colorSchemeContrast']),
-        'const float GAMMA = %s;' % f(col['colorSchemeGamma']),
-        'const float VIBRANCE = %s;' % f(col['colorSchemeVibrance']),
-        'const float CURVE = %s;' % f(col['colorSchemeCurve']),
-        'const float SHADOWS = %s;' % f(col['colorSchemeShadows']),
-        'const float HIGHLIGHTS = %s;' % f(col['colorSchemeHighlights']),
-        'const float TONEMAP = %s;' % f(col.get('tonemapStrength', 0)),
-        'const float VIGNETTE = %s;' % f(col.get('vignetteStrength', 0)),
-        'const bool GLOW_ON = %s;' % B(glow.get('enabled') and glow['intensity'] > 0.001),
-        'const vec3 GLOW_COLOR = %s;' % v3(rgb10((glow['colorRed'], glow['colorGreen'], glow['colorBlue']))),
-        'const bool BLOOM_ON = %s;' % B(bloom.get('enabled') and bloom['strength'] > 0.001),
-        'const float BLOOM_STRENGTH = %s;' % f(bloom['strength']),
-        'const vec3 BLOOM_COLOR = %s;' % v3(rgb10((bloom['colorRed'], bloom['colorGreen'], bloom['colorBlue']))),
-    ])
-
-    scene_fs = (open(os.path.join(HERE, 'template_scene.frag')).read()
-                .replace('@@CONSTS@@', consts).replace('@@FORMULA@@', F['glsl'])
-                .replace('@@WARP@@', warp).replace('@@MAPPING@@', mapping))
+    # Frame constants as (name, type, value); each exporter writes them in its own language.
+    consts = [
+        ('ITERATIONS', 'define', iterations),
+        ('NORMAL_ITERATIONS', 'define', normal_iters),
+        ('TRAP_ITERATIONS', 'define', trap_iters),
+        ('MAX_STEPS', 'define', max(int(qual['baseMaxRaySteps']), 4)),
+        ('HIT_SCALE', 'float', F['hit']),
+        ('START_DIST', 'float', F['start']),
+        ('SMART_CAP', 'float', 1 + (F['omega'] - 1) * 3),
+        ('GLOW_INTENSITY', 'float', glow['intensity']),
+        ('BUBBLE_ON', 'bool', bub.get('enabled') and bub.get('strength', 0) >= 0.001),
+        ('BUBBLE_FADE', 'bool', bub.get('fadeEnabled')),
+        ('BUBBLE_STRENGTH', 'float', bub.get('strength', 0)),
+        ('AMBIENT', 'float', min(max((surf.get('parameterValues') or [0.16])[0], 0), 1)),
+        ('USE_SCENE_COLORS', 'bool', surf.get('useSceneColors', True)),
+        ('GRAD_REPEAT', 'float', grad['repeatCount']),
+        ('GRAD_SMOOTH', 'float', grad['smoothing']),
+        ('STOPS', 'stops', stops),
+        ('FOG_INTENSITY', 'float', fog_i),
+        ('FOG_COLOR', 'vec3', (fog['colorRed'], fog['colorGreen'], fog['colorBlue'])),
+        ('SATURATION', 'float', col['colorSchemeSaturation']),
+        ('CONTRAST', 'float', col['colorSchemeContrast']),
+        ('GAMMA', 'float', col['colorSchemeGamma']),
+        ('VIBRANCE', 'float', col['colorSchemeVibrance']),
+        ('CURVE', 'float', col['colorSchemeCurve']),
+        ('SHADOWS', 'float', col['colorSchemeShadows']),
+        ('HIGHLIGHTS', 'float', col['colorSchemeHighlights']),
+        ('TONEMAP', 'float', col.get('tonemapStrength', 0)),
+        ('VIGNETTE', 'float', col.get('vignetteStrength', 0)),
+        ('GLOW_ON', 'bool', glow.get('enabled') and glow['intensity'] > 0.001),
+        ('GLOW_COLOR', 'vec3', rgb10((glow['colorRed'], glow['colorGreen'], glow['colorBlue']))),
+        ('BLOOM_ON', 'bool', bloom.get('enabled') and bloom['strength'] > 0.001),
+        ('BLOOM_STRENGTH', 'float', bloom['strength']),
+        ('BLOOM_COLOR', 'vec3', rgb10((bloom['colorRed'], bloom['colorGreen'], bloom['colorBlue']))),
+    ]
 
     size = conv.get('kernelSize', 3) if conv_on else 1
     weights = [float(x) for x in conv.get('kernelText', '1').replace(',', ' ').replace(';', ' ').split()] if conv_on else [1.0]
     if len(weights) != size * size:
         sys.exit('Convolution kernel text does not hold %d values.' % (size * size))
-    post_fs = (open(os.path.join(HERE, 'template_post.frag')).read()
-               .replace('@@SIZE@@', str(size)).replace('@@COUNT@@', str(size * size))
-               .replace('@@WEIGHTS@@', ', '.join(f(w) for w in weights))
-               .replace('@@BLEND@@', f(conv.get('strength', 0) if conv_on else 0)))
 
     fp = (list(g.get('formulaParamValues') or []) + [0.0] * 16)[:F['params']]
     config = dict(
@@ -451,6 +430,52 @@ def build(scene, music_scale=0.4):
         family=F['family'], ignored=ignored, audio=audio, coxAngles=cox_angles,
         params=[dict(index=p['index'], name=p['name'], min=p['min'], max=p['max']) for p in params])
     config['musicScale'] = music_scale
+    return dict(formula=ftype, ops=ops, live_cox=live_cox, consts=consts,
+                mapping_mode=grad['mappingMode'], color_mix=min(max(col['colorMix'], 0), 1),
+                kernel_size=size, weights=weights, blend=conv.get('strength', 0) if conv_on else 0,
+                config=config)
+
+
+def glsl_consts(consts):
+    B = lambda b: 'true' if b else 'false'
+    out = []
+    for name, kind, v in consts:
+        if kind == 'define':
+            out.append('#define %s %d' % (name, v))
+        elif kind == 'float':
+            out.append('const float %s = %s;' % (name, f(v)))
+        elif kind == 'bool':
+            out.append('const bool %s = %s;' % (name, B(v)))
+        elif kind == 'vec3':
+            out.append('const vec3 %s = %s;' % (name, v3(v)))
+        elif kind == 'stops':
+            out.append('const int STOP_COUNT = %d;\nconst vec4 STOPS[%d] = vec4[%d](%s);' % (
+                len(v), len(v), len(v), ', '.join('vec4(%s, %s, %s, %s)' % tuple(f(x) for x in s) for s in v)))
+    return '\n'.join(out)
+
+
+def build(scene, music_scale=0.4):
+    P = prepare(scene, music_scale)
+    F, config = FORMULAS[P['formula']], P['config']
+    helpers, calls = [], []
+    for i, o in P['ops']:
+        h, c = WARPS[o['type']](i, o, live=i in P['live_cox'])
+        if h:
+            helpers.append(h)
+        calls.append(c)
+    warp = '\n'.join(helpers) + '\nvoid warp(inout vec3 p, inout float ds) {\n' + '\n'.join(calls) + '\n}\n'
+    mapping = {0: 'sqrt(clamp(trap, 0.0, 1.0))',
+               1: 'float(trapIter) / float(ITERATIONS)',
+               5: 'mix(sqrt(clamp(trap, 0.0, 1.0)), float(trapIter) / float(ITERATIONS), %s)' % f(P['color_mix'])}[P['mapping_mode']]
+
+    scene_fs = (open(os.path.join(HERE, 'template_scene.frag')).read()
+                .replace('@@CONSTS@@', glsl_consts(P['consts'])).replace('@@FORMULA@@', F['glsl'])
+                .replace('@@WARP@@', warp).replace('@@MAPPING@@', mapping))
+    size = P['kernel_size']
+    post_fs = (open(os.path.join(HERE, 'template_post.frag')).read()
+               .replace('@@SIZE@@', str(size)).replace('@@COUNT@@', str(size * size))
+               .replace('@@WEIGHTS@@', ', '.join(f(w) for w in P['weights']))
+               .replace('@@BLEND@@', f(P['blend'])))
     html = (open(os.path.join(HERE, 'template_page.html')).read()
             .replace('@@TITLE@@', config['name']).replace('@@CONFIG@@', json.dumps(config))
             .replace('@@SCENE_FS@@', scene_fs).replace('@@POST_FS@@', post_fs))

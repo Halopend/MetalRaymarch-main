@@ -17,7 +17,7 @@ enum ThresholdControlArea: String, AppEnum {
         .input: "Input",
         .shape: "Shape",
         .look: "Look",
-        .quality: "Quality",
+        .quality: "Detail",
         .quickToggles: "Shortcut",
         .settings: "Settings",
     ]

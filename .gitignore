@@ -64,3 +64,6 @@ Context/Archive.zip
 # Generated translation exchange files (Scripts/l10n_xcloc.sh, Scripts/xcstrings_xliff.py)
 Localization/Export/
 Localization/XLIFF/
+
+# Perf matrix runs and plans (Scripts/perf_matrix.py) stay local.
+/Baselines/perf-matrix/

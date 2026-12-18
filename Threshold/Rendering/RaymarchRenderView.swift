@@ -654,6 +654,8 @@ final class ViewportRenderer {
     /// Holds the active runtime-compiled custom (`.threshfx`) library + hash.
     /// Read on the render thread, written by the activation handler; guarded.
     private let customShaderBox = CustomShaderSession()
+    /// THRESHOLD_BENCHMARK_WARP_CODEGEN only (BenchmarkWarpCodegen.swift).
+    private let benchWarpCodegenLibraries = BenchmarkWarpCodegen.Libraries()
     /// Scene-function formulas (shader contract 3) are drawn by the tiled
     /// compute raymarcher instead of the fragment pipeline; see
     /// TiledRaymarchViewport.swift. Created on first use, on the main thread.
@@ -1903,6 +1905,26 @@ final class ViewportRenderer {
         // library-B (matches visionOS `CX{hash}_`), and so deactivation can evict
         // exactly one formula's set.
         let custom = (library: settings.shaderBinding?.library, hash: settings.shaderBinding?.hash, pipeline: settings.shaderBinding?.pipeline)
+        // Benchmark-only warp codegen experiment: every specialized pipeline is
+        // built from a runtime-compiled library (with or without the generated
+        // stack) under its own key prefix. Until that library lands the generic
+        // pipeline draws, which the harness already waits out.
+        var codegenKeyPrefix = ""
+        var codegenLibrary: MTLLibrary?
+        if let codegenMode = BenchmarkWarpCodegen.mode {
+            let ops = BenchmarkWarpCodegen.ops(of: settings.spaceWarpStack)
+            let prefix = BenchmarkWarpCodegen.key(ops: ops, bindingHash: custom.hash, mode: codegenMode)
+            let binding = settings.shaderBinding
+            benchWarpCodegenLibraries.compileIfNeeded(key: prefix, device: device) {
+                try BenchmarkWarpCodegen.source(ops: codegenMode == .generated ? ops : nil, binding: binding)
+            }
+            guard let library = benchWarpCodegenLibraries.library(for: prefix) else {
+                appModel.isUsingSpecializedPipeline = false
+                return custom.pipeline ?? genericPipeline
+            }
+            codegenKeyPrefix = prefix
+            codegenLibrary = library
+        }
         // A scene with NO transforms bakes FC_HAS_SPACEWARP=false, so the whole
         // space-warp seam (applyWarpOp switch, per-op loop, deScale threading) is
         // dead-code-eliminated from the hot DE path. Conservative: any non-empty
@@ -1947,21 +1969,22 @@ final class ViewportRenderer {
             hasScenePrimitives: hasScenePrimitives, bubbleSphere: bubbleSphere,
             smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA,
             deviceQualityMode: deviceTier?.qualityMode, deviceShadowIterations: deviceTier?.shadowIterations)
-        let key: String
+        let structuralKey: String
         if let cached = cachedPipelineKey, cached.inputs == keyInputs {
-            key = cached.key
+            structuralKey = cached.key
         } else {
             // Namespace whenever ANY custom library is active (custom fractal OR a
             // space warp riding a built-in), not only fractalType == .custom.
             let customPrefix = custom.hash.map { "CX\($0)_" } ?? ""
             let powerKey = power.map { "_P\($0)" } ?? ""
-            key = customPrefix + "FT\(fractalType)_FI\(iterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
+            structuralKey = customPrefix + "FT\(fractalType)_FI\(iterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
                 + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
                 + (hasScenePrimitives.map { "_PR\($0 ? 1 : 0)" } ?? "") + (bubbleSphere ? "_BS1" : "")
                 + (smartAdvance.map { "_SA\($0 ? 1 : 0)" } ?? "") + (coneCoverageAA.map { "_CA\($0 ? 1 : 0)" } ?? "")
                 + (deviceTier.map { "_Q\($0.qualityMode)_SI\($0.shadowIterations)" } ?? "")
-            cachedPipelineKey = (keyInputs, key)
+            cachedPipelineKey = (keyInputs, structuralKey)
         }
+        let key = codegenKeyPrefix + structuralKey
 
         // Compare the final bytes this draw binds, including platform overrides.
         // A prewarm call has no buffer and only prepares the structural pipeline.
@@ -2026,14 +2049,14 @@ final class ViewportRenderer {
                 smartAdvance: smartAdvance,
                 coneCoverageAA: coneCoverageAA,
                 deviceTier: deviceTier,
-                customLibrary: custom.library,
+                customLibrary: codegenLibrary ?? custom.library,
                 bakePlan: buildPlan
             )
         }
         if let structural { return literalStandIn() ?? structural }
         // Same shader with extra warp kernels compiled in: draws identically
         // and far faster than generic while the exact mask variant compiles.
-        if custom.hash == nil, let standIn = specializedPipelineCache.warpMaskSuperset(for: key) {
+        if custom.hash == nil, codegenLibrary == nil, let standIn = specializedPipelineCache.warpMaskSuperset(for: key) {
             appModel.isUsingSpecializedPipeline = true
             return standIn
         }

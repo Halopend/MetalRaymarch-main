@@ -15,7 +15,7 @@ enum ControlFinderCategory: String, CaseIterable, Identifiable, Sendable {
     case explore = "Explore"
     case shape = "Shape"
     case look = "Look"
-    case quality = "Quality"
+    case quality = "Detail"
     case input = "Input"
     case settings = "Settings"
     case workflow = "Workflow"
