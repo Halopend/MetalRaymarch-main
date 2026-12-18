@@ -53,6 +53,9 @@ struct TransformationLessonID: RawRepresentable, Hashable, Codable, Comparable {
         case .pinchBulge: slug = "pinch-bulge"
         case .helicalRepeat: slug = "helical-repeat"
         case .mandelbulbStep: slug = "mandelbulb-step"
+        case .parallelepiped: slug = "parallelepiped"
+        case .rgbMatrix: slug = "rgb-matrix"
+        case .tensor: slug = "tensor"
         }
         return TransformationLessonID(rawValue: "core.\(slug)")
     }
@@ -86,7 +89,7 @@ enum TransformationEquationCatalog {
         .coxeter, .planeFold, .mengerFold, .tiling,
         .scale, .offsetFold, .mandelboxStep, .icosahedralCut,
         .rotate, .translate, .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
-        .mandelbulbStep,
+        .mandelbulbStep, .parallelepiped, .rgbMatrix, .tensor,
     ] as [SpaceWarpKind]).map { kind in TransformationEquationLesson(id: .core(kind), kind: kind) }
 }
 
@@ -173,7 +176,8 @@ enum TransformationEducationPath {
             numeral: "IV",
             title: "Composition & Motion",
             subtitle: "Combine coordinate ordering with axis-driven motion.",
-            kinds: [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat],
+            kinds: [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat,
+                    .parallelepiped, .rgbMatrix, .tensor],
             requiredToAdvance: 2
         ),
         .init(

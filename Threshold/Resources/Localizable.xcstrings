@@ -11068,6 +11068,63 @@
           }
         }
       }
+    },
+    "Blue Gain" : {
+      "extractionState" : "manual"
+    },
+    "Green Gain" : {
+      "extractionState" : "manual"
+    },
+    "Hue Turn (°)" : {
+      "extractionState" : "manual"
+    },
+    "Lean the cube into a parallelepiped" : {
+      "extractionState" : "manual"
+    },
+    "Matrices & Tensors" : {
+      "extractionState" : "manual"
+    },
+    "Mix X, Y and Z like red, green and blue" : {
+      "extractionState" : "manual"
+    },
+    "Parallelepiped" : {
+      "extractionState" : "manual"
+    },
+    "RGB Matrix" : {
+      "extractionState" : "manual"
+    },
+    "Red Gain" : {
+      "extractionState" : "manual"
+    },
+    "Skew XY (°)" : {
+      "extractionState" : "manual"
+    },
+    "Skew XZ (°)" : {
+      "extractionState" : "manual"
+    },
+    "Skew YZ (°)" : {
+      "extractionState" : "manual"
+    },
+    "Stretch 1" : {
+      "extractionState" : "manual"
+    },
+    "Stretch 2" : {
+      "extractionState" : "manual"
+    },
+    "Stretch 3" : {
+      "extractionState" : "manual"
+    },
+    "Stretch along three perpendicular axes" : {
+      "extractionState" : "manual"
+    },
+    "Tensor" : {
+      "extractionState" : "manual"
+    },
+    "Tilt (°)" : {
+      "extractionState" : "manual"
+    },
+    "Turn (°)" : {
+      "extractionState" : "manual"
     }
   },
   "version" : "1.1"

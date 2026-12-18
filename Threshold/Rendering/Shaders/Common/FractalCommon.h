@@ -604,6 +604,62 @@ FORCE_INLINE float3 warpTranslate(float3 p, SpaceWarpOp op) {   // 21
     return p + float3(op.axisX, op.axisY, op.axisZ) * clamp(op.strength, 0.0f, 1.0f);
 }
 
+// ── Matrices & Tensors (linear maps) ─────────────────────────────────────────
+// Each is p ↦ mix(p, M p, t) for a 3×3 matrix M the CPU derives from the
+// sliders (LinearWarpMatrix in SpaceWarpStackModel.swift). A linear map
+// stretches distances by at most its largest singular value, so each DE
+// divisor is a cheap upper bound on ‖(1 − t)·I + t·M‖₂.
+//
+// Parallelepiped: M = S⁻¹ for the unit upper-triangular shear S. The axis
+// fields carry S⁻¹'s xy, xz and yz entries; p1 > 0 repeats the result in
+// cells of that size, which are parallelepipeds in world space (isometric).
+FORCE_INLINE float3 warpParallelepiped(float3 p, SpaceWarpOp op) { // 28
+    float t = clamp(op.strength, 0.0f, 1.0f);
+    float3 q = float3(p.x + op.axisX * p.y + op.axisY * p.z, p.y + op.axisZ * p.z, p.z);
+    if (op.p1 > 0.0f) q -= op.p1 * round(q / op.p1);
+    return mix(p, q, t);
+}
+FORCE_INLINE float warpParallelepipedDEScale(float3 p, SpaceWarpOp op) {
+    // I + t·N with N strictly upper triangular: ‖B‖₂ ≤ √(‖B‖₁ · ‖B‖∞).
+    float t = clamp(op.strength, 0.0f, 1.0f);
+    float a = t * fabs(op.axisX), b = t * fabs(op.axisY), c = t * fabs(op.axisZ);
+    float column = max(1.0f + a, 1.0f + b + c);
+    float row = max(1.0f + a + b, 1.0f + c);
+    return sqrt(column * row);
+}
+// RGB Matrix: x, y, z are the red, green and blue channels. The grey diagonal n
+// keeps its part of p, the chroma part across it turns by the hue and scales
+// by the saturation (p1 = s·cos h, p2 = s·sin h), then each axis takes its gain.
+FORCE_INLINE float3 warpRGBMatrix(float3 p, SpaceWarpOp op) {   // 29
+    float t = clamp(op.strength, 0.0f, 1.0f);
+    const float3 n = float3(0.57735027f);
+    float3 grey = n * dot(n, p);
+    float3 mixed = grey + (p - grey) * op.p1 + cross(n, p) * op.p2;
+    return mix(p, float3(op.axisX, op.axisY, op.axisZ) * mixed, t);
+}
+FORCE_INLINE float warpRGBMatrixDEScale(float3 p, SpaceWarpOp op) {
+    // The grey/chroma split is orthogonal: ‖P + βQ + γK‖₂ = max(1, √(β² + γ²)).
+    float t = clamp(op.strength, 0.0f, 1.0f);
+    float gain = max(max(op.axisX, op.axisY), op.axisZ);
+    float chroma = max(1.0f, length(float2(op.p1, op.p2)));
+    return max((1.0f - t) + t * gain * chroma, 1e-3f);
+}
+// Tensor: the CPU packs the blended symmetric tensor itself, (1 − t)·I + t·RΛRᵀ:
+// the diagonal in the axis fields, xy in `strength`, xz in p1 and yz in p2.
+FORCE_INLINE float3 warpTensor(float3 p, SpaceWarpOp op) {      // 30
+    float xy = op.strength, xz = op.p1, yz = op.p2;
+    return float3(op.axisX * p.x + xy * p.y + xz * p.z,
+                  xy * p.x + op.axisY * p.y + yz * p.z,
+                  xz * p.x + yz * p.y + op.axisZ * p.z);
+}
+FORCE_INLINE float warpTensorDEScale(float3 p, SpaceWarpOp op) {
+    // Symmetric, so its spectral norm is at most the largest absolute row sum.
+    float xy = fabs(op.strength), xz = fabs(op.p1), yz = fabs(op.p2);
+    float row = max(max(fabs(op.axisX) + xy + xz, xy + fabs(op.axisY) + yz),
+                    xz + yz + fabs(op.axisZ));
+    return max(row, 1e-3f);
+}
+
 // The march needs point and distance divisor together. The two-argument
 // overloads below let point-only and divisor-only paths discard unused work.
 struct SpaceTransform { float3 point; float deScale; };
@@ -746,7 +802,7 @@ FORCE_INLINE float3 warpHelicalRepeat(float3 p, SpaceWarpOp op) { // 26
 // types), so the kind is a compile-time constant and the switches below fold to
 // their single live case with no per-op load or compare chain.
 FORCE_INLINE int warpOpType(SpaceWarpOp op) {
-    const int kinds = FC_WARP_TYPE_MASK_V & ((1 << kWarpTypeMaskGroupBit) - 1);
+    const int kinds = FC_WARP_TYPE_MASK_V & kWarpTypeMaskKindBits;
     const bool sole = is_function_constant_defined(FC_WARP_TYPE_MASK) && popcount(kinds) == 1;
     return sole ? int(ctz(kinds)) : op.type;
 }
@@ -785,6 +841,9 @@ FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
         case 25: return WARP_HAS(25) ? warpPinchBulge(p, op) : p;
         case 26: return WARP_HAS(26) ? warpHelicalRepeat(p, op) : p;
         case 27: return WARP_HAS(27) ? warpMandelbulbStep(p, stackOrigin, 1.0f, 1.0f, op).point : p;
+        case 28: return WARP_HAS(28) ? warpParallelepiped(p, op) : p;
+        case 29: return WARP_HAS(29) ? warpRGBMatrix(p, op) : p;
+        case 30: return WARP_HAS(30) ? warpTensor(p, op) : p;
     }
 }
 // Conservative DE divisor for one op (radial / scaling warps stretch distance;
@@ -805,6 +864,9 @@ FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
         case 23: return WARP_HAS(23) ? warpSpiralRepeatDEScale(p, op) : 1.0f;
         case 24: return WARP_HAS(24) ? warpJuliaStepDEScale(p, op) : 1.0f;
         case 25: return WARP_HAS(25) ? warpPinchBulgeDEScale(p, op) : 1.0f;
+        case 28: return WARP_HAS(28) ? warpParallelepipedDEScale(p, op) : 1.0f;
+        case 29: return WARP_HAS(29) ? warpRGBMatrixDEScale(p, op) : 1.0f;
+        case 30: return WARP_HAS(30) ? warpTensorDEScale(p, op) : 1.0f;
         case 11: case 18: return (WARP_HAS(11) || WARP_HAS(18)) ? warpCoxeterDEScale(p, op) : 1.0f;
         default: return 1.0f;
     }

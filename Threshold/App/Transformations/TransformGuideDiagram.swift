@@ -969,6 +969,14 @@ enum TransformGuideArt {
         case .mandelboxStep:
             if s == 0 { return String(localized: "At zero scale, adding the start puts the point back where it began.") }
             return String(localized: "The grid shows the full warp. The arrows trace one point.")
+        case .parallelepiped:
+            return blend(op.p1 >= 0.05
+                ? String(localized: "The dashed cube leans into a parallelepiped. Cell Size repeats it in skewed cells")
+                : String(localized: "The dashed cube leans into a parallelepiped"))
+        case .rgbMatrix:
+            return blend(String(localized: "Red, green and blue arrows show where X, Y and Z land. The grey diagonal is the hue axis"))
+        case .tensor:
+            return blend(String(localized: "The dashed cube stretches along three perpendicular principal axes"))
         case .mandelbulbStep:
             return op.p2 > 0.5
                 ? String(localized: "Each arrow raises a point to the power \(fmt(s)), then adds the constant C.")
@@ -1579,7 +1587,7 @@ enum TransformGuideArt {
         let camera = handle?.projection ?? GuideProjection(size: size, yaw: time * 0.4 + turn)
         var pen = GuidePen(ctx: ctx, projection: camera, canvasSize: size, start: handle?.point)
         switch op.kind {
-        case .planeFold, .boxFold, .tiling, .rotate, .scale, .translate:
+        case .planeFold, .boxFold, .tiling, .rotate, .scale, .translate, .parallelepiped, .rgbMatrix, .tensor:
             pen.grid(step: (op.kind == .translate ? 1.5 : camera.extent) * 0.2)
         default: break
         }
@@ -1846,7 +1854,53 @@ enum TransformGuideArt {
 
         case .coxeter, .icosahedralCut:
             drawCoxeter(op, time: time, tiling: tiling, chamber: chamber, warp: warp, highlight: highlight, pen: &pen)
+
+        case .parallelepiped, .rgbMatrix, .tensor:
+            drawLinearMap(op, pen: pen)
         }
+    }
+
+    // MARK: Matrices & Tensors
+
+    /// CPU twin of the matrix part of `warpParallelepiped` / `warpRGBMatrix` /
+    /// `warpTensor`: `mix(p, M p, amount)`. Parallelepiped's cell repeat is left out.
+    static func linearMap(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        guard let matrix = LinearWarpMatrix.matrix(for: op) else { return p }
+        let t = min(max(Double(op.strength), 0), 1)
+        let mapped = SIMD3<Double>(matrix * SIMD3<Float>(p))
+        return p + (mapped - p) * t
+    }
+
+    /// The dashed unit cube, its image, and where the three axes land (in red,
+    /// green and blue for the RGB Matrix, along with its grey hue axis).
+    private static func drawLinearMap(_ op: SpaceWarpOpValue, pen: GuidePen) {
+        var pen = pen
+        let half = 0.5
+        func corner(_ i: Int) -> V {
+            V(i & 1 == 0 ? -half : half, i & 2 == 0 ? -half : half, i & 4 == 0 ? -half : half)
+        }
+        let image = (0..<8).map { linearMap(corner($0), op: op) }
+        let reach = image.reduce(0) { max($0, simd_length($1)) }
+        pen.extent = max(1.5, reach * 1.2)
+        pen.axes()
+        pen.box(V(repeating: -half), V(repeating: half), GuidePen.ink, dash: [3, 3])
+        for i in 0..<8 {
+            for bit in [1, 2, 4] where i & bit == 0 {
+                pen.line(image[i], image[i | bit], GuidePen.tint, width: 1.5)
+            }
+        }
+        let rgb = op.kind == .rgbMatrix
+        if rgb {
+            let grey = V(repeating: 1 / 3.0.squareRoot()) * (pen.extent * 0.8)
+            pen.line(-grey, grey, GuidePen.faint, dash: [3, 3])
+        }
+        let colors: [Color] = rgb ? [.red, .green, .blue] : [GuidePen.tint, GuidePen.tint, GuidePen.tint]
+        for (index, color) in colors.enumerated() {
+            var unit = V.zero
+            unit[index] = 0.8
+            pen.arrow(.zero, linearMap(unit, op: op), color)
+        }
+        if let p = pen.start { pen.mappedPoint(p, linearMap(p, op: op)) }
     }
 
     // MARK: Local distortions and repeated patterns

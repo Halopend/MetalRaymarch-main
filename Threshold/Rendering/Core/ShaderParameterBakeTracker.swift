@@ -260,6 +260,12 @@ private extension ShaderParameterDrivers {
             func operand(_ keyPath: KeyPath<SpaceWarpOp, Float>) {
                 excluded.insert(base + MemoryLayout<SpaceWarpOp>.offset(of: keyPath)! / 4)
             }
+            if packed.kind == .tensor {
+                // Amount and every control fold into all six packed tensor entries.
+                operand(\.strength); operand(\.p1); operand(\.p2)
+                operand(\.axisX); operand(\.axisY); operand(\.axisZ)
+                return
+            }
             switch field {
             case .strength:
                 operand(\.strength)
@@ -268,7 +274,10 @@ private extension ShaderParameterDrivers {
             case .param1, .param2:
                 // These derivatives mirror precomputedGPUOp. A mapped ripple
                 // phase, for example, leaves its frequency and axis eligible.
-                if packed.kind == .coxeter || packed.kind == .icosahedralCut {
+                if packed.kind == .rgbMatrix {
+                    // Hue and saturation both feed s·cos h and s·sin h.
+                    operand(\.p1); operand(\.p2)
+                } else if packed.kind == .coxeter || packed.kind == .icosahedralCut {
                     // p and q both feed n1/n2 and, for a honeycomb, p2 = n2.y.
                     operand(\.p1); operand(\.p2)
                     operand(\.axisX)
@@ -296,7 +305,7 @@ private extension ShaderParameterDrivers {
                         operand(\.p1); operand(\.p2); operand(\.axisX); operand(\.axisY)
                     }
                 case .offsetFold, .translate, .inversion, .pinchBulge,
-                     .tiling, .boxFold, .mirror, .mandelbulbStep:
+                     .tiling, .boxFold, .mirror, .mandelbulbStep, .rgbMatrix:
                     // Raw per-component operands.
                     if field == .axisX { operand(\.axisX) }
                     if field == .axisY { operand(\.axisY) }

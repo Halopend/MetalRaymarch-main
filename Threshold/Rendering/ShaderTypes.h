@@ -77,7 +77,7 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     // 16 was FCIndexHasEnvScrunch (removed); the slot stays unused.
     FCIndexSphereProjection    = 17, // bool: Compile out per-fold sphere projection when unused
     FCIndexHasHandField        = 18, // bool: Compile out the tracked-hand DE tail when unused
-    FCIndexWarpTypeMask        = 19, // int: bitmask of space-warp op types in the authored stack (bit 20 = repeat groups)
+    FCIndexWarpTypeMask        = 19, // int: bitmask of space-warp op types in the authored stack (bit 31 = repeat groups)
     FCIndexHasScenePrimitives  = 20, // bool: Compile out the scene-primitive union tail when the scene has none
     FCIndexBubbleSphere        = 21, // bool: Safety bubble is the pure sphere (shape 0); only ever baked true
     FCIndexSmartAdvance        = 22, // bool: Bake the smart-advance march toggle

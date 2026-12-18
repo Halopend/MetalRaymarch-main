@@ -174,9 +174,11 @@ constant bool FC_MARCH_GUIDE_ON = is_function_constant_defined(FC_MARCH_GUIDE) ?
 // kernel and the group walker are dead-code-eliminated from each DE call site.
 // Unset (generic, screenshot, Quick Look, custom-warp) = every type present.
 constant int FC_WARP_TYPE_MASK [[function_constant(FCIndexWarpTypeMask)]];
-constant int FC_WARP_TYPE_MASK_V = is_function_constant_defined(FC_WARP_TYPE_MASK) ? FC_WARP_TYPE_MASK : 0x7fffffff;
-#define kWarpTypeMaskGroupBit 30
-#define WARP_HAS(t) (((FC_WARP_TYPE_MASK_V >> (t)) & 1) != 0)
+constant int FC_WARP_TYPE_MASK_V = is_function_constant_defined(FC_WARP_TYPE_MASK) ? FC_WARP_TYPE_MASK : -1;
+// Bits 0…30 are kinds; the sign bit marks repeat groups.
+#define kWarpTypeMaskGroupBit 31
+#define kWarpTypeMaskKindBits 0x7fffffff
+#define WARP_HAS(t) (((uint(FC_WARP_TYPE_MASK_V) >> (t)) & 1u) != 0u)
 #define WARP_HAS_GROUPS WARP_HAS(kWarpTypeMaskGroupBit)
 
 // Compiles out the hand-field sculpting tail (hand balls + forearm carves).

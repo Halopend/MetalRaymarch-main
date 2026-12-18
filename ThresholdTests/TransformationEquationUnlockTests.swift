@@ -34,7 +34,8 @@ struct TransformationEquationUnlockTests {
             [.ripple, .boxFold, .planeFold, .offsetFold],
             [.sphereFold, .inversion, .shells, .compressionShells,
              .kaleidoscope, .circle, .scaleRepeat, .spiralRepeat, .pinchBulge],
-            [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat],
+            [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat,
+             .parallelepiped, .rgbMatrix, .tensor],
             [.coxeter, .icosahedralCut, .mandelboxStep, .juliaStep, .mandelbulbStep],
         ])
         #expect(orderedKinds.count == SpaceWarpKind.allCases.count)
@@ -143,7 +144,7 @@ struct TransformationEquationUnlockTests {
         #expect(TransformationEducationPath.levels.allSatisfy {
             TransformationEducationPath.isComplete($0, mappedIDs: everything)
         })
-        #expect(TransformationEducationPath.guideLessons(mappedIDs: everything).count == 27)
+        #expect(TransformationEducationPath.guideLessons(mappedIDs: everything).count == SpaceWarpKind.allCases.count)
     }
 
     @Test("Out-of-order knowledge stays mapped without skipping level gates")
