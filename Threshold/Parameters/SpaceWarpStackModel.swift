@@ -228,9 +228,9 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .pinchBulge:   return "q = p − Centre, t = max(0, 1 − |q| / Radius). Map p to p − Amount · t² · q."
         case .mandelbulbStep: return "z ↦ zⁿ + p₀: radius rⁿ, both angles × n (Julia: + C instead of p₀). Points past the Bailout radius stay put."
         case .helicalRepeat: return "k = ⌊y / Rise + ½⌋. Subtract k · Rise from y, turn by −k · Turn about Y, then subtract Orbit Radius from x."
-        case .parallelepiped: return "p ↦ mix(p, S⁻¹p, amount),  S = [1 tan XY tan XZ; 0 1 tan YZ; 0 0 1]   — a cube becomes a parallelepiped; Cell Size repeats the skewed cells"
-        case .rgbMatrix:    return "p ↦ mix(p, G · (P + s·cos h·Q + s·sin h·[n]ₓ) p, amount),  n = (1,1,1)/√3, P = nnᵀ, Q = I − P, G = diag(R, G, B)   — the RGB colour matrix applied to space"
-        case .tensor:       return "p ↦ mix(p, R Λ Rᵀ p, amount),  Λ = diag(stretch 1, 2, 3),  R = turn about Y · tilt about X   — a symmetric (stretch) tensor"
+        case .parallelepiped: return "u = E⁻¹ p (the columns of E are the edges a, b, c); Cell Size s wraps u − s·round(u / s); p ↦ mix(p, u, amount)   — a unit cube becomes the parallelepiped spanned by a, b, c"
+        case .rgbMatrix:    return "p ↦ mix(p, M p, amount)   — the 3×3 colour matrix you type, reading x, y, z as r, g, b (row i = output channel i)"
+        case .tensor:       return "p ↦ mix(p, T p, amount),  T = Tᵀ   — the symmetric tensor you type (a stretch / strain tensor)"
         case .compressionShells:
             return "cᵢ = R·{1−1/√2, φ⁻², φ⁻¹, 1},  f = Flat Core,  bᵢ = 1−smoothstep(f,1,|r−cᵢ|/(wcᵢ)),  r′ = max(10⁻⁵, r + s(1−f)/1.5 · Σ(−1)ⁱwcᵢbᵢ)"
         }
@@ -314,6 +314,21 @@ struct WarpAngleSpec {
     let defaultValue: Float
 }
 
+/// A 3×3 matrix the user types entry by entry (Parallelepiped, RGB Matrix,
+/// Tensor). The entries live in `SpaceWarpOpValue.matrix`, not in the six
+/// scalar slots, so they are not music-drivable.
+struct WarpMatrixSpec {
+    let title: String
+    let icon: String
+    /// Row and column headers, shown as written (single letters).
+    let rowLabels: [String]
+    let columnLabels: [String]
+    /// Editing (i, j) also sets (j, i).
+    let symmetric: Bool
+    let defaultValue: simd_float3x3
+    let caption: String
+}
+
 /// Coarse family grouping for the add-menu, so related transforms cluster together
 /// and the look-alikes are visibly distinguished (the radial trio Sphere Fold /
 /// Sphere Inversion / Tube Fold sit side by side under one heading, etc.).
@@ -348,6 +363,7 @@ struct WarpDescriptor {
     let params: [WarpParamSpec]
     let toggle: WarpToggleSpec?  // optional boolean option (stored in op.p2)
     let sourceAngle: WarpAngleSpec? // optional vertical orientation (stored in op.axis.z)
+    let matrix: WarpMatrixSpec?  // optional 3×3 matrix typed entry by entry (stored in the op's `matrix`)
     let gpuApplyFn: String       // Metal function name (must exist in Shaders.metal)
     let gpuDEScaleFn: String?    // Metal DE-divisor fn, or nil → contributes 1.0
     let blurb: String            // longer, contrastive description (shown under the hood)
@@ -359,6 +375,7 @@ struct WarpDescriptor {
          defaultStrength: Float = 1.0, strengthRange: ClosedRange<Float> = 0.0...2.0,
          params: [WarpParamSpec] = [], toggle: WarpToggleSpec? = nil,
          sourceAngle: WarpAngleSpec? = nil,
+         matrix: WarpMatrixSpec? = nil,
          gpuApplyFn: String, gpuDEScaleFn: String? = nil, blurb: String) {
         self.kind = kind; self.displayName = displayName; self.icon = icon
         self.family = family; self.tagline = tagline
@@ -370,6 +387,7 @@ struct WarpDescriptor {
         self.axisRange = axisRange
         self.defaultStrength = defaultStrength; self.strengthRange = strengthRange
         self.params = params; self.toggle = toggle; self.sourceAngle = sourceAngle
+        self.matrix = matrix
         self.gpuApplyFn = gpuApplyFn; self.gpuDEScaleFn = gpuDEScaleFn
         self.blurb = blurb
     }
@@ -599,32 +617,31 @@ enum WarpCatalog {
         WarpDescriptor(.parallelepiped, "Parallelepiped", icon: "rhombus",
                        family: .linear, tagline: "Lean the cube into a parallelepiped",
                        defaultStrength: 1.0, strengthRange: 0.0...1.0,
-                       params: [WarpParamSpec(slot: 3, label: "Skew XY (°)", icon: "rhombus", range: -75...75, defaultValue: 25),
-                                WarpParamSpec(slot: 4, label: "Skew XZ (°)", icon: "rhombus", range: -75...75, defaultValue: 0),
-                                WarpParamSpec(slot: 5, label: "Skew YZ (°)", icon: "rhombus", range: -75...75, defaultValue: 15),
-                                WarpParamSpec(slot: 1, label: "Cell Size", icon: "grid", range: 0...6, defaultValue: 0)],
-                       gpuApplyFn: "warpParallelepiped", gpuDEScaleFn: "warpParallelepipedDEScale",
-                       blurb: "Shears space so the edges of a cube lean over and it becomes a parallelepiped: Skew XY tilts the Y edge toward X, Skew XZ and Skew YZ tilt the Z edge toward X and Y. Raise Cell Size above zero to repeat the shape in a skewed lattice whose cells are parallelepipeds (an oblique crystal). Contrast: Tiling repeats in square cells; Tensor stretches without shearing."),
+                       params: [WarpParamSpec(slot: 1, label: "Cell Size", icon: "grid", range: 0...6, defaultValue: 0)],
+                       matrix: WarpMatrixSpec(title: "Edge Vectors", icon: "rhombus",
+                                              rowLabels: ["X", "Y", "Z"], columnLabels: ["a", "b", "c"], symmetric: false,
+                                              defaultValue: simd_float3x3(rows: [SIMD3(1, 0.5, 0), SIMD3(0, 1, 0.25), SIMD3(0, 0, 1)]),
+                                              caption: "Each column is one edge of the cell. The unit cube becomes the parallelepiped they span."),
+                       gpuApplyFn: "warpParallelepiped", gpuDEScaleFn: "warpMatrixDEScale",
+                       blurb: "Type the three edge vectors a, b and c (the columns of the grid) and space is mapped so a unit cube becomes the parallelepiped they span. The identity grid leaves space alone; putting a number off the diagonal leans that edge over. Raise Cell Size above zero to repeat the shape in a skewed lattice whose cells are those parallelepipeds (an oblique crystal). Contrast: Tiling repeats in square cells; Tensor stretches without shearing."),
         WarpDescriptor(.rgbMatrix, "RGB Matrix", icon: "paintpalette",
                        family: .linear, tagline: "Mix X, Y and Z like red, green and blue",
                        defaultStrength: 1.0, strengthRange: 0.0...1.0,
-                       params: [WarpParamSpec(slot: 1, label: "Hue Turn (°)", icon: "paintpalette", range: -180...180, defaultValue: 60),
-                                WarpParamSpec(slot: 2, label: "Saturation", icon: "drop", range: 0...3, defaultValue: 1),
-                                WarpParamSpec(slot: 3, label: "Red Gain", icon: "r.circle", range: 0.1...3, defaultValue: 1.2),
-                                WarpParamSpec(slot: 4, label: "Green Gain", icon: "g.circle", range: 0.1...3, defaultValue: 1.0),
-                                WarpParamSpec(slot: 5, label: "Blue Gain", icon: "b.circle", range: 0.1...3, defaultValue: 0.8)],
-                       gpuApplyFn: "warpRGBMatrix", gpuDEScaleFn: "warpRGBMatrixDEScale",
-                       blurb: "Treats X, Y and Z as the red, green and blue channels and applies a colour-correction matrix to space. Hue Turn rotates everything about the grey diagonal (1, 1, 1), Saturation stretches or squashes space away from that diagonal (0 collapses it onto the line), and the Red, Green and Blue gains scale each axis. Contrast: Rotate turns about any axis you aim; this always turns about the grey diagonal and can also scale."),
+                       matrix: WarpMatrixSpec(title: "Colour Matrix", icon: "paintpalette",
+                                              rowLabels: ["R′", "G′", "B′"], columnLabels: ["R", "G", "B"], symmetric: false,
+                                              defaultValue: simd_float3x3(rows: [SIMD3(1, 0.3, 0), SIMD3(0, 1, 0.3), SIMD3(0.3, 0, 1)]),
+                                              caption: "Each row says how much red, green and blue (x, y and z) goes into that output channel."),
+                       gpuApplyFn: "warpRGBMatrix", gpuDEScaleFn: "warpMatrixDEScale",
+                       blurb: "Treats X, Y and Z as the red, green and blue channels and applies the 3×3 colour matrix you type, like a channel mixer: row R′ says how much of R, G and B goes into the new R, and so on. The identity grid changes nothing; a row like 0.3 0.59 0.11 in every row collapses space onto the grey diagonal. Contrast: Tensor must be symmetric; this one can rotate and shear too."),
         WarpDescriptor(.tensor, "Tensor", icon: "tablecells",
-                       family: .linear, tagline: "Stretch along three perpendicular axes",
+                       family: .linear, tagline: "Stretch space with a symmetric tensor",
                        defaultStrength: 1.0, strengthRange: 0.0...1.0,
-                       params: [WarpParamSpec(slot: 3, label: "Stretch 1", icon: "arrow.left.and.right", range: 0.1...3, defaultValue: 1.6),
-                                WarpParamSpec(slot: 4, label: "Stretch 2", icon: "arrow.up.and.down", range: 0.1...3, defaultValue: 1.0),
-                                WarpParamSpec(slot: 5, label: "Stretch 3", icon: "arrow.up.left.and.arrow.down.right", range: 0.1...3, defaultValue: 0.6),
-                                WarpParamSpec(slot: 1, label: "Turn (°)", icon: "rotate.3d", range: -180...180, defaultValue: 30),
-                                WarpParamSpec(slot: 2, label: "Tilt (°)", icon: "angle", range: -90...90, defaultValue: 20)],
-                       gpuApplyFn: "warpTensor", gpuDEScaleFn: "warpTensorDEScale",
-                       blurb: "Applies a symmetric stretch tensor, the kind used for strain and stress: space scales by Stretch 1, 2 and 3 along three perpendicular principal axes. Turn spins that frame about Y and Tilt leans it about X, so the stretch can point anywhere. Values below 1 squeeze, above 1 stretch. Contrast: Scale is the same in every direction; Parallelepiped shears instead of stretching."),
+                       matrix: WarpMatrixSpec(title: "Tensor", icon: "tablecells",
+                                              rowLabels: ["X", "Y", "Z"], columnLabels: ["X", "Y", "Z"], symmetric: true,
+                                              defaultValue: simd_float3x3(rows: [SIMD3(1.5, 0.3, 0), SIMD3(0.3, 1, 0.2), SIMD3(0, 0.2, 0.7)]),
+                                              caption: "Symmetric: changing XY also changes YX. The diagonal stretches each axis; the rest couples them."),
+                       gpuApplyFn: "warpTensor", gpuDEScaleFn: "warpMatrixDEScale",
+                       blurb: "Applies the symmetric tensor you type, the kind used for strain and stress. The diagonal entries stretch X, Y and Z (above 1 stretches, below 1 squeezes) and the off-diagonal entries couple pairs of axes, so the stretch can point in any direction. The grid stays symmetric: editing one off-diagonal entry mirrors it across the diagonal. Contrast: Scale is the same in every direction; RGB Matrix allows any 3×3 matrix."),
     ]
 
     private static let byKind: [SpaceWarpKind: WarpDescriptor] =
@@ -936,6 +953,8 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     private var control2: Float?
     private var storedAxis: SIMD3<Float>
     private var controlAxis: SIMD3<Float>?
+    /// Typed 3×3 matrix of a linear-map kind, row-major; nil = the kind's default.
+    private var matrixEntries: [Float]?
     var isEnabled: Bool
     /// Contiguous ops sharing an id execute as one repeat group. Optional fields
     /// make pre-group scene files decode as the original flat, one-pass stack.
@@ -956,6 +975,22 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
         case reverseTwist, ripplePhaseDegrees, kaleidoscopeRotationDegrees, shellOffset
         case control2
         case controlAxis
+        case matrixEntries = "matrix"
+    }
+
+    /// The 3×3 matrix typed for Parallelepiped, RGB Matrix or Tensor (the
+    /// kind's default until edited). Identity for every other kind.
+    var matrix: simd_float3x3 {
+        get {
+            if let e = matrixEntries, e.count == 9 {
+                return simd_float3x3(rows: [SIMD3(e[0], e[1], e[2]), SIMD3(e[3], e[4], e[5]), SIMD3(e[6], e[7], e[8])])
+            }
+            return kind.descriptor.matrix?.defaultValue ?? matrix_identity_float3x3
+        }
+        set {
+            guard newValue != kind.descriptor.matrix?.defaultValue else { matrixEntries = nil; return }
+            matrixEntries = (0..<3).flatMap { r in (0..<3).map { c in newValue[c][r] } }
+        }
     }
 
     /// Kinds whose axis sliders (or Source Angle, in `axis.z`) were added after
@@ -1131,8 +1166,11 @@ private struct WarpBakeInputs: Equatable {
     let p1: Float
     let p2: Float
     let axis: SIMD3<Float>
+    /// Linear-map kinds only; identity for every other kind.
+    let matrix: simd_float3x3
 
     init(_ op: SpaceWarpOpValue) {
+        matrix = op.kind.descriptor.matrix == nil ? matrix_identity_float3x3 : op.matrix
         type = op.type
         switch op.type {
         case SpaceWarpKind.coxeter.rawValue:
@@ -1165,7 +1203,7 @@ private struct WarpBakeInputs: Equatable {
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.p2.bitPattern == rhs.p2.bitPattern && lhs.matchesExceptP2(rhs)
+        lhs.p2.bitPattern == rhs.p2.bitPattern && lhs.matchesExceptP2(rhs) && lhs.matrix == rhs.matrix
     }
 }
 
@@ -1220,23 +1258,13 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
         let bailout = max(v.p1, 1.5)
         return SpaceWarpOp(type: v.type, strength: 0, p1: bailout * bailout, p2: v.p2 > 0.5 ? 1 : 0,
                            axisX: v.axis.x, axisY: v.axis.y, axisZ: v.axis.z, groupControl: 0)
-    case .parallelepiped:
-        // Upper-triangle entries of S⁻¹; a Cell Size near zero switches the repeat off.
-        let shear = LinearWarpMatrix.parallelepipedInverseShear(v.axis)
-        return SpaceWarpOp(type: v.type, strength: 0, p1: v.p1 < 0.05 ? 0 : v.p1, p2: 0,
-                           axisX: shear.x, axisY: shear.y, axisZ: shear.z, groupControl: 0)
-    case .rgbMatrix:
-        // p1/p2 = s·cos h, s·sin h; the axis fields are the per-channel gains.
-        let chroma = LinearWarpMatrix.rgbChroma(hueDegrees: v.p1, saturation: v.p2)
-        let gains = LinearWarpMatrix.rgbGains(v.axis)
-        return SpaceWarpOp(type: v.type, strength: 0, p1: chroma.x, p2: chroma.y,
-                           axisX: gains.x, axisY: gains.y, axisZ: gains.z, groupControl: 0)
-    case .tensor:
-        // The full-amount tensor. The packer blends it with Amount, which
-        // then occupies all six operands (see `blendedTensorOp`).
-        let m = LinearWarpMatrix.tensor(turnDegrees: v.p1, tiltDegrees: v.p2, stretches: v.axis)
-        return SpaceWarpOp(type: v.type, strength: m[1][0], p1: m[2][0], p2: m[2][1],
-                           axisX: m[0][0], axisY: m[1][1], axisZ: m[2][2], groupControl: 0)
+    case .parallelepiped, .rgbMatrix, .tensor:
+        // The full matrix rides in m00…m22 (Parallelepiped: the inverse of its
+        // edges); p1 is Parallelepiped's cell size, 0 = no repeat.
+        var op = SpaceWarpOp(type: v.type, strength: 0, p1: v.kind == .parallelepiped && v.p1 >= 0.05 ? v.p1 : 0,
+                             p2: 0, axisX: 0, axisY: 0, axisZ: 0, groupControl: 0)
+        op.setMatrix(LinearWarpMatrix.gpuMatrix(v.kind, typed: v.matrix))
+        return op
     case .bend, .planeFold, .mengerFold, .scale, .rotate:
         break                  // axis pre-normalized at top; planeFold p1 = plane distance;
                                // mengerFold uses no fields; scale reads strength as the factor;
@@ -1454,11 +1482,8 @@ struct SpaceWarpStackPacker {
                         }
                         base[i] = baked.op
                     }
-                    let full = base[i]
                     base[i].strength = value.strength
                     switch value.type {
-                    case SpaceWarpKind.tensor.rawValue:
-                        base[i] = blendedTensorOp(full, amount: value.strength)
                     case SpaceWarpKind.coxeter.rawValue, SpaceWarpKind.icosahedralCut.rawValue:
                         base[i].axisZ = value.axis.z
                     case SpaceWarpKind.rotate.rawValue:
@@ -1490,79 +1515,49 @@ struct SpaceWarpStackPacker {
     }
 }
 
-/// GPU Tensor operands: `(1 − t)·I + t·M` for Amount t, from the full-amount
-/// tensor M baked by `precomputedGPUOp` (xy in `strength`, xz/yz in p1/p2,
-/// the diagonal in the axis fields). The symmetric result needs all six
-/// floats, so the shader reads `strength` as the xy entry, not as Amount.
-private func blendedTensorOp(_ full: SpaceWarpOp, amount: Float) -> SpaceWarpOp {
-    let t = min(max(amount, 0), 1)
-    var op = full
-    op.strength = t * full.strength
-    op.p1 = t * full.p1
-    op.p2 = t * full.p2
-    op.axisX = 1 - t + t * full.axisX
-    op.axisY = 1 - t + t * full.axisY
-    op.axisZ = 1 - t + t * full.axisZ
-    return op
+extension SpaceWarpOp {
+    /// The ABI's original scalar operands; the linear-map matrix stays zero.
+    init(type: Int32, strength: Float, p1: Float, p2: Float,
+         axisX: Float, axisY: Float, axisZ: Float, groupControl: Int32) {
+        self.init()
+        self.type = type; self.strength = strength; self.p1 = p1; self.p2 = p2
+        self.axisX = axisX; self.axisY = axisY; self.axisZ = axisZ
+        self.groupControl = groupControl
+    }
+    /// Row-major into m00…m22.
+    mutating func setMatrix(_ m: simd_float3x3) {
+        m00 = m[0][0]; m01 = m[1][0]; m02 = m[2][0]
+        m10 = m[0][1]; m11 = m[1][1]; m12 = m[2][1]
+        m20 = m[0][2]; m21 = m[1][2]; m22 = m[2][2]
+    }
+    var matrix: simd_float3x3 {
+        simd_float3x3(rows: [SIMD3(m00, m01, m02), SIMD3(m10, m11, m12), SIMD3(m20, m21, m22)])
+    }
 }
 
 /// Shared CPU math of the three linear-map transforms (Parallelepiped, RGB
-/// Matrix, Tensor). The packer uses it to build GPU operands and the guide
-/// diagram uses `matrix(for:)` to draw the same map.
+/// Matrix, Tensor), whose 3×3 matrix the user types.
 enum LinearWarpMatrix {
-    static let maxSkewDegrees: Float = 75
-    /// Unit grey diagonal (1, 1, 1)/√3 — the hue axis of the RGB matrix.
-    static let greyAxis = SIMD3<Float>(repeating: 1 / Float(3).squareRoot())
-
-    /// `(S⁻¹)ₓᵧ, (S⁻¹)ₓ_z, (S⁻¹)ᵧ_z` for the shear S whose Y edge leans toward X by
-    /// Skew XY and whose Z edge leans toward X and Y by Skew XZ and Skew YZ.
-    static func parallelepipedInverseShear(_ skewDegrees: SIMD3<Float>) -> SIMD3<Float> {
-        let limited = simd_clamp(skewDegrees, SIMD3(repeating: -maxSkewDegrees), SIMD3(repeating: maxSkewDegrees))
-        let t = SIMD3<Float>(tanf(limited.x * .pi / 180), tanf(limited.y * .pi / 180), tanf(limited.z * .pi / 180))
-        return SIMD3<Float>(-t.x, t.x * t.z - t.y, -t.z)
-    }
-
-    /// `(s·cos h, s·sin h)`: how the chroma plane (across the grey diagonal) turns and scales.
-    static func rgbChroma(hueDegrees: Float, saturation: Float) -> SIMD2<Float> {
-        let s = max(saturation, 0)
-        let h = hueDegrees * .pi / 180
-        return SIMD2<Float>(s * cosf(h), s * sinf(h))
-    }
-
-    static func rgbGains(_ gains: SIMD3<Float>) -> SIMD3<Float> {
-        simd_max(gains, SIMD3<Float>(repeating: 0.05))
-    }
-
-    /// `R Λ Rᵀ` with R = turn about Y · tilt about X and Λ the principal stretches.
-    static func tensor(turnDegrees: Float, tiltDegrees: Float, stretches: SIMD3<Float>) -> simd_float3x3 {
-        let yaw = turnDegrees * .pi / 180, pitch = tiltDegrees * .pi / 180
-        let turn = simd_float3x3(simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0)))
-        let tilt = simd_float3x3(simd_quatf(angle: pitch, axis: SIMD3<Float>(1, 0, 0)))
-        let frame = turn * tilt
-        let lambda = simd_float3x3(diagonal: simd_max(stretches, SIMD3<Float>(repeating: 0.05)))
-        return frame * lambda * frame.transpose
-    }
-
-    /// The full-amount matrix of a linear-map op, or nil for any other kind.
-    /// (Parallelepiped's optional cell repeat is not part of the matrix.)
-    static func matrix(for op: SpaceWarpOpValue) -> simd_float3x3? {
-        switch op.kind {
+    /// The matrix the shader applies, from the matrix as typed: the inverse of
+    /// Parallelepiped's edges (identity when they are flat), the symmetric part
+    /// of a Tensor, and the RGB Matrix as is. Entries that are not finite read as 0.
+    static func gpuMatrix(_ kind: SpaceWarpKind, typed: simd_float3x3) -> simd_float3x3 {
+        var m = typed
+        for c in 0..<3 { for r in 0..<3 where !m[c][r].isFinite { m[c][r] = 0 } }
+        switch kind {
         case .parallelepiped:
-            let k = parallelepipedInverseShear(op.axis)
-            return simd_float3x3(rows: [SIMD3<Float>(1, k.x, k.y), SIMD3<Float>(0, 1, k.z), SIMD3<Float>(0, 0, 1)])
-        case .rgbMatrix:
-            let chroma = rgbChroma(hueDegrees: op.p1, saturation: op.p2)
-            let n = greyAxis
-            let grey = simd_float3x3(columns: (n * n.x, n * n.y, n * n.z))   // n nᵀ
-            let across = matrix_identity_float3x3 - grey
-            let cross = simd_float3x3(rows: [SIMD3<Float>(0, -n.z, n.y), SIMD3<Float>(n.z, 0, -n.x), SIMD3<Float>(-n.y, n.x, 0)])
-            let mix = grey + chroma.x * across + chroma.y * cross
-            return simd_float3x3(diagonal: rgbGains(op.axis)) * mix
+            return abs(m.determinant) > 1e-4 ? m.inverse : matrix_identity_float3x3
         case .tensor:
-            return tensor(turnDegrees: op.p1, tiltDegrees: op.p2, stretches: op.axis)
+            return 0.5 * (m + m.transpose)
         default:
-            return nil
+            return m
         }
+    }
+    /// The matrix shown in the guide diagram: the typed matrix itself, so
+    /// Parallelepiped draws the cell its edges span.
+    static func matrix(for op: SpaceWarpOpValue) -> simd_float3x3? {
+        guard op.kind.descriptor.matrix != nil else { return nil }
+        return op.kind == .tensor ? gpuMatrix(.tensor, typed: op.matrix) : op.matrix
     }
 }
 

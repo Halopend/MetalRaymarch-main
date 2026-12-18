@@ -11125,6 +11125,15 @@
     },
     "Turn (°)" : {
       "extractionState" : "manual"
+    },
+    "Colour Matrix" : {
+      "extractionState" : "manual"
+    },
+    "Edge Vectors" : {
+      "extractionState" : "manual"
+    },
+    "Stretch space with a symmetric tensor" : {
+      "extractionState" : "manual"
     }
   },
   "version" : "1.1"

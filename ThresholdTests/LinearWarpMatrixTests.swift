@@ -2,8 +2,8 @@
 //  LinearWarpMatrixTests.swift
 //  ThresholdTests
 //
-//  Parallelepiped, RGB Matrix and Tensor: the CPU matrices behind the GPU
-//  operands, the Tensor's Amount fold in the packer, and the type-mask bits.
+//  Parallelepiped, RGB Matrix and Tensor: the typed 3×3 matrix, how it is
+//  packed for the GPU, how it is saved, and the type-mask bits.
 //
 
 import Foundation
@@ -24,49 +24,56 @@ struct LinearWarpMatrixTests {
         }
     }
 
-    @Test("Parallelepiped packs the inverse of its shear")
-    func parallelepipedInverse() throws {
-        let op = warpOp(.parallelepiped, axis: SIMD3(25, -10, 15))
-        let inverse = try #require(LinearWarpMatrix.matrix(for: op))
-        let t = SIMD3<Float>(tanf(op.axis.x * .pi / 180), tanf(op.axis.y * .pi / 180), tanf(op.axis.z * .pi / 180))
-        let shear = simd_float3x3(rows: [SIMD3(1, t.x, t.y), SIMD3(0, 1, t.z), SIMD3(0, 0, 1)])
-        #expect(close(shear * inverse, matrix_identity_float3x3))
-        let packed = firstPacked(op)
-        #expect(packed.p1 == 0) // Cell Size 0 leaves the repeat off.
-        #expect(abs(packed.axisX - inverse[1][0]) < 1e-6)
-        #expect(abs(packed.axisY - inverse[2][0]) < 1e-6)
-        #expect(abs(packed.axisZ - inverse[2][1]) < 1e-6)
+    @Test("Each linear-map kind starts from its default matrix and packs it with Amount")
+    func defaults() {
+        for kind in [SpaceWarpKind.parallelepiped, .rgbMatrix, .tensor] {
+            let spec = kind.descriptor.matrix!
+            let op = SpaceWarpOpValue(kind: kind)
+            #expect(op.matrix == spec.defaultValue)
+            let packed = firstPacked(op)
+            #expect(packed.strength == op.strength)
+            #expect(close(packed.matrix, LinearWarpMatrix.gpuMatrix(kind, typed: spec.defaultValue)))
+        }
+        #expect(SpaceWarpOpValue(kind: .twist).matrix == matrix_identity_float3x3)
+        #expect(firstPacked(warpOp(.twist)).matrix == simd_float3x3())
     }
 
-    @Test("RGB Matrix turns about the grey diagonal and scales by its gains")
-    func rgbMatrix() throws {
-        var op = warpOp(.rgbMatrix, p1: 0, p2: 1, axis: SIMD3(1, 1, 1))
-        #expect(close(try #require(LinearWarpMatrix.matrix(for: op)), matrix_identity_float3x3))
-        op.p1 = 120 // A third of a turn cycles X → Y → Z.
-        let turn = try #require(LinearWarpMatrix.matrix(for: op))
-        #expect(simd_distance(turn * SIMD3(1, 0, 0), SIMD3(0, 1, 0)) < 1e-5)
-        let grey = SIMD3<Float>(1, 1, 1)
-        op.axis = SIMD3(2, 1, 0.5)
-        op.p2 = 0 // Zero saturation keeps only the grey part, then applies the gains.
-        let flat = try #require(LinearWarpMatrix.matrix(for: op))
-        #expect(simd_distance(flat * SIMD3(3, 0, 0), grey * SIMD3(2, 1, 0.5)) < 1e-5)
+    @Test("Parallelepiped packs the inverse of its typed edges, and a flat cell packs identity")
+    func parallelepiped() {
+        var op = SpaceWarpOpValue(kind: .parallelepiped)
+        let edges = simd_float3x3(rows: [SIMD3(2, 0.5, 0), SIMD3(0, 1, -0.4), SIMD3(0.3, 0, 1)])
+        op.matrix = edges
+        op.p1 = 1.5
+        let packed = firstPacked(op)
+        #expect(close(edges * packed.matrix, matrix_identity_float3x3))
+        #expect(packed.p1 == 1.5)
+        op.matrix = simd_float3x3(rows: [SIMD3(1, 1, 0), SIMD3(1, 1, 0), SIMD3(0, 0, 1)])
+        #expect(firstPacked(op).matrix == matrix_identity_float3x3)
     }
 
-    @Test("Tensor is symmetric with the chosen principal stretches, and Amount blends it with identity")
-    func tensor() throws {
-        let op = warpOp(.tensor, strength: 0.25, p1: 30, p2: 20, axis: SIMD3(1.6, 1, 0.6))
-        let m = try #require(LinearWarpMatrix.matrix(for: op))
-        #expect(close(m, m.transpose))
-        #expect(abs(m.determinant - 1.6 * 0.6) < 1e-4)
-        #expect(abs((m[0][0] + m[1][1] + m[2][2]) - 3.2) < 1e-4)
-        let packed = firstPacked(op)
-        let blended = 0.75 * matrix_identity_float3x3 + 0.25 * m
-        #expect(abs(packed.axisX - blended[0][0]) < 1e-5)
-        #expect(abs(packed.axisY - blended[1][1]) < 1e-5)
-        #expect(abs(packed.axisZ - blended[2][2]) < 1e-5)
-        #expect(abs(packed.strength - blended[1][0]) < 1e-5)
-        #expect(abs(packed.p1 - blended[2][0]) < 1e-5)
-        #expect(abs(packed.p2 - blended[2][1]) < 1e-5)
+    @Test("RGB Matrix packs the typed matrix; Tensor packs its symmetric part")
+    func rgbAndTensor() {
+        let typed = simd_float3x3(rows: [SIMD3(0.2, 1, 0), SIMD3(0, 0.5, 2), SIMD3(1, 0, 0.1)])
+        var rgb = SpaceWarpOpValue(kind: .rgbMatrix)
+        rgb.matrix = typed
+        #expect(firstPacked(rgb).matrix == typed)
+        var tensor = SpaceWarpOpValue(kind: .tensor)
+        tensor.matrix = typed
+        let packed = firstPacked(tensor).matrix
+        #expect(close(packed, 0.5 * (typed + typed.transpose)))
+        #expect(close(packed, packed.transpose))
+    }
+
+    @Test("Only an edited matrix is saved, and it round-trips")
+    func codable() throws {
+        var op = SpaceWarpOpValue(kind: .rgbMatrix)
+        let untouched = try JSONSerialization.jsonObject(with: JSONEncoder().encode(op)) as? [String: Any]
+        #expect(untouched?["matrix"] == nil)
+        let row = SIMD3<Float>(0.3, 0.59, 0.11)
+        op.matrix = simd_float3x3(rows: [row, row, row])
+        let decoded = try JSONDecoder().decode(SpaceWarpOpValue.self, from: JSONEncoder().encode(op))
+        #expect(decoded.matrix == op.matrix)
+        #expect(decoded == op)
     }
 
     @Test("Every kind has its own type-mask bit, below the group bit")

@@ -971,12 +971,12 @@ enum TransformGuideArt {
             return String(localized: "The grid shows the full warp. The arrows trace one point.")
         case .parallelepiped:
             return blend(op.p1 >= 0.05
-                ? String(localized: "The dashed cube leans into a parallelepiped. Cell Size repeats it in skewed cells")
-                : String(localized: "The dashed cube leans into a parallelepiped"))
+                ? String(localized: "The arrows are the edges you typed. Cell Size repeats the tinted cell in a skewed lattice")
+                : String(localized: "The arrows are the edges you typed. The dashed cube becomes the tinted cell they span"))
         case .rgbMatrix:
-            return blend(String(localized: "Red, green and blue arrows show where X, Y and Z land. The grey diagonal is the hue axis"))
+            return blend(String(localized: "Red, green and blue arrows show where X, Y and Z land. The dashed line is the grey diagonal"))
         case .tensor:
-            return blend(String(localized: "The dashed cube stretches along three perpendicular principal axes"))
+            return blend(String(localized: "The dashed cube stretches and leans by the tensor's entries"))
         case .mandelbulbStep:
             return op.p2 > 0.5
                 ? String(localized: "Each arrow raises a point to the power \(fmt(s)), then adds the constant C.")
@@ -1862,8 +1862,9 @@ enum TransformGuideArt {
 
     // MARK: Matrices & Tensors
 
-    /// CPU twin of the matrix part of `warpParallelepiped` / `warpRGBMatrix` /
-    /// `warpTensor`: `mix(p, M p, amount)`. Parallelepiped's cell repeat is left out.
+    /// Maps by the typed matrix: `mix(p, M p, amount)`, the CPU twin of
+    /// `warpRGBMatrix` / `warpTensor`. Parallelepiped draws the cell its edges
+    /// span (the shader applies the inverse), and its cell repeat is left out.
     static func linearMap(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
         guard let matrix = LinearWarpMatrix.matrix(for: op) else { return p }
         let t = min(max(Double(op.strength), 0), 1)

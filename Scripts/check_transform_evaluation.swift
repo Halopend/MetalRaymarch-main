@@ -325,8 +325,12 @@ struct WarpUniform {
     var axisY: Float = 1
     var axisZ: Float = 0
     var groupControl: Int32 = 0
+    // Linear-map kinds' row-major 3×3 matrix (unused by the kinds checked here).
+    var m00: Float = 0, m01: Float = 0, m02: Float = 0
+    var m10: Float = 0, m11: Float = 0, m12: Float = 0
+    var m20: Float = 0, m21: Float = 0, m22: Float = 0
 }
-try require(MemoryLayout<WarpUniform>.stride == 32, "SpaceWarpOp host ABI must remain 32 bytes")
+try require(MemoryLayout<WarpUniform>.stride == 68, "SpaceWarpOp host ABI must match ShaderTypes.h (68 bytes)")
 func makeOp(_ type: Int32, _ strength: Float = 0.7) -> WarpUniform {
     var op = WarpUniform(type: type, strength: strength, p1: 0.25, p2: 1)
     switch type {

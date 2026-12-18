@@ -306,7 +306,10 @@ typedef struct
     // 24 Julia Step      iteration count, real offset, imaginary offset, unused
     // 25 Pinch & Bulge   signed amount, radius, unused, raw centre
     // 26 Helical Repeat  degrees per layer, rise, orbit radius, unused
-    int   type;       // SpaceWarpKind raw; 0...26
+    // 28 Parallelepiped  amount, cell size (0 = no repeat), unused, unused; m = inverse of the edge matrix
+    // 29 RGB Matrix      amount, unused, unused, unused; m = the colour matrix
+    // 30 Tensor          amount, unused, unused, unused; m = the symmetric tensor
+    int   type;       // SpaceWarpKind raw; 0...30
     float strength;   // Fold blend or warp magnitude; signed factor for Scale/Mandelbox Step; Rotate's angle in degrees (the shader reads p1/p2).
     float p1;         // PRECOMPUTED: boxFold L · sphere/circle minR² · inversion R² · kaleido seg(π/N) · ripple freq · shell/base spacing · scaleRepeat log(scale) · Rotate cos θ
     float p2;         // Sphere/circle maxR², Twist handedness (+1 or -1), Ripple phase (radians), Kaleidoscope rotation (radians), Shells offset (distance), Scale Repeat zoom phase (fraction), Tiling mirror-cells flag, Rotate sin θ
@@ -316,8 +319,18 @@ typedef struct
     // First op in a repeat group: low 8 bits = contiguous group length, next
     // 8 bits = pass count, and bit 16 enables Mandelbox `+ original point`
     // feedback after each complete pass. Zero means an ordinary one-pass op.
-    // This occupies the former padding slot, preserving the 32-byte ABI stride.
     int   groupControl;
+    // Linear-map kinds (28 to 30): the full 3×3 matrix, row-major (m01 is row 0,
+    // column 1), applied as p ↦ mix(p, m·p, strength). Zero for every other kind.
+    float m00;
+    float m01;
+    float m02;
+    float m10;
+    float m11;
+    float m12;
+    float m20;
+    float m21;
+    float m22;
 } SpaceWarpOp;
 typedef struct
 {

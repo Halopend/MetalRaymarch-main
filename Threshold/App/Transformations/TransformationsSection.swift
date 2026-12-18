@@ -638,6 +638,11 @@ struct TransformationsSection: View {
                 }
             }
 
+            if let spec = kind.descriptor.matrix {
+                WarpMatrixEditor(spec: spec, matrix: (liveOp(op.id) ?? op).matrix) { value in
+                    update(op.id) { $0.matrix = value }
+                }
+            }
             if let toggle = kind.toggle {
                 HStack(spacing: 8) {
                     Label(toggle.label.localizedDisplay, systemImage: toggle.icon)
@@ -2765,5 +2770,77 @@ enum CoxeterFoldPreviewCache {
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                        provider: provider, decode: nil,
                        shouldInterpolate: true, intent: .defaultIntent)
+    }
+}
+
+/// A 3×3 grid of number fields for the linear-map transforms (Parallelepiped,
+/// RGB Matrix, Tensor). Symmetric specs mirror each off-diagonal edit.
+struct WarpMatrixEditor: View {
+    let spec: WarpMatrixSpec
+    let matrix: simd_float3x3
+    let update: (simd_float3x3) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(spec.title.localizedDisplay, systemImage: spec.icon)
+                    .font(.caption)
+                Spacer()
+                Button("Identity") { update(matrix_identity_float3x3) }
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+                Button("Reset") { update(spec.defaultValue) }
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+            }
+            Grid(horizontalSpacing: 6, verticalSpacing: 4) {
+                GridRow {
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    ForEach(0..<3, id: \.self) { column in
+                        Text(verbatim: spec.columnLabels[column])
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(0..<3, id: \.self) { row in
+                    GridRow {
+                        Text(verbatim: spec.rowLabels[row])
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        ForEach(0..<3, id: \.self) { column in
+                            entryField(row: row, column: column)
+                        }
+                    }
+                }
+            }
+            Text(spec.caption.localizedDisplay)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func entryField(row: Int, column: Int) -> some View {
+        let binding = Binding<Float>(
+            get: { matrix[column][row] },
+            set: { value in
+                guard value.isFinite else { return }
+                var m = matrix
+                m[column][row] = value
+                if spec.symmetric { m[row][column] = value }
+                update(m)
+            })
+        return TextField(
+            "\(spec.title.localizedDisplay), row \(spec.rowLabels[row]), column \(spec.columnLabels[column])",
+            value: binding, format: .number.precision(.fractionLength(0...3)))
+            .labelsHidden()
+            .multilineTextAlignment(.trailing)
+            .font(.caption.monospacedDigit())
+            .textFieldStyle(.roundedBorder)
+            .frame(minWidth: 52)
+            #if os(iOS) || os(visionOS)
+            .keyboardType(.numbersAndPunctuation)
+            #endif
+            .accessibilityLabel("\(spec.title.localizedDisplay), row \(spec.rowLabels[row]), column \(spec.columnLabels[column])")
     }
 }

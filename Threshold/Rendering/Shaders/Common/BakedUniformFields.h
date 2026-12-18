@@ -38,34 +38,34 @@ static_assert(__builtin_offsetof(Uniforms, spaceWarpParam2) == 440, "Regenerate 
 static_assert(__builtin_offsetof(Uniforms, spaceWarpParam3) == 444, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(Uniforms, spaceWarpAxis) == 448, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(Uniforms, spaceWarpStack) == 464, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, stepMultiplier) == 736, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, boundingSphereRadius) == 740, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, smartAdvanceEnabled) == 744, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, coneMarchScale) == 748, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, coneCoverageAAEnabled) == 752, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, shadowsEnabled) == 756, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, benchCollectSteps) == 760, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, pixelFootprintPerDist) == 764, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, floorPlane) == 768, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, floorCenterRadius) == 784, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, formulaParams) == 800, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, precomputedFractal) == 976, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, surfaceEffect) == 1024, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, precomputedLighting) == 1216, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, precomputedAudio) == 1280, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, precomputedFog) == 1312, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, colorScheme) == 1344, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, benchAblate) == 1664, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, passthroughBackground) == 1668, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, boundingFogEnabled) == 1672, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, boundingShadowDepth) == 1676, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, boundingShapeType) == 1680, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, boundToSpaceMode) == 1684, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, boundSpaceSize) == 1696, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, boundAmbientStrength) == 1712, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, modelToBoundSpaceMatrix) == 1728, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, sceneFields) == 1792, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, boundingShapeCenter) == 2064, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, stepMultiplier) == 1024, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, boundingSphereRadius) == 1028, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, smartAdvanceEnabled) == 1032, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, coneMarchScale) == 1036, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, coneCoverageAAEnabled) == 1040, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, shadowsEnabled) == 1044, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, benchCollectSteps) == 1048, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, pixelFootprintPerDist) == 1052, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, floorPlane) == 1056, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, floorCenterRadius) == 1072, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, formulaParams) == 1088, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, precomputedFractal) == 1264, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, surfaceEffect) == 1312, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, precomputedLighting) == 1504, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, precomputedAudio) == 1568, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, precomputedFog) == 1600, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, colorScheme) == 1632, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, benchAblate) == 1952, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, passthroughBackground) == 1956, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, boundingFogEnabled) == 1960, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, boundingShadowDepth) == 1964, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, boundingShapeType) == 1968, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, boundToSpaceMode) == 1972, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, boundSpaceSize) == 1984, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, boundAmbientStrength) == 2000, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, modelToBoundSpaceMatrix) == 2016, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, sceneFields) == 2080, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, boundingShapeCenter) == 2352, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, enabled) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, radius) == 4, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, strength) == 8, "Regenerate baked Uniforms layout");
@@ -78,10 +78,10 @@ static_assert(__builtin_offsetof(HandFieldParams, leftForearmB) == 80, "Regenera
 static_assert(__builtin_offsetof(HandFieldParams, rightForearmA) == 96, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, rightForearmB) == 112, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SpaceWarpStack, ops) == 0, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(SpaceWarpStack, count) == 256, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(SpaceWarpStack, _pad0) == 260, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(SpaceWarpStack, _pad1) == 264, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(SpaceWarpStack, _pad2) == 268, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpStack, count) == 544, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpStack, _pad0) == 548, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpStack, _pad1) == 552, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpStack, _pad2) == 556, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SpaceWarpOp, type) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SpaceWarpOp, strength) == 4, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SpaceWarpOp, p1) == 8, "Regenerate baked Uniforms layout");
@@ -90,6 +90,15 @@ static_assert(__builtin_offsetof(SpaceWarpOp, axisX) == 16, "Regenerate baked Un
 static_assert(__builtin_offsetof(SpaceWarpOp, axisY) == 20, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SpaceWarpOp, axisZ) == 24, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SpaceWarpOp, groupControl) == 28, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpOp, m00) == 32, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpOp, m01) == 36, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpOp, m02) == 40, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpOp, m10) == 44, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpOp, m11) == 48, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpOp, m12) == 52, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpOp, m20) == 56, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpOp, m21) == 60, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SpaceWarpOp, m22) == 64, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(FormulaParams, params) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(FormulaParams, rotMatrix1) == 64, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(FormulaParams, rotMatrix2) == 112, "Regenerate baked Uniforms layout");
@@ -217,327 +226,399 @@ constant uint FC_UNIFORM_WORD_248 [[function_constant(248)]]; // spaceWarpStack.
 constant uint FC_UNIFORM_WORD_249 [[function_constant(249)]]; // spaceWarpStack.ops[0].axisY
 constant uint FC_UNIFORM_WORD_250 [[function_constant(250)]]; // spaceWarpStack.ops[0].axisZ
 constant uint FC_UNIFORM_WORD_251 [[function_constant(251)]]; // spaceWarpStack.ops[0].groupControl
-constant uint FC_UNIFORM_WORD_252 [[function_constant(252)]]; // spaceWarpStack.ops[1].type
-constant uint FC_UNIFORM_WORD_253 [[function_constant(253)]]; // spaceWarpStack.ops[1].strength
-constant uint FC_UNIFORM_WORD_254 [[function_constant(254)]]; // spaceWarpStack.ops[1].p1
-constant uint FC_UNIFORM_WORD_255 [[function_constant(255)]]; // spaceWarpStack.ops[1].p2
-constant uint FC_UNIFORM_WORD_256 [[function_constant(256)]]; // spaceWarpStack.ops[1].axisX
-constant uint FC_UNIFORM_WORD_257 [[function_constant(257)]]; // spaceWarpStack.ops[1].axisY
-constant uint FC_UNIFORM_WORD_258 [[function_constant(258)]]; // spaceWarpStack.ops[1].axisZ
-constant uint FC_UNIFORM_WORD_259 [[function_constant(259)]]; // spaceWarpStack.ops[1].groupControl
-constant uint FC_UNIFORM_WORD_260 [[function_constant(260)]]; // spaceWarpStack.ops[2].type
-constant uint FC_UNIFORM_WORD_261 [[function_constant(261)]]; // spaceWarpStack.ops[2].strength
-constant uint FC_UNIFORM_WORD_262 [[function_constant(262)]]; // spaceWarpStack.ops[2].p1
-constant uint FC_UNIFORM_WORD_263 [[function_constant(263)]]; // spaceWarpStack.ops[2].p2
-constant uint FC_UNIFORM_WORD_264 [[function_constant(264)]]; // spaceWarpStack.ops[2].axisX
-constant uint FC_UNIFORM_WORD_265 [[function_constant(265)]]; // spaceWarpStack.ops[2].axisY
-constant uint FC_UNIFORM_WORD_266 [[function_constant(266)]]; // spaceWarpStack.ops[2].axisZ
-constant uint FC_UNIFORM_WORD_267 [[function_constant(267)]]; // spaceWarpStack.ops[2].groupControl
-constant uint FC_UNIFORM_WORD_268 [[function_constant(268)]]; // spaceWarpStack.ops[3].type
-constant uint FC_UNIFORM_WORD_269 [[function_constant(269)]]; // spaceWarpStack.ops[3].strength
-constant uint FC_UNIFORM_WORD_270 [[function_constant(270)]]; // spaceWarpStack.ops[3].p1
-constant uint FC_UNIFORM_WORD_271 [[function_constant(271)]]; // spaceWarpStack.ops[3].p2
-constant uint FC_UNIFORM_WORD_272 [[function_constant(272)]]; // spaceWarpStack.ops[3].axisX
-constant uint FC_UNIFORM_WORD_273 [[function_constant(273)]]; // spaceWarpStack.ops[3].axisY
-constant uint FC_UNIFORM_WORD_274 [[function_constant(274)]]; // spaceWarpStack.ops[3].axisZ
-constant uint FC_UNIFORM_WORD_275 [[function_constant(275)]]; // spaceWarpStack.ops[3].groupControl
-constant uint FC_UNIFORM_WORD_276 [[function_constant(276)]]; // spaceWarpStack.ops[4].type
-constant uint FC_UNIFORM_WORD_277 [[function_constant(277)]]; // spaceWarpStack.ops[4].strength
-constant uint FC_UNIFORM_WORD_278 [[function_constant(278)]]; // spaceWarpStack.ops[4].p1
-constant uint FC_UNIFORM_WORD_279 [[function_constant(279)]]; // spaceWarpStack.ops[4].p2
-constant uint FC_UNIFORM_WORD_280 [[function_constant(280)]]; // spaceWarpStack.ops[4].axisX
-constant uint FC_UNIFORM_WORD_281 [[function_constant(281)]]; // spaceWarpStack.ops[4].axisY
-constant uint FC_UNIFORM_WORD_282 [[function_constant(282)]]; // spaceWarpStack.ops[4].axisZ
-constant uint FC_UNIFORM_WORD_283 [[function_constant(283)]]; // spaceWarpStack.ops[4].groupControl
-constant uint FC_UNIFORM_WORD_284 [[function_constant(284)]]; // spaceWarpStack.ops[5].type
-constant uint FC_UNIFORM_WORD_285 [[function_constant(285)]]; // spaceWarpStack.ops[5].strength
-constant uint FC_UNIFORM_WORD_286 [[function_constant(286)]]; // spaceWarpStack.ops[5].p1
-constant uint FC_UNIFORM_WORD_287 [[function_constant(287)]]; // spaceWarpStack.ops[5].p2
-constant uint FC_UNIFORM_WORD_288 [[function_constant(288)]]; // spaceWarpStack.ops[5].axisX
-constant uint FC_UNIFORM_WORD_289 [[function_constant(289)]]; // spaceWarpStack.ops[5].axisY
-constant uint FC_UNIFORM_WORD_290 [[function_constant(290)]]; // spaceWarpStack.ops[5].axisZ
-constant uint FC_UNIFORM_WORD_291 [[function_constant(291)]]; // spaceWarpStack.ops[5].groupControl
-constant uint FC_UNIFORM_WORD_292 [[function_constant(292)]]; // spaceWarpStack.ops[6].type
-constant uint FC_UNIFORM_WORD_293 [[function_constant(293)]]; // spaceWarpStack.ops[6].strength
-constant uint FC_UNIFORM_WORD_294 [[function_constant(294)]]; // spaceWarpStack.ops[6].p1
-constant uint FC_UNIFORM_WORD_295 [[function_constant(295)]]; // spaceWarpStack.ops[6].p2
-constant uint FC_UNIFORM_WORD_296 [[function_constant(296)]]; // spaceWarpStack.ops[6].axisX
-constant uint FC_UNIFORM_WORD_297 [[function_constant(297)]]; // spaceWarpStack.ops[6].axisY
-constant uint FC_UNIFORM_WORD_298 [[function_constant(298)]]; // spaceWarpStack.ops[6].axisZ
-constant uint FC_UNIFORM_WORD_299 [[function_constant(299)]]; // spaceWarpStack.ops[6].groupControl
-constant uint FC_UNIFORM_WORD_300 [[function_constant(300)]]; // spaceWarpStack.ops[7].type
-constant uint FC_UNIFORM_WORD_301 [[function_constant(301)]]; // spaceWarpStack.ops[7].strength
-constant uint FC_UNIFORM_WORD_302 [[function_constant(302)]]; // spaceWarpStack.ops[7].p1
-constant uint FC_UNIFORM_WORD_303 [[function_constant(303)]]; // spaceWarpStack.ops[7].p2
-constant uint FC_UNIFORM_WORD_304 [[function_constant(304)]]; // spaceWarpStack.ops[7].axisX
-constant uint FC_UNIFORM_WORD_305 [[function_constant(305)]]; // spaceWarpStack.ops[7].axisY
-constant uint FC_UNIFORM_WORD_306 [[function_constant(306)]]; // spaceWarpStack.ops[7].axisZ
-constant uint FC_UNIFORM_WORD_307 [[function_constant(307)]]; // spaceWarpStack.ops[7].groupControl
-constant uint FC_UNIFORM_WORD_308 [[function_constant(308)]]; // spaceWarpStack.count
-constant uint FC_UNIFORM_WORD_312 [[function_constant(312)]]; // stepMultiplier
-constant uint FC_UNIFORM_WORD_313 [[function_constant(313)]]; // boundingSphereRadius
-constant uint FC_UNIFORM_WORD_314 [[function_constant(314)]]; // smartAdvanceEnabled
-constant uint FC_UNIFORM_WORD_315 [[function_constant(315)]]; // coneMarchScale
-constant uint FC_UNIFORM_WORD_317 [[function_constant(317)]]; // shadowsEnabled
-constant uint FC_UNIFORM_WORD_318 [[function_constant(318)]]; // benchCollectSteps
-constant uint FC_UNIFORM_WORD_327 [[function_constant(327)]]; // floorCenterRadius.w
-constant uint FC_UNIFORM_WORD_328 [[function_constant(328)]]; // formulaParams.params[0]
-constant uint FC_UNIFORM_WORD_329 [[function_constant(329)]]; // formulaParams.params[1]
-constant uint FC_UNIFORM_WORD_330 [[function_constant(330)]]; // formulaParams.params[2]
-constant uint FC_UNIFORM_WORD_331 [[function_constant(331)]]; // formulaParams.params[3]
-constant uint FC_UNIFORM_WORD_332 [[function_constant(332)]]; // formulaParams.params[4]
-constant uint FC_UNIFORM_WORD_333 [[function_constant(333)]]; // formulaParams.params[5]
-constant uint FC_UNIFORM_WORD_334 [[function_constant(334)]]; // formulaParams.params[6]
-constant uint FC_UNIFORM_WORD_335 [[function_constant(335)]]; // formulaParams.params[7]
-constant uint FC_UNIFORM_WORD_336 [[function_constant(336)]]; // formulaParams.params[8]
-constant uint FC_UNIFORM_WORD_337 [[function_constant(337)]]; // formulaParams.params[9]
-constant uint FC_UNIFORM_WORD_338 [[function_constant(338)]]; // formulaParams.params[10]
-constant uint FC_UNIFORM_WORD_339 [[function_constant(339)]]; // formulaParams.params[11]
-constant uint FC_UNIFORM_WORD_340 [[function_constant(340)]]; // formulaParams.params[12]
-constant uint FC_UNIFORM_WORD_341 [[function_constant(341)]]; // formulaParams.params[13]
-constant uint FC_UNIFORM_WORD_342 [[function_constant(342)]]; // formulaParams.params[14]
-constant uint FC_UNIFORM_WORD_343 [[function_constant(343)]]; // formulaParams.params[15]
-constant uint FC_UNIFORM_WORD_344 [[function_constant(344)]]; // formulaParams.rotMatrix1[0].x
-constant uint FC_UNIFORM_WORD_345 [[function_constant(345)]]; // formulaParams.rotMatrix1[0].y
-constant uint FC_UNIFORM_WORD_346 [[function_constant(346)]]; // formulaParams.rotMatrix1[0].z
-constant uint FC_UNIFORM_WORD_348 [[function_constant(348)]]; // formulaParams.rotMatrix1[1].x
-constant uint FC_UNIFORM_WORD_349 [[function_constant(349)]]; // formulaParams.rotMatrix1[1].y
-constant uint FC_UNIFORM_WORD_350 [[function_constant(350)]]; // formulaParams.rotMatrix1[1].z
-constant uint FC_UNIFORM_WORD_352 [[function_constant(352)]]; // formulaParams.rotMatrix1[2].x
-constant uint FC_UNIFORM_WORD_353 [[function_constant(353)]]; // formulaParams.rotMatrix1[2].y
-constant uint FC_UNIFORM_WORD_354 [[function_constant(354)]]; // formulaParams.rotMatrix1[2].z
-constant uint FC_UNIFORM_WORD_356 [[function_constant(356)]]; // formulaParams.rotMatrix2[0].x
-constant uint FC_UNIFORM_WORD_357 [[function_constant(357)]]; // formulaParams.rotMatrix2[0].y
-constant uint FC_UNIFORM_WORD_358 [[function_constant(358)]]; // formulaParams.rotMatrix2[0].z
-constant uint FC_UNIFORM_WORD_360 [[function_constant(360)]]; // formulaParams.rotMatrix2[1].x
-constant uint FC_UNIFORM_WORD_361 [[function_constant(361)]]; // formulaParams.rotMatrix2[1].y
-constant uint FC_UNIFORM_WORD_362 [[function_constant(362)]]; // formulaParams.rotMatrix2[1].z
-constant uint FC_UNIFORM_WORD_364 [[function_constant(364)]]; // formulaParams.rotMatrix2[2].x
-constant uint FC_UNIFORM_WORD_365 [[function_constant(365)]]; // formulaParams.rotMatrix2[2].y
-constant uint FC_UNIFORM_WORD_366 [[function_constant(366)]]; // formulaParams.rotMatrix2[2].z
-constant uint FC_UNIFORM_WORD_368 [[function_constant(368)]]; // formulaParams.rotationFlags
-constant uint FC_UNIFORM_WORD_372 [[function_constant(372)]]; // precomputedFractal.scale.x
-constant uint FC_UNIFORM_WORD_373 [[function_constant(373)]]; // precomputedFractal.scale.y
-constant uint FC_UNIFORM_WORD_374 [[function_constant(374)]]; // precomputedFractal.scale.z
-constant uint FC_UNIFORM_WORD_375 [[function_constant(375)]]; // precomputedFractal.scale.w
-constant uint FC_UNIFORM_WORD_376 [[function_constant(376)]]; // precomputedFractal.absScalem1
-constant uint FC_UNIFORM_WORD_377 [[function_constant(377)]]; // precomputedFractal.absScalePow
-constant uint FC_UNIFORM_WORD_378 [[function_constant(378)]]; // precomputedFractal.invSphereRadiusSq
-constant uint FC_UNIFORM_WORD_379 [[function_constant(379)]]; // precomputedFractal.sphereRadiusSq
-constant uint FC_UNIFORM_WORD_380 [[function_constant(380)]]; // precomputedFractal.foldingLimit
-constant uint FC_UNIFORM_WORD_381 [[function_constant(381)]]; // precomputedFractal.deOmegaCap
-constant uint FC_UNIFORM_WORD_382 [[function_constant(382)]]; // precomputedFractal.deHitThresholdScale
-constant uint FC_UNIFORM_WORD_383 [[function_constant(383)]]; // precomputedFractal.deStartDistance
-constant uint FC_UNIFORM_WORD_384 [[function_constant(384)]]; // surfaceEffect.parameters.params[0]
-constant uint FC_UNIFORM_WORD_385 [[function_constant(385)]]; // surfaceEffect.parameters.params[1]
-constant uint FC_UNIFORM_WORD_386 [[function_constant(386)]]; // surfaceEffect.parameters.params[2]
-constant uint FC_UNIFORM_WORD_387 [[function_constant(387)]]; // surfaceEffect.parameters.params[3]
-constant uint FC_UNIFORM_WORD_388 [[function_constant(388)]]; // surfaceEffect.parameters.params[4]
-constant uint FC_UNIFORM_WORD_389 [[function_constant(389)]]; // surfaceEffect.parameters.params[5]
-constant uint FC_UNIFORM_WORD_390 [[function_constant(390)]]; // surfaceEffect.parameters.params[6]
-constant uint FC_UNIFORM_WORD_391 [[function_constant(391)]]; // surfaceEffect.parameters.params[7]
-constant uint FC_UNIFORM_WORD_392 [[function_constant(392)]]; // surfaceEffect.parameters.params[8]
-constant uint FC_UNIFORM_WORD_393 [[function_constant(393)]]; // surfaceEffect.parameters.params[9]
-constant uint FC_UNIFORM_WORD_394 [[function_constant(394)]]; // surfaceEffect.parameters.params[10]
-constant uint FC_UNIFORM_WORD_395 [[function_constant(395)]]; // surfaceEffect.parameters.params[11]
-constant uint FC_UNIFORM_WORD_396 [[function_constant(396)]]; // surfaceEffect.parameters.params[12]
-constant uint FC_UNIFORM_WORD_397 [[function_constant(397)]]; // surfaceEffect.parameters.params[13]
-constant uint FC_UNIFORM_WORD_398 [[function_constant(398)]]; // surfaceEffect.parameters.params[14]
-constant uint FC_UNIFORM_WORD_399 [[function_constant(399)]]; // surfaceEffect.parameters.params[15]
-constant uint FC_UNIFORM_WORD_400 [[function_constant(400)]]; // surfaceEffect.parameters.rotMatrix1[0].x
-constant uint FC_UNIFORM_WORD_401 [[function_constant(401)]]; // surfaceEffect.parameters.rotMatrix1[0].y
-constant uint FC_UNIFORM_WORD_402 [[function_constant(402)]]; // surfaceEffect.parameters.rotMatrix1[0].z
-constant uint FC_UNIFORM_WORD_404 [[function_constant(404)]]; // surfaceEffect.parameters.rotMatrix1[1].x
-constant uint FC_UNIFORM_WORD_405 [[function_constant(405)]]; // surfaceEffect.parameters.rotMatrix1[1].y
-constant uint FC_UNIFORM_WORD_406 [[function_constant(406)]]; // surfaceEffect.parameters.rotMatrix1[1].z
-constant uint FC_UNIFORM_WORD_408 [[function_constant(408)]]; // surfaceEffect.parameters.rotMatrix1[2].x
-constant uint FC_UNIFORM_WORD_409 [[function_constant(409)]]; // surfaceEffect.parameters.rotMatrix1[2].y
-constant uint FC_UNIFORM_WORD_410 [[function_constant(410)]]; // surfaceEffect.parameters.rotMatrix1[2].z
-constant uint FC_UNIFORM_WORD_412 [[function_constant(412)]]; // surfaceEffect.parameters.rotMatrix2[0].x
-constant uint FC_UNIFORM_WORD_413 [[function_constant(413)]]; // surfaceEffect.parameters.rotMatrix2[0].y
-constant uint FC_UNIFORM_WORD_414 [[function_constant(414)]]; // surfaceEffect.parameters.rotMatrix2[0].z
-constant uint FC_UNIFORM_WORD_416 [[function_constant(416)]]; // surfaceEffect.parameters.rotMatrix2[1].x
-constant uint FC_UNIFORM_WORD_417 [[function_constant(417)]]; // surfaceEffect.parameters.rotMatrix2[1].y
-constant uint FC_UNIFORM_WORD_418 [[function_constant(418)]]; // surfaceEffect.parameters.rotMatrix2[1].z
-constant uint FC_UNIFORM_WORD_420 [[function_constant(420)]]; // surfaceEffect.parameters.rotMatrix2[2].x
-constant uint FC_UNIFORM_WORD_421 [[function_constant(421)]]; // surfaceEffect.parameters.rotMatrix2[2].y
-constant uint FC_UNIFORM_WORD_422 [[function_constant(422)]]; // surfaceEffect.parameters.rotMatrix2[2].z
-constant uint FC_UNIFORM_WORD_424 [[function_constant(424)]]; // surfaceEffect.parameters.rotationFlags
-constant uint FC_UNIFORM_WORD_428 [[function_constant(428)]]; // surfaceEffect.mode
-constant uint FC_UNIFORM_WORD_429 [[function_constant(429)]]; // surfaceEffect.useSceneColors
-constant uint FC_UNIFORM_WORD_432 [[function_constant(432)]]; // precomputedLighting.spotLightPosition.x
-constant uint FC_UNIFORM_WORD_433 [[function_constant(433)]]; // precomputedLighting.spotLightPosition.y
-constant uint FC_UNIFORM_WORD_434 [[function_constant(434)]]; // precomputedLighting.spotLightPosition.z
-constant uint FC_UNIFORM_WORD_436 [[function_constant(436)]]; // precomputedLighting.lightIntensity
-constant uint FC_UNIFORM_WORD_440 [[function_constant(440)]]; // precomputedLighting.sunDir.x
-constant uint FC_UNIFORM_WORD_441 [[function_constant(441)]]; // precomputedLighting.sunDir.y
-constant uint FC_UNIFORM_WORD_442 [[function_constant(442)]]; // precomputedLighting.sunDir.z
-constant uint FC_UNIFORM_WORD_444 [[function_constant(444)]]; // precomputedLighting.sunDiffuseScale
-constant uint FC_UNIFORM_WORD_445 [[function_constant(445)]]; // precomputedLighting.specPower
-constant uint FC_UNIFORM_WORD_446 [[function_constant(446)]]; // precomputedLighting.surfaceLighting.x
-constant uint FC_UNIFORM_WORD_447 [[function_constant(447)]]; // precomputedLighting.surfaceLighting.y
-constant uint FC_UNIFORM_WORD_456 [[function_constant(456)]]; // precomputedFog.fog.x
-constant uint FC_UNIFORM_WORD_457 [[function_constant(457)]]; // precomputedFog.fog.y
-constant uint FC_UNIFORM_WORD_458 [[function_constant(458)]]; // precomputedFog.fog.z
-constant uint FC_UNIFORM_WORD_459 [[function_constant(459)]]; // precomputedFog.fog.w
-constant uint FC_UNIFORM_WORD_460 [[function_constant(460)]]; // precomputedFog.color.x
-constant uint FC_UNIFORM_WORD_461 [[function_constant(461)]]; // precomputedFog.color.y
-constant uint FC_UNIFORM_WORD_462 [[function_constant(462)]]; // precomputedFog.color.z
-constant uint FC_UNIFORM_WORD_463 [[function_constant(463)]]; // precomputedFog.color.w
-constant uint FC_UNIFORM_WORD_464 [[function_constant(464)]]; // colorScheme.saturation
-constant uint FC_UNIFORM_WORD_465 [[function_constant(465)]]; // colorScheme.contrast
-constant uint FC_UNIFORM_WORD_466 [[function_constant(466)]]; // colorScheme.gamma
-constant uint FC_UNIFORM_WORD_467 [[function_constant(467)]]; // colorScheme.brightness
-constant uint FC_UNIFORM_WORD_468 [[function_constant(468)]]; // colorScheme.vibrance
-constant uint FC_UNIFORM_WORD_469 [[function_constant(469)]]; // colorScheme.colorCurve
-constant uint FC_UNIFORM_WORD_470 [[function_constant(470)]]; // colorScheme.shadows
-constant uint FC_UNIFORM_WORD_471 [[function_constant(471)]]; // colorScheme.highlights
-constant uint FC_UNIFORM_WORD_472 [[function_constant(472)]]; // colorScheme.cellShadingEnabled
-constant uint FC_UNIFORM_WORD_473 [[function_constant(473)]]; // colorScheme.cellShadingLevels
-constant uint FC_UNIFORM_WORD_474 [[function_constant(474)]]; // colorScheme.aoStrength
-constant uint FC_UNIFORM_WORD_475 [[function_constant(475)]]; // colorScheme.tonemapStrength
-constant uint FC_UNIFORM_WORD_476 [[function_constant(476)]]; // colorScheme.vignetteStrength
-constant uint FC_UNIFORM_WORD_477 [[function_constant(477)]]; // colorScheme.neonIntensity
-constant uint FC_UNIFORM_WORD_478 [[function_constant(478)]]; // colorScheme.hueFrequency
-constant uint FC_UNIFORM_WORD_479 [[function_constant(479)]]; // colorScheme.hueOffset
-constant uint FC_UNIFORM_WORD_480 [[function_constant(480)]]; // colorScheme.bandFrequency
-constant uint FC_UNIFORM_WORD_481 [[function_constant(481)]]; // colorScheme.glowSharpness
-constant uint FC_UNIFORM_WORD_482 [[function_constant(482)]]; // colorScheme.saturationPower
-constant uint FC_UNIFORM_WORD_484 [[function_constant(484)]]; // colorScheme.gradientStops[0].x
-constant uint FC_UNIFORM_WORD_485 [[function_constant(485)]]; // colorScheme.gradientStops[0].y
-constant uint FC_UNIFORM_WORD_486 [[function_constant(486)]]; // colorScheme.gradientStops[0].z
-constant uint FC_UNIFORM_WORD_487 [[function_constant(487)]]; // colorScheme.gradientStops[0].w
-constant uint FC_UNIFORM_WORD_488 [[function_constant(488)]]; // colorScheme.gradientStops[1].x
-constant uint FC_UNIFORM_WORD_489 [[function_constant(489)]]; // colorScheme.gradientStops[1].y
-constant uint FC_UNIFORM_WORD_490 [[function_constant(490)]]; // colorScheme.gradientStops[1].z
-constant uint FC_UNIFORM_WORD_491 [[function_constant(491)]]; // colorScheme.gradientStops[1].w
-constant uint FC_UNIFORM_WORD_492 [[function_constant(492)]]; // colorScheme.gradientStops[2].x
-constant uint FC_UNIFORM_WORD_493 [[function_constant(493)]]; // colorScheme.gradientStops[2].y
-constant uint FC_UNIFORM_WORD_494 [[function_constant(494)]]; // colorScheme.gradientStops[2].z
-constant uint FC_UNIFORM_WORD_495 [[function_constant(495)]]; // colorScheme.gradientStops[2].w
-constant uint FC_UNIFORM_WORD_496 [[function_constant(496)]]; // colorScheme.gradientStops[3].x
-constant uint FC_UNIFORM_WORD_497 [[function_constant(497)]]; // colorScheme.gradientStops[3].y
-constant uint FC_UNIFORM_WORD_498 [[function_constant(498)]]; // colorScheme.gradientStops[3].z
-constant uint FC_UNIFORM_WORD_499 [[function_constant(499)]]; // colorScheme.gradientStops[3].w
-constant uint FC_UNIFORM_WORD_500 [[function_constant(500)]]; // colorScheme.gradientStops[4].x
-constant uint FC_UNIFORM_WORD_501 [[function_constant(501)]]; // colorScheme.gradientStops[4].y
-constant uint FC_UNIFORM_WORD_502 [[function_constant(502)]]; // colorScheme.gradientStops[4].z
-constant uint FC_UNIFORM_WORD_503 [[function_constant(503)]]; // colorScheme.gradientStops[4].w
-constant uint FC_UNIFORM_WORD_504 [[function_constant(504)]]; // colorScheme.gradientStops[5].x
-constant uint FC_UNIFORM_WORD_505 [[function_constant(505)]]; // colorScheme.gradientStops[5].y
-constant uint FC_UNIFORM_WORD_506 [[function_constant(506)]]; // colorScheme.gradientStops[5].z
-constant uint FC_UNIFORM_WORD_507 [[function_constant(507)]]; // colorScheme.gradientStops[5].w
-constant uint FC_UNIFORM_WORD_508 [[function_constant(508)]]; // colorScheme.gradientStops[6].x
-constant uint FC_UNIFORM_WORD_509 [[function_constant(509)]]; // colorScheme.gradientStops[6].y
-constant uint FC_UNIFORM_WORD_510 [[function_constant(510)]]; // colorScheme.gradientStops[6].z
-constant uint FC_UNIFORM_WORD_511 [[function_constant(511)]]; // colorScheme.gradientStops[6].w
-constant uint FC_UNIFORM_WORD_512 [[function_constant(512)]]; // colorScheme.gradientStops[7].x
-constant uint FC_UNIFORM_WORD_513 [[function_constant(513)]]; // colorScheme.gradientStops[7].y
-constant uint FC_UNIFORM_WORD_514 [[function_constant(514)]]; // colorScheme.gradientStops[7].z
-constant uint FC_UNIFORM_WORD_515 [[function_constant(515)]]; // colorScheme.gradientStops[7].w
-constant uint FC_UNIFORM_WORD_516 [[function_constant(516)]]; // colorScheme.gradientStopCount
-constant uint FC_UNIFORM_WORD_517 [[function_constant(517)]]; // colorScheme.colorMappingMode
-constant uint FC_UNIFORM_WORD_518 [[function_constant(518)]]; // colorScheme.gradientRepeat
-constant uint FC_UNIFORM_WORD_519 [[function_constant(519)]]; // colorScheme.gradientOffset
-constant uint FC_UNIFORM_WORD_520 [[function_constant(520)]]; // colorScheme.gradientSmoothing
-constant uint FC_UNIFORM_WORD_521 [[function_constant(521)]]; // colorScheme.gradientLoopSmooth
-constant uint FC_UNIFORM_WORD_524 [[function_constant(524)]]; // colorScheme.hueRotationEnabled
-constant uint FC_UNIFORM_WORD_525 [[function_constant(525)]]; // colorScheme.hueCyclePhase
-constant uint FC_UNIFORM_WORD_526 [[function_constant(526)]]; // colorScheme.hueRotationIntensity
-constant uint FC_UNIFORM_WORD_527 [[function_constant(527)]]; // colorScheme.pulseEnabled
-constant uint FC_UNIFORM_WORD_528 [[function_constant(528)]]; // colorScheme.pulseCyclePhase
-constant uint FC_UNIFORM_WORD_529 [[function_constant(529)]]; // colorScheme.pulseAmount
-constant uint FC_UNIFORM_WORD_530 [[function_constant(530)]]; // colorScheme.glowEnabled
-constant uint FC_UNIFORM_WORD_531 [[function_constant(531)]]; // colorScheme.glowIntensity
-constant uint FC_UNIFORM_WORD_532 [[function_constant(532)]]; // colorScheme.bloomEnabled
-constant uint FC_UNIFORM_WORD_533 [[function_constant(533)]]; // colorScheme.bloomStrength
-constant uint FC_UNIFORM_WORD_534 [[function_constant(534)]]; // colorScheme.edgeDetectionEnabled
-constant uint FC_UNIFORM_WORD_535 [[function_constant(535)]]; // colorScheme.edgeDetectionStrength
-constant uint FC_UNIFORM_WORD_536 [[function_constant(536)]]; // colorScheme.edgeDetectionThreshold
-constant uint FC_UNIFORM_WORD_537 [[function_constant(537)]]; // colorScheme.edgeDetectionSoftness
-constant uint FC_UNIFORM_WORD_538 [[function_constant(538)]]; // colorScheme.edgeDetectionWindowRadius
-constant uint FC_UNIFORM_WORD_539 [[function_constant(539)]]; // colorScheme.beatFlashEnabled
-constant uint FC_UNIFORM_WORD_540 [[function_constant(540)]]; // colorScheme.beatFlashIntensity
-constant uint FC_UNIFORM_WORD_542 [[function_constant(542)]]; // colorScheme.glowColorRGB10
-constant uint FC_UNIFORM_WORD_543 [[function_constant(543)]]; // colorScheme.bloomColorRGB10
-constant uint FC_UNIFORM_WORD_544 [[function_constant(544)]]; // benchAblate
-constant uint FC_UNIFORM_WORD_545 [[function_constant(545)]]; // passthroughBackground
-constant uint FC_UNIFORM_WORD_546 [[function_constant(546)]]; // boundingFogEnabled
-constant uint FC_UNIFORM_WORD_547 [[function_constant(547)]]; // boundingShadowDepth
-constant uint FC_UNIFORM_WORD_548 [[function_constant(548)]]; // boundingShapeType
-constant uint FC_UNIFORM_WORD_549 [[function_constant(549)]]; // boundToSpaceMode
-constant uint FC_UNIFORM_WORD_552 [[function_constant(552)]]; // boundSpaceSize.x
-constant uint FC_UNIFORM_WORD_553 [[function_constant(553)]]; // boundSpaceSize.y
-constant uint FC_UNIFORM_WORD_554 [[function_constant(554)]]; // boundSpaceSize.z
-constant uint FC_UNIFORM_WORD_556 [[function_constant(556)]]; // boundAmbientStrength
-constant uint FC_UNIFORM_WORD_576 [[function_constant(576)]]; // sceneFields.scenePrimitives[0].positionScale.x
-constant uint FC_UNIFORM_WORD_577 [[function_constant(577)]]; // sceneFields.scenePrimitives[0].positionScale.y
-constant uint FC_UNIFORM_WORD_578 [[function_constant(578)]]; // sceneFields.scenePrimitives[0].positionScale.z
-constant uint FC_UNIFORM_WORD_579 [[function_constant(579)]]; // sceneFields.scenePrimitives[0].positionScale.w
-constant uint FC_UNIFORM_WORD_580 [[function_constant(580)]]; // sceneFields.scenePrimitives[0].dimensionsKind.x
-constant uint FC_UNIFORM_WORD_581 [[function_constant(581)]]; // sceneFields.scenePrimitives[0].dimensionsKind.y
-constant uint FC_UNIFORM_WORD_582 [[function_constant(582)]]; // sceneFields.scenePrimitives[0].dimensionsKind.z
-constant uint FC_UNIFORM_WORD_583 [[function_constant(583)]]; // sceneFields.scenePrimitives[0].dimensionsKind.w
-constant uint FC_UNIFORM_WORD_584 [[function_constant(584)]]; // sceneFields.scenePrimitives[1].positionScale.x
-constant uint FC_UNIFORM_WORD_585 [[function_constant(585)]]; // sceneFields.scenePrimitives[1].positionScale.y
-constant uint FC_UNIFORM_WORD_586 [[function_constant(586)]]; // sceneFields.scenePrimitives[1].positionScale.z
-constant uint FC_UNIFORM_WORD_587 [[function_constant(587)]]; // sceneFields.scenePrimitives[1].positionScale.w
-constant uint FC_UNIFORM_WORD_588 [[function_constant(588)]]; // sceneFields.scenePrimitives[1].dimensionsKind.x
-constant uint FC_UNIFORM_WORD_589 [[function_constant(589)]]; // sceneFields.scenePrimitives[1].dimensionsKind.y
-constant uint FC_UNIFORM_WORD_590 [[function_constant(590)]]; // sceneFields.scenePrimitives[1].dimensionsKind.z
-constant uint FC_UNIFORM_WORD_591 [[function_constant(591)]]; // sceneFields.scenePrimitives[1].dimensionsKind.w
-constant uint FC_UNIFORM_WORD_592 [[function_constant(592)]]; // sceneFields.scenePrimitives[2].positionScale.x
-constant uint FC_UNIFORM_WORD_593 [[function_constant(593)]]; // sceneFields.scenePrimitives[2].positionScale.y
-constant uint FC_UNIFORM_WORD_594 [[function_constant(594)]]; // sceneFields.scenePrimitives[2].positionScale.z
-constant uint FC_UNIFORM_WORD_595 [[function_constant(595)]]; // sceneFields.scenePrimitives[2].positionScale.w
-constant uint FC_UNIFORM_WORD_596 [[function_constant(596)]]; // sceneFields.scenePrimitives[2].dimensionsKind.x
-constant uint FC_UNIFORM_WORD_597 [[function_constant(597)]]; // sceneFields.scenePrimitives[2].dimensionsKind.y
-constant uint FC_UNIFORM_WORD_598 [[function_constant(598)]]; // sceneFields.scenePrimitives[2].dimensionsKind.z
-constant uint FC_UNIFORM_WORD_599 [[function_constant(599)]]; // sceneFields.scenePrimitives[2].dimensionsKind.w
-constant uint FC_UNIFORM_WORD_600 [[function_constant(600)]]; // sceneFields.scenePrimitives[3].positionScale.x
-constant uint FC_UNIFORM_WORD_601 [[function_constant(601)]]; // sceneFields.scenePrimitives[3].positionScale.y
-constant uint FC_UNIFORM_WORD_602 [[function_constant(602)]]; // sceneFields.scenePrimitives[3].positionScale.z
-constant uint FC_UNIFORM_WORD_603 [[function_constant(603)]]; // sceneFields.scenePrimitives[3].positionScale.w
-constant uint FC_UNIFORM_WORD_604 [[function_constant(604)]]; // sceneFields.scenePrimitives[3].dimensionsKind.x
-constant uint FC_UNIFORM_WORD_605 [[function_constant(605)]]; // sceneFields.scenePrimitives[3].dimensionsKind.y
-constant uint FC_UNIFORM_WORD_606 [[function_constant(606)]]; // sceneFields.scenePrimitives[3].dimensionsKind.z
-constant uint FC_UNIFORM_WORD_607 [[function_constant(607)]]; // sceneFields.scenePrimitives[3].dimensionsKind.w
-constant uint FC_UNIFORM_WORD_608 [[function_constant(608)]]; // sceneFields.scenePrimitives[4].positionScale.x
-constant uint FC_UNIFORM_WORD_609 [[function_constant(609)]]; // sceneFields.scenePrimitives[4].positionScale.y
-constant uint FC_UNIFORM_WORD_610 [[function_constant(610)]]; // sceneFields.scenePrimitives[4].positionScale.z
-constant uint FC_UNIFORM_WORD_611 [[function_constant(611)]]; // sceneFields.scenePrimitives[4].positionScale.w
-constant uint FC_UNIFORM_WORD_612 [[function_constant(612)]]; // sceneFields.scenePrimitives[4].dimensionsKind.x
-constant uint FC_UNIFORM_WORD_613 [[function_constant(613)]]; // sceneFields.scenePrimitives[4].dimensionsKind.y
-constant uint FC_UNIFORM_WORD_614 [[function_constant(614)]]; // sceneFields.scenePrimitives[4].dimensionsKind.z
-constant uint FC_UNIFORM_WORD_615 [[function_constant(615)]]; // sceneFields.scenePrimitives[4].dimensionsKind.w
-constant uint FC_UNIFORM_WORD_616 [[function_constant(616)]]; // sceneFields.scenePrimitives[5].positionScale.x
-constant uint FC_UNIFORM_WORD_617 [[function_constant(617)]]; // sceneFields.scenePrimitives[5].positionScale.y
-constant uint FC_UNIFORM_WORD_618 [[function_constant(618)]]; // sceneFields.scenePrimitives[5].positionScale.z
-constant uint FC_UNIFORM_WORD_619 [[function_constant(619)]]; // sceneFields.scenePrimitives[5].positionScale.w
-constant uint FC_UNIFORM_WORD_620 [[function_constant(620)]]; // sceneFields.scenePrimitives[5].dimensionsKind.x
-constant uint FC_UNIFORM_WORD_621 [[function_constant(621)]]; // sceneFields.scenePrimitives[5].dimensionsKind.y
-constant uint FC_UNIFORM_WORD_622 [[function_constant(622)]]; // sceneFields.scenePrimitives[5].dimensionsKind.z
-constant uint FC_UNIFORM_WORD_623 [[function_constant(623)]]; // sceneFields.scenePrimitives[5].dimensionsKind.w
-constant uint FC_UNIFORM_WORD_624 [[function_constant(624)]]; // sceneFields.scenePrimitives[6].positionScale.x
-constant uint FC_UNIFORM_WORD_625 [[function_constant(625)]]; // sceneFields.scenePrimitives[6].positionScale.y
-constant uint FC_UNIFORM_WORD_626 [[function_constant(626)]]; // sceneFields.scenePrimitives[6].positionScale.z
-constant uint FC_UNIFORM_WORD_627 [[function_constant(627)]]; // sceneFields.scenePrimitives[6].positionScale.w
-constant uint FC_UNIFORM_WORD_628 [[function_constant(628)]]; // sceneFields.scenePrimitives[6].dimensionsKind.x
-constant uint FC_UNIFORM_WORD_629 [[function_constant(629)]]; // sceneFields.scenePrimitives[6].dimensionsKind.y
-constant uint FC_UNIFORM_WORD_630 [[function_constant(630)]]; // sceneFields.scenePrimitives[6].dimensionsKind.z
-constant uint FC_UNIFORM_WORD_631 [[function_constant(631)]]; // sceneFields.scenePrimitives[6].dimensionsKind.w
-constant uint FC_UNIFORM_WORD_632 [[function_constant(632)]]; // sceneFields.scenePrimitives[7].positionScale.x
-constant uint FC_UNIFORM_WORD_633 [[function_constant(633)]]; // sceneFields.scenePrimitives[7].positionScale.y
-constant uint FC_UNIFORM_WORD_634 [[function_constant(634)]]; // sceneFields.scenePrimitives[7].positionScale.z
-constant uint FC_UNIFORM_WORD_635 [[function_constant(635)]]; // sceneFields.scenePrimitives[7].positionScale.w
-constant uint FC_UNIFORM_WORD_636 [[function_constant(636)]]; // sceneFields.scenePrimitives[7].dimensionsKind.x
-constant uint FC_UNIFORM_WORD_637 [[function_constant(637)]]; // sceneFields.scenePrimitives[7].dimensionsKind.y
-constant uint FC_UNIFORM_WORD_638 [[function_constant(638)]]; // sceneFields.scenePrimitives[7].dimensionsKind.z
-constant uint FC_UNIFORM_WORD_639 [[function_constant(639)]]; // sceneFields.scenePrimitives[7].dimensionsKind.w
-constant uint FC_UNIFORM_WORD_640 [[function_constant(640)]]; // sceneFields.scenePrimitiveCount
-constant uint FC_UNIFORM_WORD_644 [[function_constant(644)]]; // boundingShapeCenter.x
-constant uint FC_UNIFORM_WORD_645 [[function_constant(645)]]; // boundingShapeCenter.y
-constant uint FC_UNIFORM_WORD_646 [[function_constant(646)]]; // boundingShapeCenter.z
+constant uint FC_UNIFORM_WORD_252 [[function_constant(252)]]; // spaceWarpStack.ops[0].m00
+constant uint FC_UNIFORM_WORD_253 [[function_constant(253)]]; // spaceWarpStack.ops[0].m01
+constant uint FC_UNIFORM_WORD_254 [[function_constant(254)]]; // spaceWarpStack.ops[0].m02
+constant uint FC_UNIFORM_WORD_255 [[function_constant(255)]]; // spaceWarpStack.ops[0].m10
+constant uint FC_UNIFORM_WORD_256 [[function_constant(256)]]; // spaceWarpStack.ops[0].m11
+constant uint FC_UNIFORM_WORD_257 [[function_constant(257)]]; // spaceWarpStack.ops[0].m12
+constant uint FC_UNIFORM_WORD_258 [[function_constant(258)]]; // spaceWarpStack.ops[0].m20
+constant uint FC_UNIFORM_WORD_259 [[function_constant(259)]]; // spaceWarpStack.ops[0].m21
+constant uint FC_UNIFORM_WORD_260 [[function_constant(260)]]; // spaceWarpStack.ops[0].m22
+constant uint FC_UNIFORM_WORD_261 [[function_constant(261)]]; // spaceWarpStack.ops[1].type
+constant uint FC_UNIFORM_WORD_262 [[function_constant(262)]]; // spaceWarpStack.ops[1].strength
+constant uint FC_UNIFORM_WORD_263 [[function_constant(263)]]; // spaceWarpStack.ops[1].p1
+constant uint FC_UNIFORM_WORD_264 [[function_constant(264)]]; // spaceWarpStack.ops[1].p2
+constant uint FC_UNIFORM_WORD_265 [[function_constant(265)]]; // spaceWarpStack.ops[1].axisX
+constant uint FC_UNIFORM_WORD_266 [[function_constant(266)]]; // spaceWarpStack.ops[1].axisY
+constant uint FC_UNIFORM_WORD_267 [[function_constant(267)]]; // spaceWarpStack.ops[1].axisZ
+constant uint FC_UNIFORM_WORD_268 [[function_constant(268)]]; // spaceWarpStack.ops[1].groupControl
+constant uint FC_UNIFORM_WORD_269 [[function_constant(269)]]; // spaceWarpStack.ops[1].m00
+constant uint FC_UNIFORM_WORD_270 [[function_constant(270)]]; // spaceWarpStack.ops[1].m01
+constant uint FC_UNIFORM_WORD_271 [[function_constant(271)]]; // spaceWarpStack.ops[1].m02
+constant uint FC_UNIFORM_WORD_272 [[function_constant(272)]]; // spaceWarpStack.ops[1].m10
+constant uint FC_UNIFORM_WORD_273 [[function_constant(273)]]; // spaceWarpStack.ops[1].m11
+constant uint FC_UNIFORM_WORD_274 [[function_constant(274)]]; // spaceWarpStack.ops[1].m12
+constant uint FC_UNIFORM_WORD_275 [[function_constant(275)]]; // spaceWarpStack.ops[1].m20
+constant uint FC_UNIFORM_WORD_276 [[function_constant(276)]]; // spaceWarpStack.ops[1].m21
+constant uint FC_UNIFORM_WORD_277 [[function_constant(277)]]; // spaceWarpStack.ops[1].m22
+constant uint FC_UNIFORM_WORD_278 [[function_constant(278)]]; // spaceWarpStack.ops[2].type
+constant uint FC_UNIFORM_WORD_279 [[function_constant(279)]]; // spaceWarpStack.ops[2].strength
+constant uint FC_UNIFORM_WORD_280 [[function_constant(280)]]; // spaceWarpStack.ops[2].p1
+constant uint FC_UNIFORM_WORD_281 [[function_constant(281)]]; // spaceWarpStack.ops[2].p2
+constant uint FC_UNIFORM_WORD_282 [[function_constant(282)]]; // spaceWarpStack.ops[2].axisX
+constant uint FC_UNIFORM_WORD_283 [[function_constant(283)]]; // spaceWarpStack.ops[2].axisY
+constant uint FC_UNIFORM_WORD_284 [[function_constant(284)]]; // spaceWarpStack.ops[2].axisZ
+constant uint FC_UNIFORM_WORD_285 [[function_constant(285)]]; // spaceWarpStack.ops[2].groupControl
+constant uint FC_UNIFORM_WORD_286 [[function_constant(286)]]; // spaceWarpStack.ops[2].m00
+constant uint FC_UNIFORM_WORD_287 [[function_constant(287)]]; // spaceWarpStack.ops[2].m01
+constant uint FC_UNIFORM_WORD_288 [[function_constant(288)]]; // spaceWarpStack.ops[2].m02
+constant uint FC_UNIFORM_WORD_289 [[function_constant(289)]]; // spaceWarpStack.ops[2].m10
+constant uint FC_UNIFORM_WORD_290 [[function_constant(290)]]; // spaceWarpStack.ops[2].m11
+constant uint FC_UNIFORM_WORD_291 [[function_constant(291)]]; // spaceWarpStack.ops[2].m12
+constant uint FC_UNIFORM_WORD_292 [[function_constant(292)]]; // spaceWarpStack.ops[2].m20
+constant uint FC_UNIFORM_WORD_293 [[function_constant(293)]]; // spaceWarpStack.ops[2].m21
+constant uint FC_UNIFORM_WORD_294 [[function_constant(294)]]; // spaceWarpStack.ops[2].m22
+constant uint FC_UNIFORM_WORD_295 [[function_constant(295)]]; // spaceWarpStack.ops[3].type
+constant uint FC_UNIFORM_WORD_296 [[function_constant(296)]]; // spaceWarpStack.ops[3].strength
+constant uint FC_UNIFORM_WORD_297 [[function_constant(297)]]; // spaceWarpStack.ops[3].p1
+constant uint FC_UNIFORM_WORD_298 [[function_constant(298)]]; // spaceWarpStack.ops[3].p2
+constant uint FC_UNIFORM_WORD_299 [[function_constant(299)]]; // spaceWarpStack.ops[3].axisX
+constant uint FC_UNIFORM_WORD_300 [[function_constant(300)]]; // spaceWarpStack.ops[3].axisY
+constant uint FC_UNIFORM_WORD_301 [[function_constant(301)]]; // spaceWarpStack.ops[3].axisZ
+constant uint FC_UNIFORM_WORD_302 [[function_constant(302)]]; // spaceWarpStack.ops[3].groupControl
+constant uint FC_UNIFORM_WORD_303 [[function_constant(303)]]; // spaceWarpStack.ops[3].m00
+constant uint FC_UNIFORM_WORD_304 [[function_constant(304)]]; // spaceWarpStack.ops[3].m01
+constant uint FC_UNIFORM_WORD_305 [[function_constant(305)]]; // spaceWarpStack.ops[3].m02
+constant uint FC_UNIFORM_WORD_306 [[function_constant(306)]]; // spaceWarpStack.ops[3].m10
+constant uint FC_UNIFORM_WORD_307 [[function_constant(307)]]; // spaceWarpStack.ops[3].m11
+constant uint FC_UNIFORM_WORD_308 [[function_constant(308)]]; // spaceWarpStack.ops[3].m12
+constant uint FC_UNIFORM_WORD_309 [[function_constant(309)]]; // spaceWarpStack.ops[3].m20
+constant uint FC_UNIFORM_WORD_310 [[function_constant(310)]]; // spaceWarpStack.ops[3].m21
+constant uint FC_UNIFORM_WORD_311 [[function_constant(311)]]; // spaceWarpStack.ops[3].m22
+constant uint FC_UNIFORM_WORD_312 [[function_constant(312)]]; // spaceWarpStack.ops[4].type
+constant uint FC_UNIFORM_WORD_313 [[function_constant(313)]]; // spaceWarpStack.ops[4].strength
+constant uint FC_UNIFORM_WORD_314 [[function_constant(314)]]; // spaceWarpStack.ops[4].p1
+constant uint FC_UNIFORM_WORD_315 [[function_constant(315)]]; // spaceWarpStack.ops[4].p2
+constant uint FC_UNIFORM_WORD_316 [[function_constant(316)]]; // spaceWarpStack.ops[4].axisX
+constant uint FC_UNIFORM_WORD_317 [[function_constant(317)]]; // spaceWarpStack.ops[4].axisY
+constant uint FC_UNIFORM_WORD_318 [[function_constant(318)]]; // spaceWarpStack.ops[4].axisZ
+constant uint FC_UNIFORM_WORD_319 [[function_constant(319)]]; // spaceWarpStack.ops[4].groupControl
+constant uint FC_UNIFORM_WORD_320 [[function_constant(320)]]; // spaceWarpStack.ops[4].m00
+constant uint FC_UNIFORM_WORD_321 [[function_constant(321)]]; // spaceWarpStack.ops[4].m01
+constant uint FC_UNIFORM_WORD_322 [[function_constant(322)]]; // spaceWarpStack.ops[4].m02
+constant uint FC_UNIFORM_WORD_323 [[function_constant(323)]]; // spaceWarpStack.ops[4].m10
+constant uint FC_UNIFORM_WORD_324 [[function_constant(324)]]; // spaceWarpStack.ops[4].m11
+constant uint FC_UNIFORM_WORD_325 [[function_constant(325)]]; // spaceWarpStack.ops[4].m12
+constant uint FC_UNIFORM_WORD_326 [[function_constant(326)]]; // spaceWarpStack.ops[4].m20
+constant uint FC_UNIFORM_WORD_327 [[function_constant(327)]]; // spaceWarpStack.ops[4].m21
+constant uint FC_UNIFORM_WORD_328 [[function_constant(328)]]; // spaceWarpStack.ops[4].m22
+constant uint FC_UNIFORM_WORD_329 [[function_constant(329)]]; // spaceWarpStack.ops[5].type
+constant uint FC_UNIFORM_WORD_330 [[function_constant(330)]]; // spaceWarpStack.ops[5].strength
+constant uint FC_UNIFORM_WORD_331 [[function_constant(331)]]; // spaceWarpStack.ops[5].p1
+constant uint FC_UNIFORM_WORD_332 [[function_constant(332)]]; // spaceWarpStack.ops[5].p2
+constant uint FC_UNIFORM_WORD_333 [[function_constant(333)]]; // spaceWarpStack.ops[5].axisX
+constant uint FC_UNIFORM_WORD_334 [[function_constant(334)]]; // spaceWarpStack.ops[5].axisY
+constant uint FC_UNIFORM_WORD_335 [[function_constant(335)]]; // spaceWarpStack.ops[5].axisZ
+constant uint FC_UNIFORM_WORD_336 [[function_constant(336)]]; // spaceWarpStack.ops[5].groupControl
+constant uint FC_UNIFORM_WORD_337 [[function_constant(337)]]; // spaceWarpStack.ops[5].m00
+constant uint FC_UNIFORM_WORD_338 [[function_constant(338)]]; // spaceWarpStack.ops[5].m01
+constant uint FC_UNIFORM_WORD_339 [[function_constant(339)]]; // spaceWarpStack.ops[5].m02
+constant uint FC_UNIFORM_WORD_340 [[function_constant(340)]]; // spaceWarpStack.ops[5].m10
+constant uint FC_UNIFORM_WORD_341 [[function_constant(341)]]; // spaceWarpStack.ops[5].m11
+constant uint FC_UNIFORM_WORD_342 [[function_constant(342)]]; // spaceWarpStack.ops[5].m12
+constant uint FC_UNIFORM_WORD_343 [[function_constant(343)]]; // spaceWarpStack.ops[5].m20
+constant uint FC_UNIFORM_WORD_344 [[function_constant(344)]]; // spaceWarpStack.ops[5].m21
+constant uint FC_UNIFORM_WORD_345 [[function_constant(345)]]; // spaceWarpStack.ops[5].m22
+constant uint FC_UNIFORM_WORD_346 [[function_constant(346)]]; // spaceWarpStack.ops[6].type
+constant uint FC_UNIFORM_WORD_347 [[function_constant(347)]]; // spaceWarpStack.ops[6].strength
+constant uint FC_UNIFORM_WORD_348 [[function_constant(348)]]; // spaceWarpStack.ops[6].p1
+constant uint FC_UNIFORM_WORD_349 [[function_constant(349)]]; // spaceWarpStack.ops[6].p2
+constant uint FC_UNIFORM_WORD_350 [[function_constant(350)]]; // spaceWarpStack.ops[6].axisX
+constant uint FC_UNIFORM_WORD_351 [[function_constant(351)]]; // spaceWarpStack.ops[6].axisY
+constant uint FC_UNIFORM_WORD_352 [[function_constant(352)]]; // spaceWarpStack.ops[6].axisZ
+constant uint FC_UNIFORM_WORD_353 [[function_constant(353)]]; // spaceWarpStack.ops[6].groupControl
+constant uint FC_UNIFORM_WORD_354 [[function_constant(354)]]; // spaceWarpStack.ops[6].m00
+constant uint FC_UNIFORM_WORD_355 [[function_constant(355)]]; // spaceWarpStack.ops[6].m01
+constant uint FC_UNIFORM_WORD_356 [[function_constant(356)]]; // spaceWarpStack.ops[6].m02
+constant uint FC_UNIFORM_WORD_357 [[function_constant(357)]]; // spaceWarpStack.ops[6].m10
+constant uint FC_UNIFORM_WORD_358 [[function_constant(358)]]; // spaceWarpStack.ops[6].m11
+constant uint FC_UNIFORM_WORD_359 [[function_constant(359)]]; // spaceWarpStack.ops[6].m12
+constant uint FC_UNIFORM_WORD_360 [[function_constant(360)]]; // spaceWarpStack.ops[6].m20
+constant uint FC_UNIFORM_WORD_361 [[function_constant(361)]]; // spaceWarpStack.ops[6].m21
+constant uint FC_UNIFORM_WORD_362 [[function_constant(362)]]; // spaceWarpStack.ops[6].m22
+constant uint FC_UNIFORM_WORD_363 [[function_constant(363)]]; // spaceWarpStack.ops[7].type
+constant uint FC_UNIFORM_WORD_364 [[function_constant(364)]]; // spaceWarpStack.ops[7].strength
+constant uint FC_UNIFORM_WORD_365 [[function_constant(365)]]; // spaceWarpStack.ops[7].p1
+constant uint FC_UNIFORM_WORD_366 [[function_constant(366)]]; // spaceWarpStack.ops[7].p2
+constant uint FC_UNIFORM_WORD_367 [[function_constant(367)]]; // spaceWarpStack.ops[7].axisX
+constant uint FC_UNIFORM_WORD_368 [[function_constant(368)]]; // spaceWarpStack.ops[7].axisY
+constant uint FC_UNIFORM_WORD_369 [[function_constant(369)]]; // spaceWarpStack.ops[7].axisZ
+constant uint FC_UNIFORM_WORD_370 [[function_constant(370)]]; // spaceWarpStack.ops[7].groupControl
+constant uint FC_UNIFORM_WORD_371 [[function_constant(371)]]; // spaceWarpStack.ops[7].m00
+constant uint FC_UNIFORM_WORD_372 [[function_constant(372)]]; // spaceWarpStack.ops[7].m01
+constant uint FC_UNIFORM_WORD_373 [[function_constant(373)]]; // spaceWarpStack.ops[7].m02
+constant uint FC_UNIFORM_WORD_374 [[function_constant(374)]]; // spaceWarpStack.ops[7].m10
+constant uint FC_UNIFORM_WORD_375 [[function_constant(375)]]; // spaceWarpStack.ops[7].m11
+constant uint FC_UNIFORM_WORD_376 [[function_constant(376)]]; // spaceWarpStack.ops[7].m12
+constant uint FC_UNIFORM_WORD_377 [[function_constant(377)]]; // spaceWarpStack.ops[7].m20
+constant uint FC_UNIFORM_WORD_378 [[function_constant(378)]]; // spaceWarpStack.ops[7].m21
+constant uint FC_UNIFORM_WORD_379 [[function_constant(379)]]; // spaceWarpStack.ops[7].m22
+constant uint FC_UNIFORM_WORD_380 [[function_constant(380)]]; // spaceWarpStack.count
+constant uint FC_UNIFORM_WORD_384 [[function_constant(384)]]; // stepMultiplier
+constant uint FC_UNIFORM_WORD_385 [[function_constant(385)]]; // boundingSphereRadius
+constant uint FC_UNIFORM_WORD_386 [[function_constant(386)]]; // smartAdvanceEnabled
+constant uint FC_UNIFORM_WORD_387 [[function_constant(387)]]; // coneMarchScale
+constant uint FC_UNIFORM_WORD_389 [[function_constant(389)]]; // shadowsEnabled
+constant uint FC_UNIFORM_WORD_390 [[function_constant(390)]]; // benchCollectSteps
+constant uint FC_UNIFORM_WORD_399 [[function_constant(399)]]; // floorCenterRadius.w
+constant uint FC_UNIFORM_WORD_400 [[function_constant(400)]]; // formulaParams.params[0]
+constant uint FC_UNIFORM_WORD_401 [[function_constant(401)]]; // formulaParams.params[1]
+constant uint FC_UNIFORM_WORD_402 [[function_constant(402)]]; // formulaParams.params[2]
+constant uint FC_UNIFORM_WORD_403 [[function_constant(403)]]; // formulaParams.params[3]
+constant uint FC_UNIFORM_WORD_404 [[function_constant(404)]]; // formulaParams.params[4]
+constant uint FC_UNIFORM_WORD_405 [[function_constant(405)]]; // formulaParams.params[5]
+constant uint FC_UNIFORM_WORD_406 [[function_constant(406)]]; // formulaParams.params[6]
+constant uint FC_UNIFORM_WORD_407 [[function_constant(407)]]; // formulaParams.params[7]
+constant uint FC_UNIFORM_WORD_408 [[function_constant(408)]]; // formulaParams.params[8]
+constant uint FC_UNIFORM_WORD_409 [[function_constant(409)]]; // formulaParams.params[9]
+constant uint FC_UNIFORM_WORD_410 [[function_constant(410)]]; // formulaParams.params[10]
+constant uint FC_UNIFORM_WORD_411 [[function_constant(411)]]; // formulaParams.params[11]
+constant uint FC_UNIFORM_WORD_412 [[function_constant(412)]]; // formulaParams.params[12]
+constant uint FC_UNIFORM_WORD_413 [[function_constant(413)]]; // formulaParams.params[13]
+constant uint FC_UNIFORM_WORD_414 [[function_constant(414)]]; // formulaParams.params[14]
+constant uint FC_UNIFORM_WORD_415 [[function_constant(415)]]; // formulaParams.params[15]
+constant uint FC_UNIFORM_WORD_416 [[function_constant(416)]]; // formulaParams.rotMatrix1[0].x
+constant uint FC_UNIFORM_WORD_417 [[function_constant(417)]]; // formulaParams.rotMatrix1[0].y
+constant uint FC_UNIFORM_WORD_418 [[function_constant(418)]]; // formulaParams.rotMatrix1[0].z
+constant uint FC_UNIFORM_WORD_420 [[function_constant(420)]]; // formulaParams.rotMatrix1[1].x
+constant uint FC_UNIFORM_WORD_421 [[function_constant(421)]]; // formulaParams.rotMatrix1[1].y
+constant uint FC_UNIFORM_WORD_422 [[function_constant(422)]]; // formulaParams.rotMatrix1[1].z
+constant uint FC_UNIFORM_WORD_424 [[function_constant(424)]]; // formulaParams.rotMatrix1[2].x
+constant uint FC_UNIFORM_WORD_425 [[function_constant(425)]]; // formulaParams.rotMatrix1[2].y
+constant uint FC_UNIFORM_WORD_426 [[function_constant(426)]]; // formulaParams.rotMatrix1[2].z
+constant uint FC_UNIFORM_WORD_428 [[function_constant(428)]]; // formulaParams.rotMatrix2[0].x
+constant uint FC_UNIFORM_WORD_429 [[function_constant(429)]]; // formulaParams.rotMatrix2[0].y
+constant uint FC_UNIFORM_WORD_430 [[function_constant(430)]]; // formulaParams.rotMatrix2[0].z
+constant uint FC_UNIFORM_WORD_432 [[function_constant(432)]]; // formulaParams.rotMatrix2[1].x
+constant uint FC_UNIFORM_WORD_433 [[function_constant(433)]]; // formulaParams.rotMatrix2[1].y
+constant uint FC_UNIFORM_WORD_434 [[function_constant(434)]]; // formulaParams.rotMatrix2[1].z
+constant uint FC_UNIFORM_WORD_436 [[function_constant(436)]]; // formulaParams.rotMatrix2[2].x
+constant uint FC_UNIFORM_WORD_437 [[function_constant(437)]]; // formulaParams.rotMatrix2[2].y
+constant uint FC_UNIFORM_WORD_438 [[function_constant(438)]]; // formulaParams.rotMatrix2[2].z
+constant uint FC_UNIFORM_WORD_440 [[function_constant(440)]]; // formulaParams.rotationFlags
+constant uint FC_UNIFORM_WORD_444 [[function_constant(444)]]; // precomputedFractal.scale.x
+constant uint FC_UNIFORM_WORD_445 [[function_constant(445)]]; // precomputedFractal.scale.y
+constant uint FC_UNIFORM_WORD_446 [[function_constant(446)]]; // precomputedFractal.scale.z
+constant uint FC_UNIFORM_WORD_447 [[function_constant(447)]]; // precomputedFractal.scale.w
+constant uint FC_UNIFORM_WORD_448 [[function_constant(448)]]; // precomputedFractal.absScalem1
+constant uint FC_UNIFORM_WORD_449 [[function_constant(449)]]; // precomputedFractal.absScalePow
+constant uint FC_UNIFORM_WORD_450 [[function_constant(450)]]; // precomputedFractal.invSphereRadiusSq
+constant uint FC_UNIFORM_WORD_451 [[function_constant(451)]]; // precomputedFractal.sphereRadiusSq
+constant uint FC_UNIFORM_WORD_452 [[function_constant(452)]]; // precomputedFractal.foldingLimit
+constant uint FC_UNIFORM_WORD_453 [[function_constant(453)]]; // precomputedFractal.deOmegaCap
+constant uint FC_UNIFORM_WORD_454 [[function_constant(454)]]; // precomputedFractal.deHitThresholdScale
+constant uint FC_UNIFORM_WORD_455 [[function_constant(455)]]; // precomputedFractal.deStartDistance
+constant uint FC_UNIFORM_WORD_456 [[function_constant(456)]]; // surfaceEffect.parameters.params[0]
+constant uint FC_UNIFORM_WORD_457 [[function_constant(457)]]; // surfaceEffect.parameters.params[1]
+constant uint FC_UNIFORM_WORD_458 [[function_constant(458)]]; // surfaceEffect.parameters.params[2]
+constant uint FC_UNIFORM_WORD_459 [[function_constant(459)]]; // surfaceEffect.parameters.params[3]
+constant uint FC_UNIFORM_WORD_460 [[function_constant(460)]]; // surfaceEffect.parameters.params[4]
+constant uint FC_UNIFORM_WORD_461 [[function_constant(461)]]; // surfaceEffect.parameters.params[5]
+constant uint FC_UNIFORM_WORD_462 [[function_constant(462)]]; // surfaceEffect.parameters.params[6]
+constant uint FC_UNIFORM_WORD_463 [[function_constant(463)]]; // surfaceEffect.parameters.params[7]
+constant uint FC_UNIFORM_WORD_464 [[function_constant(464)]]; // surfaceEffect.parameters.params[8]
+constant uint FC_UNIFORM_WORD_465 [[function_constant(465)]]; // surfaceEffect.parameters.params[9]
+constant uint FC_UNIFORM_WORD_466 [[function_constant(466)]]; // surfaceEffect.parameters.params[10]
+constant uint FC_UNIFORM_WORD_467 [[function_constant(467)]]; // surfaceEffect.parameters.params[11]
+constant uint FC_UNIFORM_WORD_468 [[function_constant(468)]]; // surfaceEffect.parameters.params[12]
+constant uint FC_UNIFORM_WORD_469 [[function_constant(469)]]; // surfaceEffect.parameters.params[13]
+constant uint FC_UNIFORM_WORD_470 [[function_constant(470)]]; // surfaceEffect.parameters.params[14]
+constant uint FC_UNIFORM_WORD_471 [[function_constant(471)]]; // surfaceEffect.parameters.params[15]
+constant uint FC_UNIFORM_WORD_472 [[function_constant(472)]]; // surfaceEffect.parameters.rotMatrix1[0].x
+constant uint FC_UNIFORM_WORD_473 [[function_constant(473)]]; // surfaceEffect.parameters.rotMatrix1[0].y
+constant uint FC_UNIFORM_WORD_474 [[function_constant(474)]]; // surfaceEffect.parameters.rotMatrix1[0].z
+constant uint FC_UNIFORM_WORD_476 [[function_constant(476)]]; // surfaceEffect.parameters.rotMatrix1[1].x
+constant uint FC_UNIFORM_WORD_477 [[function_constant(477)]]; // surfaceEffect.parameters.rotMatrix1[1].y
+constant uint FC_UNIFORM_WORD_478 [[function_constant(478)]]; // surfaceEffect.parameters.rotMatrix1[1].z
+constant uint FC_UNIFORM_WORD_480 [[function_constant(480)]]; // surfaceEffect.parameters.rotMatrix1[2].x
+constant uint FC_UNIFORM_WORD_481 [[function_constant(481)]]; // surfaceEffect.parameters.rotMatrix1[2].y
+constant uint FC_UNIFORM_WORD_482 [[function_constant(482)]]; // surfaceEffect.parameters.rotMatrix1[2].z
+constant uint FC_UNIFORM_WORD_484 [[function_constant(484)]]; // surfaceEffect.parameters.rotMatrix2[0].x
+constant uint FC_UNIFORM_WORD_485 [[function_constant(485)]]; // surfaceEffect.parameters.rotMatrix2[0].y
+constant uint FC_UNIFORM_WORD_486 [[function_constant(486)]]; // surfaceEffect.parameters.rotMatrix2[0].z
+constant uint FC_UNIFORM_WORD_488 [[function_constant(488)]]; // surfaceEffect.parameters.rotMatrix2[1].x
+constant uint FC_UNIFORM_WORD_489 [[function_constant(489)]]; // surfaceEffect.parameters.rotMatrix2[1].y
+constant uint FC_UNIFORM_WORD_490 [[function_constant(490)]]; // surfaceEffect.parameters.rotMatrix2[1].z
+constant uint FC_UNIFORM_WORD_492 [[function_constant(492)]]; // surfaceEffect.parameters.rotMatrix2[2].x
+constant uint FC_UNIFORM_WORD_493 [[function_constant(493)]]; // surfaceEffect.parameters.rotMatrix2[2].y
+constant uint FC_UNIFORM_WORD_494 [[function_constant(494)]]; // surfaceEffect.parameters.rotMatrix2[2].z
+constant uint FC_UNIFORM_WORD_496 [[function_constant(496)]]; // surfaceEffect.parameters.rotationFlags
+constant uint FC_UNIFORM_WORD_500 [[function_constant(500)]]; // surfaceEffect.mode
+constant uint FC_UNIFORM_WORD_501 [[function_constant(501)]]; // surfaceEffect.useSceneColors
+constant uint FC_UNIFORM_WORD_504 [[function_constant(504)]]; // precomputedLighting.spotLightPosition.x
+constant uint FC_UNIFORM_WORD_505 [[function_constant(505)]]; // precomputedLighting.spotLightPosition.y
+constant uint FC_UNIFORM_WORD_506 [[function_constant(506)]]; // precomputedLighting.spotLightPosition.z
+constant uint FC_UNIFORM_WORD_508 [[function_constant(508)]]; // precomputedLighting.lightIntensity
+constant uint FC_UNIFORM_WORD_512 [[function_constant(512)]]; // precomputedLighting.sunDir.x
+constant uint FC_UNIFORM_WORD_513 [[function_constant(513)]]; // precomputedLighting.sunDir.y
+constant uint FC_UNIFORM_WORD_514 [[function_constant(514)]]; // precomputedLighting.sunDir.z
+constant uint FC_UNIFORM_WORD_516 [[function_constant(516)]]; // precomputedLighting.sunDiffuseScale
+constant uint FC_UNIFORM_WORD_517 [[function_constant(517)]]; // precomputedLighting.specPower
+constant uint FC_UNIFORM_WORD_518 [[function_constant(518)]]; // precomputedLighting.surfaceLighting.x
+constant uint FC_UNIFORM_WORD_519 [[function_constant(519)]]; // precomputedLighting.surfaceLighting.y
+constant uint FC_UNIFORM_WORD_528 [[function_constant(528)]]; // precomputedFog.fog.x
+constant uint FC_UNIFORM_WORD_529 [[function_constant(529)]]; // precomputedFog.fog.y
+constant uint FC_UNIFORM_WORD_530 [[function_constant(530)]]; // precomputedFog.fog.z
+constant uint FC_UNIFORM_WORD_531 [[function_constant(531)]]; // precomputedFog.fog.w
+constant uint FC_UNIFORM_WORD_532 [[function_constant(532)]]; // precomputedFog.color.x
+constant uint FC_UNIFORM_WORD_533 [[function_constant(533)]]; // precomputedFog.color.y
+constant uint FC_UNIFORM_WORD_534 [[function_constant(534)]]; // precomputedFog.color.z
+constant uint FC_UNIFORM_WORD_535 [[function_constant(535)]]; // precomputedFog.color.w
+constant uint FC_UNIFORM_WORD_536 [[function_constant(536)]]; // colorScheme.saturation
+constant uint FC_UNIFORM_WORD_537 [[function_constant(537)]]; // colorScheme.contrast
+constant uint FC_UNIFORM_WORD_538 [[function_constant(538)]]; // colorScheme.gamma
+constant uint FC_UNIFORM_WORD_539 [[function_constant(539)]]; // colorScheme.brightness
+constant uint FC_UNIFORM_WORD_540 [[function_constant(540)]]; // colorScheme.vibrance
+constant uint FC_UNIFORM_WORD_541 [[function_constant(541)]]; // colorScheme.colorCurve
+constant uint FC_UNIFORM_WORD_542 [[function_constant(542)]]; // colorScheme.shadows
+constant uint FC_UNIFORM_WORD_543 [[function_constant(543)]]; // colorScheme.highlights
+constant uint FC_UNIFORM_WORD_544 [[function_constant(544)]]; // colorScheme.cellShadingEnabled
+constant uint FC_UNIFORM_WORD_545 [[function_constant(545)]]; // colorScheme.cellShadingLevels
+constant uint FC_UNIFORM_WORD_546 [[function_constant(546)]]; // colorScheme.aoStrength
+constant uint FC_UNIFORM_WORD_547 [[function_constant(547)]]; // colorScheme.tonemapStrength
+constant uint FC_UNIFORM_WORD_548 [[function_constant(548)]]; // colorScheme.vignetteStrength
+constant uint FC_UNIFORM_WORD_549 [[function_constant(549)]]; // colorScheme.neonIntensity
+constant uint FC_UNIFORM_WORD_550 [[function_constant(550)]]; // colorScheme.hueFrequency
+constant uint FC_UNIFORM_WORD_551 [[function_constant(551)]]; // colorScheme.hueOffset
+constant uint FC_UNIFORM_WORD_552 [[function_constant(552)]]; // colorScheme.bandFrequency
+constant uint FC_UNIFORM_WORD_553 [[function_constant(553)]]; // colorScheme.glowSharpness
+constant uint FC_UNIFORM_WORD_554 [[function_constant(554)]]; // colorScheme.saturationPower
+constant uint FC_UNIFORM_WORD_556 [[function_constant(556)]]; // colorScheme.gradientStops[0].x
+constant uint FC_UNIFORM_WORD_557 [[function_constant(557)]]; // colorScheme.gradientStops[0].y
+constant uint FC_UNIFORM_WORD_558 [[function_constant(558)]]; // colorScheme.gradientStops[0].z
+constant uint FC_UNIFORM_WORD_559 [[function_constant(559)]]; // colorScheme.gradientStops[0].w
+constant uint FC_UNIFORM_WORD_560 [[function_constant(560)]]; // colorScheme.gradientStops[1].x
+constant uint FC_UNIFORM_WORD_561 [[function_constant(561)]]; // colorScheme.gradientStops[1].y
+constant uint FC_UNIFORM_WORD_562 [[function_constant(562)]]; // colorScheme.gradientStops[1].z
+constant uint FC_UNIFORM_WORD_563 [[function_constant(563)]]; // colorScheme.gradientStops[1].w
+constant uint FC_UNIFORM_WORD_564 [[function_constant(564)]]; // colorScheme.gradientStops[2].x
+constant uint FC_UNIFORM_WORD_565 [[function_constant(565)]]; // colorScheme.gradientStops[2].y
+constant uint FC_UNIFORM_WORD_566 [[function_constant(566)]]; // colorScheme.gradientStops[2].z
+constant uint FC_UNIFORM_WORD_567 [[function_constant(567)]]; // colorScheme.gradientStops[2].w
+constant uint FC_UNIFORM_WORD_568 [[function_constant(568)]]; // colorScheme.gradientStops[3].x
+constant uint FC_UNIFORM_WORD_569 [[function_constant(569)]]; // colorScheme.gradientStops[3].y
+constant uint FC_UNIFORM_WORD_570 [[function_constant(570)]]; // colorScheme.gradientStops[3].z
+constant uint FC_UNIFORM_WORD_571 [[function_constant(571)]]; // colorScheme.gradientStops[3].w
+constant uint FC_UNIFORM_WORD_572 [[function_constant(572)]]; // colorScheme.gradientStops[4].x
+constant uint FC_UNIFORM_WORD_573 [[function_constant(573)]]; // colorScheme.gradientStops[4].y
+constant uint FC_UNIFORM_WORD_574 [[function_constant(574)]]; // colorScheme.gradientStops[4].z
+constant uint FC_UNIFORM_WORD_575 [[function_constant(575)]]; // colorScheme.gradientStops[4].w
+constant uint FC_UNIFORM_WORD_576 [[function_constant(576)]]; // colorScheme.gradientStops[5].x
+constant uint FC_UNIFORM_WORD_577 [[function_constant(577)]]; // colorScheme.gradientStops[5].y
+constant uint FC_UNIFORM_WORD_578 [[function_constant(578)]]; // colorScheme.gradientStops[5].z
+constant uint FC_UNIFORM_WORD_579 [[function_constant(579)]]; // colorScheme.gradientStops[5].w
+constant uint FC_UNIFORM_WORD_580 [[function_constant(580)]]; // colorScheme.gradientStops[6].x
+constant uint FC_UNIFORM_WORD_581 [[function_constant(581)]]; // colorScheme.gradientStops[6].y
+constant uint FC_UNIFORM_WORD_582 [[function_constant(582)]]; // colorScheme.gradientStops[6].z
+constant uint FC_UNIFORM_WORD_583 [[function_constant(583)]]; // colorScheme.gradientStops[6].w
+constant uint FC_UNIFORM_WORD_584 [[function_constant(584)]]; // colorScheme.gradientStops[7].x
+constant uint FC_UNIFORM_WORD_585 [[function_constant(585)]]; // colorScheme.gradientStops[7].y
+constant uint FC_UNIFORM_WORD_586 [[function_constant(586)]]; // colorScheme.gradientStops[7].z
+constant uint FC_UNIFORM_WORD_587 [[function_constant(587)]]; // colorScheme.gradientStops[7].w
+constant uint FC_UNIFORM_WORD_588 [[function_constant(588)]]; // colorScheme.gradientStopCount
+constant uint FC_UNIFORM_WORD_589 [[function_constant(589)]]; // colorScheme.colorMappingMode
+constant uint FC_UNIFORM_WORD_590 [[function_constant(590)]]; // colorScheme.gradientRepeat
+constant uint FC_UNIFORM_WORD_591 [[function_constant(591)]]; // colorScheme.gradientOffset
+constant uint FC_UNIFORM_WORD_592 [[function_constant(592)]]; // colorScheme.gradientSmoothing
+constant uint FC_UNIFORM_WORD_593 [[function_constant(593)]]; // colorScheme.gradientLoopSmooth
+constant uint FC_UNIFORM_WORD_596 [[function_constant(596)]]; // colorScheme.hueRotationEnabled
+constant uint FC_UNIFORM_WORD_597 [[function_constant(597)]]; // colorScheme.hueCyclePhase
+constant uint FC_UNIFORM_WORD_598 [[function_constant(598)]]; // colorScheme.hueRotationIntensity
+constant uint FC_UNIFORM_WORD_599 [[function_constant(599)]]; // colorScheme.pulseEnabled
+constant uint FC_UNIFORM_WORD_600 [[function_constant(600)]]; // colorScheme.pulseCyclePhase
+constant uint FC_UNIFORM_WORD_601 [[function_constant(601)]]; // colorScheme.pulseAmount
+constant uint FC_UNIFORM_WORD_602 [[function_constant(602)]]; // colorScheme.glowEnabled
+constant uint FC_UNIFORM_WORD_603 [[function_constant(603)]]; // colorScheme.glowIntensity
+constant uint FC_UNIFORM_WORD_604 [[function_constant(604)]]; // colorScheme.bloomEnabled
+constant uint FC_UNIFORM_WORD_605 [[function_constant(605)]]; // colorScheme.bloomStrength
+constant uint FC_UNIFORM_WORD_606 [[function_constant(606)]]; // colorScheme.edgeDetectionEnabled
+constant uint FC_UNIFORM_WORD_607 [[function_constant(607)]]; // colorScheme.edgeDetectionStrength
+constant uint FC_UNIFORM_WORD_608 [[function_constant(608)]]; // colorScheme.edgeDetectionThreshold
+constant uint FC_UNIFORM_WORD_609 [[function_constant(609)]]; // colorScheme.edgeDetectionSoftness
+constant uint FC_UNIFORM_WORD_610 [[function_constant(610)]]; // colorScheme.edgeDetectionWindowRadius
+constant uint FC_UNIFORM_WORD_611 [[function_constant(611)]]; // colorScheme.beatFlashEnabled
+constant uint FC_UNIFORM_WORD_612 [[function_constant(612)]]; // colorScheme.beatFlashIntensity
+constant uint FC_UNIFORM_WORD_614 [[function_constant(614)]]; // colorScheme.glowColorRGB10
+constant uint FC_UNIFORM_WORD_615 [[function_constant(615)]]; // colorScheme.bloomColorRGB10
+constant uint FC_UNIFORM_WORD_616 [[function_constant(616)]]; // benchAblate
+constant uint FC_UNIFORM_WORD_617 [[function_constant(617)]]; // passthroughBackground
+constant uint FC_UNIFORM_WORD_618 [[function_constant(618)]]; // boundingFogEnabled
+constant uint FC_UNIFORM_WORD_619 [[function_constant(619)]]; // boundingShadowDepth
+constant uint FC_UNIFORM_WORD_620 [[function_constant(620)]]; // boundingShapeType
+constant uint FC_UNIFORM_WORD_621 [[function_constant(621)]]; // boundToSpaceMode
+constant uint FC_UNIFORM_WORD_624 [[function_constant(624)]]; // boundSpaceSize.x
+constant uint FC_UNIFORM_WORD_625 [[function_constant(625)]]; // boundSpaceSize.y
+constant uint FC_UNIFORM_WORD_626 [[function_constant(626)]]; // boundSpaceSize.z
+constant uint FC_UNIFORM_WORD_628 [[function_constant(628)]]; // boundAmbientStrength
+constant uint FC_UNIFORM_WORD_648 [[function_constant(648)]]; // sceneFields.scenePrimitives[0].positionScale.x
+constant uint FC_UNIFORM_WORD_649 [[function_constant(649)]]; // sceneFields.scenePrimitives[0].positionScale.y
+constant uint FC_UNIFORM_WORD_650 [[function_constant(650)]]; // sceneFields.scenePrimitives[0].positionScale.z
+constant uint FC_UNIFORM_WORD_651 [[function_constant(651)]]; // sceneFields.scenePrimitives[0].positionScale.w
+constant uint FC_UNIFORM_WORD_652 [[function_constant(652)]]; // sceneFields.scenePrimitives[0].dimensionsKind.x
+constant uint FC_UNIFORM_WORD_653 [[function_constant(653)]]; // sceneFields.scenePrimitives[0].dimensionsKind.y
+constant uint FC_UNIFORM_WORD_654 [[function_constant(654)]]; // sceneFields.scenePrimitives[0].dimensionsKind.z
+constant uint FC_UNIFORM_WORD_655 [[function_constant(655)]]; // sceneFields.scenePrimitives[0].dimensionsKind.w
+constant uint FC_UNIFORM_WORD_656 [[function_constant(656)]]; // sceneFields.scenePrimitives[1].positionScale.x
+constant uint FC_UNIFORM_WORD_657 [[function_constant(657)]]; // sceneFields.scenePrimitives[1].positionScale.y
+constant uint FC_UNIFORM_WORD_658 [[function_constant(658)]]; // sceneFields.scenePrimitives[1].positionScale.z
+constant uint FC_UNIFORM_WORD_659 [[function_constant(659)]]; // sceneFields.scenePrimitives[1].positionScale.w
+constant uint FC_UNIFORM_WORD_660 [[function_constant(660)]]; // sceneFields.scenePrimitives[1].dimensionsKind.x
+constant uint FC_UNIFORM_WORD_661 [[function_constant(661)]]; // sceneFields.scenePrimitives[1].dimensionsKind.y
+constant uint FC_UNIFORM_WORD_662 [[function_constant(662)]]; // sceneFields.scenePrimitives[1].dimensionsKind.z
+constant uint FC_UNIFORM_WORD_663 [[function_constant(663)]]; // sceneFields.scenePrimitives[1].dimensionsKind.w
+constant uint FC_UNIFORM_WORD_664 [[function_constant(664)]]; // sceneFields.scenePrimitives[2].positionScale.x
+constant uint FC_UNIFORM_WORD_665 [[function_constant(665)]]; // sceneFields.scenePrimitives[2].positionScale.y
+constant uint FC_UNIFORM_WORD_666 [[function_constant(666)]]; // sceneFields.scenePrimitives[2].positionScale.z
+constant uint FC_UNIFORM_WORD_667 [[function_constant(667)]]; // sceneFields.scenePrimitives[2].positionScale.w
+constant uint FC_UNIFORM_WORD_668 [[function_constant(668)]]; // sceneFields.scenePrimitives[2].dimensionsKind.x
+constant uint FC_UNIFORM_WORD_669 [[function_constant(669)]]; // sceneFields.scenePrimitives[2].dimensionsKind.y
+constant uint FC_UNIFORM_WORD_670 [[function_constant(670)]]; // sceneFields.scenePrimitives[2].dimensionsKind.z
+constant uint FC_UNIFORM_WORD_671 [[function_constant(671)]]; // sceneFields.scenePrimitives[2].dimensionsKind.w
+constant uint FC_UNIFORM_WORD_672 [[function_constant(672)]]; // sceneFields.scenePrimitives[3].positionScale.x
+constant uint FC_UNIFORM_WORD_673 [[function_constant(673)]]; // sceneFields.scenePrimitives[3].positionScale.y
+constant uint FC_UNIFORM_WORD_674 [[function_constant(674)]]; // sceneFields.scenePrimitives[3].positionScale.z
+constant uint FC_UNIFORM_WORD_675 [[function_constant(675)]]; // sceneFields.scenePrimitives[3].positionScale.w
+constant uint FC_UNIFORM_WORD_676 [[function_constant(676)]]; // sceneFields.scenePrimitives[3].dimensionsKind.x
+constant uint FC_UNIFORM_WORD_677 [[function_constant(677)]]; // sceneFields.scenePrimitives[3].dimensionsKind.y
+constant uint FC_UNIFORM_WORD_678 [[function_constant(678)]]; // sceneFields.scenePrimitives[3].dimensionsKind.z
+constant uint FC_UNIFORM_WORD_679 [[function_constant(679)]]; // sceneFields.scenePrimitives[3].dimensionsKind.w
+constant uint FC_UNIFORM_WORD_680 [[function_constant(680)]]; // sceneFields.scenePrimitives[4].positionScale.x
+constant uint FC_UNIFORM_WORD_681 [[function_constant(681)]]; // sceneFields.scenePrimitives[4].positionScale.y
+constant uint FC_UNIFORM_WORD_682 [[function_constant(682)]]; // sceneFields.scenePrimitives[4].positionScale.z
+constant uint FC_UNIFORM_WORD_683 [[function_constant(683)]]; // sceneFields.scenePrimitives[4].positionScale.w
+constant uint FC_UNIFORM_WORD_684 [[function_constant(684)]]; // sceneFields.scenePrimitives[4].dimensionsKind.x
+constant uint FC_UNIFORM_WORD_685 [[function_constant(685)]]; // sceneFields.scenePrimitives[4].dimensionsKind.y
+constant uint FC_UNIFORM_WORD_686 [[function_constant(686)]]; // sceneFields.scenePrimitives[4].dimensionsKind.z
+constant uint FC_UNIFORM_WORD_687 [[function_constant(687)]]; // sceneFields.scenePrimitives[4].dimensionsKind.w
+constant uint FC_UNIFORM_WORD_688 [[function_constant(688)]]; // sceneFields.scenePrimitives[5].positionScale.x
+constant uint FC_UNIFORM_WORD_689 [[function_constant(689)]]; // sceneFields.scenePrimitives[5].positionScale.y
+constant uint FC_UNIFORM_WORD_690 [[function_constant(690)]]; // sceneFields.scenePrimitives[5].positionScale.z
+constant uint FC_UNIFORM_WORD_691 [[function_constant(691)]]; // sceneFields.scenePrimitives[5].positionScale.w
+constant uint FC_UNIFORM_WORD_692 [[function_constant(692)]]; // sceneFields.scenePrimitives[5].dimensionsKind.x
+constant uint FC_UNIFORM_WORD_693 [[function_constant(693)]]; // sceneFields.scenePrimitives[5].dimensionsKind.y
+constant uint FC_UNIFORM_WORD_694 [[function_constant(694)]]; // sceneFields.scenePrimitives[5].dimensionsKind.z
+constant uint FC_UNIFORM_WORD_695 [[function_constant(695)]]; // sceneFields.scenePrimitives[5].dimensionsKind.w
+constant uint FC_UNIFORM_WORD_696 [[function_constant(696)]]; // sceneFields.scenePrimitives[6].positionScale.x
+constant uint FC_UNIFORM_WORD_697 [[function_constant(697)]]; // sceneFields.scenePrimitives[6].positionScale.y
+constant uint FC_UNIFORM_WORD_698 [[function_constant(698)]]; // sceneFields.scenePrimitives[6].positionScale.z
+constant uint FC_UNIFORM_WORD_699 [[function_constant(699)]]; // sceneFields.scenePrimitives[6].positionScale.w
+constant uint FC_UNIFORM_WORD_700 [[function_constant(700)]]; // sceneFields.scenePrimitives[6].dimensionsKind.x
+constant uint FC_UNIFORM_WORD_701 [[function_constant(701)]]; // sceneFields.scenePrimitives[6].dimensionsKind.y
+constant uint FC_UNIFORM_WORD_702 [[function_constant(702)]]; // sceneFields.scenePrimitives[6].dimensionsKind.z
+constant uint FC_UNIFORM_WORD_703 [[function_constant(703)]]; // sceneFields.scenePrimitives[6].dimensionsKind.w
+constant uint FC_UNIFORM_WORD_704 [[function_constant(704)]]; // sceneFields.scenePrimitives[7].positionScale.x
+constant uint FC_UNIFORM_WORD_705 [[function_constant(705)]]; // sceneFields.scenePrimitives[7].positionScale.y
+constant uint FC_UNIFORM_WORD_706 [[function_constant(706)]]; // sceneFields.scenePrimitives[7].positionScale.z
+constant uint FC_UNIFORM_WORD_707 [[function_constant(707)]]; // sceneFields.scenePrimitives[7].positionScale.w
+constant uint FC_UNIFORM_WORD_708 [[function_constant(708)]]; // sceneFields.scenePrimitives[7].dimensionsKind.x
+constant uint FC_UNIFORM_WORD_709 [[function_constant(709)]]; // sceneFields.scenePrimitives[7].dimensionsKind.y
+constant uint FC_UNIFORM_WORD_710 [[function_constant(710)]]; // sceneFields.scenePrimitives[7].dimensionsKind.z
+constant uint FC_UNIFORM_WORD_711 [[function_constant(711)]]; // sceneFields.scenePrimitives[7].dimensionsKind.w
+constant uint FC_UNIFORM_WORD_712 [[function_constant(712)]]; // sceneFields.scenePrimitiveCount
+constant uint FC_UNIFORM_WORD_716 [[function_constant(716)]]; // boundingShapeCenter.x
+constant uint FC_UNIFORM_WORD_717 [[function_constant(717)]]; // boundingShapeCenter.y
+constant uint FC_UNIFORM_WORD_718 [[function_constant(718)]]; // boundingShapeCenter.z
 
 #define BAKE_WORD(value, type, index) if (is_function_constant_defined(FC_UNIFORM_WORD_##index)) value = as_type<type>(FC_UNIFORM_WORD_##index)
 
@@ -780,7 +861,79 @@ FORCE_INLINE SpaceWarpOp bakedWarpOp(constant SpaceWarpOp* table, int index) {
         is_function_constant_defined(FC_UNIFORM_WORD_304) ||
         is_function_constant_defined(FC_UNIFORM_WORD_305) ||
         is_function_constant_defined(FC_UNIFORM_WORD_306) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_307))) return value;
+        is_function_constant_defined(FC_UNIFORM_WORD_307) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_308) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_309) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_310) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_311) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_312) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_313) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_314) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_315) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_316) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_317) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_318) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_319) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_320) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_321) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_322) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_323) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_324) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_325) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_326) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_327) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_328) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_329) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_330) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_331) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_332) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_333) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_334) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_335) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_336) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_337) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_338) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_339) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_340) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_341) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_342) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_343) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_344) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_345) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_346) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_347) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_348) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_349) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_350) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_351) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_352) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_353) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_354) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_355) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_356) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_357) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_358) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_359) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_360) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_361) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_362) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_363) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_364) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_365) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_366) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_367) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_368) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_369) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_370) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_371) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_372) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_373) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_374) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_375) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_376) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_377) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_378) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_379))) return value;
     switch (index) {
         case 0:
             BAKE_WORD(value.type, int, 244);
@@ -791,103 +944,175 @@ FORCE_INLINE SpaceWarpOp bakedWarpOp(constant SpaceWarpOp* table, int index) {
             BAKE_WORD(value.axisY, float, 249);
             BAKE_WORD(value.axisZ, float, 250);
             BAKE_WORD(value.groupControl, int, 251);
+            BAKE_WORD(value.m00, float, 252);
+            BAKE_WORD(value.m01, float, 253);
+            BAKE_WORD(value.m02, float, 254);
+            BAKE_WORD(value.m10, float, 255);
+            BAKE_WORD(value.m11, float, 256);
+            BAKE_WORD(value.m12, float, 257);
+            BAKE_WORD(value.m20, float, 258);
+            BAKE_WORD(value.m21, float, 259);
+            BAKE_WORD(value.m22, float, 260);
             break;
         case 1:
-            BAKE_WORD(value.type, int, 252);
-            BAKE_WORD(value.strength, float, 253);
-            BAKE_WORD(value.p1, float, 254);
-            BAKE_WORD(value.p2, float, 255);
-            BAKE_WORD(value.axisX, float, 256);
-            BAKE_WORD(value.axisY, float, 257);
-            BAKE_WORD(value.axisZ, float, 258);
-            BAKE_WORD(value.groupControl, int, 259);
+            BAKE_WORD(value.type, int, 261);
+            BAKE_WORD(value.strength, float, 262);
+            BAKE_WORD(value.p1, float, 263);
+            BAKE_WORD(value.p2, float, 264);
+            BAKE_WORD(value.axisX, float, 265);
+            BAKE_WORD(value.axisY, float, 266);
+            BAKE_WORD(value.axisZ, float, 267);
+            BAKE_WORD(value.groupControl, int, 268);
+            BAKE_WORD(value.m00, float, 269);
+            BAKE_WORD(value.m01, float, 270);
+            BAKE_WORD(value.m02, float, 271);
+            BAKE_WORD(value.m10, float, 272);
+            BAKE_WORD(value.m11, float, 273);
+            BAKE_WORD(value.m12, float, 274);
+            BAKE_WORD(value.m20, float, 275);
+            BAKE_WORD(value.m21, float, 276);
+            BAKE_WORD(value.m22, float, 277);
             break;
         case 2:
-            BAKE_WORD(value.type, int, 260);
-            BAKE_WORD(value.strength, float, 261);
-            BAKE_WORD(value.p1, float, 262);
-            BAKE_WORD(value.p2, float, 263);
-            BAKE_WORD(value.axisX, float, 264);
-            BAKE_WORD(value.axisY, float, 265);
-            BAKE_WORD(value.axisZ, float, 266);
-            BAKE_WORD(value.groupControl, int, 267);
+            BAKE_WORD(value.type, int, 278);
+            BAKE_WORD(value.strength, float, 279);
+            BAKE_WORD(value.p1, float, 280);
+            BAKE_WORD(value.p2, float, 281);
+            BAKE_WORD(value.axisX, float, 282);
+            BAKE_WORD(value.axisY, float, 283);
+            BAKE_WORD(value.axisZ, float, 284);
+            BAKE_WORD(value.groupControl, int, 285);
+            BAKE_WORD(value.m00, float, 286);
+            BAKE_WORD(value.m01, float, 287);
+            BAKE_WORD(value.m02, float, 288);
+            BAKE_WORD(value.m10, float, 289);
+            BAKE_WORD(value.m11, float, 290);
+            BAKE_WORD(value.m12, float, 291);
+            BAKE_WORD(value.m20, float, 292);
+            BAKE_WORD(value.m21, float, 293);
+            BAKE_WORD(value.m22, float, 294);
             break;
         case 3:
-            BAKE_WORD(value.type, int, 268);
-            BAKE_WORD(value.strength, float, 269);
-            BAKE_WORD(value.p1, float, 270);
-            BAKE_WORD(value.p2, float, 271);
-            BAKE_WORD(value.axisX, float, 272);
-            BAKE_WORD(value.axisY, float, 273);
-            BAKE_WORD(value.axisZ, float, 274);
-            BAKE_WORD(value.groupControl, int, 275);
+            BAKE_WORD(value.type, int, 295);
+            BAKE_WORD(value.strength, float, 296);
+            BAKE_WORD(value.p1, float, 297);
+            BAKE_WORD(value.p2, float, 298);
+            BAKE_WORD(value.axisX, float, 299);
+            BAKE_WORD(value.axisY, float, 300);
+            BAKE_WORD(value.axisZ, float, 301);
+            BAKE_WORD(value.groupControl, int, 302);
+            BAKE_WORD(value.m00, float, 303);
+            BAKE_WORD(value.m01, float, 304);
+            BAKE_WORD(value.m02, float, 305);
+            BAKE_WORD(value.m10, float, 306);
+            BAKE_WORD(value.m11, float, 307);
+            BAKE_WORD(value.m12, float, 308);
+            BAKE_WORD(value.m20, float, 309);
+            BAKE_WORD(value.m21, float, 310);
+            BAKE_WORD(value.m22, float, 311);
             break;
         case 4:
-            BAKE_WORD(value.type, int, 276);
-            BAKE_WORD(value.strength, float, 277);
-            BAKE_WORD(value.p1, float, 278);
-            BAKE_WORD(value.p2, float, 279);
-            BAKE_WORD(value.axisX, float, 280);
-            BAKE_WORD(value.axisY, float, 281);
-            BAKE_WORD(value.axisZ, float, 282);
-            BAKE_WORD(value.groupControl, int, 283);
+            BAKE_WORD(value.type, int, 312);
+            BAKE_WORD(value.strength, float, 313);
+            BAKE_WORD(value.p1, float, 314);
+            BAKE_WORD(value.p2, float, 315);
+            BAKE_WORD(value.axisX, float, 316);
+            BAKE_WORD(value.axisY, float, 317);
+            BAKE_WORD(value.axisZ, float, 318);
+            BAKE_WORD(value.groupControl, int, 319);
+            BAKE_WORD(value.m00, float, 320);
+            BAKE_WORD(value.m01, float, 321);
+            BAKE_WORD(value.m02, float, 322);
+            BAKE_WORD(value.m10, float, 323);
+            BAKE_WORD(value.m11, float, 324);
+            BAKE_WORD(value.m12, float, 325);
+            BAKE_WORD(value.m20, float, 326);
+            BAKE_WORD(value.m21, float, 327);
+            BAKE_WORD(value.m22, float, 328);
             break;
         case 5:
-            BAKE_WORD(value.type, int, 284);
-            BAKE_WORD(value.strength, float, 285);
-            BAKE_WORD(value.p1, float, 286);
-            BAKE_WORD(value.p2, float, 287);
-            BAKE_WORD(value.axisX, float, 288);
-            BAKE_WORD(value.axisY, float, 289);
-            BAKE_WORD(value.axisZ, float, 290);
-            BAKE_WORD(value.groupControl, int, 291);
+            BAKE_WORD(value.type, int, 329);
+            BAKE_WORD(value.strength, float, 330);
+            BAKE_WORD(value.p1, float, 331);
+            BAKE_WORD(value.p2, float, 332);
+            BAKE_WORD(value.axisX, float, 333);
+            BAKE_WORD(value.axisY, float, 334);
+            BAKE_WORD(value.axisZ, float, 335);
+            BAKE_WORD(value.groupControl, int, 336);
+            BAKE_WORD(value.m00, float, 337);
+            BAKE_WORD(value.m01, float, 338);
+            BAKE_WORD(value.m02, float, 339);
+            BAKE_WORD(value.m10, float, 340);
+            BAKE_WORD(value.m11, float, 341);
+            BAKE_WORD(value.m12, float, 342);
+            BAKE_WORD(value.m20, float, 343);
+            BAKE_WORD(value.m21, float, 344);
+            BAKE_WORD(value.m22, float, 345);
             break;
         case 6:
-            BAKE_WORD(value.type, int, 292);
-            BAKE_WORD(value.strength, float, 293);
-            BAKE_WORD(value.p1, float, 294);
-            BAKE_WORD(value.p2, float, 295);
-            BAKE_WORD(value.axisX, float, 296);
-            BAKE_WORD(value.axisY, float, 297);
-            BAKE_WORD(value.axisZ, float, 298);
-            BAKE_WORD(value.groupControl, int, 299);
+            BAKE_WORD(value.type, int, 346);
+            BAKE_WORD(value.strength, float, 347);
+            BAKE_WORD(value.p1, float, 348);
+            BAKE_WORD(value.p2, float, 349);
+            BAKE_WORD(value.axisX, float, 350);
+            BAKE_WORD(value.axisY, float, 351);
+            BAKE_WORD(value.axisZ, float, 352);
+            BAKE_WORD(value.groupControl, int, 353);
+            BAKE_WORD(value.m00, float, 354);
+            BAKE_WORD(value.m01, float, 355);
+            BAKE_WORD(value.m02, float, 356);
+            BAKE_WORD(value.m10, float, 357);
+            BAKE_WORD(value.m11, float, 358);
+            BAKE_WORD(value.m12, float, 359);
+            BAKE_WORD(value.m20, float, 360);
+            BAKE_WORD(value.m21, float, 361);
+            BAKE_WORD(value.m22, float, 362);
             break;
         case 7:
-            BAKE_WORD(value.type, int, 300);
-            BAKE_WORD(value.strength, float, 301);
-            BAKE_WORD(value.p1, float, 302);
-            BAKE_WORD(value.p2, float, 303);
-            BAKE_WORD(value.axisX, float, 304);
-            BAKE_WORD(value.axisY, float, 305);
-            BAKE_WORD(value.axisZ, float, 306);
-            BAKE_WORD(value.groupControl, int, 307);
+            BAKE_WORD(value.type, int, 363);
+            BAKE_WORD(value.strength, float, 364);
+            BAKE_WORD(value.p1, float, 365);
+            BAKE_WORD(value.p2, float, 366);
+            BAKE_WORD(value.axisX, float, 367);
+            BAKE_WORD(value.axisY, float, 368);
+            BAKE_WORD(value.axisZ, float, 369);
+            BAKE_WORD(value.groupControl, int, 370);
+            BAKE_WORD(value.m00, float, 371);
+            BAKE_WORD(value.m01, float, 372);
+            BAKE_WORD(value.m02, float, 373);
+            BAKE_WORD(value.m10, float, 374);
+            BAKE_WORD(value.m11, float, 375);
+            BAKE_WORD(value.m12, float, 376);
+            BAKE_WORD(value.m20, float, 377);
+            BAKE_WORD(value.m21, float, 378);
+            BAKE_WORD(value.m22, float, 379);
             break;
     }
     return value;
 }
 
 FORCE_INLINE int bakedWarpCount(int value) {
-    BAKE_WORD(value, int, 308);
+    BAKE_WORD(value, int, 380);
     return value;
 }
 
 FORCE_INLINE float bakedUniform_stepMultiplier(float value) {
-    BAKE_WORD(value, float, 312);
+    BAKE_WORD(value, float, 384);
     return value;
 }
 
 FORCE_INLINE float bakedUniform_boundingSphereRadius(float value) {
-    BAKE_WORD(value, float, 313);
+    BAKE_WORD(value, float, 385);
     return value;
 }
 
 FORCE_INLINE int bakedUniform_smartAdvanceEnabled(int value) {
-    BAKE_WORD(value, int, 314);
+    BAKE_WORD(value, int, 386);
     return value;
 }
 
 FORCE_INLINE float bakedUniform_coneMarchScale(float value) {
-    BAKE_WORD(value, float, 315);
+    BAKE_WORD(value, float, 387);
     return value;
 }
 
@@ -896,12 +1121,12 @@ FORCE_INLINE int bakedUniform_coneCoverageAAEnabled(int value) {
 }
 
 FORCE_INLINE int bakedUniform_shadowsEnabled(int value) {
-    BAKE_WORD(value, int, 317);
+    BAKE_WORD(value, int, 389);
     return value;
 }
 
 FORCE_INLINE int bakedUniform_benchCollectSteps(int value) {
-    BAKE_WORD(value, int, 318);
+    BAKE_WORD(value, int, 390);
     return value;
 }
 
@@ -914,118 +1139,118 @@ FORCE_INLINE float4 bakedUniform_floorPlane(float4 value) {
 }
 
 FORCE_INLINE float4 bakedUniform_floorCenterRadius(float4 value) {
-    BAKE_WORD(value.w, float, 327);
+    BAKE_WORD(value.w, float, 399);
     return value;
 }
 
 FORCE_INLINE FormulaParams bakedUniform_formulaParams(FormulaParams value) {
-    BAKE_WORD(value.params[0], float, 328);
-    BAKE_WORD(value.params[1], float, 329);
-    BAKE_WORD(value.params[2], float, 330);
-    BAKE_WORD(value.params[3], float, 331);
-    BAKE_WORD(value.params[4], float, 332);
-    BAKE_WORD(value.params[5], float, 333);
-    BAKE_WORD(value.params[6], float, 334);
-    BAKE_WORD(value.params[7], float, 335);
-    BAKE_WORD(value.params[8], float, 336);
-    BAKE_WORD(value.params[9], float, 337);
-    BAKE_WORD(value.params[10], float, 338);
-    BAKE_WORD(value.params[11], float, 339);
-    BAKE_WORD(value.params[12], float, 340);
-    BAKE_WORD(value.params[13], float, 341);
-    BAKE_WORD(value.params[14], float, 342);
-    BAKE_WORD(value.params[15], float, 343);
-    BAKE_WORD(value.rotMatrix1[0].x, float, 344);
-    BAKE_WORD(value.rotMatrix1[0].y, float, 345);
-    BAKE_WORD(value.rotMatrix1[0].z, float, 346);
-    BAKE_WORD(value.rotMatrix1[1].x, float, 348);
-    BAKE_WORD(value.rotMatrix1[1].y, float, 349);
-    BAKE_WORD(value.rotMatrix1[1].z, float, 350);
-    BAKE_WORD(value.rotMatrix1[2].x, float, 352);
-    BAKE_WORD(value.rotMatrix1[2].y, float, 353);
-    BAKE_WORD(value.rotMatrix1[2].z, float, 354);
-    BAKE_WORD(value.rotMatrix2[0].x, float, 356);
-    BAKE_WORD(value.rotMatrix2[0].y, float, 357);
-    BAKE_WORD(value.rotMatrix2[0].z, float, 358);
-    BAKE_WORD(value.rotMatrix2[1].x, float, 360);
-    BAKE_WORD(value.rotMatrix2[1].y, float, 361);
-    BAKE_WORD(value.rotMatrix2[1].z, float, 362);
-    BAKE_WORD(value.rotMatrix2[2].x, float, 364);
-    BAKE_WORD(value.rotMatrix2[2].y, float, 365);
-    BAKE_WORD(value.rotMatrix2[2].z, float, 366);
-    BAKE_WORD(value.rotationFlags, uint, 368);
+    BAKE_WORD(value.params[0], float, 400);
+    BAKE_WORD(value.params[1], float, 401);
+    BAKE_WORD(value.params[2], float, 402);
+    BAKE_WORD(value.params[3], float, 403);
+    BAKE_WORD(value.params[4], float, 404);
+    BAKE_WORD(value.params[5], float, 405);
+    BAKE_WORD(value.params[6], float, 406);
+    BAKE_WORD(value.params[7], float, 407);
+    BAKE_WORD(value.params[8], float, 408);
+    BAKE_WORD(value.params[9], float, 409);
+    BAKE_WORD(value.params[10], float, 410);
+    BAKE_WORD(value.params[11], float, 411);
+    BAKE_WORD(value.params[12], float, 412);
+    BAKE_WORD(value.params[13], float, 413);
+    BAKE_WORD(value.params[14], float, 414);
+    BAKE_WORD(value.params[15], float, 415);
+    BAKE_WORD(value.rotMatrix1[0].x, float, 416);
+    BAKE_WORD(value.rotMatrix1[0].y, float, 417);
+    BAKE_WORD(value.rotMatrix1[0].z, float, 418);
+    BAKE_WORD(value.rotMatrix1[1].x, float, 420);
+    BAKE_WORD(value.rotMatrix1[1].y, float, 421);
+    BAKE_WORD(value.rotMatrix1[1].z, float, 422);
+    BAKE_WORD(value.rotMatrix1[2].x, float, 424);
+    BAKE_WORD(value.rotMatrix1[2].y, float, 425);
+    BAKE_WORD(value.rotMatrix1[2].z, float, 426);
+    BAKE_WORD(value.rotMatrix2[0].x, float, 428);
+    BAKE_WORD(value.rotMatrix2[0].y, float, 429);
+    BAKE_WORD(value.rotMatrix2[0].z, float, 430);
+    BAKE_WORD(value.rotMatrix2[1].x, float, 432);
+    BAKE_WORD(value.rotMatrix2[1].y, float, 433);
+    BAKE_WORD(value.rotMatrix2[1].z, float, 434);
+    BAKE_WORD(value.rotMatrix2[2].x, float, 436);
+    BAKE_WORD(value.rotMatrix2[2].y, float, 437);
+    BAKE_WORD(value.rotMatrix2[2].z, float, 438);
+    BAKE_WORD(value.rotationFlags, uint, 440);
     return value;
 }
 
 FORCE_INLINE PrecomputedFractalParams bakedUniform_precomputedFractal(PrecomputedFractalParams value) {
-    BAKE_WORD(value.scale.x, float, 372);
-    BAKE_WORD(value.scale.y, float, 373);
-    BAKE_WORD(value.scale.z, float, 374);
-    BAKE_WORD(value.scale.w, float, 375);
-    BAKE_WORD(value.absScalem1, float, 376);
-    BAKE_WORD(value.absScalePow, float, 377);
-    BAKE_WORD(value.invSphereRadiusSq, float, 378);
-    BAKE_WORD(value.sphereRadiusSq, float, 379);
-    BAKE_WORD(value.foldingLimit, float, 380);
-    BAKE_WORD(value.deOmegaCap, float, 381);
-    BAKE_WORD(value.deHitThresholdScale, float, 382);
-    BAKE_WORD(value.deStartDistance, float, 383);
+    BAKE_WORD(value.scale.x, float, 444);
+    BAKE_WORD(value.scale.y, float, 445);
+    BAKE_WORD(value.scale.z, float, 446);
+    BAKE_WORD(value.scale.w, float, 447);
+    BAKE_WORD(value.absScalem1, float, 448);
+    BAKE_WORD(value.absScalePow, float, 449);
+    BAKE_WORD(value.invSphereRadiusSq, float, 450);
+    BAKE_WORD(value.sphereRadiusSq, float, 451);
+    BAKE_WORD(value.foldingLimit, float, 452);
+    BAKE_WORD(value.deOmegaCap, float, 453);
+    BAKE_WORD(value.deHitThresholdScale, float, 454);
+    BAKE_WORD(value.deStartDistance, float, 455);
     return value;
 }
 
 FORCE_INLINE SurfaceEffectUniforms bakedUniform_surfaceEffect(SurfaceEffectUniforms value) {
-    BAKE_WORD(value.parameters.params[0], float, 384);
-    BAKE_WORD(value.parameters.params[1], float, 385);
-    BAKE_WORD(value.parameters.params[2], float, 386);
-    BAKE_WORD(value.parameters.params[3], float, 387);
-    BAKE_WORD(value.parameters.params[4], float, 388);
-    BAKE_WORD(value.parameters.params[5], float, 389);
-    BAKE_WORD(value.parameters.params[6], float, 390);
-    BAKE_WORD(value.parameters.params[7], float, 391);
-    BAKE_WORD(value.parameters.params[8], float, 392);
-    BAKE_WORD(value.parameters.params[9], float, 393);
-    BAKE_WORD(value.parameters.params[10], float, 394);
-    BAKE_WORD(value.parameters.params[11], float, 395);
-    BAKE_WORD(value.parameters.params[12], float, 396);
-    BAKE_WORD(value.parameters.params[13], float, 397);
-    BAKE_WORD(value.parameters.params[14], float, 398);
-    BAKE_WORD(value.parameters.params[15], float, 399);
-    BAKE_WORD(value.parameters.rotMatrix1[0].x, float, 400);
-    BAKE_WORD(value.parameters.rotMatrix1[0].y, float, 401);
-    BAKE_WORD(value.parameters.rotMatrix1[0].z, float, 402);
-    BAKE_WORD(value.parameters.rotMatrix1[1].x, float, 404);
-    BAKE_WORD(value.parameters.rotMatrix1[1].y, float, 405);
-    BAKE_WORD(value.parameters.rotMatrix1[1].z, float, 406);
-    BAKE_WORD(value.parameters.rotMatrix1[2].x, float, 408);
-    BAKE_WORD(value.parameters.rotMatrix1[2].y, float, 409);
-    BAKE_WORD(value.parameters.rotMatrix1[2].z, float, 410);
-    BAKE_WORD(value.parameters.rotMatrix2[0].x, float, 412);
-    BAKE_WORD(value.parameters.rotMatrix2[0].y, float, 413);
-    BAKE_WORD(value.parameters.rotMatrix2[0].z, float, 414);
-    BAKE_WORD(value.parameters.rotMatrix2[1].x, float, 416);
-    BAKE_WORD(value.parameters.rotMatrix2[1].y, float, 417);
-    BAKE_WORD(value.parameters.rotMatrix2[1].z, float, 418);
-    BAKE_WORD(value.parameters.rotMatrix2[2].x, float, 420);
-    BAKE_WORD(value.parameters.rotMatrix2[2].y, float, 421);
-    BAKE_WORD(value.parameters.rotMatrix2[2].z, float, 422);
-    BAKE_WORD(value.parameters.rotationFlags, uint, 424);
-    BAKE_WORD(value.mode, int, 428);
-    BAKE_WORD(value.useSceneColors, int, 429);
+    BAKE_WORD(value.parameters.params[0], float, 456);
+    BAKE_WORD(value.parameters.params[1], float, 457);
+    BAKE_WORD(value.parameters.params[2], float, 458);
+    BAKE_WORD(value.parameters.params[3], float, 459);
+    BAKE_WORD(value.parameters.params[4], float, 460);
+    BAKE_WORD(value.parameters.params[5], float, 461);
+    BAKE_WORD(value.parameters.params[6], float, 462);
+    BAKE_WORD(value.parameters.params[7], float, 463);
+    BAKE_WORD(value.parameters.params[8], float, 464);
+    BAKE_WORD(value.parameters.params[9], float, 465);
+    BAKE_WORD(value.parameters.params[10], float, 466);
+    BAKE_WORD(value.parameters.params[11], float, 467);
+    BAKE_WORD(value.parameters.params[12], float, 468);
+    BAKE_WORD(value.parameters.params[13], float, 469);
+    BAKE_WORD(value.parameters.params[14], float, 470);
+    BAKE_WORD(value.parameters.params[15], float, 471);
+    BAKE_WORD(value.parameters.rotMatrix1[0].x, float, 472);
+    BAKE_WORD(value.parameters.rotMatrix1[0].y, float, 473);
+    BAKE_WORD(value.parameters.rotMatrix1[0].z, float, 474);
+    BAKE_WORD(value.parameters.rotMatrix1[1].x, float, 476);
+    BAKE_WORD(value.parameters.rotMatrix1[1].y, float, 477);
+    BAKE_WORD(value.parameters.rotMatrix1[1].z, float, 478);
+    BAKE_WORD(value.parameters.rotMatrix1[2].x, float, 480);
+    BAKE_WORD(value.parameters.rotMatrix1[2].y, float, 481);
+    BAKE_WORD(value.parameters.rotMatrix1[2].z, float, 482);
+    BAKE_WORD(value.parameters.rotMatrix2[0].x, float, 484);
+    BAKE_WORD(value.parameters.rotMatrix2[0].y, float, 485);
+    BAKE_WORD(value.parameters.rotMatrix2[0].z, float, 486);
+    BAKE_WORD(value.parameters.rotMatrix2[1].x, float, 488);
+    BAKE_WORD(value.parameters.rotMatrix2[1].y, float, 489);
+    BAKE_WORD(value.parameters.rotMatrix2[1].z, float, 490);
+    BAKE_WORD(value.parameters.rotMatrix2[2].x, float, 492);
+    BAKE_WORD(value.parameters.rotMatrix2[2].y, float, 493);
+    BAKE_WORD(value.parameters.rotMatrix2[2].z, float, 494);
+    BAKE_WORD(value.parameters.rotationFlags, uint, 496);
+    BAKE_WORD(value.mode, int, 500);
+    BAKE_WORD(value.useSceneColors, int, 501);
     return value;
 }
 
 FORCE_INLINE PrecomputedLighting bakedUniform_precomputedLighting(PrecomputedLighting value) {
-    BAKE_WORD(value.spotLightPosition.x, float, 432);
-    BAKE_WORD(value.spotLightPosition.y, float, 433);
-    BAKE_WORD(value.spotLightPosition.z, float, 434);
-    BAKE_WORD(value.lightIntensity, float, 436);
-    BAKE_WORD(value.sunDir.x, float, 440);
-    BAKE_WORD(value.sunDir.y, float, 441);
-    BAKE_WORD(value.sunDir.z, float, 442);
-    BAKE_WORD(value.sunDiffuseScale, float, 444);
-    BAKE_WORD(value.specPower, float, 445);
-    BAKE_WORD(value.surfaceLighting.x, float, 446);
-    BAKE_WORD(value.surfaceLighting.y, float, 447);
+    BAKE_WORD(value.spotLightPosition.x, float, 504);
+    BAKE_WORD(value.spotLightPosition.y, float, 505);
+    BAKE_WORD(value.spotLightPosition.z, float, 506);
+    BAKE_WORD(value.lightIntensity, float, 508);
+    BAKE_WORD(value.sunDir.x, float, 512);
+    BAKE_WORD(value.sunDir.y, float, 513);
+    BAKE_WORD(value.sunDir.z, float, 514);
+    BAKE_WORD(value.sunDiffuseScale, float, 516);
+    BAKE_WORD(value.specPower, float, 517);
+    BAKE_WORD(value.surfaceLighting.x, float, 518);
+    BAKE_WORD(value.surfaceLighting.y, float, 519);
     return value;
 }
 
@@ -1034,233 +1259,120 @@ FORCE_INLINE PrecomputedAudio bakedUniform_precomputedAudio(PrecomputedAudio val
 }
 
 FORCE_INLINE PrecomputedFog bakedUniform_precomputedFog(PrecomputedFog value) {
-    BAKE_WORD(value.fog.x, float, 456);
-    BAKE_WORD(value.fog.y, float, 457);
-    BAKE_WORD(value.fog.z, float, 458);
-    BAKE_WORD(value.fog.w, float, 459);
-    BAKE_WORD(value.color.x, float, 460);
-    BAKE_WORD(value.color.y, float, 461);
-    BAKE_WORD(value.color.z, float, 462);
-    BAKE_WORD(value.color.w, float, 463);
+    BAKE_WORD(value.fog.x, float, 528);
+    BAKE_WORD(value.fog.y, float, 529);
+    BAKE_WORD(value.fog.z, float, 530);
+    BAKE_WORD(value.fog.w, float, 531);
+    BAKE_WORD(value.color.x, float, 532);
+    BAKE_WORD(value.color.y, float, 533);
+    BAKE_WORD(value.color.z, float, 534);
+    BAKE_WORD(value.color.w, float, 535);
     return value;
 }
 
 FORCE_INLINE ColorSchemeParams bakedUniform_colorScheme(ColorSchemeParams value) {
-    BAKE_WORD(value.saturation, float, 464);
-    BAKE_WORD(value.contrast, float, 465);
-    BAKE_WORD(value.gamma, float, 466);
-    BAKE_WORD(value.brightness, float, 467);
-    BAKE_WORD(value.vibrance, float, 468);
-    BAKE_WORD(value.colorCurve, float, 469);
-    BAKE_WORD(value.shadows, float, 470);
-    BAKE_WORD(value.highlights, float, 471);
-    BAKE_WORD(value.cellShadingEnabled, int, 472);
-    BAKE_WORD(value.cellShadingLevels, float, 473);
-    BAKE_WORD(value.aoStrength, float, 474);
-    BAKE_WORD(value.tonemapStrength, float, 475);
-    BAKE_WORD(value.vignetteStrength, float, 476);
-    BAKE_WORD(value.neonIntensity, float, 477);
-    BAKE_WORD(value.hueFrequency, float, 478);
-    BAKE_WORD(value.hueOffset, float, 479);
-    BAKE_WORD(value.bandFrequency, float, 480);
-    BAKE_WORD(value.glowSharpness, float, 481);
-    BAKE_WORD(value.saturationPower, float, 482);
-    BAKE_WORD(value.gradientStops[0].x, float, 484);
-    BAKE_WORD(value.gradientStops[0].y, float, 485);
-    BAKE_WORD(value.gradientStops[0].z, float, 486);
-    BAKE_WORD(value.gradientStops[0].w, float, 487);
-    BAKE_WORD(value.gradientStops[1].x, float, 488);
-    BAKE_WORD(value.gradientStops[1].y, float, 489);
-    BAKE_WORD(value.gradientStops[1].z, float, 490);
-    BAKE_WORD(value.gradientStops[1].w, float, 491);
-    BAKE_WORD(value.gradientStops[2].x, float, 492);
-    BAKE_WORD(value.gradientStops[2].y, float, 493);
-    BAKE_WORD(value.gradientStops[2].z, float, 494);
-    BAKE_WORD(value.gradientStops[2].w, float, 495);
-    BAKE_WORD(value.gradientStops[3].x, float, 496);
-    BAKE_WORD(value.gradientStops[3].y, float, 497);
-    BAKE_WORD(value.gradientStops[3].z, float, 498);
-    BAKE_WORD(value.gradientStops[3].w, float, 499);
-    BAKE_WORD(value.gradientStops[4].x, float, 500);
-    BAKE_WORD(value.gradientStops[4].y, float, 501);
-    BAKE_WORD(value.gradientStops[4].z, float, 502);
-    BAKE_WORD(value.gradientStops[4].w, float, 503);
-    BAKE_WORD(value.gradientStops[5].x, float, 504);
-    BAKE_WORD(value.gradientStops[5].y, float, 505);
-    BAKE_WORD(value.gradientStops[5].z, float, 506);
-    BAKE_WORD(value.gradientStops[5].w, float, 507);
-    BAKE_WORD(value.gradientStops[6].x, float, 508);
-    BAKE_WORD(value.gradientStops[6].y, float, 509);
-    BAKE_WORD(value.gradientStops[6].z, float, 510);
-    BAKE_WORD(value.gradientStops[6].w, float, 511);
-    BAKE_WORD(value.gradientStops[7].x, float, 512);
-    BAKE_WORD(value.gradientStops[7].y, float, 513);
-    BAKE_WORD(value.gradientStops[7].z, float, 514);
-    BAKE_WORD(value.gradientStops[7].w, float, 515);
-    BAKE_WORD(value.gradientStopCount, int, 516);
-    BAKE_WORD(value.colorMappingMode, int, 517);
-    BAKE_WORD(value.gradientRepeat, float, 518);
-    BAKE_WORD(value.gradientOffset, float, 519);
-    BAKE_WORD(value.gradientSmoothing, float, 520);
-    BAKE_WORD(value.gradientLoopSmooth, int, 521);
-    BAKE_WORD(value.hueRotationEnabled, int, 524);
-    BAKE_WORD(value.hueCyclePhase, float, 525);
-    BAKE_WORD(value.hueRotationIntensity, float, 526);
-    BAKE_WORD(value.pulseEnabled, int, 527);
-    BAKE_WORD(value.pulseCyclePhase, float, 528);
-    BAKE_WORD(value.pulseAmount, float, 529);
-    BAKE_WORD(value.glowEnabled, int, 530);
-    BAKE_WORD(value.glowIntensity, float, 531);
-    BAKE_WORD(value.bloomEnabled, int, 532);
-    BAKE_WORD(value.bloomStrength, float, 533);
-    BAKE_WORD(value.edgeDetectionEnabled, int, 534);
-    BAKE_WORD(value.edgeDetectionStrength, float, 535);
-    BAKE_WORD(value.edgeDetectionThreshold, float, 536);
-    BAKE_WORD(value.edgeDetectionSoftness, float, 537);
-    BAKE_WORD(value.edgeDetectionWindowRadius, int, 538);
-    BAKE_WORD(value.beatFlashEnabled, int, 539);
-    BAKE_WORD(value.beatFlashIntensity, float, 540);
-    BAKE_WORD(value.glowColorRGB10, uint, 542);
-    BAKE_WORD(value.bloomColorRGB10, uint, 543);
+    BAKE_WORD(value.saturation, float, 536);
+    BAKE_WORD(value.contrast, float, 537);
+    BAKE_WORD(value.gamma, float, 538);
+    BAKE_WORD(value.brightness, float, 539);
+    BAKE_WORD(value.vibrance, float, 540);
+    BAKE_WORD(value.colorCurve, float, 541);
+    BAKE_WORD(value.shadows, float, 542);
+    BAKE_WORD(value.highlights, float, 543);
+    BAKE_WORD(value.cellShadingEnabled, int, 544);
+    BAKE_WORD(value.cellShadingLevels, float, 545);
+    BAKE_WORD(value.aoStrength, float, 546);
+    BAKE_WORD(value.tonemapStrength, float, 547);
+    BAKE_WORD(value.vignetteStrength, float, 548);
+    BAKE_WORD(value.neonIntensity, float, 549);
+    BAKE_WORD(value.hueFrequency, float, 550);
+    BAKE_WORD(value.hueOffset, float, 551);
+    BAKE_WORD(value.bandFrequency, float, 552);
+    BAKE_WORD(value.glowSharpness, float, 553);
+    BAKE_WORD(value.saturationPower, float, 554);
+    BAKE_WORD(value.gradientStops[0].x, float, 556);
+    BAKE_WORD(value.gradientStops[0].y, float, 557);
+    BAKE_WORD(value.gradientStops[0].z, float, 558);
+    BAKE_WORD(value.gradientStops[0].w, float, 559);
+    BAKE_WORD(value.gradientStops[1].x, float, 560);
+    BAKE_WORD(value.gradientStops[1].y, float, 561);
+    BAKE_WORD(value.gradientStops[1].z, float, 562);
+    BAKE_WORD(value.gradientStops[1].w, float, 563);
+    BAKE_WORD(value.gradientStops[2].x, float, 564);
+    BAKE_WORD(value.gradientStops[2].y, float, 565);
+    BAKE_WORD(value.gradientStops[2].z, float, 566);
+    BAKE_WORD(value.gradientStops[2].w, float, 567);
+    BAKE_WORD(value.gradientStops[3].x, float, 568);
+    BAKE_WORD(value.gradientStops[3].y, float, 569);
+    BAKE_WORD(value.gradientStops[3].z, float, 570);
+    BAKE_WORD(value.gradientStops[3].w, float, 571);
+    BAKE_WORD(value.gradientStops[4].x, float, 572);
+    BAKE_WORD(value.gradientStops[4].y, float, 573);
+    BAKE_WORD(value.gradientStops[4].z, float, 574);
+    BAKE_WORD(value.gradientStops[4].w, float, 575);
+    BAKE_WORD(value.gradientStops[5].x, float, 576);
+    BAKE_WORD(value.gradientStops[5].y, float, 577);
+    BAKE_WORD(value.gradientStops[5].z, float, 578);
+    BAKE_WORD(value.gradientStops[5].w, float, 579);
+    BAKE_WORD(value.gradientStops[6].x, float, 580);
+    BAKE_WORD(value.gradientStops[6].y, float, 581);
+    BAKE_WORD(value.gradientStops[6].z, float, 582);
+    BAKE_WORD(value.gradientStops[6].w, float, 583);
+    BAKE_WORD(value.gradientStops[7].x, float, 584);
+    BAKE_WORD(value.gradientStops[7].y, float, 585);
+    BAKE_WORD(value.gradientStops[7].z, float, 586);
+    BAKE_WORD(value.gradientStops[7].w, float, 587);
+    BAKE_WORD(value.gradientStopCount, int, 588);
+    BAKE_WORD(value.colorMappingMode, int, 589);
+    BAKE_WORD(value.gradientRepeat, float, 590);
+    BAKE_WORD(value.gradientOffset, float, 591);
+    BAKE_WORD(value.gradientSmoothing, float, 592);
+    BAKE_WORD(value.gradientLoopSmooth, int, 593);
+    BAKE_WORD(value.hueRotationEnabled, int, 596);
+    BAKE_WORD(value.hueCyclePhase, float, 597);
+    BAKE_WORD(value.hueRotationIntensity, float, 598);
+    BAKE_WORD(value.pulseEnabled, int, 599);
+    BAKE_WORD(value.pulseCyclePhase, float, 600);
+    BAKE_WORD(value.pulseAmount, float, 601);
+    BAKE_WORD(value.glowEnabled, int, 602);
+    BAKE_WORD(value.glowIntensity, float, 603);
+    BAKE_WORD(value.bloomEnabled, int, 604);
+    BAKE_WORD(value.bloomStrength, float, 605);
+    BAKE_WORD(value.edgeDetectionEnabled, int, 606);
+    BAKE_WORD(value.edgeDetectionStrength, float, 607);
+    BAKE_WORD(value.edgeDetectionThreshold, float, 608);
+    BAKE_WORD(value.edgeDetectionSoftness, float, 609);
+    BAKE_WORD(value.edgeDetectionWindowRadius, int, 610);
+    BAKE_WORD(value.beatFlashEnabled, int, 611);
+    BAKE_WORD(value.beatFlashIntensity, float, 612);
+    BAKE_WORD(value.glowColorRGB10, uint, 614);
+    BAKE_WORD(value.bloomColorRGB10, uint, 615);
     return value;
 }
 
 FORCE_INLINE float4 bakedGradientStop(constant float4* table, int index) {
     float4 value = table[index];
-    if (!(is_function_constant_defined(FC_UNIFORM_WORD_484) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_485) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_486) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_487) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_488) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_489) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_490) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_491) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_492) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_493) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_494) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_495) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_496) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_497) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_498) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_499) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_500) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_501) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_502) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_503) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_504) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_505) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_506) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_507) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_508) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_509) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_510) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_511) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_512) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_513) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_514) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_515))) return value;
-    switch (index) {
-        case 0:
-            BAKE_WORD(value.x, float, 484);
-            BAKE_WORD(value.y, float, 485);
-            BAKE_WORD(value.z, float, 486);
-            BAKE_WORD(value.w, float, 487);
-            break;
-        case 1:
-            BAKE_WORD(value.x, float, 488);
-            BAKE_WORD(value.y, float, 489);
-            BAKE_WORD(value.z, float, 490);
-            BAKE_WORD(value.w, float, 491);
-            break;
-        case 2:
-            BAKE_WORD(value.x, float, 492);
-            BAKE_WORD(value.y, float, 493);
-            BAKE_WORD(value.z, float, 494);
-            BAKE_WORD(value.w, float, 495);
-            break;
-        case 3:
-            BAKE_WORD(value.x, float, 496);
-            BAKE_WORD(value.y, float, 497);
-            BAKE_WORD(value.z, float, 498);
-            BAKE_WORD(value.w, float, 499);
-            break;
-        case 4:
-            BAKE_WORD(value.x, float, 500);
-            BAKE_WORD(value.y, float, 501);
-            BAKE_WORD(value.z, float, 502);
-            BAKE_WORD(value.w, float, 503);
-            break;
-        case 5:
-            BAKE_WORD(value.x, float, 504);
-            BAKE_WORD(value.y, float, 505);
-            BAKE_WORD(value.z, float, 506);
-            BAKE_WORD(value.w, float, 507);
-            break;
-        case 6:
-            BAKE_WORD(value.x, float, 508);
-            BAKE_WORD(value.y, float, 509);
-            BAKE_WORD(value.z, float, 510);
-            BAKE_WORD(value.w, float, 511);
-            break;
-        case 7:
-            BAKE_WORD(value.x, float, 512);
-            BAKE_WORD(value.y, float, 513);
-            BAKE_WORD(value.z, float, 514);
-            BAKE_WORD(value.w, float, 515);
-            break;
-    }
-    return value;
-}
-
-FORCE_INLINE uint bakedUniform_benchAblate(uint value) {
-    BAKE_WORD(value, uint, 544);
-    return value;
-}
-
-FORCE_INLINE int bakedUniform_passthroughBackground(int value) {
-    BAKE_WORD(value, int, 545);
-    return value;
-}
-
-FORCE_INLINE int bakedUniform_boundingFogEnabled(int value) {
-    BAKE_WORD(value, int, 546);
-    return value;
-}
-
-FORCE_INLINE float bakedUniform_boundingShadowDepth(float value) {
-    BAKE_WORD(value, float, 547);
-    return value;
-}
-
-FORCE_INLINE float bakedUniform_boundingShapeType(float value) {
-    BAKE_WORD(value, float, 548);
-    return value;
-}
-
-FORCE_INLINE int bakedUniform_boundToSpaceMode(int value) {
-    BAKE_WORD(value, int, 549);
-    return value;
-}
-
-FORCE_INLINE float3 bakedUniform_boundSpaceSize(float3 value) {
-    BAKE_WORD(value.x, float, 552);
-    BAKE_WORD(value.y, float, 553);
-    BAKE_WORD(value.z, float, 554);
-    return value;
-}
-
-FORCE_INLINE float bakedUniform_boundAmbientStrength(float value) {
-    BAKE_WORD(value, float, 556);
-    return value;
-}
-
-FORCE_INLINE float4x4 bakedUniform_modelToBoundSpaceMatrix(float4x4 value) {
-    return value;
-}
-
-FORCE_INLINE ScenePrimitiveGPU bakedScenePrimitive(constant ScenePrimitiveGPU* table, int index) {
-    ScenePrimitiveGPU value = table[index];
-    if (!(is_function_constant_defined(FC_UNIFORM_WORD_576) ||
+    if (!(is_function_constant_defined(FC_UNIFORM_WORD_556) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_557) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_558) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_559) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_560) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_561) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_562) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_563) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_564) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_565) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_566) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_567) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_568) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_569) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_570) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_571) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_572) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_573) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_574) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_575) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_576) ||
         is_function_constant_defined(FC_UNIFORM_WORD_577) ||
         is_function_constant_defined(FC_UNIFORM_WORD_578) ||
         is_function_constant_defined(FC_UNIFORM_WORD_579) ||
@@ -1271,153 +1383,266 @@ FORCE_INLINE ScenePrimitiveGPU bakedScenePrimitive(constant ScenePrimitiveGPU* t
         is_function_constant_defined(FC_UNIFORM_WORD_584) ||
         is_function_constant_defined(FC_UNIFORM_WORD_585) ||
         is_function_constant_defined(FC_UNIFORM_WORD_586) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_587) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_588) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_589) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_590) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_591) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_592) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_593) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_594) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_595) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_596) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_597) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_598) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_599) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_600) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_601) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_602) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_603) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_604) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_605) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_606) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_607) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_608) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_609) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_610) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_611) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_612) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_613) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_614) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_615) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_616) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_617) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_618) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_619) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_620) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_621) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_622) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_623) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_624) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_625) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_626) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_627) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_628) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_629) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_630) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_631) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_632) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_633) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_634) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_635) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_636) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_637) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_638) ||
-        is_function_constant_defined(FC_UNIFORM_WORD_639))) return value;
+        is_function_constant_defined(FC_UNIFORM_WORD_587))) return value;
     switch (index) {
         case 0:
-            BAKE_WORD(value.positionScale.x, float, 576);
-            BAKE_WORD(value.positionScale.y, float, 577);
-            BAKE_WORD(value.positionScale.z, float, 578);
-            BAKE_WORD(value.positionScale.w, float, 579);
-            BAKE_WORD(value.dimensionsKind.x, float, 580);
-            BAKE_WORD(value.dimensionsKind.y, float, 581);
-            BAKE_WORD(value.dimensionsKind.z, float, 582);
-            BAKE_WORD(value.dimensionsKind.w, float, 583);
+            BAKE_WORD(value.x, float, 556);
+            BAKE_WORD(value.y, float, 557);
+            BAKE_WORD(value.z, float, 558);
+            BAKE_WORD(value.w, float, 559);
             break;
         case 1:
-            BAKE_WORD(value.positionScale.x, float, 584);
-            BAKE_WORD(value.positionScale.y, float, 585);
-            BAKE_WORD(value.positionScale.z, float, 586);
-            BAKE_WORD(value.positionScale.w, float, 587);
-            BAKE_WORD(value.dimensionsKind.x, float, 588);
-            BAKE_WORD(value.dimensionsKind.y, float, 589);
-            BAKE_WORD(value.dimensionsKind.z, float, 590);
-            BAKE_WORD(value.dimensionsKind.w, float, 591);
+            BAKE_WORD(value.x, float, 560);
+            BAKE_WORD(value.y, float, 561);
+            BAKE_WORD(value.z, float, 562);
+            BAKE_WORD(value.w, float, 563);
             break;
         case 2:
-            BAKE_WORD(value.positionScale.x, float, 592);
-            BAKE_WORD(value.positionScale.y, float, 593);
-            BAKE_WORD(value.positionScale.z, float, 594);
-            BAKE_WORD(value.positionScale.w, float, 595);
-            BAKE_WORD(value.dimensionsKind.x, float, 596);
-            BAKE_WORD(value.dimensionsKind.y, float, 597);
-            BAKE_WORD(value.dimensionsKind.z, float, 598);
-            BAKE_WORD(value.dimensionsKind.w, float, 599);
+            BAKE_WORD(value.x, float, 564);
+            BAKE_WORD(value.y, float, 565);
+            BAKE_WORD(value.z, float, 566);
+            BAKE_WORD(value.w, float, 567);
             break;
         case 3:
-            BAKE_WORD(value.positionScale.x, float, 600);
-            BAKE_WORD(value.positionScale.y, float, 601);
-            BAKE_WORD(value.positionScale.z, float, 602);
-            BAKE_WORD(value.positionScale.w, float, 603);
-            BAKE_WORD(value.dimensionsKind.x, float, 604);
-            BAKE_WORD(value.dimensionsKind.y, float, 605);
-            BAKE_WORD(value.dimensionsKind.z, float, 606);
-            BAKE_WORD(value.dimensionsKind.w, float, 607);
+            BAKE_WORD(value.x, float, 568);
+            BAKE_WORD(value.y, float, 569);
+            BAKE_WORD(value.z, float, 570);
+            BAKE_WORD(value.w, float, 571);
             break;
         case 4:
-            BAKE_WORD(value.positionScale.x, float, 608);
-            BAKE_WORD(value.positionScale.y, float, 609);
-            BAKE_WORD(value.positionScale.z, float, 610);
-            BAKE_WORD(value.positionScale.w, float, 611);
-            BAKE_WORD(value.dimensionsKind.x, float, 612);
-            BAKE_WORD(value.dimensionsKind.y, float, 613);
-            BAKE_WORD(value.dimensionsKind.z, float, 614);
-            BAKE_WORD(value.dimensionsKind.w, float, 615);
+            BAKE_WORD(value.x, float, 572);
+            BAKE_WORD(value.y, float, 573);
+            BAKE_WORD(value.z, float, 574);
+            BAKE_WORD(value.w, float, 575);
             break;
         case 5:
-            BAKE_WORD(value.positionScale.x, float, 616);
-            BAKE_WORD(value.positionScale.y, float, 617);
-            BAKE_WORD(value.positionScale.z, float, 618);
-            BAKE_WORD(value.positionScale.w, float, 619);
-            BAKE_WORD(value.dimensionsKind.x, float, 620);
-            BAKE_WORD(value.dimensionsKind.y, float, 621);
-            BAKE_WORD(value.dimensionsKind.z, float, 622);
-            BAKE_WORD(value.dimensionsKind.w, float, 623);
+            BAKE_WORD(value.x, float, 576);
+            BAKE_WORD(value.y, float, 577);
+            BAKE_WORD(value.z, float, 578);
+            BAKE_WORD(value.w, float, 579);
             break;
         case 6:
-            BAKE_WORD(value.positionScale.x, float, 624);
-            BAKE_WORD(value.positionScale.y, float, 625);
-            BAKE_WORD(value.positionScale.z, float, 626);
-            BAKE_WORD(value.positionScale.w, float, 627);
-            BAKE_WORD(value.dimensionsKind.x, float, 628);
-            BAKE_WORD(value.dimensionsKind.y, float, 629);
-            BAKE_WORD(value.dimensionsKind.z, float, 630);
-            BAKE_WORD(value.dimensionsKind.w, float, 631);
+            BAKE_WORD(value.x, float, 580);
+            BAKE_WORD(value.y, float, 581);
+            BAKE_WORD(value.z, float, 582);
+            BAKE_WORD(value.w, float, 583);
             break;
         case 7:
-            BAKE_WORD(value.positionScale.x, float, 632);
-            BAKE_WORD(value.positionScale.y, float, 633);
-            BAKE_WORD(value.positionScale.z, float, 634);
-            BAKE_WORD(value.positionScale.w, float, 635);
-            BAKE_WORD(value.dimensionsKind.x, float, 636);
-            BAKE_WORD(value.dimensionsKind.y, float, 637);
-            BAKE_WORD(value.dimensionsKind.z, float, 638);
-            BAKE_WORD(value.dimensionsKind.w, float, 639);
+            BAKE_WORD(value.x, float, 584);
+            BAKE_WORD(value.y, float, 585);
+            BAKE_WORD(value.z, float, 586);
+            BAKE_WORD(value.w, float, 587);
+            break;
+    }
+    return value;
+}
+
+FORCE_INLINE uint bakedUniform_benchAblate(uint value) {
+    BAKE_WORD(value, uint, 616);
+    return value;
+}
+
+FORCE_INLINE int bakedUniform_passthroughBackground(int value) {
+    BAKE_WORD(value, int, 617);
+    return value;
+}
+
+FORCE_INLINE int bakedUniform_boundingFogEnabled(int value) {
+    BAKE_WORD(value, int, 618);
+    return value;
+}
+
+FORCE_INLINE float bakedUniform_boundingShadowDepth(float value) {
+    BAKE_WORD(value, float, 619);
+    return value;
+}
+
+FORCE_INLINE float bakedUniform_boundingShapeType(float value) {
+    BAKE_WORD(value, float, 620);
+    return value;
+}
+
+FORCE_INLINE int bakedUniform_boundToSpaceMode(int value) {
+    BAKE_WORD(value, int, 621);
+    return value;
+}
+
+FORCE_INLINE float3 bakedUniform_boundSpaceSize(float3 value) {
+    BAKE_WORD(value.x, float, 624);
+    BAKE_WORD(value.y, float, 625);
+    BAKE_WORD(value.z, float, 626);
+    return value;
+}
+
+FORCE_INLINE float bakedUniform_boundAmbientStrength(float value) {
+    BAKE_WORD(value, float, 628);
+    return value;
+}
+
+FORCE_INLINE float4x4 bakedUniform_modelToBoundSpaceMatrix(float4x4 value) {
+    return value;
+}
+
+FORCE_INLINE ScenePrimitiveGPU bakedScenePrimitive(constant ScenePrimitiveGPU* table, int index) {
+    ScenePrimitiveGPU value = table[index];
+    if (!(is_function_constant_defined(FC_UNIFORM_WORD_648) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_649) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_650) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_651) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_652) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_653) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_654) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_655) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_656) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_657) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_658) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_659) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_660) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_661) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_662) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_663) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_664) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_665) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_666) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_667) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_668) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_669) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_670) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_671) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_672) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_673) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_674) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_675) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_676) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_677) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_678) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_679) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_680) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_681) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_682) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_683) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_684) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_685) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_686) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_687) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_688) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_689) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_690) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_691) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_692) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_693) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_694) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_695) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_696) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_697) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_698) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_699) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_700) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_701) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_702) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_703) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_704) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_705) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_706) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_707) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_708) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_709) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_710) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_711))) return value;
+    switch (index) {
+        case 0:
+            BAKE_WORD(value.positionScale.x, float, 648);
+            BAKE_WORD(value.positionScale.y, float, 649);
+            BAKE_WORD(value.positionScale.z, float, 650);
+            BAKE_WORD(value.positionScale.w, float, 651);
+            BAKE_WORD(value.dimensionsKind.x, float, 652);
+            BAKE_WORD(value.dimensionsKind.y, float, 653);
+            BAKE_WORD(value.dimensionsKind.z, float, 654);
+            BAKE_WORD(value.dimensionsKind.w, float, 655);
+            break;
+        case 1:
+            BAKE_WORD(value.positionScale.x, float, 656);
+            BAKE_WORD(value.positionScale.y, float, 657);
+            BAKE_WORD(value.positionScale.z, float, 658);
+            BAKE_WORD(value.positionScale.w, float, 659);
+            BAKE_WORD(value.dimensionsKind.x, float, 660);
+            BAKE_WORD(value.dimensionsKind.y, float, 661);
+            BAKE_WORD(value.dimensionsKind.z, float, 662);
+            BAKE_WORD(value.dimensionsKind.w, float, 663);
+            break;
+        case 2:
+            BAKE_WORD(value.positionScale.x, float, 664);
+            BAKE_WORD(value.positionScale.y, float, 665);
+            BAKE_WORD(value.positionScale.z, float, 666);
+            BAKE_WORD(value.positionScale.w, float, 667);
+            BAKE_WORD(value.dimensionsKind.x, float, 668);
+            BAKE_WORD(value.dimensionsKind.y, float, 669);
+            BAKE_WORD(value.dimensionsKind.z, float, 670);
+            BAKE_WORD(value.dimensionsKind.w, float, 671);
+            break;
+        case 3:
+            BAKE_WORD(value.positionScale.x, float, 672);
+            BAKE_WORD(value.positionScale.y, float, 673);
+            BAKE_WORD(value.positionScale.z, float, 674);
+            BAKE_WORD(value.positionScale.w, float, 675);
+            BAKE_WORD(value.dimensionsKind.x, float, 676);
+            BAKE_WORD(value.dimensionsKind.y, float, 677);
+            BAKE_WORD(value.dimensionsKind.z, float, 678);
+            BAKE_WORD(value.dimensionsKind.w, float, 679);
+            break;
+        case 4:
+            BAKE_WORD(value.positionScale.x, float, 680);
+            BAKE_WORD(value.positionScale.y, float, 681);
+            BAKE_WORD(value.positionScale.z, float, 682);
+            BAKE_WORD(value.positionScale.w, float, 683);
+            BAKE_WORD(value.dimensionsKind.x, float, 684);
+            BAKE_WORD(value.dimensionsKind.y, float, 685);
+            BAKE_WORD(value.dimensionsKind.z, float, 686);
+            BAKE_WORD(value.dimensionsKind.w, float, 687);
+            break;
+        case 5:
+            BAKE_WORD(value.positionScale.x, float, 688);
+            BAKE_WORD(value.positionScale.y, float, 689);
+            BAKE_WORD(value.positionScale.z, float, 690);
+            BAKE_WORD(value.positionScale.w, float, 691);
+            BAKE_WORD(value.dimensionsKind.x, float, 692);
+            BAKE_WORD(value.dimensionsKind.y, float, 693);
+            BAKE_WORD(value.dimensionsKind.z, float, 694);
+            BAKE_WORD(value.dimensionsKind.w, float, 695);
+            break;
+        case 6:
+            BAKE_WORD(value.positionScale.x, float, 696);
+            BAKE_WORD(value.positionScale.y, float, 697);
+            BAKE_WORD(value.positionScale.z, float, 698);
+            BAKE_WORD(value.positionScale.w, float, 699);
+            BAKE_WORD(value.dimensionsKind.x, float, 700);
+            BAKE_WORD(value.dimensionsKind.y, float, 701);
+            BAKE_WORD(value.dimensionsKind.z, float, 702);
+            BAKE_WORD(value.dimensionsKind.w, float, 703);
+            break;
+        case 7:
+            BAKE_WORD(value.positionScale.x, float, 704);
+            BAKE_WORD(value.positionScale.y, float, 705);
+            BAKE_WORD(value.positionScale.z, float, 706);
+            BAKE_WORD(value.positionScale.w, float, 707);
+            BAKE_WORD(value.dimensionsKind.x, float, 708);
+            BAKE_WORD(value.dimensionsKind.y, float, 709);
+            BAKE_WORD(value.dimensionsKind.z, float, 710);
+            BAKE_WORD(value.dimensionsKind.w, float, 711);
             break;
     }
     return value;
 }
 
 FORCE_INLINE int bakedPrimitiveCount(int value) {
-    BAKE_WORD(value, int, 640);
+    BAKE_WORD(value, int, 712);
     return value;
 }
 
 FORCE_INLINE float3 bakedUniform_boundingShapeCenter(float3 value) {
-    BAKE_WORD(value.x, float, 644);
-    BAKE_WORD(value.y, float, 645);
-    BAKE_WORD(value.z, float, 646);
+    BAKE_WORD(value.x, float, 716);
+    BAKE_WORD(value.y, float, 717);
+    BAKE_WORD(value.z, float, 718);
     return value;
 }
 
