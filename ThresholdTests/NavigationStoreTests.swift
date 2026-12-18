@@ -111,7 +111,7 @@ struct NavigationStoreTests {
         ])
     }
 
-    @Test("Quality opens on its sole Tuning section")
+    @Test("Tradeoffs opens on its sole Tuning section")
     func qualityDefaultsToTuning() {
         let (defaults, name) = isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: name) }

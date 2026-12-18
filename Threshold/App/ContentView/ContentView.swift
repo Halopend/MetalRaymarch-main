@@ -1398,7 +1398,7 @@ struct ContentView: View {
     private var wrappedTopDockBar: some View {
         let roots = navigationHierarchy.workspaceRoots
         // Adaptive rather than a fixed column count: a fixed 3-up grid truncated
-        // "Explore" and "Quality" to "Expl…"/"Qual…" in the portrait inspector,
+        // "Explore" and the then-"Quality" root to "Expl…"/"Qual…" in the portrait inspector,
         // while a wider Stage Manager window has room for all three across.
         return VStack(spacing: 8) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 8)], spacing: 8) {

@@ -16,7 +16,7 @@ enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
         case .shape: return String(localized: "Shape")
         case .bounding: return String(localized: "Bounding")
         case .look: return String(localized: "Look")
-        case .quality: return String(localized: "Quality")
+        case .quality: return String(localized: "Tradeoffs")
         }
     }
 

@@ -10160,6 +10160,17 @@
         }
       }
     },
+    "Tradeoffs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compromis"
+          }
+        }
+      }
+    },
     "Transform" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -32,7 +32,7 @@ struct NavigationHierarchyTests {
             NavigationHierarchy.rootID(for: .quality)
         ])
         #expect(hierarchy.workspaceRoots.map(\.title) == [
-            "Explore", "Input", "Shape", "Bounding", "Look", "Quality"
+            "Explore", "Input", "Shape", "Bounding", "Look", "Tradeoffs"
         ])
     }
 
