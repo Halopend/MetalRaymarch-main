@@ -324,6 +324,7 @@ private struct ThresholdiOSRootView: View {
                         hierarchy: sidebarHierarchy,
                         usesPopouts: usesSidebarPopouts,
                         viewportWidth: proxy.size.width,
+                        maxPopoutWidth: sidebarPopoutMaxWidth(for: proxy.size),
                         isRailVisible: isStartupWorkDone && !isFormulaEditorPresented && !radialMenu.isPresented,
                         selectedLibraryNodeID: librarySelection.railNodeID,
                         onActivate: activateSidebarNode
@@ -541,6 +542,19 @@ private struct ThresholdiOSRootView: View {
         return (min: minWidth, ideal: idealWidth, max: maxWidth)
     }
 
+    /// Widest a sidebar pop-out may grow. The iPhone Duo keeps a phone-width
+    /// pop-out on each screen; an iPhone or iPad held in landscape gives the
+    /// controls most of the width and leaves a slice of the artwork beside
+    /// them.
+    private func sidebarPopoutMaxWidth(for size: CGSize) -> CGFloat {
+        let duoPopoutWidth: CGFloat = 460
+        if SidebarPopoutLayout.applies(to: windowSize) { return duoPopoutWidth }
+        let width = max(size.width, 1)
+        let share: CGFloat = isPhone ? 0.78 : 0.62
+        let ceiling: CGFloat = isPhone ? .infinity : 760
+        return min(ceiling, max(duoPopoutWidth, width * share))
+    }
+
     private func setControlsVisible(_ isVisible: Bool) {
         if isVisible { dismissRadialMenu() }
         withAnimation(reduceMotion ? nil : controlsAnimation) {
@@ -667,6 +681,8 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
         let usesPopouts: Bool
         /// Width of the viewport's safe area.
         let viewportWidth: CGFloat
+        /// Widest the pop-out may grow before the viewport limits it.
+        let maxPopoutWidth: CGFloat
         let isRailVisible: Bool
         /// The library row on show under Explore.
         let selectedLibraryNodeID: String
@@ -737,7 +753,7 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
         let railColumn = hasStatusColumn ? controlInset : HierarchyRail.itemWidth + 12
         let edgeInset = hasStatusColumn ? 0 : controlInset
         // The encyclopedia is for reading, so it takes the width beside the rail.
-        let popoutWidth = max(1, min(isReading ? .infinity : 460, sidebar.viewportWidth
+        let popoutWidth = max(1, min(isReading ? .infinity : sidebar.maxPopoutWidth, sidebar.viewportWidth
                                      - (hasStatusColumn ? 0 : railColumn) - 16))
         let store = appModel.navigationStore
         let openRoot = isShowingControls
@@ -779,7 +795,8 @@ private struct ThresholdiOSControlsPresentation: ViewModifier {
                 }) {
                     ThresholdiOSInspectorContent()
                         .environment(\.parameterSliderPreview, sliderPreview)
-                        // The pop-out is phone-width on both screens.
+                        // The pop-out keeps the single-column phone controls,
+                        // even where landscape makes it wider.
                         .environment(\.usesPhoneLayout, true)
                         .environment(\.usesPopoutControls, true)
                 }
