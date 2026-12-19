@@ -34,6 +34,23 @@ struct ShaderParameterBakePlan: Sendable {
         }
     }
 
+    /// The words of `Uniforms.spaceWarpStack`.
+    static let warpStackWords: Range<Int> = {
+        let start = MemoryLayout<Uniforms>.offset(of: \.spaceWarpStack)! / 4
+        return start..<(start + MemoryLayout<SpaceWarpStack>.size / 4)
+    }()
+
+    /// This plan with the transform stack left as uniforms, or nil when the
+    /// plan bakes no stack word (nothing to compare) or nothing else.
+    func leavingWarpStackUnbaked() -> ShaderParameterBakePlan? {
+        let stack = Self.warpStackWords
+        guard stack.upperBound <= words.count, stack.contains(where: { words[$0] != nil }) else { return nil }
+        var trimmed = words
+        for index in stack { trimmed[index] = nil }
+        guard trimmed.contains(where: { $0 != nil }) else { return nil }
+        return ShaderParameterBakePlan(words: trimmed)
+    }
+
     func matches(_ current: [UInt32?]) -> Bool {
         guard words.count == current.count else { return false }
         return words.indices.allSatisfy { words[$0] == nil || words[$0] == current[$0] }

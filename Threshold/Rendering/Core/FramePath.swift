@@ -1,4 +1,12 @@
+/// Which literal pipeline a frame drew while a WarpStackBakeJudge trial runs.
+struct WarpStackTrialTag: Sendable {
+    var key: String
+    var variant: WarpStackBakeJudge.Variant
+}
+
 struct FramePhaseBreakdown {
+    /// Set while a WarpStackBakeJudge trial runs: the GPU time goes to it.
+    var warpStackTrial: WarpStackTrialTag?
     var clockWaitMs: Double = 0
     var inFlightWaitMs: Double = 0
     var handTrackingMs: Double = 0

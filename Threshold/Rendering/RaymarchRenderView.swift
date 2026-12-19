@@ -681,6 +681,12 @@ final class ViewportRenderer {
     private var resolvedConvolutionCache: ResolvedConvolution?
     private var parameterBakeTracker = ShaderParameterBakeTracker()
     private(set) var usingParameterLiterals = false
+    /// Picks, per structural pipeline, whether the transform stack is baked
+    /// (see WarpStackBakeJudge). The tag names what this frame drew while a
+    /// trial runs, for the GPU-time sample.
+    private let warpStackJudge = LockedWarpStackBakeJudge()
+    private var warpStackJudgeTag: (key: String, variant: WarpStackBakeJudge.Variant)?
+    private var warpStackLightPlan: (fullKey: String, plan: ShaderParameterBakePlan?)?
     /// Every input of the structural pipeline cache key, compared per frame in
     /// place of rebuilding the key string.
     private struct PipelineKeyInputs: Equatable {
@@ -922,6 +928,7 @@ final class ViewportRenderer {
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil else { return nil }
         guard let commandBuffer = commandQueue.makeCommandBuffer() else { return nil }
         guard let pipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else { return nil }
+        attachWarpStackJudgeSample(commandBuffer)
         let descriptor = makeOffscreenRenderPassDescriptor(color: color, depth: depth)
         guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: descriptor, pipeline: pipeline,
                                  uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else { return nil }
@@ -1080,6 +1087,7 @@ final class ViewportRenderer {
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil,
               let commandBuffer = commandQueue.makeCommandBuffer(),
               let pipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else { return nil }
+        attachWarpStackJudgeSample(commandBuffer)
 
         let source: MTLTexture
         if let temporal, let motionPipelineState {
@@ -1657,6 +1665,7 @@ final class ViewportRenderer {
             commandBuffer.commit()
             return
         }
+        attachWarpStackJudgeSample(commandBuffer)
 
         if let temporalPass, let selectedBlit, let motionPipelineState {
             // 1. Raymarch into the low-resolution offscreen target. Depth is
@@ -1872,8 +1881,19 @@ final class ViewportRenderer {
     /// Kicks off an async build the first time a configuration is seen so future
     /// frames get the fully-unrolled fast path without hitching the render thread.
     /// Updates `appModel.isUsingSpecializedPipeline` (drives the bolt indicator).
+    /// While a WarpStackBakeJudge trial runs, report this frame's GPU time to it.
+    private func attachWarpStackJudgeSample(_ commandBuffer: MTLCommandBuffer) {
+        guard let tag = warpStackJudgeTag else { return }
+        commandBuffer.addCompletedHandler { [warpStackJudge] buffer in
+            let seconds = buffer.gpuEndTime - buffer.gpuStartTime
+            warpStackJudge.record(key: tag.key, variant: tag.variant,
+                                  gpuMs: buffer.status == .completed && seconds > 0 ? seconds * 1000 : nil)
+        }
+    }
+
     private func resolveActivePipeline(appModel: AppModel, uniformBuffer: MTLBuffer? = nil) -> MTLRenderPipelineState? {
         usingParameterLiterals = false
+        warpStackJudgeTag = nil
         // No generic pipeline yet: don't queue specialized builds either, so the
         // first-launch compile isn't competing with itself for the GPU compiler.
         guard let genericPipeline = genericPipelineSlot.current else { return nil }
@@ -1997,13 +2017,52 @@ final class ViewportRenderer {
         if let structural {
             appModel.isUsingSpecializedPipeline = true
             guard let plan else { return literalStandIn() ?? structural }
-            buildPlan = plan
-            buildKey += "_LB" + plan.cacheKey
             buildCache = specializedPipelineBuilder.literalCache
-            if let baked = buildCache.pipeline(for: buildKey) {
+            let fullKey = key + "_LB" + plan.cacheKey
+            // The same plan with the transform stack left as uniforms, when
+            // it bakes stack words: the judge times both and keeps the faster.
+            if warpStackLightPlan?.fullKey != fullKey {
+                warpStackLightPlan = (fullKey, plan.leavingWarpStackUnbaked())
+            }
+            let light = warpStackLightPlan?.plan
+            let lightKey = light.map { key + "_LB" + $0.cacheKey }
+            let fullPipeline = buildCache.pipeline(for: fullKey)
+            let lightPipeline = lightKey.flatMap { buildCache.pipeline(for: $0) }
+            let variant: WarpStackBakeJudge.Variant
+            if light == nil {
+                variant = .full
+            } else if let decided = warpStackJudge.decision(for: key) {
+                variant = decided
+            } else {
+                variant = warpStackJudge.variantToDraw(for: key, fullReady: fullPipeline != nil,
+                                                       unbakedReady: lightPipeline != nil)
+                if fullPipeline != nil, lightPipeline != nil { warpStackJudgeTag = (key, variant) }
+            }
+            let drawn = variant == .full ? fullPipeline : lightPipeline
+            // Build the variant drawn, then (for an undecided trial) the other.
+            if light != nil, warpStackJudge.decision(for: key) == nil, drawn != nil {
+                let missingFull = fullPipeline == nil
+                buildPlan = missingFull ? plan : light
+                buildKey = missingFull ? fullKey : (lightKey ?? fullKey)
+            } else {
+                buildPlan = variant == .full ? plan : light
+                buildKey = variant == .full ? fullKey : (lightKey ?? fullKey)
+            }
+            if let drawn {
                 usingParameterLiterals = true
                 bakeState = .baked
-                return baked
+                if fullPipeline == nil || (light != nil && lightPipeline == nil),
+                   let ticket = buildCache.beginBuildIfNeeded(buildKey) {
+                    buildSpecializedPipeline(
+                        ticket: ticket, iterations: iterations, fractalType: fractalType, power: power,
+                        safetyBubbleEnabled: safetyBubbleEnabled, shadowsEnabled: shadowsEnabled,
+                        sphereProjectionEnabled: sphereProjectionEnabled, hasSpaceWarp: hasSpaceWarp,
+                        hasHandField: hasHandField, warpTypeMask: warpTypeMask,
+                        hasScenePrimitives: hasScenePrimitives, bubbleSphere: bubbleSphere,
+                        smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA, deviceTier: deviceTier,
+                        customLibrary: custom.library, bakePlan: buildPlan)
+                }
+                return drawn
             }
         }
 

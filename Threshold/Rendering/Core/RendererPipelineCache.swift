@@ -236,16 +236,45 @@ extension Renderer {
                                                 second: eyeCount > 1 ? uniforms.pointee.uniforms.1 : nil,
                                                 settings: settings, at: CACurrentMediaTime())
         appModel.shaderBakeState = plan == nil ? .settling : .compiling
+        warpStackTrialTag = nil
         guard lastSelectedVariant == "exact", let identity = lastSelectedIdentity, let plan else { return nil }
-        let key = identity.cacheKey + "_LB" + plan.cacheKey
-        if let ready = literalPipelineCache[key] {
-            appModel.shaderBakeState = .baked
-            return ready
+        let structuralKey = identity.cacheKey
+        let fullKey = structuralKey + "_LB" + plan.cacheKey
+        // The same plan with the transform stack left as uniforms, when it
+        // bakes stack words: the judge times both and keeps the faster
+        // (see WarpStackBakeJudge).
+        if warpStackLightPlan?.fullKey != fullKey {
+            warpStackLightPlan = (fullKey, plan.leavingWarpStackUnbaked())
         }
-        if pendingPipelineBuildKeys.count == 0 {
-            enqueueBackgroundPipelineBuild(cacheKey: key, identity: identity, bakePlan: plan)
+        let light = warpStackLightPlan?.plan
+        let lightKey = light.map { structuralKey + "_LB" + $0.cacheKey }
+        let fullPipeline = literalPipelineCache[fullKey]
+        let lightPipeline = lightKey.flatMap { literalPipelineCache[$0] }
+        let variant: WarpStackBakeJudge.Variant
+        if light == nil {
+            variant = .full
+        } else if let decided = warpStackJudge.decision(for: structuralKey) {
+            variant = decided
+        } else {
+            variant = warpStackJudge.variantToDraw(for: structuralKey, fullReady: fullPipeline != nil,
+                                                   unbakedReady: lightPipeline != nil)
+            if fullPipeline != nil, lightPipeline != nil {
+                warpStackTrialTag = WarpStackTrialTag(key: structuralKey, variant: variant)
+            }
         }
-        return nil
+        let drawn = variant == .full ? fullPipeline : lightPipeline
+        // Build what is drawn first; for an undecided trial, then the other.
+        var wanted: (key: String, plan: ShaderParameterBakePlan)?
+        if drawn == nil {
+            wanted = variant == .full ? (fullKey, plan) : (lightKey.flatMap { k in light.map { (k, $0) } })
+        } else if let light, let lightKey, warpStackJudge.decision(for: structuralKey) == nil {
+            if fullPipeline == nil { wanted = (fullKey, plan) } else if lightPipeline == nil { wanted = (lightKey, light) }
+        }
+        if let wanted, pendingPipelineBuildKeys.count == 0 {
+            enqueueBackgroundPipelineBuild(cacheKey: wanted.key, identity: identity, bakePlan: wanted.plan)
+        }
+        if drawn != nil { appModel.shaderBakeState = .baked }
+        return drawn
     }
 
     private func acceptsCompletedCustomPipelineBuild(forKey key: String) -> Bool {

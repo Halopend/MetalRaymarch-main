@@ -389,6 +389,9 @@ extension Renderer {
         // drawn by the previous upscale path or scale, so it goes with the
         // model that was reset when this frame was encoded.
         if frameBreakdown.upscaleCostModelReset { adaptiveRenderQuality.resetCostModel() }
+        if let trial = frameBreakdown.warpStackTrial {
+            warpStackJudge.record(key: trial.key, variant: trial.variant, gpuMs: gpuMs)
+        }
         adaptiveRenderQuality.recordGPUFrame(
             ms: gpuMs,
             renderQuality: frameBreakdown.renderQuality,

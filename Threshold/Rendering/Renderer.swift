@@ -43,6 +43,11 @@ actor Renderer {
     /// Unified pipeline cache - all specialized pipelines keyed by function constant signature
     var pipelineCache = BoundedPipelineCache<MTLRenderPipelineState>()
     var parameterBakeTracker = ShaderParameterBakeTracker()
+    /// Per structural pipeline: bake the transform stack or not (measured).
+    var warpStackJudge = WarpStackBakeJudge()
+    var warpStackLightPlan: (fullKey: String, plan: ShaderParameterBakePlan?)?
+    /// What `literalFragmentPipeline` drew for a running trial, this frame.
+    var warpStackTrialTag: WarpStackTrialTag?
     var literalPipelineCache = BoundedPipelineCache<MTLRenderPipelineState>(capacity: 2)
 
     /// Cache keys currently being built asynchronously by `enqueueBackgroundPipelineBuild`.
@@ -807,28 +812,36 @@ actor Renderer {
             ? QualityConfig.visionMaxRenderQuality
             : appModel.renderSettings.renderQuality
         let governorNow = CACurrentMediaTime()
+        // Resolution goes first: while Auto Upscaling has a lower stop left,
+        // Render Quality may not drop; the governor's wish to shed shifts the
+        // gearbox down instead (see AutoUpscaleController).
+        let upscaleAuto = autoUpscaleAllowed
+        let gearStop = autoUpscale.stop
+            ?? QualityConfig.nearestVisionUpscaleScaleOption(appModel.renderSettings.visionUpscaleScale)
         var effectiveRenderQuality = adaptiveRenderQuality.update(
             smoothedFPS: smoothedFPS,
             ceiling: renderQualityCeiling,
             // No per-scene floor: every scene renders under the same adaptive
-            // policy, so the governor floor is the constant global minimum.
-            sceneFloor: QualityConfig.visionMinRenderQuality,
+            // policy, so the governor floor is the constant Auto minimum.
+            sceneFloor: QualityConfig.visionAutoMinRenderQuality,
             now: governorNow,
             enabled: appModel.renderSettings.adaptiveRenderQualityEnabled,
-            frameInterval: displayFrameInterval.interval
+            frameInterval: displayFrameInterval.interval,
+            shedLocked: upscaleAuto && gearStop > QualityConfig.visionMinUpscaleScale
         )
-        // Auto Upscaling changes gear only after Render Quality has sat at
-        // one end of its range; a shift hands the governor the Render Quality
-        // to continue from. Settled before any upscale work reads the scale.
+        // A shift hands the governor the Render Quality to continue from.
+        // Settled before any upscale work reads the scale.
         if let shift = autoUpscale.update(
-            enabled: autoUpscaleAllowed,
+            enabled: upscaleAuto,
             manualStop: appModel.renderSettings.visionUpscaleScale,
             quality: effectiveRenderQuality,
             ceiling: renderQualityCeiling,
+            pressureFor: adaptiveRenderQuality.shedPressureDuration(now: governorNow),
+            allowUpshift: !adaptiveRenderQuality.isAtFallbackRate,
             gpuMs: adaptiveRenderQuality.filteredGPUMs,
             budgetMs: AdaptiveRenderQualityLaw.gpuBudgetMs(
                 frameInterval: displayFrameInterval.interval ?? adaptiveRenderQuality.tuning.fallbackFrameInterval,
-                tuning: adaptiveRenderQuality.tuning),
+                tuning: adaptiveRenderQuality.activeTuning),
             now: governorNow
         ) {
             effectiveRenderQuality = adaptiveRenderQuality.rebase(
@@ -1052,6 +1065,7 @@ actor Renderer {
         // direct pass below and the upscale's low-resolution pass share the
         // pipeline, uniforms, bench counters and proxy mesh.
         let bakedPipeline = literalFragmentPipeline(settings: settingsSnapshot, eyeCount: drawable.views.count)
+        frameBreakdown.warpStackTrial = bakedPipeline == nil ? nil : warpStackTrialTag
         var scenePipeline = bakedPipeline ?? prepared.pipeline
         // Fallback-pipeline frames are not steady-state cost for the governor.
         // Bounded, so a build that keeps failing does not blind it for good.
