@@ -1174,6 +1174,15 @@ enum LinearRailAxis: String, Codable, CaseIterable, Equatable {
 }
 
 struct LinearRailEffect: LightingEffect {
+    /// The rail slides the whole scene past the viewer, which is too much
+    /// motion in Vision Pro's immersive view, so it is off there. Saved scenes
+    /// keep their rail settings for the Mac, iPhone and iPad.
+    #if os(visionOS)
+    static let isSupportedOnThisPlatform = false
+    #else
+    static let isSupportedOnThisPlatform = true
+    #endif
+
     var enabled: Bool = false
     var axis: LinearRailAxis = .z
     var speed: Float = 0.12

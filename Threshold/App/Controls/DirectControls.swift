@@ -84,7 +84,8 @@ extension View {
 /// so touching the ring never makes the value jump. The value is pulled onto
 /// 15° steps when it comes within 3°, so 0, 45 and 90 are easy to hit while
 /// everything in between stays reachable. Ranges wider than one turn work: the
-/// drag accumulates turns, and the arc shows the first turn.
+/// drag accumulates turns, and the arc shows the first turn. On visionOS the
+/// ring turns with sideways hand travel instead, like a slider.
 struct AngleRing: View {
     @Binding var degrees: Float
     let range: ClosedRange<Float>
@@ -101,6 +102,16 @@ struct AngleRing: View {
     @State private var lastPointerAngle: Double?
     @State private var rawValue: Float = 0
     @State private var snapTick = 0
+    #if os(visionOS)
+    /// Sideways travel still inside the dead zone; nil once the ring follows.
+    @State private var pendingTravel: CGFloat? = 0
+    /// Degrees per point of sideways hand travel. Circling a ring this small
+    /// by hand turns tremor into large angle swings, so on visionOS the ring
+    /// turns like a slider: right is clockwise, a full turn in 360 points.
+    private static let degreesPerPoint: Float = 1
+    /// The same dead zone as `ParameterSlider` before the value moves.
+    private static let deadZone = SliderZoomDrag.Tuning.standard.deadZone
+    #endif
 
     private var lineWidth: CGFloat { max(4, size * 0.11) }
 
@@ -139,6 +150,10 @@ struct AngleRing: View {
         }
         .frame(width: size, height: size)
         .contentShape(Circle())
+        #if os(visionOS)
+        .contentShape(.hoverEffect, Circle())
+        .hoverEffect(.highlight)
+        #endif
         .gesture(dragGesture)
         .directControlFocus(isEditing: lastPointerAngle != nil)
         #if os(macOS)
@@ -162,6 +177,26 @@ struct AngleRing: View {
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { gesture in
+                #if os(visionOS)
+                // Here `lastPointerAngle` holds the last sideways position.
+                let x = Double(gesture.location.x)
+                guard let last = lastPointerAngle else {
+                    lastPointerAngle = x
+                    pendingTravel = 0
+                    rawValue = degrees
+                    onEditingChanged(true)
+                    return
+                }
+                var travel = CGFloat(x - last)
+                lastPointerAngle = x
+                if let pending = pendingTravel {
+                    let total = pending + travel
+                    guard abs(total) >= Self.deadZone else { pendingTravel = total; return }
+                    travel = total - (total < 0 ? -Self.deadZone : Self.deadZone)
+                    pendingTravel = nil
+                }
+                let delta = Float(travel) * Self.degreesPerPoint
+                #else
                 let dx = gesture.location.x - size / 2
                 let dy = gesture.location.y - size / 2
                 // The angle is meaningless right at the centre.
@@ -177,6 +212,7 @@ struct AngleRing: View {
                 if delta > 180 { delta -= 360 }
                 if delta < -180 { delta += 360 }
                 lastPointerAngle = pointer
+                #endif
                 if wraps || abs((range.upperBound - range.lowerBound) - 360) < 0.001 {
                     let span = range.upperBound - range.lowerBound
                     var next = rawValue + Float(delta)
@@ -345,7 +381,31 @@ struct RangeBar: View {
         /// The scale is fixed for the whole drag, so a caller whose bounds
         /// follow the values can't rescale the track under the pointer.
         let bounds: ClosedRange<Float>
+        /// The same drag model as `ParameterSlider`: 1:1 under the pointer,
+        /// a dead zone before the value moves, hand drift during vertical
+        /// movement ignored, and the ends pinned once the pointer is past them.
+        var model: SliderZoomDrag
+        /// For `.both`, the press's distance from the lower handle, so the
+        /// model tracks the lower end without the range jumping to the press.
+        let shift: CGFloat
+        /// What the handles show during the drag, so they never wait on the
+        /// bindings' owner to read the new values back.
+        var shownLower: Float
+        var shownUpper: Float
     }
+
+    #if os(visionOS)
+    /// Matches the native slider's thumb and hit height on visionOS, so the
+    /// ends are as easy to look at and pinch as any other slider's thumb.
+    private static let handleSize = CGSize(width: 22, height: 22)
+    private static let barHeight: CGFloat = 44
+    #else
+    private static let handleSize = CGSize(width: 8, height: 24)
+    private static let barHeight: CGFloat = 26
+    #endif
+    /// Handle centres stop this far inside the track's ends, so a handle at
+    /// either end sits wholly inside the bar and its hit area.
+    private static var inset: CGFloat { handleSize.width / 2 }
 
     @State private var width: CGFloat = 200
     @State private var drag: DragState?
@@ -359,21 +419,22 @@ struct RangeBar: View {
     }
 
     private var span: Float { max(track.upperBound - track.lowerBound, .ulpOfOne) }
+    private var travel: CGFloat { max(width - Self.inset * 2, 1) }
 
     private func x(_ value: Float) -> CGFloat {
-        CGFloat((min(max(value, track.lowerBound), track.upperBound) - track.lowerBound) / span) * width
+        Self.inset + CGFloat((min(max(value, track.lowerBound), track.upperBound) - track.lowerBound) / span) * travel
     }
 
-    private func value(atX x: CGFloat) -> Float {
-        track.lowerBound + Float(min(max(x / width, 0), 1)) * span
-    }
+    private var shownLower: Float { drag?.shownLower ?? lower }
+    private var shownUpper: Float { drag?.shownUpper ?? upper }
 
     var body: some View {
-        let lowX = x(lower)
-        let highX = x(max(lower, upper))
+        let lowX = x(shownLower)
+        let highX = x(max(shownLower, shownUpper))
         ZStack(alignment: .leading) {
             RoundedRectangle(cornerRadius: 6)
                 .fill(Color.secondary.opacity(0.14))
+                .frame(height: 26)
             if bounds.lowerBound < 0, bounds.upperBound > 0 {
                 Rectangle()
                     .fill(Color.secondary.opacity(0.35))
@@ -384,12 +445,13 @@ struct RangeBar: View {
                 .fill(tint.opacity(0.45))
                 .frame(width: max(highX - lowX, 2), height: 14)
                 .offset(x: lowX)
-            handle.offset(x: lowX - 4)
-            handle.offset(x: highX - 4)
+            handle.offset(x: lowX - Self.inset)
+            handle.offset(x: highX - Self.inset)
         }
-        .frame(height: 26)
+        .frame(height: Self.barHeight)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
         .contentShape(Rectangle())
+        .modifier(SliderZoomHitTarget())
         .gesture(dragGesture)
         .directControlFocus(isEditing: drag != nil)
         .accessibilityElement(children: .ignore)
@@ -405,55 +467,93 @@ struct RangeBar: View {
     }
 
     private var handle: some View {
+        #if os(visionOS)
+        Circle()
+            .fill(Color.white)
+            .frame(width: Self.handleSize.width, height: Self.handleSize.height)
+            .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
+        #else
         Capsule()
             .fill(Color.white)
-            .frame(width: 8, height: 24)
+            .frame(width: Self.handleSize.width, height: Self.handleSize.height)
             .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
+        #endif
     }
 
     private func format(_ value: Float) -> String {
         String(format: "%.2f", locale: .current, value)
     }
 
+    private func begin(at start: CGPoint) -> DragState {
+        let limits = track
+        let lowX = x(lower), highX = x(max(lower, upper))
+        let toLow = abs(start.x - lowX), toHigh = abs(start.x - highX)
+        let grab = SliderZoomDrag.Tuning.standard.grabRadius
+        let part: Part
+        if min(toLow, toHigh) <= max(grab, Self.handleSize.width / 2 + 4) {
+            // Coincident ends: the side you press on picks the end.
+            part = toLow < toHigh || (toLow == toHigh && start.x < lowX) ? .lower : .upper
+        } else if start.x > lowX, start.x < highX {
+            part = .both
+        } else {
+            // Bring the nearer end to the press, then keep dragging it.
+            part = start.x < lowX ? .lower : .upper
+        }
+        // A press on a handle holds it where it is; elsewhere the end jumps
+        // to the press, as on the native slider.
+        let onHandle = part != .both && min(toLow, toHigh) <= max(grab, Self.handleSize.width / 2 + 4)
+        let handleX = part == .upper ? highX : lowX
+        let shift: CGFloat = part == .both ? start.x - lowX : 0
+        let grabbed = onHandle ? CGPoint(x: handleX, y: start.y) : CGPoint(x: start.x - shift, y: start.y)
+        let model = SliderZoomDrag(
+            value: Double(part == .upper ? upper : lower),
+            full: Double(limits.lowerBound)...Double(limits.upperBound),
+            allowsZoom: false,
+            grabbedAt: grabbed, trackWidth: width, inset: Self.inset)
+        var state = DragState(part: part, lower: lower, upper: upper, bounds: limits,
+                              model: model, shift: shift + (onHandle ? start.x - handleX : 0),
+                              shownLower: lower, shownUpper: upper)
+        apply(&state)
+        return state
+    }
+
+    /// Writes the model's value to the dragged end, or ends.
+    private func apply(_ state: inout DragState) {
+        let value = Float(state.model.value)
+        let limits = state.bounds
+        switch state.part {
+        case .lower:
+            // Against the upper value from the drag's start, not the live
+            // one, so the clamp can't feed back between the ends.
+            state.shownLower = min(max(value, limits.lowerBound), state.upper)
+            state.shownUpper = state.upper
+        case .upper:
+            state.shownUpper = max(min(value, limits.upperBound), state.lower)
+            state.shownLower = state.lower
+        case .both:
+            // Both ends move by exactly the same amount: the width of the
+            // range never changes while sliding it.
+            let delta = min(max(value - state.lower, limits.lowerBound - state.lower),
+                            limits.upperBound - state.upper)
+            state.shownLower = state.lower + delta
+            state.shownUpper = state.upper + delta
+        }
+        if state.shownLower != lower { lower = state.shownLower }
+        if state.shownUpper != upper { upper = state.shownUpper }
+    }
+
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { gesture in
-                if drag == nil {
+                guard var state = drag else {
                     onEditingChanged(true)
-                    let start = gesture.startLocation.x
-                    let lowX = x(lower), highX = x(max(lower, upper))
-                    let toLow = abs(start - lowX), toHigh = abs(start - highX)
-                    let part: Part
-                    if min(toLow, toHigh) <= 14 {
-                        // Coincident ends: the side you press on picks the end.
-                        part = toLow < toHigh || (toLow == toHigh && start < lowX) ? .lower : .upper
-                    } else if start > lowX, start < highX {
-                        part = .both
-                    } else {
-                        // Bring the nearer end to the press, then keep dragging it.
-                        part = start < lowX ? .lower : .upper
-                        let pressed = value(atX: start)
-                        if part == .lower { lower = min(pressed, upper) } else { upper = max(pressed, lower) }
-                    }
-                    drag = DragState(part: part, lower: lower, upper: upper, bounds: track)
+                    drag = begin(at: gesture.startLocation)
+                    return
                 }
-                guard let drag else { return }
-                let limits = drag.bounds
-                let delta = Float(gesture.translation.width / width) * span
-                switch drag.part {
-                case .lower:
-                    // Against the upper value from the drag's start, not the
-                    // live one, so the clamp can't feed back between the ends.
-                    lower = min(max(drag.lower + delta, limits.lowerBound), drag.upper)
-                case .upper:
-                    upper = max(min(drag.upper + delta, limits.upperBound), drag.lower)
-                case .both:
-                    // Both ends move by exactly the same amount: the width of
-                    // the range never changes while sliding it.
-                    let shift = min(max(delta, limits.lowerBound - drag.lower), limits.upperBound - drag.upper)
-                    lower = drag.lower + shift
-                    upper = drag.upper + shift
-                }
+                let point = CGPoint(x: gesture.location.x - state.shift, y: gesture.location.y)
+                state.model.update(to: point, trackWidth: width, inset: Self.inset)
+                apply(&state)
+                drag = state
             }
             .onEnded { _ in
                 if drag != nil { onEditingChanged(false) }

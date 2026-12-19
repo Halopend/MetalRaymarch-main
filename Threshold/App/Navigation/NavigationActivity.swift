@@ -47,7 +47,7 @@ extension ControlStateStore {
         if lighting.hueRotationEffect.enabled { count += 1 }
         if lighting.fogEffect.hueRotateEnabled { count += 1 }
         if lighting.pulseEffect.enabled { count += 1 }
-        if lighting.linearRailEffect.enabled { count += 1 }
+        if LinearRailEffect.isSupportedOnThisPlatform, lighting.linearRailEffect.enabled { count += 1 }
         if orbitEnabled { count += 1 }
         if lighting.beatFlashEffect.enabled { count += 1 }
         if fractalType.supports(.polarRotation), lighting.polarRotationEffect.enabled { count += 1 }

@@ -182,7 +182,9 @@ extension ContentView {
     private var cyclingMotionContent: some View {
         VStack(spacing: 12) {
             orbitControls
-            linearRailControls
+            if cache.fractalType.supports(.linearRail) {
+                linearRailControls
+            }
 
             // ── Polar Rotation (fractal-specific) ──
             if cache.fractalType.supports(.polarRotation) {
