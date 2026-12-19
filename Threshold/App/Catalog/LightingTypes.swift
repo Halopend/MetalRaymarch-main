@@ -1479,10 +1479,12 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
         case edgeDetection(EdgeDetectionEffect)
         /// Kernel convolution, or Difference of Gaussians (`ConvolutionEffect.mode`).
         case convolution(ConvolutionEffect)
+        /// A filter written in Metal (a `.threshfx` of kind `filter`).
+        case custom(CustomFilterSettings)
     }
 
     enum Kind: String, Codable, CaseIterable, Sendable {
-        case edgeDetection, convolution
+        case edgeDetection, convolution, custom
     }
 
     /// Stable ids for layers migrated from scenes saved before the stack, so
@@ -1507,6 +1509,7 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
         switch filter {
         case .edgeDetection: .edgeDetection
         case .convolution: .convolution
+        case .custom: .custom
         }
     }
 
@@ -1520,12 +1523,18 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
         return nil
     }
 
+    var custom: CustomFilterSettings? {
+        if case .custom(let settings) = filter { return settings }
+        return nil
+    }
+
     /// Visible and strong enough to change the image.
     var isActive: Bool {
         guard isVisible else { return false }
         switch filter {
         case .edgeDetection(let effect): return effect.isActive
         case .convolution(let effect): return effect.isActive
+        case .custom(let settings): return settings.isActive
         }
     }
 
@@ -1536,6 +1545,7 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
             return effect.mode == .differenceOfGaussians
                 ? String(localized: "Difference of Gaussians")
                 : String(localized: "Convolution")
+        case .custom(let settings): return settings.effect.name
         }
     }
 
@@ -1547,11 +1557,14 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
         case .convolution(var effect):
             effect.normalize()
             filter = .convolution(effect)
+        case .custom(var settings):
+            settings.normalize()
+            filter = .custom(settings)
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, visible, kind, edgeDetection, convolution
+        case id, visible, kind, edgeDetection, convolution, custom
     }
 
     init(from decoder: Decoder) throws {
@@ -1563,6 +1576,8 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
             filter = .edgeDetection(try c.decode(EdgeDetectionEffect.self, forKey: .edgeDetection))
         case .convolution:
             filter = .convolution(try c.decode(ConvolutionEffect.self, forKey: .convolution))
+        case .custom:
+            filter = .custom(try c.decode(CustomFilterSettings.self, forKey: .custom))
         }
     }
 
@@ -1574,6 +1589,7 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
         switch filter {
         case .edgeDetection(let effect): try c.encode(effect, forKey: .edgeDetection)
         case .convolution(let effect): try c.encode(effect, forKey: .convolution)
+        case .custom(let settings): try c.encode(settings, forKey: .custom)
         }
     }
 }
@@ -1599,5 +1615,73 @@ extension Array where Element == PostFilterLayer {
             layers.append(PostFilterLayer(id: PostFilterLayer.legacyConvolutionID, filter: .convolution(convolution)))
         }
         return layers
+    }
+}
+
+/// A Post Processing layer drawn by a filter written in Metal: the effect's
+/// definition travels with the scene, like a surface effect's.
+struct CustomFilterSettings: Codable, Equatable, Sendable {
+    static let activationEpsilon: Float = 0.001
+    /// The formula parameter slots a filter can declare (`// @param 0…15`).
+    static let parameterCount = 16
+
+    var effect: EmbeddedFormula
+    /// The sixteen parameter slots, defaulted from the effect's params.
+    var values: [Float]
+    /// 0 leaves the image as it was, 1 shows the filter's result alone.
+    var amount: Float = 1
+
+    init(effect: EmbeddedFormula, amount: Float = 1) {
+        self.effect = effect
+        self.amount = amount
+        values = Self.defaults(for: effect)
+    }
+
+    static func defaults(for effect: EmbeddedFormula) -> [Float] {
+        var values = [Float](repeating: 0, count: Self.parameterCount)
+        for param in effect.params where values.indices.contains(param.index) {
+            values[param.index] = param.default
+        }
+        return values
+    }
+
+    var isActive: Bool { amount > Self.activationEpsilon }
+
+    func value(at index: Int) -> Float { values.indices.contains(index) ? values[index] : 0 }
+
+    mutating func setValue(_ value: Float, at index: Int) {
+        guard values.indices.contains(index), value.isFinite else { return }
+        values[index] = value
+    }
+
+    /// Swaps in an edited definition, keeping values of parameters that remain.
+    mutating func replaceEffect(_ next: EmbeddedFormula) {
+        let kept = values
+        effect = next
+        values = Self.defaults(for: next)
+        for param in next.params where kept.indices.contains(param.index) {
+            values[param.index] = kept[param.index]
+        }
+    }
+
+    mutating func normalize() {
+        amount = amount.isFinite ? min(1, max(0, amount)) : 1
+        if values.count != Self.parameterCount {
+            values = Array((values + Array(repeating: 0, count: Self.parameterCount)).prefix(Self.parameterCount))
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case effect, values, amount }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        effect = try c.decode(EmbeddedFormula.self, forKey: .effect)
+        values = try c.decodeIfPresent([Float].self, forKey: .values) ?? Self.defaults(for: effect)
+        amount = try c.decodeIfPresent(Float.self, forKey: .amount) ?? 1
+        normalize()
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.effect == rhs.effect && lhs.values == rhs.values && lhs.amount == rhs.amount
     }
 }

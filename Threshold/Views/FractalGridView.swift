@@ -1936,7 +1936,7 @@ struct FractalFormulaGrid: View {
     private var libraryEntries: [FormulaLibraryEntry] {
         // Studio primitives are listed in the Primitives section instead.
         (formulaLibrary?.entries ?? []).filter {
-            $0.formula.effectKind != .surface && !$0.formula.isUserPrimitive
+            $0.formula.effectKind != .surface && $0.formula.effectKind != .filter && !$0.formula.isUserPrimitive
         }
     }
 

@@ -679,6 +679,8 @@ final class ViewportRenderer {
     private var stackTapFilters: [ConvolutionTapFilter] = []
     /// Ping-pong targets between Post Processing layers.
     private var stackTextures: [MTLTexture] = []
+    /// Pipelines of Post Processing layers written in Metal.
+    private let customFilters = CustomFilterPipelines(layout: .mono)
     private let edgeAntialiasPipeline = PostPassPipeline(fragment: "edgeAntialiasFragment")
     /// Where the scene is drawn when the low-resolution image is antialiased
     /// before the scaler reads it.
@@ -2391,6 +2393,7 @@ final class ViewportRenderer {
             }
         }
         while stackTapFilters.count < filterStack.count { stackTapFilters.append(ConvolutionTapFilter(.mono)) }
+        let time = Float((CACurrentMediaTime() - startTime).truncatingRemainder(dividingBy: 3600))
         var input = source
         for (index, layer) in filterStack.enumerated() {
             let target = index == filterStack.count - 1 ? destination : temporaries[index % 2]
@@ -2405,6 +2408,17 @@ final class ViewportRenderer {
                 if layerTaps == nil { layerParams = ViewportBlitParams() }
             }
             let layerInput = input
+            if let custom = layer.custom,
+               let pipeline = customFilters.pipeline(for: custom.effect, device: device, format: destination.pixelFormat) {
+                guard pass(to: target, { encoder in
+                    encoder.setFragmentTexture(layerInput, index: 0)
+                    CustomFilterPipelines.bind(pipeline, settings: custom, time: time, to: encoder)
+                }) else { return false }
+                input = target
+                continue
+            }
+            // A custom filter still compiling (or that failed to) passes the
+            // image through: its blit parameters are empty.
             guard pass(to: target, { encoder in
                 bindResolve(encoder, source: layerInput,
                             selected: .init(pipeline: generic, readsParameters: true),

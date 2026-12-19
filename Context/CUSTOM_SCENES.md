@@ -76,7 +76,7 @@ for the reader to infer:
 {
   "threshfx": 2,
   "effect": {
-    "kind": "surface",            // required: fractal, spaceWarp or surface
+    "kind": "surface",            // required: fractal, spaceWarp, surface or filter
     "id": "user.surface.matte",
     "name": "Matte",
     "entry": "Surface_Matte",     // the function the renderer calls
@@ -87,7 +87,7 @@ for the reader to infer:
 
 - `entry` is the function's whole name: `DE_<stem>` for a fractal (its lean
   twin `DE_<stem>_Dist` is implied), `sceneDE` for a scene function,
-  `Surface_<stem>` for a surface, `customSpaceWarp` for a space warp (whose
+  `Surface_<stem>` for a surface, `Filter_<stem>` for a filter, `customSpaceWarp` for a space warp (whose
   stem, part of the effect's identity, is stored as `stem`).
 - Parameters are written once. A source that declares them with `// @param`
   lines has no `params` array; a source without those lines keeps the array.
@@ -424,3 +424,28 @@ Scenes store the complete definition and instance parameters in `surfaceEffect`
 (and the canonical display domain), so reopening does not require installing the
 library file. Parameter edits use uniforms; source edits compile a new combined
 shader. A failed compile keeps the previous working effect and scene visible.
+
+## Filters (`kind: "filter"`)
+
+A filter is a Post Processing layer written in Metal. It runs on the finished
+image in display pixels, after upscaling, reading the result of the layer
+above it. Add one from **Look → Post Processing → Add Layer → Written in
+Metal**: the bundled Posterize, Chromatic Aberration and Film Grain, the
+filters in your library, **Import .threshfx…**, or **New Filter…**, which
+opens Filter Studio on macOS and iOS.
+
+```metal
+// @param 0 "Levels" default=5 min=2 max=16 step=1
+float3 Filter_Posterize(FilterInput input, FormulaParams fp) {
+    float levels = fp.params[0] - 1.0f;
+    return floor(input.color * levels + 0.5f) / levels;
+}
+```
+
+`FilterInput` supplies this pixel's `color`, its `position` in display
+pixels, the image's `resolution`, `time` in seconds, and `read(offset)` and
+`luma(offset)` for the pixel `offset` pixels away (clamped to the image).
+The layer's Amount blends the result over the input. Each filter compiles
+into its own small library (CustomFilterPipelines), so it never recompiles
+the scene; until it is ready, or if it fails to compile, the layer passes the
+image through. Scenes store the filter's definition and values in the layer.

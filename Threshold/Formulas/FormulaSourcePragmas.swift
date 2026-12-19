@@ -333,16 +333,18 @@ enum FormulaPragmaParser {
         // equation can call another DE pair without defining a second entry point.
         let nonCode = #"//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*""#
         let code = source.replacingOccurrences(of: nonCode, with: " ", options: .regularExpression)
-        let pattern = kind == .surface
-            ? #"\bfloat3\s+Surface_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
-            : #"\bfloat(?:2)?\s+DE_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
+        let pattern = switch kind {
+        case .surface: #"\bfloat3\s+Surface_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
+        case .filter: #"\bfloat3\s+Filter_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
+        default: #"\bfloat(?:2)?\s+DE_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
+        }
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return .missing }
         let tokens = Set(regex.matches(in: code, range: NSRange(code.startIndex..., in: code)).compactMap {
             Range($0.range(at: 1), in: code).map { String(code[$0]) }
         })
 
         let stems = tokens
-            .filter { kind == .surface || (!$0.hasSuffix("_Dist") && tokens.contains("\($0)_Dist")) }
+            .filter { kind == .surface || kind == .filter || (!$0.hasSuffix("_Dist") && tokens.contains("\($0)_Dist")) }
             .sorted()
         switch stems.count {
         case 0: return .missing

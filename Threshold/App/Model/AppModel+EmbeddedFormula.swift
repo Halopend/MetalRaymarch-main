@@ -76,6 +76,11 @@ extension AppModel {
             if case .ready = outcome { return .ready }
             return .failed
         }
+        if formula.effectKind == .filter {
+            let outcome = await installFilterEffectForLiveEdit(formula)
+            if case .ready = outcome { return .ready }
+            return .failed
+        }
 
         do {
             try formula.validate()
@@ -171,6 +176,7 @@ extension AppModel {
     ///  - successful publication refreshes metadata even when shader code is unchanged.
     func installEmbeddedFormulaForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
         if draft.effectKind == .surface { return await installSurfaceEffectForLiveEdit(draft) }
+        if draft.effectKind == .filter { return await installFilterEffectForLiveEdit(draft) }
         do {
             try draft.validate()
         } catch {

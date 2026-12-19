@@ -9,6 +9,8 @@ final class StereoConvolutionFilter {
         let params: ViewportBlitParams
         /// Set for kernels drawn from a tap list; `params` is then unused.
         var taps: ConvolutionTapFilter.Prepared?
+        /// Set for a filter written in Metal: bound at buffer 0 instead of `params`.
+        var custom: CustomFilterPipelines.Uniforms?
     }
 
     private let specializer = BlitParameterSpecializer(.stereo)
@@ -125,7 +127,9 @@ final class StereoConvolutionFilter {
         encoder.setScissorRect(MTLScissorRect(x: region.origin.x, y: region.origin.y,
                                              width: region.size.width, height: region.size.height))
         encoder.setFragmentTexture(source, index: 0)
-        if readsParameters, effect.taps == nil {
+        if var custom = effect.custom {
+            encoder.setFragmentBytes(&custom, length: MemoryLayout<CustomFilterPipelines.Uniforms>.stride, index: 0)
+        } else if readsParameters, effect.taps == nil {
             encoder.setFragmentBytes(&params, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
         }
         encoder.setFragmentBytes(&bounds, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 1)

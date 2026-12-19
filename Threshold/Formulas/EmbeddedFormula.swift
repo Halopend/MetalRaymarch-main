@@ -106,6 +106,7 @@ struct ThreshFXEffect: Codable {
             return abi == FormulaShaderContract.sceneFunctionVersion ? EmbeddedFormula.sceneFunctionName : "DE_\(stem)"
         case .spaceWarp: return "customSpaceWarp"
         case .surface: return "Surface_\(stem)"
+        case .filter: return "Filter_\(stem)"
         }
     }
 
@@ -116,6 +117,7 @@ struct ThreshFXEffect: Codable {
             return entry.hasPrefix("DE_") ? String(entry.dropFirst(3)) : nil
         case .spaceWarp: return nil
         case .surface: return entry.hasPrefix("Surface_") ? String(entry.dropFirst(8)) : nil
+        case .filter: return entry.hasPrefix("Filter_") ? String(entry.dropFirst(7)) : nil
         }
     }
 
@@ -223,6 +225,10 @@ enum EffectKind: String, Codable, Equatable, Sendable {
     case spaceWarp
     /// Surface color/shading evaluated after a ray hit, independently of geometry.
     case surface
+    /// An image filter: a Post Processing layer that defines
+    /// `float3 Filter_<stem>(FilterInput input, FormulaParams fp)`, run on the
+    /// finished image in display pixels (see CustomFilterPipelines).
+    case filter
 
     /// Library section title for this kind. A future effect kind (e.g. a 2D
     /// filter) slots in here without touching the picker: add the case, its
@@ -232,6 +238,7 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         case .fractal: return String(localized: "Distance Estimators")
         case .spaceWarp: return String(localized: "Space Warps")
         case .surface: return "Surface Effects"
+        case .filter: return String(localized: "Filters")
         }
     }
 
@@ -241,6 +248,7 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         case .fractal: return String(localized: "Distance Estimator")
         case .spaceWarp: return String(localized: "Space Warp")
         case .surface: return String(localized: "Surface Effect")
+        case .filter: return String(localized: "Filter")
         }
     }
 
@@ -250,11 +258,12 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         case .fractal: return "function"
         case .spaceWarp: return "arrow.triangle.2.circlepath"
         case .surface: return "lightbulb"
+        case .filter: return "camera.filters"
         }
     }
 
     /// Stable display order for grouped library sections.
-    static let libraryOrder: [EffectKind] = [.fractal, .spaceWarp, .surface]
+    static let libraryOrder: [EffectKind] = [.fractal, .spaceWarp, .surface, .filter]
 }
 
 /// Shared source-module names for bundled and portable formula compilation.
@@ -1703,12 +1712,14 @@ extension EmbeddedFormula {
             requiredFunctions = ["customSpaceWarp", "customSpaceWarpDEScale"]
         case .surface:
             requiredFunctions = ["Surface_\(functionStem)"]
+        case .filter:
+            requiredFunctions = ["Filter_\(functionStem)"]
         }
         for fn in requiredFunctions where !Self.containsFunctionDefinition(in: metalSource, named: fn) {
             throw ValidationError.missingFunctionDefinition(fn)
         }
 
-        if effectKind == .surface {
+        if effectKind == .surface || effectKind == .filter {
             for p in params where !p.default.isFinite || !p.min.isFinite || !p.max.isFinite
                 || !p.step.isFinite || p.min > p.max || p.step <= 0 {
                 throw ValidationError.invalidSurfaceParameter(p.name)

@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 
 @MainActor
 extension AppModel {
@@ -54,6 +55,59 @@ extension AppModel {
                 errorReporter.report(.preset(.importFailed(String(localized: "Surface effect saved. Open the renderer to apply it."))))
             }
         }
+    }
+}
+
+// MARK: - Filters written in Metal
+
+@MainActor
+extension AppModel {
+    /// Saves a filter `.threshfx` to the library and adds it as the last
+    /// Post Processing layer.
+    func importFilterEffect(_ formula: EmbeddedFormula) {
+        do { _ = try formulaLibrary.save(formula) }
+        catch {
+            errorReporter.report(.preset(.importFailed(error.localizedDescription)))
+            return
+        }
+        var layers = renderSettings.filterLayers
+        guard layers.count < PostFilterLayer.maximumCount else {
+            errorReporter.report(.preset(.importFailed(String(localized: "The filter was saved, but Post Processing already holds \(PostFilterLayer.maximumCount) layers."))))
+            return
+        }
+        layers.append(PostFilterLayer(filter: .custom(CustomFilterSettings(effect: formula))))
+        renderSettings.filterLayers = layers
+        controlStateStore.loadFromSettings()
+        saveLastState()
+    }
+
+    /// A Studio edit of a filter: compile it to report errors on the draft's
+    /// lines, then swap it into every layer that uses that filter.
+    func installFilterEffectForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
+        do { try draft.validate() } catch { return .invalid(error) }
+        guard let device = MTLCreateSystemDefaultDevice() else { return .rendererUnavailable }
+        #if os(visionOS)
+        let layout = CustomFilterPipelines.Layout.stereo
+        #else
+        let layout = CustomFilterPipelines.Layout.mono
+        #endif
+        let compile = Task.detached(priority: .userInitiated) {
+            try CustomFilterPipelines.build(draft, device: device, format: .bgra8Unorm, layout: layout)
+        }
+        do { _ = try await compile.value } catch { return .compileFailed(error) }
+        var layers = renderSettings.filterLayers
+        var changed = false
+        for index in layers.indices {
+            guard var settings = layers[index].custom, settings.effect.id == draft.id else { continue }
+            settings.replaceEffect(draft)
+            layers[index].filter = .custom(settings)
+            changed = true
+        }
+        if changed {
+            renderSettings.filterLayers = layers
+            controlStateStore.loadFromSettings()
+        }
+        return .ready
     }
 }
 

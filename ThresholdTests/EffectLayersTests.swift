@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import Testing
 @testable import Threshold
 
@@ -171,5 +172,57 @@ struct ThreshFXFormatTests {
         #expect(throws: (any Error).self) {
             try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: Data(json.utf8))
         }
+    }
+}
+
+@Suite("Filters written in Metal")
+struct CustomFilterTests {
+    @Test func bundledFiltersCompileForBothLayouts() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        for effect in BundledFilterEffects.all {
+            try effect.validate()
+            #expect(FormulaPragmaParser.deriveFunctionStem(from: effect.metalSource, kind: .filter) == .derived(effect.functionStem))
+            for layout in [CustomFilterPipelines.Layout.mono, .stereo] {
+                _ = try CustomFilterPipelines.build(effect, device: device, format: .bgra8Unorm, layout: layout)
+            }
+        }
+    }
+
+    @Test func compileErrorsPointAtTheUsersLines() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        var broken = BundledFilterEffects.posterize
+        broken.metalSource += "\nfloat3 nope = ;"
+        #expect {
+            try CustomFilterPipelines.build(broken, device: device, format: .bgra8Unorm, layout: .mono)
+        } throws: { error in
+            (error as NSError).localizedDescription.contains(CustomFilterPipelines.userSourceFileName)
+        }
+    }
+
+    @Test func aCustomLayerRoundTripsAndAlwaysGetsItsOwnPass() throws {
+        var settings = CustomFilterSettings(effect: BundledFilterEffects.posterize, amount: 0.7)
+        settings.setValue(9, at: 0)
+        var lighting = LightingConfig()
+        lighting.filterLayers = [PostFilterLayer(filter: .custom(settings))]
+        let decoded = try JSONDecoder().decode(LightingConfig.self, from: JSONEncoder().encode(lighting))
+        #expect(decoded.filterLayers == lighting.filterLayers)
+        #expect(decoded.filterLayers[0].custom?.value(at: 0) == 9)
+        #expect(decoded.filterLayers[0].displayName == "Posterize")
+
+        // An edited definition keeps the values of the parameters it still has.
+        var edited = BundledFilterEffects.posterize
+        edited.metalSource += "\n// tweak"
+        settings.replaceEffect(edited)
+        #expect(settings.value(at: 0) == 9)
+        #expect(settings.effect.sourceHash == edited.sourceHash)
+    }
+
+    @Test func filterFilesNameTheirEntry() throws {
+        let data = try EmbeddedFormulaContainer(formula: BundledFilterEffects.filmGrain).encode()
+        let effect = try #require((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["effect"] as? [String: Any])
+        #expect(effect["kind"] as? String == "filter")
+        #expect(effect["entry"] as? String == "Filter_FilmGrain")
+        let reread = try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: data).formula
+        #expect(reread.sourceHash == BundledFilterEffects.filmGrain.sourceHash)
     }
 }

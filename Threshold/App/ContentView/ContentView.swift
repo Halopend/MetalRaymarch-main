@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
 #endif
@@ -86,6 +87,8 @@ struct ContentView: View {
     @State var showStopsPopover = false
     /// Post Processing layers whose controls are open.
     @State var expandedFilterLayerIDs: Set<UUID> = []
+    /// The Post Processing "Import .threshfx…" file picker.
+    @State var isImportingFilter = false
     @State private var newSceneDraft: FractalPreset?
     @State private var createdSceneToLoad: FractalPreset?
     @State private var isConfirmingResetReplacement = false
@@ -576,6 +579,12 @@ struct ContentView: View {
         )) {
             PendingSceneEditsView()
                 .environment(appModel)
+        }
+        // Post Processing › Add Layer › Import .threshfx…: a filter file opens
+        // like any other, and a filter lands as a new layer.
+        .fileImporter(isPresented: $isImportingFilter,
+                      allowedContentTypes: [UTType(filenameExtension: "threshfx") ?? .json]) { result in
+            if case .success(let url) = result { appModel.openExternalFile(url) }
         }
         // Edit Mode on iPhone, iPad and Vision Pro: leaving an edited scene
         // asks whether to save it (AppModel.openLibraryScene).

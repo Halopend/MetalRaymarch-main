@@ -75,6 +75,9 @@ extension ViewportBlitParams {
             guard kernel.isValid else { break }
             params.convolution = SIMD4(1, effect.strength, Float(kernel.size), 0)
             params.setKernel(effect.resolvedWeights)
+        case .custom:
+            // Drawn by its own pipeline (CustomFilterPipelines).
+            break
         }
         return params
     }

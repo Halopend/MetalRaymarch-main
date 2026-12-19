@@ -391,10 +391,41 @@ extension ContentView {
                     addFilterLayer(.convolution(effect))
                 }
             }
+            Section("Written in Metal") {
+                ForEach(availableCustomFilters, id: \.id) { effect in
+                    Button(effect.name) { addFilterLayer(.custom(CustomFilterSettings(effect: effect))) }
+                }
+                Button("Import .threshfx…", systemImage: "square.and.arrow.down") { isImportingFilter = true }
+                #if os(macOS) || os(iOS)
+                Button("New Filter…", systemImage: "plus") {
+                    var draft = BundledFilterEffects.posterize
+                    draft.id = "user.filter.\(UUID().uuidString.lowercased())"
+                    draft.name = String(localized: "New Filter")
+                    addFilterLayer(.custom(CustomFilterSettings(effect: draft)))
+                    openFilterStudio(draft)
+                }
+                #endif
+            }
         } label: {
             Label("Add Layer", systemImage: "plus")
         }
         .fixedSize()
+    }
+
+    /// The bundled filters, then the library's, without repeats.
+    private var availableCustomFilters: [EmbeddedFormula] {
+        let library = appModel.formulaLibrary.entries.map(\.formula).filter { $0.effectKind == .filter }
+        var seen = Set<String>()
+        return (BundledFilterEffects.all + library).filter { seen.insert($0.id).inserted }
+    }
+
+    func openFilterStudio(_ effect: EmbeddedFormula) {
+        appModel.formulaEditorSeed = FormulaEditorSeed(formula: effect, activatesImmediately: false)
+        #if os(macOS)
+        openWindow(id: AppModel.formulaEditorWindowID)
+        #elseif os(iOS)
+        appModel.openFormulaEditorHandler?()
+        #endif
     }
 
     private func addFilterLayer(_ filter: PostFilterLayer.Filter) {
@@ -480,6 +511,8 @@ extension ContentView {
                         } else {
                             convolutionFilterControls(layer.id)
                         }
+                    case .custom(let settings):
+                        customFilterControls(layer.id, settings: settings)
                     }
                 }
                 .disabled(!layer.isVisible)
@@ -505,7 +538,62 @@ extension ContentView {
                     ? String(localized: "Ink · \(amount)%") : String(localized: "Blackout · \(amount)%")
             }
             return String(localized: "\(effect.kernelSize)×\(effect.kernelSize) · \(amount)%")
+        case .custom(let settings):
+            guard settings.isActive else { return String(localized: "Amount 0, off") }
+            return String(localized: "Metal filter · \(Int((settings.amount * 100).rounded()))%")
         }
+    }
+
+    // MARK: Filters written in Metal
+
+    private func stageCustomFilter(_ id: UUID, _ change: (inout CustomFilterSettings) -> Void) {
+        guard let index = filterLayerIndex(id),
+              var settings = cache.lighting.filterLayers[index].custom else { return }
+        change(&settings)
+        cache.lighting.filterLayers[index].filter = .custom(settings)
+    }
+
+    @ViewBuilder
+    private func customFilterControls(_ id: UUID, settings: CustomFilterSettings) -> some View {
+        if let description = settings.effect.formulaDescription, !description.isEmpty {
+            Text(description.localizedDisplay)
+                .font(.caption2).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        EffectSliderRow(
+            icon: "circle.lefthalf.filled", label: "Amount",
+            value: Binding(get: { filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].custom?.amount } ?? 0 },
+                           set: { value in stageCustomFilter(id) { $0.amount = value } }),
+            range: 0...1, enabled: .constant(true),
+            onChanged: { cache.commitFilterLayers() },
+            showToggle: false, allowsRangeOverride: false
+        )
+        ForEach(settings.effect.params.filter { $0.isHidden != true }) { parameter in
+            if parameter.isBool == true {
+                Toggle(parameter.name.localizedDisplay, isOn: Binding(
+                    get: { (filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].custom?.value(at: parameter.index) } ?? 0) >= 0.5 },
+                    set: { on in
+                        stageCustomFilter(id) { $0.setValue(on ? 1 : 0, at: parameter.index) }
+                        cache.commitFilterLayers()
+                    }))
+                    .font(.subheadline)
+            } else if parameter.min < parameter.max {
+                EffectSliderRow(
+                    icon: "slider.horizontal.3", label: parameter.name.localizedDisplay,
+                    value: Binding(
+                        get: { filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].custom?.value(at: parameter.index) } ?? parameter.default },
+                        set: { value in stageCustomFilter(id) { $0.setValue(value, at: parameter.index) } }),
+                    range: parameter.min...parameter.max, enabled: .constant(true),
+                    onChanged: { cache.commitFilterLayers() },
+                    showToggle: false, allowsRangeOverride: false,
+                    step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil
+                )
+            }
+        }
+        #if os(macOS) || os(iOS)
+        Button("Edit in Studio…", systemImage: "pencil") { openFilterStudio(settings.effect) }
+            .controlSize(.small)
+        #endif
     }
 
 }

@@ -85,6 +85,7 @@ actor Renderer {
     /// targets shaped like the convolution source to alternate between.
     private var stackTapFilters: [ConvolutionTapFilter] = []
     private var stackTextures: [MTLTexture] = []
+    private let customFilters = CustomFilterPipelines(layout: .stereo)
     /// This frame's edge outline is drawn by the physical-pixel pass, so the
     /// scene's uniforms turn it off (see prepareFrameResources).
     var sceneOmitsEdgeDetection = false
@@ -1589,7 +1590,14 @@ actor Renderer {
         let upscaleFactor: Float = FoveatedUpscale.engages(upscale) ? 1 / upscale : 1
         let layers = frame.settings.filterLayers
         while stackTapFilters.count < layers.count { stackTapFilters.append(ConvolutionTapFilter(.stereo)) }
+        let time = Float(CACurrentMediaTime().truncatingRemainder(dividingBy: 3600))
         let passes = layers.enumerated().map { index, layer -> PreparedConvolution in
+            if let custom = layer.custom,
+               let filter = customFilters.pipeline(for: custom.effect, device: device, format: format) {
+                return PreparedConvolution(
+                    effect: .init(params: ViewportBlitParams(), custom: .init(custom, time: time)),
+                    pipeline: filter, readsParameters: false, source: source)
+            }
             if let effect = layer.convolution, effect.usesTapList,
                let taps = stackTapFilters[index].prepare(effect, device: device, format: format,
                                                          archive: pipelineArchiveTask(),

@@ -143,7 +143,7 @@ struct RenderSettingsSnapshot: Sendable {
     /// draw one pass per layer.
     var filterLayers: [PostFilterLayer] = []
     /// More than one layer changes the image, so each needs its own pass.
-    var usesFilterStack: Bool { filterLayers.count > 1 }
+    var usesFilterStack: Bool { filterLayers.count > 1 || filterLayers.contains { $0.kind == .custom } }
     let spaceWarpStack: SpaceWarpStack
     /// `spaceWarpTypeMask` of the authored stack (FC_WARP_TYPE_MASK); always a
     /// superset of the types in the packed `spaceWarpStack` of the same snapshot.

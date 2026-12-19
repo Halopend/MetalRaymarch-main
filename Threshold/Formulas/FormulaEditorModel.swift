@@ -54,7 +54,13 @@ final class FormulaEditorModel {
     // MARK: - Draft state (observable)
 
     var effectKind: EffectKind { loadedDefinition?.effectKind ?? .fractal }
-    var studioTitle: String { effectKind == .surface ? String(localized: "Surface Effect Studio") : String(localized: "Metal DE Studio") }
+    var studioTitle: String {
+        switch effectKind {
+        case .surface: String(localized: "Surface Effect Studio")
+        case .filter: String(localized: "Filter Studio")
+        default: String(localized: "Metal DE Studio")
+        }
+    }
     private(set) var formulaID: String
     private(set) var name: String
     private(set) var source: String
@@ -180,6 +186,14 @@ final class FormulaEditorModel {
     /// Reset to a fresh draft (New Formula) — new identity, template source,
     /// same handlers — and activate it.
     func startNewDraft() {
+        if effectKind == .filter {
+            var draft = BundledFilterEffects.posterize
+            draft.id = "user.filter.\(UUID().uuidString.lowercased())"
+            draft.name = String(localized: "New Filter")
+            load(draft)
+            activate()
+            return
+        }
         if effectKind == .surface {
             var draft = BundledSurfaceEffects.simple
             draft.id = "user.surface.\(UUID().uuidString.lowercased())"
@@ -548,6 +562,7 @@ final class FormulaEditorModel {
             // with their own file name, so their log lines are already the
             // user's line numbers.
             let userFileName: String? = draft.effectKind == .surface ? "surface_effect.metal"
+                : draft.effectKind == .filter ? CustomFilterPipelines.userSourceFileName
                 : draft.usesSceneFunctionContract ? TiledRaymarchCompiler.userSourceFileName : nil
             let log = userFileName.map { rawLog.replacingOccurrences(of: "\($0):", with: "program_source:") } ?? rawLog
             let startLine = userFileName != nil ? 1 : CustomShaderCompiler.fractalUserSourceStartLine(
