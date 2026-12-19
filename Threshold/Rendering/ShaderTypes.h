@@ -271,6 +271,14 @@ typedef struct {
     int useSceneColors;
 } SurfaceEffectUniforms;
 
+// A custom atmosphere (`.threshfx` kind "atmosphere"): runs once per pixel
+// after fog and glow, with the ray and its hit distance (SimpleLighting.h).
+typedef struct {
+    FormulaParams parameters;
+    int mode; // 0: none, 2: external atmosphere shader
+    int _atmospherePad[3];
+} AtmosphereEffectUniforms;
+
 typedef struct
 {
     vector_float4 bands;   // x=bass, y=mid, z=treble, w=beat intensity
@@ -489,6 +497,8 @@ typedef struct
     // matrix; this cancels the rail's translation for the shape ONLY, pinning the
     // shape in place so content slides through it. Zero when the rail is off.
     vector_float3 boundingShapeCenter;
+
+    AtmosphereEffectUniforms atmosphereEffect;
 } Uniforms;
 
 typedef struct
@@ -638,6 +648,7 @@ static inline float3 foveatedUpscaleDecodeColor(float3 stored, uint encoding)
 // 2026-11-12: +192 B — independent surface effect parameter bank and selectors.
 // 2026-11-26: -48 B — DistanceCacheParams removed with the distance cache.
 // 2026-11-27: -32 B — the never-shown spring blob overlay's fields removed.
+// 2026-12-19: +192 B — custom atmosphere effect parameter bank and mode.
 static_assert(sizeof(Uniforms) <= 2528,
               "Uniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
 static_assert(sizeof(FormulaParams) <= 176,

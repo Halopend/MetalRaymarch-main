@@ -336,6 +336,7 @@ enum FormulaPragmaParser {
         let pattern = switch kind {
         case .surface: #"\bfloat3\s+Surface_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
         case .filter: #"\bfloat3\s+Filter_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
+        case .atmosphere: #"\bfloat3\s+Atmosphere_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
         default: #"\bfloat(?:2)?\s+DE_([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*\)\s*\{"#
         }
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return .missing }
@@ -344,7 +345,7 @@ enum FormulaPragmaParser {
         })
 
         let stems = tokens
-            .filter { kind == .surface || kind == .filter || (!$0.hasSuffix("_Dist") && tokens.contains("\($0)_Dist")) }
+            .filter { kind == .surface || kind == .filter || kind == .atmosphere || (!$0.hasSuffix("_Dist") && tokens.contains("\($0)_Dist")) }
             .sorted()
         switch stems.count {
         case 0: return .missing

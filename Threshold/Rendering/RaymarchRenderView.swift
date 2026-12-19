@@ -98,7 +98,7 @@ extension CustomShaderSession {
         builder.literalCache.evict(prefix: "")
         await compiler(for: device).evictAll()  // force a true source recompile
 
-        guard formula != nil || renderSettings.surfaceEffect.customEffect != nil else {
+        guard formula != nil || renderSettings.surfaceEffect.needsCustomLibrary else {
             return String(localized: "Cleared the pipeline cache — rebuilding on next frames.")
         }
         do {

@@ -148,8 +148,13 @@ actor CustomShaderCompiler {
     /// continues to work via `library.makeFunction(name:constantValues:)`.
     /// Stable cache key for an effect set (fractal + space warp). Distinct from a
     /// single formula's `sourceHash`, so old and combined entries never collide.
-    static func combinedHash(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, surface: EmbeddedFormula? = nil) -> String {
+    /// The file name a custom atmosphere's compile errors are reported against.
+    static let atmosphereUserSourceFileName = "atmosphere_effect.metal"
+
+    static func combinedHash(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, surface: EmbeddedFormula? = nil,
+                             atmosphere: EmbeddedFormula? = nil) -> String {
         "f\(fractal?.shortHash ?? "0")w\(spaceWarp?.shortHash ?? "0")s0" + (surface.map { "u\($0.shortHash)" } ?? "")
+            + (atmosphere.map { "a\($0.shortHash)" } ?? "")
     }
 
     /// Compile (or return cached) the combined library for an effect set.
@@ -168,8 +173,9 @@ actor CustomShaderCompiler {
     /// while every other custom scene crashes on external load). The async API
     /// hands the work to Metal's own compile queue and suspends the actor,
     /// freeing the cooperative thread so frames keep flowing.
-    func library(forFractal fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, surface: EmbeddedFormula? = nil) async throws -> MTLLibrary {
-        let key = Self.combinedHash(fractal: fractal, spaceWarp: spaceWarp, surface: surface)
+    func library(forFractal fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, surface: EmbeddedFormula? = nil,
+                 atmosphere: EmbeddedFormula? = nil) async throws -> MTLLibrary {
+        let key = Self.combinedHash(fractal: fractal, spaceWarp: spaceWarp, surface: surface, atmosphere: atmosphere)
         if let cached = libraryCache[key] {
             statistics.cacheHits += 1
             markLibraryRecentlyUsed(key)
@@ -179,10 +185,11 @@ actor CustomShaderCompiler {
             statistics.coalescedRequests += 1
             return try await pending.task.value
         }
-        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, profile: profile, surface: surface)
+        let source = try Self.synthesizeSource(fractal: fractal, spaceWarp: spaceWarp, profile: profile, surface: surface,
+                                               atmosphere: atmosphere)
         let device = self.device
         let compileOverride = self.compileOverride
-        let formulaName = fractal?.name ?? spaceWarp?.name ?? surface?.name ?? "effect"
+        let formulaName = fractal?.name ?? spaceWarp?.name ?? surface?.name ?? atmosphere?.name ?? "effect"
         let id = UUID()
         // An unstructured task is shared by all waiters. Cancelling a browse
         // prewarm must not cancel the same compile needed by scene activation.
@@ -264,7 +271,8 @@ actor CustomShaderCompiler {
     /// fractal DE is injected at the dispatch markers; a custom space warp is
     /// injected at `// __CUSTOM_SPACE_WARP__`. Either may be nil (the corresponding
     /// markers keep their built-in defaults).
-    static func synthesizeSource(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, profile: Profile = .full, surface: EmbeddedFormula? = nil) throws -> String {
+    static func synthesizeSource(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, profile: Profile = .full, surface: EmbeddedFormula? = nil,
+                                 atmosphere: EmbeddedFormula? = nil) throws -> String {
         // A scene function has no DE_<stem> pair to dispatch to; the tiled
         // raymarcher compiles it (TiledRaymarchCompiler). Fail here with a
         // clear reason instead of a compile log about missing functions.
@@ -304,6 +312,13 @@ actor CustomShaderCompiler {
                 + surface.metalSource + "\n#line 1 \"surface_dispatch.metal\"\n"
                 + "FORCE_INLINE float3 customSurfaceEffect(SurfaceInput input, FormulaParams fp) { return Surface_\(surface.functionStem)(input, fp); }\n"
             suffix = suffix.replacingOccurrences(of: "// __CUSTOM_SURFACE_EFFECT__", with: injected)
+        }
+        if let atmosphere {
+            try atmosphere.validate()
+            let injected = "#define THRESHOLD_CUSTOM_ATMOSPHERE_EFFECT 1\n#line 1 \"\(Self.atmosphereUserSourceFileName)\"\n"
+                + atmosphere.metalSource + "\n#line 1 \"atmosphere_dispatch.metal\"\n"
+                + "FORCE_INLINE float3 customAtmosphereEffect(AtmosphereInput input, FormulaParams fp) { return Atmosphere_\(atmosphere.functionStem)(input, fp); }\n"
+            suffix = suffix.replacingOccurrences(of: "// __CUSTOM_ATMOSPHERE_EFFECT__", with: injected)
         }
         if let spaceWarp {
             suffix = try injectCustomSpaceWarp(suffix, warpSource: spaceWarp.metalSource)
@@ -481,17 +496,17 @@ final class CustomShaderSession: @unchecked Sendable {
                  pipeline: PipelinePreparer) async throws -> Activation {
         let ticket = begin()
         let current = snapshot()
-        guard formula != nil || surfaceEffect.customEffect != nil else {
+        guard formula != nil || surfaceEffect.needsCustomLibrary else {
             try publish(nil, generation: ticket)
             return Activation(binding: nil, changed: current.library != nil)
         }
         let (fractal, warp) = effects(formula)
-        let hash = CustomShaderCompiler.combinedHash(fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect)
+        let hash = CustomShaderCompiler.combinedHash(fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.atmosphere)
         if !force, current.hash == hash, let library = current.library, let pipeline = current.pipeline {
             return Activation(binding: SceneShaderBinding(library: library, hash: hash, pipeline: pipeline,
                               formula: formula, surfaceEffect: surfaceEffect), changed: false)
         }
-        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect)
+        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.atmosphere)
         let prepared = SceneShaderBinding(library: library, hash: hash,
             pipeline: try await pipeline(library, hash), formula: formula, surfaceEffect: surfaceEffect)
         try Task.checkCancellation()
@@ -504,10 +519,10 @@ final class CustomShaderSession: @unchecked Sendable {
     func prewarm(_ formula: EmbeddedFormula, surfaceEffect: SurfaceEffectConfig = .standard,
                  device: MTLDevice, pipeline: PipelinePreparer? = nil) async throws {
         let (fractal, warp) = effects(formula)
-        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect)
+        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.atmosphere)
         if let pipeline {
             _ = try await pipeline(library, CustomShaderCompiler.combinedHash(
-                fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect))
+                fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.atmosphere))
         }
     }
 }

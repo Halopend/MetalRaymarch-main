@@ -306,6 +306,14 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         col = applyFog(col, ret.x, SCENE_PARAM(uniforms, precomputedFog));
     }
     col = classicGlow ? ClassicGlow(col, glow) : applyGlow(col, glow);
+    if (SCENE_PARAM(uniforms, atmosphereEffect).mode != 0) {
+        PrecomputedFog fogParams = SCENE_PARAM(uniforms, precomputedFog);
+        AtmosphereInput atmosphere = {
+            float3(col), marchOrigin, marchDir, edgeAA ? sceneResult.edgeT : ret.x,
+            ret.x < kRayMissThreshold || edgeAA, float(glow), uniforms.time,
+            fogParams.color.xyz, fogParams.fog.x };
+        col = half3(max(customAtmosphereEffect(atmosphere, SCENE_PARAM(uniforms, atmosphereEffect).parameters), float3(0.0f)));
+    }
     col = clampColor(col);
 
     // Screen position of this ray for the vignette and edge flash, 0..1 across

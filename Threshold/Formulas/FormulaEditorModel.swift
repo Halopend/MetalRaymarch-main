@@ -58,6 +58,7 @@ final class FormulaEditorModel {
         switch effectKind {
         case .surface: String(localized: "Surface Effect Studio")
         case .filter: String(localized: "Filter Studio")
+        case .atmosphere: String(localized: "Atmosphere Studio")
         default: String(localized: "Metal DE Studio")
         }
     }
@@ -186,6 +187,14 @@ final class FormulaEditorModel {
     /// Reset to a fresh draft (New Formula) — new identity, template source,
     /// same handlers — and activate it.
     func startNewDraft() {
+        if effectKind == .atmosphere {
+            var draft = BundledAtmosphereEffects.heightFog
+            draft.id = "user.atmosphere.\(UUID().uuidString.lowercased())"
+            draft.name = String(localized: "New Atmosphere")
+            load(draft)
+            activate()
+            return
+        }
         if effectKind == .filter {
             var draft = BundledFilterEffects.posterize
             draft.id = "user.filter.\(UUID().uuidString.lowercased())"
@@ -563,6 +572,7 @@ final class FormulaEditorModel {
             // user's line numbers.
             let userFileName: String? = draft.effectKind == .surface ? "surface_effect.metal"
                 : draft.effectKind == .filter ? CustomFilterPipelines.userSourceFileName
+                : draft.effectKind == .atmosphere ? CustomShaderCompiler.atmosphereUserSourceFileName
                 : draft.usesSceneFunctionContract ? TiledRaymarchCompiler.userSourceFileName : nil
             let log = userFileName.map { rawLog.replacingOccurrences(of: "\($0):", with: "program_source:") } ?? rawLog
             let startLine = userFileName != nil ? 1 : CustomShaderCompiler.fractalUserSourceStartLine(

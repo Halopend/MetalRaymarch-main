@@ -318,7 +318,7 @@ final class RenderSettings: @unchecked Sendable {
     }
     private func shaderSelectionKey(_ formula: EmbeddedFormula?, surface: SurfaceEffectConfig) -> String? {
         let formulaHash = formula?.isBundledConstructionPrimitive == true ? nil : formula?.sourceHash
-        guard formulaHash != nil || surface.customEffect != nil else { return nil }
+        guard formulaHash != nil || surface.needsCustomLibrary else { return nil }
         return (formulaHash ?? "0") + ":" + surface.shaderKey
     }
     private var selectedFormula: EmbeddedFormula?

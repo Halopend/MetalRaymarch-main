@@ -44,6 +44,28 @@ FORCE_INLINE float3 customSurfaceEffect(SurfaceInput input, FormulaParams fp) {
 }
 #endif
 
+// What a custom atmosphere (`Atmosphere_<stem>`) sees, once per pixel after
+// fog and glow. `distance` is the hit distance, or the miss distance when
+// `hit` is false. Positions and directions are in model space.
+struct AtmosphereInput {
+    float3 color;
+    float3 rayOrigin;
+    float3 rayDirection;
+    float distance;
+    bool hit;
+    float glow;
+    float time;
+    float3 fogColor;
+    float fogIntensity;
+};
+
+// __CUSTOM_ATMOSPHERE_EFFECT__
+#ifndef THRESHOLD_CUSTOM_ATMOSPHERE_EFFECT
+FORCE_INLINE float3 customAtmosphereEffect(AtmosphereInput input, FormulaParams fp) {
+    return input.color;
+}
+#endif
+
 FORCE_INLINE half3 ShadeSurfaceEffect(float3 p, float3 normal, float3 viewDirection,
     half3 baseColor, PrecomputedLighting lighting, float time, SurfaceEffectUniforms effect) {
     SurfaceInput input = {p, normal, viewDirection, float3(baseColor), lighting, time, effect.useSceneColors != 0};

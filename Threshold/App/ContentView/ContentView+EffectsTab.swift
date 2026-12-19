@@ -237,6 +237,8 @@ extension ContentView {
                     enabled: cacheBinding(\.lighting.bloomEffect.enabled), showToggle: true,
                     musicTargetID: ParameterTargetID.Effect.bloom, pairedColor: cacheBinding(\.lighting.bloomEffect.color))
             } popover: { modulatorControls(.bloom) }
+            Divider().padding(.vertical, 4)
+            AtmosphereEffectControls(appModel: appModel)
         }
         .moduleCard(.orange)
     }

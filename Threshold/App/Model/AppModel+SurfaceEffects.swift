@@ -17,7 +17,7 @@ extension AppModel {
         if let prepare = prepareSurfaceEffectHandler {
             do { try await prepare(formula, config) }
             catch { return .compileFailed(error) }
-        } else if config.customEffect != nil { return .rendererUnavailable }
+        } else if config.needsCustomLibrary { return .rendererUnavailable }
         guard !Task.isCancelled, generation == embeddedFormulaActivationGeneration else {
             return .compileFailed(CancellationError())
         }
@@ -29,6 +29,31 @@ extension AppModel {
         }
         controlStateStore.loadFromSettings()
         return .ready
+    }
+
+    /// A Studio edit of an atmosphere: the scene uses the draft (keeping the
+    /// values of parameters it still has) and recompiles.
+    func installAtmosphereForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
+        var config = renderSettings.surfaceEffect
+        config.setAtmosphere(draft)
+        return await selectSurfaceEffect(config)
+    }
+
+    func importAtmosphereEffect(_ formula: EmbeddedFormula) {
+        Task { @MainActor in
+            do { _ = try formulaLibrary.save(formula) }
+            catch {
+                errorReporter.report(.preset(.importFailed(error.localizedDescription)))
+                return
+            }
+            switch await installAtmosphereForLiveEdit(formula) {
+            case .ready: saveLastState()
+            case .invalid(let error), .compileFailed(let error):
+                errorReporter.report(.preset(.importFailed(error.localizedDescription)))
+            default:
+                errorReporter.report(.preset(.importFailed(String(localized: "Atmosphere saved. Open the renderer to apply it."))))
+            }
+        }
     }
 
     func installSurfaceEffectForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {

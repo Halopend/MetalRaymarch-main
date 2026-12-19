@@ -107,6 +107,7 @@ struct ThreshFXEffect: Codable {
         case .spaceWarp: return "customSpaceWarp"
         case .surface: return "Surface_\(stem)"
         case .filter: return "Filter_\(stem)"
+        case .atmosphere: return "Atmosphere_\(stem)"
         }
     }
 
@@ -118,6 +119,7 @@ struct ThreshFXEffect: Codable {
         case .spaceWarp: return nil
         case .surface: return entry.hasPrefix("Surface_") ? String(entry.dropFirst(8)) : nil
         case .filter: return entry.hasPrefix("Filter_") ? String(entry.dropFirst(7)) : nil
+        case .atmosphere: return entry.hasPrefix("Atmosphere_") ? String(entry.dropFirst(11)) : nil
         }
     }
 
@@ -229,6 +231,11 @@ enum EffectKind: String, Codable, Equatable, Sendable {
     /// `float3 Filter_<stem>(FilterInput input, FormulaParams fp)`, run on the
     /// finished image in display pixels (see CustomFilterPipelines).
     case filter
+    /// A custom atmosphere: `float3 Atmosphere_<stem>(AtmosphereInput, FormulaParams)`
+    /// runs once per pixel after fog and glow, with the ray and its hit
+    /// distance (SimpleLighting.h). It compiles into the scene shader, like a
+    /// surface effect, and rides in `SurfaceEffectConfig.atmosphere`.
+    case atmosphere
 
     /// Library section title for this kind. A future effect kind (e.g. a 2D
     /// filter) slots in here without touching the picker: add the case, its
@@ -239,6 +246,7 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         case .spaceWarp: return String(localized: "Space Warps")
         case .surface: return "Surface Effects"
         case .filter: return String(localized: "Filters")
+        case .atmosphere: return String(localized: "Atmospheres")
         }
     }
 
@@ -249,6 +257,7 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         case .spaceWarp: return String(localized: "Space Warp")
         case .surface: return String(localized: "Surface Effect")
         case .filter: return String(localized: "Filter")
+        case .atmosphere: return String(localized: "Atmosphere")
         }
     }
 
@@ -259,11 +268,12 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         case .spaceWarp: return "arrow.triangle.2.circlepath"
         case .surface: return "lightbulb"
         case .filter: return "camera.filters"
+        case .atmosphere: return "cloud.fog"
         }
     }
 
     /// Stable display order for grouped library sections.
-    static let libraryOrder: [EffectKind] = [.fractal, .spaceWarp, .surface, .filter]
+    static let libraryOrder: [EffectKind] = [.fractal, .spaceWarp, .surface, .atmosphere, .filter]
 }
 
 /// Shared source-module names for bundled and portable formula compilation.
@@ -1714,12 +1724,14 @@ extension EmbeddedFormula {
             requiredFunctions = ["Surface_\(functionStem)"]
         case .filter:
             requiredFunctions = ["Filter_\(functionStem)"]
+        case .atmosphere:
+            requiredFunctions = ["Atmosphere_\(functionStem)"]
         }
         for fn in requiredFunctions where !Self.containsFunctionDefinition(in: metalSource, named: fn) {
             throw ValidationError.missingFunctionDefinition(fn)
         }
 
-        if effectKind == .surface || effectKind == .filter {
+        if effectKind == .surface || effectKind == .filter || effectKind == .atmosphere {
             for p in params where !p.default.isFinite || !p.min.isFinite || !p.max.isFinite
                 || !p.step.isFinite || p.min > p.max || p.step <= 0 {
                 throw ValidationError.invalidSurfaceParameter(p.name)

@@ -76,7 +76,7 @@ for the reader to infer:
 {
   "threshfx": 2,
   "effect": {
-    "kind": "surface",            // required: fractal, spaceWarp, surface or filter
+    "kind": "surface",            // required: fractal, spaceWarp, surface, atmosphere or filter
     "id": "user.surface.matte",
     "name": "Matte",
     "entry": "Surface_Matte",     // the function the renderer calls
@@ -87,7 +87,7 @@ for the reader to infer:
 
 - `entry` is the function's whole name: `DE_<stem>` for a fractal (its lean
   twin `DE_<stem>_Dist` is implied), `sceneDE` for a scene function,
-  `Surface_<stem>` for a surface, `Filter_<stem>` for a filter, `customSpaceWarp` for a space warp (whose
+  `Surface_<stem>` for a surface, `Filter_<stem>` for a filter, `Atmosphere_<stem>` for an atmosphere, `customSpaceWarp` for a space warp (whose
   stem, part of the effect's identity, is stored as `stem`).
 - Parameters are written once. A source that declares them with `// @param`
   lines has no `params` array; a source without those lines keeps the array.
@@ -449,3 +449,25 @@ The layer's Amount blends the result over the input. Each filter compiles
 into its own small library (CustomFilterPipelines), so it never recompiles
 the scene; until it is ready, or if it fails to compile, the layer passes the
 image through. Scenes store the filter's definition and values in the layer.
+
+## Atmospheres (`kind: "atmosphere"`)
+
+An atmosphere runs once per pixel after fog and glow, knowing the ray: pick
+one under **Effects › Atmosphere › Custom Atmosphere** (bundled Height Fog and
+Depth Tint, your library, or **New Atmosphere…** for Atmosphere Studio).
+
+```metal
+// @param 0 "Density" default=0.5 min=0 max=2 step=0.01
+float3 Atmosphere_Haze(AtmosphereInput input, FormulaParams fp) {
+    float haze = 1.0f - exp(-input.distance * fp.params[0] * 0.2f);
+    return mix(input.color, input.fogColor * 4.0f, haze);
+}
+```
+
+`AtmosphereInput` holds the pixel's `color` (after fog and glow), the ray's
+`rayOrigin` and `rayDirection` in model space, `distance` to the hit (or the
+miss distance), `hit`, the march's `glow`, `time`, and the scene's
+`fogColor` and `fogIntensity`. It compiles into the scene's shader beside the
+surface effect (`SurfaceEffectConfig.atmosphere`), with its own sixteen
+parameter slots (`Uniforms.atmosphereEffect`); parameter edits need no
+recompile. Scene functions drawn by the tiled raymarcher don't run it.

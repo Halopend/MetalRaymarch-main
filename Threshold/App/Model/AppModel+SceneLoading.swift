@@ -241,7 +241,7 @@ extension AppModel {
                 errorReporter.report(.preset(.importFailed(String(localized: "Failed to compile surface effect: \(error.localizedDescription)"))))
                 return
             }
-        } else if preset.resolvedSurfaceEffect.customEffect != nil {
+        } else if preset.resolvedSurfaceEffect.needsCustomLibrary {
             queuePresetApplyAfterFormulaActivation(preset, options: options, manualSceneNavigationRequest: manualSceneNavigationRequest)
             return
         }

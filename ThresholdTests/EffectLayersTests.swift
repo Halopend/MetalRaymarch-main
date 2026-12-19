@@ -254,3 +254,59 @@ struct ClassicStylesTests {
         #expect(settings.snapshot().colorSchemeParams.classicLook == 31)
     }
 }
+
+@Suite("Custom atmospheres", .serialized)
+struct AtmosphereEffectTests {
+    @Test func bundledAtmospheresCompileIntoTheSceneShader() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let fractal = FractalPrimitiveKind.sphere.formula
+        for atmosphere in BundledAtmosphereEffects.all {
+            try atmosphere.validate()
+            #expect(FormulaPragmaParser.deriveFunctionStem(from: atmosphere.metalSource, kind: .atmosphere)
+                    == .derived(atmosphere.functionStem))
+            let source = try CustomShaderCompiler.synthesizeSource(
+                fractal: fractal, spaceWarp: nil, surface: BundledSurfaceEffects.simple, atmosphere: atmosphere) + """
+
+            kernel void checkAtmosphere(device float4* output [[buffer(0)]], uint index [[thread_position_in_grid]]) {
+                AtmosphereInput input = { float3(0.5), float3(0, 1, -3), float3(0, -0.2, 1), 2.0f, true, 0, 0, float3(0.2), 0.3f };
+                FormulaParams fp = {};
+                fp.params[0] = 0.1; fp.params[1] = 1.5; fp.params[2] = 0.6; fp.params[3] = 0.35;
+                output[index] = float4(customAtmosphereEffect(input, fp), 1);
+            }
+            """
+            let library = try await device.makeLibrary(source: source, options: nil)
+            let pipeline = try await device.makeComputePipelineState(function: #require(library.makeFunction(name: "checkAtmosphere")))
+            let buffer = try #require(device.makeBuffer(length: MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
+            let queue = try #require(device.makeCommandQueue())
+            let commands = try #require(queue.makeCommandBuffer())
+            let encoder = try #require(commands.makeComputeCommandEncoder())
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBuffer(buffer, offset: 0, index: 0)
+            encoder.dispatchThreads(MTLSize(width: 1, height: 1, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+            encoder.endEncoding()
+            commands.commit()
+            await commands.completed()
+            let result = buffer.contents().bindMemory(to: SIMD4<Float>.self, capacity: 1)[0]
+            #expect(result.x.isFinite && result.y.isFinite && result.z.isFinite)
+            #expect(result != SIMD4(0.5, 0.5, 0.5, 1), "\(atmosphere.name) changed nothing")
+        }
+    }
+
+    @Test func atmosphereTravelsWithTheSceneAndKeepsItsValues() throws {
+        var config = SurfaceEffectConfig.standard
+        config.setAtmosphere(BundledAtmosphereEffects.heightFog)
+        config.setAtmosphereValue(1.25, at: 0)
+        #expect(config.needsCustomLibrary)
+        #expect(config.atmosphereUniforms.mode == 2)
+        let decoded = try JSONDecoder().decode(SurfaceEffectConfig.self, from: JSONEncoder().encode(config))
+        #expect(decoded == config)
+        var edited = BundledAtmosphereEffects.heightFog
+        edited.metalSource += "\n// tweak"
+        config.setAtmosphere(edited)
+        #expect(config.atmosphereValue(at: 0) == 1.25)
+        config.setAtmosphere(BundledAtmosphereEffects.depthTint)
+        #expect(config.atmosphereValue(at: 0) == BundledAtmosphereEffects.depthTint.params[0].default)
+        #expect(!SurfaceEffectConfig.standard.needsCustomLibrary)
+    }
+}

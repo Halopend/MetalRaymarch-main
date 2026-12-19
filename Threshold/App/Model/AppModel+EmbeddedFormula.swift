@@ -76,6 +76,11 @@ extension AppModel {
             if case .ready = outcome { return .ready }
             return .failed
         }
+        if formula.effectKind == .atmosphere {
+            let outcome = await installAtmosphereForLiveEdit(formula)
+            if case .ready = outcome { return .ready }
+            return .failed
+        }
         if formula.effectKind == .filter {
             let outcome = await installFilterEffectForLiveEdit(formula)
             if case .ready = outcome { return .ready }
@@ -177,6 +182,7 @@ extension AppModel {
     func installEmbeddedFormulaForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
         if draft.effectKind == .surface { return await installSurfaceEffectForLiveEdit(draft) }
         if draft.effectKind == .filter { return await installFilterEffectForLiveEdit(draft) }
+        if draft.effectKind == .atmosphere { return await installAtmosphereForLiveEdit(draft) }
         do {
             try draft.validate()
         } catch {

@@ -1,12 +1,18 @@
 import Foundation
 import simd
 
-/// Scene-owned surface shader and its independent parameter bank. A nil effect
-/// selects the standard renderer. The full definition travels with the scene.
+/// Scene-owned shading written in Metal: the surface shader and the custom
+/// atmosphere, each with its own parameter bank. A nil effect selects the
+/// standard renderer; a nil atmosphere adds none. Both definitions travel
+/// with the scene and compile into its shader together.
 struct SurfaceEffectConfig: Codable, Equatable, Sendable {
     var effect: EmbeddedFormula?
     var parameterValues: [Float] = []
     var useSceneColors = true
+    /// A custom atmosphere (`.threshfx` kind "atmosphere"), run per pixel
+    /// after fog and glow.
+    var atmosphere: EmbeddedFormula?
+    var atmosphereValues: [Float] = []
 
     static let standard = SurfaceEffectConfig()
     static func simple(ambient: Float = 0.16) -> Self {
@@ -19,7 +25,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         self.useSceneColors = useSceneColors
     }
 
-    enum CodingKeys: String, CodingKey { case effect, parameterValues, useSceneColors }
+    enum CodingKeys: String, CodingKey { case effect, parameterValues, useSceneColors, atmosphere, atmosphereValues }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         effect = try c.decodeIfPresent(EmbeddedFormula.self, forKey: .effect)
@@ -31,6 +37,23 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         }
         parameterValues = Array((try c.decodeIfPresent([Float].self, forKey: .parameterValues) ?? []).prefix(16))
         useSceneColors = try c.decodeIfPresent(Bool.self, forKey: .useSceneColors) ?? true
+        atmosphere = try c.decodeIfPresent(EmbeddedFormula.self, forKey: .atmosphere)
+        if let atmosphere {
+            guard atmosphere.effectKind == .atmosphere else {
+                throw DecodingError.dataCorruptedError(forKey: .atmosphere, in: c, debugDescription: "Expected an atmosphere effect")
+            }
+            try atmosphere.validate()
+        }
+        atmosphereValues = Array((try c.decodeIfPresent([Float].self, forKey: .atmosphereValues) ?? []).prefix(16))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(effect, forKey: .effect)
+        try c.encode(parameterValues, forKey: .parameterValues)
+        try c.encode(useSceneColors, forKey: .useSceneColors)
+        try c.encodeIfPresent(atmosphere, forKey: .atmosphere)
+        if atmosphere != nil { try c.encode(atmosphereValues, forKey: .atmosphereValues) }
     }
 
     /// Only byte-identical bundled source uses the static shader fast path.
@@ -38,7 +61,41 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         guard let effect, effect.sourceHash != BundledSurfaceEffects.simple.sourceHash else { return nil }
         return effect
     }
-    var shaderKey: String { customEffect?.sourceHash ?? "0" }
+    /// Something here has to be compiled into the scene's shader.
+    var needsCustomLibrary: Bool { customEffect != nil || atmosphere != nil }
+    var shaderKey: String {
+        (customEffect?.sourceHash ?? "0") + (atmosphere.map { "+a" + $0.sourceHash } ?? "")
+    }
+
+    func atmosphereValue(at index: Int) -> Float {
+        let descriptor = atmosphere?.params.first { $0.index == index }
+        let value = atmosphereValues.indices.contains(index) ? atmosphereValues[index] : descriptor?.default ?? 0
+        return value.isFinite ? value : descriptor?.default ?? 0
+    }
+    mutating func setAtmosphereValue(_ value: Float, at index: Int) {
+        guard (0..<16).contains(index), value.isFinite else { return }
+        while atmosphereValues.count <= index { atmosphereValues.append(atmosphereValue(at: atmosphereValues.count)) }
+        atmosphereValues[index] = value
+    }
+    /// Swaps in an atmosphere, keeping values of parameters the new one still has.
+    mutating func setAtmosphere(_ next: EmbeddedFormula?) {
+        let kept = (0..<16).map { atmosphereValue(at: $0) }
+        let sameID = atmosphere?.id == next?.id
+        atmosphere = next
+        atmosphereValues = []
+        guard sameID, let next else { return }
+        for param in next.params where kept.indices.contains(param.index) {
+            setAtmosphereValue(kept[param.index], at: param.index)
+        }
+    }
+    var atmosphereUniforms: AtmosphereEffectUniforms {
+        var fp = FormulaParams()
+        for index in 0..<16 { FormulaCatalog.setParam(&fp, index: index, value: atmosphereValue(at: index)) }
+        var uniforms = AtmosphereEffectUniforms()
+        uniforms.parameters = fp
+        uniforms.mode = atmosphere == nil ? 0 : 2
+        return uniforms
+    }
     func value(at index: Int) -> Float {
         let descriptor = effect?.params.first { $0.index == index }
         let value = parameterValues.indices.contains(index) ? parameterValues[index] : descriptor?.default ?? 0
@@ -75,4 +132,65 @@ enum BundledSurfaceEffects {
         return sqrt(max(color * (ambient + diffuse * (1.0f - ambient)), float3(0.0f)));
     }
     """
+}
+
+/// Starting points for a custom atmosphere.
+enum BundledAtmosphereEffects {
+    static let heightFog = EmbeddedFormula(
+        schemaVersion: 2, kind: .atmosphere, id: "threshold.atmosphere.heightFog", name: "Height Fog",
+        category: "Atmospheres",
+        formulaDescription: "Fog that pools below a height and thins above it, in the fog's tint.",
+        functionStem: "HeightFog",
+        metalSource: """
+        // @param 0 "Height" default=0 min=-3 max=3 step=0.01
+        // @param 1 "Falloff" default=1.5 min=0.1 max=8 step=0.01
+        // @param 2 "Density" default=0.6 min=0 max=2 step=0.01
+        float3 Atmosphere_HeightFog(AtmosphereInput input, FormulaParams fp) {
+            float distance = min(input.distance, 20.0f);
+            // Average height along the ray, sampled at a few points.
+            float amount = 0.0f;
+            for (int i = 1; i <= 6; ++i) {
+                float y = input.rayOrigin.y + input.rayDirection.y * distance * (float(i) / 6.0f);
+                amount += exp(-max(y - fp.params[0], 0.0f) * fp.params[1]);
+            }
+            float fog = 1.0f - exp(-amount / 6.0f * distance * fp.params[2] * 0.25f);
+            float3 tint = max(input.fogColor, float3(0.02f));
+            return mix(input.color, tint * 4.0f, saturate(fog));
+        }
+        """,
+        params: [
+            FormulaParamDescriptor(index: 0, name: "Height", default: 0, min: -3, max: 3, step: 0.01),
+            FormulaParamDescriptor(index: 1, name: "Falloff", default: 1.5, min: 0.1, max: 8, step: 0.01),
+            FormulaParamDescriptor(index: 2, name: "Density", default: 0.6, min: 0, max: 2, step: 0.01),
+        ])
+
+    static let depthTint = EmbeddedFormula(
+        schemaVersion: 2, kind: .atmosphere, id: "threshold.atmosphere.depthTint", name: "Depth Tint",
+        category: "Atmospheres",
+        formulaDescription: "Shifts near surfaces towards one colour and far ones towards another.",
+        functionStem: "DepthTint",
+        metalSource: """
+        // @param 0 "Near Hue" default=0.08 min=0 max=1 step=0.005
+        // @param 1 "Far Hue" default=0.6 min=0 max=1 step=0.005
+        // @param 2 "Depth" default=4 min=0.2 max=20 step=0.05
+        // @param 3 "Amount" default=0.35 min=0 max=1 step=0.01
+        float3 depthTintHue(float h) {
+            return saturate(abs(fmod(h * 6.0f + float3(0.0f, 4.0f, 2.0f), 6.0f) - 3.0f) - 1.0f);
+        }
+        float3 Atmosphere_DepthTint(AtmosphereInput input, FormulaParams fp) {
+            if (!input.hit) return input.color;
+            float t = saturate(input.distance / max(fp.params[2], 0.001f));
+            float3 tint = mix(depthTintHue(fp.params[0]), depthTintHue(fp.params[1]), t);
+            float luma = dot(input.color, float3(0.2126f, 0.7152f, 0.0722f));
+            return mix(input.color, tint * luma * 1.6f, fp.params[3]);
+        }
+        """,
+        params: [
+            FormulaParamDescriptor(index: 0, name: "Near Hue", default: 0.08, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 1, name: "Far Hue", default: 0.6, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 2, name: "Depth", default: 4, min: 0.2, max: 20, step: 0.05),
+            FormulaParamDescriptor(index: 3, name: "Amount", default: 0.35, min: 0, max: 1, step: 0.01),
+        ])
+
+    static let all = [heightFog, depthTint]
 }

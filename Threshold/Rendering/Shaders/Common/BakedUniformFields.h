@@ -66,6 +66,7 @@ static_assert(__builtin_offsetof(Uniforms, boundAmbientStrength) == 1712, "Regen
 static_assert(__builtin_offsetof(Uniforms, modelToBoundSpaceMatrix) == 1728, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(Uniforms, sceneFields) == 1792, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(Uniforms, boundingShapeCenter) == 2064, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, atmosphereEffect) == 2080, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, enabled) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, radius) == 4, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, strength) == 8, "Regenerate baked Uniforms layout");
@@ -170,6 +171,9 @@ static_assert(__builtin_offsetof(SceneFieldParams, scenePrimitives) == 0, "Regen
 static_assert(__builtin_offsetof(SceneFieldParams, scenePrimitiveCount) == 256, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ScenePrimitiveGPU, positionScale) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ScenePrimitiveGPU, dimensionsKind) == 16, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(AtmosphereEffectUniforms, parameters) == 0, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(AtmosphereEffectUniforms, mode) == 176, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(AtmosphereEffectUniforms, _atmospherePad) == 180, "Regenerate baked Uniforms layout");
 
 constant uint FC_UNIFORM_WORD_177 [[function_constant(177)]]; // minDistance
 constant uint FC_UNIFORM_WORD_178 [[function_constant(178)]]; // fractalScale
@@ -539,6 +543,42 @@ constant uint FC_UNIFORM_WORD_640 [[function_constant(640)]]; // sceneFields.sce
 constant uint FC_UNIFORM_WORD_644 [[function_constant(644)]]; // boundingShapeCenter.x
 constant uint FC_UNIFORM_WORD_645 [[function_constant(645)]]; // boundingShapeCenter.y
 constant uint FC_UNIFORM_WORD_646 [[function_constant(646)]]; // boundingShapeCenter.z
+constant uint FC_UNIFORM_WORD_648 [[function_constant(648)]]; // atmosphereEffect.parameters.params[0]
+constant uint FC_UNIFORM_WORD_649 [[function_constant(649)]]; // atmosphereEffect.parameters.params[1]
+constant uint FC_UNIFORM_WORD_650 [[function_constant(650)]]; // atmosphereEffect.parameters.params[2]
+constant uint FC_UNIFORM_WORD_651 [[function_constant(651)]]; // atmosphereEffect.parameters.params[3]
+constant uint FC_UNIFORM_WORD_652 [[function_constant(652)]]; // atmosphereEffect.parameters.params[4]
+constant uint FC_UNIFORM_WORD_653 [[function_constant(653)]]; // atmosphereEffect.parameters.params[5]
+constant uint FC_UNIFORM_WORD_654 [[function_constant(654)]]; // atmosphereEffect.parameters.params[6]
+constant uint FC_UNIFORM_WORD_655 [[function_constant(655)]]; // atmosphereEffect.parameters.params[7]
+constant uint FC_UNIFORM_WORD_656 [[function_constant(656)]]; // atmosphereEffect.parameters.params[8]
+constant uint FC_UNIFORM_WORD_657 [[function_constant(657)]]; // atmosphereEffect.parameters.params[9]
+constant uint FC_UNIFORM_WORD_658 [[function_constant(658)]]; // atmosphereEffect.parameters.params[10]
+constant uint FC_UNIFORM_WORD_659 [[function_constant(659)]]; // atmosphereEffect.parameters.params[11]
+constant uint FC_UNIFORM_WORD_660 [[function_constant(660)]]; // atmosphereEffect.parameters.params[12]
+constant uint FC_UNIFORM_WORD_661 [[function_constant(661)]]; // atmosphereEffect.parameters.params[13]
+constant uint FC_UNIFORM_WORD_662 [[function_constant(662)]]; // atmosphereEffect.parameters.params[14]
+constant uint FC_UNIFORM_WORD_663 [[function_constant(663)]]; // atmosphereEffect.parameters.params[15]
+constant uint FC_UNIFORM_WORD_664 [[function_constant(664)]]; // atmosphereEffect.parameters.rotMatrix1[0].x
+constant uint FC_UNIFORM_WORD_665 [[function_constant(665)]]; // atmosphereEffect.parameters.rotMatrix1[0].y
+constant uint FC_UNIFORM_WORD_666 [[function_constant(666)]]; // atmosphereEffect.parameters.rotMatrix1[0].z
+constant uint FC_UNIFORM_WORD_668 [[function_constant(668)]]; // atmosphereEffect.parameters.rotMatrix1[1].x
+constant uint FC_UNIFORM_WORD_669 [[function_constant(669)]]; // atmosphereEffect.parameters.rotMatrix1[1].y
+constant uint FC_UNIFORM_WORD_670 [[function_constant(670)]]; // atmosphereEffect.parameters.rotMatrix1[1].z
+constant uint FC_UNIFORM_WORD_672 [[function_constant(672)]]; // atmosphereEffect.parameters.rotMatrix1[2].x
+constant uint FC_UNIFORM_WORD_673 [[function_constant(673)]]; // atmosphereEffect.parameters.rotMatrix1[2].y
+constant uint FC_UNIFORM_WORD_674 [[function_constant(674)]]; // atmosphereEffect.parameters.rotMatrix1[2].z
+constant uint FC_UNIFORM_WORD_676 [[function_constant(676)]]; // atmosphereEffect.parameters.rotMatrix2[0].x
+constant uint FC_UNIFORM_WORD_677 [[function_constant(677)]]; // atmosphereEffect.parameters.rotMatrix2[0].y
+constant uint FC_UNIFORM_WORD_678 [[function_constant(678)]]; // atmosphereEffect.parameters.rotMatrix2[0].z
+constant uint FC_UNIFORM_WORD_680 [[function_constant(680)]]; // atmosphereEffect.parameters.rotMatrix2[1].x
+constant uint FC_UNIFORM_WORD_681 [[function_constant(681)]]; // atmosphereEffect.parameters.rotMatrix2[1].y
+constant uint FC_UNIFORM_WORD_682 [[function_constant(682)]]; // atmosphereEffect.parameters.rotMatrix2[1].z
+constant uint FC_UNIFORM_WORD_684 [[function_constant(684)]]; // atmosphereEffect.parameters.rotMatrix2[2].x
+constant uint FC_UNIFORM_WORD_685 [[function_constant(685)]]; // atmosphereEffect.parameters.rotMatrix2[2].y
+constant uint FC_UNIFORM_WORD_686 [[function_constant(686)]]; // atmosphereEffect.parameters.rotMatrix2[2].z
+constant uint FC_UNIFORM_WORD_688 [[function_constant(688)]]; // atmosphereEffect.parameters.rotationFlags
+constant uint FC_UNIFORM_WORD_692 [[function_constant(692)]]; // atmosphereEffect.mode
 
 #define BAKE_WORD(value, type, index) if (is_function_constant_defined(FC_UNIFORM_WORD_##index)) value = as_type<type>(FC_UNIFORM_WORD_##index)
 
@@ -1420,6 +1460,46 @@ FORCE_INLINE float3 bakedUniform_boundingShapeCenter(float3 value) {
     BAKE_WORD(value.x, float, 644);
     BAKE_WORD(value.y, float, 645);
     BAKE_WORD(value.z, float, 646);
+    return value;
+}
+
+FORCE_INLINE AtmosphereEffectUniforms bakedUniform_atmosphereEffect(AtmosphereEffectUniforms value) {
+    BAKE_WORD(value.parameters.params[0], float, 648);
+    BAKE_WORD(value.parameters.params[1], float, 649);
+    BAKE_WORD(value.parameters.params[2], float, 650);
+    BAKE_WORD(value.parameters.params[3], float, 651);
+    BAKE_WORD(value.parameters.params[4], float, 652);
+    BAKE_WORD(value.parameters.params[5], float, 653);
+    BAKE_WORD(value.parameters.params[6], float, 654);
+    BAKE_WORD(value.parameters.params[7], float, 655);
+    BAKE_WORD(value.parameters.params[8], float, 656);
+    BAKE_WORD(value.parameters.params[9], float, 657);
+    BAKE_WORD(value.parameters.params[10], float, 658);
+    BAKE_WORD(value.parameters.params[11], float, 659);
+    BAKE_WORD(value.parameters.params[12], float, 660);
+    BAKE_WORD(value.parameters.params[13], float, 661);
+    BAKE_WORD(value.parameters.params[14], float, 662);
+    BAKE_WORD(value.parameters.params[15], float, 663);
+    BAKE_WORD(value.parameters.rotMatrix1[0].x, float, 664);
+    BAKE_WORD(value.parameters.rotMatrix1[0].y, float, 665);
+    BAKE_WORD(value.parameters.rotMatrix1[0].z, float, 666);
+    BAKE_WORD(value.parameters.rotMatrix1[1].x, float, 668);
+    BAKE_WORD(value.parameters.rotMatrix1[1].y, float, 669);
+    BAKE_WORD(value.parameters.rotMatrix1[1].z, float, 670);
+    BAKE_WORD(value.parameters.rotMatrix1[2].x, float, 672);
+    BAKE_WORD(value.parameters.rotMatrix1[2].y, float, 673);
+    BAKE_WORD(value.parameters.rotMatrix1[2].z, float, 674);
+    BAKE_WORD(value.parameters.rotMatrix2[0].x, float, 676);
+    BAKE_WORD(value.parameters.rotMatrix2[0].y, float, 677);
+    BAKE_WORD(value.parameters.rotMatrix2[0].z, float, 678);
+    BAKE_WORD(value.parameters.rotMatrix2[1].x, float, 680);
+    BAKE_WORD(value.parameters.rotMatrix2[1].y, float, 681);
+    BAKE_WORD(value.parameters.rotMatrix2[1].z, float, 682);
+    BAKE_WORD(value.parameters.rotMatrix2[2].x, float, 684);
+    BAKE_WORD(value.parameters.rotMatrix2[2].y, float, 685);
+    BAKE_WORD(value.parameters.rotMatrix2[2].z, float, 686);
+    BAKE_WORD(value.parameters.rotationFlags, uint, 688);
+    BAKE_WORD(value.mode, int, 692);
     return value;
 }
 
