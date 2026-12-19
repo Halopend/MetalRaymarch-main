@@ -917,11 +917,7 @@ enum MacBenchmarkHarness {
         // renders until it lands. Without this wait a launch measured (and
         // captured) whichever pipeline happened to be live, so identical builds
         // reported two different step counts, GPU times and PNGs.
-        // THRESHOLD_BENCHMARK_SPECIALIZE_TIMEOUT (seconds, default 120): the
-        // warp-codegen experiment's runtime source compile can take minutes.
-        let specializeTimeout = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_SPECIALIZE_TIMEOUT"]
-            .flatMap(Double.init) ?? 120
-        let specializedDeadline = CACurrentMediaTime() + specializeTimeout
+        let specializedDeadline = CACurrentMediaTime() + 120
         let waitForLiterals = job.waitLiterals
             && !ViewportRenderer.benchSkipsConstant("parameterLiterals")
             && settings.qualityConfig.bakeStableShaderParameters
