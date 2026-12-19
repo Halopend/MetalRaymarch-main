@@ -312,8 +312,8 @@ extension ContentView {
                         .font(.subheadline)
                 }
                 .tint(.orange)
-                .help("The February 2026 look: its shading, 3-colour palette, fog, glow and grading. Turn on any of them on their own below.")
-                ForEach(ClassicStyles.each, id: \.style.rawValue) { entry in
+                .help("The February 2026 look: its shading (the Classic surface), 3-colour palette, fog, glow and grading. Turn on the others on their own below.")
+                ForEach(ClassicStyles.each.filter { $0.style != .shading }, id: \.style.rawValue) { entry in
                     Toggle(isOn: Binding(
                         get: { cache.color.classicStyles.contains(entry.style) },
                         set: { on in
@@ -329,7 +329,7 @@ extension ContentView {
                     .tint(.orange)
                     .padding(.leading, 24)
                 }
-                Text("Each style replaces today's version of that step. While Shading is on, gradient stops, ambient fill and tonemap are not used.")
+                Text("Each style replaces today's version of that step. Classic shading is chosen with the other surfaces, in Effects › Surface.")
                     .font(.caption2).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
