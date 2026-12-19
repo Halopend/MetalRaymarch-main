@@ -674,6 +674,11 @@ final class ViewportRenderer {
     private let uniformBuffers: [MTLBuffer]
     private let blitSpecializer = BlitParameterSpecializer(.mono)
     private let tapConvolutionFilter = ConvolutionTapFilter(.mono)
+    /// One tap filter per Post Processing layer, so layers with different
+    /// kernels don't rebuild each other's tap lists every frame.
+    private var stackTapFilters: [ConvolutionTapFilter] = []
+    /// Ping-pong targets between Post Processing layers.
+    private var stackTextures: [MTLTexture] = []
     private let edgeAntialiasPipeline = PostPassPipeline(fragment: "edgeAntialiasFragment")
     /// Where the scene is drawn when the low-resolution image is antialiased
     /// before the scaler reads it.
@@ -1453,8 +1458,11 @@ final class ViewportRenderer {
 
         // Convolution and centered edge samples need a readable source; other native frames draw directly.
         let convolutionEffect = sceneFrame.settings.convolutionEffect
+        // Two or more Post Processing layers: one pass each, after the scene.
+        let filterStack = sceneFrame.settings.usesFilterStack ? sceneFrame.settings.filterLayers : []
         let needsOutputFilter = blitPipelineState != nil
-            && (resolved(convolutionEffect).isActive || sceneFrame.settings.colorSchemeParams.edgeDetectionEnabled != 0)
+            && (!filterStack.isEmpty || resolved(convolutionEffect).isActive
+                || sceneFrame.settings.colorSchemeParams.edgeDetectionEnabled != 0)
         let blitDestination = drawable.texture
 
         // The direct (native-resolution) path renders straight into the drawable
@@ -1513,7 +1521,7 @@ final class ViewportRenderer {
         // filter's offsets are already measured in.
         let outputUpscaleFactor: Float = (temporalPass != nil || spatialPass != nil)
             ? 1 / max(resolutionScale, 0.01) : 1
-        let tapConvolution = needsOutputFilter
+        let tapConvolution = needsOutputFilter && filterStack.isEmpty
             ? tapConvolutionFilter.prepare(convolutionEffect, device: device,
                                            format: blitDestination.pixelFormat,
                                            upscaleFactor: outputUpscaleFactor)
@@ -1528,7 +1536,8 @@ final class ViewportRenderer {
             frame: sceneFrame,
             jitterPixels: jitterPixels,
             deferEdgeDetection: directPassDescriptor == nil,
-            resolveUsesTaps: tapConvolution != nil
+            resolveUsesTaps: tapConvolution != nil,
+            omitsSceneEdge: !filterStack.isEmpty
         )
 
         let selectedBlit = (temporalPass != nil || spatialPass != nil || needsOutputFilter)
@@ -1705,18 +1714,12 @@ final class ViewportRenderer {
                                     forceReset: !wasTemporalActive)
 
             // 4. Blit the upscaled output to the drawable.
-            let blitDescriptor = MTLRenderPassDescriptor()
-            blitDescriptor.colorAttachments[0].texture = blitDestination
-            blitDescriptor.colorAttachments[0].loadAction = .dontCare
-            blitDescriptor.colorAttachments[0].storeAction = .store
-            guard let blitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: blitDescriptor) else {
+            guard encodeResolve(commandBuffer: commandBuffer, source: temporalPass.output, destination: blitDestination,
+                                selected: selectedBlit, params: &blitParams, taps: tapConvolution,
+                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor) else {
                 commandBuffer.commit()
                 return
             }
-            bindResolve(blitEncoder, source: temporalPass.output, selected: selectedBlit,
-                        params: &blitParams, taps: tapConvolution)
-            blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            blitEncoder.endEncoding()
 
             wasTemporalActive = true
         } else if let spatialPass, let selectedBlit {
@@ -1737,18 +1740,12 @@ final class ViewportRenderer {
             }
 
             // 3. Blit the upscaled output to the drawable.
-            let blitDescriptor = MTLRenderPassDescriptor()
-            blitDescriptor.colorAttachments[0].texture = blitDestination
-            blitDescriptor.colorAttachments[0].loadAction = .dontCare
-            blitDescriptor.colorAttachments[0].storeAction = .store
-            guard let blitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: blitDescriptor) else {
+            guard encodeResolve(commandBuffer: commandBuffer, source: spatialPass.output, destination: blitDestination,
+                                selected: selectedBlit, params: &blitParams, taps: tapConvolution,
+                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor) else {
                 commandBuffer.commit()
                 return
             }
-            bindResolve(blitEncoder, source: spatialPass.output, selected: selectedBlit,
-                        params: &blitParams, taps: tapConvolution)
-            blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            blitEncoder.endEncoding()
 
             wasTemporalActive = false
         } else if needsOutputFilter, let selectedBlit,
@@ -1762,18 +1759,12 @@ final class ViewportRenderer {
             }
 
             // Blit the raymarch output through the output filters to the drawable.
-            let blitDescriptor = MTLRenderPassDescriptor()
-            blitDescriptor.colorAttachments[0].texture = blitDestination
-            blitDescriptor.colorAttachments[0].loadAction = .dontCare
-            blitDescriptor.colorAttachments[0].storeAction = .store
-            guard let blitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: blitDescriptor) else {
+            guard encodeResolve(commandBuffer: commandBuffer, source: sourceTexture, destination: blitDestination,
+                                selected: selectedBlit, params: &blitParams, taps: tapConvolution,
+                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor) else {
                 commandBuffer.commit()
                 return
             }
-            bindResolve(blitEncoder, source: sourceTexture, selected: selectedBlit,
-                        params: &blitParams, taps: tapConvolution)
-            blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            blitEncoder.endEncoding()
 
             wasTemporalActive = false
         } else if let directPassDescriptor {
@@ -2371,6 +2362,82 @@ final class ViewportRenderer {
         return true
     }
 
+    /// Lands `source` in `destination`. With no layer stack this is one pass:
+    /// the blit (upscale landing, edge and compact kernel) or the tap-list
+    /// convolution. With a stack each layer is its own pass, reading the last
+    /// one's result; the first also lands the upscale.
+    private func encodeResolve(commandBuffer: MTLCommandBuffer, source: MTLTexture,
+                               destination: MTLTexture,
+                               selected: BlitParameterSpecializer.Selection,
+                               params: inout ViewportBlitParams,
+                               taps: ConvolutionTapFilter.Prepared?,
+                               filterStack: [PostFilterLayer],
+                               upscaleFactor: Float) -> Bool {
+        func pass(to target: MTLTexture, _ bind: (MTLRenderCommandEncoder) -> Void) -> Bool {
+            let descriptor = MTLRenderPassDescriptor()
+            descriptor.colorAttachments[0].texture = target
+            descriptor.colorAttachments[0].loadAction = .dontCare
+            descriptor.colorAttachments[0].storeAction = .store
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return false }
+            bind(encoder)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+            return true
+        }
+        guard !filterStack.isEmpty, let generic = blitPipelineState,
+              let temporaries = filterStackTextures(matching: destination) else {
+            return pass(to: destination) { encoder in
+                bindResolve(encoder, source: source, selected: selected, params: &params, taps: taps)
+            }
+        }
+        while stackTapFilters.count < filterStack.count { stackTapFilters.append(ConvolutionTapFilter(.mono)) }
+        var input = source
+        for (index, layer) in filterStack.enumerated() {
+            let target = index == filterStack.count - 1 ? destination : temporaries[index % 2]
+            var layerParams = ViewportBlitParams.layer(layer)
+            var layerTaps: ConvolutionTapFilter.Prepared?
+            if let convolution = layer.convolution, convolution.usesTapList {
+                // Nil while the tap pipeline compiles: that frame passes the
+                // image through unchanged for this layer.
+                layerTaps = stackTapFilters[index].prepare(convolution, device: device,
+                                                           format: destination.pixelFormat,
+                                                           upscaleFactor: upscaleFactor)
+                if layerTaps == nil { layerParams = ViewportBlitParams() }
+            }
+            let layerInput = input
+            guard pass(to: target, { encoder in
+                bindResolve(encoder, source: layerInput,
+                            selected: .init(pipeline: generic, readsParameters: true),
+                            params: &layerParams, taps: layerTaps)
+            }) else { return false }
+            input = target
+        }
+        return true
+    }
+
+    /// Two drawable-sized targets the layer stack alternates between.
+    private func filterStackTextures(matching destination: MTLTexture) -> [MTLTexture]? {
+        if stackTextures.count == 2, stackTextures.allSatisfy({
+            $0.width == destination.width && $0.height == destination.height
+                && $0.pixelFormat == destination.pixelFormat
+        }) {
+            return stackTextures
+        }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: destination.pixelFormat, width: destination.width,
+            height: destination.height, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        let textures = (0..<2).compactMap { index -> MTLTexture? in
+            let texture = device.makeTexture(descriptor: descriptor)
+            texture?.label = "Threshold Filter Layer \(index)"
+            return texture
+        }
+        guard textures.count == 2 else { return nil }
+        stackTextures = textures
+        return textures
+    }
+
     /// Binds the resolve that lands `source` in the drawable: the tap-list
     /// convolution when the kernel needs it, otherwise the blit and its
     /// parameters.
@@ -2423,7 +2490,8 @@ final class ViewportRenderer {
                                frame: EvaluatedSceneFrame,
                                jitterPixels: SIMD2<Float> = .zero,
                                deferEdgeDetection: Bool = false,
-                               resolveUsesTaps: Bool = false) -> ViewportBlitParams {
+                               resolveUsesTaps: Bool = false,
+                               omitsSceneEdge: Bool = false) -> ViewportBlitParams {
         let now = CACurrentMediaTime()
         let framePacing = framePacingTracker.withLock { $0.snapshot(at: now) }
         uiUpdateCoordinator.scheduleUIUpdate(fps: framePacing.fps,
@@ -2468,6 +2536,10 @@ final class ViewportRenderer {
             blitParams.edgeAA = snapshot.edgeDetectionEffect.antiAliasing
             // Do not burn the synthetic outline into MetalFX color/history.
             // The existing full-resolution blit pass applies it after upscale.
+            uniforms.colorScheme = ViewportBlitParams.omittingEdge(uniforms.colorScheme)
+        }
+        if omitsSceneEdge {
+            // A layer stack draws its outlines in its own passes.
             uniforms.colorScheme = ViewportBlitParams.omittingEdge(uniforms.colorScheme)
         }
         let pointer = buffer.contents().bindMemory(to: UniformsArray.self, capacity: 1)

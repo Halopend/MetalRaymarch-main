@@ -54,3 +54,28 @@ struct ViewportBlitParams {
         kernel6.x = padded[24]
     }
 }
+
+extension ViewportBlitParams {
+    /// The blit parameters for one Post Processing layer drawn as its own
+    /// pass. Kernels the fixed parameters can't hold (larger than 5×5,
+    /// brightest/darkest, Difference of Gaussians) use the tap-list pass
+    /// instead, so they leave these empty.
+    static func layer(_ layer: PostFilterLayer) -> ViewportBlitParams {
+        var params = ViewportBlitParams()
+        switch layer.filter {
+        case .edgeDetection(let effect):
+            guard effect.isActive else { break }
+            params.edge = SIMD4(Float(max(1, min(3, effect.windowRadius))) * effect.sampleSpacing,
+                                effect.strength, effect.threshold, effect.softness)
+            params.convolution.w = effect.smoothing
+            params.edgeAA = effect.antiAliasing
+        case .convolution(let effect):
+            guard effect.isActive, !effect.usesTapList else { break }
+            let kernel = effect.parsedKernel
+            guard kernel.isValid else { break }
+            params.convolution = SIMD4(1, effect.strength, Float(kernel.size), 0)
+            params.setKernel(effect.resolvedWeights)
+        }
+        return params
+    }
+}
