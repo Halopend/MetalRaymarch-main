@@ -35,7 +35,7 @@ Choose the packaging that matches the thing you want to share:
 
 | File | Use it when | Formula placement |
 | --- | --- | --- |
-| `.threshfx` | You want to share a formula for reuse in several scenes. | `{ "version": 1, "formula": { ... } }` |
+| `.threshfx` | You want to share a formula or effect for reuse in several scenes. | `{ "threshfx": 2, "effect": { ... } }` (see [The `.threshfx` file](#the-threshfx-file)) |
 | `.thresh` | You want to share a finished composition. | The normal scene data has an `embeddedFormula` property. |
 
 A scene with an embedded formula retains its portable scene state—camera,
@@ -67,11 +67,47 @@ a formula or edit the active one. The editor parses parameter
 comments immediately and compiles on a short debounce; if a new compile fails,
 the last good shader remains rendered.
 
+## The `.threshfx` file
+
+Every save writes format 2. One number versions the file, and nothing is left
+for the reader to infer:
+
+```jsonc
+{
+  "threshfx": 2,
+  "effect": {
+    "kind": "surface",            // required: fractal, spaceWarp or surface
+    "id": "user.surface.matte",
+    "name": "Matte",
+    "entry": "Surface_Matte",     // the function the renderer calls
+    "source": "// @param 0 \"Ambient Fill\" default=0.16 min=0 max=1 step=0.01\n…"
+  }
+}
+```
+
+- `entry` is the function's whole name: `DE_<stem>` for a fractal (its lean
+  twin `DE_<stem>_Dist` is implied), `sceneDE` for a scene function,
+  `Surface_<stem>` for a surface, `customSpaceWarp` for a space warp (whose
+  stem, part of the effect's identity, is stored as `stem`).
+- Parameters are written once. A source that declares them with `// @param`
+  lines has no `params` array; a source without those lines keeps the array.
+- `abi` is the entry points' signature (1, 2, or 3 for a scene function) and
+  sits beside `dependencies`, `polarRotation`, `marchProfile`,
+  `geometryBindings` and `sceneFunction`. `implicitHelpers: true` marks a
+  formula written before dependencies were declared; it still sees every
+  bundled helper.
+
+Version-1 files (`{ "version": 1, "formula": { "schemaVersion": …,
+"functionStem": …, "metalSource": … } }`) still open, and a formula's source
+hash is the same whichever version it was read from. App versions before
+format 2 cannot open format-2 files. Scenes (`.thresh`) still embed the
+version-1 `embeddedFormula` object.
+
 ## What an embedded formula looks like
 
 The following is the relevant fragment inside a `.thresh`; it is not a
-complete scene document. A standalone `.threshfx` places the same object under a
-top-level `formula` key and adds `"version": 1`.
+complete scene document. A standalone `.threshfx` file uses the shorter
+version-2 layout described in [The `.threshfx` file](#the-threshfx-file).
 
 ```jsonc
 {

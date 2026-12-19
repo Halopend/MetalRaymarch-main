@@ -84,6 +84,7 @@
 		A1B2C3D4E5F6000000000005 /* UniformsBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000022 /* UniformsBuilder.swift */; };
 		A1B2C3D4E5F60718293A4B01 /* ParameterRangeOverrides.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B00 /* ParameterRangeOverrides.swift */; };
 		A1B2C3D4E5F60718293A4B02 /* ParameterRangeOverrides.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B00 /* ParameterRangeOverrides.swift */; };
+		A1FDED3CB0B4EAB304DC5B8E /* FormulaSourcePragmas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1686699D40B605C263B9BFF5 /* FormulaSourcePragmas.swift */; };
 		A2DE4D640BCEBEE8E04E7BA9 /* ParameterTargetID.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D7A3D65630F4A3C1CADC20B /* ParameterTargetID.swift */; };
 		A49EED5D47CFEEEC9B2D0D66 /* SafetyBubbleConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 592A3385CBE68CE5E0CE2736 /* SafetyBubbleConfig.swift */; };
 		A6C001000000000000000001 /* Threshold/Parameters/RenderParameterCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6C001000000000000000003 /* Threshold/Parameters/RenderParameterCatalog.swift */; };
@@ -113,6 +114,7 @@
 		F77351A72ACFDB0DE1919E14 /* LightingTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E7522477BCD8B767E1FEAD /* LightingTypes.swift */; };
 		F78F895497B34B17AE8C7DBC /* HandAttractionConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C5C7E2D7B294CB5BAC955F4 /* HandAttractionConfig.swift */; };
 		F88BA773C7D8F0471D54B19D /* ThresholdQLThumbnail.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8BC439643071C561249FAE99 /* ThresholdQLThumbnail.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		FA7EC9FD6A5A52B69BBB1FD3 /* FormulaSourcePragmas.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC5B94DB3B93DE5419E3EFD0 /* FormulaSourcePragmas.swift */; };
 		FCE029F5DBCF2DF1E35858EF /* AudioReactiveConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9824E07E16D25804B68E737E /* AudioReactiveConfig.swift */; };
 		FF839A449C97E5F4B0C2E334 /* FractalModelType.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDAC6A707202A0F62AF31B93 /* FractalModelType.swift */; };
 /* End PBXBuildFile section */
@@ -192,6 +194,7 @@
 		0E6BB73C659675040DDD03FF /* DisplayConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DisplayConfig.swift; path = Threshold/Parameters/Config/DisplayConfig.swift; sourceTree = SOURCE_ROOT; };
 		11AA65335B2C07FEACA59B69 /* ThresholdQLPreview.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ThresholdQLPreview.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		13E0E291C71A2ACF08D9B125 /* MenuToggleGestureMode.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MenuToggleGestureMode.swift; path = Threshold/Gestures/MenuToggleGestureMode.swift; sourceTree = SOURCE_ROOT; };
+		1686699D40B605C263B9BFF5 /* FormulaSourcePragmas.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FormulaSourcePragmas.swift; path = Threshold/Formulas/FormulaSourcePragmas.swift; sourceTree = SOURCE_ROOT; };
 		1D7A3D65630F4A3C1CADC20B /* ParameterTargetID.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ParameterTargetID.swift; path = Threshold/Parameters/ParameterTargetID.swift; sourceTree = SOURCE_ROOT; };
 		2120938DEF53F1E5EBDA1AEA /* RenderSettingsSnapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RenderSettingsSnapshot.swift; path = Threshold/Parameters/RenderSettingsSnapshot.swift; sourceTree = SOURCE_ROOT; };
 		267AB8DEF708B1DC20911B9C /* EmbeddedMetalSources.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EmbeddedMetalSources.swift; sourceTree = DERIVED_FILE_DIR; };
@@ -253,6 +256,7 @@
 		A9DF786ED3BC98E2F232D550 /* FingerGestureAction.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FingerGestureAction.swift; path = Threshold/Gestures/FingerGestureAction.swift; sourceTree = SOURCE_ROOT; };
 		AAF26029304E8AB831E2E084 /* SpaceWarpStackSimplifier.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SpaceWarpStackSimplifier.swift; path = Threshold/Parameters/SpaceWarpStackSimplifier.swift; sourceTree = SOURCE_ROOT; };
 		ABC56D69621A6FD46E6C8123 /* ThresholdPreviewRender.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ThresholdPreviewRender.swift; path = ThresholdQuickLook/Shared/ThresholdPreviewRender.swift; sourceTree = SOURCE_ROOT; };
+		AC5B94DB3B93DE5419E3EFD0 /* FormulaSourcePragmas.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FormulaSourcePragmas.swift; path = Threshold/Formulas/FormulaSourcePragmas.swift; sourceTree = SOURCE_ROOT; };
 		B0DB4C6D494E5C05AAEC692A /* QualityConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QualityConfig.swift; path = Threshold/Parameters/Config/QualityConfig.swift; sourceTree = SOURCE_ROOT; };
 		B1131A122AD8E8C61F00CF65 /* PreviewViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PreviewViewController.swift; path = ThresholdQuickLook/Preview/PreviewViewController.swift; sourceTree = SOURCE_ROOT; };
 		B23058DDF8CF172DE8816027 /* HeadlessRenderer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HeadlessRenderer.swift; path = ThresholdQuickLook/Shared/HeadlessRenderer.swift; sourceTree = SOURCE_ROOT; };
@@ -450,6 +454,7 @@
 				4C4C2711EDD0ADF31E98102F /* GradientColorSystem.swift */,
 				5B0B6169B9B8A1360E944DC7 /* QualityPreset.swift */,
 				E545B25635280FB3482A5087 /* EmbeddedFormula.swift */,
+				1686699D40B605C263B9BFF5 /* FormulaSourcePragmas.swift */,
 				8C5071304A573C4CD0927CB1 /* AudioReactiveConfig.swift */,
 				8CF999AB55321EF1A29B2E81 /* ColorConfig.swift */,
 				CC2F260C2CC12A247CE2D6A2 /* DisplayConfig.swift */,
@@ -512,6 +517,7 @@
 				5452116D4975BC87388B1C02 /* GradientColorSystem.swift */,
 				9B5411800B6D0D91693D68E1 /* QualityPreset.swift */,
 				82382DEE190B80E008CB478A /* EmbeddedFormula.swift */,
+				AC5B94DB3B93DE5419E3EFD0 /* FormulaSourcePragmas.swift */,
 				9824E07E16D25804B68E737E /* AudioReactiveConfig.swift */,
 				A7C77DE10DC1B71A0E493B68 /* ColorConfig.swift */,
 				0E6BB73C659675040DDD03FF /* DisplayConfig.swift */,
@@ -1009,6 +1015,7 @@
 				5D184D4FF06420DC33FC962B /* GradientColorSystem.swift in Sources */,
 				E79882988E5316F7F61F910B /* QualityPreset.swift in Sources */,
 				4A877657E95AE14A71970EA1 /* EmbeddedFormula.swift in Sources */,
+				FA7EC9FD6A5A52B69BBB1FD3 /* FormulaSourcePragmas.swift in Sources */,
 				FCE029F5DBCF2DF1E35858EF /* AudioReactiveConfig.swift in Sources */,
 				49BC12B5450C58391BAE94F0 /* ColorConfig.swift in Sources */,
 				7F879C27C7EA06C8218D36C1 /* DisplayConfig.swift in Sources */,
@@ -1094,6 +1101,7 @@
 				C1F735C7CF3E52333F476B7B /* GradientColorSystem.swift in Sources */,
 				43FA8D042392D8E6EE3CCFA8 /* QualityPreset.swift in Sources */,
 				B42B9A0364377B46F0BB7B3E /* EmbeddedFormula.swift in Sources */,
+				A1FDED3CB0B4EAB304DC5B8E /* FormulaSourcePragmas.swift in Sources */,
 				12F0366CA391F2B1BB85989A /* AudioReactiveConfig.swift in Sources */,
 				96D8C7C1BB7F302AE4AD8BC6 /* ColorConfig.swift in Sources */,
 				19B79F332D334628ECF85242 /* DisplayConfig.swift in Sources */,

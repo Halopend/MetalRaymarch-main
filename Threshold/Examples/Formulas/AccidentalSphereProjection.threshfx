@@ -1,66 +1,16 @@
 {
-  "formula": {
-    "author": "Threshold (After-Sphere reconstruction)",
-    "category": "Mandelbox",
-    "defaultColorIterations": 9,
-    "defaultIterations": 9,
-    "description": "Recreation of the After-Sphere look, verified against the era build in the Vision Pro simulator: the geometry fold loop ran zero iterations (an undefined function constant in the fallback pipeline) while the distance normalization and orbit-trap coloring kept the full iteration count, so a pure sphere is painted with full-depth Mandelbox coloring. Raise Geometry Folds to grow folded sphere worlds. Source: git tag archive/After-Sphere.",
-    "functionStem": "AccidentalSphereProjection",
-    "id": "com.puppypower.threshold.embedded.accidentalSphereProjection",
-    "kind": "fractal",
-    "metalSource": "// ===== Accidental Sphere Projection (Mandelbox) =====\n// Recreation of the lost After-Sphere look (archive tag archive/After-Sphere, commits\n// f50fe1f9 + f58cc5ea). Verified 2026-12-19 by\n// running the era build in the Vision Pro simulator: whenever the requested pipeline\n// was not cached (dynamic quality moved Max Steps to an uncached value), the renderer\n// fell back to a pipeline built with NO function constants. Map() looped\n// `i < FC_FRACTAL_ITERATIONS`, which reads 0 when undefined, so geometry ran ZERO folds:\n//   d = length(pos) - |scale - 1| - |scale|^(1 - iterations)      (a pure sphere)\n// while orbit-trap coloring still folded to the full runtime iteration count and\n// painted Mandelbox detail onto that sphere. Cached pipelines rendered the normal\n// Mandelbox, hence the sphere/fractal flicker.\n//\n// This DE bakes the mismatch in structurally so it never flickers:\n//   - geometry runs exactly \"Geometry Folds\" iterations (era: 0), independent of the\n//     scene iteration count;\n//   - the distance is normalized as if \"Norm Iterations\" folds had run (era: the full\n//     count, which makes the subtracted pow term nearly vanish);\n//   - the orbit variant keeps folding to the scene iteration count, so orbit traps\n//     project full-depth Mandelbox coloring onto the sphere surface;\n//   - the era fold multiplied by Scale / Min Distance (era minRad2, default 0.8117)\n//     while the sphere radius used the raw Scale. \"Min Distance\" = 1 removes that.\n// Era values (default state of the era build): Scale 2.80, Fold Limit 1.165,\n// Sphere Radius 0.05 (Min R^2 0.0025), Min Distance 0.8118, 9 iterations.\n//\n// @param 0 \"Scale\" default=2.8 min=-4.0 max=6.0 step=0.01\n// @param 1 \"Fold Limit\" default=1.165 min=0.05 max=20.0 step=0.01\n// @param 2 \"Min R2\" default=0.0025 min=0.0001 max=4.0 step=0.0001\n// @param 3 \"Geometry Folds\" default=0 min=0 max=32 step=1\n// @param 4 \"Norm Iterations\" default=9 min=1 max=64 step=1\n// @param 5 \"Min Distance\" default=0.8118 min=0.05 max=20.0 step=0.01\n\nFORCE_INLINE float DE_AccidentalSphereProjection(float3 pos, FormulaParams fp, float3x3 rot,\n                                  int iterations, int colorIterations,\n                                  thread OrbitData& orbit) {\n    float scale = clamp(fp.params[0], -6.0f, 6.0f);\n    float limit = max(fp.params[1], 0.05f);\n    float minR2 = clamp(fp.params[2], 1e-4f, 4.0f);\n    int geomFolds = clamp(int(round(fp.params[3])), 0, 64);\n    int normIters = clamp(int(round(fp.params[4])), 1, 64);\n    // Era fold multiplier: Scale / minRad2 (the sphere radius keeps the raw Scale).\n    float foldScale = scale / max(fp.params[5] > 0.0f ? fp.params[5] : 1.0f, 0.01f);\n    bool hasRotation = hasRot1Precomputed(fp);\n\n    float invMinR2 = 1.0f / minR2;\n    float4 p = float4(pos, 1.0f);\n    float4 p0 = p;\n\n    // Geometry snapshot after geomFolds folds (geomFolds == 0 -> the raw sphere, the era look).\n    float3 geomP = p.xyz;\n    float geomW = p.w;\n\n    float trap = 1e20f;\n    int trapIter = 0;\n    float3 trapPos = pos;\n\n    int totalIters = max(geomFolds, clamp(iterations, 0, 64));\n    int i = 0;\n    for (; i < totalIters; ++i) {\n        if (hasRotation) p.xyz = rot * p.xyz;\n        // Era-exact Mandelbox iteration (MAP_ITERATION_BASIC on branch After-Sphere):\n        p.xyz = fma(clamp(p.xyz, -limit, limit), float3(2.0f), -p.xyz);\n        float r2 = dot(p.xyz, p.xyz);\n        UpdateTrapMinR2(trap, trapIter, trapPos, r2, i, colorIterations, p.xyz);\n        float t = clamp(1.0f / max(r2, minR2), 1.0f, invMinR2);\n        p *= t;\n        p = fma(p, float4(foldScale, foldScale, foldScale, abs(foldScale)), p0);\n        if (i + 1 == geomFolds) { geomP = p.xyz; geomW = p.w; }\n    }\n\n    orbit.trap = trap;\n    orbit.trapIteration = trapIter;\n    orbit.trapPosition = trapPos;\n    orbit.finalP = p.xyz;\n    orbit.iterationsUsed = i;\n\n    // The structural mismatch: distance from the under-folded snapshot, normalized as\n    // if normIters folds had run.\n    float d = (length(geomP) - abs(scale - 1.0f)) / max(geomW, 1e-6f);\n    return d - powr(max(abs(scale), 1e-4f), 1.0f - float(normIters));\n}\n\nFORCE_INLINE float DE_AccidentalSphereProjection_Dist(float3 pos, FormulaParams fp, float3x3 rot, int iterations) {\n    float scale = clamp(fp.params[0], -6.0f, 6.0f);\n    float limit = max(fp.params[1], 0.05f);\n    float minR2 = clamp(fp.params[2], 1e-4f, 4.0f);\n    int geomFolds = clamp(int(round(fp.params[3])), 0, 64);\n    int normIters = clamp(int(round(fp.params[4])), 1, 64);\n    // Era fold multiplier: Scale / minRad2 (the sphere radius keeps the raw Scale).\n    float foldScale = scale / max(fp.params[5] > 0.0f ? fp.params[5] : 1.0f, 0.01f);\n    bool hasRotation = hasRot1Precomputed(fp);\n\n    float invMinR2 = 1.0f / minR2;\n    float4 p = float4(pos, 1.0f);\n    float4 p0 = p;\n\n    // Geometry deliberately ignores the runtime iteration count: the era bug ran the\n    // fold loop zero times (undefined function constant) while shading ran full depth.\n    for (int i = 0; i < geomFolds; ++i) {\n        if (hasRotation) p.xyz = rot * p.xyz;\n        p.xyz = fma(clamp(p.xyz, -limit, limit), float3(2.0f), -p.xyz);\n        float r2 = dot(p.xyz, p.xyz);\n        float t = clamp(1.0f / max(r2, minR2), 1.0f, invMinR2);\n        p *= t;\n        p = fma(p, float4(foldScale, foldScale, foldScale, abs(foldScale)), p0);\n    }\n\n    float d = (length(p.xyz) - abs(scale - 1.0f)) / max(p.w, 1e-6f);\n    return d - powr(max(abs(scale), 1e-4f), 1.0f - float(normIters));\n}\n",
-    "name": "Accidental Sphere Projection",
-    "params": [
-      {
-        "default": 2.8,
-        "index": 0,
-        "max": 6.0,
-        "min": -4.0,
-        "name": "Scale",
-        "step": 0.01
-      },
-      {
-        "default": 1.165,
-        "index": 1,
-        "max": 20.0,
-        "min": 0.05,
-        "name": "Fold Limit",
-        "step": 0.01
-      },
-      {
-        "default": 0.0025,
-        "index": 2,
-        "max": 4.0,
-        "min": 0.0001,
-        "name": "Min R2",
-        "step": 0.0001
-      },
-      {
-        "default": 0.0,
-        "index": 3,
-        "max": 32.0,
-        "min": 0.0,
-        "name": "Geometry Folds",
-        "step": 1.0
-      },
-      {
-        "default": 9.0,
-        "index": 4,
-        "max": 64.0,
-        "min": 1.0,
-        "name": "Norm Iterations",
-        "step": 1.0
-      },
-      {
-        "default": 0.8118,
-        "index": 5,
-        "max": 20.0,
-        "min": 0.05,
-        "name": "Min Distance",
-        "step": 0.01
-      }
-    ],
-    "schemaVersion": 1
+  "effect" : {
+    "author" : "Threshold (After-Sphere reconstruction)",
+    "category" : "Mandelbox",
+    "defaultColorIterations" : 9,
+    "defaultIterations" : 9,
+    "description" : "Recreation of the After-Sphere look, verified against the era build in the Vision Pro simulator: the geometry fold loop ran zero iterations (an undefined function constant in the fallback pipeline) while the distance normalization and orbit-trap coloring kept the full iteration count, so a pure sphere is painted with full-depth Mandelbox coloring. Raise Geometry Folds to grow folded sphere worlds. Source: git tag archive/After-Sphere.",
+    "entry" : "DE_AccidentalSphereProjection",
+    "id" : "com.puppypower.threshold.embedded.accidentalSphereProjection",
+    "implicitHelpers" : true,
+    "kind" : "fractal",
+    "name" : "Accidental Sphere Projection",
+    "source" : "// ===== Accidental Sphere Projection (Mandelbox) =====\n// Recreation of the lost After-Sphere look (archive tag archive/After-Sphere, commits\n// f50fe1f9 + f58cc5ea). Verified 2026-12-19 by\n// running the era build in the Vision Pro simulator: whenever the requested pipeline\n// was not cached (dynamic quality moved Max Steps to an uncached value), the renderer\n// fell back to a pipeline built with NO function constants. Map() looped\n// `i < FC_FRACTAL_ITERATIONS`, which reads 0 when undefined, so geometry ran ZERO folds:\n//   d = length(pos) - |scale - 1| - |scale|^(1 - iterations)      (a pure sphere)\n// while orbit-trap coloring still folded to the full runtime iteration count and\n// painted Mandelbox detail onto that sphere. Cached pipelines rendered the normal\n// Mandelbox, hence the sphere/fractal flicker.\n//\n// This DE bakes the mismatch in structurally so it never flickers:\n//   - geometry runs exactly \"Geometry Folds\" iterations (era: 0), independent of the\n//     scene iteration count;\n//   - the distance is normalized as if \"Norm Iterations\" folds had run (era: the full\n//     count, which makes the subtracted pow term nearly vanish);\n//   - the orbit variant keeps folding to the scene iteration count, so orbit traps\n//     project full-depth Mandelbox coloring onto the sphere surface;\n//   - the era fold multiplied by Scale / Min Distance (era minRad2, default 0.8117)\n//     while the sphere radius used the raw Scale. \"Min Distance\" = 1 removes that.\n// Era values (default state of the era build): Scale 2.80, Fold Limit 1.165,\n// Sphere Radius 0.05 (Min R^2 0.0025), Min Distance 0.8118, 9 iterations.\n//\n// @param 0 \"Scale\" default=2.8 min=-4.0 max=6.0 step=0.01\n// @param 1 \"Fold Limit\" default=1.165 min=0.05 max=20.0 step=0.01\n// @param 2 \"Min R2\" default=0.0025 min=0.0001 max=4.0 step=0.0001\n// @param 3 \"Geometry Folds\" default=0 min=0 max=32 step=1\n// @param 4 \"Norm Iterations\" default=9 min=1 max=64 step=1\n// @param 5 \"Min Distance\" default=0.8118 min=0.05 max=20.0 step=0.01\n\nFORCE_INLINE float DE_AccidentalSphereProjection(float3 pos, FormulaParams fp, float3x3 rot,\n                                  int iterations, int colorIterations,\n                                  thread OrbitData& orbit) {\n    float scale = clamp(fp.params[0], -6.0f, 6.0f);\n    float limit = max(fp.params[1], 0.05f);\n    float minR2 = clamp(fp.params[2], 1e-4f, 4.0f);\n    int geomFolds = clamp(int(round(fp.params[3])), 0, 64);\n    int normIters = clamp(int(round(fp.params[4])), 1, 64);\n    // Era fold multiplier: Scale / minRad2 (the sphere radius keeps the raw Scale).\n    float foldScale = scale / max(fp.params[5] > 0.0f ? fp.params[5] : 1.0f, 0.01f);\n    bool hasRotation = hasRot1Precomputed(fp);\n\n    float invMinR2 = 1.0f / minR2;\n    float4 p = float4(pos, 1.0f);\n    float4 p0 = p;\n\n    // Geometry snapshot after geomFolds folds (geomFolds == 0 -> the raw sphere, the era look).\n    float3 geomP = p.xyz;\n    float geomW = p.w;\n\n    float trap = 1e20f;\n    int trapIter = 0;\n    float3 trapPos = pos;\n\n    int totalIters = max(geomFolds, clamp(iterations, 0, 64));\n    int i = 0;\n    for (; i < totalIters; ++i) {\n        if (hasRotation) p.xyz = rot * p.xyz;\n        // Era-exact Mandelbox iteration (MAP_ITERATION_BASIC on branch After-Sphere):\n        p.xyz = fma(clamp(p.xyz, -limit, limit), float3(2.0f), -p.xyz);\n        float r2 = dot(p.xyz, p.xyz);\n        UpdateTrapMinR2(trap, trapIter, trapPos, r2, i, colorIterations, p.xyz);\n        float t = clamp(1.0f / max(r2, minR2), 1.0f, invMinR2);\n        p *= t;\n        p = fma(p, float4(foldScale, foldScale, foldScale, abs(foldScale)), p0);\n        if (i + 1 == geomFolds) { geomP = p.xyz; geomW = p.w; }\n    }\n\n    orbit.trap = trap;\n    orbit.trapIteration = trapIter;\n    orbit.trapPosition = trapPos;\n    orbit.finalP = p.xyz;\n    orbit.iterationsUsed = i;\n\n    // The structural mismatch: distance from the under-folded snapshot, normalized as\n    // if normIters folds had run.\n    float d = (length(geomP) - abs(scale - 1.0f)) / max(geomW, 1e-6f);\n    return d - powr(max(abs(scale), 1e-4f), 1.0f - float(normIters));\n}\n\nFORCE_INLINE float DE_AccidentalSphereProjection_Dist(float3 pos, FormulaParams fp, float3x3 rot, int iterations) {\n    float scale = clamp(fp.params[0], -6.0f, 6.0f);\n    float limit = max(fp.params[1], 0.05f);\n    float minR2 = clamp(fp.params[2], 1e-4f, 4.0f);\n    int geomFolds = clamp(int(round(fp.params[3])), 0, 64);\n    int normIters = clamp(int(round(fp.params[4])), 1, 64);\n    // Era fold multiplier: Scale / minRad2 (the sphere radius keeps the raw Scale).\n    float foldScale = scale / max(fp.params[5] > 0.0f ? fp.params[5] : 1.0f, 0.01f);\n    bool hasRotation = hasRot1Precomputed(fp);\n\n    float invMinR2 = 1.0f / minR2;\n    float4 p = float4(pos, 1.0f);\n    float4 p0 = p;\n\n    // Geometry deliberately ignores the runtime iteration count: the era bug ran the\n    // fold loop zero times (undefined function constant) while shading ran full depth.\n    for (int i = 0; i < geomFolds; ++i) {\n        if (hasRotation) p.xyz = rot * p.xyz;\n        p.xyz = fma(clamp(p.xyz, -limit, limit), float3(2.0f), -p.xyz);\n        float r2 = dot(p.xyz, p.xyz);\n        float t = clamp(1.0f / max(r2, minR2), 1.0f, invMinR2);\n        p *= t;\n        p = fma(p, float4(foldScale, foldScale, foldScale, abs(foldScale)), p0);\n    }\n\n    float d = (length(p.xyz) - abs(scale - 1.0f)) / max(p.w, 1e-6f);\n    return d - powr(max(abs(scale), 1e-4f), 1.0f - float(normIters));\n}\n"
   },
-  "version": 1
+  "threshfx" : 2
 }

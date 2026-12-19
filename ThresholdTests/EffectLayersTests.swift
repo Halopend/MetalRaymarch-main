@@ -105,3 +105,71 @@ struct EffectLayersTests {
         #expect(AppRoute.route(withStableID: "look.Color Cycling") == .look(.colorCycling))
     }
 }
+
+@Suite(".threshfx format 2")
+struct ThreshFXFormatTests {
+    private let examples = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Threshold/Examples/Formulas")
+
+    private func files() throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: examples, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "threshfx" }
+    }
+
+    @Test func everyExampleSurvivesARewrite() throws {
+        let urls = try files()
+        #expect(!urls.isEmpty)
+        for url in urls {
+            let original = try EmbeddedFormulaContainer.decode(fromContainerAt: url).formula
+            let data = try EmbeddedFormulaContainer(formula: original).encode()
+            let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            #expect(json["threshfx"] as? Int == 2)
+            #expect(json["version"] == nil && json["formula"] == nil)
+            let effect = try #require(json["effect"] as? [String: Any])
+            #expect(effect["kind"] != nil && effect["entry"] != nil && effect["source"] != nil)
+            #expect(effect["schemaVersion"] == nil && effect["functionStem"] == nil && effect["metalSource"] == nil)
+
+            let reread = try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: data).formula
+            try reread.validate()
+            #expect(reread.sourceHash == original.sourceHash, "\(url.lastPathComponent)")
+            #expect(reread.schemaVersion == original.schemaVersion)
+            #expect(reread.effectKind == original.effectKind)
+            #expect(reread.shaderContract == original.shaderContract)
+            #expect(reread.params.map(\.id) == original.params.map(\.id))
+            #expect(reread.params.map(\.default) == original.params.map(\.default))
+        }
+    }
+
+    @Test func paramsDeclaredInTheSourceAreNotRepeated() throws {
+        let surface = try EmbeddedFormulaContainer.decode(
+            fromContainerAt: examples.appendingPathComponent("Simple Surface.threshfx")).formula
+        let data = try EmbeddedFormulaContainer(formula: surface).encode()
+        let effect = try #require((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["effect"] as? [String: Any])
+        #expect(effect["entry"] as? String == "Surface_\(surface.functionStem)")
+        #expect(effect["params"] == nil)
+    }
+
+    @Test func versionOneStillOpens() throws {
+        let json = """
+        {"version":1,"formula":{"schemaVersion":1,"id":"test.v1","name":"V1",
+         "functionStem":"Ball","metalSource":"float DE_Ball(float3 p, thread OrbitData &o) { return length(p) - 1.0; }\\nfloat DE_Ball_Dist(float3 p) { return length(p) - 1.0; }",
+         "params":[]}}
+        """
+        let container = try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: Data(json.utf8))
+        #expect(container.version == 1)
+        #expect(container.formula.effectKind == .fractal)
+        let rewritten = try JSONDecoder().decode(EmbeddedFormulaContainer.self,
+                                                 from: EmbeddedFormulaContainer(formula: container.formula).encode())
+        #expect(rewritten.version == 2)
+        #expect(rewritten.formula.schemaVersion == 1)
+        #expect(rewritten.formula.sourceHash == container.formula.sourceHash)
+    }
+
+    @Test func aMissingKindIsRefusedInVersionTwo() {
+        let json = #"{"threshfx":2,"effect":{"id":"x","name":"X","entry":"DE_X","source":"…"}}"#
+        #expect(throws: (any Error).self) {
+            try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: Data(json.utf8))
+        }
+    }
+}
