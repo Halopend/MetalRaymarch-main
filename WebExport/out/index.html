@@ -6,6 +6,8 @@
 <title>Threshold · fractals you can step inside</title>
 <meta name="description" content="Threshold is a real-time fractal explorer for Mac, iPhone, iPad and Apple Vision Pro. Try exported scenes live in your browser.">
 <meta name="claude:search" content="Threshold showcase: App screenshots of the Threshold fractal explorer and live, music-reactive raymarched fractal scenes exported to three.js (WebGL).">
+<link rel="icon" type="image/png" href="media/favicon-64.png">
+<link rel="apple-touch-icon" href="media/apple-touch-icon.png">
 <meta property="og:title" content="Threshold · fractals you can step inside">
 <meta property="og:image" content="media/scenes/Blackout.jpg">
 <style>
@@ -23,8 +25,8 @@
   /* Nav */
   header.nav { position: absolute; inset: 0 0 auto; z-index: 3; }
   header.nav .wrap { display: flex; align-items: center; gap: 1.5rem; padding: 1.1rem 0; }
-  .brand { font-weight: 700; letter-spacing: .02em; text-decoration: none; font-size: 1.05rem; }
-  .brand span { color: var(--accent); }
+  .brand { display: inline-flex; align-items: center; gap: .55rem; font-weight: 700; letter-spacing: .02em; text-decoration: none; font-size: 1.05rem; }
+  .brand span { color: var(--accent); margin-left: -.55rem; }
   header.nav nav { margin-left: auto; display: flex; gap: 1.25rem; font-size: .92rem; }
   header.nav nav a { text-decoration: none; color: var(--dim); }
   header.nav nav a:hover { color: var(--text); }
@@ -36,6 +38,8 @@
                  background: linear-gradient(180deg, rgba(7,7,11,.55) 0%, rgba(7,7,11,0) 22%, rgba(7,7,11,0) 50%, rgba(7,7,11,.92) 100%); }
   .hero .copy { position: absolute; left: 0; right: 0; bottom: 2.5rem; pointer-events: none; }
   .hero .copy > .wrap > * { pointer-events: auto; }
+  .appicon { display: block; width: 84px; height: 84px; margin: 0 0 1rem; filter: drop-shadow(0 6px 18px rgba(0,0,0,.6)); }
+  @media (max-width: 560px) { .appicon { width: 60px; height: 60px; } }
   .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .75rem; color: var(--accent); font-weight: 600; margin: 0 0 .6rem; }
   h1 { font-size: clamp(2.3rem, 5.5vw, 4.2rem); line-height: 1.04; margin: 0 0 .9rem; letter-spacing: -.02em; max-width: 14ch; }
   .lede { color: #cfcbe0; max-width: 40rem; margin: 0 0 1.4rem; font-size: 1.08rem; }
@@ -103,6 +107,7 @@
   code { font: .86em ui-monospace, Menlo, monospace; background: #1b1a26; padding: .1em .35em; border-radius: 5px; }
 
   footer { margin-top: 6rem; border-top: 1px solid var(--line); padding: 2rem 0 3rem; color: var(--dim); font-size: .88rem; }
+  .foot-brand { display: inline-flex; align-items: center; gap: .5rem; }
   footer .wrap { display: flex; flex-wrap: wrap; gap: 1rem 2rem; justify-content: space-between; }
 
   /* Lightbox */
@@ -125,7 +130,7 @@
 <body>
 <header class="nav">
   <div class="wrap">
-    <a class="brand" href="#top">Threshold<span>.</span></a>
+    <a class="brand" href="#top"><img src="media/icon-256.png" alt="" width="30" height="30">Threshold<span>.</span></a>
     <nav aria-label="Sections">
       <a href="#app">The app</a>
       <a href="#scenes">Live scenes</a>
@@ -142,6 +147,7 @@
     <p class="hint">Live in your browser · drag to turn</p>
     <div class="copy">
       <div class="wrap">
+        <img class="appicon" src="media/icon-256.png" alt="Threshold app icon" width="84" height="84">
         <p class="eyebrow">Real-time fractal explorer</p>
         <h1>Fractals you can step inside.</h1>
         <p class="lede">Threshold raymarches 3D fractals live on Mac, iPhone, iPad and Apple Vision Pro, and moves them to your music. The scene behind this text is a Threshold scene exported to the web and running on your GPU right now.</p>
@@ -264,7 +270,7 @@
 
 <footer>
   <div class="wrap">
-    <span>Threshold · <a href="https://apps.apple.com/app/threshold/id6760161413">App Store</a> · experimental web export</span>
+    <span class="foot-brand"><img src="media/icon-256.png" alt="" width="22" height="22">Threshold · <a href="https://apps.apple.com/app/threshold/id6760161413">App Store</a> · experimental web export</span>
     <span>Runs on three.js and WebGL 2 in any current browser. A dedicated GPU helps.</span>
   </div>
 </footer>
