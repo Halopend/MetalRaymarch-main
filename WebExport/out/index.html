@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Threshold · fractals you can step inside</title>
-<meta name="description" content="Threshold is a real-time fractal explorer for Mac, iPhone, iPad and Apple Vision Pro. Try exported scenes live in your browser.">
-<meta name="claude:search" content="Threshold showcase: App screenshots of the Threshold fractal explorer and live, music-reactive raymarched fractal scenes exported to three.js (WebGL).">
+<meta name="description" content="Threshold is a real-time fractal explorer for Mac, iPhone, iPad and Apple Vision Pro. This page also shows an experiment: a few Threshold scenes running in a web browser.">
+<meta name="claude:search" content="Threshold showcase: App screenshots of the Threshold fractal explorer and an experimental, unsupported three.js (WebGL) export of a few scenes.">
 <link rel="icon" type="image/png" href="media/favicon-64.png">
 <link rel="apple-touch-icon" href="media/apple-touch-icon.png">
 <meta property="og:title" content="Threshold · fractals you can step inside">
@@ -130,7 +130,7 @@
     <a class="brand" href="#top"><img src="media/icon-256.png" alt="" width="30" height="30">Threshold<span>.</span></a>
     <nav aria-label="Sections">
       <a href="#app">The app</a>
-      <a href="#scenes">Live scenes</a>
+      <a href="#scenes">Web experiment</a>
       <a href="#how">How it works</a>
       <a class="store" href="https://apps.apple.com/app/threshold/id6760161413">App Store</a>
     </nav>
@@ -141,16 +141,16 @@
   <div class="hero">
     <iframe id="stage" src="Blackout.html?embed" title="Live fractal scene: Blackout" loading="eager" allow="autoplay"></iframe>
     <div class="shade"></div>
-    <p class="hint">Live in your browser · drag to turn</p>
+    <p class="hint">Experimental web export · drag to turn</p>
     <div class="copy">
       <div class="wrap">
         <img class="appicon" src="media/icon-256.png" alt="Threshold app icon" width="84" height="84">
         <p class="eyebrow">Real-time fractal explorer</p>
         <h1>Fractals you can step inside.</h1>
-        <p class="lede">Threshold raymarches 3D fractals live on Mac, iPhone, iPad and Apple Vision Pro, and moves them to your music. The scene behind this text is a Threshold scene exported to the web and running on your GPU right now.</p>
+        <p class="lede">Threshold raymarches 3D fractals live on Mac, iPhone, iPad and Apple Vision Pro, and moves them to your music. The scene behind this text is an experiment: a Threshold scene exported to run in a web browser.</p>
         <div class="actions">
           <a class="btn primary" href="https://apps.apple.com/app/threshold/id6760161413">Get Threshold on the App Store</a>
-          <a class="btn" id="openFull" href="Blackout.html">Open this scene full screen</a>
+          <a class="btn" id="openFull" href="Blackout.html">Open the web experiment</a>
           <a class="btn" href="#scenes">Browse scenes</a>
         </div>
         <div class="now" role="group" aria-label="Scene shown above">
@@ -180,9 +180,9 @@
 
   <section id="scenes">
     <div class="wrap">
-      <p class="eyebrow">Live in your browser</p>
-      <h2>Scenes exported to the web</h2>
-      <p class="sub">Each page runs a Threshold scene as a three.js (WebGL) shader. Drag to turn, scroll or pinch to zoom, move the formula sliders, and drop in an audio file to drive it. Your audio stays on your device.</p>
+      <p class="eyebrow">Experimental · not an app feature</p>
+      <h2>A web experiment</h2>
+      <p class="sub">A look at what might be possible: a few Threshold scenes converted to three.js (WebGL) shaders by an experimental exporter. This is not part of the app and is not supported. Only some scenes and effects convert, they may look different from the app, and they may not run well, or at all, on every browser or device. Drag to turn, scroll to zoom, and try the sliders.</p>
       <div class="scenes">
       <!-- scenes:begin (written by build_site.py) -->
       <article class="scene" data-slug="Blackout">
@@ -191,7 +191,7 @@
           <span class="play">Preview live</span>
         </button>
         <h3>Blackout</h3>
-        <p>A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on; drag to take over.</p>
+        <p>A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on in this web version; drag to take over.</p>
         <ul class="tags"><li>Kleinian</li><li>Coxeter</li><li>Sphere Inversion</li><li>music-reactive</li><li>auto-rotate</li></ul>
         <div class="links"><a href="Blackout.html">Open full screen</a></div>
       </article>
@@ -241,7 +241,7 @@
           <span class="play">Preview live</span>
         </button>
         <h3>Crash Course</h3>
-        <p>Up close to a Kleinian limit-set wall. The first scene ported to the web.</p>
+        <p>Up close to a Kleinian limit-set wall. The first scene tried in the web exporter.</p>
         <ul class="tags"><li>Kleinian</li><li>Coxeter</li><li>Sphere Inversion</li><li>Offset Fold</li><li>music-reactive</li></ul>
         <div class="links"><a href="Crash_Course.html">Open full screen</a></div>
       </article>
@@ -252,13 +252,13 @@
 
   <section id="how">
     <div class="wrap">
-      <p class="eyebrow">Experimental</p>
-      <h2>How the web export works</h2>
-      <p class="sub">The exporter does at export time what the Metal renderer does with function constants: it keeps only the code a scene uses and writes every fixed value in as a literal.</p>
+      <p class="eyebrow">Behind the experiment</p>
+      <h2>How the exporter works</h2>
+      <p class="sub">A prototype, and a partial one. It does at export time what the Metal renderer does with function constants: it keeps only the code a scene uses and writes every fixed value in as a literal.</p>
       <div class="steps">
         <div class="step"><h3>Read the scene</h3><p>A <code>.thresh</code> file holds the formula, the transform stack, colour and lighting, and the music mappings.</p></div>
-        <div class="step"><h3>Write a shader</h3><p>The exporter emits a GLSL raymarcher for that one scene: Kleinian folds, Coxeter mirrors, inversions and tiling.</p></div>
-        <div class="step"><h3>Share one viewer</h3><p>Every page loads the same viewer for the panel, the music engine and the camera, so the tooling improves everywhere at once.</p></div>
+        <div class="step"><h3>Write a shader</h3><p>The exporter writes a GLSL raymarcher for that one scene. So far it covers only a handful of formulas, transforms and effects.</p></div>
+        <div class="step"><h3>Share one viewer</h3><p>Every page loads the same small viewer for the panel, the music response and the camera, so the experiment can change in one place.</p></div>
       </div>
     </div>
   </section>
@@ -267,7 +267,7 @@
 <footer>
   <div class="wrap">
     <span class="foot-brand"><img src="media/icon-256.png" alt="" width="22" height="22">Threshold · <a href="https://apps.apple.com/app/threshold/id6760161413">App Store</a> · experimental web export</span>
-    <span>Runs on three.js and WebGL 2 in any current browser. A dedicated GPU helps.</span>
+    <span>The web scenes are an unsupported experiment, shown to explore what is possible. They are not part of the Threshold app.</span>
   </div>
 </footer>
 

@@ -2,7 +2,7 @@
  {
   "slug": "Blackout",
   "title": "Blackout",
-  "blurb": "A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on; drag to take over.",
+  "blurb": "A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on in this web version; drag to take over.",
   "tags": [
    "Kleinian",
    "Coxeter",
@@ -73,7 +73,7 @@
  {
   "slug": "Crash_Course",
   "title": "Crash Course",
-  "blurb": "Up close to a Kleinian limit-set wall. The first scene ported to the web.",
+  "blurb": "Up close to a Kleinian limit-set wall. The first scene tried in the web exporter.",
   "tags": [
    "Kleinian",
    "Coxeter",

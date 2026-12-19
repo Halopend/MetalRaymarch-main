@@ -309,7 +309,7 @@ export async function run(createBackend) {
       syncScale();
     }
     if (!playing || frames % 10 === 0) {
-      hud.textContent = `${config.name}\n${lastSize.targetWidth}×${lastSize.targetHeight} → ${lastSize.width}×${lastSize.height}\n` +
+      hud.textContent = `${config.name} · experimental web export (unsupported)\n${lastSize.targetWidth}×${lastSize.targetHeight} → ${lastSize.width}×${lastSize.height}\n` +
         (playing ? `${(1000 / smoothedMs).toFixed(0)} fps` : 'paused') + `\ndrag: turn · scroll/pinch: zoom · WASD QE: move`;
     }
   }

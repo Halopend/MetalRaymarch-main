@@ -5,7 +5,7 @@
       "slug": "Blackout",
       "scene": "../Threshold/Examples/Scenes/Blackout_1FA4018F.thresh",
       "spin": 0.2,
-      "blurb": "A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on; drag to take over."
+      "blurb": "A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on in this web version; drag to take over."
     },
     {
       "slug": "Fountain_Zoom",
@@ -31,7 +31,7 @@
     {
       "slug": "Crash_Course",
       "scene": "../Threshold/Examples/Scenes/Crash_Course.thresh",
-      "blurb": "Up close to a Kleinian limit-set wall. The first scene ported to the web."
+      "blurb": "Up close to a Kleinian limit-set wall. The first scene tried in the web exporter."
     }
   ]
 }
