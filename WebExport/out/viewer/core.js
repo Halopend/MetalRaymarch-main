@@ -53,9 +53,19 @@ function buildPage(embed) {
   };
   add('div', 'hud');
   add('div', 'panel', PANEL_HTML);
+  // Back to the gallery that ships with the viewer. Coming from it, step back in
+  // history so the gallery keeps its scroll position.
   const home = add('a', 'home');
-  home.href = new URL('../', import.meta.url).href;   // the gallery that ships with the viewer
-  home.textContent = '← All scenes';
+  const gallery = new URL('../', import.meta.url);
+  home.href = gallery.href;
+  home.textContent = '← Back';
+  home.setAttribute('aria-label', 'Back to all scenes');
+  home.addEventListener('click', (e) => {
+    let fromGallery = false;
+    try { fromGallery = !!document.referrer && new URL(document.referrer).pathname.startsWith(gallery.pathname); } catch {}
+    if (fromGallery && history.length > 1) { e.preventDefault(); history.back(); }
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) home.click(); });
   add('div', 'error');
   if (embed) document.body.classList.add('embed');
 }
@@ -67,7 +77,8 @@ export async function run(createBackend) {
   const $ = (id) => document.getElementById(id);
   const fail = (text) => { $('error').style.display = 'block'; $('error').textContent = text; window.__error = text; };
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-  if (query.get('panel') === 'closed') { $('panel').classList.add('closed'); $('fold').textContent = '+'; }
+  // On a phone the panel would cover the scene, so it starts folded there.
+  if (query.get('panel') === 'closed' || (query.get('panel') !== 'open' && innerWidth < 600)) { $('panel').classList.add('closed'); $('fold').textContent = '+'; }
 
   let config;
   try {
