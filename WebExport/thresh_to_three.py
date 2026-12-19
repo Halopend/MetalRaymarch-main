@@ -11,7 +11,7 @@ Usage:  python3 thresh_to_three.py SCENE.thresh [-o out/Scene.html]
 
 Covered so far (enough for Crash Course and its siblings):
   formula   kleinian
-  warps     5 Sphere Inversion, 11 Coxeter (all five mirror layouts), 14 Tiling, 16 Offset Fold
+  warps     5 Sphere Inversion, 10 Scale Repeat (with infinite zoom), 11 Coxeter (all five mirror layouts), 14 Tiling, 16 Offset Fold
   shading   bundled "Simple" surface effect, gradient mapping modes 0/1/5
   motion    the scene's music mappings (formula params, bubble radius, colour
             offset, Coxeter source angle), driven by a built-in beat or an audio file
@@ -196,7 +196,34 @@ def emit_tiling(i, op, live=False):
     return '', '\n'.join(L)
 
 
-WARPS = {5: emit_inversion, 11: emit_coxeter, 14: emit_tiling, 16: emit_offset_fold}
+def emit_scale_repeat(i, op, live=False):
+    """Scale Repeat (warpScaleRepeat): log-radial Droste. `live` means infinite
+    zoom drives the phase from the page (uniform uZoomPhase)."""
+    t = min(max(op['strength'], 0.0), 1.0)
+    log_s = math.log(max(op['p1'], 1.1))
+    phase = 'uZoomPhase' if live else f(op.get('p2', 0) - math.floor(op.get('p2', 0)))
+    helper = 'uniform float uZoomPhase;   // infinite zoom: fraction of one octave' if live else ''
+    call = ('  { // Scale Repeat (warpScaleRepeat, kind 10), scale %s\n'
+            '    float r = length(p);\n'
+            '    if (r >= 1e-10) {\n'
+            '      const float LOG_S = %s;\n'
+            '      float octave = floor(log(r) / LOG_S - %s);\n'
+            '      float k = exp(-(octave + %s) * LOG_S);   // uniform scale within an octave\n'
+            '      ds *= max(mix(1.0, k, %s), 1e-3);\n'
+            '      p = mix(p, p * k, %s);\n'
+            '    } }') % (f(max(op['p1'], 1.1)), f(log_s), phase, phase, f(t), f(t))
+    return helper, call
+
+
+def leading_repeat(all_ops):
+    """RenderSettings.leadingRepeatSlot: the first live transform, if it is an ungrouped repeat."""
+    for i, o in enumerate(all_ops):
+        if warp_is_enabled(o) and warp_is_active(o):
+            return i if o['type'] in (10, 23) and not o.get('groupID') else None
+    return None
+
+
+WARPS = {5: emit_inversion, 10: emit_scale_repeat, 11: emit_coxeter, 14: emit_tiling, 16: emit_offset_fold}
 WARP_NAMES = {0: 'Twist', 1: 'Bend', 2: 'Mirror Fold', 3: 'Box Fold', 4: 'Sphere Fold', 6: 'Kaleidoscope',
               7: 'Ripple', 8: 'Tube Fold', 9: 'Shells', 10: 'Scale Repeat', 12: 'Plane Fold', 13: 'Menger Fold',
               14: 'Tiling', 15: 'Scale', 17: 'Mandelbox Step', 18: 'Icosahedral Cut', 19: 'Compression Shells',
@@ -378,8 +405,10 @@ def prepare(scene, music_scale=0.4, spin=0.0):
         missing.append('spherical inversion view')
     if bub.get('enabled') and bub.get('shape', 0) != 0:
         missing.append('non-sphere safety bubble')
-    if st.get('motion', {}).get('infiniteZoomEnabled'):
-        missing.append('infinite zoom')
+    motion = st.get('motion', {})
+    zoom_slot = leading_repeat(all_ops) if motion.get('infiniteZoomEnabled') else None
+    if motion.get('infiniteZoomEnabled') and zoom_slot is None:
+        missing.append('infinite zoom without a leading Scale Repeat (plain detail-scale zoom)')
     if missing:
         sys.exit('Cannot export yet. Not ported:\n  - ' + '\n  - '.join(sorted(set(missing))))
 
@@ -456,8 +485,15 @@ def prepare(scene, music_scale=0.4, spin=0.0):
         family=F['family'], ignored=ignored, audio=audio, coxAngles=cox_angles,
         params=[dict(index=p['index'], name=p['name'], min=p['min'], max=p['max']) for p in params])
     config['musicScale'] = music_scale
+    # Infinite zoom: the page advances the leading Scale Repeat's phase by
+    # rate * dt / log(scale) a second (RenderSettings, INFINITE ZOOM).
+    if zoom_slot is not None:
+        z = all_ops[zoom_slot]
+        config['zoom'] = dict(rate=max(-1.5, min(1.5, motion.get('infiniteZoomRate', 0.15))),
+                              logScale=math.log(max(z['p1'], 1.1)),
+                              phase=z.get('p2', 0) - math.floor(z.get('p2', 0)))
     config['spin'] = spin           # auto-rotate, radians a second (0 = off)
-    return dict(formula=ftype, ops=ops, live_cox=live_cox, consts=consts,
+    return dict(formula=ftype, ops=ops, live_cox=live_cox, zoom_slot=zoom_slot, consts=consts,
                 mapping_mode=grad['mappingMode'], color_mix=min(max(col['colorMix'], 0), 1),
                 kernel_size=size, weights=weights, blend=conv.get('strength', 0) if conv_on else 0,
                 config=config)
@@ -486,7 +522,7 @@ def build(scene, music_scale=0.4, spin=0.0):
     F, config = FORMULAS[P['formula']], P['config']
     helpers, calls = [], []
     for i, o in P['ops']:
-        h, c = WARPS[o['type']](i, o, live=i in P['live_cox'])
+        h, c = WARPS[o['type']](i, o, live=i in P['live_cox'] or i == P['zoom_slot'])
         if h:
             helpers.append(h)
         calls.append(c)

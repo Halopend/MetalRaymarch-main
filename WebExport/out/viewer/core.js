@@ -14,7 +14,8 @@
 //
 // Query parameters: ?still (start paused), ?scale=0.5 (render scale), ?dpr=1,
 // ?embed (canvas only, for iframes and captures), ?panel=closed,
-// ?spin=0.2 (auto-rotate at that many radians a second; ?spin=0 turns it off).
+// ?spin=0.2 (auto-rotate at that many radians a second; ?spin=0 turns it off),
+// ?zoom=0 (start with infinite zoom off, for scenes that have it).
 import * as THREE from 'three';
 
 const PANEL_HTML = `
@@ -30,6 +31,10 @@ const PANEL_HTML = `
   <h2>View</h2>
   <div class="row"><label><input id="spinOn" type="checkbox"> auto-rotate</label></div>
   <div class="slider"><label for="spin">Rotate</label><input id="spin" type="range" min="-1" max="1" step="0.01"><output id="spinOut"></output></div>
+  <div id="zoomRows" hidden>
+    <div class="row"><label><input id="zoomOn" type="checkbox"> infinite zoom</label></div>
+    <div class="slider"><label for="zoomRate">Zoom</label><input id="zoomRate" type="range" min="-1.5" max="1.5" step="0.01"><output id="zoomRateOut"></output></div>
+  </div>
   <h2>Formula</h2>
   <div id="sliders"></div>
   <h2>Quality</h2>
@@ -81,6 +86,8 @@ export async function run(createBackend) {
     uFp: { value: config.formulaParams.slice() }, uGradOffset: { value: config.gradientOffset },
   };
   for (const slot of Object.keys(config.coxAngles)) sceneUniforms['uCox' + slot] = { value: new THREE.Vector2(1, 0) };
+  // Infinite zoom (config.zoom): the leading Scale Repeat's phase, a fraction of one octave.
+  if (config.zoom) sceneUniforms.uZoomPhase = { value: config.zoom.phase };
 
   let gfx;
   try {
@@ -116,7 +123,15 @@ export async function run(createBackend) {
   // Auto-rotate: a turntable about the model's vertical axis, in radians a second.
   // The exporter's --spin sets the scene's default (config.spin).
   const authoredSpin = query.has('spin') ? Number(query.get('spin')) || 0 : (config.spin || 0);
-  let spinSpeed = authoredSpin || 0.15, spinOn = authoredSpin !== 0;    // off-screen (a scrolled-away iframe, a hidden tab) draws nothing
+  let spinSpeed = authoredSpin || 0.15, spinOn = authoredSpin !== 0;
+  // Infinite zoom: positive dives in, negative pulls out (log-units a second, as in the app).
+  const zoomCfg = config.zoom;
+  let zoomRate = zoomCfg ? zoomCfg.rate : 0, zoomOn = !!zoomCfg && query.get('zoom') !== '0';
+  function stepZoom(dt) {
+    const u = sceneUniforms.uZoomPhase;
+    const phase = u.value + zoomRate * dt / zoomCfg.logScale;
+    u.value = phase - Math.floor(phase);
+  }    // off-screen (a scrolled-away iframe, a hidden tab) draws nothing
 
   // ── Music-reactive engine (port of MusicReactiveEngine.process) ──────────
   const music = config.audio;
@@ -283,6 +298,7 @@ export async function run(createBackend) {
     if (playing) {
       liveBubble = applyLive(stepMusic(dt));
       if (spinOn && !pointers.size) spin(spinSpeed * dt);
+      if (zoomCfg && zoomOn) stepZoom(dt);
     } else if (!dirty) return;                  // a still view costs nothing
     dirty = false;
     lastSize = draw();
@@ -360,6 +376,13 @@ export async function run(createBackend) {
     $('spinOn').checked = spinOn; $('spin').value = spinSpeed; $('spinOut').textContent = spinSpeed.toFixed(2);
   }
   $('spinOn').addEventListener('change', (e) => { spinOn = e.target.checked; });
+  function syncZoom() {
+    if (!zoomCfg) return;
+    $('zoomRows').hidden = false;
+    $('zoomOn').checked = zoomOn; $('zoomRate').value = zoomRate; $('zoomRateOut').textContent = zoomRate.toFixed(2);
+  }
+  $('zoomOn').addEventListener('change', (e) => { zoomOn = e.target.checked; });
+  $('zoomRate').addEventListener('input', (e) => { zoomRate = Number(e.target.value); zoomOn = zoomRate !== 0; syncZoom(); });
   $('spin').addEventListener('input', (e) => { spinSpeed = Number(e.target.value); spinOn = spinSpeed !== 0; syncSpin(); });
   function syncPlay() { $('play').textContent = playing ? 'Pause' : 'Play'; }
   $('amount').value = music.amount; $('amountOut').textContent = Number(music.amount).toFixed(2);
@@ -392,6 +415,7 @@ export async function run(createBackend) {
     resetState(); mapState.forEach((s) => Object.assign(s, { phase: 0, decay: 0, drift: 0, lfo: 0, smooth: 0 }));
     renderScale = authoredScale; buildSliders(); syncScale();
     spinSpeed = authoredSpin || 0.15; spinOn = authoredSpin !== 0; syncSpin();
+    if (zoomCfg) { zoomRate = zoomCfg.rate; zoomOn = true; sceneUniforms.uZoomPhase.value = zoomCfg.phase; syncZoom(); }
     liveBubble = applyBase(); dirty = true;
   });
 
@@ -432,7 +456,7 @@ export async function run(createBackend) {
   });
 
   try {
-    buildSliders(); syncScale(); syncPlay(); syncSpin();
+    buildSliders(); syncScale(); syncPlay(); syncSpin(); syncZoom();
     if (!music.mappings.length) $('source').textContent = 'This scene has no music mappings.';
     if (gfx.compile) await gfx.compile();
     requestAnimationFrame(frame);

@@ -1,15 +1,37 @@
 {
-  "_comment": "Scenes on the GitHub Pages gallery, in order. build_site.py exports each one with the three.js exporter and rewrites the scene list in out/index.html. spin = auto-rotate in radians a second (0 = off).",
+  "_comment": "Scenes on the GitHub Pages gallery, in order. build_site.py exports each one with the three.js exporter and rewrites the scene list in out/index.html. spin = auto-rotate in radians a second (0 = off). scenes/ holds scene files made for the site (Fountain_Zoom = Fountain A with a leading Scale Repeat and infinite zoom).",
   "scenes": [
-    { "slug": "Blackout", "scene": "../Threshold/Examples/Scenes/Blackout_1FA4018F.thresh", "spin": 0.2,
-      "blurb": "A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on; drag to take over." },
-    { "slug": "Fountain_A", "scene": "../Threshold/Examples/Scenes/Fountain_A_6E7116D0.thresh",
-      "blurb": "Rings of spheres inside rings, tiled and folded so the pattern keeps opening outward." },
-    { "slug": "Teaser", "title": "Teaser", "scene": "../Threshold/Examples/Scenes/Teaser_42826DA5.thresh",
-      "blurb": "A dense crown of Kleinian buds around a quiet centre, pulsing with the beat." },
-    { "slug": "Lost_in_the_woods", "scene": "../Threshold/Examples/Scenes/Lost_in_the_woods_C40D82E5.thresh",
-      "blurb": "A clearing ringed by fractal thickets. Zoom in and the trees keep branching." },
-    { "slug": "Crash_Course", "scene": "../Threshold/Examples/Scenes/Crash_Course.thresh",
-      "blurb": "Up close to a Kleinian limit-set wall. The first scene ported to the web." }
+    {
+      "slug": "Blackout",
+      "scene": "../Threshold/Examples/Scenes/Blackout_1FA4018F.thresh",
+      "spin": 0.2,
+      "blurb": "A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on; drag to take over."
+    },
+    {
+      "slug": "Fountain_Zoom",
+      "scene": "scenes/Fountain_Zoom.thresh",
+      "blurb": "Fountain A with a Scale Repeat in front: an endless dive through rings inside rings that loops every five seconds."
+    },
+    {
+      "slug": "Fountain_A",
+      "scene": "../Threshold/Examples/Scenes/Fountain_A_6E7116D0.thresh",
+      "blurb": "Rings of spheres inside rings, tiled and folded so the pattern keeps opening outward."
+    },
+    {
+      "slug": "Teaser",
+      "title": "Teaser",
+      "scene": "../Threshold/Examples/Scenes/Teaser_42826DA5.thresh",
+      "blurb": "A dense crown of Kleinian buds around a quiet centre, pulsing with the beat."
+    },
+    {
+      "slug": "Lost_in_the_woods",
+      "scene": "../Threshold/Examples/Scenes/Lost_in_the_woods_C40D82E5.thresh",
+      "blurb": "A clearing ringed by fractal thickets. Zoom in and the trees keep branching."
+    },
+    {
+      "slug": "Crash_Course",
+      "scene": "../Threshold/Examples/Scenes/Crash_Course.thresh",
+      "blurb": "Up close to a Kleinian limit-set wall. The first scene ported to the web."
+    }
   ]
 }

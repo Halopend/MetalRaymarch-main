@@ -5,8 +5,9 @@ Exports a Threshold scene (`.thresh`) to a three.js page.
     python3 thresh_to_three.py ../Threshold/Examples/Scenes/Crash_Course.thresh -o out/Crash_Course.html
     python3 thresh_to_three.py SCENE.thresh --spin 0.2      # auto-rotate on load (radians a second)
 
-Only part of the engine is ported (Kleinian formula; Sphere Inversion, Coxeter, Tiling
-and Offset Fold transforms; the Simple surface effect). The exporter stops with a list
+Only part of the engine is ported (Kleinian formula; Sphere Inversion, Scale Repeat,
+Coxeter, Tiling and Offset Fold transforms; infinite zoom on a leading Scale Repeat;
+the Simple surface effect). The exporter stops with a list
 of what a scene needs that is not ported yet.
 
 ## Scene pages and the shared viewer
@@ -20,7 +21,7 @@ shared viewer in `out/viewer/`:
 
 Edit those files and reload any scene page: no re-export needed. A page written outside
 `out/` gets a copy of the viewer beside it. Page options: `?embed` (canvas only),
-`?still`, `?scale=0.5`, `?spin=0.3` / `?spin=0`, `?panel=closed`.
+`?still`, `?scale=0.5`, `?spin=0.3` / `?spin=0`, `?zoom=0`, `?panel=closed`.
 
 ## The GitHub Pages site
 

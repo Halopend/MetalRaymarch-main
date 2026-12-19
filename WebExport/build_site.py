@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import thresh_to_three as three   # noqa: E402
 
-WARP_LABELS = {5: 'Sphere Inversion', 11: 'Coxeter', 14: 'Tiling', 16: 'Offset Fold'}
+WARP_LABELS = {5: 'Sphere Inversion', 10: 'Scale Repeat', 11: 'Coxeter', 14: 'Tiling', 16: 'Offset Fold'}
 
 
 def export(entry):
@@ -29,6 +29,8 @@ def export(entry):
         tags.append('music-reactive')
     if spin:
         tags.append('auto-rotate')
+    if config.get('zoom'):
+        tags.append('infinite zoom')
     return dict(slug=entry['slug'], title=config['name'], blurb=entry.get('blurb', ''), tags=tags, spin=spin)
 
 

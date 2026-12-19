@@ -13,6 +13,22 @@
   "spin": 0.2
  },
  {
+  "slug": "Fountain_Zoom",
+  "title": "Fountain Zoom",
+  "blurb": "Fountain A with a Scale Repeat in front: an endless dive through rings inside rings that loops every five seconds.",
+  "tags": [
+   "Kleinian",
+   "Scale Repeat",
+   "Coxeter",
+   "Sphere Inversion",
+   "Offset Fold",
+   "Tiling",
+   "music-reactive",
+   "infinite zoom"
+  ],
+  "spin": 0.0
+ },
+ {
   "slug": "Fountain_A",
   "title": "Fountain A",
   "blurb": "Rings of spheres inside rings, tiled and folded so the pattern keeps opening outward.",

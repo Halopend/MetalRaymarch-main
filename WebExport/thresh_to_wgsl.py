@@ -9,7 +9,7 @@ thresh_to_three.py covers and refuses the same scenes.
 
 Usage:  python3 thresh_to_wgsl.py SCENE.thresh [-o out/webgpu/Scene.html]
 """
-import argparse, json, math, os
+import argparse, json, math, os, sys
 
 import thresh_to_three as T
 from thresh_to_three import f, coxeter_honeycomb, coxeter_mirrors
@@ -180,6 +180,9 @@ def wgsl_consts(consts):
 def build(scene, music_scale=0.4, spin=0.0):
     P = T.prepare(scene, music_scale, spin)
     config = P['config']
+    unported = sorted({T.WARP_NAMES.get(o['type'], str(o['type'])) for _, o in P['ops'] if o['type'] not in WARPS})
+    if unported:
+        sys.exit('Cannot export to WGSL yet. Not ported: ' + ', '.join(unported) + ' (the three.js exporter has them)')
     cox_slots = {i: k for k, i in enumerate(sorted(P['live_cox']))}   # transform slot -> uni.cox index
     helpers, calls = [], []
     for i, o in P['ops']:
