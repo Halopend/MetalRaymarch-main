@@ -30,6 +30,9 @@ struct ColorConfig: Codable, Equatable, Sendable {
     var tonemapStrength: Float = 0.0       // 0.0 - 1.0 (0 = old plain clamp, default)
     /// 1 preserves the historical always-on vignette; 0 is fully off.
     var vignetteStrength: Float = 1.0
+    /// Classic look: the Feb 2026 build's shading, palette, fog and grading
+    /// (Shaders/Post/ClassicLook.h). Off keeps today's pipeline.
+    var classicLook: Bool = false
 
     // Auto-transition
     var colorSchemeAutoTransition: Bool = false
@@ -46,7 +49,7 @@ struct ColorConfig: Codable, Equatable, Sendable {
         case colorSchemeGamma, colorSchemeVibrance, colorSchemeCurve
         case colorSchemeShadows, colorSchemeHighlights, lightingSoftness
         case cellShadingEnabled, cellShadingLevels, aoStrength, tonemapStrength
-        case vignetteStrength
+        case vignetteStrength, classicLook
         case colorSchemeAutoTransition, colorSchemeAutoInterval
         case colorSchemeTransitionDuration
     }
@@ -71,6 +74,7 @@ struct ColorConfig: Codable, Equatable, Sendable {
         aoStrength = try c.decodeIfPresent(Float.self, forKey: .aoStrength) ?? 0.0
         tonemapStrength = try c.decodeIfPresent(Float.self, forKey: .tonemapStrength) ?? 0.0
         vignetteStrength = try c.decodeIfPresent(Float.self, forKey: .vignetteStrength) ?? 1.0
+        classicLook = try c.decodeIfPresent(Bool.self, forKey: .classicLook) ?? false
         colorSchemeAutoTransition = try c.decodeIfPresent(Bool.self, forKey: .colorSchemeAutoTransition) ?? false
         colorSchemeAutoInterval = try c.decodeIfPresent(Float.self, forKey: .colorSchemeAutoInterval) ?? 30.0
         colorSchemeTransitionDuration = try c.decodeIfPresent(Float.self, forKey: .colorSchemeTransitionDuration) ?? 2.0

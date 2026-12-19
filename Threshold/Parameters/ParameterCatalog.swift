@@ -584,30 +584,35 @@ enum ParameterCatalog {
         staticDescriptor(
             ControlCatalog.linearRailSpeed,
             route: .look(.motion), section: "Linear Rail", order: 0,
+            capability: .requires { $0.supports(.linearRail) },
             ui: { \.lighting.linearRailEffect.speed }, settings: \.linearRailEffect.speed,
             commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailAmplitude,
             route: .look(.motion), section: "Linear Rail", order: 1,
+            capability: .requires { $0.supports(.linearRail) },
             ui: { \.lighting.linearRailEffect.amplitude }, settings: \.linearRailEffect.amplitude,
             commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailMultiplier,
             route: .look(.motion), section: "Linear Rail", order: 2,
+            capability: .requires { $0.supports(.linearRail) },
             ui: { \.lighting.linearRailEffect.multiplier }, settings: \.linearRailEffect.multiplier,
             commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailOrbitAmount,
             route: .look(.motion), section: "Linear Rail", order: 3,
+            capability: .requires { $0.supports(.linearRail) },
             ui: { \.lighting.linearRailEffect.orbitAmount }, settings: \.linearRailEffect.orbitAmount,
             commit: { $0.commitLinearRailEffect() }
         ),
         staticDescriptor(
             ControlCatalog.linearRailOrbitSpeed,
             route: .look(.motion), section: "Linear Rail", order: 4,
+            capability: .requires { $0.supports(.linearRail) },
             ui: { \.lighting.linearRailEffect.orbitSpeed }, settings: \.linearRailEffect.orbitSpeed,
             commit: { $0.commitLinearRailEffect() }
         ),
@@ -953,6 +958,7 @@ enum ParameterCatalog {
             controlID: ControlID("toggle.effect.linearRail"), name: "Linear Rail", icon: "slider.horizontal.below.rectangle",
             placement: .presented(route: .look(.motion), section: "Motion", order: 1, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
+            isAvailable: { $0.fractalType.supports(.linearRail) },
             read: { $0.lighting.linearRailEffect.enabled },
             write: { cache, value in cache.lighting.linearRailEffect.enabled = value; cache.commitLinearRailEffect() }
         ),

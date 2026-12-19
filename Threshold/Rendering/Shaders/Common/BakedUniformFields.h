@@ -144,7 +144,7 @@ static_assert(__builtin_offsetof(ColorSchemeParams, gradientRepeat) == 216, "Reg
 static_assert(__builtin_offsetof(ColorSchemeParams, gradientOffset) == 220, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ColorSchemeParams, gradientSmoothing) == 224, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ColorSchemeParams, gradientLoopSmooth) == 228, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(ColorSchemeParams, _gradPad) == 232, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(ColorSchemeParams, classicLook) == 232, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ColorSchemeParams, animTime) == 236, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ColorSchemeParams, hueRotationEnabled) == 240, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ColorSchemeParams, hueCyclePhase) == 244, "Regenerate baked Uniforms layout");
@@ -441,6 +441,7 @@ constant uint FC_UNIFORM_WORD_518 [[function_constant(518)]]; // colorScheme.gra
 constant uint FC_UNIFORM_WORD_519 [[function_constant(519)]]; // colorScheme.gradientOffset
 constant uint FC_UNIFORM_WORD_520 [[function_constant(520)]]; // colorScheme.gradientSmoothing
 constant uint FC_UNIFORM_WORD_521 [[function_constant(521)]]; // colorScheme.gradientLoopSmooth
+constant uint FC_UNIFORM_WORD_522 [[function_constant(522)]]; // colorScheme.classicLook
 constant uint FC_UNIFORM_WORD_524 [[function_constant(524)]]; // colorScheme.hueRotationEnabled
 constant uint FC_UNIFORM_WORD_525 [[function_constant(525)]]; // colorScheme.hueCyclePhase
 constant uint FC_UNIFORM_WORD_526 [[function_constant(526)]]; // colorScheme.hueRotationIntensity
@@ -1103,6 +1104,7 @@ FORCE_INLINE ColorSchemeParams bakedUniform_colorScheme(ColorSchemeParams value)
     BAKE_WORD(value.gradientOffset, float, 519);
     BAKE_WORD(value.gradientSmoothing, float, 520);
     BAKE_WORD(value.gradientLoopSmooth, int, 521);
+    BAKE_WORD(value.classicLook, int, 522);
     BAKE_WORD(value.hueRotationEnabled, int, 524);
     BAKE_WORD(value.hueCyclePhase, float, 525);
     BAKE_WORD(value.hueRotationIntensity, float, 526);

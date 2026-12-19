@@ -23,6 +23,7 @@ $(SRCROOT)/Threshold/Rendering/Shaders/Overlays/SpatialRadialMenu.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Overlays/TransformGroupPreview.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Post/MetalFXResolve.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Post/PostEffects.h
+$(SRCROOT)/Threshold/Rendering/Shaders/Post/ClassicLook.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/FragmentRaymarch.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/FragmentShaders.h
 $(SRCROOT)/Threshold/Rendering/Shaders/Rendering/Lighting.h

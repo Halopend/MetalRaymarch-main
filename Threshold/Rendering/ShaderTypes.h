@@ -174,7 +174,9 @@ typedef struct
     float gradientOffset;             // Shifts gradient start (0-1)
     float gradientSmoothing;          // 0 = linear, 1 = smoothstep easing (default 1.0)
     int gradientLoopSmooth;           // 0 = hard cut at edges, 1 = smooth wrap (last stop blends to first)
-    float _gradPad[1];                // Alignment padding for gradient section
+    int classicLook;                  // 1 = Classic look: the Feb 2026 (After-Sphere era) shading, palette,
+                                     //     fog and post chain (Shaders/Post/ClassicLook.h). Palette rides in
+                                     //     gradientStops[0...3]. Occupies the former alignment pad.
     
     // === MODULAR LIGHTING EFFECTS ===
     // Animation time (shared by all effects)

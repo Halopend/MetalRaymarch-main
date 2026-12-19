@@ -15,6 +15,7 @@
 #include "Shaders/Common/Color.h"
 #include "Shaders/Rendering/SceneRaymarch.h"
 #include "Shaders/Post/PostEffects.h"
+#include "Shaders/Post/ClassicLook.h"
 #include "Shaders/Rendering/Lighting.h"
 #include "Shaders/Rendering/SimpleLighting.h"
 #include "Shaders/Rendering/FragmentRaymarch.h"

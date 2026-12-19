@@ -307,6 +307,20 @@ extension ContentView {
 
     private var coloringLightingContent: some View {
         VStack(spacing: 12) {
+            Toggle(isOn: Binding(
+                get: { cache.color.classicLook },
+                set: { value in
+                    cache.color.classicLook = value
+                    cache.push(\.classicLook, value: value)
+                }
+            )) {
+                Label("Classic Look", systemImage: "clock.arrow.circlepath")
+                    .font(.subheadline)
+            }
+            .tint(.orange)
+            .help("Use the February 2026 lighting: the old spot and sun shading, 3-colour palette, fog and grading. Gradient stops, ambient fill and tonemap are ignored while it is on.")
+            .moduleCard(.orange)
+
             CatalogSliderGroup(rows: [
                 CatalogSliderRow(spec: ControlCatalog.colorSchemeContrast, cache: cache, label: "Contrast", icon: "circle.lefthalf.filled"),
                 CatalogSliderRow(spec: ControlCatalog.colorSchemeGamma, cache: cache, label: "Gamma", icon: "circle.lefthalf.filled"),

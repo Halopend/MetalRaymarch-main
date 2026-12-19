@@ -2688,6 +2688,16 @@ final class RenderSettings: @unchecked Sendable {
         if gradCount > 6 { s6 = pack(stops[6]) }
         if gradCount > 7 { s7 = pack(stops[7]) }
 
+        // Classic look reads the Feb 2026 palette from the first four slots
+        // (ClassicLook.h); the gradient itself is not used in that mode.
+        if authored.color.classicLook {
+            let palette = authored.color.colorScheme.classicPalette
+            s0 = SIMD4(palette.color1, 0)
+            s1 = SIMD4(palette.color2, 0)
+            s2 = SIMD4(palette.color3, 0)
+            s3 = SIMD4(palette.altMix, 0)
+        }
+
         // C array becomes a tuple in Swift — fill all 8 slots
         let gs = (s0, s1, s2, s3, s4, s5, s6, s7)
 
@@ -2734,7 +2744,7 @@ final class RenderSettings: @unchecked Sendable {
             gradientOffset: gradState.gradient.offset + (authored.lighting.gradientCycleEffect.enabled ? dynamics.gradientPhase : 0),
             gradientSmoothing: gradState.gradient.smoothing,
             gradientLoopSmooth: authored.lighting.gradientCycleEffect.mirrorLoop ? 1 : 0,
-            _gradPad: (0.0),
+            classicLook: authored.color.classicLook ? 1 : 0,
             // === MODULAR LIGHTING EFFECTS ===
             animTime: dynamics.lightAnimTime,
             hueRotationEnabled: authored.lighting.hueRotationEffect.enabled ? 1 : 0,
@@ -2843,7 +2853,7 @@ final class RenderSettings: @unchecked Sendable {
                     animatesPalette: authored.color.colorSchemeAutoTransition || dynamics.colorSchemeTransitionProgress < 1,
                     animatesSpotlight: authored.display.lightingMode != .staticLight && authored.display.lightingMode != .simple,
                     animatesZoom: authored.motion.infiniteZoomEnabled || playback.isAnimationPlaying,
-                    animatesRail: authored.lighting.linearRailEffect.enabled,
+                    animatesRail: LinearRailEffect.isSupportedOnThisPlatform && authored.lighting.linearRailEffect.enabled,
                     polarRotation: authored.lighting.polarRotationEffect.enabled ? frameDescriptor.polarRotation : nil,
                     juliaDrift: authored.lighting.juliaDriftEffect.enabled && frameDescriptor.supportedEffectTags.contains(.juliaDrift),
                     lightingPlay: authored.display.lightingPlay,
@@ -2901,7 +2911,8 @@ final class RenderSettings: @unchecked Sendable {
     @inline(__always)
     private func linearRailPositionLocked(from basePosition: SIMD3<Float>) -> SIMD3<Float> {
         let effect = authored.lighting.linearRailEffect
-        guard effect.enabled, effect.amplitude > 0.0001 else {
+        guard LinearRailEffect.isSupportedOnThisPlatform,
+              effect.enabled, effect.amplitude > 0.0001 else {
             return basePosition
         }
 

@@ -421,3 +421,27 @@ struct GradientState: Codable, Equatable {
         gradientPreset = nil
     }
 }
+
+// MARK: - Classic look palettes
+
+extension GradientPreset {
+    /// The Feb 2026 build's fixed 3-colour palettes (git tag archive/After-Sphere,
+    /// ColorScheme.palette), used by the Classic look: color1, color2, color3 and
+    /// the alt mix factors. Presets added later reuse Nebula, the era default.
+    var classicPalette: (color1: SIMD3<Float>, color2: SIMD3<Float>, color3: SIMD3<Float>, altMix: SIMD3<Float>) {
+        switch self {
+        case .classic:    return ([1.0, 0.1, 0.1], [0.2, 0.4, 0.9], [1.0, 0.8, 0.0], [1.0, 1.0, 0.5])
+        case .ocean:      return ([0.0, 0.3, 1.0], [0.0, 0.9, 0.8], [0.4, 1.0, 1.0], [0.6, 1.0, 0.3])
+        case .fire:       return ([1.0, 0.2, 0.0], [1.0, 0.6, 0.0], [1.0, 1.0, 0.2], [1.0, 0.8, 0.5])
+        case .forest:     return ([0.1, 0.8, 0.2], [0.6, 0.4, 0.1], [0.8, 1.0, 0.2], [0.8, 0.9, 0.4])
+        case .mono:       return ([0.1, 0.1, 0.15], [0.5, 0.5, 0.55], [1.0, 1.0, 0.95], [1.0, 1.0, 0.2])
+        case .aurora:     return ([0.0, 1.0, 0.4], [0.0, 0.6, 1.0], [0.8, 0.2, 1.0], [0.9, 1.2, 0.6])
+        case .volcanic:   return ([0.05, 0.02, 0.02], [1.0, 0.3, 0.0], [1.0, 0.8, 0.1], [1.5, 0.7, 0.4])
+        case .neonCyber:  return ([1.0, 0.0, 0.6], [0.0, 1.0, 1.0], [0.6, 0.0, 1.0], [1.0, 1.0, 0.8])
+        case .neonSunset: return ([1.0, 0.4, 0.0], [1.0, 0.0, 0.5], [0.5, 0.0, 1.0], [1.2, 0.9, 0.7])
+        case .neonMatrix: return ([0.0, 1.0, 0.0], [0.0, 0.6, 0.2], [0.5, 1.0, 0.5], [0.8, 1.0, 0.6])
+        case .nebula, .rainbow, .infrared, .twilight:
+            return ([0.6, 0.0, 1.0], [1.0, 0.2, 0.6], [0.2, 0.6, 1.0], [1.0, 1.0, 0.5])
+        }
+    }
+}
