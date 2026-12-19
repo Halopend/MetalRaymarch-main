@@ -1,16 +1,11 @@
 {
-  "_comment": "Scenes on the GitHub Pages gallery, in order. build_site.py exports each one with the three.js exporter and rewrites the scene list in out/index.html. spin = auto-rotate in radians a second (0 = off). scenes/ holds scene files made for the site (Fountain_Zoom = Fountain A with a leading Scale Repeat and infinite zoom).",
+  "_comment": "Scenes on the GitHub Pages gallery, in order. build_site.py exports each one with the three.js exporter and rewrites the scene list in out/index.html. spin = auto-rotate in radians a second (0 = off).",
   "scenes": [
     {
       "slug": "Blackout",
       "scene": "../Threshold/Examples/Scenes/Blackout_1FA4018F.thresh",
       "spin": 0.2,
       "blurb": "A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on in this web version; drag to take over."
-    },
-    {
-      "slug": "Fountain_Zoom",
-      "scene": "scenes/Fountain_Zoom.thresh",
-      "blurb": "Fountain A with a Scale Repeat in front: an endless dive through rings inside rings that loops every five seconds."
     },
     {
       "slug": "Fountain_A",
