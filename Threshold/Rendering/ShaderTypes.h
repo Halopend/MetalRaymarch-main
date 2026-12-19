@@ -267,6 +267,8 @@ typedef struct {
     FormulaParams parameters;
     int mode; // 0: standard, 1: bundled Simple, 2: external surface shader
     int useSceneColors;
+    int shadows;                      // 1: march spot and sun shadows into SurfaceInput (// @shadows)
+    vector_float3 sunDirection;       // the sun those shadows face (// @sun x y z); zero = the scene's sun
 } SurfaceEffectUniforms;
 
 // A custom atmosphere (`.threshfx` kind "atmosphere"): runs once per pixel

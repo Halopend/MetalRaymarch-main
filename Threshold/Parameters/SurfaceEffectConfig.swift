@@ -1,5 +1,6 @@
 import Foundation
 import simd
+import Synchronization
 
 /// Scene-owned shading written in Metal: the surface shader and the custom
 /// atmosphere, each with its own parameter bank. A nil effect selects the
@@ -109,7 +110,41 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
     var uniforms: SurfaceEffectUniforms {
         var fp = FormulaParams()
         for index in 0..<16 { FormulaCatalog.setParam(&fp, index: index, value: value(at: index)) }
-        return SurfaceEffectUniforms(parameters: fp, mode: effect == nil ? 0 : (customEffect == nil ? 1 : 2), useSceneColors: useSceneColors ? 1 : 0)
+        var uniforms = SurfaceEffectUniforms()
+        uniforms.parameters = fp
+        uniforms.mode = effect == nil ? 0 : (customEffect == nil ? 1 : 2)
+        uniforms.useSceneColors = useSceneColors ? 1 : 0
+        let needs = effect.map(SurfaceLightingNeeds.of) ?? SurfaceLightingNeeds()
+        uniforms.shadows = needs.shadows ? 1 : 0
+        uniforms.sunDirection = needs.sunDirection ?? .zero
+        return uniforms
+    }
+}
+
+/// What a surface effect asks the renderer for, declared in its source:
+/// `// @shadows` marches spot and sun shadows into SurfaceInput, and
+/// `// @sun x y z` sets the sun those shadows face.
+struct SurfaceLightingNeeds: Equatable, Sendable {
+    var shadows = false
+    var sunDirection: SIMD3<Float>?
+
+    private static let cache = Mutex<[String: SurfaceLightingNeeds]>([:])
+
+    static func of(_ effect: EmbeddedFormula) -> SurfaceLightingNeeds {
+        let key = effect.sourceHash
+        if let cached = cache.withLock({ $0[key] }) { return cached }
+        var needs = SurfaceLightingNeeds()
+        for line in effect.metalSource.split(separator: "\n") {
+            let words = line.trimmingCharacters(in: .whitespaces).split(separator: " ")
+            guard words.count >= 2, words[0] == "//" else { continue }
+            if words[1] == "@shadows" { needs.shadows = true }
+            if words[1] == "@sun", words.count >= 5,
+               let x = Float(words[2]), let y = Float(words[3]), let z = Float(words[4]) {
+                needs.sunDirection = SIMD3(x, y, z)
+            }
+        }
+        cache.withLock { $0[key] = needs }
+        return needs
     }
 }
 
