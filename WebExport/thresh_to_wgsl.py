@@ -177,8 +177,8 @@ def wgsl_consts(consts):
     return '\n'.join(out)
 
 
-def build(scene, music_scale=0.4):
-    P = T.prepare(scene, music_scale)
+def build(scene, music_scale=0.4, spin=0.0):
+    P = T.prepare(scene, music_scale, spin)
     config = P['config']
     cox_slots = {i: k for k, i in enumerate(sorted(P['live_cox']))}   # transform slot -> uni.cox index
     helpers, calls = [], []
@@ -204,7 +204,7 @@ def build(scene, music_scale=0.4):
                  .replace('@@BLEND@@', f(P['blend'])))
     config['coxSlots'] = {str(i): k for i, k in cox_slots.items()}
     html = (open(os.path.join(HERE, 'template_page_webgpu.html')).read()
-            .replace('@@TITLE@@', config['name']).replace('@@CONFIG@@', json.dumps(config))
+            .replace('@@TITLE@@', config['name']).replace('@@CONFIG@@', T.config_json(config))
             .replace('@@SCENE_WGSL@@', scene_wgsl).replace('@@POST_WGSL@@', post_wgsl))
     return html, config, scene_wgsl, post_wgsl
 
@@ -215,12 +215,12 @@ if __name__ == '__main__':
     ap.add_argument('-o', '--out')
     ap.add_argument('--music', type=float, default=0.4,
                     help='scale on the scene\'s music amount (default 0.4; 1 = as authored, 0 = still)')
+    ap.add_argument('--spin', type=float, default=0.0, help='auto-rotate on load, radians a second (default 0 = off)')
     ap.add_argument('--wgsl', action='store_true', help='also write the two shaders next to the page, for a validator')
     a = ap.parse_args()
-    html, config, scene_wgsl, post_wgsl = build(T.load_scene(a.scene), a.music)
+    html, config, scene_wgsl, post_wgsl = build(T.load_scene(a.scene), a.music, a.spin)
     out = a.out or os.path.join(HERE, 'out', 'webgpu', config['name'].replace(' ', '_') + '.html')
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    open(out, 'w').write(html)
+    html = T.write_page(html, out)
     print('Wrote %s (%d bytes)' % (out, len(html)))
     if a.wgsl:
         stem = os.path.splitext(out)[0]

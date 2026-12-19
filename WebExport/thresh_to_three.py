@@ -19,9 +19,35 @@ Covered so far (enough for Crash Course and its siblings):
             convolution up to 5x5 (sum), sRGB output
 Anything else stops the export with a list of what is missing.
 """
-import argparse, gzip, json, math, os, sys
+import argparse, gzip, json, math, os, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SITE = os.path.join(HERE, 'out')
+# The shared viewer (panel, music engine, controls, drawing). Pages load it by
+# relative URL; it lives in the published site so a change there reaches every page.
+VIEWER = os.path.join(SITE, 'viewer')
+
+
+def viewer_href(out):
+    """Relative URL from the page at `out` to the viewer folder. A page written
+    outside out/ gets its own copy of the viewer beside it."""
+    page_dir = os.path.dirname(os.path.abspath(out))
+    if os.path.commonpath([page_dir, SITE]) != SITE:
+        shutil.copytree(VIEWER, os.path.join(page_dir, 'viewer'), dirs_exist_ok=True)
+        return 'viewer/'
+    return os.path.relpath(VIEWER, page_dir).replace(os.sep, '/') + '/'
+
+
+def config_json(config):
+    """The config as JSON that is safe inside a <script> element."""
+    return json.dumps(config).replace('</', '<\\/')
+
+
+def write_page(html, out):
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    html = html.replace('@@VIEWER@@', viewer_href(out))
+    open(out, 'w').write(html)
+    return html
 
 
 def f(x):
@@ -301,7 +327,7 @@ def clamp_f(x):
     return min(max(float(x), 0.0), 10.0)
 
 
-def prepare(scene, music_scale=0.4):
+def prepare(scene, music_scale=0.4, spin=0.0):
     """Check the scene against what is ported and work out everything the
     shader and page need, independent of the shading language."""
     st = scene.get('sceneState')
@@ -430,6 +456,7 @@ def prepare(scene, music_scale=0.4):
         family=F['family'], ignored=ignored, audio=audio, coxAngles=cox_angles,
         params=[dict(index=p['index'], name=p['name'], min=p['min'], max=p['max']) for p in params])
     config['musicScale'] = music_scale
+    config['spin'] = spin           # auto-rotate, radians a second (0 = off)
     return dict(formula=ftype, ops=ops, live_cox=live_cox, consts=consts,
                 mapping_mode=grad['mappingMode'], color_mix=min(max(col['colorMix'], 0), 1),
                 kernel_size=size, weights=weights, blend=conv.get('strength', 0) if conv_on else 0,
@@ -454,8 +481,8 @@ def glsl_consts(consts):
     return '\n'.join(out)
 
 
-def build(scene, music_scale=0.4):
-    P = prepare(scene, music_scale)
+def build(scene, music_scale=0.4, spin=0.0):
+    P = prepare(scene, music_scale, spin)
     F, config = FORMULAS[P['formula']], P['config']
     helpers, calls = [], []
     for i, o in P['ops']:
@@ -477,7 +504,7 @@ def build(scene, music_scale=0.4):
                .replace('@@WEIGHTS@@', ', '.join(f(w) for w in P['weights']))
                .replace('@@BLEND@@', f(P['blend'])))
     html = (open(os.path.join(HERE, 'template_page.html')).read()
-            .replace('@@TITLE@@', config['name']).replace('@@CONFIG@@', json.dumps(config))
+            .replace('@@TITLE@@', config['name']).replace('@@CONFIG@@', config_json(config))
             .replace('@@SCENE_FS@@', scene_fs).replace('@@POST_FS@@', post_fs))
     return html, config
 
@@ -488,12 +515,13 @@ if __name__ == '__main__':
     ap.add_argument('-o', '--out')
     ap.add_argument('--music', type=float, default=0.4,
                     help='scale on the scene\'s music amount (default 0.4; 1 = as authored, 0 = still)')
+    ap.add_argument('--spin', type=float, default=0.0,
+                    help='auto-rotate on load at this many radians a second (default 0 = off; the panel can still turn it on)')
     a = ap.parse_args()
     scene = load_scene(a.scene)
-    html, config = build(scene, a.music)
-    out = a.out or os.path.join(HERE, 'out', config['name'].replace(' ', '_') + '.html')
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    open(out, 'w').write(html)
+    html, config = build(scene, a.music, a.spin)
+    out = a.out or os.path.join(SITE, config['name'].replace(' ', '_') + '.html')
+    html = write_page(html, out)
     print('Wrote %s (%d bytes)' % (out, len(html)))
     for note in config['ignored']:
         print('  left out: ' + note)

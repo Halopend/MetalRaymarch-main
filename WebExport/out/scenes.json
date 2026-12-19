@@ -1,0 +1,84 @@
+[
+ {
+  "slug": "Blackout",
+  "title": "Blackout",
+  "blurb": "A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on; drag to take over.",
+  "tags": [
+   "Kleinian",
+   "Coxeter",
+   "Sphere Inversion",
+   "music-reactive",
+   "auto-rotate"
+  ],
+  "spin": 0.2
+ },
+ {
+  "slug": "Fountain_A",
+  "title": "Fountain A",
+  "blurb": "Rings of spheres inside rings, tiled and folded so the pattern keeps opening outward.",
+  "tags": [
+   "Kleinian",
+   "Coxeter",
+   "Sphere Inversion",
+   "Offset Fold",
+   "Tiling",
+   "music-reactive"
+  ],
+  "spin": 0.0
+ },
+ {
+  "slug": "Teaser",
+  "title": "Teaser",
+  "blurb": "A dense crown of Kleinian buds around a quiet centre, pulsing with the beat.",
+  "tags": [
+   "Kleinian",
+   "Coxeter",
+   "Sphere Inversion",
+   "Offset Fold",
+   "Tiling",
+   "music-reactive"
+  ],
+  "spin": 0.0
+ },
+ {
+  "slug": "Lost_in_the_woods",
+  "title": "Lost in the woods",
+  "blurb": "A clearing ringed by fractal thickets. Zoom in and the trees keep branching.",
+  "tags": [
+   "Kleinian",
+   "Coxeter",
+   "Sphere Inversion",
+   "Offset Fold",
+   "Tiling",
+   "music-reactive"
+  ],
+  "spin": 0.0
+ },
+ {
+  "slug": "WTFD",
+  "title": "WTFD",
+  "blurb": "Scattered clusters floating in the dark, folded through four stacked transforms.",
+  "tags": [
+   "Kleinian",
+   "Coxeter",
+   "Sphere Inversion",
+   "Offset Fold",
+   "Tiling",
+   "music-reactive"
+  ],
+  "spin": 0.0
+ },
+ {
+  "slug": "Crash_Course",
+  "title": "Crash Course",
+  "blurb": "Up close to a Kleinian limit-set wall. The first scene ported to the web.",
+  "tags": [
+   "Kleinian",
+   "Coxeter",
+   "Sphere Inversion",
+   "Offset Fold",
+   "music-reactive"
+  ],
+  "spin": 0.0
+ }
+]
