@@ -23,9 +23,17 @@ constant half3 kClassicGlowColor = half3(0.02h, 0.04h, 0.1h);
 constant float kClassicSpecularPower = 10.0f;
 constant float kClassicSpecularIntensity = 2.0f;
 
-FORCE_INLINE bool classicLookEnabled(ColorSchemeParams scheme)
+// ColorSchemeParams.classicLook is a set of styles, each chosen on its own
+// (ClassicStyles in ColorConfig.swift); Classic Look turns all five on.
+constant int kClassicShading = 1;   // spot + fixed sun, reflection specular
+constant int kClassicPalette = 2;   // the 3-colour palette mix
+constant int kClassicFog = 4;       // fog towards a fixed blue-black
+constant int kClassicGlow = 8;      // the old cool inner glow
+constant int kClassicGrade = 16;    // old bloom, always-on vignette, plain clip
+
+FORCE_INLINE bool classicStyleEnabled(ColorSchemeParams scheme, int style)
 {
-    return scheme.classicLook != 0;
+    return (scheme.classicLook & style) != 0;
 }
 
 // Era ColourWithScheme for non-neon schemes. `finalP` is the orbit's last

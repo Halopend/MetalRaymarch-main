@@ -2719,7 +2719,7 @@ final class RenderSettings: @unchecked Sendable {
 
         // Classic look reads the Feb 2026 palette from the first four slots
         // (ClassicLook.h); the gradient itself is not used in that mode.
-        if authored.color.classicLook {
+        if authored.color.classicStyles.contains(.palette) {
             let palette = authored.color.colorScheme.classicPalette
             s0 = SIMD4(palette.color1, 0)
             s1 = SIMD4(palette.color2, 0)
@@ -2773,7 +2773,7 @@ final class RenderSettings: @unchecked Sendable {
             gradientOffset: gradState.gradient.offset + (authored.lighting.gradientCycleEffect.enabled ? dynamics.gradientPhase : 0),
             gradientSmoothing: gradState.gradient.smoothing,
             gradientLoopSmooth: authored.lighting.gradientCycleEffect.mirrorLoop ? 1 : 0,
-            classicLook: authored.color.classicLook ? 1 : 0,
+            classicLook: authored.color.classicStyles.rawValue,
             // === MODULAR LIGHTING EFFECTS ===
             animTime: dynamics.lightAnimTime,
             hueRotationEnabled: authored.lighting.hueRotationEffect.enabled ? 1 : 0,
@@ -4335,6 +4335,15 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { authored.color[keyPath: keyPath] } }
         set {
             withLock { authored.color[keyPath: keyPath] = Self.colorScalarSpecs[keyPath]?.clamp(newValue) ?? newValue }
+            persistColor()
+        }
+    }
+
+    /// The Feb 2026 styles in use (Classic Look is all five).
+    var classicStyles: ClassicStyles {
+        get { withLock { authored.color.classicStyles } }
+        set {
+            withLock { authored.color.classicStyles = newValue }
             persistColor()
         }
     }

@@ -30,9 +30,16 @@ struct ColorConfig: Codable, Equatable, Sendable {
     var tonemapStrength: Float = 0.0       // 0.0 - 1.0 (0 = old plain clamp, default)
     /// 1 preserves the historical always-on vignette; 0 is fully off.
     var vignetteStrength: Float = 1.0
-    /// Classic look: the Feb 2026 build's shading, palette, fog and grading
-    /// (Shaders/Post/ClassicLook.h). Off keeps today's pipeline.
-    var classicLook: Bool = false
+    /// The Feb 2026 build's styles in use, each chosen on its own
+    /// (Shaders/Post/ClassicLook.h). Empty keeps today's pipeline.
+    var classicStyles: ClassicStyles = []
+
+    /// Classic Look: all five classic styles at once. Setting it chooses all
+    /// or none; it reads true only when all five are on.
+    var classicLook: Bool {
+        get { classicStyles == .all }
+        set { classicStyles = newValue ? .all : [] }
+    }
 
     // Auto-transition
     var colorSchemeAutoTransition: Bool = false
@@ -49,7 +56,7 @@ struct ColorConfig: Codable, Equatable, Sendable {
         case colorSchemeGamma, colorSchemeVibrance, colorSchemeCurve
         case colorSchemeShadows, colorSchemeHighlights, lightingSoftness
         case cellShadingEnabled, cellShadingLevels, aoStrength, tonemapStrength
-        case vignetteStrength, classicLook
+        case vignetteStrength, classicLook, classicStyles
         case colorSchemeAutoTransition, colorSchemeAutoInterval
         case colorSchemeTransitionDuration
     }
@@ -74,11 +81,40 @@ struct ColorConfig: Codable, Equatable, Sendable {
         aoStrength = try c.decodeIfPresent(Float.self, forKey: .aoStrength) ?? 0.0
         tonemapStrength = try c.decodeIfPresent(Float.self, forKey: .tonemapStrength) ?? 0.0
         vignetteStrength = try c.decodeIfPresent(Float.self, forKey: .vignetteStrength) ?? 1.0
-        classicLook = try c.decodeIfPresent(Bool.self, forKey: .classicLook) ?? false
+        // Scenes from before the styles were split hold one Classic Look switch.
+        classicStyles = try c.decodeIfPresent(ClassicStyles.self, forKey: .classicStyles)
+            ?? ((try c.decodeIfPresent(Bool.self, forKey: .classicLook) ?? false) ? .all : [])
         colorSchemeAutoTransition = try c.decodeIfPresent(Bool.self, forKey: .colorSchemeAutoTransition) ?? false
         colorSchemeAutoInterval = try c.decodeIfPresent(Float.self, forKey: .colorSchemeAutoInterval) ?? 30.0
         colorSchemeTransitionDuration = try c.decodeIfPresent(Float.self, forKey: .colorSchemeTransitionDuration) ?? 2.0
         clamp()
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(colorScheme, forKey: .colorScheme)
+        try c.encode(gradientState, forKey: .gradientState)
+        try c.encode(colorMix, forKey: .colorMix)
+        try c.encode(colorIterations, forKey: .colorIterations)
+        try c.encode(colorSchemeSaturation, forKey: .colorSchemeSaturation)
+        try c.encode(colorSchemeContrast, forKey: .colorSchemeContrast)
+        try c.encode(colorSchemeGamma, forKey: .colorSchemeGamma)
+        try c.encode(colorSchemeVibrance, forKey: .colorSchemeVibrance)
+        try c.encode(colorSchemeCurve, forKey: .colorSchemeCurve)
+        try c.encode(colorSchemeShadows, forKey: .colorSchemeShadows)
+        try c.encode(colorSchemeHighlights, forKey: .colorSchemeHighlights)
+        try c.encode(lightingSoftness, forKey: .lightingSoftness)
+        try c.encode(cellShadingEnabled, forKey: .cellShadingEnabled)
+        try c.encode(cellShadingLevels, forKey: .cellShadingLevels)
+        try c.encode(aoStrength, forKey: .aoStrength)
+        try c.encode(tonemapStrength, forKey: .tonemapStrength)
+        try c.encode(vignetteStrength, forKey: .vignetteStrength)
+        // The single switch too, for readers that predate the styles.
+        try c.encode(classicLook, forKey: .classicLook)
+        if !classicStyles.isEmpty { try c.encode(classicStyles, forKey: .classicStyles) }
+        try c.encode(colorSchemeAutoTransition, forKey: .colorSchemeAutoTransition)
+        try c.encode(colorSchemeAutoInterval, forKey: .colorSchemeAutoInterval)
+        try c.encode(colorSchemeTransitionDuration, forKey: .colorSchemeTransitionDuration)
     }
 
     // MARK: - Validation
@@ -101,4 +137,34 @@ struct ColorConfig: Codable, Equatable, Sendable {
         colorSchemeAutoInterval = ControlCatalog.colorSchemeAutoInterval.clamp(colorSchemeAutoInterval)
         colorSchemeTransitionDuration = ControlCatalog.colorSchemeTransitionDuration.clamp(colorSchemeTransitionDuration)
     }
+}
+
+/// The Feb 2026 build's look, split into styles that can be chosen one at a
+/// time. Raw values match the kClassic* bits in Shaders/Post/ClassicLook.h.
+struct ClassicStyles: OptionSet, Codable, Hashable, Sendable {
+    let rawValue: Int32
+
+    /// Spot and fixed sun with reflection specular; no ambient or fresnel.
+    static let shading = ClassicStyles(rawValue: 1)
+    /// The 3-colour palette mix instead of gradient stops.
+    static let palette = ClassicStyles(rawValue: 2)
+    /// Fog towards a fixed blue-black.
+    static let fog = ClassicStyles(rawValue: 4)
+    /// The old cool inner-glow tint.
+    static let glow = ClassicStyles(rawValue: 8)
+    /// The old bloom, an always-on vignette and a plain clip (no tonemap).
+    static let grade = ClassicStyles(rawValue: 16)
+
+    static let all: ClassicStyles = [.shading, .palette, .fog, .glow, .grade]
+
+    /// In the order the controls list them.
+    static let each: [(style: ClassicStyles, name: String)] = [
+        (.shading, String(localized: "Shading")),
+        (.palette, String(localized: "Palette")),
+        (.fog, String(localized: "Fog")),
+        (.glow, String(localized: "Glow")),
+        (.grade, String(localized: "Grade")),
+    ]
+
+    init(rawValue: Int32) { self.rawValue = rawValue & 31 }
 }

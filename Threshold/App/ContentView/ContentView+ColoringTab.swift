@@ -296,20 +296,43 @@ extension ContentView {
         }
     }
 
+    private func setClassicStyles(_ styles: ClassicStyles) {
+        cache.color.classicStyles = styles
+        cache.push(\.classicStyles, value: styles)
+    }
+
     private var coloringLightingContent: some View {
         VStack(spacing: 12) {
-            Toggle(isOn: Binding(
-                get: { cache.color.classicLook },
-                set: { value in
-                    cache.color.classicLook = value
-                    cache.push(\.classicLook, value: value)
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(isOn: Binding(
+                    get: { cache.color.classicLook },
+                    set: { value in setClassicStyles(value ? .all : []) }
+                )) {
+                    Label("Classic Look", systemImage: "clock.arrow.circlepath")
+                        .font(.subheadline)
                 }
-            )) {
-                Label("Classic Look", systemImage: "clock.arrow.circlepath")
-                    .font(.subheadline)
+                .tint(.orange)
+                .help("The February 2026 look: its shading, 3-colour palette, fog, glow and grading. Turn on any of them on their own below.")
+                ForEach(ClassicStyles.each, id: \.style.rawValue) { entry in
+                    Toggle(isOn: Binding(
+                        get: { cache.color.classicStyles.contains(entry.style) },
+                        set: { on in
+                            var styles = cache.color.classicStyles
+                            if on { styles.insert(entry.style) } else { styles.remove(entry.style) }
+                            setClassicStyles(styles)
+                        }
+                    )) {
+                        Text(entry.name).font(.caption)
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .tint(.orange)
+                    .padding(.leading, 24)
+                }
+                Text("Each style replaces today's version of that step. While Shading is on, gradient stops, ambient fill and tonemap are not used.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .tint(.orange)
-            .help("Use the February 2026 lighting: the old spot and sun shading, 3-colour palette, fog and grading. Gradient stops, ambient fill and tonemap are ignored while it is on.")
             .moduleCard(.orange)
 
             CatalogSliderGroup(rows: [
