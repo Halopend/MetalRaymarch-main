@@ -188,28 +188,20 @@ struct ControlFinderDestination: Identifiable {
         ),
         destination(
             VisualizationsRailSection.grading,
-            description: String(localized: "Apply edge detection or a convolution filter to the rendered image."),
-            keywords: ["post processing", "filter", "canny", "edge", "outline", "contour", "convolution", "kernel"]
+            description: String(localized: "Stack edge detection, Difference of Gaussians and convolution layers on the rendered image."),
+            keywords: ["post processing", "filter", "layers", "canny", "edge", "outline", "contour", "convolution", "kernel", "difference of gaussians"]
         ),
         destination(
             VisualizationsRailSection.motion,
             description: String(localized: "Animate the view with auto rotation, the linear rail, and formula-specific motion."),
-            keywords: ["cycling", "motion", "auto rotation", "orbit", "linear rail", "polar rotation"]
-        ),
-        destination(
-            VisualizationsRailSection.colorCycling,
-            description: String(localized: "Cycle colour with gradient cycling, hue rotation, and pulse."),
-            keywords: ["dynamic color", "cycling", "hue rotation", "pulse", "gradient cycle", "color shift"]
-        ),
-        destination(
-            VisualizationsRailSection.surface,
-            description: String(localized: "Choose, import, and edit surface shaders and light animation."),
-            keywords: ["surface", "lighting", "simple", "visualizer", "threshfx", "shader", "light animation"]
+            keywords: ["motion", "auto rotation", "orbit", "linear rail", "polar rotation"]
         ),
         destination(
             VisualizationsRailSection.atmosphere,
-            description: String(localized: "Shape the scene's glow, bloom, fog, and atmospheric lighting."),
-            keywords: ["static effects", "glow", "bloom", "fog", "lighting", "atmosphere"]
+            description: String(localized: "Surface shaders, light animation, glow, bloom and fog, and colour cycling."),
+            keywords: ["effects", "surface", "lighting", "simple", "visualizer", "threshfx", "shader", "light animation",
+                       "static effects", "glow", "bloom", "fog", "atmosphere",
+                       "dynamic color", "cycling", "color cycling", "hue rotation", "pulse", "gradient cycle", "color shift"]
         ),
         destination(
             VisualizationsRailSection.transition,

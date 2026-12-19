@@ -145,6 +145,8 @@ enum AppRoute: Codable, Hashable, Sendable {
         case "shape.Parameters": return .shape(.parameters)
         case "shape.Performance": return .shape(.performance)
         case "look.Reactive": return .look(.reactive)
+        case "look.Surface Effects": return .look(.surface)
+        case "look.Color Cycling": return .look(.colorCycling)
         default: return nil
         }
     }
@@ -436,6 +438,9 @@ final class NavigationStore {
             return .quality(.tuning)
         case .look(.reactive):
             return .input(.reactive)
+        // Surface Effects and Color Cycling are sections of the Effects page.
+        case .look(.surface), .look(.colorCycling):
+            return .look(.atmosphere)
         case .input(let section):
             let canonical = section.canonical
             if [.songs, .playlists, .albums].contains(canonical),
