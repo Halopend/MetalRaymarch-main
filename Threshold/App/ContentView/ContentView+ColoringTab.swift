@@ -9,15 +9,6 @@
 import SwiftUI
 
 extension ContentView {
-    private enum OutputFilter: String, CaseIterable, Identifiable {
-        case none = "None"
-        case edgeDetection = "Edge Detection (Canny-style)"
-        case convolution = "Convolution"
-        case differenceOfGaussians = "Difference of Gaussians"
-
-        var id: Self { self }
-    }
-
     // ═══════════════════════════════════════════════════════════════════════════
     // MARK: - Coloring Tab
     // ═══════════════════════════════════════════════════════════════════════════
@@ -355,140 +346,271 @@ extension ContentView {
         }
     }
 
+    /// Post Processing as a stack of layers, run top to bottom on the finished
+    /// image in display pixels (after upscaling), each reading the one above.
     private var postProcessingFiltersContent: some View {
-        VStack(spacing: 12) {
-            // Output-space filters are scene-authored and mutually exclusive.
-            // Upscaled frames apply them after the upscale, so their footprint
-            // is measured in display pixels.
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Filter", systemImage: AppIcons.cameraFilters)
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                    Picker("Filter", selection: outputFilterBinding) {
-                        ForEach(OutputFilter.allCases) { filter in
-                            Text(filter.rawValue.localizedDisplay).tag(filter)
+        VStack(alignment: .leading, spacing: 10) {
+            let layers = cache.lighting.filterLayers
+            let activeCount = layers.activeLayers.count
+            HStack {
+                Text(activeCount == 0
+                     ? String(localized: "No layers change the image.")
+                     : String(localized: "\(activeCount) of \(layers.count) layers drawing"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                addFilterLayerMenu
+                    .disabled(layers.count >= PostFilterLayer.maximumCount)
+            }
+            Text("Layers run top to bottom on the finished image, each reading the result of the one above. Amount is each layer's opacity. Every visible layer is one more full-screen pass.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(layers.enumerated()), id: \.element.id) { index, layer in
+                filterLayerCard(layer, index: index, count: layers.count)
+            }
+        }
+        .environment(\.sliderSensitivityEnabled, false)
+    }
+
+    private var addFilterLayerMenu: some View {
+        Menu {
+            Section("Outline") {
+                Button("Edge Detection") { addFilterLayer(.edgeDetection(.outline)) }
+                Button("Difference of Gaussians") {
+                    var effect = ConvolutionEffect.off
+                    effect.mode = .differenceOfGaussians
+                    effect.setStrength(0.8)
+                    addFilterLayer(.convolution(effect))
+                }
+            }
+            Section("Kernel") {
+                Button("Convolution") {
+                    var effect = ConvolutionEffect.off
+                    effect.setStrength(0.8)
+                    addFilterLayer(.convolution(effect))
+                }
+            }
+        } label: {
+            Label("Add Layer", systemImage: "plus")
+        }
+        .fixedSize()
+    }
+
+    private func addFilterLayer(_ filter: PostFilterLayer.Filter) {
+        guard cache.lighting.filterLayers.count < PostFilterLayer.maximumCount else { return }
+        let layer = PostFilterLayer(filter: filter)
+        cache.lighting.filterLayers.append(layer)
+        expandedFilterLayerIDs.insert(layer.id)
+        cache.commitFilterLayers()
+    }
+
+    private func editFilterLayers(_ change: (inout [PostFilterLayer]) -> Void) {
+        change(&cache.lighting.filterLayers)
+        cache.commitFilterLayers()
+    }
+
+    private func filterLayerCard(_ layer: PostFilterLayer, index: Int, count: Int) -> some View {
+        let expanded = expandedFilterLayerIDs.contains(layer.id)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    if expanded { expandedFilterLayerIDs.remove(layer.id) } else { expandedFilterLayerIDs.insert(layer.id) }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(layer.displayName).font(.subheadline.weight(.medium))
+                            Text(filterLayerSummary(layer))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(layer.displayName)
+                .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+                Button {
+                    editFilterLayers { $0[index].isVisible.toggle() }
+                } label: {
+                    Image(systemName: layer.isVisible ? "eye" : "eye.slash")
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(layer.isVisible ? String(localized: "Hide Layer") : String(localized: "Show Layer"))
+                Menu {
+                    Button("Move Up", systemImage: "arrow.up") {
+                        editFilterLayers { $0.swapAt(index, index - 1) }
+                    }
+                    .disabled(index == 0)
+                    Button("Move Down", systemImage: "arrow.down") {
+                        editFilterLayers { $0.swapAt(index, index + 1) }
+                    }
+                    .disabled(index >= count - 1)
+                    Button("Duplicate", systemImage: "plus.square.on.square") {
+                        editFilterLayers { layers in
+                            var copy = layers[index]
+                            copy.id = UUID()
+                            layers.insert(copy, at: index + 1)
                         }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
+                    .disabled(count >= PostFilterLayer.maximumCount)
+                    Divider()
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        editFilterLayers { $0.remove(at: index) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(width: 28, height: 28)
                 }
-
-                switch selectedOutputFilter {
-                case .none:
-                    Text("No output-space image filter is applied.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                case .edgeDetection:
-                    edgeDetectionFilterControls
-                case .convolution:
-                    convolutionFilterControls
-                case .differenceOfGaussians:
-                    differenceOfGaussiansControls
-                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("Layer Actions")
             }
-            .environment(\.sliderSensitivityEnabled, false)
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.06)))
+            if expanded {
+                Group {
+                    switch layer.filter {
+                    case .edgeDetection:
+                        edgeDetectionFilterControls(layer.id)
+                    case .convolution(let effect):
+                        if effect.mode == .differenceOfGaussians {
+                            differenceOfGaussiansControls(layer.id)
+                        } else {
+                            convolutionFilterControls(layer.id)
+                        }
+                    }
+                }
+                .disabled(!layer.isVisible)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(layer.isActive ? 0.10 : 0.04)))
+        .opacity(layer.isVisible ? 1 : 0.6)
+    }
 
+    private func filterLayerSummary(_ layer: PostFilterLayer) -> String {
+        guard layer.isVisible else { return String(localized: "Hidden") }
+        switch layer.filter {
+        case .edgeDetection(let effect):
+            return effect.isActive
+                ? String(localized: "Amount \(Int((effect.strength * 100).rounded()))%")
+                : String(localized: "Amount 0, off")
+        case .convolution(let effect):
+            guard effect.isActive else { return String(localized: "Amount 0, off") }
+            let amount = Int((effect.strength * 100).rounded())
+            if effect.mode == .differenceOfGaussians {
+                return effect.dogStyle == .ink
+                    ? String(localized: "Ink · \(amount)%") : String(localized: "Blackout · \(amount)%")
+            }
+            return String(localized: "\(effect.kernelSize)×\(effect.kernelSize) · \(amount)%")
         }
     }
-
-    private var selectedOutputFilter: OutputFilter {
-        if cache.lighting.convolutionEffect.enabled {
-            return cache.lighting.convolutionEffect.mode == .differenceOfGaussians ? .differenceOfGaussians : .convolution
-        }
-        if cache.lighting.edgeDetectionEffect.enabled { return .edgeDetection }
-        return .none
-    }
-    private var outputFilterBinding: Binding<OutputFilter> {
-        Binding(get: { selectedOutputFilter }, set: { filter in
-            switch filter {
-            case .none:
-                cache.lighting.edgeDetectionEffect.setStrength(0)
-                cache.lighting.convolutionEffect.setStrength(0)
-            case .edgeDetection:
-                cache.lighting.convolutionEffect.setStrength(0)
-                if !cache.lighting.edgeDetectionEffect.isActive {
-                    cache.lighting.edgeDetectionEffect.setStrength(0.8)
-                }
-            case .convolution, .differenceOfGaussians:
-                // Both draw through the output convolution pass; the mode
-                // picks the kernel or the Difference of Gaussians outline.
-                cache.lighting.edgeDetectionEffect.setStrength(0)
-                cache.lighting.convolutionEffect.mode = filter == .differenceOfGaussians ? .differenceOfGaussians : .kernel
-                if !cache.lighting.convolutionEffect.isActive {
-                    cache.lighting.convolutionEffect.setStrength(0.8)
-                }
-            }
-            cache.lighting.lightingPreset = .custom
-            cache.commitEdgeDetectionEffect()
-            cache.commitConvolutionEffect()
-        })
-    }
-
 
 }
 
 extension ContentView {
     @ViewBuilder
-    private var edgeDetectionFilterControls: some View {
+    private func edgeDetectionFilterControls(_ id: UUID) -> some View {
         EffectSliderRow(
-            icon: "circle.lefthalf.filled", label: "Strength",
+            icon: "circle.lefthalf.filled", label: "Amount",
             value: Binding(
-                get: { cache.lighting.edgeDetectionEffect.strength },
-                set: { cache.lighting.edgeDetectionEffect.setStrength($0) }
+                get: { edgeDetection(id).strength },
+                set: { value in stageEdgeDetection(id) { $0.setStrength(value) } }
             ),
             range: ControlCatalog.edgeStrength.range,
             enabled: .constant(true),
-            onChanged: { cache.commitEdgeDetectionEffect() },
+            onChanged: { cache.commitFilterLayers() },
             showToggle: false, allowsRangeOverride: false
         )
         Divider().padding(.leading, 159)
-        CatalogSliderRow(spec: ControlCatalog.edgeThreshold, cache: cache, label: "Threshold", icon: ControlCatalog.edgeThreshold.icon)
+        edgeSlider(id, "Threshold", spec: ControlCatalog.edgeThreshold, key: \.threshold)
         Divider().padding(.leading, 159)
-        CatalogSliderRow(spec: ControlCatalog.edgeSoftness, cache: cache, label: "Softness", icon: ControlCatalog.edgeSoftness.icon)
+        edgeSlider(id, "Softness", spec: ControlCatalog.edgeSoftness, key: \.softness)
         Divider().padding(.leading, 159)
         EffectSliderRow(
             icon: ControlCatalog.edgeWindowRadius.icon, label: "Window Size",
             value: Binding(
-                get: { Float(cache.lighting.edgeDetectionEffect.windowRadius) },
-                set: { cache.lighting.edgeDetectionEffect.windowRadius = Int($0.rounded()) }
+                get: { Float(edgeDetection(id).windowRadius) },
+                set: { value in stageEdgeDetection(id) { $0.windowRadius = Int(value.rounded()) } }
             ),
             range: ControlCatalog.edgeWindowRadius.range,
             enabled: .constant(true),
-            onChanged: { cache.commitEdgeDetectionEffect() },
+            onChanged: { cache.commitFilterLayers() },
             showToggle: false,
             valueFormat: { String(Int($0.rounded())) },
             allowsRangeOverride: false, step: 1
         )
         #if !os(visionOS)
         Divider().padding(.leading, 159)
-        CatalogSliderRow(spec: ControlCatalog.edgeSampleSpacing, cache: cache, label: "Sample Spacing", icon: ControlCatalog.edgeSampleSpacing.icon)
+        edgeSlider(id, "Sample Spacing", spec: ControlCatalog.edgeSampleSpacing, key: \.sampleSpacing)
             .help("Multiply the window radius to sample closer together or farther apart.")
         Divider().padding(.leading, 159)
-        CatalogSliderRow(spec: ControlCatalog.edgeSmoothing, cache: cache, label: "Smoothing", icon: ControlCatalog.edgeSmoothing.icon)
+        edgeSlider(id, "Smoothing", spec: ControlCatalog.edgeSmoothing, key: \.smoothing)
             .help("Average neighboring pixels along the outline. At 0.5 the filter uses standard Sobel weights.")
         Divider().padding(.leading, 159)
-        CatalogSliderRow(spec: ControlCatalog.edgeAntiAliasing, cache: cache, label: "Edge Anti-Aliasing", icon: ControlCatalog.edgeAntiAliasing.icon)
+        edgeSlider(id, "Edge Anti-Aliasing", spec: ControlCatalog.edgeAntiAliasing, key: \.antiAliasing)
             .help("Blend in four subpixel samples to smooth outline stair steps. Set to zero to skip the extra samples.")
         #endif
     }
 
-    private func editConvolution(_ change: (inout ConvolutionEffect) -> Void) {
-        change(&cache.lighting.convolutionEffect)
-        cache.commitConvolutionEffect()
+    private func edgeSlider(_ id: UUID, _ label: String, spec: ControlSpec,
+                            key: WritableKeyPath<EdgeDetectionEffect, Float>) -> some View {
+        EffectSliderRow(
+            icon: spec.icon, label: label,
+            value: Binding(get: { edgeDetection(id)[keyPath: key] },
+                           set: { value in stageEdgeDetection(id) { $0[keyPath: key] = value } }),
+            range: spec.range, enabled: .constant(true),
+            onChanged: { cache.commitFilterLayers() },
+            showToggle: false, allowsRangeOverride: false
+        )
     }
 
-    private func convolutionSlider(_ label: String, icon: String,
+    // MARK: Layer access
+
+    private func filterLayerIndex(_ id: UUID) -> Int? {
+        cache.lighting.filterLayers.firstIndex { $0.id == id }
+    }
+
+    private func convolution(_ id: UUID) -> ConvolutionEffect {
+        filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].convolution } ?? .off
+    }
+
+    private func edgeDetection(_ id: UUID) -> EdgeDetectionEffect {
+        filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].edgeDetection } ?? .off
+    }
+
+    /// Changes a layer's convolution without sending it to the renderer (a
+    /// slider mid-drag); `editConvolution` sends it.
+    private func stageConvolution(_ id: UUID, _ change: (inout ConvolutionEffect) -> Void) {
+        guard let index = filterLayerIndex(id),
+              var effect = cache.lighting.filterLayers[index].convolution else { return }
+        change(&effect)
+        cache.lighting.filterLayers[index].filter = .convolution(effect)
+    }
+
+    private func stageEdgeDetection(_ id: UUID, _ change: (inout EdgeDetectionEffect) -> Void) {
+        guard let index = filterLayerIndex(id),
+              var effect = cache.lighting.filterLayers[index].edgeDetection else { return }
+        change(&effect)
+        cache.lighting.filterLayers[index].filter = .edgeDetection(effect)
+    }
+
+    private func editConvolution(_ id: UUID, _ change: (inout ConvolutionEffect) -> Void) {
+        stageConvolution(id, change)
+        cache.commitFilterLayers()
+    }
+
+    private func convolutionSlider(_ id: UUID, _ label: String, icon: String,
                                    key: WritableKeyPath<ConvolutionEffect, Float>,
                                    range: ClosedRange<Float> = 0...1) -> some View {
         EffectSliderRow(
             icon: icon, label: label,
-            value: Binding(get: { cache.lighting.convolutionEffect[keyPath: key] },
-                           set: { cache.lighting.convolutionEffect[keyPath: key] = $0 }),
+            value: Binding(get: { convolution(id)[keyPath: key] },
+                           set: { value in stageConvolution(id) { $0[keyPath: key] = value } }),
             range: range, enabled: .constant(true),
-            onChanged: { cache.commitConvolutionEffect() },
+            onChanged: { cache.commitFilterLayers() },
             showToggle: false, allowsRangeOverride: false
         )
     }
@@ -496,16 +618,16 @@ extension ContentView {
     /// Difference of Gaussians: an outline along the zero-crossings of two
     /// blurs sized to the upscale, so it stays smooth over upscaled stair steps.
     @ViewBuilder
-    private var differenceOfGaussiansControls: some View {
+    private func differenceOfGaussiansControls(_ id: UUID) -> some View {
         EffectSliderRow(
             icon: "circle.lefthalf.filled", label: "Amount",
             value: Binding(
-                get: { cache.lighting.convolutionEffect.strength },
-                set: { cache.lighting.convolutionEffect.setStrength($0) }
+                get: { convolution(id).strength },
+                set: { value in stageConvolution(id) { $0.setStrength(value) } }
             ),
             range: 0...1,
             enabled: .constant(true),
-            onChanged: { cache.commitConvolutionEffect() },
+            onChanged: { cache.commitFilterLayers() },
             showToggle: false, allowsRangeOverride: false
         )
         HStack {
@@ -513,8 +635,8 @@ extension ContentView {
                 .font(.subheadline)
             Spacer()
             Picker("Style", selection: Binding(
-                get: { cache.lighting.convolutionEffect.dogStyle },
-                set: { style in editConvolution { $0.dogStyle = style } }
+                get: { convolution(id).dogStyle },
+                set: { style in editConvolution(id) { $0.dogStyle = style } }
             )) {
                 Text("Ink").tag(ConvolutionEffect.OutlineStyle.ink)
                 Text("Blackout").tag(ConvolutionEffect.OutlineStyle.blackout)
@@ -523,27 +645,27 @@ extension ContentView {
             .pickerStyle(.segmented)
             .frame(maxWidth: 240)
         }
-        Text(cache.lighting.convolutionEffect.dogStyle == .ink
+        Text(convolution(id).dogStyle == .ink
              ? "Keeps the colours and darkens the edges."
              : "Turns the image black and draws the edges in its colours.")
             .font(.caption2)
             .foregroundStyle(.secondary)
-        convolutionSlider("Line Width", icon: "pencil.line", key: \.dogLineWidth,
+        convolutionSlider(id, "Line Width", icon: "pencil.line", key: \.dogLineWidth,
                           range: ConvolutionEffect.dogLineWidthRange)
             .help("Outline width in display pixels. Zero draws no outline and keeps only the smoothing.")
-        convolutionSlider("Size", icon: "circle.dashed", key: \.dogSize, range: ConvolutionEffect.dogSizeRange)
+        convolutionSlider(id, "Size", icon: "circle.dashed", key: \.dogSize, range: ConvolutionEffect.dogSizeRange)
             .help("How wide the blur is that finds edges. Larger ignores more small detail and stair steps.")
-        convolutionSlider("Threshold", icon: ControlCatalog.edgeThreshold.icon, key: \.dogThreshold,
+        convolutionSlider(id, "Threshold", icon: ControlCatalog.edgeThreshold.icon, key: \.dogThreshold,
                           range: ConvolutionEffect.dogThresholdRange)
             .help("Edge contrast where the outline starts. Raise it to keep lines off soft shading.")
-        convolutionSlider("Softness", icon: ControlCatalog.edgeSoftness.icon, key: \.dogSoftness,
+        convolutionSlider(id, "Softness", icon: ControlCatalog.edgeSoftness.icon, key: \.dogSoftness,
                           range: ConvolutionEffect.dogSoftnessRange)
             .help("How gradually the outline fades in above the threshold.")
-        convolutionSlider("Smoothing", icon: "waveform", key: \.dogSmoothing)
+        convolutionSlider(id, "Smoothing", icon: "waveform", key: \.dogSmoothing)
             .help("Blend in the blurred image near the outline to soften stair steps.")
         Toggle(isOn: Binding(
-            get: { cache.lighting.convolutionEffect.dogFollowsUpscaling },
-            set: { value in editConvolution { $0.dogFollowsUpscaling = value } }
+            get: { convolution(id).dogFollowsUpscaling },
+            set: { value in editConvolution(id) { $0.dogFollowsUpscaling = value } }
         )) {
             Text("Follow Upscaling")
                 .font(.subheadline)
@@ -553,28 +675,28 @@ extension ContentView {
     }
 
     @ViewBuilder
-    private var convolutionFilterControls: some View {
-        let effect = cache.lighting.convolutionEffect
+    private func convolutionFilterControls(_ id: UUID) -> some View {
+        let effect = convolution(id)
         let size = effect.kernelSize
         let entry = effect.entryDimension
 
         EffectSliderRow(
             icon: "circle.lefthalf.filled", label: "Amount",
             value: Binding(
-                get: { cache.lighting.convolutionEffect.strength },
-                set: { cache.lighting.convolutionEffect.setStrength($0) }
+                get: { convolution(id).strength },
+                set: { value in stageConvolution(id) { $0.setStrength(value) } }
             ),
             range: 0...1,
             enabled: .constant(true),
-            onChanged: { cache.commitConvolutionEffect() },
+            onChanged: { cache.commitFilterLayers() },
             showToggle: false, allowsRangeOverride: false
         )
 
-        convolutionSlider("Sample Spacing", icon: "arrow.left.and.right", key: \.sampleSpacing, range: 0.5...2)
+        convolutionSlider(id, "Sample Spacing", icon: "arrow.left.and.right", key: \.sampleSpacing, range: 0.5...2)
             .help("Set the distance between kernel samples in source pixels.")
-        convolutionSlider("Smoothing", icon: "waveform", key: \.smoothing)
+        convolutionSlider(id, "Smoothing", icon: "waveform", key: \.smoothing)
             .help("Soften each sample before combining the kernel.")
-        convolutionSlider("Anti-Aliasing", icon: "circle.dotted", key: \.antiAliasing)
+        convolutionSlider(id, "Anti-Aliasing", icon: "circle.dotted", key: \.antiAliasing)
             .help("Average four subpixel results. Higher values spread the samples farther apart. Zero skips the extra work.")
 
         HStack {
@@ -583,8 +705,8 @@ extension ContentView {
             Spacer()
             // Changing the size loads a kernel of that size (see setKernelSize).
             Picker("Kernel Size", selection: Binding(
-                get: { cache.lighting.convolutionEffect.kernelSize },
-                set: { newSize in editConvolution { $0.setKernelSize(newSize) } }
+                get: { convolution(id).kernelSize },
+                set: { newSize in editConvolution(id) { $0.setKernelSize(newSize) } }
             )) {
                 ForEach(ConvolutionEffect.supportedKernelSizes, id: \.self) { size in
                     Text("\(size)×\(size)").tag(size)
@@ -599,8 +721,8 @@ extension ContentView {
                 .font(.subheadline)
             Spacer()
             Picker("Combine", selection: Binding(
-                get: { cache.lighting.convolutionEffect.combine },
-                set: { combine in editConvolution { $0.combine = combine } }
+                get: { convolution(id).combine },
+                set: { combine in editConvolution(id) { $0.combine = combine } }
             )) {
                 Text("Sum").tag(ConvolutionEffect.Combine.sum)
                 Text("Brightest").tag(ConvolutionEffect.Combine.brightest)
@@ -630,8 +752,8 @@ extension ContentView {
         }
 
         Toggle(isOn: Binding(
-            get: { cache.lighting.convolutionEffect.symmetric },
-            set: { on in editConvolution { $0.setSymmetric(on) } }
+            get: { convolution(id).symmetric },
+            set: { on in editConvolution(id) { $0.setSymmetric(on) } }
         )) {
             Text("Symmetric")
                 .font(.subheadline)
@@ -649,8 +771,8 @@ extension ContentView {
 
         if effect.combine == .sum {
             Toggle(isOn: Binding(
-                get: { cache.lighting.convolutionEffect.normalizeWeights },
-                set: { on in editConvolution { $0.normalizeWeights = on } }
+                get: { convolution(id).normalizeWeights },
+                set: { on in editConvolution(id) { $0.normalizeWeights = on } }
             )) {
                 Text("Keep Brightness")
                     .font(.subheadline)
@@ -669,7 +791,7 @@ extension ContentView {
             Menu("Fill") {
                 ForEach(ConvolutionEffect.KernelPreset.allCases) { preset in
                     Button(preset.rawValue.localizedDisplay) {
-                        editConvolution { $0.applyPreset(preset, seed: UInt64.random(in: 1...UInt64.max)) }
+                        editConvolution(id) { $0.applyPreset(preset, seed: UInt64.random(in: 1...UInt64.max)) }
                     }
                 }
             }
@@ -677,11 +799,8 @@ extension ContentView {
         }
 
         TextEditor(text: Binding(
-            get: { cache.lighting.convolutionEffect.kernelText },
-            set: {
-                cache.lighting.convolutionEffect.kernelText = $0
-                cache.commitConvolutionEffect()
-            }
+            get: { convolution(id).kernelText },
+            set: { text in editConvolution(id) { $0.kernelText = text } }
         ))
         .font(.system(entry > 7 ? .caption2 : (entry > 5 ? .footnote : .callout), design: .monospaced))
         .autocorrectionDisabled()

@@ -17,14 +17,13 @@ extension ControlStateStore {
             return color.cellShadingEnabled || color.vignetteStrength > 0
                 || color.tonemapStrength > 0 || color.aoStrength > 0
         case .route(.look(.grading)):
-            return lighting.edgeDetectionEffect.enabled || lighting.convolutionEffect.enabled
-        case .route(.look(.surface)):
+            return !lighting.filterLayers.activeLayers.isEmpty
+        case .route(.look(.atmosphere)), .route(.look(.surface)), .route(.look(.colorCycling)):
             return display.surfaceEffect?.effect != nil || display.lightingMode == .simple
-        case .route(.look(.atmosphere)):
-            return lighting.glowEffect.enabled || lighting.bloomEffect.enabled
-                || lighting.fogEffect.enabled
-        case .route(.look(.motion)), .route(.look(.colorCycling)):
-            return activeDynamicEffectCount > 0
+                || lighting.glowEffect.enabled || lighting.bloomEffect.enabled
+                || lighting.fogEffect.enabled || activeColorCycleCount > 0
+        case .route(.look(.motion)):
+            return activeDynamicEffectCount - activeColorCycleCount > 0
         case .route(.input(.reactive)):
             return audioReactive.fractalAudioReactiveEnabled
         default:
@@ -39,6 +38,13 @@ extension ControlStateStore {
     var isSphericalInversionActive: Bool {
         display.sphericalInversionMode != .off
             || (display.sphereProjectionEnabled && fractalType == .mandelbox)
+    }
+
+    /// Colour cycles shown on the Effects page (each has a cycle button there).
+    var activeColorCycleCount: Int {
+        [lighting.gradientCycleEffect.enabled, lighting.hueRotationEffect.enabled,
+         lighting.fogEffect.hueRotateEnabled, lighting.pulseEffect.enabled].filter { $0 }.count
+            + lighting.modulators.filter(\.isActive).count
     }
 
     var activeDynamicEffectCount: Int {

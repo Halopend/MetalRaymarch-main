@@ -84,6 +84,8 @@ struct ContentView: View {
     @AppStorage(SceneNavigationFeedbackSettings.defaultsKey)
     var showSceneNavigationFeedback: Bool = SceneNavigationFeedbackSettings.defaultValue
     @State var showStopsPopover = false
+    /// Post Processing layers whose controls are open.
+    @State var expandedFilterLayerIDs: Set<UUID> = []
     @State private var newSceneDraft: FractalPreset?
     @State private var createdSceneToLoad: FractalPreset?
     @State private var isConfirmingResetReplacement = false
