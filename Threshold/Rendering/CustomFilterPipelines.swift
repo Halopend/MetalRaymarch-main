@@ -273,5 +273,44 @@ enum BundledFilterEffects {
         """,
         params: [FormulaParamDescriptor(index: 0, name: "Strength", default: 0.08, min: 0, max: 0.5, step: 0.005)])
 
-    static let all = [posterize, chromaticAberration, filmGrain]
+    static let kaleidoscope = EmbeddedFormula(
+        schemaVersion: 2, kind: .filter, id: "threshold.filter.kaleidoscope", name: "Kaleidoscope",
+        category: "Filters",
+        formulaDescription: "Folds the image into mirrored wedges around a centre, like a kaleidoscope. Put it first in the stack so the layers after it see the folded image.",
+        functionStem: "Kaleidoscope",
+        metalSource: """
+        // @param 0 "Segments" default=6 min=3 max=12 step=1
+        // @param 1 "Rotation" default=0 min=0 max=360 step=1
+        // @param 2 "Spin" default=0 min=-90 max=90 step=0.5
+        // @param 3 "Centre X" default=0.5 min=0 max=1 step=0.005
+        // @param 4 "Centre Y" default=0.5 min=0 max=1 step=0.005
+        float3 Filter_Kaleidoscope(FilterInput input, FormulaParams fp) {
+            float segments = clamp(floor(fp.params[0] + 0.5f), 3.0f, 12.0f);
+            float wedge = 6.28318531f / segments;
+            float2 centre = float2(fp.params[3], fp.params[4]) * input.resolution;
+            float2 d = input.position - centre;
+            float radius = length(d);
+            // Rotation in degrees, Spin in degrees per second.
+            float turn = (fp.params[1] + fp.params[2] * input.time) * 0.0174532925f;
+            float angle = atan2(d.y, d.x) - turn;
+            angle -= wedge * floor(angle / wedge);
+            angle = min(angle, wedge - angle);
+            angle += turn;
+            float2 p = centre + radius * float2(cos(angle), sin(angle));
+            // Mirror at the image's edges instead of smearing the border.
+            float2 span = 2.0f * input.resolution;
+            p -= span * floor(p / span);
+            p = input.resolution - abs(input.resolution - p);
+            return input.read(p - input.position);
+        }
+        """,
+        params: [
+            FormulaParamDescriptor(index: 0, name: "Segments", default: 6, min: 3, max: 12, step: 1),
+            FormulaParamDescriptor(index: 1, name: "Rotation", default: 0, min: 0, max: 360, step: 1),
+            FormulaParamDescriptor(index: 2, name: "Spin", default: 0, min: -90, max: 90, step: 0.5),
+            FormulaParamDescriptor(index: 3, name: "Centre X", default: 0.5, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 4, name: "Centre Y", default: 0.5, min: 0, max: 1, step: 0.005),
+        ])
+
+    static let all = [posterize, chromaticAberration, filmGrain, kaleidoscope]
 }
