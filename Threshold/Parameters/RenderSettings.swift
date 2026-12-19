@@ -2900,6 +2900,7 @@ final class RenderSettings: @unchecked Sendable {
                 edgeDetectionEffect: authored.lighting.edgeDetectionEffect,
                 convolutionEffect: authored.lighting.convolutionEffect,
                 filterLayers: authored.lighting.filterLayers.activeLayers,
+                foldSeams: authored.lighting.foldSeamEffect,
                 spaceWarpStack: packedWarps,
                 spaceWarpTypeMask: _authoredWarpTypeMask,
                 audioLevel: dynamics.audioLevel,

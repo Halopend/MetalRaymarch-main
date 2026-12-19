@@ -418,6 +418,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var juliaDriftEffect: JuliaDriftEffect?       // LightingConfig — Julia-C orbit
     var effectModulators: [EffectModulator]?      // LightingConfig — cycle buttons on effect amounts
     var postFilterLayers: [PostFilterLayer]?      // LightingConfig — Post Processing stack
+    var foldSeamEffect: FoldSeamEffect?           // LightingConfig — glowing fold seams
     var safetyBubbleFadeEnabled: Bool?    // SafetyBubbleConfig — edge fade on/off
     var safetyBubbleFadeWidth: Float?     // SafetyBubbleConfig — edge fade width
 
@@ -457,7 +458,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         case boundToSpaceEnabled, boundToSpaceMode, boundSpaceWidth, boundSpaceDepth, boundSpaceHeight
         case boundAmbientStrength, coneMarchingEnabled
         case cellShadingEnabled, cellShadingLevels, aoStrength, tonemapStrength
-        case lightVariationRate, beatFlashEffect, polarRotationEffect, juliaDriftEffect, effectModulators, postFilterLayers
+        case lightVariationRate, beatFlashEffect, polarRotationEffect, juliaDriftEffect, effectModulators, postFilterLayers, foldSeamEffect
         case safetyBubbleFadeEnabled, safetyBubbleFadeWidth
         case handAttraction
     }
@@ -628,6 +629,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         LegacySceneField(optional: .polarRotationEffect, \.polarRotationEffect, canonical: \SceneState.lighting.polarRotationEffect, target: \RenderSettings.polarRotationEffect, absent: .off),
         LegacySceneField(optional: .juliaDriftEffect, \.juliaDriftEffect, canonical: \SceneState.lighting.juliaDriftEffect, target: \RenderSettings.juliaDriftEffect, absent: .off),
         LegacySceneField(optional: .effectModulators, \.effectModulators, canonical: \SceneState.lighting.modulators, target: \RenderSettings.modulators, absent: []),
+        LegacySceneField(optional: .foldSeamEffect, \.foldSeamEffect, canonical: \SceneState.lighting.foldSeamEffect, target: \RenderSettings.foldSeamEffect, absent: .off),
         LegacySceneField(optional: .safetyBubbleFadeEnabled, \.safetyBubbleFadeEnabled, canonical: \SceneState.safetyBubble.fadeEnabled),
         LegacySceneField(optional: .safetyBubbleFadeWidth, \.safetyBubbleFadeWidth, canonical: \SceneState.safetyBubble.fadeWidth),
         LegacySceneField(optional: .handAttraction, \.handAttraction, canonical: \SceneState.handAttraction),

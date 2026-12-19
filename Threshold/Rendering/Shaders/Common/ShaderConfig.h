@@ -167,6 +167,13 @@ constant bool FC_CONE_COVERAGE_AA [[function_constant(FCIndexConeCoverageAA)]];
 constant bool FC_MARCH_GUIDE [[function_constant(FCIndexMarchGuide)]];
 constant bool FC_MARCH_GUIDE_ON = is_function_constant_defined(FC_MARCH_GUIDE) ? FC_MARCH_GUIDE : false;
 
+// Glowing fold seams (Coloring > Mapping). Baked TRUE only when the scene's
+// seam toggle is on; every other pipeline (generic, prewarm, screenshot,
+// Quick Look) leaves it undefined and compiles exactly as before. The toggle
+// alone decides the variant: no slider value changes what is compiled.
+constant bool FC_FOLD_SEAMS [[function_constant(FCIndexFoldSeams)]];
+constant bool FC_FOLD_SEAMS_ON = is_function_constant_defined(FC_FOLD_SEAMS) ? FC_FOLD_SEAMS : false;
+
 // Space-warp op-type mask. Bit `t` is set when an op of type `t` can be in the
 // packed stack; bit kWarpTypeMaskGroupBit when any op carries a repeat group.
 // Scene pipelines bake the mask of the AUTHORED, enabled stack (a superset of

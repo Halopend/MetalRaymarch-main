@@ -228,6 +228,17 @@ inline FragmentOutput fragmentMain(ColorInOut in,
                                 SCENE_PARAM(uniforms, colorScheme), fractalParams,
                                 lodIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), roomAmb);
         }
+        // Glowing fold seams: emission along the creases the first folds
+        // leave, measured against the hit distance so a seam keeps its
+        // on-screen width at any zoom. Compiled in only by the seam toggle.
+        if (FC_FOLD_SEAMS_ON) {
+            FoldSeamUniforms seams = SCENE_PARAM(uniforms, foldSeams);
+            if (seams.colorIntensity.w > 0.0f) {
+                float seam = foldSeamDistance(p, fractalType, fractalParams, seams.depth);
+                float glow = exp(-seams.sharpness * seam / max(hitDist, 1e-6f));
+                col += half3(seams.colorIntensity.rgb * (seams.colorIntensity.w * glow));
+            }
+        }
         // Depth already written at start of this block via clipPos
         }
 

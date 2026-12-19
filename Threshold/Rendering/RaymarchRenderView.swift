@@ -711,6 +711,7 @@ final class ViewportRenderer {
         var bubbleSphere: Bool
         var smartAdvance: Bool?
         var coneCoverageAA: Bool?
+        var foldSeams: Bool
         var deviceQualityMode: Int32?
         var deviceShadowIterations: Int32?
     }
@@ -1945,6 +1946,8 @@ final class ViewportRenderer {
         // (124 of 2M pixels on the Bulatov capture), so it stays a benchmark
         // opt-in (THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA) until signed off.
         let coneCoverageAA: Bool? = Self.benchBakesConeCoverageAA ? settings.coneCoverageAAEnabled : nil
+        // The seam toggle alone, never its sliders: dragging one must not recompile.
+        let foldSeams = settings.foldSeams.enabled
         let deviceTier: (shadowIterations: Int32, qualityMode: Int32)? = Self.benchDeviceParity
             ? (reducedSecondaryIterationsForShader(iterations: geomIterations,
                                                    fractalType: settings.fractalType, forShadow: true),
@@ -1958,7 +1961,7 @@ final class ViewportRenderer {
             sphereProjectionEnabled: sphereProjectionEnabled, hasSpaceWarp: hasSpaceWarp,
             hasHandField: hasHandField, warpTypeMask: warpTypeMask,
             hasScenePrimitives: hasScenePrimitives, bubbleSphere: bubbleSphere,
-            smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA,
+            smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA, foldSeams: foldSeams,
             deviceQualityMode: deviceTier?.qualityMode, deviceShadowIterations: deviceTier?.shadowIterations)
         let key: String
         if let cached = cachedPipelineKey, cached.inputs == keyInputs {
@@ -1972,6 +1975,7 @@ final class ViewportRenderer {
                 + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
                 + (hasScenePrimitives.map { "_PR\($0 ? 1 : 0)" } ?? "") + (bubbleSphere ? "_BS1" : "")
                 + (smartAdvance.map { "_SA\($0 ? 1 : 0)" } ?? "") + (coneCoverageAA.map { "_CA\($0 ? 1 : 0)" } ?? "")
+                + (foldSeams ? "_FS1" : "")
                 + (deviceTier.map { "_Q\($0.qualityMode)_SI\($0.shadowIterations)" } ?? "")
             cachedPipelineKey = (keyInputs, key)
         }
@@ -2052,8 +2056,8 @@ final class ViewportRenderer {
                         sphereProjectionEnabled: sphereProjectionEnabled, hasSpaceWarp: hasSpaceWarp,
                         hasHandField: hasHandField, warpTypeMask: warpTypeMask,
                         hasScenePrimitives: hasScenePrimitives, bubbleSphere: bubbleSphere,
-                        smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA, deviceTier: deviceTier,
-                        customLibrary: custom.library, bakePlan: buildPlan)
+                        smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA, foldSeams: foldSeams,
+                        deviceTier: deviceTier, customLibrary: custom.library, bakePlan: buildPlan)
                 }
                 return drawn
             }
@@ -2077,6 +2081,7 @@ final class ViewportRenderer {
                 bubbleSphere: bubbleSphere,
                 smartAdvance: smartAdvance,
                 coneCoverageAA: coneCoverageAA,
+                foldSeams: foldSeams,
                 deviceTier: deviceTier,
                 customLibrary: custom.library,
                 bakePlan: buildPlan
@@ -2110,6 +2115,7 @@ final class ViewportRenderer {
                                           bubbleSphere: Bool,
                                           smartAdvance: Bool?,
                                           coneCoverageAA: Bool?,
+                                          foldSeams: Bool,
                                           deviceTier: (shadowIterations: Int32, qualityMode: Int32)?,
                                           customLibrary: MTLLibrary?,
                                           bakePlan: ShaderParameterBakePlan?) {
@@ -2128,6 +2134,7 @@ final class ViewportRenderer {
             bubbleSphere: bubbleSphere,
             smartAdvance: smartAdvance,
             coneCoverageAA: coneCoverageAA,
+            foldSeams: foldSeams,
             deviceShadowIterations: deviceTier?.shadowIterations,
             deviceQualityMode: deviceTier?.qualityMode,
             customLibrary: customLibrary,

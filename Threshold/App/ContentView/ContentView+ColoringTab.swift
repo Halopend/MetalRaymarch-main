@@ -262,7 +262,62 @@ extension ContentView {
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.06)))
+
+            foldSeamControls
         }
+    }
+
+    /// Glowing fold seams: the switch picks the shader variant; the sliders
+    /// are uniforms, so dragging them never recompiles.
+    private var foldSeamControls: some View {
+        let seams = cache.lighting.foldSeamEffect
+        return VStack(spacing: 4) {
+            EffectSliderRow(
+                icon: "sparkles", label: "Fold Seams",
+                value: foldSeamBinding(\.intensity),
+                range: FoldSeamEffect.intensityRange,
+                enabled: Binding(get: { cache.lighting.foldSeamEffect.enabled },
+                                 set: { cache.lighting.foldSeamEffect.enabled = $0 }),
+                onChanged: { cache.commitFoldSeamEffect() },
+                pairedColor: Binding(get: { cache.lighting.foldSeamEffect.color },
+                                     set: { cache.lighting.foldSeamEffect.color = $0 }),
+                allowsRangeOverride: false
+            )
+            .help("Glow along the creases the first fold iterations leave in the surface.")
+            if seams.enabled {
+                Divider().padding(.leading, 159)
+                EffectSliderRow(
+                    icon: "scope", label: "Seam Sharpness",
+                    value: foldSeamBinding(\.sharpness),
+                    range: FoldSeamEffect.sharpnessRange,
+                    enabled: .constant(true),
+                    onChanged: { cache.commitFoldSeamEffect() },
+                    showToggle: false,
+                    valueFormat: { String(Int($0.rounded())) },
+                    allowsRangeOverride: false
+                )
+                Divider().padding(.leading, 159)
+                EffectSliderRow(
+                    icon: "square.stack.3d.down.right", label: "Seam Depth",
+                    value: Binding(get: { Float(cache.lighting.foldSeamEffect.depth) },
+                                   set: { cache.lighting.foldSeamEffect.depth = Int($0.rounded()) }),
+                    range: Float(FoldSeamEffect.depthRange.lowerBound)...Float(FoldSeamEffect.depthRange.upperBound),
+                    enabled: .constant(true),
+                    onChanged: { cache.commitFoldSeamEffect() },
+                    showToggle: false,
+                    valueFormat: { String(Int($0.rounded())) },
+                    allowsRangeOverride: false, step: 1
+                )
+                .help("How many fold iterations leave a seam. Deeper iterations add finer seams.")
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.06)))
+    }
+
+    private func foldSeamBinding(_ key: WritableKeyPath<FoldSeamEffect, Float>) -> Binding<Float> {
+        Binding(get: { cache.lighting.foldSeamEffect[keyPath: key] },
+                set: { cache.lighting.foldSeamEffect[keyPath: key] = $0 })
     }
 
     private func mappingModeIcon(_ mode: ColorMappingMode) -> String {

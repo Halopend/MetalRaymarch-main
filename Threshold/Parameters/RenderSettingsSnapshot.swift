@@ -144,6 +144,8 @@ struct RenderSettingsSnapshot: Sendable {
     var filterLayers: [PostFilterLayer] = []
     /// More than one layer changes the image, so each needs its own pass.
     var usesFilterStack: Bool { filterLayers.count > 1 || filterLayers.contains { $0.kind == .custom } }
+    /// Glowing fold seams. `enabled` picks the shader variant (FC_FOLD_SEAMS).
+    var foldSeams: FoldSeamEffect = FoldSeamEffect()
     let spaceWarpStack: SpaceWarpStack
     /// `spaceWarpTypeMask` of the authored stack (FC_WARP_TYPE_MASK); always a
     /// superset of the types in the packed `spaceWarpStack` of the same snapshot.
@@ -245,6 +247,9 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     var hands: Bool?
     var sphereProjection: Bool?
     var shadows: Bool?
+    /// FC_FOLD_SEAMS: baked true only for a scene with seams switched on; nil
+    /// otherwise (the shader then compiles them out, as before they existed).
+    var foldSeams: Bool?
 
     /// The march step budget is deliberately NOT part of the identity: the
     /// loop bound is scaled by a per-ray quality factor at run time, so baking
@@ -275,6 +280,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         // or animated blend/strength values.
         sphereProjection = settings.sphereProjectionEnabled
         shadows = settings.shadowsEnabled
+        foldSeams = settings.foldSeams.enabled ? true : nil
     }
 
     /// visionOS shadow/AO tier rule: 2 = no shadow or AO march, 1 = 2-step
@@ -329,6 +335,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         if let scenePrimitives { features += "_PR\(scenePrimitives ? 1 : 0)" }
         if bubbleSphere == true { features += "_BS1" }
         if let smartAdvance { features += "_SA\(smartAdvance ? 1 : 0)" }
+        if foldSeams == true { features += "_FS1" }
         // Secondary iteration count is derived from type and primary count.
         let prefix = shaderHash.map { "CX\($0)_" } ?? ""
         return prefix + "FT\(fractalType)_FI\(iterations)" + features
@@ -360,6 +367,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         boolean(scenePrimitives, .FCIndexHasScenePrimitives)
         boolean(bubbleSphere == true ? true : nil, .FCIndexBubbleSphere)
         boolean(smartAdvance, .FCIndexSmartAdvance)
+        boolean(foldSeams == true ? true : nil, .FCIndexFoldSeams)
         return constants
     }
 }

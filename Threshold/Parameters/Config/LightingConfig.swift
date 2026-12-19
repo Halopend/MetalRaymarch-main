@@ -26,6 +26,8 @@ struct LightingConfig: Codable, Equatable, Sendable {
     var beatFlashEffect: BeatFlashEffect = BeatFlashEffect()
     var polarRotationEffect: PolarRotationEffect = PolarRotationEffect()
     var juliaDriftEffect: JuliaDriftEffect = JuliaDriftEffect()
+    /// Glowing fold seams (Coloring > Mapping).
+    var foldSeamEffect: FoldSeamEffect = FoldSeamEffect()
     /// Time modulators on effect amounts (the cycle buttons on Glow, Bloom
     /// and Fog). At most one per target; see `EffectModulator`.
     var modulators: [EffectModulator] = []
@@ -62,7 +64,7 @@ struct LightingConfig: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case lightingPreset, lightVariationRate, hueRotationEffect, pulseEffect, glowEffect, bloomEffect, edgeDetectionEffect, convolutionEffect, fogEffect
         case gradientCycleEffect, linearRailEffect, beatFlashEffect, polarRotationEffect, juliaDriftEffect
-        case modulators, filterLayers
+        case modulators, filterLayers, foldSeamEffect
     }
 
     init(from decoder: Decoder) throws {
@@ -89,6 +91,7 @@ struct LightingConfig: Codable, Equatable, Sendable {
         polarRotationEffect = try container.decodeIfPresent(PolarRotationEffect.self, forKey: .polarRotationEffect) ?? PolarRotationEffect()
         juliaDriftEffect = try container.decodeIfPresent(JuliaDriftEffect.self, forKey: .juliaDriftEffect) ?? JuliaDriftEffect()
         modulators = try container.decodeIfPresent([EffectModulator].self, forKey: .modulators) ?? []
+        foldSeamEffect = try container.decodeIfPresent(FoldSeamEffect.self, forKey: .foldSeamEffect) ?? FoldSeamEffect()
         clamp()
     }
 
@@ -128,6 +131,7 @@ struct LightingConfig: Codable, Equatable, Sendable {
         filterLayers = Array(filterLayers.prefix(PostFilterLayer.maximumCount))
         for index in filterLayers.indices { filterLayers[index].normalize() }
         modulators = modulators.normalized()
+        foldSeamEffect.normalize()
     }
 
     func encode(to encoder: Encoder) throws {
@@ -149,6 +153,7 @@ struct LightingConfig: Codable, Equatable, Sendable {
         try c.encode(juliaDriftEffect, forKey: .juliaDriftEffect)
         if !modulators.isEmpty { try c.encode(modulators, forKey: .modulators) }
         if !filterLayers.isEmpty { try c.encode(filterLayers, forKey: .filterLayers) }
+        if foldSeamEffect != FoldSeamEffect() { try c.encode(foldSeamEffect, forKey: .foldSeamEffect) }
     }
 
 }

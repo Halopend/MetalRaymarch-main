@@ -873,6 +873,11 @@ final class ControlStateStore {
         push(\.filterLayers, value: lighting.filterLayers)
     }
 
+    func commitFoldSeamEffect() {
+        lighting.foldSeamEffect.normalize()
+        push(\.foldSeamEffect, value: lighting.foldSeamEffect)
+    }
+
     func commitModulators() {
         lighting.modulators = lighting.modulators.normalized()
         push(\.modulators, value: lighting.modulators)
