@@ -228,6 +228,8 @@ struct FrameDynamics {
     var pulsePhase: Float = 0.0
     var fogHuePhase: Float = 0.0
     var gradientPhase: Float = 0.0
+    /// Phase, in cycles, of each effect modulator (see `EffectModulator`).
+    var modulatorPhases: [EffectModulator.Target: Float] = [:]
     var animationActivityFactor: Float = 1.0
     var mixedFogMultiplier: Float = 1.0
     var mixedFogMultiplierPrimed = false
@@ -2408,6 +2410,20 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
+    /// The Post Processing stack, in the order its layers run.
+    var filterLayers: [PostFilterLayer] {
+        get { withLock { authored.lighting.filterLayers } }
+        set {
+            var normalized = Array(newValue.prefix(PostFilterLayer.maximumCount))
+            for index in normalized.indices { normalized[index].normalize() }
+            withLock {
+                authored.lighting.filterLayers = normalized
+                authored.lighting.lightingPreset = .custom
+            }
+            persistLighting()
+        }
+    }
+
     /// Output-resolution, scene-owned convolution filter. Invalid or incomplete
     /// kernel text stays editable but is never sent to the GPU.
     var convolutionEffect: ConvolutionEffect {
@@ -2437,6 +2453,13 @@ final class RenderSettings: @unchecked Sendable {
     /// render loop passes `immersionStyleForRenderer == .mixed`. Defaults to
     /// false so non-app callers (e.g. the QuickLook headless renderer, which
     /// has no AppModel) leave fog at full authored strength.
+    /// An effect amount with its time modulator applied. Call with the lock held.
+    private func modulatedLocked(_ target: EffectModulator.Target, _ base: Float) -> Float {
+        guard !Self.isBenchmarkProcess,
+              let modulator = authored.lighting.modulators.active(for: target) else { return base }
+        return modulator.apply(to: base, phase: dynamics.modulatorPhases[target] ?? 0)
+    }
+
     func updateColorSchemeTransition(deltaTime: Float, mixedImmersionActive: Bool = false) {
         withLock {
             // Update animation time. dynamics.colorAnimTime is the raw clock (position effects);
@@ -2474,6 +2497,12 @@ final class RenderSettings: @unchecked Sendable {
                 // keeps it a steady atmospheric drift.
                 dynamics.fogHuePhase += lightStep * authored.lighting.fogEffect.hueRotateSpeed * twoPi
                 dynamics.fogHuePhase = dynamics.fogHuePhase.truncatingRemainder(dividingBy: twoPi)
+            }
+            for modulator in authored.lighting.modulators where modulator.isActive {
+                let step = modulator.followsCycleSpeed
+                    ? lightStep : deltaTime * dynamics.animationActivityFactor
+                let phase = (dynamics.modulatorPhases[modulator.target] ?? 0) + step * modulator.speed
+                dynamics.modulatorPhases[modulator.target] = phase - floor(phase)
             }
             if authored.lighting.gradientCycleEffect.enabled {
                 dynamics.gradientPhase += lightStep * authored.lighting.gradientCycleEffect.speed
@@ -2754,9 +2783,9 @@ final class RenderSettings: @unchecked Sendable {
             pulseCyclePhase: dynamics.pulsePhase,
             pulseAmount: authored.lighting.pulseEffect.amount * animationActivity,
             glowEnabled: authored.lighting.glowEffect.enabled ? 1 : 0,
-            glowIntensity: authored.lighting.glowEffect.intensity,
+            glowIntensity: modulatedLocked(.glow, authored.lighting.glowEffect.intensity),
             bloomEnabled: authored.lighting.bloomEffect.enabled ? 1 : 0,
-            bloomStrength: authored.lighting.bloomEffect.strength,
+            bloomStrength: modulatedLocked(.bloom, authored.lighting.bloomEffect.strength),
             edgeDetectionEnabled: authored.lighting.edgeDetectionEffect.isActive ? 1 : 0,
             edgeDetectionStrength: authored.lighting.edgeDetectionEffect.strength,
             edgeDetectionThreshold: authored.lighting.edgeDetectionEffect.threshold,
@@ -2842,9 +2871,12 @@ final class RenderSettings: @unchecked Sendable {
                     keyframeChannels: playback.isAnimationPlaying ? playback.shaderKeyframeChannels : [],
                     packedWarpSlots: _spaceWarpPacker.packedSlotMap,
                     animatedRepeatSlot: authored.motion.infiniteZoomEnabled ? repeatZoomSlot : nil,
-                    animatesGlow: playback.isAnimationPlaying && playback.sceneDrivesGlow,
-                    animatesBloom: playback.isAnimationPlaying && playback.sceneDrivesBloom,
-                    animatesFog: playback.isAnimationPlaying && playback.sceneDrivesFog,
+                    animatesGlow: (playback.isAnimationPlaying && playback.sceneDrivesGlow)
+                        || authored.lighting.modulators.active(for: .glow) != nil,
+                    animatesBloom: (playback.isAnimationPlaying && playback.sceneDrivesBloom)
+                        || authored.lighting.modulators.active(for: .bloom) != nil,
+                    animatesFog: (playback.isAnimationPlaying && playback.sceneDrivesFog)
+                        || authored.lighting.modulators.active(for: .fog) != nil,
                     animatesSaturation: playback.isAnimationPlaying && playback.sceneDrivesSaturation,
                     animatesHue: authored.lighting.hueRotationEffect.enabled || (playback.isAnimationPlaying && playback.sceneDrivesHueSpeed),
                     animatesPulse: authored.lighting.pulseEffect.enabled,
@@ -2877,6 +2909,7 @@ final class RenderSettings: @unchecked Sendable {
                 maxRaySteps: _maxRaySteps,
                 edgeDetectionEffect: authored.lighting.edgeDetectionEffect,
                 convolutionEffect: authored.lighting.convolutionEffect,
+                filterLayers: authored.lighting.filterLayers.activeLayers,
                 spaceWarpStack: packedWarps,
                 spaceWarpTypeMask: _authoredWarpTypeMask,
                 audioLevel: dynamics.audioLevel,
@@ -2890,7 +2923,7 @@ final class RenderSettings: @unchecked Sendable {
                 activeGestureIndex: _activeGestureIndex,
                 colorSchemeParams: makeColorSchemeParamsLocked(),
                 fogEnabled: authored.lighting.fogEffect.enabled,
-                fogIntensity: authored.lighting.fogEffect.intensity * dynamics.mixedFogMultiplier,
+                fogIntensity: modulatedLocked(.fog, authored.lighting.fogEffect.intensity) * dynamics.mixedFogMultiplier,
                 fogColor: effectiveFogColorLocked(),
                 geometryState: dynamics.geometryState,
                 isGeometryGestureActive: dynamics.isGeometryGestureActive,
