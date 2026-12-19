@@ -172,6 +172,148 @@ final class PendingSceneEdits {
         return parts
     }
 
+    // MARK: Listing changed settings
+
+    /// One setting that differs between a scene's saved state and its edits.
+    struct SettingChange: Identifiable, Sendable, Equatable {
+        /// Where the setting lives, such as "Lighting".
+        var section: String
+        /// The setting itself, such as "Key Light › Intensity".
+        var name: String
+        var original: String
+        var changed: String
+        var id: String { section + "|" + name }
+    }
+
+    /// Every setting `differs` counts as changed, with its saved and edited
+    /// values, in the order the scene stores them. The camera is left out, as
+    /// it is when deciding whether a scene was edited. Values that differ only
+    /// past the shown precision are left out too.
+    nonisolated static func changedSettings(_ current: FractalPreset,
+                                            from baseline: FractalPreset) -> [SettingChange] {
+        var changes: [SettingChange] = []
+        let formulaNow = current.embeddedFormula, formulaThen = baseline.embeddedFormula
+        if formulaNow?.shortHash != formulaThen?.shortHash {
+            let none = String(localized: "Built-in")
+            changes.append(SettingChange(section: String(localized: "Formula"),
+                                         name: String(localized: "Custom Formula"),
+                                         original: formulaThen?.name ?? none,
+                                         changed: formulaNow?.name ?? none))
+        }
+        guard let state = current.sceneState, let then = baseline.sceneState else { return changes }
+        let now = comparableScene(state, matching: then)
+        guard let nowTree = settingsTree(now), let thenTree = settingsTree(then) else { return changes }
+        for key in sectionOrder {
+            let a = thenTree[key], b = nowTree[key]
+            var rows: [(String, String, String)] = []
+            collectChanges(path: [], original: a, changed: b, into: &rows)
+            let section = sectionTitle(key)
+            changes += rows.map { SettingChange(section: section, name: $0.0, original: $0.1, changed: $0.2) }
+        }
+        return changes
+    }
+
+    private nonisolated static let sectionOrder = [
+        "geometry", "color", "lighting", "space", "motion", "display", "quality",
+        "audioReactive", "handAttraction", "safetyBubble"
+    ]
+
+    private nonisolated static func sectionTitle(_ key: String) -> String {
+        switch key {
+        case "geometry": String(localized: "Shape")
+        case "color": String(localized: "Color")
+        case "lighting": String(localized: "Lighting")
+        case "space": String(localized: "Transformations")
+        case "motion": String(localized: "Motion")
+        case "display": String(localized: "Display")
+        case "quality": String(localized: "Quality")
+        case "audioReactive": String(localized: "Audio")
+        case "handAttraction": String(localized: "Hand Attraction")
+        case "safetyBubble": String(localized: "Safety Bubble")
+        default: humanized(key)
+        }
+    }
+
+    private nonisolated static func settingsTree(_ state: SceneState) -> [String: Any]? {
+        let encoder = JSONEncoder()
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            positiveInfinity: "∞", negativeInfinity: "-∞", nan: "NaN")
+        guard let data = try? encoder.encode(state) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    private nonisolated static func collectChanges(path: [String], original: Any?, changed: Any?,
+                                                   into rows: inout [(String, String, String)]) {
+        let name = path.isEmpty ? String(localized: "Settings") : path.joined(separator: " › ")
+        switch (original, changed) {
+        case let (a as [String: Any], b as [String: Any]):
+            let keys = Array(Set(a.keys).union(b.keys)).sorted()
+            for key in keys {
+                collectChanges(path: path + [humanized(key)], original: a[key], changed: b[key], into: &rows)
+            }
+        case let (a as [Any], b as [Any]) where !isScalarList(a) || !isScalarList(b):
+            if a.count != b.count {
+                rows.append((name, stepCount(a.count), stepCount(b.count)))
+                return
+            }
+            for index in a.indices {
+                collectChanges(path: path + ["\(index + 1)"], original: a[index], changed: b[index], into: &rows)
+            }
+        default:
+            let before = describe(original), after = describe(changed)
+            if before != after { rows.append((name, before, after)) }
+        }
+    }
+
+    private nonisolated static func isScalarList(_ list: [Any]) -> Bool {
+        list.allSatisfy { !($0 is [String: Any]) && !($0 is [Any]) }
+    }
+
+    private nonisolated static func stepCount(_ count: Int) -> String {
+        String(localized: "\(count) items")
+    }
+
+    private nonisolated static func describe(_ value: Any?) -> String {
+        switch value {
+        case nil, is NSNull:
+            return String(localized: "None")
+        case let number as NSNumber:
+            // JSONSerialization hands booleans back as NSNumber too.
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return number.boolValue ? String(localized: "On") : String(localized: "Off")
+            }
+            let double = number.doubleValue
+            if double == double.rounded(), abs(double) < 1e9 { return String(Int(double)) }
+            return double.formatted(.number.precision(.fractionLength(0...3)))
+        case let list as [Any]:
+            return "(" + list.map { describe($0) }.joined(separator: ", ") + ")"
+        case let text as String:
+            return humanized(text)
+        default:
+            return String(describing: value!)
+        }
+    }
+
+    /// "keyLightIntensity" reads as "Key Light Intensity".
+    private nonisolated static func humanized(_ key: String) -> String {
+        guard key.first?.isLetter == true, !key.contains(" ") else { return key }
+        var words: [String] = []
+        var word = ""
+        for character in key {
+            if character == "_" {
+                if !word.isEmpty { words.append(word) }
+                word = ""
+            } else if character.isUppercase, let last = word.last, !last.isUppercase {
+                words.append(word)
+                word = String(character)
+            } else {
+                word.append(character)
+            }
+        }
+        if !word.isEmpty { words.append(word) }
+        return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
     // MARK: Temporary backup
 
     private struct Backup: Codable {

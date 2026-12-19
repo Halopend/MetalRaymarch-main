@@ -222,6 +222,24 @@ struct PendingSceneEditsTests {
         }
     }
 
+    @Test("Preview lists each changed setting with its saved and edited values, and leaves out the camera")
+    func previewListsChangedSettings() {
+        let baseline = scene(colorMix: 0.5)
+        var edited = baseline
+        edited.sceneState?.color.colorMix = 0.75
+        edited.sceneState?.geometry.fractalScale = 4
+        edited.sceneState?.geometry.position = SIMD3<Float>(9, 9, 9)
+        let changes = PendingSceneEdits.changedSettings(edited, from: baseline)
+        #expect(changes.count == 2, "\(changes)")
+        let mix = changes.first { $0.name == "Color Mix" }
+        #expect(mix?.section == String(localized: "Color"), "\(changes)")
+        #expect(mix?.original == "0.5")
+        #expect(mix?.changed == "0.75")
+        #expect(changes.first?.section == String(localized: "Shape"))
+        #expect(changes.first?.changed == "4")
+        #expect(PendingSceneEdits.changedSettings(baseline, from: baseline).isEmpty)
+    }
+
     @Test("Device quality and presentation are not scene edits")
     func deviceSettingsIgnored() {
         let base = scene()

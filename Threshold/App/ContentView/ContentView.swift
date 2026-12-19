@@ -71,6 +71,7 @@ struct ContentView: View {
     /// Width of the Quality page, for its one- or two-column layout.
     @State var qualityPageWidth: CGFloat = 0
     @AppStorage("RadialMenu.enabled") var radialMenuEnabled = false
+    @AppStorage(SceneEditMode.defaultsKey) var sceneEditMode = false
     @AppStorage("ContentView.showPerformanceInMenu") var showPerformanceInMenu: Bool = false
     @AppStorage("ContentView.showFPSInHUD") var showFPSInHUD: Bool = false
     @AppStorage("ContentView.showFrameGapsInHUD") var showFrameGapsInHUD = false
@@ -572,6 +573,30 @@ struct ContentView: View {
             set: { appModel.isSceneEditsReviewPresented = $0 }
         )) {
             PendingSceneEditsView()
+                .environment(appModel)
+        }
+        // Edit Mode on iPhone, iPad and Vision Pro: leaving an edited scene
+        // asks whether to save it (AppModel.openLibraryScene).
+        .alert("Save Changes?", isPresented: Binding(
+            get: { hostsSceneEditsReview && appModel.sceneLeavePrompt != nil },
+            set: { if !$0 { appModel.sceneLeavePrompt = nil } }
+        ), presenting: appModel.sceneLeavePrompt) { prompt in
+            Button("Save") { appModel.leaveEditedScene(prompt.id, saving: true, to: prompt.destination) }
+            Button("Discard", role: .destructive) {
+                appModel.leaveEditedScene(prompt.id, saving: false, to: prompt.destination)
+            }
+            Button("Preview…") {
+                appModel.sceneEditPreview = SceneEditPreviewRequest(id: prompt.id, destination: prompt.destination)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { prompt in
+            Text("“\(prompt.edit.source.name)” has unsaved changes. Save them before opening “\(prompt.destination.name)”?")
+        }
+        .sheet(item: Binding(
+            get: { hostsSceneEditsReview ? appModel.sceneEditPreview : nil },
+            set: { appModel.sceneEditPreview = $0 }
+        )) { request in
+            SceneEditPreviewSheet(request: request)
                 .environment(appModel)
         }
         .onAppear { if hostsSceneEditsReview { appModel.sceneEditsReviewHosts += 1 } }
