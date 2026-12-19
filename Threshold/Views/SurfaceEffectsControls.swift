@@ -109,12 +109,11 @@ struct SurfaceEffectsControls: View {
     // MARK: Choices
 
     struct Choice: Identifiable, Hashable {
-        enum Kind { case standard, classic, simple, library(EmbeddedFormula) }
+        enum Kind { case standard, simple, library(EmbeddedFormula) }
         let kind: Kind
         var id: String {
             switch kind {
             case .standard: "standard"
-            case .classic: "classic"
             case .simple: "simple"
             case .library(let effect): "library.\(effect.id)"
             }
@@ -122,7 +121,6 @@ struct SurfaceEffectsControls: View {
         var name: String {
             switch kind {
             case .standard: String(localized: "Standard")
-            case .classic: String(localized: "Classic")
             case .simple: String(localized: "Simple")
             case .library(let effect): effect.name
             }
@@ -130,7 +128,6 @@ struct SurfaceEffectsControls: View {
         var icon: String {
             switch kind {
             case .standard: "lightbulb.2"
-            case .classic: "clock.arrow.circlepath"
             case .simple: "sun.min"
             case .library: "function"
             }
@@ -139,8 +136,6 @@ struct SurfaceEffectsControls: View {
             switch kind {
             case .standard:
                 String(localized: "Scene colours with spotlight, sunlight, shadows, ambient occlusion and specular highlights.")
-            case .classic:
-                String(localized: "The February 2026 shading: spotlight and a fixed sun with sharp specular, no ambient fill.")
             case .simple, .library:
                 effect?.formulaDescription?.localizedDisplay
                     ?? String(localized: "Surface shading defined by this effect, with its own controls and optional scene colours.")
@@ -149,7 +144,7 @@ struct SurfaceEffectsControls: View {
         /// Which other controls this surface listens to.
         var appliesNote: String {
             switch kind {
-            case .standard, .classic:
+            case .standard:
                 String(localized: "Light Animation moves its spotlight. Lighting › Softness, Cell Shading and Ambient Occlusion apply.")
             case .simple:
                 String(localized: "Its light is fixed: Light Animation and Lighting's shading controls don't apply. Fog, glow and grading still do.")
@@ -165,35 +160,21 @@ struct SurfaceEffectsControls: View {
         let library = appModel.formulaLibrary.entries.map(\.formula).filter {
             $0.effectKind == .surface && $0.id != BundledSurfaceEffects.simple.id
         }
-        return [Choice(kind: .standard), Choice(kind: .classic), Choice(kind: .simple)]
+        return [Choice(kind: .standard), Choice(kind: .simple)]
             + library.map { Choice(kind: .library($0)) }
     }
 
     private var current: Choice {
-        guard let effect = config.effect else {
-            return Choice(kind: appModel.controlStateStore.color.classicStyles.contains(.shading) ? .classic : .standard)
-        }
+        guard let effect = config.effect else { return Choice(kind: .standard) }
         return effect.id == BundledSurfaceEffects.simple.id ? Choice(kind: .simple) : Choice(kind: .library(effect))
     }
 
     private func choose(_ choice: Choice) {
-        // Classic shading is a mode of the standard shader; any other surface
-        // turns it off so the switch never claims a look it isn't drawing.
-        setClassicShading(choice.id == Choice(kind: .classic).id)
         switch choice.kind {
-        case .standard, .classic: select(.standard)
+        case .standard: select(.standard)
         case .simple: select(.simple())
         case .library(let effect): select(SurfaceEffectConfig(effect: effect, useSceneColors: true))
         }
-    }
-
-    private func setClassicShading(_ on: Bool) {
-        let store = appModel.controlStateStore
-        var styles = store.color.classicStyles
-        if on { styles.insert(.shading) } else { styles.remove(.shading) }
-        guard styles != store.color.classicStyles else { return }
-        store.color.classicStyles = styles
-        store.push(\.classicStyles, value: styles)
     }
 
     private func select(_ next: SurfaceEffectConfig) {

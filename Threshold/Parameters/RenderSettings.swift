@@ -2717,16 +2717,6 @@ final class RenderSettings: @unchecked Sendable {
         if gradCount > 6 { s6 = pack(stops[6]) }
         if gradCount > 7 { s7 = pack(stops[7]) }
 
-        // Classic look reads the Feb 2026 palette from the first four slots
-        // (ClassicLook.h); the gradient itself is not used in that mode.
-        if authored.color.classicStyles.contains(.palette) {
-            let palette = authored.color.colorScheme.classicPalette
-            s0 = SIMD4(palette.color1, 0)
-            s1 = SIMD4(palette.color2, 0)
-            s2 = SIMD4(palette.color3, 0)
-            s3 = SIMD4(palette.altMix, 0)
-        }
-
         // C array becomes a tuple in Swift — fill all 8 slots
         let gs = (s0, s1, s2, s3, s4, s5, s6, s7)
 
@@ -2773,7 +2763,7 @@ final class RenderSettings: @unchecked Sendable {
             gradientOffset: gradState.gradient.offset + (authored.lighting.gradientCycleEffect.enabled ? dynamics.gradientPhase : 0),
             gradientSmoothing: gradState.gradient.smoothing,
             gradientLoopSmooth: authored.lighting.gradientCycleEffect.mirrorLoop ? 1 : 0,
-            classicLook: authored.color.classicStyles.rawValue,
+            _gradPad: (0.0),
             // === MODULAR LIGHTING EFFECTS ===
             animTime: dynamics.lightAnimTime,
             hueRotationEnabled: authored.lighting.hueRotationEffect.enabled ? 1 : 0,
@@ -4335,15 +4325,6 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { authored.color[keyPath: keyPath] } }
         set {
             withLock { authored.color[keyPath: keyPath] = Self.colorScalarSpecs[keyPath]?.clamp(newValue) ?? newValue }
-            persistColor()
-        }
-    }
-
-    /// The Feb 2026 styles in use (Classic Look is all five).
-    var classicStyles: ClassicStyles {
-        get { withLock { authored.color.classicStyles } }
-        set {
-            withLock { authored.color.classicStyles = newValue }
             persistColor()
         }
     }

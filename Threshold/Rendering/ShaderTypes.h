@@ -174,9 +174,7 @@ typedef struct
     float gradientOffset;             // Shifts gradient start (0-1)
     float gradientSmoothing;          // 0 = linear, 1 = smoothstep easing (default 1.0)
     int gradientLoopSmooth;           // 0 = hard cut at edges, 1 = smooth wrap (last stop blends to first)
-    int classicLook;                  // Classic styles bitmask (kClassic* in Shaders/Post/ClassicLook.h):
-                                     //     1 shading, 2 palette, 4 fog, 8 glow, 16 grade; 31 = Classic Look.
-                                     //     The palette rides in gradientStops[0...3]. Occupies the former pad.
+    float _gradPad[1];                // Alignment padding for gradient section
     
     // === MODULAR LIGHTING EFFECTS ===
     // Animation time (shared by all effects)

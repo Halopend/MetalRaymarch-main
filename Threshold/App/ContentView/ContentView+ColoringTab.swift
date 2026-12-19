@@ -296,45 +296,8 @@ extension ContentView {
         }
     }
 
-    private func setClassicStyles(_ styles: ClassicStyles) {
-        cache.color.classicStyles = styles
-        cache.push(\.classicStyles, value: styles)
-    }
-
     private var coloringLightingContent: some View {
         VStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle(isOn: Binding(
-                    get: { cache.color.classicLook },
-                    set: { value in setClassicStyles(value ? .all : []) }
-                )) {
-                    Label("Classic Look", systemImage: "clock.arrow.circlepath")
-                        .font(.subheadline)
-                }
-                .tint(.orange)
-                .help("The February 2026 look: its shading (the Classic surface), 3-colour palette, fog, glow and grading. Turn on the others on their own below.")
-                ForEach(ClassicStyles.each.filter { $0.style != .shading }, id: \.style.rawValue) { entry in
-                    Toggle(isOn: Binding(
-                        get: { cache.color.classicStyles.contains(entry.style) },
-                        set: { on in
-                            var styles = cache.color.classicStyles
-                            if on { styles.insert(entry.style) } else { styles.remove(entry.style) }
-                            setClassicStyles(styles)
-                        }
-                    )) {
-                        Text(entry.name).font(.caption)
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .tint(.orange)
-                    .padding(.leading, 24)
-                }
-                Text("Each style replaces today's version of that step. Classic shading is chosen with the other surfaces, in Effects › Surface.")
-                    .font(.caption2).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .moduleCard(.orange)
-
             CatalogSliderGroup(rows: [
                 CatalogSliderRow(spec: ControlCatalog.colorSchemeContrast, cache: cache, label: "Contrast", icon: "circle.lefthalf.filled"),
                 CatalogSliderRow(spec: ControlCatalog.colorSchemeGamma, cache: cache, label: "Gamma", icon: "circle.lefthalf.filled"),

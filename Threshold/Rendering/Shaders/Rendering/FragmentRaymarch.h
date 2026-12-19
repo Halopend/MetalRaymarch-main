@@ -121,13 +121,6 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     bool edgeAA = coneCoverageAA && (ret.x >= kRayMissThreshold)
                   && (sceneResult.edgeCoverage > 0.0f);
     float hitDist = edgeAA ? sceneResult.edgeT : ret.x;
-    // Classic styles (Feb 2026 era shading and grading, Post/ClassicLook.h),
-    // each chosen on its own.
-    const bool classicShading = classicStyleEnabled(SCENE_PARAM(uniforms, colorScheme), kClassicShading);
-    const bool classicPalette = classicStyleEnabled(SCENE_PARAM(uniforms, colorScheme), kClassicPalette);
-    const bool classicFog = classicStyleEnabled(SCENE_PARAM(uniforms, colorScheme), kClassicFog);
-    const bool classicGlow = classicStyleEnabled(SCENE_PARAM(uniforms, colorScheme), kClassicGlow);
-    const bool classicGrade = classicStyleEnabled(SCENE_PARAM(uniforms, colorScheme), kClassicGrade);
 
     if (ret.x < kRayMissThreshold || edgeAA)
     {
@@ -165,9 +158,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         // consumes it (a surface effect only when it asks for scene colours).
         const bool surfaceEffectActive = SCENE_PARAM(uniforms, surfaceEffect).mode != 0;
         half3 baseColor = half3(0.0h);
-        if (classicPalette && !surfaceEffectActive && benchAblate != 11) {
-            baseColor = ClassicColour(hitCache.p.xyz, hitCache.trap, SCENE_PARAM(uniforms, colorMix), uniforms.colorScheme);
-        } else if (surfaceEffectActive ? (SCENE_PARAM(uniforms, surfaceEffect).useSceneColors != 0) : (benchAblate != 11)) {
+        if (surfaceEffectActive ? (SCENE_PARAM(uniforms, surfaceEffect).useSceneColors != 0) : (benchAblate != 11)) {
             // A folded orbit point can jump between neighboring pixels.
             // Normal coloring follows the visible face for both sponge paths.
             const bool useSurfaceNormal = warpedPrimitive || fractalType == FractalTypeMenger;
@@ -176,19 +167,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
                 useSurfaceNormal ? nor : normalize(hitCache.trapPosition));
         }
 
-        if (classicShading && !surfaceEffectActive) {
-            // Classic shading: the era's spot + fixed sun, no ambient (ClassicLook.h).
-            float4 spotData = computeSpotlight(p, SCENE_PARAM(uniforms, precomputedLighting).spotLightPosition);
-            float lightIntensity = SCENE_PARAM(uniforms, precomputedLighting).lightIntensity;
-            int shadowIterations = ReducedSecondaryIterations(lodIterations, fractalType, true);
-            bool shadowsOn = SCENE_PARAM(uniforms, shadowsEnabled) != 0;
-            half shaSpot = (benchAblate == 12 || !needsLightShadow(spotData.xyz, nor, lightIntensity)) ? half(1.0h)
-                : half(Shadow(p, spotData.xyz, quality, fractalParams, shadowIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), shadowsOn));
-            half shaSun = (benchAblate == 12 || !needsLightShadow(kClassicSunDir, nor, 1.0f)) ? half(1.0h)
-                : half(Shadow(p, kClassicSunDir, quality, fractalParams, shadowIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), shadowsOn));
-            col = ClassicShade(benchAblate == 11 ? half3(0.6h) : baseColor, nor, marchDir,
-                               spotData.xyz, spotData.w, lightIntensity, shaSpot, shaSun);
-        } else if (surfaceEffectActive) {
+        if (surfaceEffectActive) {
             col = ShadeSurfaceEffect(p, nor, -marchDir, baseColor,
                 SCENE_PARAM(uniforms, precomputedLighting), uniforms.time, SCENE_PARAM(uniforms, surfaceEffect));
         } else {
@@ -287,13 +266,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
 
     // Apply fog, glow, and clamp using helper functions
     half glow = half(ret.y);
-    if (classicFog) {
-        float fogIntensity = SCENE_PARAM(uniforms, precomputedFog).fog.x;
-        col = ClassicFog(col, edgeAA ? sceneResult.edgeT : ret.x, fogIntensity);
-        if (edgeAA) {
-            col = mix(ClassicFog(half3(0.0h), kRayMissThreshold, fogIntensity), col, half(sceneResult.edgeCoverage));
-        }
-    } else if (edgeAA) {
+    if (edgeAA) {
         // Cone-coverage AA composite: the shaded edge surface (fogged at its own
         // depth) over the background sky (fog at infinity), weighted by coverage.
         // Blending already-fogged colors keeps a distant edge correctly hazed
@@ -305,7 +278,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     } else {
         col = applyFog(col, ret.x, SCENE_PARAM(uniforms, precomputedFog));
     }
-    col = classicGlow ? ClassicGlow(col, glow) : applyGlow(col, glow);
+    col = applyGlow(col, glow);
     if (SCENE_PARAM(uniforms, atmosphereEffect).mode != 0) {
         PrecomputedFog fogParams = SCENE_PARAM(uniforms, precomputedFog);
         AtmosphereInput atmosphere = {
@@ -328,9 +301,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
                                   uniforms.projectionMatrix[1][1] * viewDir.y) / max(viewW, 1e-6f);
     float2 screenUV = saturate(fma(screenTangent, float2(0.5f), float2(0.5f)));
 
-    col = classicGrade
-        ? ClassicPostEffects(col, half2(screenUV), SCENE_PARAM(uniforms, colorScheme), half(uniforms.limitFlash), glow)
-        : PostEffectsWithScheme(col, half2(screenUV), SCENE_PARAM(uniforms, colorScheme), uniforms.precomputedAudio, half(uniforms.limitFlash), glow);
+    col = PostEffectsWithScheme(col, half2(screenUV), SCENE_PARAM(uniforms, colorScheme), uniforms.precomputedAudio, half(uniforms.limitFlash), glow);
 
     // Bounding Fog: applied before the floor circle composite so
     // that overlay stays at full strength. Fades to black in Full immersion;

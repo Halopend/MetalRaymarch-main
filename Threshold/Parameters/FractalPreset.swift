@@ -409,8 +409,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var boundAmbientStrength: Float?      // room-derived ambient occlusion, 0 = off
     var platformRadius: Float?            // DisplayConfig — glass-floor size
     var cellShadingEnabled: Bool?         // ColorConfig — toon shading on/off
-    var classicLook: Bool?                // ColorConfig — Feb 2026 shading and grading
-    var classicStyles: ClassicStyles?     // ColorConfig — which Feb 2026 styles, one by one
     var cellShadingLevels: Float?         // ColorConfig — toon banding levels
     var aoStrength: Float?                // ColorConfig — ambient-occlusion blend (0 = old flat ambient)
     var tonemapStrength: Float?           // ColorConfig — filmic (ACES) tonemap blend (0 = old plain clamp)
@@ -458,7 +456,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         case boundingShapeFogMode, boundingShapeShadowDepth, boundingShapeType
         case boundToSpaceEnabled, boundToSpaceMode, boundSpaceWidth, boundSpaceDepth, boundSpaceHeight
         case boundAmbientStrength, coneMarchingEnabled
-        case cellShadingEnabled, cellShadingLevels, aoStrength, tonemapStrength, classicLook, classicStyles
+        case cellShadingEnabled, cellShadingLevels, aoStrength, tonemapStrength
         case lightVariationRate, beatFlashEffect, polarRotationEffect, juliaDriftEffect, effectModulators, postFilterLayers
         case safetyBubbleFadeEnabled, safetyBubbleFadeWidth
         case handAttraction
@@ -622,9 +620,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         LegacySceneField(optional: .boundAmbientStrength, \.boundAmbientStrength, canonical: \SceneState.quality.boundAmbientStrength, target: \RenderSettings.boundAmbientStrength, absent: 0.5),
         LegacySceneField(optional: .platformRadius, \.platformRadius, canonical: \SceneState.display.platformRadius, target: \RenderSettings.platformRadius, absent: ControlCatalog.platformRadius.defaultValue),
         LegacySceneField(optional: .cellShadingEnabled, \.cellShadingEnabled, canonical: \SceneState.color.cellShadingEnabled, target: \RenderSettings.cellShadingEnabled, absent: false),
-        LegacySceneField(optional: .classicLook, \.classicLook, canonical: \SceneState.color.classicLook, target: \RenderSettings.classicLook, absent: false),
-        // After the single switch: a scene that chose styles one by one says which.
-        LegacySceneField(optional: .classicStyles, \.classicStyles, canonical: \SceneState.color.classicStyles, target: \RenderSettings.classicStyles),
         LegacySceneField(optional: .cellShadingLevels, \.cellShadingLevels, canonical: \SceneState.color.cellShadingLevels, target: \RenderSettings.cellShadingLevels, absent: 4.0),
         LegacySceneField(defaulted: .aoStrength, \.aoStrength, canonical: \SceneState.color.aoStrength, fallback: 0.0, inheritCanonical: false, target: \RenderSettings.aoStrength, absent: 0.0),
         LegacySceneField(defaulted: .tonemapStrength, \.tonemapStrength, canonical: \SceneState.color.tonemapStrength, fallback: 0.0, inheritCanonical: false, target: \RenderSettings.tonemapStrength, absent: 0.0),

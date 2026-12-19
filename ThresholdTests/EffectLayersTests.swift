@@ -227,34 +227,6 @@ struct CustomFilterTests {
     }
 }
 
-@Suite("Classic styles")
-struct ClassicStylesTests {
-    @Test func theSingleSwitchStillOpensAsAllFive() throws {
-        let legacy = try JSONDecoder().decode(ColorConfig.self, from: Data(#"{"classicLook":true}"#.utf8))
-        #expect(legacy.classicStyles == .all)
-        #expect(legacy.classicLook)
-        let none = try JSONDecoder().decode(ColorConfig.self, from: Data(#"{}"#.utf8))
-        #expect(none.classicStyles.isEmpty)
-    }
-
-    @Test func stylesRoundTripOneByOne() throws {
-        var color = ColorConfig()
-        color.classicStyles = [.fog, .grade]
-        #expect(!color.classicLook)
-        let decoded = try JSONDecoder().decode(ColorConfig.self, from: JSONEncoder().encode(color))
-        #expect(decoded.classicStyles == [.fog, .grade])
-        #expect(decoded == color)
-    }
-
-    @Test @MainActor func theShaderSeesTheBitmask() {
-        let settings = RenderSettings()
-        settings.classicStyles = [.palette, .glow]
-        #expect(settings.snapshot().colorSchemeParams.classicLook == 2 | 8)
-        settings.classicLook = true
-        #expect(settings.snapshot().colorSchemeParams.classicLook == 31)
-    }
-}
-
 @Suite("Custom atmospheres", .serialized)
 struct AtmosphereEffectTests {
     @Test func bundledAtmospheresCompileIntoTheSceneShader() async throws {
