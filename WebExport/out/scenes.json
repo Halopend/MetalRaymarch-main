@@ -55,20 +55,6 @@
   "spin": 0.0
  },
  {
-  "slug": "WTFD",
-  "title": "WTFD",
-  "blurb": "Scattered clusters floating in the dark, folded through four stacked transforms.",
-  "tags": [
-   "Kleinian",
-   "Coxeter",
-   "Sphere Inversion",
-   "Offset Fold",
-   "Tiling",
-   "music-reactive"
-  ],
-  "spin": 0.0
- },
- {
   "slug": "Crash_Course",
   "title": "Crash Course",
   "blurb": "Up close to a Kleinian limit-set wall. The first scene ported to the web.",

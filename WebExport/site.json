@@ -9,8 +9,6 @@
       "blurb": "A dense crown of Kleinian buds around a quiet centre, pulsing with the beat." },
     { "slug": "Lost_in_the_woods", "scene": "../Threshold/Examples/Scenes/Lost_in_the_woods_C40D82E5.thresh",
       "blurb": "A clearing ringed by fractal thickets. Zoom in and the trees keep branching." },
-    { "slug": "WTFD", "scene": "scenes/WTFD.thresh",
-      "blurb": "Scattered clusters floating in the dark, folded through four stacked transforms." },
     { "slug": "Crash_Course", "scene": "../Threshold/Examples/Scenes/Crash_Course.thresh",
       "blurb": "Up close to a Kleinian limit-set wall. The first scene ported to the web." }
   ]
