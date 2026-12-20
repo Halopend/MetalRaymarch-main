@@ -416,6 +416,8 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var beatFlashEffect: BeatFlashEffect?       // LightingConfig — beat-driven flash
     var polarRotationEffect: PolarRotationEffect? // LightingConfig — polar-angle drift
     var juliaDriftEffect: JuliaDriftEffect?       // LightingConfig — Julia-C orbit
+    var effectModulators: [EffectModulator]?      // LightingConfig — cycle buttons on effect amounts
+    var postFilterLayers: [PostFilterLayer]?      // LightingConfig — Post Processing stack
     var safetyBubbleFadeEnabled: Bool?    // SafetyBubbleConfig — edge fade on/off
     var safetyBubbleFadeWidth: Float?     // SafetyBubbleConfig — edge fade width
 
@@ -455,7 +457,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         case boundToSpaceEnabled, boundToSpaceMode, boundSpaceWidth, boundSpaceDepth, boundSpaceHeight
         case boundAmbientStrength, coneMarchingEnabled
         case cellShadingEnabled, cellShadingLevels, aoStrength, tonemapStrength
-        case lightVariationRate, beatFlashEffect, polarRotationEffect, juliaDriftEffect
+        case lightVariationRate, beatFlashEffect, polarRotationEffect, juliaDriftEffect, effectModulators, postFilterLayers
         case safetyBubbleFadeEnabled, safetyBubbleFadeWidth
         case handAttraction
     }
@@ -587,6 +589,9 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         LegacySceneField(optional: .pulseEffect, \.pulseEffect, canonical: \SceneState.lighting.pulseEffect, target: \RenderSettings.pulseEffect, absent: .off),
         LegacySceneField(optional: .glowEffect, \.glowEffect, canonical: \SceneState.lighting.glowEffect, target: \RenderSettings.glowEffect, absent: .off),
         LegacySceneField(optional: .bloomEffect, \.bloomEffect, canonical: \SceneState.lighting.bloomEffect, target: \RenderSettings.bloomEffect, absent: .off),
+        // The stack first: a scene without one clears the previous scene's
+        // layers, then the two single-filter fields below rebuild its primaries.
+        LegacySceneField(optional: .postFilterLayers, \.postFilterLayers, canonical: \SceneState.lighting.filterLayers, target: \RenderSettings.filterLayers, absent: []),
         LegacySceneField(optional: .edgeDetectionEffect, \.edgeDetectionEffect, canonical: \SceneState.lighting.edgeDetectionEffect),
         LegacySceneField(optional: .convolutionEffect, \.convolutionEffect, canonical: \SceneState.lighting.convolutionEffect, target: \RenderSettings.convolutionEffect, absent: .off),
         LegacySceneField(optional: .fogEffect, \.fogEffect, canonical: \SceneState.lighting.fogEffect, target: \RenderSettings.fogEffect, absent: .off),
@@ -622,6 +627,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         LegacySceneField(optional: .beatFlashEffect, \.beatFlashEffect, canonical: \SceneState.lighting.beatFlashEffect, target: \RenderSettings.beatFlashEffect, absent: .off),
         LegacySceneField(optional: .polarRotationEffect, \.polarRotationEffect, canonical: \SceneState.lighting.polarRotationEffect, target: \RenderSettings.polarRotationEffect, absent: .off),
         LegacySceneField(optional: .juliaDriftEffect, \.juliaDriftEffect, canonical: \SceneState.lighting.juliaDriftEffect, target: \RenderSettings.juliaDriftEffect, absent: .off),
+        LegacySceneField(optional: .effectModulators, \.effectModulators, canonical: \SceneState.lighting.modulators, target: \RenderSettings.modulators, absent: []),
         LegacySceneField(optional: .safetyBubbleFadeEnabled, \.safetyBubbleFadeEnabled, canonical: \SceneState.safetyBubble.fadeEnabled),
         LegacySceneField(optional: .safetyBubbleFadeWidth, \.safetyBubbleFadeWidth, canonical: \SceneState.safetyBubble.fadeWidth),
         LegacySceneField(optional: .handAttraction, \.handAttraction, canonical: \SceneState.handAttraction),

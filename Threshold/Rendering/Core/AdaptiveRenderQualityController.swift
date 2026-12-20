@@ -9,7 +9,24 @@
 //  raises it back toward the user's ceiling when there is measured headroom.
 //  The user's Render Quality slider is the CEILING (max sharpness); the
 //  controller renders at or below it and never below
-//  `QualityConfig.visionMinRenderQuality`.
+//  `QualityConfig.visionAutoMinRenderQuality` (40%). With Auto Upscaling on,
+//  the renderer locks shedding (`shedLocked`) until the Upscaling gearbox has
+//  reached its lowest stop: resolution goes first, Render Quality last. While
+//  locked the governor still measures, and reports the shed it wanted as
+//  `shedPressureDuration`, which is what makes the gearbox shift down.
+//
+//  Target: the full display rate (90 fps on a 90 Hz Vision Pro) first. Only
+//  when the bottom of the range (lowest Upscaling stop, Render Quality at its
+//  floor) still misses it for `fallbackHold` does the governor fall back to
+//  half rate (`fallbackFrameDivisor`, 45 fps): a frame that misses one vsync
+//  is presented on the next, so a steady 45 is the next even cadence, and the
+//  compositor reprojects head motion at the full display rate. At 45 the
+//  budget doubles and Render Quality climbs back (Auto Upscaling stays at its
+//  lowest stop meanwhile). It returns to full rate when the cost predicted at
+//  the floor, from the measured cost and slope at the climbed quality, stays
+//  under `returnLoad` of the full-rate budget for `returnHold`. Only GPU time
+//  triggers the fallback: a CPU-bound frame is not helped by halving the
+//  GPU's frame rate.
 //
 //  Signal: GPU time of the app's command buffer (`gpuEndTime - gpuStartTime`),
 //  filtered over a short window, against a budget derived from the display's
@@ -39,10 +56,26 @@ import QuartzCore
 struct AdaptiveRenderQualityTuning: Sendable {
     // --- GPU-time path ---
 
-    /// Share of the display frame interval the app's own command buffer may
+    /// The governor targets the display rate divided by this: 1 aims for the
+    /// full display rate, 2 for 45 fps on a 90 Hz display (one frame every
+    /// other vsync). The GPU budget and the FPS thresholds both follow it. The
+    /// controller starts each scene here and may fall back (below).
+    var targetFrameDivisor: Double = 1
+    /// Divisor used once the bottom of the range cannot hold the target.
+    /// Nil (or not above `targetFrameDivisor`) never falls back.
+    var fallbackFrameDivisor: Double? = 2
+    /// How long the bottom of the range must stay over budget before falling back.
+    var fallbackHold: CFTimeInterval = 2.0
+    /// Back at the full rate once the GPU time predicted at the floor stays
+    /// below this multiple of the full-rate budget for `returnHold`.
+    var returnLoad: Double = 0.75
+    var returnHold: CFTimeInterval = 3.0
+    /// Lowest Render Quality the governor may apply.
+    var minQuality: Float = QualityConfig.visionAutoMinRenderQuality
+    /// Share of the target frame interval the app's own command buffer may
     /// use. The compositor shares the GPU and the frame has CPU work before the
     /// deadline, so the usable budget is below the full interval
-    /// (0.90 x 11.1 ms = 10.0 ms at 90 Hz).
+    /// (0.90 x 22.2 ms = 20.0 ms at 45 fps on a 90 Hz display).
     var gpuBudgetFraction: Double = 0.90
     /// Shed when filtered GPU time exceeds this multiple of the budget.
     var shedLoad: Double = 1.0
@@ -93,7 +126,8 @@ struct AdaptiveRenderQualityTuning: Sendable {
     var presentationGap: CFTimeInterval = 0.5
 
     // --- FPS path (second shed trigger, and the fallback without GPU timing) ---
-    // Authored for a 90 Hz display and scaled by the measured refresh rate.
+    // Authored for a 90 fps target and scaled by the actual target (display
+    // rate ÷ `targetFrameDivisor`): 36 / 42 / 25 fps at 45 fps.
 
     /// Display rate the FPS thresholds below were authored against.
     var referenceDisplayHz: Double = 90
@@ -119,8 +153,20 @@ struct AdaptiveRenderQualityTuning: Sendable {
     /// FPS-path recovery spacing; deliberately slower than shedding.
     var recoverInterval: CFTimeInterval = 1.5
 
-    /// Frame interval assumed until the display's cadence has been observed.
+    /// Display frame interval assumed until the display's cadence has been observed.
     var fallbackFrameInterval: CFTimeInterval = 1.0 / 90.0
+
+    /// Divisor actually used (never below 1).
+    var frameDivisor: Double {
+        targetFrameDivisor.isFinite ? max(1, targetFrameDivisor) : 1
+    }
+
+    /// Target frame rate ÷ `referenceDisplayHz`, for a display frame interval:
+    /// scales the authored FPS thresholds.
+    func fpsScale(frameInterval: CFTimeInterval) -> Double {
+        let interval = frameInterval.isFinite && frameInterval > 0 ? frameInterval : fallbackFrameInterval
+        return (1.0 / interval) / frameDivisor / referenceDisplayHz
+    }
 }
 
 /// The governor's control law: a pure function of its inputs.
@@ -175,10 +221,11 @@ enum AdaptiveRenderQualityLaw {
         return gpuMs * min(t2 / q2, max(1, tuning.unmeasuredPixelRatioCap))
     }
 
-    /// GPU budget in milliseconds for a display frame interval.
+    /// GPU budget in milliseconds for a display frame interval: a share of the
+    /// target frame interval (display interval × `targetFrameDivisor`).
     static func gpuBudgetMs(frameInterval: CFTimeInterval, tuning: AdaptiveRenderQualityTuning) -> Double {
         let interval = frameInterval.isFinite && frameInterval > 0 ? frameInterval : tuning.fallbackFrameInterval
-        return interval * 1000.0 * tuning.gpuBudgetFraction
+        return interval * tuning.frameDivisor * 1000.0 * tuning.gpuBudgetFraction
     }
 
     /// Returns the new quality, or nil to hold.
@@ -186,7 +233,7 @@ enum AdaptiveRenderQualityLaw {
         let quality = input.quality
         let interval = input.frameInterval.isFinite && input.frameInterval > 0
             ? input.frameInterval : tuning.fallbackFrameInterval
-        let fpsScale = (1.0 / interval) / tuning.referenceDisplayHz
+        let fpsScale = tuning.fpsScale(frameInterval: interval)
         let fps: Double? = input.smoothedFPS.isFinite && input.smoothedFPS > 1 ? input.smoothedFPS : nil
         let load: Double? = input.gpuMs.flatMap { ms in
             ms.isFinite && ms > 0 ? ms / gpuBudgetMs(frameInterval: interval, tuning: tuning) : nil
@@ -331,6 +378,31 @@ struct AdaptiveRenderQualityController {
     private var reference: AdaptiveRenderQualityLaw.Reference?
     /// First filtered GPU time seen at the current quality.
     private var arrivalGPUMs: Double?
+    /// Since when the law has continuously wanted to shed (applied or locked).
+    private var shedPressureSince: CFTimeInterval?
+    /// Divisor in use: `tuning.targetFrameDivisor`, or the fallback.
+    private var fellBack = false
+    private var bottomOverBudgetSince: CFTimeInterval?
+    private var cheapSince: CFTimeInterval?
+
+    /// The tuning with the divisor in use: the budget and FPS thresholds the
+    /// governor is holding right now (Auto Upscaling's upshift budget too).
+    var activeTuning: AdaptiveRenderQualityTuning {
+        var active = tuning
+        if fellBack, let fallback = tuning.fallbackFrameDivisor { active.targetFrameDivisor = fallback }
+        return active
+    }
+
+    /// True while the governor has fallen back to the reduced frame rate.
+    var isAtFallbackRate: Bool { fellBack }
+
+    /// How long, up to `now`, the law has continuously wanted a lower quality
+    /// than the current one, whether or not `shedLocked` let it act. Zero
+    /// without pressure. Auto Upscaling shifts down on this.
+    func shedPressureDuration(now: CFTimeInterval) -> CFTimeInterval {
+        guard let since = shedPressureSince, now.isFinite else { return 0 }
+        return max(0, now - since)
+    }
 
     /// Filtered GPU frame time the next decision will use (diagnostics/tests).
     var filteredGPUMs: Double? {
@@ -378,6 +450,7 @@ struct AdaptiveRenderQualityController {
         resetGPUSamples()
         reference = nil
         arrivalGPUMs = nil
+        shedPressureSince = nil
     }
 
     /// Continue from `quality` (clamped into the floor and `ceiling`), for
@@ -389,7 +462,7 @@ struct AdaptiveRenderQualityController {
     mutating func rebase(quality: Float, ceiling: Float, now: CFTimeInterval) -> Float {
         let ceiling = QualityConfig.clampedVisionRenderQuality(ceiling)
         let value = quality.isFinite ? quality : ceiling
-        let applied = min(ceiling, max(QualityConfig.visionMinRenderQuality, value))
+        let applied = min(ceiling, max(tuning.minQuality, value))
         effective = applied
         resetCostModel()
         if now.isFinite { lastAdjust = now }
@@ -402,7 +475,58 @@ struct AdaptiveRenderQualityController {
     mutating func holdForNonSceneFrame(now: CFTimeInterval) {
         resetGPUSamples()
         fpsDeficitSince = nil
+        shedPressureSince = nil
+        // The fallback is kept: a glitch or a pause must not throw away the
+        // climbed quality. A cheaper scene returns through the cost check.
+        bottomOverBudgetSince = nil
+        cheapSince = nil
         if now.isFinite { lastAdjust = now }
+    }
+
+    private mutating func leaveFallback() {
+        fellBack = false
+        bottomOverBudgetSince = nil
+        cheapSince = nil
+    }
+
+    /// Falls back to the reduced rate when the bottom of the range stays over
+    /// the target, and returns when the frame is cheap enough for the full rate.
+    private mutating func updateFrameRateTarget(atBottom: Bool, overBudget: Bool, gpuMs: Double?,
+                                                floorGPUMs: Double?,
+                                                frameInterval: CFTimeInterval, now: CFTimeInterval) {
+        guard let fallback = tuning.fallbackFrameDivisor, fallback > tuning.frameDivisor else {
+            leaveFallback()
+            return
+        }
+        if !fellBack {
+            cheapSince = nil
+            if atBottom && overBudget {
+                if bottomOverBudgetSince == nil { bottomOverBudgetSince = now }
+                if let since = bottomOverBudgetSince, now - since >= tuning.fallbackHold {
+                    fellBack = true
+                    bottomOverBudgetSince = nil
+                    // The FPS deficit was measured against the old target.
+                    fpsDeficitSince = nil
+                    shedPressureSince = nil
+                }
+            } else {
+                bottomOverBudgetSince = nil
+            }
+            return
+        }
+        // No estimate (refilling after a quality step) neither starts nor breaks the hold.
+        guard let floorGPUMs, floorGPUMs.isFinite, floorGPUMs > 0 else { return }
+        let fullBudget = AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: frameInterval, tuning: tuning)
+        if floorGPUMs < fullBudget * tuning.returnLoad {
+            if cheapSince == nil { cheapSince = now }
+            if let since = cheapSince, now - since >= tuning.returnHold {
+                leaveFallback()
+                fpsDeficitSince = nil
+                shedPressureSince = nil
+            }
+        } else {
+            cheapSince = nil
+        }
     }
 
     /// Returns the render quality to apply this frame.
@@ -416,16 +540,21 @@ struct AdaptiveRenderQualityController {
     ///   - enabled: the user's auto-adjust toggle.
     ///   - frameInterval: the display's frame interval in seconds; nil uses
     ///     `tuning.fallbackFrameInterval`.
+    ///   - shedLocked: Auto Upscaling still has a lower stop to give, so the
+    ///     governor must not lower Render Quality yet. It keeps measuring,
+    ///     still recovers, and reports the wanted shed as pressure.
     mutating func update(
         smoothedFPS: Double,
         ceiling: Float,
         sceneFloor: Float,
         now: CFTimeInterval,
         enabled: Bool,
-        frameInterval: CFTimeInterval? = nil
+        frameInterval: CFTimeInterval? = nil,
+        shedLocked: Bool = false
     ) -> Float {
         let ceiling = QualityConfig.clampedVisionRenderQuality(ceiling)
-        let hardFloor = QualityConfig.visionMinRenderQuality
+        let hardFloor = min(ceiling, QualityConfig.clampedVisionRenderQuality(
+            tuning.minQuality, fallback: QualityConfig.visionAutoMinRenderQuality))
         // A scene's authored target is a soft preference. It slows further
         // downscaling once reached, but must never trap a heavy scene at a
         // visibly stuttering cadence.
@@ -437,6 +566,8 @@ struct AdaptiveRenderQualityController {
         // Disabled → pass the ceiling through and re-seed, so re-enabling starts
         // from the user's current setting rather than a stale effective value.
         guard enabled else {
+            shedPressureSince = nil
+            leaveFallback()
             if effective != ceiling { resetGPUSamples() }
             effective = ceiling
             return ceiling
@@ -456,7 +587,9 @@ struct AdaptiveRenderQualityController {
                 holdForNonSceneFrame(now: now)
             }
             lastUpdateTime = now
-            let fpsScale = (1.0 / (frameInterval ?? tuning.fallbackFrameInterval)) / tuning.referenceDisplayHz
+            let interval = frameInterval ?? tuning.fallbackFrameInterval
+            let active = activeTuning
+            let fpsScale = active.fpsScale(frameInterval: interval)
             if smoothedFPS.isFinite, smoothedFPS > 1, fpsScale.isFinite,
                smoothedFPS < tuning.lowFPS * fpsScale {
                 if fpsDeficitSince == nil { fpsDeficitSince = now }
@@ -488,7 +621,38 @@ struct AdaptiveRenderQualityController {
                 fpsDeficitDuration: fpsDeficitSince.map { now - $0 } ?? 0,
                 reference: reference
             )
-            if let next = AdaptiveRenderQualityLaw.nextQuality(input, tuning: tuning) {
+            // Pressure ignores the cooldown: would the law shed if it could?
+            var unthrottled = input
+            unthrottled.elapsed = 1e9
+            if let wanted = AdaptiveRenderQualityLaw.nextQuality(unthrottled, tuning: active), wanted < quality {
+                if shedPressureSince == nil { shedPressureSince = now }
+            } else {
+                shedPressureSince = nil
+            }
+            // Over the target at the bottom of the range: nothing left to shed.
+            let gpuOver = measured.map {
+                $0 / AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: interval, tuning: active) > tuning.shedLoad
+            } ?? false
+            // The fallback is GPU-driven only: a CPU-bound frame would loop
+            // between the two rates, and without GPU timing there is no way
+            // to tell when the full rate is reachable again.
+            // Cost predicted at the floor, from the cost and slope measured at
+            // the current quality: whether the full rate is reachable again.
+            // Without a measured slope the cost is taken as all fixed: the
+            // frame must already fit at the current quality.
+            let floorGPUMs: Double? = measured.flatMap { ms in
+                if quality <= hardFloor { return ms }
+                guard let reference, abs(reference.quality - quality) >= tuning.slopeMinQualityDelta else { return ms }
+                return AdaptiveRenderQualityLaw.predictedGPUMs(at: hardFloor, quality: quality, gpuMs: ms,
+                                                               reference: reference, tuning: tuning)
+            }
+            updateFrameRateTarget(atBottom: !shedLocked && quality <= hardFloor,
+                                  overBudget: gpuOver, gpuMs: measured, floorGPUMs: floorGPUMs,
+                                  frameInterval: interval, now: now)
+            var decision = AdaptiveRenderQualityLaw.nextQuality(input, tuning: activeTuning)
+            // Locked: a shed is left to Auto Upscaling; recovery still runs.
+            if shedLocked, let next = decision, next < quality { decision = nil }
+            if let next = decision {
                 if next != quality {
                     if let measured { reference = .init(quality: quality, gpuMs: measured) }
                     arrivalGPUMs = nil

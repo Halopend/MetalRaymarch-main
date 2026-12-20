@@ -1278,7 +1278,7 @@ final class AnimationManager {
 
         if let scene = currentScene, let settings = renderSettings,
            let surface = scene.baseline?.display.surfaceEffect,
-           surface.customEffect != nil,
+           surface.needsCustomLibrary,
            !settings.hasPreparedShader(for: scene.embeddedFormula, surface: surface) {
             guard surfacePreparationTask == nil,
                   let appModel = AppModel.shared,

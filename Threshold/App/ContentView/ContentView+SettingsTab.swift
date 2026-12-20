@@ -372,6 +372,10 @@ extension ContentView {
             radialMenuBetaSection
 #endif
 
+#if !os(macOS)
+            sceneEditModeSection
+#endif
+
 #if os(macOS)
             macLauncherSection
             sceneNavigationFeedbackSection
@@ -412,6 +416,29 @@ extension ContentView {
             .onChange(of: includesMixedRealityScenes) {
                 appModel.animationManager?.refreshSceneVisibility()
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsCard()
+    }
+#endif
+
+#if !os(macOS)
+    /// Edit Mode: scene changes are always kept, but only offered for saving
+    /// (edited marks, the Unsaved Changes list, the question on leaving a
+    /// scene) while it is on. The Mac always offers.
+    private var sceneEditModeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $sceneEditMode) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Edit Mode", systemImage: AppIcons.pencilAndListClipboard)
+                        .font(.headline)
+                    Text("Marks scenes you have changed and asks whether to save your changes when you open another scene. When it is off, changes are still kept, just never offered for saving.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(.orange)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .settingsCard()

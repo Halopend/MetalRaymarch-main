@@ -24,6 +24,19 @@ struct SurfaceInput {
     PrecomputedLighting lighting;
     float time;
     bool useSceneColors;
+    // The spotlight: unit direction to it and its distance attenuation.
+    float3 spotDirection;
+    float spotAttenuation;
+    // 1 = lit. Marched only for an effect that declares `// @shadows`,
+    // towards `sunDirection` (`// @sun x y z`, else the scene's sun).
+    float spotShadow;
+    float sunShadow;
+    float3 sunDirection;
+    // The orbit at the hit: its trap (minimum r^2), final point, and the
+    // scene's Color Mix, for effects that colour from the fractal itself.
+    float trap;
+    float3 orbitPoint;
+    float colorMix;
 };
 
 // @param 0 "Ambient Fill" default=0.16 min=0 max=1 step=0.01
@@ -44,9 +57,36 @@ FORCE_INLINE float3 customSurfaceEffect(SurfaceInput input, FormulaParams fp) {
 }
 #endif
 
+// What a custom atmosphere (`Atmosphere_<stem>`) sees, once per pixel after
+// fog and glow. `distance` is the hit distance, or the miss distance when
+// `hit` is false. Positions and directions are in model space.
+struct AtmosphereInput {
+    float3 color;
+    float3 rayOrigin;
+    float3 rayDirection;
+    float distance;
+    bool hit;
+    float glow;
+    float time;
+    float3 fogColor;
+    float fogIntensity;
+};
+
+// __CUSTOM_ATMOSPHERE_EFFECT__
+#ifndef THRESHOLD_CUSTOM_ATMOSPHERE_EFFECT
+FORCE_INLINE float3 customAtmosphereEffect(AtmosphereInput input, FormulaParams fp) {
+    return input.color;
+}
+#endif
+
 FORCE_INLINE half3 ShadeSurfaceEffect(float3 p, float3 normal, float3 viewDirection,
-    half3 baseColor, PrecomputedLighting lighting, float time, SurfaceEffectUniforms effect) {
-    SurfaceInput input = {p, normal, viewDirection, float3(baseColor), lighting, time, effect.useSceneColors != 0};
+    half3 baseColor, PrecomputedLighting lighting, float time, SurfaceEffectUniforms effect,
+    float4 spotData = float4(0.0f, 0.0f, 1.0f, 1.0f), half spotShadow = 1.0h, half sunShadow = 1.0h,
+    float3 sunDirection = float3(0.0f, 1.0f, 0.0f), float trap = 0.0f, float3 orbitPoint = float3(0.0f),
+    float colorMix = 0.0f) {
+    SurfaceInput input = {p, normal, viewDirection, float3(baseColor), lighting, time, effect.useSceneColors != 0,
+                          spotData.xyz, spotData.w, float(spotShadow), float(sunShadow), sunDirection,
+                          trap, orbitPoint, colorMix};
     return half3(effect.mode == 1 ? BundledSurface_Simple(input, effect.parameters)
                                  : customSurfaceEffect(input, effect.parameters));
 }

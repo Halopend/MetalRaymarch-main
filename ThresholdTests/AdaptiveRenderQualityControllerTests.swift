@@ -4,9 +4,131 @@ import Testing
 
 @Suite("Vision Pro adaptive render quality")
 struct AdaptiveRenderQualityControllerTests {
+    /// The control law's dynamics, as they were authored: a 90 fps target
+    /// (divisor 1) and the manual 20% floor. The shipping defaults (45 fps,
+    /// 40% floor) are checked separately below.
+    private static func legacy() -> AdaptiveRenderQualityController {
+        var controller = AdaptiveRenderQualityController()
+        controller.tuning.targetFrameDivisor = 1
+        controller.tuning.fallbackFrameDivisor = nil
+        controller.tuning.minQuality = QualityConfig.visionMinRenderQuality
+        return controller
+    }
+
+    private static var legacyTuning: AdaptiveRenderQualityTuning { legacy().tuning }
+
+    @Test("Shipping defaults: 40% floor, full rate first, half rate as the fallback")
+    func shippingDefaults() {
+        let tuning = AdaptiveRenderQualityTuning()
+        #expect(tuning.minQuality == 0.4)
+        #expect(abs(tuning.fpsScale(frameInterval: 1.0 / 90) - 1) < 1e-9)
+        #expect(abs(AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: 1.0 / 90, tuning: tuning) - 10) < 1e-9)
+        var controller = AdaptiveRenderQualityController()
+        #expect(!controller.isAtFallbackRate)
+        #expect(controller.rebase(quality: 0.1, ceiling: 1, now: 200) == 0.4)
+    }
+
+    /// Feeds a constant-cost GPU frame (`fixedMs + pixelMs * q^2`) at 90 Hz and
+    /// returns the quality history; the reported FPS follows the cost.
+    private func runCost(_ controller: inout AdaptiveRenderQualityController, from start: Double, seconds: Double,
+                         fixedMs: Double, pixelMs: Double, shedLocked: Bool = false) -> [Float] {
+        var history: [Float] = []
+        var quality: Float = 1
+        let frames = Int(seconds * 90)
+        for frame in 0..<frames {
+            let now = start + Double(frame) / 90
+            let cost = fixedMs + pixelMs * Double(quality * quality)
+            let fps = cost <= 1000.0 / 90 ? 90.0 : 45.0
+            quality = controller.update(smoothedFPS: fps, ceiling: 1, sceneFloor: 0, now: now,
+                                        enabled: true, frameInterval: 1.0 / 90, shedLocked: shedLocked)
+            controller.recordGPUFrame(ms: cost, renderQuality: quality, now: now)
+            history.append(quality)
+        }
+        return history
+    }
+
+    @Test("A scene that holds 90 fps above the floor never falls back")
+    func holdsFullRate() {
+        var controller = AdaptiveRenderQualityController()
+        // 2 + 12 q^2: 10 ms (the budget) at q ~0.82.
+        let history = runCost(&controller, from: 100, seconds: 30, fixedMs: 2, pixelMs: 12)
+        #expect(!controller.isAtFallbackRate)
+        #expect(history.last! < 1 && history.last! > 0.6)
+    }
+
+    @Test("At the floor and still over 90 fps' budget it falls back to 45 and climbs again")
+    func fallsBackAtTheBottom() {
+        var controller = AdaptiveRenderQualityController()
+        // 12 + 6 q^2: over 10 ms even at the floor; 18 ms at full quality fits 45 fps.
+        let history = runCost(&controller, from: 100, seconds: 90, fixedMs: 12, pixelMs: 6)
+        #expect(controller.isAtFallbackRate)
+        #expect(history.contains(0.4))
+        #expect(history.last! > 0.85)
+    }
+
+    @Test("Locked by Auto Upscaling, the bottom is not reached, so it does not fall back")
+    func noFallbackWhileUpscalingHasRoom() {
+        var controller = AdaptiveRenderQualityController()
+        _ = runCost(&controller, from: 100, seconds: 20, fixedMs: 12, pixelMs: 6, shedLocked: true)
+        #expect(!controller.isAtFallbackRate)
+    }
+
+    @Test("Falls back, then returns to the full rate when the frame gets cheap; a glitch keeps the fallback")
+    func returnsToFullRate() {
+        var controller = AdaptiveRenderQualityController()
+        _ = runCost(&controller, from: 100, seconds: 20, fixedMs: 12, pixelMs: 6)
+        #expect(controller.isAtFallbackRate)
+        // A loading frame or pause in the same scene keeps the climbed quality at 45.
+        controller.holdForNonSceneFrame(now: 120)
+        #expect(controller.isAtFallbackRate)
+        // Cheap: 1 + 5 q^2 <= 6 ms, under 0.75 of the 10 ms full-rate budget.
+        _ = runCost(&controller, from: 120.5, seconds: 6, fixedMs: 1, pixelMs: 5)
+        #expect(!controller.isAtFallbackRate)
+        _ = runCost(&controller, from: 127, seconds: 20, fixedMs: 12, pixelMs: 6)
+        #expect(controller.isAtFallbackRate)
+    }
+
+    @Test("At 45, a view that could hold 90 at a lower quality returns, judged at the floor")
+    func returnsWhenTheFloorFits() {
+        var controller = AdaptiveRenderQualityController()
+        // Heavy: falls back and climbs (12 + 6 q^2).
+        let heavy = runCost(&controller, from: 100, seconds: 70, fixedMs: 12, pixelMs: 6)
+        #expect(controller.isAtFallbackRate && heavy.last! > 0.8)
+        // Lighter view: 2 + 14 q^2 is ~13 ms at the climbed quality (over 7.5)
+        // but ~4.2 ms at the floor. Return to 90 and settle above the floor.
+        let light = runCost(&controller, from: 170, seconds: 40, fixedMs: 2, pixelMs: 14)
+        #expect(!controller.isAtFallbackRate)
+        #expect(light.last! >= 0.4 && 2 + 14 * Double(light.last! * light.last!) <= 10)
+    }
+
+    @Test("A CPU-bound frame with GPU headroom does not fall back to 45")
+    func cpuBoundDoesNotFallBack() {
+        var controller = AdaptiveRenderQualityController()
+        for frame in 0..<(30 * 90) {
+            let now = 100 + Double(frame) / 90
+            let quality = controller.update(smoothedFPS: 60, ceiling: 1, sceneFloor: 0, now: now,
+                                            enabled: true, frameInterval: 1.0 / 90)
+            controller.recordGPUFrame(ms: 5, renderQuality: quality, now: now)
+        }
+        #expect(!controller.isAtFallbackRate)
+    }
+
+    @Test("While fallen back, Auto Upscaling holds its stop")
+    func gearboxHoldsDuringFallback() {
+        var gearbox = AutoUpscaleController()
+        var t = 1.0
+        var shifts = 0
+        while t < 20 {
+            if gearbox.update(enabled: true, manualStop: 0.33, quality: 1, ceiling: 1, allowUpshift: false,
+                              gpuMs: 1, budgetMs: 20, now: t) != nil { shifts += 1 }
+            t += 1.0 / 90
+        }
+        #expect(shifts == 0 && gearbox.stop == QualityConfig.visionUpscaleScale33)
+    }
+
     @Test("Critical frame loss sheds quality quickly without adjusting every frame")
     func criticalLoadResponse() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
 
         let first = controller.update(
             smoothedFPS: 40,
@@ -37,7 +159,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Authored quality floor is a preference, not a stutter trap")
     func preferredFloorCanBeOverridden() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
 
         let atPreference = controller.update(
             smoothedFPS: 60,
@@ -61,7 +183,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Recovery is slower than load shedding")
     func recoveryHysteresis() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         _ = controller.update(
             smoothedFPS: 40,
             ceiling: 0.5,
@@ -91,7 +213,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Invalid external values never reach the compositor")
     func invalidValuesAreSanitized() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
 
         let invalidCeiling = controller.update(
             smoothedFPS: .nan,
@@ -177,7 +299,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Budget follows the display frame interval")
     func budgetFollowsFrameInterval() {
-        let tuning = AdaptiveRenderQualityTuning()
+        let tuning = Self.legacyTuning
         let at90 = AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: 1.0 / 90.0, tuning: tuning)
         let at120 = AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: 1.0 / 120.0, tuning: tuning)
         #expect(abs(at90 - 1000.0 / 90.0 * tuning.gpuBudgetFraction) < 1e-9)
@@ -187,7 +309,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Constant over-budget load converges under the budget and stays there")
     func convergesUnderConstantOverload() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         // 1 + 60 * 0.25 = 16 ms at the 0.5 ceiling: 1.6x the 10 ms budget.
         let history = simulate(seconds: 30, controller: &controller) { _ in 60 }
         let budget = AdaptiveRenderQualityLaw.gpuBudgetMs(
@@ -205,7 +327,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Quality recovers to the ceiling when the load drops, slower than it shed")
     func recoversWhenLoadDrops() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         // Heavy for 10 s, then light enough to afford the ceiling (1 + 20 * 0.25 = 6 ms).
         let history = simulate(seconds: 60, controller: &controller) { $0 < 10 ? 60 : 20 }
         let shedFrames = history.prefix(900).firstIndex(of: history[899])!
@@ -220,14 +342,14 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Noisy input around the target does not make the quality hunt")
     func noisyLoadDoesNotOscillate() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         let history = simulate(seconds: 60, noise: 0.08, controller: &controller) { _ in 60 }
         // After settling, the quality holds one value despite +/-8% frame noise.
         #expect(Set(history.suffix(from: 1350)).count == 1)
         #expect(reversals(history) <= 1)
 
         // Pure law: any load inside the dead band holds, whatever the cooldown.
-        let tuning = AdaptiveRenderQualityTuning()
+        let tuning = Self.legacyTuning
         let budget = AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: Self.interval90, tuning: tuning)
         var rng = Noise()
         for _ in 0..<500 {
@@ -243,7 +365,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("A step up is refused when its predicted cost would break the budget")
     func recoveryIsPredictive() {
-        let tuning = AdaptiveRenderQualityTuning()
+        let tuning = Self.legacyTuning
         let budget = AdaptiveRenderQualityLaw.gpuBudgetMs(frameInterval: Self.interval90, tuning: tuning)
         func next(load: Double, quality: Float, elapsed: Double = 60) -> Float? {
             AdaptiveRenderQualityLaw.nextQuality(
@@ -282,13 +404,13 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("GPU timing sheds at full frame rate; without it the FPS path is unchanged")
     func gpuSignalShedsBeforeFramesDrop() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         // 90 fps reported throughout, but GPU time is over budget.
         let history = simulate(seconds: 3, controller: &controller) { _ in 60 }
         #expect(history.last! < 0.5)
 
         // Same cadence with no GPU samples: nothing to act on, quality holds.
-        var blind = AdaptiveRenderQualityController()
+        var blind = Self.legacy()
         var quality: Float = 0
         for frame in 0..<270 {
             quality = blind.update(smoothedFPS: 90, ceiling: 0.5, sceneFloor: 0.05,
@@ -300,7 +422,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Disabled governor passes the ceiling through whatever the GPU time")
     func disabledIgnoresGPUTime() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         for frame in 0..<400 {
             let now = 100 + Double(frame) / 90
             controller.recordGPUFrame(ms: 40, renderQuality: 0.5, now: now)
@@ -312,7 +434,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Hitch frames and frames from another quality do not trigger a shed")
     func outliersAndStaleSamplesAreIgnored() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         var quality: Float = 0
         for frame in 0..<600 {
             let now = 100 + Double(frame) / 90
@@ -371,7 +493,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Quality recovers from the floor when the cost there is mostly fixed")
     func recoversFromFloorWithFixedCost() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         // A transient drives quality to the floor; afterwards the frame costs
         // 5 ms almost regardless of resolution (load 0.5 of a 10 ms budget).
         let history = simulate(seconds: 90, fixedMs: 5, controller: &controller) { $0 < 10 ? 6000 : 4 }
@@ -383,7 +505,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("At the floor with a per-pixel cost the governor does not hunt")
     func floorWithPerPixelCostHolds() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         // After the transient, cost is 2800 * q^2: 7 ms at 0.05, 13.7 ms at 0.07.
         let history = simulate(seconds: 60, fixedMs: 0, controller: &controller) { $0 < 10 ? 6000 : 2800 }
         let tail = Array(history[Int(20 / Self.interval90)...])
@@ -407,7 +529,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("One slow frame does not shed while the GPU shows headroom; a lasting deficit does")
     func singleHitchDoesNotShed() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         #expect(run(&controller, from: 100, frames: 180, gpuMs: 6) == 0.5)
         // A 200 ms hitch: smoothed FPS falls to 16 and climbs back within ~0.15 s.
         let afterHitch = run(&controller, from: 102, frames: 180, gpuMs: 6) { frame in
@@ -420,7 +542,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Loading frames and pauses never start a blind FPS recovery")
     func gapsDoNotRecoverBlind() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         // Settle below the ceiling on a heavy scene.
         var history = simulate(seconds: 12, controller: &controller) { _ in 60 }
         let settled = history.last!
@@ -445,7 +567,7 @@ struct AdaptiveRenderQualityControllerTests {
 
     @Test("Frames drawn by a fallback pipeline do not drive the governor")
     func fallbackPipelineFramesAreIgnored() {
-        var controller = AdaptiveRenderQualityController()
+        var controller = Self.legacy()
         #expect(run(&controller, from: 100, frames: 90, gpuMs: 9) == 0.5)
         // A 3 s compile served by the generic shader at 1.3x the budget.
         #expect(run(&controller, from: 101, frames: 270, gpuMs: 13, transient: true) == 0.5)
@@ -458,7 +580,7 @@ struct AdaptiveRenderQualityControllerTests {
     func resetCostModel() {
         // A frame that costs 8 ms whatever the quality, shed once by a lasting FPS stall.
         func settledBelowCeiling() -> AdaptiveRenderQualityController {
-            var controller = AdaptiveRenderQualityController()
+            var controller = Self.legacy()
             #expect(run(&controller, from: 100, frames: 180, gpuMs: 8) == 0.5)
             #expect(abs(run(&controller, from: 102, frames: 60, gpuMs: 8) { _ in 40 } - 0.4) < 0.0001)
             #expect(abs(run(&controller, from: 103, frames: 60, gpuMs: 8) - 0.4) < 0.0001)

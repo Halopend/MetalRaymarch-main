@@ -59,10 +59,17 @@
     },
     "NSHandsTrackingUsageDescription" : {
       "comment" : "Permission prompt for hand tracking (visionOS)",
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hand tracking is used to interact with some parameters."
+          }
+        },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Le suivi des mains sert à interagir avec certains paramètres."
           }
         }
@@ -88,10 +95,17 @@
     },
     "NSWorldSensingUsageDescription" : {
       "comment" : "Permission prompt for world sensing (visionOS)",
+      "extractionState" : "extracted_with_value",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This app uses world sensing to track hand gestures for controlling the fractal visualization."
+          }
+        },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Cette app utilise la détection de l’environnement pour suivre les gestes des mains qui contrôlent la visualisation fractale."
           }
         }

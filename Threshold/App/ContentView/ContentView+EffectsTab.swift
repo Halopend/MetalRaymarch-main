@@ -18,14 +18,11 @@ extension ContentView {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 12) {
                     switch currentRoute {
-                    case .look(.surface): surfaceEffectsContent
-                    case .look(.atmosphere): effectsStaticContent
+                    case .look(.atmosphere), .look(.surface), .look(.colorCycling):
+                        effectsPageContent
                     case .look(.motion):
                         dynamicPresetDisclosure
                         cyclingMotionContent
-                    case .look(.colorCycling):
-                        dynamicPresetDisclosure
-                        cyclingColourContent
                     default: EmptyView()
                     }
                 }
@@ -103,86 +100,274 @@ extension ContentView {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var effectsStaticContent: some View {
-        CatalogSliderGroup(rows: [
-            CatalogSliderRow(spec: ControlCatalog.glow, cache: cache, label: "Glow", icon: "light.max",
-                enabled: cacheBinding(\.lighting.glowEffect.enabled), showToggle: true,
-                musicTargetID: ParameterTargetID.Effect.glow, pairedColor: cacheBinding(\.lighting.glowEffect.color)),
-            CatalogSliderRow(spec: ControlCatalog.bloom, cache: cache, label: "Bloom", icon: "sun.max.fill",
-                enabled: cacheBinding(\.lighting.bloomEffect.enabled), showToggle: true,
-                musicTargetID: ParameterTargetID.Effect.bloom, pairedColor: cacheBinding(\.lighting.bloomEffect.color)),
-            CatalogSliderRow(spec: ControlCatalog.fog, cache: cache, label: "Fog", icon: "cloud.fog.fill",
-                enabled: cacheBinding(\.lighting.fogEffect.enabled), showToggle: true,
-                musicTargetID: ParameterTargetID.Effect.fog, pairedColor: cacheBinding(\.lighting.fogEffect.color))
-        ])
+    // MARK: - Effects page (Surface + Atmosphere + Color Cycling)
+
+    /// One page for everything that colours and lights the hit surface, the
+    /// air around it and the scene's colours. Colour cycling has no page of
+    /// its own: each value that can cycle carries a cycle button whose popover
+    /// holds that cycle's controls.
+    private var effectsPageContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            dynamicPresetDisclosure
+            colorCycleBanner
+            effectsSectionHeader("Surface")
+            surfaceEffectsContent
+            effectsSectionHeader("Atmosphere")
+            atmosphereContent
+            effectsSectionHeader("Scene Color")
+            sceneColorCycleContent
+        }
+    }
+
+    private func effectsSectionHeader(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .textCase(.uppercase)
+            .foregroundStyle(.secondary)
+            .padding(.top, 6)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private struct ActiveColorCycle: Identifiable {
+        let id: String
+        let name: String
+    }
+
+    private var activeColorCycles: [ActiveColorCycle] {
+        var cycles: [ActiveColorCycle] = []
+        if cache.lighting.fogEffect.hueRotateEnabled {
+            cycles.append(.init(id: "fog", name: String(localized: "Fog Tint")))
+        }
+        if cache.lighting.gradientCycleEffect.enabled {
+            cycles.append(.init(id: "gradient", name: String(localized: "Gradient")))
+        }
+        if cache.lighting.hueRotationEffect.enabled {
+            cycles.append(.init(id: "hue", name: String(localized: "Whole-Image Hue")))
+        }
+        if cache.lighting.pulseEffect.enabled {
+            cycles.append(.init(id: "pulse", name: String(localized: "Brightness Pulse")))
+        }
+        for modulator in cache.lighting.modulators where modulator.isActive {
+            cycles.append(.init(id: "wave.\(modulator.target.rawValue)",
+                                name: String(localized: "\(modulator.target.displayName) Wave")))
+        }
+        return cycles
+    }
+
+    /// What is cycling right now, and the master speed that scales all of it
+    /// (was Color Shift Speed on the Color Cycling page).
+    private var colorCycleBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            let cycles = activeColorCycles
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .foregroundStyle(cycles.isEmpty ? Color.secondary : Color.accentColor)
+                Text(cycles.isEmpty
+                     ? String(localized: "Nothing is cycling")
+                     : String(localized: "\(cycles.count) cycling"))
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+            }
+            if !cycles.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(cycles) { cycle in
+                            Text(cycle.name)
+                                .font(.caption)
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+                        }
+                    }
+                }
+            }
+            CatalogSliderRow(spec: ControlCatalog.lightVariationRate, cache: cache,
+                             label: "Cycle Speed", icon: "tortoise.fill",
+                             valueFormat: { "\(Int(($0 * 100).rounded()))%" })
+            Text("Tap a cycle button to animate that value. Cycle Speed scales every colour cycle together; 0% holds the colours steady.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .moduleCard(.teal)
+    }
+
+    /// A row with a trailing cycle button, or an equal gap where the value
+    /// cannot cycle yet, so the rows stay aligned.
+    private func cycleRow<Row: View, Popover: View>(
+        _ title: String, isActive: Bool, cycles: Bool = true,
+        @ViewBuilder row: () -> Row, @ViewBuilder popover: @escaping () -> Popover
+    ) -> some View {
+        HStack(spacing: 8) {
+            row()
+            if cycles {
+                EffectCycleButton(title: title, isActive: isActive, content: popover)
+            } else {
+                Color.clear.frame(width: EffectCycleButton<EmptyView>.width, height: 1)
+            }
+        }
+    }
+
+    private var atmosphereContent: some View {
+        VStack(spacing: 4) {
+            cycleRow(String(localized: "Fog"),
+                     isActive: cache.lighting.fogEffect.hueRotateEnabled || cache.lighting.modulators.active(for: .fog) != nil) {
+                CatalogSliderRow(spec: ControlCatalog.fog, cache: cache, label: "Fog", icon: "cloud.fog.fill",
+                    enabled: cacheBinding(\.lighting.fogEffect.enabled), showToggle: true,
+                    musicTargetID: ParameterTargetID.Effect.fog, pairedColor: cacheBinding(\.lighting.fogEffect.color))
+            } popover: {
+                Text("Tint Hue").font(.subheadline.weight(.medium))
+                CatalogSpinDialRow(spec: ControlCatalog.fogHueRotationSpeed, cache: cache, label: "Hue Speed", icon: "cloud.fog.fill",
+                    enabled: cacheBinding(\.lighting.fogEffect.hueRotateEnabled), showToggle: true)
+                Text("Turns the Fog tint around the colour wheel, separately from Whole-Image Hue. A vivid tint shows it best.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Divider()
+                Text("Amount").font(.subheadline.weight(.medium))
+                modulatorControls(.fog)
+            }
+            Divider().padding(.leading, 159)
+            cycleRow(String(localized: "Glow"), isActive: cache.lighting.modulators.active(for: .glow) != nil) {
+                CatalogSliderRow(spec: ControlCatalog.glow, cache: cache, label: "Glow", icon: "light.max",
+                    enabled: cacheBinding(\.lighting.glowEffect.enabled), showToggle: true,
+                    musicTargetID: ParameterTargetID.Effect.glow, pairedColor: cacheBinding(\.lighting.glowEffect.color))
+            } popover: { modulatorControls(.glow) }
+            Divider().padding(.leading, 159)
+            cycleRow(String(localized: "Bloom"), isActive: cache.lighting.modulators.active(for: .bloom) != nil) {
+                CatalogSliderRow(spec: ControlCatalog.bloom, cache: cache, label: "Bloom", icon: "sun.max.fill",
+                    enabled: cacheBinding(\.lighting.bloomEffect.enabled), showToggle: true,
+                    musicTargetID: ParameterTargetID.Effect.bloom, pairedColor: cacheBinding(\.lighting.bloomEffect.color))
+            } popover: { modulatorControls(.bloom) }
+            Divider().padding(.vertical, 4)
+            AtmosphereEffectControls(appModel: appModel)
+        }
         .moduleCard(.orange)
     }
 
-    private var cyclingColourContent: some View {
-        VStack(spacing: 12) {
-            lightVariationControls
+    // MARK: - Effect modulators
 
-            // ── Color Animation ──
-            VStack(spacing: 4) {
-                CatalogSpinDialRow(spec: ControlCatalog.gradientCycleSpeed, cache: cache, label: "Gradient Cycle", icon: "arrow.trianglehead.2.clockwise.rotate.90",
-                    enabled: cacheBinding(\.lighting.gradientCycleEffect.enabled),
-                    showToggle: true)
-                if cache.lighting.gradientCycleEffect.enabled {
-                    HStack(spacing: 8) {
-                        Image(systemName: AppIcons.arrowTriangle2Circlepath)
-                            .font(.caption)
-                            .frame(width: 16)
-                        Text("Mirror Loop")
-                            .font(.subheadline)
-                            .frame(width: 135, alignment: .leading)
-                            .lineLimit(1)
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { cache.lighting.gradientCycleEffect.mirrorLoop },
-                            set: { newVal in
-                                cache.lighting.gradientCycleEffect.mirrorLoop = newVal
-                                cache.commitGradientCycleEffect()
-                            }))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.mini)
-                    }
-                    .frame(height: 32)
+    private func modulator(_ target: EffectModulator.Target) -> EffectModulator {
+        cache.lighting.modulators.first { $0.target == target }
+            ?? EffectModulator(target: target, enabled: false)
+    }
+
+    private func editModulator(_ target: EffectModulator.Target, _ change: (inout EffectModulator) -> Void) {
+        var value = modulator(target)
+        change(&value)
+        value.sanitize()
+        cache.lighting.modulators.removeAll { $0.target == target }
+        cache.lighting.modulators.append(value)
+        cache.lighting.lightingPreset = .custom
+        cache.commitModulators()
+    }
+
+    private func modulatorBinding<T>(_ target: EffectModulator.Target,
+                                     _ key: WritableKeyPath<EffectModulator, T>) -> Binding<T> {
+        Binding(get: { modulator(target)[keyPath: key] },
+                set: { value in editModulator(target) { $0[keyPath: key] = value } })
+    }
+
+    /// Wave controls for an effect amount: it swings around the slider's value.
+    @ViewBuilder
+    private func modulatorControls(_ target: EffectModulator.Target) -> some View {
+        let current = modulator(target)
+        Toggle(isOn: modulatorBinding(target, \.enabled)) {
+            Text("Wave").font(.subheadline)
+        }
+        Picker("Shape", selection: modulatorBinding(target, \.shape)) {
+            Text("Sine").tag(LFOShape.sine)
+            Text("Triangle").tag(LFOShape.triangle)
+            Text("Ramp").tag(LFOShape.sawtooth)
+            Text("Square").tag(LFOShape.square)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .disabled(!current.enabled)
+        EffectSliderRow(icon: "speedometer", label: "Speed",
+            value: modulatorBinding(target, \.speed), range: EffectModulator.speedRange,
+            enabled: .constant(true), onChanged: {}, showToggle: false,
+            valueFormat: { String(format: "%.2f/s", locale: .current, $0) }, allowsRangeOverride: false)
+            .disabled(!current.enabled)
+        EffectSliderRow(icon: "arrow.up.and.down", label: "Depth",
+            value: modulatorBinding(target, \.depth), range: EffectModulator.depthRange,
+            enabled: .constant(true), onChanged: {}, showToggle: false,
+            valueFormat: { "±\(Int(($0 * 100).rounded()))%" }, allowsRangeOverride: false)
+            .disabled(!current.enabled)
+        Toggle(isOn: modulatorBinding(target, \.followsCycleSpeed)) {
+            Text("Follow Cycle Speed").font(.subheadline)
+        }
+        .disabled(!current.enabled)
+        Text("Swings \(target.displayName) around its slider value. It never turns an effect on by itself: switch it on and raise its amount first.")
+            .font(.caption2).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func cycleStatusRow(_ title: LocalizedStringKey, icon: String, status: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.caption).frame(width: 16)
+            Text(title).font(.subheadline)
+            Spacer()
+            Text(status).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(minHeight: 36)
+    }
+
+    /// Colour cycles that act on the whole scene rather than one effect.
+    private var sceneColorCycleContent: some View {
+        VStack(spacing: 4) {
+            let gradient = cache.lighting.gradientCycleEffect
+            cycleRow(String(localized: "Gradient"), isActive: gradient.enabled) {
+                cycleStatusRow("Gradient", icon: "arrow.trianglehead.2.clockwise.rotate.90",
+                               status: gradient.enabled
+                                   ? (gradient.mirrorLoop ? String(localized: "Cycling, mirrored") : String(localized: "Cycling"))
+                                   : String(localized: "Still"))
+            } popover: {
+                CatalogSpinDialRow(spec: ControlCatalog.gradientCycleSpeed, cache: cache, label: "Speed", icon: "arrow.trianglehead.2.clockwise.rotate.90",
+                    enabled: cacheBinding(\.lighting.gradientCycleEffect.enabled), showToggle: true)
+                Toggle(isOn: Binding(
+                    get: { cache.lighting.gradientCycleEffect.mirrorLoop },
+                    set: { newVal in
+                        cache.lighting.gradientCycleEffect.mirrorLoop = newVal
+                        cache.commitGradientCycleEffect()
+                    })) {
+                    Label("Mirror Loop", systemImage: AppIcons.arrowTriangle2Circlepath).font(.subheadline)
                 }
-                Divider().padding(.leading, 159)
-                CatalogSpinDialRow(spec: ControlCatalog.hueSpeed, cache: cache, label: "Hue Rotation", icon: "paintpalette.fill",
-                    enabled: cacheBinding(\.lighting.hueRotationEffect.enabled),
-                    showToggle: true)
-                CatalogSliderRow(spec: ControlCatalog.hueRotationIntensity, cache: cache, label: "Hue Intensity", icon: "circle.lefthalf.filled",
-                    enabled: cacheBinding(\.lighting.hueRotationEffect.enabled))
-                Divider().padding(.leading, 159)
-                CatalogSpinDialRow(spec: ControlCatalog.fogHueRotationSpeed, cache: cache, label: "Fog Hue Cycle", icon: "cloud.fog.fill",
-                    enabled: cacheBinding(\.lighting.fogEffect.hueRotateEnabled),
-                    showToggle: true)
-                if cache.lighting.fogEffect.hueRotateEnabled {
-                    Text("Cycles the Fog Tint's hue over time, separate from Hue Rotation. Pick a vivid Fog Tint on the Atmosphere page to see it.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 24)
-                }
+                .disabled(!cache.lighting.gradientCycleEffect.enabled)
+                Text("Slides the colours along the gradient. Mirror runs forward then back instead of wrapping.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .moduleCard(.blue)
-            
-            VStack(spacing: 4) {
+            Divider().padding(.leading, 24)
+            let hue = cache.lighting.hueRotationEffect
+            cycleRow(String(localized: "Whole-Image Hue"), isActive: hue.enabled) {
+                cycleStatusRow("Whole-Image Hue", icon: "paintpalette.fill",
+                               status: hue.enabled ? String(localized: "Rotating") : String(localized: "Still"))
+            } popover: {
+                CatalogSpinDialRow(spec: ControlCatalog.hueSpeed, cache: cache, label: "Speed", icon: "paintpalette.fill",
+                    enabled: cacheBinding(\.lighting.hueRotationEffect.enabled), showToggle: true)
+                CatalogSliderRow(spec: ControlCatalog.hueRotationIntensity, cache: cache, label: "Amount", icon: "circle.lefthalf.filled",
+                    enabled: cacheBinding(\.lighting.hueRotationEffect.enabled))
+            }
+            Divider().padding(.leading, 24)
+            let pulse = cache.lighting.pulseEffect
+            cycleRow(String(localized: "Brightness"), isActive: pulse.enabled) {
+                cycleStatusRow("Brightness", icon: "waveform.path.ecg",
+                               status: pulse.enabled ? String(localized: "Pulsing") : String(localized: "Steady"))
+            } popover: {
                 CatalogSpinDialRow(spec: ControlCatalog.pulseSpeed, cache: cache, label: "Pulse Speed", icon: "waveform.path.ecg",
                     enabled: cacheBinding(\.lighting.pulseEffect.enabled), showToggle: true, tint: .purple)
-                CatalogSliderRow(spec: ControlCatalog.pulseAmount, cache: cache, label: "Pulse Amount", icon: "waveform.path",
+                CatalogSliderRow(spec: ControlCatalog.pulseAmount, cache: cache, label: "Depth", icon: "waveform.path",
                     enabled: cacheBinding(\.lighting.pulseEffect.enabled))
             }
-            .moduleCard(.purple)
         }
+        .moduleCard(.blue)
     }
 
     private var cyclingMotionContent: some View {
         VStack(spacing: 12) {
             orbitControls
-            linearRailControls
+            if cache.fractalType.supports(.linearRail) {
+                linearRailControls
+            }
 
             // ── Polar Rotation (fractal-specific) ──
             if cache.fractalType.supports(.polarRotation) {
@@ -259,29 +444,6 @@ extension ContentView {
     private func orbitSlider(_ title: String, value: Binding<Float>, range: ClosedRange<Float>) -> some View {
         EffectSliderRow(icon: "arrow.triangle.2.circlepath", label: title,
             value: value, range: range, enabled: .constant(true), onChanged: {}, showToggle: false, allowsRangeOverride: false)
-    }
-
-    /// Master "calm" control — scales how fast all time-based color animation
-    /// (hue rotation, gradient cycle, pulse) shifts, so the user can dial back
-    /// fast/intense colour sweeping without disabling individual effects.
-    private var lightVariationControls: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Label("Color Shift Speed", systemImage: AppIcons.paintpaletteFill)
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Text("\(Int((cache.lighting.lightVariationRate * 100).rounded()))%")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            CatalogSliderRow(spec: ControlCatalog.lightVariationRate, cache: cache, label: "Color Shift", icon: "tortoise.fill")
-            Text("Master speed for colour shifting — scales hue rotation, gradient cycle, and pulse together across every preset. Starts at a calm 50%; raise it for intense looks, drop to 0% to hold the colours steady.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .moduleCard(.teal)
     }
 
     private var linearRailControls: some View {

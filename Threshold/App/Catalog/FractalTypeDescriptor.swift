@@ -92,7 +92,9 @@ struct FractalTypeDescriptor: Sendable {
 
     /// Effects supported by all fractal types.
     static var universalEffectTags: Set<EffectTag> {
-        [.hueRotation, .pulse, .glow, .bloom, .fog, .gradientCycle, .linearRail]
+        var tags: Set<EffectTag> = [.hueRotation, .pulse, .glow, .bloom, .fog, .gradientCycle]
+        if LinearRailEffect.isSupportedOnThisPlatform { tags.insert(.linearRail) }
+        return tags
     }
 
     /// Space transforms enabled for every fractal by default. Sphere projection

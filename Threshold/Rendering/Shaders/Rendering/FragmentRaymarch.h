@@ -168,8 +168,26 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         }
 
         if (surfaceEffectActive) {
+            SurfaceEffectUniforms effect = SCENE_PARAM(uniforms, surfaceEffect);
+            float4 spotData = computeSpotlight(p, SCENE_PARAM(uniforms, precomputedLighting).spotLightPosition);
+            float3 sunDirection = all(effect.sunDirection == float3(0.0f))
+                ? SCENE_PARAM(uniforms, precomputedLighting).sunDir : effect.sunDirection;
+            half shaSpot = 1.0h;
+            half shaSun = 1.0h;
+            if (effect.shadows != 0 && benchAblate != 12) {
+                // `// @shadows`: the same spot and sun marches standard shading uses.
+                int shadowIterations = ReducedSecondaryIterations(lodIterations, fractalType, true);
+                bool shadowsOn = SCENE_PARAM(uniforms, shadowsEnabled) != 0;
+                if (needsLightShadow(spotData.xyz, nor, SCENE_PARAM(uniforms, precomputedLighting).lightIntensity)) {
+                    shaSpot = half(Shadow(p, spotData.xyz, quality, fractalParams, shadowIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), shadowsOn));
+                }
+                if (needsLightShadow(sunDirection, nor, 1.0f)) {
+                    shaSun = half(Shadow(p, sunDirection, quality, fractalParams, shadowIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), shadowsOn));
+                }
+            }
             col = ShadeSurfaceEffect(p, nor, -marchDir, baseColor,
-                SCENE_PARAM(uniforms, precomputedLighting), uniforms.time, SCENE_PARAM(uniforms, surfaceEffect));
+                SCENE_PARAM(uniforms, precomputedLighting), uniforms.time, effect,
+                spotData, shaSpot, shaSun, sunDirection, hitCache.trap, hitCache.p.xyz, SCENE_PARAM(uniforms, colorMix));
         } else {
             // Use precomputed spotlight position and intensity from CPU
             float4 spotData = computeSpotlight(p, SCENE_PARAM(uniforms, precomputedLighting).spotLightPosition);
@@ -279,6 +297,14 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         col = applyFog(col, ret.x, SCENE_PARAM(uniforms, precomputedFog));
     }
     col = applyGlow(col, glow);
+    if (SCENE_PARAM(uniforms, atmosphereEffect).mode != 0) {
+        PrecomputedFog fogParams = SCENE_PARAM(uniforms, precomputedFog);
+        AtmosphereInput atmosphere = {
+            float3(col), marchOrigin, marchDir, edgeAA ? sceneResult.edgeT : ret.x,
+            ret.x < kRayMissThreshold || edgeAA, float(glow), uniforms.time,
+            fogParams.color.xyz, fogParams.fog.x };
+        col = half3(max(customAtmosphereEffect(atmosphere, SCENE_PARAM(uniforms, atmosphereEffect).parameters), float3(0.0f)));
+    }
     col = clampColor(col);
 
     // Screen position of this ray for the vignette and edge flash, 0..1 across

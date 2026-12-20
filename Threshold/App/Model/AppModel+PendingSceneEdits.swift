@@ -46,6 +46,11 @@ extension AppModel {
               let context = editingScene,
               !renderSettings.isAnimationPlaying,
               libraryScene(context.source.id) != nil else { return nil }
+        // The live view shows the saved state for comparison: the edits are
+        // what the scene really holds, so keep them as they are.
+        if isShowingSceneEditOriginal {
+            return pendingSceneEdits.entry(for: context.source.id)?.edited
+        }
         let current = snapshotForSceneEdits(context.source)
         if PendingSceneEdits.differs(current, from: context.baseline) {
             if pendingSceneEdits.entry(for: context.source.id) == nil {
@@ -69,6 +74,8 @@ extension AppModel {
     /// Keeps the open scene's edits and stops tracking it.
     func leaveCurrentScene() {
         captureCurrentSceneEdits()
+        // A comparison ends with the scene; the next one loads over it.
+        isShowingSceneEditOriginal = false
         editingScene = nil
     }
 
@@ -121,6 +128,8 @@ extension AppModel {
     /// failed; the edits are then kept.
     @discardableResult
     func saveSceneEdits(_ id: UUID) -> Bool {
+        // Save shows what it writes: the edits, not the saved state being compared.
+        if editingScene?.source.id == id { showSceneEdits(changed: true, for: id) }
         if editingScene?.source.id == id { captureCurrentSceneEdits() }
         guard let edit = pendingSceneEdits.entry(for: id) else { return true }
         let library = libraryScene(id) ?? edit.source
@@ -145,6 +154,7 @@ extension AppModel {
     /// Drops a scene's kept edits. The open scene goes back to its saved state.
     func discardSceneEdits(_ id: UUID) {
         let isOpen = editingScene?.source.id == id
+        if isOpen { isShowingSceneEditOriginal = false }
         pendingSceneEdits.discard(id)
         pendingSceneEdits.backupIfNeeded()
         guard isOpen else { return }

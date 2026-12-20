@@ -555,6 +555,14 @@ class AppModel {
     var isSceneEditsReviewPresented = false
     /// How many mounted views can present that list.
     @ObservationIgnored var sceneEditsReviewHosts = 0
+    /// Edit Mode on iPhone, iPad and Vision Pro: leaving an edited scene asks
+    /// to save it. Set while that question is showing (AppModel+SceneEditPreview.swift).
+    var sceneLeavePrompt: SceneLeavePrompt?
+    /// The scene edits shown side by side with their saved state, outside the review list.
+    var sceneEditPreview: SceneEditPreviewRequest?
+    /// True while the live view shows an edited scene's saved state for comparison.
+    /// Edits are not captured meanwhile, so the comparison never becomes an edit.
+    var isShowingSceneEditOriginal = false
 
     @ObservationIgnored private let menuWindowRetoggleGuardInterval: CFTimeInterval = 0.45
     @ObservationIgnored private var lastMenuWindowOpenedAt: CFTimeInterval = 0

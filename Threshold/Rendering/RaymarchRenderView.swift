@@ -98,7 +98,7 @@ extension CustomShaderSession {
         builder.literalCache.evict(prefix: "")
         await compiler(for: device).evictAll()  // force a true source recompile
 
-        guard formula != nil || renderSettings.surfaceEffect.customEffect != nil else {
+        guard formula != nil || renderSettings.surfaceEffect.needsCustomLibrary else {
             return String(localized: "Cleared the pipeline cache — rebuilding on next frames.")
         }
         do {
@@ -674,6 +674,13 @@ final class ViewportRenderer {
     private let uniformBuffers: [MTLBuffer]
     private let blitSpecializer = BlitParameterSpecializer(.mono)
     private let tapConvolutionFilter = ConvolutionTapFilter(.mono)
+    /// One tap filter per Post Processing layer, so layers with different
+    /// kernels don't rebuild each other's tap lists every frame.
+    private var stackTapFilters: [ConvolutionTapFilter] = []
+    /// Ping-pong targets between Post Processing layers.
+    private var stackTextures: [MTLTexture] = []
+    /// Pipelines of Post Processing layers written in Metal.
+    private let customFilters = CustomFilterPipelines(layout: .mono)
     private let edgeAntialiasPipeline = PostPassPipeline(fragment: "edgeAntialiasFragment")
     /// Where the scene is drawn when the low-resolution image is antialiased
     /// before the scaler reads it.
@@ -681,6 +688,12 @@ final class ViewportRenderer {
     private var resolvedConvolutionCache: ResolvedConvolution?
     private var parameterBakeTracker = ShaderParameterBakeTracker()
     private(set) var usingParameterLiterals = false
+    /// Picks, per structural pipeline, whether the transform stack is baked
+    /// (see WarpStackBakeJudge). The tag names what this frame drew while a
+    /// trial runs, for the GPU-time sample.
+    private let warpStackJudge = LockedWarpStackBakeJudge()
+    private var warpStackJudgeTag: (key: String, variant: WarpStackBakeJudge.Variant)?
+    private var warpStackLightPlan: (fullKey: String, plan: ShaderParameterBakePlan?)?
     /// Every input of the structural pipeline cache key, compared per frame in
     /// place of rebuilding the key string.
     private struct PipelineKeyInputs: Equatable {
@@ -922,6 +935,7 @@ final class ViewportRenderer {
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil else { return nil }
         guard let commandBuffer = commandQueue.makeCommandBuffer() else { return nil }
         guard let pipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else { return nil }
+        attachWarpStackJudgeSample(commandBuffer)
         let descriptor = makeOffscreenRenderPassDescriptor(color: color, depth: depth)
         guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: descriptor, pipeline: pipeline,
                                  uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else { return nil }
@@ -1080,6 +1094,7 @@ final class ViewportRenderer {
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil,
               let commandBuffer = commandQueue.makeCommandBuffer(),
               let pipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else { return nil }
+        attachWarpStackJudgeSample(commandBuffer)
 
         let source: MTLTexture
         if let temporal, let motionPipelineState {
@@ -1445,8 +1460,11 @@ final class ViewportRenderer {
 
         // Convolution and centered edge samples need a readable source; other native frames draw directly.
         let convolutionEffect = sceneFrame.settings.convolutionEffect
+        // Two or more Post Processing layers: one pass each, after the scene.
+        let filterStack = sceneFrame.settings.usesFilterStack ? sceneFrame.settings.filterLayers : []
         let needsOutputFilter = blitPipelineState != nil
-            && (resolved(convolutionEffect).isActive || sceneFrame.settings.colorSchemeParams.edgeDetectionEnabled != 0)
+            && (!filterStack.isEmpty || resolved(convolutionEffect).isActive
+                || sceneFrame.settings.colorSchemeParams.edgeDetectionEnabled != 0)
         let blitDestination = drawable.texture
 
         // The direct (native-resolution) path renders straight into the drawable
@@ -1505,7 +1523,7 @@ final class ViewportRenderer {
         // filter's offsets are already measured in.
         let outputUpscaleFactor: Float = (temporalPass != nil || spatialPass != nil)
             ? 1 / max(resolutionScale, 0.01) : 1
-        let tapConvolution = needsOutputFilter
+        let tapConvolution = needsOutputFilter && filterStack.isEmpty
             ? tapConvolutionFilter.prepare(convolutionEffect, device: device,
                                            format: blitDestination.pixelFormat,
                                            upscaleFactor: outputUpscaleFactor)
@@ -1520,7 +1538,8 @@ final class ViewportRenderer {
             frame: sceneFrame,
             jitterPixels: jitterPixels,
             deferEdgeDetection: directPassDescriptor == nil,
-            resolveUsesTaps: tapConvolution != nil
+            resolveUsesTaps: tapConvolution != nil,
+            omitsSceneEdge: !filterStack.isEmpty
         )
 
         let selectedBlit = (temporalPass != nil || spatialPass != nil || needsOutputFilter)
@@ -1657,6 +1676,7 @@ final class ViewportRenderer {
             commandBuffer.commit()
             return
         }
+        attachWarpStackJudgeSample(commandBuffer)
 
         if let temporalPass, let selectedBlit, let motionPipelineState {
             // 1. Raymarch into the low-resolution offscreen target. Depth is
@@ -1696,18 +1716,12 @@ final class ViewportRenderer {
                                     forceReset: !wasTemporalActive)
 
             // 4. Blit the upscaled output to the drawable.
-            let blitDescriptor = MTLRenderPassDescriptor()
-            blitDescriptor.colorAttachments[0].texture = blitDestination
-            blitDescriptor.colorAttachments[0].loadAction = .dontCare
-            blitDescriptor.colorAttachments[0].storeAction = .store
-            guard let blitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: blitDescriptor) else {
+            guard encodeResolve(commandBuffer: commandBuffer, source: temporalPass.output, destination: blitDestination,
+                                selected: selectedBlit, params: &blitParams, taps: tapConvolution,
+                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor) else {
                 commandBuffer.commit()
                 return
             }
-            bindResolve(blitEncoder, source: temporalPass.output, selected: selectedBlit,
-                        params: &blitParams, taps: tapConvolution)
-            blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            blitEncoder.endEncoding()
 
             wasTemporalActive = true
         } else if let spatialPass, let selectedBlit {
@@ -1728,18 +1742,12 @@ final class ViewportRenderer {
             }
 
             // 3. Blit the upscaled output to the drawable.
-            let blitDescriptor = MTLRenderPassDescriptor()
-            blitDescriptor.colorAttachments[0].texture = blitDestination
-            blitDescriptor.colorAttachments[0].loadAction = .dontCare
-            blitDescriptor.colorAttachments[0].storeAction = .store
-            guard let blitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: blitDescriptor) else {
+            guard encodeResolve(commandBuffer: commandBuffer, source: spatialPass.output, destination: blitDestination,
+                                selected: selectedBlit, params: &blitParams, taps: tapConvolution,
+                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor) else {
                 commandBuffer.commit()
                 return
             }
-            bindResolve(blitEncoder, source: spatialPass.output, selected: selectedBlit,
-                        params: &blitParams, taps: tapConvolution)
-            blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            blitEncoder.endEncoding()
 
             wasTemporalActive = false
         } else if needsOutputFilter, let selectedBlit,
@@ -1753,18 +1761,12 @@ final class ViewportRenderer {
             }
 
             // Blit the raymarch output through the output filters to the drawable.
-            let blitDescriptor = MTLRenderPassDescriptor()
-            blitDescriptor.colorAttachments[0].texture = blitDestination
-            blitDescriptor.colorAttachments[0].loadAction = .dontCare
-            blitDescriptor.colorAttachments[0].storeAction = .store
-            guard let blitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: blitDescriptor) else {
+            guard encodeResolve(commandBuffer: commandBuffer, source: sourceTexture, destination: blitDestination,
+                                selected: selectedBlit, params: &blitParams, taps: tapConvolution,
+                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor) else {
                 commandBuffer.commit()
                 return
             }
-            bindResolve(blitEncoder, source: sourceTexture, selected: selectedBlit,
-                        params: &blitParams, taps: tapConvolution)
-            blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            blitEncoder.endEncoding()
 
             wasTemporalActive = false
         } else if let directPassDescriptor {
@@ -1872,8 +1874,19 @@ final class ViewportRenderer {
     /// Kicks off an async build the first time a configuration is seen so future
     /// frames get the fully-unrolled fast path without hitching the render thread.
     /// Updates `appModel.isUsingSpecializedPipeline` (drives the bolt indicator).
+    /// While a WarpStackBakeJudge trial runs, report this frame's GPU time to it.
+    private func attachWarpStackJudgeSample(_ commandBuffer: MTLCommandBuffer) {
+        guard let tag = warpStackJudgeTag else { return }
+        commandBuffer.addCompletedHandler { [warpStackJudge] buffer in
+            let seconds = buffer.gpuEndTime - buffer.gpuStartTime
+            warpStackJudge.record(key: tag.key, variant: tag.variant,
+                                  gpuMs: buffer.status == .completed && seconds > 0 ? seconds * 1000 : nil)
+        }
+    }
+
     private func resolveActivePipeline(appModel: AppModel, uniformBuffer: MTLBuffer? = nil) -> MTLRenderPipelineState? {
         usingParameterLiterals = false
+        warpStackJudgeTag = nil
         // No generic pipeline yet: don't queue specialized builds either, so the
         // first-launch compile isn't competing with itself for the GPU compiler.
         guard let genericPipeline = genericPipelineSlot.current else { return nil }
@@ -1997,13 +2010,52 @@ final class ViewportRenderer {
         if let structural {
             appModel.isUsingSpecializedPipeline = true
             guard let plan else { return literalStandIn() ?? structural }
-            buildPlan = plan
-            buildKey += "_LB" + plan.cacheKey
             buildCache = specializedPipelineBuilder.literalCache
-            if let baked = buildCache.pipeline(for: buildKey) {
+            let fullKey = key + "_LB" + plan.cacheKey
+            // The same plan with the transform stack left as uniforms, when
+            // it bakes stack words: the judge times both and keeps the faster.
+            if warpStackLightPlan?.fullKey != fullKey {
+                warpStackLightPlan = (fullKey, plan.leavingWarpStackUnbaked())
+            }
+            let light = warpStackLightPlan?.plan
+            let lightKey = light.map { key + "_LB" + $0.cacheKey }
+            let fullPipeline = buildCache.pipeline(for: fullKey)
+            let lightPipeline = lightKey.flatMap { buildCache.pipeline(for: $0) }
+            let variant: WarpStackBakeJudge.Variant
+            if light == nil {
+                variant = .full
+            } else if let decided = warpStackJudge.decision(for: key) {
+                variant = decided
+            } else {
+                variant = warpStackJudge.variantToDraw(for: key, fullReady: fullPipeline != nil,
+                                                       unbakedReady: lightPipeline != nil)
+                if fullPipeline != nil, lightPipeline != nil { warpStackJudgeTag = (key, variant) }
+            }
+            let drawn = variant == .full ? fullPipeline : lightPipeline
+            // Build the variant drawn, then (for an undecided trial) the other.
+            if light != nil, warpStackJudge.decision(for: key) == nil, drawn != nil {
+                let missingFull = fullPipeline == nil
+                buildPlan = missingFull ? plan : light
+                buildKey = missingFull ? fullKey : (lightKey ?? fullKey)
+            } else {
+                buildPlan = variant == .full ? plan : light
+                buildKey = variant == .full ? fullKey : (lightKey ?? fullKey)
+            }
+            if let drawn {
                 usingParameterLiterals = true
                 bakeState = .baked
-                return baked
+                if fullPipeline == nil || (light != nil && lightPipeline == nil),
+                   let ticket = buildCache.beginBuildIfNeeded(buildKey) {
+                    buildSpecializedPipeline(
+                        ticket: ticket, iterations: iterations, fractalType: fractalType, power: power,
+                        safetyBubbleEnabled: safetyBubbleEnabled, shadowsEnabled: shadowsEnabled,
+                        sphereProjectionEnabled: sphereProjectionEnabled, hasSpaceWarp: hasSpaceWarp,
+                        hasHandField: hasHandField, warpTypeMask: warpTypeMask,
+                        hasScenePrimitives: hasScenePrimitives, bubbleSphere: bubbleSphere,
+                        smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA, deviceTier: deviceTier,
+                        customLibrary: custom.library, bakePlan: buildPlan)
+                }
+                return drawn
             }
         }
 
@@ -2312,6 +2364,94 @@ final class ViewportRenderer {
         return true
     }
 
+    /// Lands `source` in `destination`. With no layer stack this is one pass:
+    /// the blit (upscale landing, edge and compact kernel) or the tap-list
+    /// convolution. With a stack each layer is its own pass, reading the last
+    /// one's result; the first also lands the upscale.
+    private func encodeResolve(commandBuffer: MTLCommandBuffer, source: MTLTexture,
+                               destination: MTLTexture,
+                               selected: BlitParameterSpecializer.Selection,
+                               params: inout ViewportBlitParams,
+                               taps: ConvolutionTapFilter.Prepared?,
+                               filterStack: [PostFilterLayer],
+                               upscaleFactor: Float) -> Bool {
+        func pass(to target: MTLTexture, _ bind: (MTLRenderCommandEncoder) -> Void) -> Bool {
+            let descriptor = MTLRenderPassDescriptor()
+            descriptor.colorAttachments[0].texture = target
+            descriptor.colorAttachments[0].loadAction = .dontCare
+            descriptor.colorAttachments[0].storeAction = .store
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return false }
+            bind(encoder)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+            return true
+        }
+        guard !filterStack.isEmpty, let generic = blitPipelineState,
+              let temporaries = filterStackTextures(matching: destination) else {
+            return pass(to: destination) { encoder in
+                bindResolve(encoder, source: source, selected: selected, params: &params, taps: taps)
+            }
+        }
+        while stackTapFilters.count < filterStack.count { stackTapFilters.append(ConvolutionTapFilter(.mono)) }
+        let time = Float((CACurrentMediaTime() - startTime).truncatingRemainder(dividingBy: 3600))
+        var input = source
+        for (index, layer) in filterStack.enumerated() {
+            let target = index == filterStack.count - 1 ? destination : temporaries[index % 2]
+            var layerParams = ViewportBlitParams.layer(layer)
+            var layerTaps: ConvolutionTapFilter.Prepared?
+            if let convolution = layer.convolution, convolution.usesTapList {
+                // Nil while the tap pipeline compiles: that frame passes the
+                // image through unchanged for this layer.
+                layerTaps = stackTapFilters[index].prepare(convolution, device: device,
+                                                           format: destination.pixelFormat,
+                                                           upscaleFactor: upscaleFactor)
+                if layerTaps == nil { layerParams = ViewportBlitParams() }
+            }
+            let layerInput = input
+            if let custom = layer.custom,
+               let pipeline = customFilters.pipeline(for: custom.effect, device: device, format: destination.pixelFormat) {
+                guard pass(to: target, { encoder in
+                    encoder.setFragmentTexture(layerInput, index: 0)
+                    CustomFilterPipelines.bind(pipeline, settings: custom, time: time, to: encoder)
+                }) else { return false }
+                input = target
+                continue
+            }
+            // A custom filter still compiling (or that failed to) passes the
+            // image through: its blit parameters are empty.
+            guard pass(to: target, { encoder in
+                bindResolve(encoder, source: layerInput,
+                            selected: .init(pipeline: generic, readsParameters: true),
+                            params: &layerParams, taps: layerTaps)
+            }) else { return false }
+            input = target
+        }
+        return true
+    }
+
+    /// Two drawable-sized targets the layer stack alternates between.
+    private func filterStackTextures(matching destination: MTLTexture) -> [MTLTexture]? {
+        if stackTextures.count == 2, stackTextures.allSatisfy({
+            $0.width == destination.width && $0.height == destination.height
+                && $0.pixelFormat == destination.pixelFormat
+        }) {
+            return stackTextures
+        }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: destination.pixelFormat, width: destination.width,
+            height: destination.height, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        let textures = (0..<2).compactMap { index -> MTLTexture? in
+            let texture = device.makeTexture(descriptor: descriptor)
+            texture?.label = "Threshold Filter Layer \(index)"
+            return texture
+        }
+        guard textures.count == 2 else { return nil }
+        stackTextures = textures
+        return textures
+    }
+
     /// Binds the resolve that lands `source` in the drawable: the tap-list
     /// convolution when the kernel needs it, otherwise the blit and its
     /// parameters.
@@ -2364,7 +2504,8 @@ final class ViewportRenderer {
                                frame: EvaluatedSceneFrame,
                                jitterPixels: SIMD2<Float> = .zero,
                                deferEdgeDetection: Bool = false,
-                               resolveUsesTaps: Bool = false) -> ViewportBlitParams {
+                               resolveUsesTaps: Bool = false,
+                               omitsSceneEdge: Bool = false) -> ViewportBlitParams {
         let now = CACurrentMediaTime()
         let framePacing = framePacingTracker.withLock { $0.snapshot(at: now) }
         uiUpdateCoordinator.scheduleUIUpdate(fps: framePacing.fps,
@@ -2409,6 +2550,10 @@ final class ViewportRenderer {
             blitParams.edgeAA = snapshot.edgeDetectionEffect.antiAliasing
             // Do not burn the synthetic outline into MetalFX color/history.
             // The existing full-resolution blit pass applies it after upscale.
+            uniforms.colorScheme = ViewportBlitParams.omittingEdge(uniforms.colorScheme)
+        }
+        if omitsSceneEdge {
+            // A layer stack draws its outlines in its own passes.
             uniforms.colorScheme = ViewportBlitParams.omittingEdge(uniforms.colorScheme)
         }
         let pointer = buffer.contents().bindMemory(to: UniformsArray.self, capacity: 1)

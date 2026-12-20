@@ -1,0 +1,284 @@
+import Foundation
+import Metal
+import Testing
+@testable import Threshold
+
+@Suite("Post Processing layers and effect modulators")
+struct EffectLayersTests {
+    private func decodeLighting(_ json: String) throws -> LightingConfig {
+        try JSONDecoder().decode(LightingConfig.self, from: Data(json.utf8))
+    }
+
+    @Test func legacyFiltersBecomeTheirOwnLayers() throws {
+        var lighting = LightingConfig()
+        lighting.edgeDetectionEffect = .outline
+        var convolution = ConvolutionEffect.off
+        convolution.setStrength(0.6)
+        lighting.convolutionEffect = convolution
+        #expect(lighting.filterLayers.map(\.kind) == [.edgeDetection, .convolution])
+
+        // A file written before the stack holds only the two single filters.
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(lighting)) as! [String: Any]
+        json.removeValue(forKey: "filterLayers")
+        let legacy = try JSONDecoder().decode(LightingConfig.self,
+                                              from: JSONSerialization.data(withJSONObject: json))
+        #expect(legacy.filterLayers.map(\.id) == [PostFilterLayer.legacyEdgeID, PostFilterLayer.legacyConvolutionID])
+        #expect(legacy.edgeDetectionEffect == EdgeDetectionEffect.outline)
+        #expect(legacy.convolutionEffect.strength == 0.6)
+        // Decoding the same old file twice gives equal settings.
+        let again = try JSONDecoder().decode(LightingConfig.self,
+                                             from: JSONSerialization.data(withJSONObject: json))
+        #expect(again == legacy)
+    }
+
+    @Test func stackRoundTripsInOrder() throws {
+        var lighting = LightingConfig()
+        var dog = ConvolutionEffect.off
+        dog.mode = .differenceOfGaussians
+        dog.setStrength(0.8)
+        var sharpen = ConvolutionEffect.off
+        sharpen.setStrength(0.5)
+        lighting.filterLayers = [
+            PostFilterLayer(filter: .convolution(dog)),
+            PostFilterLayer(isVisible: false, filter: .edgeDetection(.outline)),
+            PostFilterLayer(filter: .convolution(sharpen)),
+        ]
+        let decoded = try JSONDecoder().decode(LightingConfig.self, from: JSONEncoder().encode(lighting))
+        #expect(decoded.filterLayers == lighting.filterLayers)
+        #expect(decoded.filterLayers.activeLayers.count == 2)
+        // The single-filter view reads the first active layer of its kind.
+        #expect(decoded.convolutionEffect.mode == .differenceOfGaussians)
+        // A hidden layer is not active, but it is still the stack's only edge layer.
+        #expect(!decoded.edgeDetectionEffect.isActive || !decoded.filterLayers[1].isVisible)
+    }
+
+    @Test func singleFilterWriteEditsThePrimaryLayer() {
+        var lighting = LightingConfig()
+        var first = ConvolutionEffect.off
+        first.setStrength(0.3)
+        var second = ConvolutionEffect.off
+        second.setStrength(0.9)
+        lighting.filterLayers = [PostFilterLayer(filter: .convolution(first)),
+                                 PostFilterLayer(filter: .convolution(second))]
+        var changed = lighting.convolutionEffect
+        changed.setStrength(0.4)
+        lighting.convolutionEffect = changed
+        #expect(lighting.filterLayers.count == 2)
+        #expect(lighting.filterLayers[0].convolution?.strength == 0.4)
+        #expect(lighting.filterLayers[1].convolution?.strength == 0.9)
+        // Writing `.off` never adds a layer.
+        lighting.edgeDetectionEffect = .off
+        #expect(lighting.filterLayers.count == 2)
+    }
+
+    @Test func emptyStackIsNotWritten() throws {
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(LightingConfig())) as! [String: Any]
+        #expect(json["filterLayers"] == nil)
+        #expect(json["modulators"] == nil)
+    }
+
+    @Test func modulatorSwingsAroundTheSliderValue() {
+        let wave = EffectModulator(target: .glow, shape: .sine, speed: 1, depth: 0.5)
+        #expect(wave.apply(to: 0.4, phase: 0) == 0.4)
+        #expect(abs(wave.apply(to: 0.4, phase: 0.25) - 0.6) < 0.0001)
+        #expect(abs(wave.apply(to: 0.4, phase: 0.75) - 0.2) < 0.0001)
+        // Zero stays zero: a modulator never turns an effect on.
+        #expect(wave.apply(to: 0, phase: 0.25) == 0)
+        var off = wave
+        off.enabled = false
+        #expect(off.apply(to: 0.4, phase: 0.25) == 0.4)
+    }
+
+    @Test func modulatorsKeepOnePerTarget() throws {
+        let lighting = try decodeLighting("""
+        {"modulators":[{"target":"fog","depth":0.2},{"target":"glow","speed":9},{"target":"fog","depth":0.7}]}
+        """)
+        #expect(lighting.modulators.map(\.target) == [.glow, .fog])
+        #expect(lighting.modulators.active(for: .fog)?.depth == 0.7)
+        #expect(lighting.modulators.active(for: .glow)?.speed == EffectModulator.speedRange.upperBound)
+    }
+
+    @Test func mergedPagesRedirectToEffects() {
+        #expect(!VisualizationsRailSection.allCases.contains(.surface))
+        #expect(!VisualizationsRailSection.allCases.contains(.colorCycling))
+        #expect(VisualizationsRailSection.atmosphere.title == String(localized: "Effects"))
+        #expect(AppRoute.route(withStableID: "look.Surface Effects") == .look(.surface))
+        #expect(AppRoute.route(withStableID: "look.Color Cycling") == .look(.colorCycling))
+    }
+}
+
+@Suite(".threshfx format 2")
+struct ThreshFXFormatTests {
+    private let examples = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Threshold/Examples/Formulas")
+
+    private func files() throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: examples, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "threshfx" }
+    }
+
+    @Test func everyExampleSurvivesARewrite() throws {
+        let urls = try files()
+        #expect(!urls.isEmpty)
+        for url in urls {
+            let original = try EmbeddedFormulaContainer.decode(fromContainerAt: url).formula
+            let data = try EmbeddedFormulaContainer(formula: original).encode()
+            let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            #expect(json["threshfx"] as? Int == 2)
+            #expect(json["version"] == nil && json["formula"] == nil)
+            let effect = try #require(json["effect"] as? [String: Any])
+            #expect(effect["kind"] != nil && effect["entry"] != nil && effect["source"] != nil)
+            #expect(effect["schemaVersion"] == nil && effect["functionStem"] == nil && effect["metalSource"] == nil)
+
+            let reread = try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: data).formula
+            try reread.validate()
+            #expect(reread.sourceHash == original.sourceHash, "\(url.lastPathComponent)")
+            #expect(reread.schemaVersion == original.schemaVersion)
+            #expect(reread.effectKind == original.effectKind)
+            #expect(reread.shaderContract == original.shaderContract)
+            #expect(reread.params.map(\.id) == original.params.map(\.id))
+            #expect(reread.params.map(\.default) == original.params.map(\.default))
+        }
+    }
+
+    @Test func paramsDeclaredInTheSourceAreNotRepeated() throws {
+        let surface = try EmbeddedFormulaContainer.decode(
+            fromContainerAt: examples.appendingPathComponent("Simple Surface.threshfx")).formula
+        let data = try EmbeddedFormulaContainer(formula: surface).encode()
+        let effect = try #require((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["effect"] as? [String: Any])
+        #expect(effect["entry"] as? String == "Surface_\(surface.functionStem)")
+        #expect(effect["params"] == nil)
+    }
+
+    @Test func versionOneStillOpens() throws {
+        let json = """
+        {"version":1,"formula":{"schemaVersion":1,"id":"test.v1","name":"V1",
+         "functionStem":"Ball","metalSource":"float DE_Ball(float3 p, thread OrbitData &o) { return length(p) - 1.0; }\\nfloat DE_Ball_Dist(float3 p) { return length(p) - 1.0; }",
+         "params":[]}}
+        """
+        let container = try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: Data(json.utf8))
+        #expect(container.version == 1)
+        #expect(container.formula.effectKind == .fractal)
+        let rewritten = try JSONDecoder().decode(EmbeddedFormulaContainer.self,
+                                                 from: EmbeddedFormulaContainer(formula: container.formula).encode())
+        #expect(rewritten.version == 2)
+        #expect(rewritten.formula.schemaVersion == 1)
+        #expect(rewritten.formula.sourceHash == container.formula.sourceHash)
+    }
+
+    @Test func aMissingKindIsRefusedInVersionTwo() {
+        let json = #"{"threshfx":2,"effect":{"id":"x","name":"X","entry":"DE_X","source":"…"}}"#
+        #expect(throws: (any Error).self) {
+            try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: Data(json.utf8))
+        }
+    }
+}
+
+@Suite("Filters written in Metal")
+struct CustomFilterTests {
+    @Test func bundledFiltersCompileForBothLayouts() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        for effect in BundledFilterEffects.all {
+            try effect.validate()
+            #expect(FormulaPragmaParser.deriveFunctionStem(from: effect.metalSource, kind: .filter) == .derived(effect.functionStem))
+            for layout in [CustomFilterPipelines.Layout.mono, .stereo] {
+                _ = try CustomFilterPipelines.build(effect, device: device, format: .bgra8Unorm, layout: layout)
+            }
+        }
+    }
+
+    @Test func compileErrorsPointAtTheUsersLines() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        var broken = BundledFilterEffects.posterize
+        broken.metalSource += "\nfloat3 nope = ;"
+        #expect {
+            try CustomFilterPipelines.build(broken, device: device, format: .bgra8Unorm, layout: .mono)
+        } throws: { error in
+            (error as NSError).localizedDescription.contains(CustomFilterPipelines.userSourceFileName)
+        }
+    }
+
+    @Test func aCustomLayerRoundTripsAndAlwaysGetsItsOwnPass() throws {
+        var settings = CustomFilterSettings(effect: BundledFilterEffects.posterize, amount: 0.7)
+        settings.setValue(9, at: 0)
+        var lighting = LightingConfig()
+        lighting.filterLayers = [PostFilterLayer(filter: .custom(settings))]
+        let decoded = try JSONDecoder().decode(LightingConfig.self, from: JSONEncoder().encode(lighting))
+        #expect(decoded.filterLayers == lighting.filterLayers)
+        #expect(decoded.filterLayers[0].custom?.value(at: 0) == 9)
+        #expect(decoded.filterLayers[0].displayName == "Posterize")
+
+        // An edited definition keeps the values of the parameters it still has.
+        var edited = BundledFilterEffects.posterize
+        edited.metalSource += "\n// tweak"
+        settings.replaceEffect(edited)
+        #expect(settings.value(at: 0) == 9)
+        #expect(settings.effect.sourceHash == edited.sourceHash)
+    }
+
+    @Test func filterFilesNameTheirEntry() throws {
+        let data = try EmbeddedFormulaContainer(formula: BundledFilterEffects.filmGrain).encode()
+        let effect = try #require((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["effect"] as? [String: Any])
+        #expect(effect["kind"] as? String == "filter")
+        #expect(effect["entry"] as? String == "Filter_FilmGrain")
+        let reread = try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: data).formula
+        #expect(reread.sourceHash == BundledFilterEffects.filmGrain.sourceHash)
+    }
+}
+
+@Suite("Custom atmospheres", .serialized)
+struct AtmosphereEffectTests {
+    @Test func bundledAtmospheresCompileIntoTheSceneShader() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let fractal = FractalPrimitiveKind.sphere.formula
+        for atmosphere in BundledAtmosphereEffects.all {
+            try atmosphere.validate()
+            #expect(FormulaPragmaParser.deriveFunctionStem(from: atmosphere.metalSource, kind: .atmosphere)
+                    == .derived(atmosphere.functionStem))
+            let source = try CustomShaderCompiler.synthesizeSource(
+                fractal: fractal, spaceWarp: nil, surface: BundledSurfaceEffects.simple, atmosphere: atmosphere) + """
+
+            kernel void checkAtmosphere(device float4* output [[buffer(0)]], uint index [[thread_position_in_grid]]) {
+                AtmosphereInput input = { float3(0.5), float3(0, 1, -3), float3(0, -0.2, 1), 2.0f, true, 0, 0, float3(0.2), 0.3f };
+                FormulaParams fp = {};
+                fp.params[0] = 0.1; fp.params[1] = 1.5; fp.params[2] = 0.6; fp.params[3] = 0.35;
+                output[index] = float4(customAtmosphereEffect(input, fp), 1);
+            }
+            """
+            let library = try await device.makeLibrary(source: source, options: nil)
+            let pipeline = try await device.makeComputePipelineState(function: #require(library.makeFunction(name: "checkAtmosphere")))
+            let buffer = try #require(device.makeBuffer(length: MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
+            let queue = try #require(device.makeCommandQueue())
+            let commands = try #require(queue.makeCommandBuffer())
+            let encoder = try #require(commands.makeComputeCommandEncoder())
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBuffer(buffer, offset: 0, index: 0)
+            encoder.dispatchThreads(MTLSize(width: 1, height: 1, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+            encoder.endEncoding()
+            commands.commit()
+            await commands.completed()
+            let result = buffer.contents().bindMemory(to: SIMD4<Float>.self, capacity: 1)[0]
+            #expect(result.x.isFinite && result.y.isFinite && result.z.isFinite)
+            #expect(result != SIMD4(0.5, 0.5, 0.5, 1), "\(atmosphere.name) changed nothing")
+        }
+    }
+
+    @Test func atmosphereTravelsWithTheSceneAndKeepsItsValues() throws {
+        var config = SurfaceEffectConfig.standard
+        config.setAtmosphere(BundledAtmosphereEffects.heightFog)
+        config.setAtmosphereValue(1.25, at: 0)
+        #expect(config.needsCustomLibrary)
+        #expect(config.atmosphereUniforms.mode == 2)
+        let decoded = try JSONDecoder().decode(SurfaceEffectConfig.self, from: JSONEncoder().encode(config))
+        #expect(decoded == config)
+        var edited = BundledAtmosphereEffects.heightFog
+        edited.metalSource += "\n// tweak"
+        config.setAtmosphere(edited)
+        #expect(config.atmosphereValue(at: 0) == 1.25)
+        config.setAtmosphere(BundledAtmosphereEffects.depthTint)
+        #expect(config.atmosphereValue(at: 0) == BundledAtmosphereEffects.depthTint.params[0].default)
+        #expect(!SurfaceEffectConfig.standard.needsCustomLibrary)
+    }
+}

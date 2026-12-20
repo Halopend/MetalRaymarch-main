@@ -41,7 +41,7 @@ extension Renderer {
         Task { [weak self] in
             guard let self else { return }
             let formula = await MainActor.run { self.appModel.activeEmbeddedFormula }
-            if formula != nil || self.appModel.renderSettings.surfaceEffect.customEffect != nil {
+            if formula != nil || self.appModel.renderSettings.surfaceEffect.needsCustomLibrary {
                 do {
                     let prepared = try await self.activateEmbeddedFormula(formula, surfaceEffect: self.appModel.renderSettings.surfaceEffect)
                     if let prepared { self.appModel.renderSettings.registerPreparedShader(prepared, for: formula) }
@@ -174,7 +174,7 @@ extension Renderer {
         // compiler instead of returning the cached `MTLLibrary`.
         let formula = await MainActor.run { appModel.activeEmbeddedFormula }
         let surface = appModel.renderSettings.surfaceEffect
-        if formula != nil || surface.customEffect != nil {
+        if formula != nil || surface.needsCustomLibrary {
             await Self.customShaderSession.compiler(for: device).evictAll()
             do {
                 if let prepared = try await activateEmbeddedFormula(formula, surfaceEffect: surface, force: true) {

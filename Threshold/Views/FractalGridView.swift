@@ -90,6 +90,8 @@ struct FractalGridView: View {
     /// in-content folder menu would only repeat it.
     var showsLibraryScopeMenu = true
     @AppStorage(SceneTagging.customTagsDefaultsKey) private var customTagsRaw = ""
+    /// Outside Edit Mode (iPhone, iPad, Vision Pro) edited scenes are not marked.
+    @AppStorage(SceneEditMode.defaultsKey) private var sceneEditMode = false
     /// Tags pinned to the library sidebar instead of the tag strip.
     @AppStorage(SceneTagging.sidebarTagsDefaultsKey) private var sidebarTagsRaw = ""
     /// Observed so deleting a built-in tag re-renders the strip.
@@ -358,7 +360,8 @@ struct FractalGridView: View {
                         },
                         revealURL: storedFileURLs[preset.id],
                         tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
-                        hasPendingEdits: appModel.pendingSceneEdits.entry(for: preset.id) != nil
+                        hasPendingEdits: (sceneEditMode || !SceneEditMode.isSetting)
+                            && appModel.pendingSceneEdits.entry(for: preset.id) != nil
                     ) {
                         onLoadStaticScene?(preset)
                     }
@@ -1933,7 +1936,7 @@ struct FractalFormulaGrid: View {
     private var libraryEntries: [FormulaLibraryEntry] {
         // Studio primitives are listed in the Primitives section instead.
         (formulaLibrary?.entries ?? []).filter {
-            $0.formula.effectKind != .surface && !$0.formula.isUserPrimitive
+            $0.formula.effectKind != .surface && $0.formula.effectKind != .filter && $0.formula.effectKind != .atmosphere && !$0.formula.isUserPrimitive
         }
     }
 

@@ -16,18 +16,199 @@ import Synchronization
 
 // MARK: - Container (for standalone .threshfx files)
 
-/// File-level wrapper for a `.threshfx` document. Versioned so the schema can evolve.
+/// File-level wrapper for a `.threshfx` document.
+///
+/// Version 2 (written since December 2026) has one version number and states
+/// everything the version-1 file left implicit:
+///
+///     { "threshfx": 2,
+///       "effect": { "kind": "surface", "id": "…", "name": "…",
+///                   "entry": "Surface_Matte",   // the function, named outright
+///                   "source": "…Metal…" } }
+///
+/// * `kind` is required (version 1 read a missing kind as a fractal).
+/// * `entry` names the function the kind calls (`DE_<stem>`,
+///   `Surface_<stem>`, `Filter_<stem>`, `Volume_<stem>`, `sceneDE`,
+///   `customSpaceWarp`) instead of a stem plus a prefix the reader had to know.
+/// * Parameters are written once: when the source declares them with
+///   `// @param` lines the file has no `params` array; a source without them
+///   keeps the array.
+/// * The shader contract's fields sit beside the rest: `abi` (the entry
+///   points' signature: 1, 2, or 3 for a scene function) and `dependencies`;
+///   `implicitHelpers` marks a formula written before dependencies were
+///   declared, which still sees every bundled helper.
+///
+/// Version-1 files (`{ "version": 1, "formula": {…} }`) still open. Every
+/// save writes version 2; app versions before it cannot open those files.
 struct EmbeddedFormulaContainer: Codable, Equatable {
-    /// Schema version of the container format (current = 1).
+    /// Format version of the file this was read from, or will be written as.
     let version: Int
-    /// The formula payload.
+    /// The effect payload.
     var formula: EmbeddedFormula
 
-    static let currentVersion: Int = 1
+    static let currentVersion: Int = 2
 
     init(formula: EmbeddedFormula, version: Int = EmbeddedFormulaContainer.currentVersion) {
         self.version = version
         self.formula = formula
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case threshfx, effect
+        case version, formula
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let format = try c.decodeIfPresent(Int.self, forKey: .threshfx) {
+            guard format == 2 else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .threshfx, in: c,
+                    debugDescription: "This .threshfx file needs a newer version of Threshold (format \(format)).")
+            }
+            version = format
+            formula = try c.decode(ThreshFXEffect.self, forKey: .effect).formula
+        } else {
+            version = try c.decode(Int.self, forKey: .version)
+            formula = try c.decode(EmbeddedFormula.self, forKey: .formula)
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Self.currentVersion, forKey: .threshfx)
+        try c.encode(ThreshFXEffect(formula), forKey: .effect)
+    }
+}
+
+/// The `effect` object of a version-2 `.threshfx` file; see
+/// `EmbeddedFormulaContainer`. Converts to and from the in-memory
+/// `EmbeddedFormula` without loss, so the source hash of a formula is the
+/// same whichever version it was read from.
+struct ThreshFXEffect: Codable {
+    var formula: EmbeddedFormula
+
+    init(_ formula: EmbeddedFormula) { self.formula = formula }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, id, name, category, author, description
+        case entry, stem, abi, implicitHelpers, dependencies
+        case polarRotation, marchProfile, geometryBindings, sceneFunction
+        case params, defaultIterations, defaultColorIterations, supportedEffectTags
+        case source
+    }
+
+    /// The function a kind's renderer calls, for a stem. A space warp's
+    /// functions have fixed names, so its stem is stored apart.
+    static func entry(kind: EffectKind, stem: String, abi: Int?) -> String {
+        switch kind {
+        case .fractal:
+            return abi == FormulaShaderContract.sceneFunctionVersion ? EmbeddedFormula.sceneFunctionName : "DE_\(stem)"
+        case .spaceWarp: return "customSpaceWarp"
+        case .surface: return "Surface_\(stem)"
+        case .filter: return "Filter_\(stem)"
+        case .atmosphere: return "Atmosphere_\(stem)"
+        }
+    }
+
+    static func stem(kind: EffectKind, entry: String, abi: Int?) -> String? {
+        switch kind {
+        case .fractal:
+            if abi == FormulaShaderContract.sceneFunctionVersion { return EmbeddedFormula.sceneFunctionName }
+            return entry.hasPrefix("DE_") ? String(entry.dropFirst(3)) : nil
+        case .spaceWarp: return nil
+        case .surface: return entry.hasPrefix("Surface_") ? String(entry.dropFirst(8)) : nil
+        case .filter: return entry.hasPrefix("Filter_") ? String(entry.dropFirst(7)) : nil
+        case .atmosphere: return entry.hasPrefix("Atmosphere_") ? String(entry.dropFirst(11)) : nil
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try c.decode(EffectKind.self, forKey: .kind)
+        let source = try c.decode(String.self, forKey: .source)
+        let abi = try c.decodeIfPresent(Int.self, forKey: .abi)
+        let entry = try c.decode(String.self, forKey: .entry)
+        let expected = Self.entry(kind: kind, stem: "", abi: abi)
+        let stem: String
+        if let explicit = try c.decodeIfPresent(String.self, forKey: .stem) {
+            stem = explicit
+        } else if let derived = Self.stem(kind: kind, entry: entry, abi: abi) {
+            stem = derived
+        } else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .entry, in: c,
+                debugDescription: "A \(kind.rawValue) effect's entry must be \(expected)… (found \(entry)).")
+        }
+        let contract: FormulaShaderContract? = try abi.map { version in
+            FormulaShaderContract(
+                version: version,
+                dependencies: try c.decodeIfPresent([FormulaSourceModule].self, forKey: .dependencies) ?? [],
+                polarRotation: try c.decodeIfPresent(FormulaPolarRotation.self, forKey: .polarRotation),
+                marchProfile: try c.decodeIfPresent(DEMarchProfile.self, forKey: .marchProfile),
+                geometryBindings: try c.decodeIfPresent(FormulaGeometryBindings.self, forKey: .geometryBindings),
+                sceneFunction: try c.decodeIfPresent(FormulaSceneFunctionOptions.self, forKey: .sceneFunction))
+        }
+        let params = try c.decodeIfPresent([FormulaParamDescriptor].self, forKey: .params)
+            ?? FormulaPragmaParser.parse(source).params
+        formula = EmbeddedFormula(
+            schemaVersion: try c.decodeIfPresent(Bool.self, forKey: .implicitHelpers) == true
+                ? 1 : EmbeddedFormula.currentSchemaVersion,
+            kind: kind,
+            id: try c.decode(String.self, forKey: .id),
+            name: try c.decode(String.self, forKey: .name),
+            category: try c.decodeIfPresent(String.self, forKey: .category),
+            author: try c.decodeIfPresent(String.self, forKey: .author),
+            formulaDescription: try c.decodeIfPresent(String.self, forKey: .description),
+            functionStem: stem,
+            metalSource: source,
+            params: params,
+            defaultIterations: try c.decodeIfPresent(Int.self, forKey: .defaultIterations),
+            defaultColorIterations: try c.decodeIfPresent(Int.self, forKey: .defaultColorIterations),
+            supportedEffectTagsRaw: try c.decodeIfPresent([String].self, forKey: .supportedEffectTags),
+            shaderContract: contract)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        let kind = formula.effectKind
+        let abi = formula.shaderContract?.version
+        try c.encode(kind, forKey: .kind)
+        try c.encode(formula.id, forKey: .id)
+        try c.encode(formula.name, forKey: .name)
+        try c.encodeIfPresent(formula.category, forKey: .category)
+        try c.encodeIfPresent(formula.author, forKey: .author)
+        try c.encodeIfPresent(formula.formulaDescription, forKey: .description)
+        let entry = Self.entry(kind: kind, stem: formula.functionStem, abi: abi)
+        try c.encode(entry, forKey: .entry)
+        if Self.stem(kind: kind, entry: entry, abi: abi) != formula.functionStem {
+            try c.encode(formula.functionStem, forKey: .stem)
+        }
+        if formula.schemaVersion < 2 { try c.encode(true, forKey: .implicitHelpers) }
+        if let contract = formula.shaderContract {
+            try c.encode(contract.version, forKey: .abi)
+            if !contract.dependencies.isEmpty { try c.encode(contract.dependencies, forKey: .dependencies) }
+            try c.encodeIfPresent(contract.polarRotation, forKey: .polarRotation)
+            try c.encodeIfPresent(contract.marchProfile, forKey: .marchProfile)
+            try c.encodeIfPresent(contract.geometryBindings, forKey: .geometryBindings)
+            try c.encodeIfPresent(contract.sceneFunction, forKey: .sceneFunction)
+        }
+        // Written once: the source's `// @param` lines when they say the same.
+        let declared = FormulaPragmaParser.parse(formula.metalSource)
+        if !(declared.hasPragmas && Self.sameParams(declared.params, formula.params)) {
+            try c.encode(formula.params, forKey: .params)
+        }
+        try c.encodeIfPresent(formula.defaultIterations, forKey: .defaultIterations)
+        try c.encodeIfPresent(formula.defaultColorIterations, forKey: .defaultColorIterations)
+        try c.encodeIfPresent(formula.supportedEffectTagsRaw, forKey: .supportedEffectTags)
+        try c.encode(formula.metalSource, forKey: .source)
+    }
+
+    private static func sameParams(_ a: [FormulaParamDescriptor], _ b: [FormulaParamDescriptor]) -> Bool {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let sort = { (list: [FormulaParamDescriptor]) in list.sorted { $0.index < $1.index } }
+        return (try? encoder.encode(sort(a))) == (try? encoder.encode(sort(b)))
     }
 }
 
@@ -46,6 +227,15 @@ enum EffectKind: String, Codable, Equatable, Sendable {
     case spaceWarp
     /// Surface color/shading evaluated after a ray hit, independently of geometry.
     case surface
+    /// An image filter: a Post Processing layer that defines
+    /// `float3 Filter_<stem>(FilterInput input, FormulaParams fp)`, run on the
+    /// finished image in display pixels (see CustomFilterPipelines).
+    case filter
+    /// A custom atmosphere: `float3 Atmosphere_<stem>(AtmosphereInput, FormulaParams)`
+    /// runs once per pixel after fog and glow, with the ray and its hit
+    /// distance (SimpleLighting.h). It compiles into the scene shader, like a
+    /// surface effect, and rides in `SurfaceEffectConfig.atmosphere`.
+    case atmosphere
 
     /// Library section title for this kind. A future effect kind (e.g. a 2D
     /// filter) slots in here without touching the picker: add the case, its
@@ -55,6 +245,8 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         case .fractal: return String(localized: "Distance Estimators")
         case .spaceWarp: return String(localized: "Space Warps")
         case .surface: return "Surface Effects"
+        case .filter: return String(localized: "Filters")
+        case .atmosphere: return String(localized: "Atmospheres")
         }
     }
 
@@ -64,6 +256,8 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         case .fractal: return String(localized: "Distance Estimator")
         case .spaceWarp: return String(localized: "Space Warp")
         case .surface: return String(localized: "Surface Effect")
+        case .filter: return String(localized: "Filter")
+        case .atmosphere: return String(localized: "Atmosphere")
         }
     }
 
@@ -73,11 +267,13 @@ enum EffectKind: String, Codable, Equatable, Sendable {
         case .fractal: return "function"
         case .spaceWarp: return "arrow.triangle.2.circlepath"
         case .surface: return "lightbulb"
+        case .filter: return "camera.filters"
+        case .atmosphere: return "cloud.fog"
         }
     }
 
     /// Stable display order for grouped library sections.
-    static let libraryOrder: [EffectKind] = [.fractal, .spaceWarp, .surface]
+    static let libraryOrder: [EffectKind] = [.fractal, .spaceWarp, .surface, .atmosphere, .filter]
 }
 
 /// Shared source-module names for bundled and portable formula compilation.
@@ -1526,12 +1722,16 @@ extension EmbeddedFormula {
             requiredFunctions = ["customSpaceWarp", "customSpaceWarpDEScale"]
         case .surface:
             requiredFunctions = ["Surface_\(functionStem)"]
+        case .filter:
+            requiredFunctions = ["Filter_\(functionStem)"]
+        case .atmosphere:
+            requiredFunctions = ["Atmosphere_\(functionStem)"]
         }
         for fn in requiredFunctions where !Self.containsFunctionDefinition(in: metalSource, named: fn) {
             throw ValidationError.missingFunctionDefinition(fn)
         }
 
-        if effectKind == .surface {
+        if effectKind == .surface || effectKind == .filter || effectKind == .atmosphere {
             for p in params where !p.default.isFinite || !p.min.isFinite || !p.max.isFinite
                 || !p.step.isFinite || p.min > p.max || p.step <= 0 {
                 throw ValidationError.invalidSurfaceParameter(p.name)

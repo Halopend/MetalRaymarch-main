@@ -93,8 +93,11 @@ extension ContentView {
                         appModel.dismissMenuWindowForSceneLoad()
                     },
                     onLoadStaticScene: { preset in
-                        appModel.loadStaticScene(preset)
-                        appModel.dismissMenuWindowForSceneLoad()
+                        // In Edit Mode this may first ask to save the open
+                        // scene; the menu stays up for that question.
+                        if appModel.openLibraryScene(preset) {
+                            appModel.dismissMenuWindowForSceneLoad()
+                        }
                     }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1484,7 +1487,7 @@ extension ContentView {
                 }
                 .tint(.cyan)
                 if explained {
-                    Text("Changes the upscaling step when Auto Quality stays at one end of its range for a few seconds. Starts from the step below.")
+                    Text("Lowers the upscaling step first when frames run slow. Auto Quality drops only once the lowest step is reached. Starts from the step below.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

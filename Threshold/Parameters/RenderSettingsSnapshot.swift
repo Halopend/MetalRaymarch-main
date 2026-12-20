@@ -138,6 +138,12 @@ struct RenderSettingsSnapshot: Sendable {
     let maxRaySteps: Int
     let edgeDetectionEffect: EdgeDetectionEffect
     let convolutionEffect: ConvolutionEffect
+    /// The Post Processing layers that change the image, in order. With one
+    /// or none the renderers use the single-filter fields above; with more they
+    /// draw one pass per layer.
+    var filterLayers: [PostFilterLayer] = []
+    /// More than one layer changes the image, so each needs its own pass.
+    var usesFilterStack: Bool { filterLayers.count > 1 || filterLayers.contains { $0.kind == .custom } }
     let spaceWarpStack: SpaceWarpStack
     /// `spaceWarpTypeMask` of the authored stack (FC_WARP_TYPE_MASK); always a
     /// superset of the types in the packed `spaceWarpStack` of the same snapshot.

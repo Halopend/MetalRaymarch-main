@@ -18,20 +18,51 @@ struct LightingConfig: Codable, Equatable, Sendable {
     var pulseEffect: PulseEffect = PulseEffect()
     var glowEffect: GlowEffect = GlowEffect()
     var bloomEffect: BloomEffect = BloomEffect()
-    var edgeDetectionEffect: EdgeDetectionEffect = EdgeDetectionEffect()
-    var convolutionEffect: ConvolutionEffect = .off
+    /// The Post Processing stack, in the order its layers run.
+    var filterLayers: [PostFilterLayer] = []
     var fogEffect: FogEffect = FogEffect()
     var gradientCycleEffect: GradientCycleEffect = GradientCycleEffect()
     var linearRailEffect: LinearRailEffect = LinearRailEffect()
     var beatFlashEffect: BeatFlashEffect = BeatFlashEffect()
     var polarRotationEffect: PolarRotationEffect = PolarRotationEffect()
     var juliaDriftEffect: JuliaDriftEffect = JuliaDriftEffect()
+    /// Time modulators on effect amounts (the cycle buttons on Glow, Bloom
+    /// and Fog). At most one per target; see `EffectModulator`.
+    var modulators: [EffectModulator] = []
 
     init() {}
+
+    /// The stack's primary edge layer (see `primaryIndex(of:)`): the
+    /// single-filter view presets, keyframes and the edge controls use.
+    /// Writing anything but `.off` when the stack has no edge layer appends
+    /// one, so tuning kept at zero strength is remembered as before.
+    var edgeDetectionEffect: EdgeDetectionEffect {
+        get { filterLayers.primaryIndex(of: .edgeDetection).flatMap { filterLayers[$0].edgeDetection } ?? .off }
+        set {
+            if let index = filterLayers.primaryIndex(of: .edgeDetection) {
+                filterLayers[index].filter = .edgeDetection(newValue)
+            } else if newValue != .off {
+                filterLayers.append(PostFilterLayer(filter: .edgeDetection(newValue)))
+            }
+        }
+    }
+
+    /// The stack's primary convolution layer; see `edgeDetectionEffect`.
+    var convolutionEffect: ConvolutionEffect {
+        get { filterLayers.primaryIndex(of: .convolution).flatMap { filterLayers[$0].convolution } ?? .off }
+        set {
+            if let index = filterLayers.primaryIndex(of: .convolution) {
+                filterLayers[index].filter = .convolution(newValue)
+            } else if newValue != .off {
+                filterLayers.append(PostFilterLayer(filter: .convolution(newValue)))
+            }
+        }
+    }
 
     enum CodingKeys: String, CodingKey {
         case lightingPreset, lightVariationRate, hueRotationEffect, pulseEffect, glowEffect, bloomEffect, edgeDetectionEffect, convolutionEffect, fogEffect
         case gradientCycleEffect, linearRailEffect, beatFlashEffect, polarRotationEffect, juliaDriftEffect
+        case modulators, filterLayers
     }
 
     init(from decoder: Decoder) throws {
@@ -42,14 +73,22 @@ struct LightingConfig: Codable, Equatable, Sendable {
         pulseEffect = try container.decodeIfPresent(PulseEffect.self, forKey: .pulseEffect) ?? PulseEffect()
         glowEffect = try container.decodeIfPresent(GlowEffect.self, forKey: .glowEffect) ?? GlowEffect()
         bloomEffect = try container.decodeIfPresent(BloomEffect.self, forKey: .bloomEffect) ?? BloomEffect()
-        edgeDetectionEffect = try container.decodeIfPresent(EdgeDetectionEffect.self, forKey: .edgeDetectionEffect) ?? EdgeDetectionEffect()
-        convolutionEffect = try container.decodeIfPresent(ConvolutionEffect.self, forKey: .convolutionEffect) ?? .off
+        // Scenes saved before the stack carry one edge and one convolution;
+        // newer ones carry the stack and the same two as its primary layers.
+        if let layers = try container.decodeIfPresent([PostFilterLayer].self, forKey: .filterLayers) {
+            filterLayers = layers
+        } else {
+            filterLayers = .legacy(
+                edge: try container.decodeIfPresent(EdgeDetectionEffect.self, forKey: .edgeDetectionEffect) ?? .off,
+                convolution: try container.decodeIfPresent(ConvolutionEffect.self, forKey: .convolutionEffect) ?? .off)
+        }
         fogEffect = try container.decodeIfPresent(FogEffect.self, forKey: .fogEffect) ?? FogEffect()
         gradientCycleEffect = try container.decodeIfPresent(GradientCycleEffect.self, forKey: .gradientCycleEffect) ?? GradientCycleEffect()
         linearRailEffect = try container.decodeIfPresent(LinearRailEffect.self, forKey: .linearRailEffect) ?? LinearRailEffect()
         beatFlashEffect = try container.decodeIfPresent(BeatFlashEffect.self, forKey: .beatFlashEffect) ?? BeatFlashEffect()
         polarRotationEffect = try container.decodeIfPresent(PolarRotationEffect.self, forKey: .polarRotationEffect) ?? PolarRotationEffect()
         juliaDriftEffect = try container.decodeIfPresent(JuliaDriftEffect.self, forKey: .juliaDriftEffect) ?? JuliaDriftEffect()
+        modulators = try container.decodeIfPresent([EffectModulator].self, forKey: .modulators) ?? []
         clamp()
     }
 
@@ -86,8 +125,30 @@ struct LightingConfig: Codable, Equatable, Sendable {
         linearRailEffect.orbitSpeed = linearRailEffect.orbitSpeed.clamped(
             to: ControlCatalog.linearRailOrbitSpeed
         )
-        edgeDetectionEffect.normalize()
-        convolutionEffect.normalize()
+        filterLayers = Array(filterLayers.prefix(PostFilterLayer.maximumCount))
+        for index in filterLayers.indices { filterLayers[index].normalize() }
+        modulators = modulators.normalized()
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(lightingPreset, forKey: .lightingPreset)
+        try c.encode(lightVariationRate, forKey: .lightVariationRate)
+        try c.encode(hueRotationEffect, forKey: .hueRotationEffect)
+        try c.encode(pulseEffect, forKey: .pulseEffect)
+        try c.encode(glowEffect, forKey: .glowEffect)
+        try c.encode(bloomEffect, forKey: .bloomEffect)
+        // The primary layers, for readers that predate the stack.
+        try c.encode(edgeDetectionEffect, forKey: .edgeDetectionEffect)
+        try c.encode(convolutionEffect, forKey: .convolutionEffect)
+        try c.encode(fogEffect, forKey: .fogEffect)
+        try c.encode(gradientCycleEffect, forKey: .gradientCycleEffect)
+        try c.encode(linearRailEffect, forKey: .linearRailEffect)
+        try c.encode(beatFlashEffect, forKey: .beatFlashEffect)
+        try c.encode(polarRotationEffect, forKey: .polarRotationEffect)
+        try c.encode(juliaDriftEffect, forKey: .juliaDriftEffect)
+        if !modulators.isEmpty { try c.encode(modulators, forKey: .modulators) }
+        if !filterLayers.isEmpty { try c.encode(filterLayers, forKey: .filterLayers) }
     }
 
 }

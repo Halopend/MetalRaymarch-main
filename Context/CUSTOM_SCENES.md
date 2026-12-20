@@ -35,7 +35,7 @@ Choose the packaging that matches the thing you want to share:
 
 | File | Use it when | Formula placement |
 | --- | --- | --- |
-| `.threshfx` | You want to share a formula for reuse in several scenes. | `{ "version": 1, "formula": { ... } }` |
+| `.threshfx` | You want to share a formula or effect for reuse in several scenes. | `{ "threshfx": 2, "effect": { ... } }` (see [The `.threshfx` file](#the-threshfx-file)) |
 | `.thresh` | You want to share a finished composition. | The normal scene data has an `embeddedFormula` property. |
 
 A scene with an embedded formula retains its portable scene state—camera,
@@ -67,11 +67,47 @@ a formula or edit the active one. The editor parses parameter
 comments immediately and compiles on a short debounce; if a new compile fails,
 the last good shader remains rendered.
 
+## The `.threshfx` file
+
+Every save writes format 2. One number versions the file, and nothing is left
+for the reader to infer:
+
+```jsonc
+{
+  "threshfx": 2,
+  "effect": {
+    "kind": "surface",            // required: fractal, spaceWarp, surface, atmosphere or filter
+    "id": "user.surface.matte",
+    "name": "Matte",
+    "entry": "Surface_Matte",     // the function the renderer calls
+    "source": "// @param 0 \"Ambient Fill\" default=0.16 min=0 max=1 step=0.01\n…"
+  }
+}
+```
+
+- `entry` is the function's whole name: `DE_<stem>` for a fractal (its lean
+  twin `DE_<stem>_Dist` is implied), `sceneDE` for a scene function,
+  `Surface_<stem>` for a surface, `Filter_<stem>` for a filter, `Atmosphere_<stem>` for an atmosphere, `customSpaceWarp` for a space warp (whose
+  stem, part of the effect's identity, is stored as `stem`).
+- Parameters are written once. A source that declares them with `// @param`
+  lines has no `params` array; a source without those lines keeps the array.
+- `abi` is the entry points' signature (1, 2, or 3 for a scene function) and
+  sits beside `dependencies`, `polarRotation`, `marchProfile`,
+  `geometryBindings` and `sceneFunction`. `implicitHelpers: true` marks a
+  formula written before dependencies were declared; it still sees every
+  bundled helper.
+
+Version-1 files (`{ "version": 1, "formula": { "schemaVersion": …,
+"functionStem": …, "metalSource": … } }`) still open, and a formula's source
+hash is the same whichever version it was read from. App versions before
+format 2 cannot open format-2 files. Scenes (`.thresh`) still embed the
+version-1 `embeddedFormula` object.
+
 ## What an embedded formula looks like
 
 The following is the relevant fragment inside a `.thresh`; it is not a
-complete scene document. A standalone `.threshfx` places the same object under a
-top-level `formula` key and adds `"version": 1`.
+complete scene document. A standalone `.threshfx` file uses the shorter
+version-2 layout described in [The `.threshfx` file](#the-threshfx-file).
 
 ```jsonc
 {
@@ -388,3 +424,50 @@ Scenes store the complete definition and instance parameters in `surfaceEffect`
 (and the canonical display domain), so reopening does not require installing the
 library file. Parameter edits use uniforms; source edits compile a new combined
 shader. A failed compile keeps the previous working effect and scene visible.
+
+## Filters (`kind: "filter"`)
+
+A filter is a Post Processing layer written in Metal. It runs on the finished
+image in display pixels, after upscaling, reading the result of the layer
+above it. Add one from **Look → Post Processing → Add Layer → Written in
+Metal**: the bundled Posterize, Chromatic Aberration and Film Grain, the
+filters in your library, **Import .threshfx…**, or **New Filter…**, which
+opens Filter Studio on macOS and iOS.
+
+```metal
+// @param 0 "Levels" default=5 min=2 max=16 step=1
+float3 Filter_Posterize(FilterInput input, FormulaParams fp) {
+    float levels = fp.params[0] - 1.0f;
+    return floor(input.color * levels + 0.5f) / levels;
+}
+```
+
+`FilterInput` supplies this pixel's `color`, its `position` in display
+pixels, the image's `resolution`, `time` in seconds, and `read(offset)` and
+`luma(offset)` for the pixel `offset` pixels away (clamped to the image).
+The layer's Amount blends the result over the input. Each filter compiles
+into its own small library (CustomFilterPipelines), so it never recompiles
+the scene; until it is ready, or if it fails to compile, the layer passes the
+image through. Scenes store the filter's definition and values in the layer.
+
+## Atmospheres (`kind: "atmosphere"`)
+
+An atmosphere runs once per pixel after fog and glow, knowing the ray: pick
+one under **Effects › Atmosphere › Custom Atmosphere** (bundled Height Fog and
+Depth Tint, your library, or **New Atmosphere…** for Atmosphere Studio).
+
+```metal
+// @param 0 "Density" default=0.5 min=0 max=2 step=0.01
+float3 Atmosphere_Haze(AtmosphereInput input, FormulaParams fp) {
+    float haze = 1.0f - exp(-input.distance * fp.params[0] * 0.2f);
+    return mix(input.color, input.fogColor * 4.0f, haze);
+}
+```
+
+`AtmosphereInput` holds the pixel's `color` (after fog and glow), the ray's
+`rayOrigin` and `rayDirection` in model space, `distance` to the hit (or the
+miss distance), `hit`, the march's `glow`, `time`, and the scene's
+`fogColor` and `fogIntensity`. It compiles into the scene's shader beside the
+surface effect (`SurfaceEffectConfig.atmosphere`), with its own sixteen
+parameter slots (`Uniforms.atmosphereEffect`); parameter edits need no
+recompile. Scene functions drawn by the tiled raymarcher don't run it.

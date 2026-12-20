@@ -43,6 +43,11 @@ actor Renderer {
     /// Unified pipeline cache - all specialized pipelines keyed by function constant signature
     var pipelineCache = BoundedPipelineCache<MTLRenderPipelineState>()
     var parameterBakeTracker = ShaderParameterBakeTracker()
+    /// Per structural pipeline: bake the transform stack or not (measured).
+    var warpStackJudge = WarpStackBakeJudge()
+    var warpStackLightPlan: (fullKey: String, plan: ShaderParameterBakePlan?)?
+    /// What `literalFragmentPipeline` drew for a running trial, this frame.
+    var warpStackTrialTag: WarpStackTrialTag?
     var literalPipelineCache = BoundedPipelineCache<MTLRenderPipelineState>(capacity: 2)
 
     /// Cache keys currently being built asynchronously by `enqueueBackgroundPipelineBuild`.
@@ -76,6 +81,11 @@ actor Renderer {
     nonisolated(unsafe) var postProcessPreparationTask: Task<Void, Never>?
     private var postProcessFragmentSourceTexture: MTLTexture?
     private let convolutionFilter = StereoConvolutionFilter()
+    /// Post Processing layer stack: a tap filter per layer and two
+    /// targets shaped like the convolution source to alternate between.
+    private var stackTapFilters: [ConvolutionTapFilter] = []
+    private var stackTextures: [MTLTexture] = []
+    private let customFilters = CustomFilterPipelines(layout: .stereo)
     /// This frame's edge outline is drawn by the physical-pixel pass, so the
     /// scene's uniforms turn it off (see prepareFrameResources).
     var sceneOmitsEdgeDetection = false
@@ -807,28 +817,36 @@ actor Renderer {
             ? QualityConfig.visionMaxRenderQuality
             : appModel.renderSettings.renderQuality
         let governorNow = CACurrentMediaTime()
+        // Resolution goes first: while Auto Upscaling has a lower stop left,
+        // Render Quality may not drop; the governor's wish to shed shifts the
+        // gearbox down instead (see AutoUpscaleController).
+        let upscaleAuto = autoUpscaleAllowed
+        let gearStop = autoUpscale.stop
+            ?? QualityConfig.nearestVisionUpscaleScaleOption(appModel.renderSettings.visionUpscaleScale)
         var effectiveRenderQuality = adaptiveRenderQuality.update(
             smoothedFPS: smoothedFPS,
             ceiling: renderQualityCeiling,
             // No per-scene floor: every scene renders under the same adaptive
-            // policy, so the governor floor is the constant global minimum.
-            sceneFloor: QualityConfig.visionMinRenderQuality,
+            // policy, so the governor floor is the constant Auto minimum.
+            sceneFloor: QualityConfig.visionAutoMinRenderQuality,
             now: governorNow,
             enabled: appModel.renderSettings.adaptiveRenderQualityEnabled,
-            frameInterval: displayFrameInterval.interval
+            frameInterval: displayFrameInterval.interval,
+            shedLocked: upscaleAuto && gearStop > QualityConfig.visionMinUpscaleScale
         )
-        // Auto Upscaling changes gear only after Render Quality has sat at
-        // one end of its range; a shift hands the governor the Render Quality
-        // to continue from. Settled before any upscale work reads the scale.
+        // A shift hands the governor the Render Quality to continue from.
+        // Settled before any upscale work reads the scale.
         if let shift = autoUpscale.update(
-            enabled: autoUpscaleAllowed,
+            enabled: upscaleAuto,
             manualStop: appModel.renderSettings.visionUpscaleScale,
             quality: effectiveRenderQuality,
             ceiling: renderQualityCeiling,
+            pressureFor: adaptiveRenderQuality.shedPressureDuration(now: governorNow),
+            allowUpshift: !adaptiveRenderQuality.isAtFallbackRate,
             gpuMs: adaptiveRenderQuality.filteredGPUMs,
             budgetMs: AdaptiveRenderQualityLaw.gpuBudgetMs(
                 frameInterval: displayFrameInterval.interval ?? adaptiveRenderQuality.tuning.fallbackFrameInterval,
-                tuning: adaptiveRenderQuality.tuning),
+                tuning: adaptiveRenderQuality.activeTuning),
             now: governorNow
         ) {
             effectiveRenderQuality = adaptiveRenderQuality.rebase(
@@ -1052,6 +1070,7 @@ actor Renderer {
         // direct pass below and the upscale's low-resolution pass share the
         // pipeline, uniforms, bench counters and proxy mesh.
         let bakedPipeline = literalFragmentPipeline(settings: settingsSnapshot, eyeCount: drawable.views.count)
+        frameBreakdown.warpStackTrial = bakedPipeline == nil ? nil : warpStackTrialTag
         var scenePipeline = bakedPipeline ?? prepared.pipeline
         // Fallback-pipeline frames are not steady-state cost for the governor.
         // Bounded, so a build that keeps failing does not blind it for good.
@@ -1185,7 +1204,13 @@ actor Renderer {
         if upscaleReport.resetCostModel { adaptiveRenderQuality.resetCostModel() }
         publishUpscalerPath(upscaleReport.path.rawValue)
 
-        if let convolution = prepared.convolution,
+        if !prepared.stack.isEmpty {
+            if !encodeFilterStack(commandBuffer: commandBuffer, drawable: drawable,
+                                  passes: prepared.stack, temporaries: prepared.stackTextures) {
+                presentLoadingFrame()
+                return
+            }
+        } else if let convolution = prepared.convolution,
            !encodeConvolutionToDrawable(commandBuffer: commandBuffer, drawable: drawable,
                                         convolution: convolution) {
             presentLoadingFrame()
@@ -1270,6 +1295,10 @@ actor Renderer {
         let convolution: PreparedConvolution?
         /// The outline is drawn by `convolution`, not by the scene.
         let defersEdgeDetection: Bool
+        /// Two or more Post Processing layers, one physical-pixel pass each.
+        /// `convolution` is then the first of them.
+        var stack: [PreparedConvolution] = []
+        var stackTextures: [MTLTexture] = []
     }
 
     /// A newly loaded scene waits for its exact pipeline and active effects.
@@ -1285,6 +1314,9 @@ actor Renderer {
         guard !scenePreparation.needsStartupPipeline(for: frame)
                 || prepareStartupFragmentPipeline(for: frame.settings) else { return nil }
         guard let pipeline = selectFragmentPipeline(for: frame.settings) else { return nil }
+        if frame.settings.usesFilterStack {
+            return prepareFilterStack(frame, pipeline: pipeline, drawable: drawable)
+        }
         let convolution: PreparedConvolution?
         let convolutionEffect = frame.settings.convolutionEffect
         let upscale = upscaleScaleForFrame()
@@ -1543,10 +1575,94 @@ actor Renderer {
 
     /// Applies convolution in physical pixel space, without changing scene depth.
     /// The caller presents only after every eye has been encoded.
+    /// Two or more Post Processing layers: each pass reads the last one's
+    /// result. The first reads the scene; the last lands in the drawable.
+    private func prepareFilterStack(_ frame: EvaluatedSceneFrame, pipeline: MTLRenderPipelineState,
+                                    drawable: LayerRenderer.Drawable) -> PreparedFrame? {
+        let format = drawable.colorTextures[0].pixelFormat
+        guard let generic = convolutionFilter.preparedPipeline(for: format) else {
+            preparePostProcessing(format: format)
+            return nil
+        }
+        guard let source = prepareConvolutionSource(for: drawable),
+              let temporaries = filterStackTextures(matching: source) else { return nil }
+        let upscale = upscaleScaleForFrame()
+        let upscaleFactor: Float = FoveatedUpscale.engages(upscale) ? 1 / upscale : 1
+        let layers = frame.settings.filterLayers
+        while stackTapFilters.count < layers.count { stackTapFilters.append(ConvolutionTapFilter(.stereo)) }
+        let time = Float(CACurrentMediaTime().truncatingRemainder(dividingBy: 3600))
+        let passes = layers.enumerated().map { index, layer -> PreparedConvolution in
+            if let custom = layer.custom,
+               let filter = customFilters.pipeline(for: custom.effect, device: device, format: format) {
+                return PreparedConvolution(
+                    effect: .init(params: ViewportBlitParams(), custom: .init(custom, time: time)),
+                    pipeline: filter, readsParameters: false, source: source)
+            }
+            if let effect = layer.convolution, effect.usesTapList,
+               let taps = stackTapFilters[index].prepare(effect, device: device, format: format,
+                                                         archive: pipelineArchiveTask(),
+                                                         upscaleFactor: upscaleFactor) {
+                return PreparedConvolution(effect: .init(params: ViewportBlitParams(), taps: taps),
+                                           pipeline: taps.pipeline, readsParameters: false, source: source)
+            }
+            // A tap layer whose pipeline is still compiling passes the image
+            // through unchanged (empty parameters) until it is ready.
+            let params = layer.convolution?.usesTapList == true ? ViewportBlitParams() : .layer(layer)
+            return PreparedConvolution(effect: .init(params: params), pipeline: generic,
+                                       readsParameters: true, source: source)
+        }
+        return PreparedFrame(frame: frame, pipeline: pipeline, convolution: passes.first,
+                             defersEdgeDetection: true, stack: passes, stackTextures: temporaries)
+    }
+
+    /// Two targets shaped like the convolution source. Allocated once per
+    /// size; a stack of two layers only ever uses the first.
+    private func filterStackTextures(matching source: MTLTexture) -> [MTLTexture]? {
+        if stackTextures.count == 2, stackTextures.allSatisfy({
+            $0.width == source.width && $0.height == source.height
+                && $0.arrayLength == source.arrayLength && $0.pixelFormat == source.pixelFormat
+        }) {
+            return stackTextures
+        }
+        let descriptor = MTLTextureDescriptor()
+        descriptor.textureType = source.textureType
+        descriptor.pixelFormat = source.pixelFormat
+        descriptor.width = source.width
+        descriptor.height = source.height
+        descriptor.arrayLength = source.arrayLength
+        descriptor.storageMode = .private
+        descriptor.usage = [.shaderRead, .renderTarget]
+        let textures = (0..<2).compactMap { index -> MTLTexture? in
+            let texture = device.makeTexture(descriptor: descriptor)
+            texture?.label = "Post Processing Layer \(index)"
+            return texture
+        }
+        guard textures.count == 2 else { return nil }
+        stackTextures = textures
+        return textures
+    }
+
+    private func encodeFilterStack(commandBuffer: MTLCommandBuffer, drawable: LayerRenderer.Drawable,
+                                   passes: [PreparedConvolution], temporaries: [MTLTexture]) -> Bool {
+        guard var input = passes.first?.source else { return false }
+        for (index, pass) in passes.enumerated() {
+            let target = index == passes.count - 1 ? nil : temporaries[index % 2]
+            let layer = PreparedConvolution(effect: pass.effect, pipeline: pass.pipeline,
+                                            readsParameters: pass.readsParameters, source: input)
+            guard encodeConvolutionToDrawable(commandBuffer: commandBuffer, drawable: drawable,
+                                              convolution: layer, intermediate: target) else { return false }
+            if let target { input = target }
+        }
+        return true
+    }
+
+    /// `intermediate`: draw into this array texture (one slice per eye)
+    /// instead of the drawable, for a layer the next one reads.
     private func encodeConvolutionToDrawable(
         commandBuffer: MTLCommandBuffer,
         drawable: LayerRenderer.Drawable,
-        convolution: PreparedConvolution
+        convolution: PreparedConvolution,
+        intermediate: MTLTexture? = nil
     ) -> Bool {
         let source = convolution.source
         let clearAlpha: Double = passthroughBackgroundActive ? 0 : 1
@@ -1554,7 +1670,7 @@ actor Renderer {
         let perEye = rateMaps.count == drawable.views.count
         for (eye, view) in drawable.views.enumerated() {
             let mapping = view.textureMap
-            let destination = drawable.colorTextures[mapping.textureIndex]
+            let destination = intermediate ?? drawable.colorTextures[mapping.textureIndex]
             var originX = max(0, Int(mapping.viewport.originX))
             var originY = max(0, Int(mapping.viewport.originY))
             var width = min(source.width, destination.width) - originX
@@ -1575,7 +1691,7 @@ actor Renderer {
                 source: source,
                 sourceSlice: eye,
                 destination: destination,
-                destinationSlice: mapping.sliceIndex,
+                destinationSlice: intermediate == nil ? mapping.sliceIndex : eye,
                 region: MTLRegionMake2D(originX, originY, width, height),
                 effect: convolution.effect,
                 pipeline: convolution.pipeline, readsParameters: convolution.readsParameters,

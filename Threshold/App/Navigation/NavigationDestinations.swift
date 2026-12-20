@@ -114,16 +114,19 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
     case mapping = "Mapping"
     case grading = "Grading"
     case motion = "Cycling"
-    /// Colour and light cycling; was the second half of Cycling.
+    /// Legacy decode-only values. Surface Effects and Color Cycling were merged
+    /// into the Effects page (raw value "Atmosphere", kept for stored
+    /// navigation state); NavigationStore redirects both to it.
     case colorCycling = "Color Cycling"
     case surface = "Surface Effects"
+    /// The Effects page: surface, atmosphere and colour cycling together.
     case atmosphere = "Atmosphere"
     case transition = "Transition"
     /// Legacy decode-only value. NavigationStore redirects it to Input.
     case reactive = "Reactive"
 
     static let allCases: [VisualizationsRailSection] = [
-        .color, .lighting, .mapping, .surface, .atmosphere, .grading, .motion, .colorCycling, .transition,
+        .color, .lighting, .mapping, .atmosphere, .grading, .motion, .transition,
     ]
 
     /// A safe destination when opening the top-level Look workspace. Older
@@ -144,6 +147,8 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
             return String(localized: "Audio Reactive")
         case .motion:
             return String(localized: "Motion")
+        case .atmosphere:
+            return String(localized: "Effects")
         default:
             return rawValue.localizedDisplay
         }
@@ -158,7 +163,7 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
         case .grading: return "camera.filters"
         case .motion: return "sparkles"
         case .surface: return "lightbulb.2"
-        case .atmosphere: return "cloud.fog.fill"
+        case .atmosphere: return "wand.and.stars"
         case .transition: return "timer"
         case .reactive: return "waveform.path.ecg"
         }

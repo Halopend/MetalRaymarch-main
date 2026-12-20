@@ -205,6 +205,16 @@ extension AppModel {
                 ensureWindowContentVisible()
                 return
             }
+            if container.formula.effectKind == .filter {
+                importFilterEffect(container.formula)
+                ensureWindowContentVisible()
+                return
+            }
+            if container.formula.effectKind == .atmosphere {
+                importAtmosphereEffect(container.formula)
+                ensureWindowContentVisible()
+                return
+            }
             if container.formula.effectKind == .spaceWarp {
                 // A space-warp effect applies to the current fractal — install
                 // it directly rather than routing through the custom-fractal
@@ -241,6 +251,16 @@ extension AppModel {
         case .formula(let container):
             if container.formula.effectKind == .surface {
                 importSurfaceEffect(container.formula)
+                ensureWindowContentVisible()
+                return
+            }
+            if container.formula.effectKind == .filter {
+                importFilterEffect(container.formula)
+                ensureWindowContentVisible()
+                return
+            }
+            if container.formula.effectKind == .atmosphere {
+                importAtmosphereEffect(container.formula)
                 ensureWindowContentVisible()
                 return
             }

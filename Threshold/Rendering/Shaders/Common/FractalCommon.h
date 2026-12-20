@@ -550,9 +550,16 @@ FORCE_INLINE float3 warpPlaneFold(float3 p, SpaceWarpOp op) {  // 12
 FORCE_INLINE float3 warpMengerFold(float3 p, SpaceWarpOp op) {  // 13
     float t = clamp(op.strength, 0.0f, 1.0f);
     float3 a = abs(p);
-    if (a.x < a.y) a.xy = a.yx;
-    if (a.x < a.z) a.xz = a.zx;
-    if (a.y < a.z) a.yz = a.zy;
+    // Descending sort as a min/max network: the same values as the three
+    // conditional swaps, without branches. With the strength baked as a
+    // parameter literal the compiler turned the swaps into divergent branches
+    // inside the warp loop (Menger Sponge went from 16 ms to 19.5 ms baked).
+    float hi = max(a.x, a.y), lo = min(a.x, a.y);
+    a.x = hi; a.y = lo;
+    hi = max(a.x, a.z); lo = min(a.x, a.z);
+    a.x = hi; a.z = lo;
+    hi = max(a.y, a.z); lo = min(a.y, a.z);
+    a.y = hi; a.z = lo;
     return mix(p, a, t);
 }
 // ── Tiling (domain repeat) ───────────────────────────────────────────────────

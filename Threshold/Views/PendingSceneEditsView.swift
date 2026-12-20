@@ -177,7 +177,12 @@ struct PendingSceneEditsView: View {
         // Nothing is lost: unsaved changes stay listed until saved or discarded.
         .background(DismissOnOutsideClick { dismiss() })
         #endif
+        #if os(iOS)
+        // Leaves the scene in view above, to compare while previewing.
+        .presentationDetents([.medium, .large])
+        #endif
         .onAppear { appModel.captureCurrentSceneEdits() }
+        .onDisappear { appModel.endSceneEditComparison() }
         // Done once every change is saved or discarded.
         .onChange(of: edits.isEmpty) { _, empty in
             if empty { dismiss() }
@@ -216,6 +221,14 @@ struct PendingSceneEditsView: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 8)
+            NavigationLink {
+                SceneEditPreviewView(sceneID: edit.id)
+            } label: {
+                Label("Preview", systemImage: "eye")
+                    .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Preview changes to \(edit.source.name)"))
             Button("Discard", role: .destructive) { appModel.discardSceneEdits(edit.id) }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(Text("Discard changes to \(edit.source.name)"))
@@ -301,10 +314,12 @@ struct PendingEditsDot: View {
 /// Sized like the header's Current pill so the two sit on one line.
 struct PendingSceneEditsChip: View {
     @Environment(AppModel.self) private var appModel
+    @AppStorage(SceneEditMode.defaultsKey) private var editMode = false
 
     var body: some View {
         let count = appModel.pendingSceneEdits.count
-        if count > 0 {
+        // Changes are always kept; outside Edit Mode they are not offered for saving.
+        if count > 0, editMode || !SceneEditMode.isSetting {
             Button {
                 appModel.captureCurrentSceneEdits()
                 appModel.isSceneEditsReviewPresented = true
@@ -323,5 +338,164 @@ struct PendingSceneEditsChip: View {
             .help("Scenes with unsaved changes")
             .accessibilityLabel(Text("\(count) scenes with unsaved changes"))
         }
+    }
+}
+
+/// One scene's changes next to its saved state: the settings that differ,
+/// and for the open scene a switch that shows either in view.
+struct SceneEditPreviewView: View {
+    @Environment(AppModel.self) private var appModel
+    @Environment(\.dismiss) private var dismiss
+    let sceneID: UUID
+    /// Set when opened from the question asked on leaving the scene: Save and
+    /// Discard then go on to open this scene.
+    var destination: FractalPreset? = nil
+
+    var body: some View {
+        Group {
+            if let edit = appModel.pendingSceneEdits.entry(for: sceneID) {
+                content(edit)
+            } else {
+                ContentUnavailableView("No Unsaved Changes", systemImage: "checkmark.circle")
+            }
+        }
+        .navigationTitle(appModel.pendingSceneEdits.entry(for: sceneID)?.source.name
+                         ?? String(localized: "Preview"))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .onAppear { appModel.captureCurrentSceneEdits() }
+        .onDisappear { appModel.endSceneEditComparison() }
+    }
+
+    private func content(_ edit: PendingSceneEdit) -> some View {
+        let changes = PendingSceneEdits.changedSettings(edit.edited, from: edit.baseline)
+        let sections = Self.grouped(changes)
+        return List {
+            Section {
+                if appModel.canCompareSceneEditsLive(sceneID) {
+                    Picker("Show", selection: Binding(
+                        get: { !appModel.isShowingSceneEditOriginal },
+                        set: { appModel.showSceneEdits(changed: $0, for: sceneID) }
+                    )) {
+                        Text("Original").tag(false)
+                        Text("Changed").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
+            } footer: {
+                Text(liveFooter(edit))
+            }
+            if sections.isEmpty {
+                Section {
+                    Text("The changes are too small to show here.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ForEach(sections, id: \.title) { section in
+                Section(section.title) {
+                    ForEach(section.changes) { change in
+                        changeRow(change)
+                    }
+                }
+            }
+            Section {
+                Button("Save Changes") { save(edit) }
+                Button("Discard Changes", role: .destructive) { discard(edit) }
+            }
+        }
+    }
+
+    private func liveFooter(_ edit: PendingSceneEdit) -> String {
+        if appModel.canCompareSceneEditsLive(sceneID) {
+            return String(localized: "Switches the scene in view between how it was saved and your changes. The camera stays where it is.")
+        }
+        if appModel.editingScene?.source.id != sceneID {
+            return String(localized: "Open this scene to compare it in view.")
+        }
+        if edit.edited.embeddedFormula?.shortHash != edit.baseline.embeddedFormula?.shortHash {
+            return String(localized: "The formula changed, so the two can’t be switched in view.")
+        }
+        return String(localized: "Stop the animation to compare the two in view.")
+    }
+
+    private func changeRow(_ change: PendingSceneEdits.SettingChange) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(change.name)
+                .font(.subheadline.weight(.medium))
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(change.original)
+                    .foregroundStyle(.secondary)
+                Image(systemName: "arrow.right")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+                Text(change.changed)
+                    .foregroundStyle(.orange)
+            }
+            .font(.callout.monospacedDigit())
+            .lineLimit(2)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("\(change.name), from \(change.original) to \(change.changed)"))
+    }
+
+    private func save(_ edit: PendingSceneEdit) {
+        if let destination {
+            appModel.sceneEditPreview = nil
+            appModel.leaveEditedScene(edit.id, saving: true, to: destination)
+        } else if appModel.saveSceneEdits(edit.id) {
+            dismiss()
+        }
+    }
+
+    private func discard(_ edit: PendingSceneEdit) {
+        if let destination {
+            appModel.sceneEditPreview = nil
+            appModel.leaveEditedScene(edit.id, saving: false, to: destination)
+        } else {
+            appModel.discardSceneEdits(edit.id)
+            dismiss()
+        }
+    }
+
+    private struct ChangeSection {
+        var title: String
+        var changes: [PendingSceneEdits.SettingChange]
+    }
+
+    private static func grouped(_ changes: [PendingSceneEdits.SettingChange]) -> [ChangeSection] {
+        var sections: [ChangeSection] = []
+        for change in changes {
+            if sections.last?.title == change.section {
+                sections[sections.count - 1].changes.append(change)
+            } else {
+                sections.append(ChangeSection(title: change.section, changes: [change]))
+            }
+        }
+        return sections
+    }
+}
+
+/// The preview opened from the question asked on leaving an edited scene.
+struct SceneEditPreviewSheet: View {
+    @Environment(AppModel.self) private var appModel
+    let request: SceneEditPreviewRequest
+
+    var body: some View {
+        NavigationStack {
+            SceneEditPreviewView(sceneID: request.id, destination: request.destination)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        // Stays on the edited scene; nothing is saved or lost.
+                        Button("Cancel") { appModel.sceneEditPreview = nil }
+                    }
+                }
+        }
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        #elseif os(macOS)
+        .frame(minWidth: 420, idealWidth: 460, minHeight: 360)
+        #endif
     }
 }

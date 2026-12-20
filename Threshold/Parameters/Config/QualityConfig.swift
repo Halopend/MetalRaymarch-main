@@ -232,6 +232,11 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// trade more sharpness for headroom on heavy scenes.
     static let visionMinRenderQuality: Float = 0.2
 
+    /// Lowest Render Quality Auto Quality may choose. Higher than the manual
+    /// floor: below 40% the image turns to mush faster than the frame rate
+    /// improves, and with Auto Upscaling on, the Upscaling stops are spent first.
+    static let visionAutoMinRenderQuality: Float = 0.4
+
     /// First-launch compositor Render Quality on Vision Pro. Auto Quality is
     /// off by default, so this is the quality actually rendered; the 50%
     /// upscale default (`visionDefaultUpscaleScale`) pays for it.

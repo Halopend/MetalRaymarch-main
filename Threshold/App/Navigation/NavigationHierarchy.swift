@@ -191,14 +191,9 @@ struct NavigationHierarchy: Sendable {
                 lookLeaf(.lighting),
             ]),
             lookLeaf(.mapping),
-            lookLeaf(.surface),
             lookLeaf(.atmosphere),
             lookLeaf(.grading),
-            branch(id: "branch.look.cycling", title: String(localized: "Cycling"),
-                   systemImage: VisualizationsRailSection.motion.icon, children: [
-                lookLeaf(.motion, systemImage: "arrow.triangle.2.circlepath"),
-                lookLeaf(.colorCycling, title: VisualizationsRailSection.color.title),
-            ]),
+            lookLeaf(.motion, systemImage: "arrow.triangle.2.circlepath"),
             lookLeaf(.transition),
         ]
         let music = availability.musicSections.map { section in

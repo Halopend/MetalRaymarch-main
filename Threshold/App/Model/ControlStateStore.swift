@@ -866,6 +866,18 @@ final class ControlStateStore {
         push(\.linearRailEffect, value: lighting.linearRailEffect)
     }
 
+    func commitFilterLayers() {
+        lighting.filterLayers = Array(lighting.filterLayers.prefix(PostFilterLayer.maximumCount))
+        for index in lighting.filterLayers.indices { lighting.filterLayers[index].normalize() }
+        lighting.lightingPreset = .custom
+        push(\.filterLayers, value: lighting.filterLayers)
+    }
+
+    func commitModulators() {
+        lighting.modulators = lighting.modulators.normalized()
+        push(\.modulators, value: lighting.modulators)
+    }
+
     func commitBeatFlashEffect() {
         push(\.beatFlashEffect, value: lighting.beatFlashEffect)
     }

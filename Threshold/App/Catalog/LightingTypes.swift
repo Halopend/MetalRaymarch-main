@@ -1174,6 +1174,15 @@ enum LinearRailAxis: String, Codable, CaseIterable, Equatable {
 }
 
 struct LinearRailEffect: LightingEffect {
+    /// The rail slides the whole scene past the viewer, which is too much
+    /// motion in Vision Pro's immersive view, so it is off there. Saved scenes
+    /// keep their rail settings for the Mac, iPhone and iPad.
+    #if os(visionOS)
+    static let isSupportedOnThisPlatform = false
+    #else
+    static let isSupportedOnThisPlatform = true
+    #endif
+
     var enabled: Bool = false
     var axis: LinearRailAxis = .z
     var speed: Float = 0.12
@@ -1351,5 +1360,328 @@ enum LightingPreset: String, CaseIterable, Codable {
             // Return current settings unchanged
             return (.off, .off, .off, .off, .off, .off, .off, .off)
         }
+    }
+}
+
+// MARK: - Effect modulators
+
+
+/// A time modulator: swings one effect value back and forth around where its
+/// slider sits. This is the general form of "cycling" — the older colour
+/// cycles (hue rotation, gradient cycle, pulse, fog hue) are fixed-purpose
+/// versions of it — so any effect amount can cycle without a page of its own.
+/// Music mappings are the audio-driven counterpart and use the same targets.
+struct EffectModulator: Codable, Hashable, Sendable, Identifiable {
+    /// The values a modulator can drive. Raw values are stored in scenes.
+    enum Target: String, Codable, CaseIterable, Sendable {
+        case glow, bloom, fog
+
+        var displayName: String {
+            switch self {
+            case .glow: String(localized: "Glow")
+            case .bloom: String(localized: "Bloom")
+            case .fog: String(localized: "Fog")
+            }
+        }
+
+        var range: ClosedRange<Float> {
+            switch self {
+            case .glow: ControlCatalog.glow.range
+            case .bloom: ControlCatalog.bloom.range
+            case .fog: ControlCatalog.fog.range
+            }
+        }
+    }
+
+    static let speedRange: ClosedRange<Float> = 0.01...2
+    static let depthRange: ClosedRange<Float> = 0...1
+
+    var target: Target
+    var enabled: Bool = true
+    var shape: LFOShape = .sine
+    /// Cycles per second.
+    var speed: Float = 0.25
+    /// How far the value swings, as a fraction of its own setting: 0.5 moves
+    /// a value of 0.4 between 0.2 and 0.6. A value of zero stays at zero, so a
+    /// modulator never turns an effect on by itself.
+    var depth: Float = 0.5
+    /// Scale the speed by Cycle Speed (the master colour-cycle rate), like
+    /// every other colour cycle.
+    var followsCycleSpeed: Bool = true
+
+    var id: Target { target }
+
+    init(target: Target, enabled: Bool = true, shape: LFOShape = .sine,
+         speed: Float = 0.25, depth: Float = 0.5, followsCycleSpeed: Bool = true) {
+        self.target = target
+        self.enabled = enabled
+        self.shape = shape
+        self.speed = speed
+        self.depth = depth
+        self.followsCycleSpeed = followsCycleSpeed
+        sanitize()
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case target, enabled, shape, speed, depth, followsCycleSpeed
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        target = try c.decode(Target.self, forKey: .target)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        shape = try c.decodeIfPresent(LFOShape.self, forKey: .shape) ?? .sine
+        speed = try c.decodeIfPresent(Float.self, forKey: .speed) ?? 0.25
+        depth = try c.decodeIfPresent(Float.self, forKey: .depth) ?? 0.5
+        followsCycleSpeed = try c.decodeIfPresent(Bool.self, forKey: .followsCycleSpeed) ?? true
+        sanitize()
+    }
+
+    mutating func sanitize() {
+        speed = speed.isFinite ? speed.clamped(to: Self.speedRange) : 0.25
+        depth = depth.isFinite ? depth.clamped(to: Self.depthRange) : 0.5
+    }
+
+    var isActive: Bool { enabled && depth > 0.0001 }
+
+    /// The modulated value at `phase` (in cycles) for an authored `base`.
+    func apply(to base: Float, phase: Float) -> Float {
+        guard isActive else { return base }
+        let swing = shape.evaluate(phase: phase) * depth * base
+        return (base + swing).clamped(to: target.range)
+    }
+}
+
+extension Array where Element == EffectModulator {
+    /// The active modulator for a target, if any. A scene holds at most one per target.
+    func active(for target: EffectModulator.Target) -> EffectModulator? {
+        first { $0.target == target && $0.isActive }
+    }
+
+    /// One modulator per target, in target order, each sanitized.
+    func normalized() -> [EffectModulator] {
+        EffectModulator.Target.allCases.compactMap { target in
+            guard var modulator = last(where: { $0.target == target }) else { return nil }
+            modulator.sanitize()
+            return modulator
+        }
+    }
+}
+
+// MARK: - Post Processing layers
+
+/// One layer of the Post Processing stack. Layers run top to bottom on the
+/// finished image, in display pixels after upscaling, each reading the
+/// previous layer's result — the image-space counterpart of the transform
+/// stack. A layer's own Amount (its effect's strength) is its opacity.
+struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
+    enum Filter: Equatable, Sendable {
+        case edgeDetection(EdgeDetectionEffect)
+        /// Kernel convolution, or Difference of Gaussians (`ConvolutionEffect.mode`).
+        case convolution(ConvolutionEffect)
+        /// A filter written in Metal (a `.threshfx` of kind `filter`).
+        case custom(CustomFilterSettings)
+    }
+
+    enum Kind: String, Codable, CaseIterable, Sendable {
+        case edgeDetection, convolution, custom
+    }
+
+    /// Stable ids for layers migrated from scenes saved before the stack, so
+    /// decoding the same file twice yields equal settings.
+    static let legacyEdgeID = UUID(uuidString: "00000000-0000-0000-0000-0000000E0001")!
+    static let legacyConvolutionID = UUID(uuidString: "00000000-0000-0000-0000-0000000C0001")!
+    /// The most layers a scene may hold; each visible one costs a full-screen pass.
+    static let maximumCount = 6
+
+    var id: UUID
+    /// The eye button. A hidden layer keeps its settings and costs nothing.
+    var isVisible: Bool
+    var filter: Filter
+
+    init(id: UUID = UUID(), isVisible: Bool = true, filter: Filter) {
+        self.id = id
+        self.isVisible = isVisible
+        self.filter = filter
+    }
+
+    var kind: Kind {
+        switch filter {
+        case .edgeDetection: .edgeDetection
+        case .convolution: .convolution
+        case .custom: .custom
+        }
+    }
+
+    var edgeDetection: EdgeDetectionEffect? {
+        if case .edgeDetection(let effect) = filter { return effect }
+        return nil
+    }
+
+    var convolution: ConvolutionEffect? {
+        if case .convolution(let effect) = filter { return effect }
+        return nil
+    }
+
+    var custom: CustomFilterSettings? {
+        if case .custom(let settings) = filter { return settings }
+        return nil
+    }
+
+    /// Visible and strong enough to change the image.
+    var isActive: Bool {
+        guard isVisible else { return false }
+        switch filter {
+        case .edgeDetection(let effect): return effect.isActive
+        case .convolution(let effect): return effect.isActive
+        case .custom(let settings): return settings.isActive
+        }
+    }
+
+    var displayName: String {
+        switch filter {
+        case .edgeDetection: return String(localized: "Edge Detection")
+        case .convolution(let effect):
+            return effect.mode == .differenceOfGaussians
+                ? String(localized: "Difference of Gaussians")
+                : String(localized: "Convolution")
+        case .custom(let settings): return settings.effect.name
+        }
+    }
+
+    mutating func normalize() {
+        switch filter {
+        case .edgeDetection(var effect):
+            effect.normalize()
+            filter = .edgeDetection(effect)
+        case .convolution(var effect):
+            effect.normalize()
+            filter = .convolution(effect)
+        case .custom(var settings):
+            settings.normalize()
+            filter = .custom(settings)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, visible, kind, edgeDetection, convolution, custom
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        isVisible = try c.decodeIfPresent(Bool.self, forKey: .visible) ?? true
+        switch try c.decode(Kind.self, forKey: .kind) {
+        case .edgeDetection:
+            filter = .edgeDetection(try c.decode(EdgeDetectionEffect.self, forKey: .edgeDetection))
+        case .convolution:
+            filter = .convolution(try c.decode(ConvolutionEffect.self, forKey: .convolution))
+        case .custom:
+            filter = .custom(try c.decode(CustomFilterSettings.self, forKey: .custom))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(isVisible, forKey: .visible)
+        try c.encode(kind, forKey: .kind)
+        switch filter {
+        case .edgeDetection(let effect): try c.encode(effect, forKey: .edgeDetection)
+        case .convolution(let effect): try c.encode(effect, forKey: .convolution)
+        case .custom(let settings): try c.encode(settings, forKey: .custom)
+        }
+    }
+}
+
+extension Array where Element == PostFilterLayer {
+    /// The layers that change the image, in order.
+    var activeLayers: [PostFilterLayer] { filter(\.isActive) }
+
+    /// The layer the single-filter API (`edgeDetectionEffect`,
+    /// `convolutionEffect`, presets, keyframes) reads and writes: the first
+    /// active one of that kind, else the first of that kind.
+    func primaryIndex(of kind: PostFilterLayer.Kind) -> Int? {
+        firstIndex { $0.kind == kind && $0.isActive } ?? firstIndex { $0.kind == kind }
+    }
+
+    /// The stack a scene saved before layers existed describes.
+    static func legacy(edge: EdgeDetectionEffect, convolution: ConvolutionEffect) -> [PostFilterLayer] {
+        var layers: [PostFilterLayer] = []
+        if edge != .off {
+            layers.append(PostFilterLayer(id: PostFilterLayer.legacyEdgeID, filter: .edgeDetection(edge)))
+        }
+        if convolution != .off {
+            layers.append(PostFilterLayer(id: PostFilterLayer.legacyConvolutionID, filter: .convolution(convolution)))
+        }
+        return layers
+    }
+}
+
+/// A Post Processing layer drawn by a filter written in Metal: the effect's
+/// definition travels with the scene, like a surface effect's.
+struct CustomFilterSettings: Codable, Equatable, Sendable {
+    static let activationEpsilon: Float = 0.001
+    /// The formula parameter slots a filter can declare (`// @param 0…15`).
+    static let parameterCount = 16
+
+    var effect: EmbeddedFormula
+    /// The sixteen parameter slots, defaulted from the effect's params.
+    var values: [Float]
+    /// 0 leaves the image as it was, 1 shows the filter's result alone.
+    var amount: Float = 1
+
+    init(effect: EmbeddedFormula, amount: Float = 1) {
+        self.effect = effect
+        self.amount = amount
+        values = Self.defaults(for: effect)
+    }
+
+    static func defaults(for effect: EmbeddedFormula) -> [Float] {
+        var values = [Float](repeating: 0, count: Self.parameterCount)
+        for param in effect.params where values.indices.contains(param.index) {
+            values[param.index] = param.default
+        }
+        return values
+    }
+
+    var isActive: Bool { amount > Self.activationEpsilon }
+
+    func value(at index: Int) -> Float { values.indices.contains(index) ? values[index] : 0 }
+
+    mutating func setValue(_ value: Float, at index: Int) {
+        guard values.indices.contains(index), value.isFinite else { return }
+        values[index] = value
+    }
+
+    /// Swaps in an edited definition, keeping values of parameters that remain.
+    mutating func replaceEffect(_ next: EmbeddedFormula) {
+        let kept = values
+        effect = next
+        values = Self.defaults(for: next)
+        for param in next.params where kept.indices.contains(param.index) {
+            values[param.index] = kept[param.index]
+        }
+    }
+
+    mutating func normalize() {
+        amount = amount.isFinite ? min(1, max(0, amount)) : 1
+        if values.count != Self.parameterCount {
+            values = Array((values + Array(repeating: 0, count: Self.parameterCount)).prefix(Self.parameterCount))
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case effect, values, amount }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        effect = try c.decode(EmbeddedFormula.self, forKey: .effect)
+        values = try c.decodeIfPresent([Float].self, forKey: .values) ?? Self.defaults(for: effect)
+        amount = try c.decodeIfPresent(Float.self, forKey: .amount) ?? 1
+        normalize()
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.effect == rhs.effect && lhs.values == rhs.values && lhs.amount == rhs.amount
     }
 }
