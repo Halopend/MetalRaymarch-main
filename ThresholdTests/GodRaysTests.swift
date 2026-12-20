@@ -27,8 +27,12 @@ struct GodRaysTests {
         #expect(!CustomFilterPipelines.readsSceneDepth(BundledFilterEffects.kaleidoscope))
     }
 
-    @Test("Rays light the sky toward the light, stop at geometry, and vanish with the light")
-    func gpuRays() async throws {
+    /// The Mac / iPhone viewport writes misses at forward depth (1 - 1e-6);
+    /// the compositor at reversed (1e-7). Before this the sky test assumed
+    /// reversed, so the app found no sky and drew no rays.
+    @Test("Rays light the sky toward the light, stop at geometry, and vanish with the light",
+          arguments: [false, true])
+    func gpuRays(reversed: Bool) async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let queue = try #require(device.makeCommandQueue())
         let size = 64
@@ -46,7 +50,7 @@ struct GodRaysTests {
         depthDescriptor.usage = [.shaderRead, .renderTarget]
         depthDescriptor.storageMode = .private
         let depth = try #require(device.makeTexture(descriptor: depthDescriptor))
-        try await Self.fillDepth(depth, device: device, queue: queue, size: size)
+        try await Self.fillDepth(depth, device: device, queue: queue, size: size, sky: reversed ? 1e-7 : 1 - 1e-6)
 
         func render(visibility: Float) async throws -> [SIMD4<Float>] {
             let output = try #require(device.makeTexture(descriptor: colorDescriptor))
@@ -55,7 +59,7 @@ struct GodRaysTests {
             var frame = CustomFilterPipelines.Frame()
             frame.light = SIMD4(0.25, 0.5, visibility, 0)   // in the sky, left of centre
             frame.depth = depth
-            frame.reversedDepth = true
+            frame.reversedDepth = reversed
             let command = try #require(queue.makeCommandBuffer())
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = output
@@ -88,7 +92,8 @@ struct GodRaysTests {
     }
 
     /// Writes reversed-depth sky (1e-7), with geometry (0.5) in a bar at x 28..<36.
-    private static func fillDepth(_ depth: MTLTexture, device: MTLDevice, queue: MTLCommandQueue, size: Int) async throws {
+    private static func fillDepth(_ depth: MTLTexture, device: MTLDevice, queue: MTLCommandQueue, size: Int,
+                                  sky: Float) async throws {
         let source = """
         #include <metal_stdlib>
         using namespace metal;
@@ -98,9 +103,9 @@ struct GodRaysTests {
             return { float4(p, 0.0f, 1.0f) };
         }
         struct D { float depth [[depth(any)]]; };
-        fragment D fillFragment(V in [[stage_in]], constant float& width [[buffer(0)]]) {
+        fragment D fillFragment(V in [[stage_in]], constant float& width [[buffer(0)]], constant float& sky [[buffer(1)]]) {
             bool bar = in.position.x >= width * 0.4375f && in.position.x < width * 0.5625f;
-            return { bar ? 0.5f : 1e-7f };
+            return { bar ? 0.5f : sky };
         }
         """
         let library = try await device.makeLibrary(source: source, options: nil)
@@ -123,6 +128,8 @@ struct GodRaysTests {
         encoder.setDepthStencilState(state)
         var width = Float(size)
         encoder.setFragmentBytes(&width, length: 4, index: 0)
+        var skyDepth = sky
+        encoder.setFragmentBytes(&skyDepth, length: 4, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         command.commit()

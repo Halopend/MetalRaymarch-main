@@ -42,8 +42,9 @@ final class CustomFilterPipelines: @unchecked Sendable {
         var light: SIMD4<Float> = .zero
         /// The scene's depth for `// @sky` filters; nil draws no sky.
         var depth: MTLTexture?
-        /// Misses are written at depth ≈ 0 (reversed) rather than ≈ 1.
-        var reversedDepth = true
+        /// Misses are written at depth ≈ 0 (reversed) rather than ≈ 1. The Mac
+        /// and iPhone viewport (fragmentShaderMono) writes forward depth.
+        var reversedDepth = false
 
         static var none: Frame { Frame() }
 
@@ -83,8 +84,10 @@ final class CustomFilterPipelines: @unchecked Sendable {
                       SIMD4(values[12], values[13], values[14], values[15]))
             amount = settings.amount
             self.time = time
+            // The light reaches every filter; sky() reads depth only where it
+            // was bound (else 0, and a filter can still use the light).
             let readsSky = CustomFilterPipelines.readsSceneDepth(settings.effect) && frame.depth != nil
-            light = readsSky ? frame.light : SIMD4(frame.light.x, frame.light.y, 0, 0)
+            light = frame.light
             sky = SIMD4(frame.reversedDepth ? 1 : 0, readsSky ? 1 : 0, 0, 0)
         }
     }
@@ -212,7 +215,9 @@ final class CustomFilterPipelines: @unchecked Sendable {
                     if (hasDepth == 0u) return 0.0f;
                     constexpr sampler s(filter::nearest, address::clamp_to_edge);
                     float d = sceneDepth.sample(s, (position + offset) / resolution);
-                    return reversedDepth != 0u ? step(d, 1e-6f) : step(1.0f - 1e-5f, d);
+                    // A miss sits at the far value of its convention; accept
+                    // either, since no hit lands that close to the far plane.
+                    return (reversedDepth != 0u ? d <= 1e-6f : d >= 1.0f - 1e-5f) || d <= 1e-6f || d >= 1.0f - 1e-5f ? 1.0f : 0.0f;
                 }
             """
             : """
@@ -407,16 +412,24 @@ enum BundledFilterEffects {
         functionStem: "GodRays",
         metalSource: """
         // @sky
-        // @param 0 "Intensity" default=0.8 min=0 max=3 step=0.01
+        // @param 0 "Intensity" default=1.2 min=0 max=3 step=0.01
         // @param 1 "Decay" default=0.95 min=0.85 max=1 step=0.001
         // @param 2 "Length" default=0.85 min=0.1 max=1 step=0.01
         // @param 3 "Taps" default=32 min=8 max=64 step=1
         // @param 4 "Tint Red" default=1 min=0 max=1 step=0.01
         // @param 5 "Tint Green" default=0.85 min=0 max=1 step=0.01
         // @param 6 "Tint Blue" default=0.6 min=0 max=1 step=0.01
-        // @param 7 "Spread" default=0.6 min=0.1 max=2 step=0.01
+        // @param 7 "Spread" default=1 min=0.1 max=2 step=0.01
+        // @param 8 "Highlights" default=0.35 min=0 max=2 step=0.01
+        // @param 9 "Show Sky Mask" default=0 min=0 max=1 step=1 bool
         float3 Filter_GodRays(FilterInput input, FormulaParams fp) {
             float visibility = input.light.z;
+            if (fp.params[9] >= 0.5f) {
+                // Debug view: sky in blue, the light as a red dot (dim when it
+                // is fading out), the image underneath at a quarter.
+                float dot = 1.0f - smoothstep(6.0f, 9.0f, length(input.position - input.light.xy));
+                return input.color * 0.25f + float3(dot * max(visibility, 0.3f), 0.0f, input.sky(float2(0.0f)) * 0.6f);
+            }
             if (visibility <= 0.001f) return input.color;
             int taps = int(clamp(fp.params[3], 4.0f, 64.0f));
             // March from this pixel part of the way toward the light. Every
@@ -426,6 +439,7 @@ enum BundledFilterEffects {
             float2 stepOffset = toLight * (clamp(fp.params[2], 0.0f, 1.0f) / float(taps));
             float3 tint = float3(fp.params[4], fp.params[5], fp.params[6]);
             float decay = clamp(fp.params[1], 0.0f, 1.0f);
+            float highlights = max(fp.params[8], 0.0f);
             float weight = 1.0f;
             float3 sum = float3(0.0f);
             float2 offset = float2(0.0f);
@@ -433,7 +447,11 @@ enum BundledFilterEffects {
                 if (i >= taps) break;
                 offset += stepOffset;
                 float sky = input.sky(offset);
-                sum += sky * (tint + input.read(offset)) * weight;
+                float3 c = input.read(offset);
+                // Open sky lets the light through; bright surfaces scatter some
+                // too, so rays still show where the fractal fills the view.
+                float bright = max(dot(c, float3(0.2126f, 0.7152f, 0.0722f)) - 0.5f, 0.0f);
+                sum += (sky * (tint + c) + (1.0f - sky) * highlights * bright * (tint + c)) * weight;
                 weight *= decay;
             }
             // Brightest beside the light, falling off over `Spread` screen heights.
@@ -443,14 +461,16 @@ enum BundledFilterEffects {
         }
         """,
         params: [
-            FormulaParamDescriptor(index: 0, name: "Intensity", default: 0.8, min: 0, max: 3, step: 0.01),
+            FormulaParamDescriptor(index: 0, name: "Intensity", default: 1.2, min: 0, max: 3, step: 0.01),
             FormulaParamDescriptor(index: 1, name: "Decay", default: 0.95, min: 0.85, max: 1, step: 0.001),
             FormulaParamDescriptor(index: 2, name: "Length", default: 0.85, min: 0.1, max: 1, step: 0.01),
             FormulaParamDescriptor(index: 3, name: "Taps", default: 32, min: 8, max: 64, step: 1),
             FormulaParamDescriptor(index: 4, name: "Tint Red", default: 1, min: 0, max: 1, step: 0.01),
             FormulaParamDescriptor(index: 5, name: "Tint Green", default: 0.85, min: 0, max: 1, step: 0.01),
             FormulaParamDescriptor(index: 6, name: "Tint Blue", default: 0.6, min: 0, max: 1, step: 0.01),
-            FormulaParamDescriptor(index: 7, name: "Spread", default: 0.6, min: 0.1, max: 2, step: 0.01),
+            FormulaParamDescriptor(index: 7, name: "Spread", default: 1, min: 0.1, max: 2, step: 0.01),
+            FormulaParamDescriptor(index: 8, name: "Highlights", default: 0.35, min: 0, max: 2, step: 0.01),
+            FormulaParamDescriptor(index: 9, name: "Show Sky Mask", default: 0, min: 0, max: 1, step: 1, isBool: true),
         ])
 
     static let all = [posterize, chromaticAberration, filmGrain, kaleidoscope, godRays]

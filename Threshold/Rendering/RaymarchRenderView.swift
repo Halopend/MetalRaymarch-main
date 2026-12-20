@@ -2460,8 +2460,9 @@ final class ViewportRenderer {
             uniforms.precomputedLighting.spotLightPosition,
             viewProjection: uniforms.projectionMatrix * uniforms.modelViewMatrix)
         frame.depth = depth.flatMap { $0.usage.contains(.shaderRead) && $0.storageMode != .memoryless ? $0 : nil }
-        // fragmentShaderMono writes misses at the reversed far value.
-        frame.reversedDepth = true
+        // fragmentShaderMono writes misses at the forward far value (1 - 1e-6);
+        // only the compositor's entry point uses reversed depth.
+        frame.reversedDepth = false
         return frame
     }
 

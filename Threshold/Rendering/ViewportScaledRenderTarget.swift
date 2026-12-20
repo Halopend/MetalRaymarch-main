@@ -22,7 +22,8 @@ final class ViewportScaledRenderTarget {
             depthFormat: depthFormat, label: "Viewport Basic Upscale Color"
         ), let newDepth = MetalFXTextureSupport.makeTexture(
             device: device, width: width, height: height,
-            format: depthFormat, usage: [.renderTarget],
+            // Readable for a God Rays layer's sky mask.
+            format: depthFormat, usage: [.renderTarget, .shaderRead],
             depthFormat: depthFormat, label: "Viewport Basic Upscale Depth"
         ) else { return false }
         color = newColor
