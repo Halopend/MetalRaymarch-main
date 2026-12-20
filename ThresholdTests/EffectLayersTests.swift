@@ -305,6 +305,53 @@ struct AtmosphereEffectTests {
         }
     }
 
+    @Test func iterationGlowIsBuiltInAndMatchesItsSource() async throws {
+        var config = SurfaceEffectConfig.standard
+        config.setAtmosphere(BundledAtmosphereEffects.iterationGlow)
+        // Built in: choosing it compiles nothing.
+        #expect(config.customAtmosphere == nil)
+        #expect(!config.needsCustomLibrary)
+        #expect(config.atmosphereUniforms.mode == 1)
+        var edited = BundledAtmosphereEffects.iterationGlow
+        edited.metalSource += "\n// edited"
+        config.setAtmosphere(edited)
+        #expect(config.customAtmosphere != nil && config.atmosphereUniforms.mode == 2)
+
+        // The static copy and the bundled source compute the same colour.
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let source = try CustomShaderCompiler.synthesizeSource(
+            fractal: FractalPrimitiveKind.sphere.formula, spaceWarp: nil, surface: BundledSurfaceEffects.simple,
+            atmosphere: BundledAtmosphereEffects.iterationGlow) + """
+
+        kernel void checkGlow(device float4* output [[buffer(0)]], uint index [[thread_position_in_grid]]) {
+            AtmosphereInput input = { float3(0.2), float3(0, 1, -3), float3(0, -0.2, 1), 2.0f, true, 0, 0, float3(0.2), 0.3f,
+                                      float(index) / 7.0f };
+            FormulaParams fp = {};
+            float defaults[8] = { 1.5, 1.5, 0.45, 0.75, 1, 1, 0.55, 0.2 };
+            for (int i = 0; i < 8; ++i) fp.params[i] = defaults[i];
+            output[index * 2] = float4(BundledAtmosphere_IterationGlow(input, fp), 1);
+            output[index * 2 + 1] = float4(customAtmosphereEffect(input, fp), 1);
+        }
+        """
+        let library = try await device.makeLibrary(source: source, options: nil)
+        let pipeline = try await device.makeComputePipelineState(function: #require(library.makeFunction(name: "checkGlow")))
+        let buffer = try #require(device.makeBuffer(length: MemoryLayout<SIMD4<Float>>.stride * 16, options: .storageModeShared))
+        let queue = try #require(device.makeCommandQueue())
+        let commands = try #require(queue.makeCommandBuffer())
+        let encoder = try #require(commands.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBuffer(buffer, offset: 0, index: 0)
+        encoder.dispatchThreads(MTLSize(width: 8, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 1, depth: 1))
+        encoder.endEncoding()
+        commands.commit()
+        await commands.completed()
+        let values = buffer.contents().bindMemory(to: SIMD4<Float>.self, capacity: 16)
+        for index in 0..<8 {
+            #expect(simd_distance(values[index * 2], values[index * 2 + 1]) < 1e-5, "step \(index): built-in and source differ")
+        }
+        #expect(values[14].x > values[0].x + 0.5, "More steps, more glow")
+    }
+
     @Test func atmosphereTravelsWithTheSceneAndKeepsItsValues() throws {
         var config = SurfaceEffectConfig.standard
         config.setAtmosphere(BundledAtmosphereEffects.heightFog)

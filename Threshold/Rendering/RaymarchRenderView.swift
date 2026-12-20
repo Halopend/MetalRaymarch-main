@@ -2,6 +2,7 @@
 @preconcurrency import Metal
 @preconcurrency import MetalKit
 import ModelIO
+import ImageIO
 import QuartzCore
 import SwiftUI
 import simd
@@ -1726,6 +1727,11 @@ final class ViewportRenderer {
                 commandBuffer.commit()
                 return
             }
+            debugGlowScript(appModel: appModel, commandBuffer: commandBuffer, source: temporalPass.output,
+                            like: blitDestination, selected: selectedBlit, params: blitParams, taps: tapConvolution,
+                            filterStack: filterStack, upscaleFactor: outputUpscaleFactor,
+                            frame: filterFrame(uniformBuffer, depth: temporalPass.depth, stack: filterStack),
+                            uniformBuffer: uniformBuffer)   // DEBUG-GLOW
 
             wasTemporalActive = true
         } else if let spatialPass, let selectedBlit {
@@ -2464,6 +2470,81 @@ final class ViewportRenderer {
         // only the compositor's entry point uses reversed depth.
         frame.reversedDepth = false
         return frame
+    }
+
+    // DEBUG-GLOW: temporary verification script (removed before commit).
+    nonisolated(unsafe) private static var glowStart: CFTimeInterval = 0
+    nonisolated(unsafe) private static var glowDone: Set<Int> = []
+    private func debugGlowScript(appModel: AppModel, commandBuffer: MTLCommandBuffer, source: MTLTexture,
+                                 like destination: MTLTexture, selected: BlitParameterSpecializer.Selection,
+                                 params: ViewportBlitParams, taps: ConvolutionTapFilter.Prepared?,
+                                 filterStack: [PostFilterLayer], upscaleFactor: Float,
+                                 frame: CustomFilterPipelines.Frame, uniformBuffer: MTLBuffer) {
+        guard let dir = ProcessInfo.processInfo.environment["THRESHOLD_DEBUG_GLOW_DIR"] else { return }
+        let now = CACurrentMediaTime()
+        if Self.glowStart == 0 { Self.glowStart = now }
+        let t = now - Self.glowStart
+        func once(_ step: Int, at time: Double, _ action: () -> Void) {
+            guard t >= time, !Self.glowDone.contains(step) else { return }
+            Self.glowDone.insert(step)
+            action()
+        }
+        func log(_ message: String) {
+            let line = "\(String(format: "%.1f", t)) \(message)\n"
+            let path = dir + "/glow.log"
+            if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+            else { try? Data(line.utf8).write(to: URL(fileURLWithPath: path)) }
+        }
+        func dump(_ name: String) {
+            let u = uniformBuffer.contents().assumingMemoryBound(to: UniformsArray.self).pointee.uniforms.0
+            log("dump \(name): atmosphere mode=\(u.atmosphereEffect.mode) p0=\(u.atmosphereEffect.parameters.params.0) glow=\(u.glowIntensity) custom=\(appModel.renderSettings.surfaceEffect.atmosphere?.name ?? "none") specialized=\(appModel.isUsingSpecializedPipeline)")
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: destination.width,
+                                                                      height: destination.height, mipmapped: false)
+            descriptor.usage = [.renderTarget, .shaderRead]
+            descriptor.storageMode = .shared
+            guard let texture = device.makeTexture(descriptor: descriptor) else { return }
+            var params = params
+            guard encodeResolve(commandBuffer: commandBuffer, source: source, destination: texture, selected: selected,
+                                params: &params, taps: taps, filterStack: filterStack, upscaleFactor: upscaleFactor,
+                                filterFrame: frame) else { return }
+            let path = dir + "/" + name + ".png"
+            commandBuffer.addCompletedHandler { _ in
+                let width = texture.width, height = texture.height
+                var halves = [Float16](repeating: 0, count: width * height * 4)
+                halves.withUnsafeMutableBytes {
+                    texture.getBytes($0.baseAddress!, bytesPerRow: width * 8, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+                }
+                var bytes = [UInt8](repeating: 255, count: width * height * 4)
+                for i in 0..<(width * height) { for c in 0..<3 { bytes[i * 4 + c] = UInt8((max(0, min(1, Float(halves[i * 4 + c]))) * 255).rounded()) } }
+                guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+                      let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                          bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                          provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+                      let out = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil)
+                else { return }
+                CGImageDestinationAddImage(out, image, nil)
+                CGImageDestinationFinalize(out)
+            }
+        }
+        once(1, at: 8) { dump("1_before") }
+        for second in stride(from: 10, through: 12, by: 1) {
+            once(100 + second, at: Double(second)) { log("t: atmosphere=\(appModel.renderSettings.surfaceEffect.atmosphere?.name ?? "none") specialized=\(appModel.isUsingSpecializedPipeline)") }
+        }
+        once(2, at: 9) {
+            var config = appModel.renderSettings.surfaceEffect
+            config.setAtmosphere(BundledAtmosphereEffects.iterationGlow)
+            Task { @MainActor in
+                let started = CACurrentMediaTime()
+                let outcome = await appModel.selectSurfaceEffect(config)
+                log("select outcome: \(outcome) after \(String(format: "%.2f", CACurrentMediaTime() - started)) s")
+            }
+        }
+        once(3, at: 14) { dump("2_iteration_glow_default") }
+        once(4, at: 15) { Task { @MainActor in appModel.controlStateStore.setIterationGlowIntensity(4) } }
+        once(5, at: 19) { dump("3_intensity_4") }
+        once(6, at: 20) { Task { @MainActor in appModel.controlStateStore.setIterationGlowIntensity(0) } }
+        once(7, at: 24) { dump("4_intensity_0") }
     }
 
     /// Two drawable-sized targets the layer stack alternates between.

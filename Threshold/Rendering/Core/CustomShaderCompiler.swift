@@ -501,12 +501,12 @@ final class CustomShaderSession: @unchecked Sendable {
             return Activation(binding: nil, changed: current.library != nil)
         }
         let (fractal, warp) = effects(formula)
-        let hash = CustomShaderCompiler.combinedHash(fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.atmosphere)
+        let hash = CustomShaderCompiler.combinedHash(fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.customAtmosphere)
         if !force, current.hash == hash, let library = current.library, let pipeline = current.pipeline {
             return Activation(binding: SceneShaderBinding(library: library, hash: hash, pipeline: pipeline,
                               formula: formula, surfaceEffect: surfaceEffect), changed: false)
         }
-        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.atmosphere)
+        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.customAtmosphere)
         let prepared = SceneShaderBinding(library: library, hash: hash,
             pipeline: try await pipeline(library, hash), formula: formula, surfaceEffect: surfaceEffect)
         try Task.checkCancellation()
@@ -519,10 +519,10 @@ final class CustomShaderSession: @unchecked Sendable {
     func prewarm(_ formula: EmbeddedFormula, surfaceEffect: SurfaceEffectConfig = .standard,
                  device: MTLDevice, pipeline: PipelinePreparer? = nil) async throws {
         let (fractal, warp) = effects(formula)
-        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.atmosphere)
+        let library = try await compiler(for: device).library(forFractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.customAtmosphere)
         if let pipeline {
             _ = try await pipeline(library, CustomShaderCompiler.combinedHash(
-                fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.atmosphere))
+                fractal: fractal, spaceWarp: warp, surface: surfaceEffect.customEffect, atmosphere: surfaceEffect.customAtmosphere))
         }
     }
 }

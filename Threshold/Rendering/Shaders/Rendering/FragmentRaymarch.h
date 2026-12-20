@@ -315,7 +315,11 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             ret.x < kRayMissThreshold || edgeAA, float(glow), uniforms.time,
             fogParams.color.xyz, fogParams.fog.x,
             saturate(float(max(sceneResult.steps, 0)) / float(max(maxSteps, 1))) };
-        col = half3(max(customAtmosphereEffect(atmosphere, SCENE_PARAM(uniforms, atmosphereEffect).parameters), float3(0.0f)));
+        FormulaParams atmosphereParams = SCENE_PARAM(uniforms, atmosphereEffect).parameters;
+        float3 atmosphereColor = SCENE_PARAM(uniforms, atmosphereEffect).mode == 1
+            ? BundledAtmosphere_IterationGlow(atmosphere, atmosphereParams)
+            : customAtmosphereEffect(atmosphere, atmosphereParams);
+        col = half3(max(atmosphereColor, float3(0.0f)));
     }
     col = clampColor(col);
 

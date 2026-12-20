@@ -276,7 +276,7 @@ typedef struct {
 // after fog and glow, with the ray and its hit distance (SimpleLighting.h).
 typedef struct {
     FormulaParams parameters;
-    int mode; // 0: none, 2: external atmosphere shader
+    int mode; // 0: none, 1: bundled Iteration Glow (static), 2: external atmosphere shader
     int _atmospherePad[3];
 } AtmosphereEffectUniforms;
 

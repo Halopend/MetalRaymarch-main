@@ -75,6 +75,18 @@ struct AtmosphereInput {
     float steps;
 };
 
+// The bundled Iteration Glow atmosphere, compiled into every scene shader so
+// choosing it needs no shader compile (Uniforms.atmosphereEffect.mode 1).
+// Keep in step with BundledAtmosphereEffects.iterationGlow's source.
+FORCE_INLINE float3 BundledAtmosphere_IterationGlow(AtmosphereInput input, FormulaParams fp) {
+    float s = saturate(input.steps);
+    float halo = pow(s, fp.params[1]);
+    float warm = s * s;
+    float3 haloColor = float3(fp.params[2], fp.params[3], fp.params[4]);
+    float3 warmColor = float3(fp.params[5], fp.params[6], fp.params[7]);
+    return input.color + fp.params[0] * (haloColor * halo + warmColor * warm * 0.6f);
+}
+
 // __CUSTOM_ATMOSPHERE_EFFECT__
 #ifndef THRESHOLD_CUSTOM_ATMOSPHERE_EFFECT
 FORCE_INLINE float3 customAtmosphereEffect(AtmosphereInput input, FormulaParams fp) {

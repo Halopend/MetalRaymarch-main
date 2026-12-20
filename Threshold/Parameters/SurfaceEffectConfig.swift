@@ -62,10 +62,16 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         guard let effect, effect.sourceHash != BundledSurfaceEffects.simple.sourceHash else { return nil }
         return effect
     }
+    /// A built-in atmosphere (byte-identical bundled source) runs from the
+    /// scene shader itself; anything else is compiled in.
+    var customAtmosphere: EmbeddedFormula? {
+        guard let atmosphere, atmosphere.sourceHash != BundledAtmosphereEffects.iterationGlow.sourceHash else { return nil }
+        return atmosphere
+    }
     /// Something here has to be compiled into the scene's shader.
-    var needsCustomLibrary: Bool { customEffect != nil || atmosphere != nil }
+    var needsCustomLibrary: Bool { customEffect != nil || customAtmosphere != nil }
     var shaderKey: String {
-        (customEffect?.sourceHash ?? "0") + (atmosphere.map { "+a" + $0.sourceHash } ?? "")
+        (customEffect?.sourceHash ?? "0") + (customAtmosphere.map { "+a" + $0.sourceHash } ?? "")
     }
 
     func atmosphereValue(at index: Int) -> Float {
@@ -94,7 +100,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         for index in 0..<16 { FormulaCatalog.setParam(&fp, index: index, value: atmosphereValue(at: index)) }
         var uniforms = AtmosphereEffectUniforms()
         uniforms.parameters = fp
-        uniforms.mode = atmosphere == nil ? 0 : 2
+        uniforms.mode = atmosphere == nil ? 0 : (customAtmosphere == nil ? 1 : 2)
         return uniforms
     }
     func value(at index: Int) -> Float {
