@@ -588,12 +588,11 @@ extension ConvolutionEffect {
         symmetric = try container.decodeIfPresent(Bool.self, forKey: .symmetric) ?? symmetric
         normalizeWeights = try container.decodeIfPresent(Bool.self, forKey: .normalizeWeights) ?? normalizeWeights
         sampleSpacing = try container.decodeIfPresent(Float.self, forKey: .sampleSpacing) ?? sampleSpacing
-        // Before December 2026 a Smoothing of 0 was left out of the file, so
-        // read a missing one as 0 only to recognise the untouched legacy
-        // default below; otherwise a scene with no saved Smoothing gets the
-        // maximum. Smoothing is always written now, so 0 survives.
-        let savedSmoothing = try container.decodeIfPresent(Float.self, forKey: .smoothing)
-        smoothing = savedSmoothing ?? 0
+        // Before December 2026 a Smoothing of 0 was left out of the file, so a
+        // missing one loads as 0: older scenes keep the look and cost they
+        // were saved with (Smoothing adds reads to every tap). Smoothing is
+        // always written now; new effects start from `defaultSmoothing`.
+        smoothing = try container.decodeIfPresent(Float.self, forKey: .smoothing) ?? 0
         antiAliasing = try container.decodeIfPresent(Float.self, forKey: .antiAliasing) ?? antiAliasing
         // A combine written by a later version reads as the default.
         combine = (try? container.decodeIfPresent(Combine.self, forKey: .combine)) ?? combine
@@ -607,8 +606,6 @@ extension ConvolutionEffect {
         dogStyle = (try? container.decodeIfPresent(OutlineStyle.self, forKey: .dogStyle)) ?? dogStyle
         if isUntouchedLegacyDefault {
             self = .off
-        } else if savedSmoothing == nil {
-            smoothing = Self.defaultSmoothing
         }
     }
 
@@ -622,7 +619,7 @@ extension ConvolutionEffect {
         if symmetric { try container.encode(symmetric, forKey: .symmetric) }
         if normalizeWeights { try container.encode(normalizeWeights, forKey: .normalizeWeights) }
         if sampleSpacing != 1 { try container.encode(sampleSpacing, forKey: .sampleSpacing) }
-        // Always written: a missing value loads as the maximum.
+        // Always written: a missing value loads as 0 (scenes saved before it was).
         try container.encode(smoothing, forKey: .smoothing)
         if antiAliasing != 0 { try container.encode(antiAliasing, forKey: .antiAliasing) }
         if combine != .sum { try container.encode(combine, forKey: .combine) }
