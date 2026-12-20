@@ -487,7 +487,6 @@ extension ContentView {
         let expanded = expandedFilterLayerIDs.contains(layer.id)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                filterLayerReorderHandle(layer)
                 Button {
                     if expanded { expandedFilterLayerIDs.remove(layer.id) } else { expandedFilterLayerIDs.insert(layer.id) }
                 } label: {
@@ -542,6 +541,15 @@ extension ContentView {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .accessibilityLabel("Layer Actions")
+                // Order number over the drag handle, on the trailing edge,
+                // as on the transformation stack's cards.
+                VStack(spacing: 2) {
+                    Text("\(index + 1)")
+                        .font(.caption2.monospacedDigit().weight(.bold))
+                        .foregroundStyle(.secondary)
+                    filterLayerReorderHandle(layer)
+                }
+                .padding(.leading, 4)
             }
             if expanded {
                 Group {
