@@ -511,6 +511,15 @@
           "min": 0.01,
           "max": 4.0,
           "step": 0.01
+        },
+        {
+          "index": 14,
+          "name": "Hole Guard",
+          "default": 0,
+          "min": 0,
+          "max": 1,
+          "step": 1,
+          "isBool": true
         }
       ]
     }
