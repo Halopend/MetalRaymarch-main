@@ -1362,9 +1362,8 @@ final class ViewportRenderer {
             // additional speedup because the hidden controller was already at its
             // floor. An automatic governor can return behind an explicit Auto UI
             // that also reports the actual scale.
-            let effectiveScale = resolutionScale
-            let inputWidth = max(1, Int((Float(drawableWidth) * effectiveScale).rounded()))
-            let inputHeight = max(1, Int((Float(drawableHeight) * effectiveScale).rounded()))
+            let inputWidth = max(1, Int((Float(drawableWidth) * resolutionScale).rounded()))
+            let inputHeight = max(1, Int((Float(drawableHeight) * resolutionScale).rounded()))
             // MetalFX temporal supports at most 3× and rejects a short edge
             // below its minimum. Raise one shared scale factor instead of clamping
             // width/height independently, which distorted the input aspect ratio
@@ -1374,7 +1373,7 @@ final class ViewportRenderer {
                 Float(1.0 / ViewportTemporalUpscaler.maxScaleFactor),
                 Float(ViewportTemporalUpscaler.minimumInputShortEdge) / Float(drawableShortEdge)
             )
-            let temporalScale = min(1.0, max(effectiveScale, minimumTemporalScale))
+            let temporalScale = min(1.0, max(resolutionScale, minimumTemporalScale))
             let temporalInputWidth = min(
                 drawableWidth,
                 max(1, Int((Float(drawableWidth) * temporalScale).rounded(.up)))
@@ -2359,15 +2358,16 @@ final class ViewportRenderer {
                                   scalerInput: MTLTexture) -> Bool {
         guard let plan else { return true }
         var antialiasParams = EdgeAntialiasParams()
-        return encodePostPass(commandBuffer: commandBuffer, source: plan.sceneColor, destination: scalerInput, bind: {
+        return encodePostPass(commandBuffer: commandBuffer, destination: scalerInput, bind: {
             $0.setRenderPipelineState(plan.antialias)
             $0.setFragmentBytes(&antialiasParams, length: MemoryLayout<EdgeAntialiasParams>.stride, index: 0)
+            $0.setFragmentTexture(plan.sceneColor, index: 0)
         })
     }
 
-    /// One full-screen pass from `source` into `destination`; `bind` sets the
-    /// pipeline and its parameters.
-    private func encodePostPass(commandBuffer: MTLCommandBuffer, source: MTLTexture, destination: MTLTexture,
+    /// One full-screen pass into `destination`; `bind` sets the pipeline, its
+    /// parameters and the textures it reads.
+    private func encodePostPass(commandBuffer: MTLCommandBuffer, destination: MTLTexture,
                                 bind: (MTLRenderCommandEncoder) -> Void) -> Bool {
         let descriptor = MTLRenderPassDescriptor()
         descriptor.colorAttachments[0].texture = destination
@@ -2375,7 +2375,6 @@ final class ViewportRenderer {
         descriptor.colorAttachments[0].storeAction = .store
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return false }
         bind(encoder)
-        encoder.setFragmentTexture(source, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         return true
@@ -2394,15 +2393,7 @@ final class ViewportRenderer {
                                upscaleFactor: Float,
                                filterFrame: CustomFilterPipelines.Frame = .none) -> Bool {
         func pass(to target: MTLTexture, _ bind: (MTLRenderCommandEncoder) -> Void) -> Bool {
-            let descriptor = MTLRenderPassDescriptor()
-            descriptor.colorAttachments[0].texture = target
-            descriptor.colorAttachments[0].loadAction = .dontCare
-            descriptor.colorAttachments[0].storeAction = .store
-            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return false }
-            bind(encoder)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            encoder.endEncoding()
-            return true
+            encodePostPass(commandBuffer: commandBuffer, destination: target, bind: bind)
         }
         guard !filterStack.isEmpty, let generic = blitPipelineState,
               let temporaries = filterStackTextures(matching: destination) else {
