@@ -1269,6 +1269,10 @@ actor Renderer {
         let qualityMode: Int = iterations <= 7 ? 2 : (iterations <= 9 ? 1 : 0)
         let cacheKey = "FI\(iterations)_RS\(raySteps)_E\(emissiveEnabled ? 1 : 0)_N\(neonMode ? 1 : 0)_Q\(qualityMode)" + (useQuadShared ? "_QS" : "")
         
+        // LOCAL SIM PATCH: AS_FORCE_SPHERE=1 pins the era's uncached (generic) pipeline
+        if ProcessInfo.processInfo.environment["AS_FORCE_SPHERE"] != nil {
+            return useQuadShared ? (quadSharedPipelineState ?? pipelineState) : pipelineState
+        }
         // 1. Check unified cache (includes both quality presets and saved presets)
         if let pipeline = pipelineCache[cacheKey] {
             print("✅ [PIPELINE CACHE HIT] Using pipeline: \(cacheKey)")

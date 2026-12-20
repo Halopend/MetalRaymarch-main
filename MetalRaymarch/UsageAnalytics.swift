@@ -117,8 +117,7 @@ class UsageAnalytics: ObservableObject {
     static let shared = UsageAnalytics()
     
     // CloudKit container - uses your app's default container
-    private let container = CKContainer.default()
-    private var database: CKDatabase { container.publicCloudDatabase }
+    // LOCAL SIM PATCH: CloudKit disabled (unsigned simulator build)
     
     // Local tracking state
     private var sessionStartTime: Date = Date()
@@ -326,7 +325,7 @@ class UsageAnalytics: ObservableObject {
         record["positionZ"] = preset.position.z as NSNumber
         
         do {
-            let _ = try await database.save(record)
+            throw CancellationError()
             print("📊 Preset snapshot uploaded: \"\(preset.name)\"")
         } catch {
             print("📊 Preset snapshot upload failed: \(error.localizedDescription)")
@@ -511,7 +510,7 @@ class UsageAnalytics: ObservableObject {
         record["appVersion"] = snapshot.appVersion
         
         do {
-            let _ = try await database.save(record)
+            throw CancellationError()
             print("📊 Analytics uploaded successfully")
         } catch {
             print("📊 Analytics upload failed: \(error.localizedDescription)")

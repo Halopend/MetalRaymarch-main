@@ -90,7 +90,7 @@ class AppModel {
     
     // Menu window visibility (toggled by gesture)
     // We hide content and glass to simulate window close while preserving position/size
-    var isMenuWindowVisible: Bool = true
+    var isMenuWindowVisible: Bool = ProcessInfo.processInfo.environment["AS_CAPTURE"] == nil // LOCAL SIM PATCH
     
     // Screenshot capture (set by Renderer)
     var captureScreenshotHandler: (() async -> Data?)?

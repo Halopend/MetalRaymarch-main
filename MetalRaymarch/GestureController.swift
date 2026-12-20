@@ -350,6 +350,7 @@ final class GestureController {
     /// - Parameter deltaTime: Time since last hand tracking update (not used for smoothing anymore)
     @available(visionOS 2.0, *)
     func updateHands(leftAnchor: HandAnchor?, rightAnchor: HandAnchor?, deltaTime: Float = 1.0/90.0) {
+        if ProcessInfo.processInfo.environment["AS_CAPTURE"] != nil { return } // LOCAL SIM PATCH
         leftHand = buildHandData(from: leftAnchor)
         rightHand = buildHandData(from: rightAnchor)
         
