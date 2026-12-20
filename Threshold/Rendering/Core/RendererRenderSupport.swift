@@ -379,7 +379,6 @@ extension Renderer {
         gpuMs: Double?,
         iterationsAvg: Double? = nil,
         frameBreakdown: FramePhaseBreakdown = .zero,
-        settingsSnapshot: RenderSettingsSnapshot,
         viewCount: Int,
         drawableWidth: Int,
         drawableHeight: Int
@@ -405,7 +404,6 @@ extension Renderer {
             iterationsAvg: iterationsAvg,
             frameBreakdown: frameBreakdown,
             shouldLogSlowFrame: shouldLogSlowFrame,
-            settingsSnapshot: settingsSnapshot,
             viewCount: viewCount,
             drawableWidth: drawableWidth,
             drawableHeight: drawableHeight
@@ -447,7 +445,6 @@ extension Renderer {
         iterationsAvg: Double? = nil,
         frameBreakdown: FramePhaseBreakdown,
         shouldLogSlowFrame: Bool,
-        settingsSnapshot: RenderSettingsSnapshot,
         viewCount: Int,
         drawableWidth: Int,
         drawableHeight: Int
@@ -465,9 +462,9 @@ extension Renderer {
                 renderPath: "fragment",
                 drawableWidth: drawableWidth,
                 drawableHeight: drawableHeight,
-                tileSize: settingsSnapshot.tileSize,
-                iters: settingsSnapshot.fractalIterations,
-                raySteps: settingsSnapshot.maxRaySteps,
+                tileSize: frameBreakdown.tileSize,
+                iters: frameBreakdown.fractalIterations,
+                raySteps: frameBreakdown.maxRaySteps,
                 views: viewCount,
                 sceneGeneration: frameBreakdown.sceneGeneration,
                 renderQuality: frameBreakdown.renderQuality,
@@ -494,7 +491,7 @@ extension Renderer {
         let renderEncodeText = String(format: "%.2f", frameBreakdown.renderPathEncodeMs)
 
         let fps = frameTimeSeconds > 0 ? (1.0 / frameTimeSeconds) : 0
-        print("⚠️ Slow frame: ft=\(String(format: "%.2f", frameMs))ms fps=\(String(format: "%.1f", fps)) gpu=\(gpuText)ms cpu=\(String(format: "%.2f", cpuEncodeMs))ms wait=\(clockWaitText)ms inflight=\(inFlightWaitText)ms hand=\(handTrackingText)ms settings=\(settingsUpdateText)ms snap=\(snapshotText)ms game=\(gameStateText)ms encode=\(renderEncodeText)ms path=fragment upscale=\(frameBreakdown.upscaleDescription) rt=\(drawableWidth)x\(drawableHeight) tile=\(settingsSnapshot.tileSize) iters=\(settingsSnapshot.fractalIterations) steps=\(settingsSnapshot.maxRaySteps) views=\(viewCount)")
+        print("⚠️ Slow frame: ft=\(String(format: "%.2f", frameMs))ms fps=\(String(format: "%.1f", fps)) gpu=\(gpuText)ms cpu=\(String(format: "%.2f", cpuEncodeMs))ms wait=\(clockWaitText)ms inflight=\(inFlightWaitText)ms hand=\(handTrackingText)ms settings=\(settingsUpdateText)ms snap=\(snapshotText)ms game=\(gameStateText)ms encode=\(renderEncodeText)ms path=fragment upscale=\(frameBreakdown.upscaleDescription) rt=\(drawableWidth)x\(drawableHeight) tile=\(frameBreakdown.tileSize) iters=\(frameBreakdown.fractalIterations) steps=\(frameBreakdown.maxRaySteps) views=\(viewCount)")
     }
 }
 

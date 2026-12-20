@@ -16,6 +16,10 @@ struct FramePhaseBreakdown {
     var renderPathEncodeMs: Double = 0
     var snapshotAgeMs: Double = 0
     var sceneGeneration: UInt64?
+    /// The scene's budget, for the benchmark stream and the slow-frame log.
+    var tileSize = 0
+    var fractalIterations = 0
+    var maxRaySteps = 0
     var renderQuality: Float?
     var physicalWidth: Int?
     var physicalHeight: Int?

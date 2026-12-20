@@ -1027,6 +1027,9 @@ actor Renderer {
         let evaluatedFrame = prepared.frame
         let settingsSnapshot = evaluatedFrame.settings
         frameBreakdown.sceneGeneration = evaluatedFrame.sceneGeneration
+        frameBreakdown.tileSize = settingsSnapshot.tileSize
+        frameBreakdown.fractalIterations = settingsSnapshot.fractalIterations
+        frameBreakdown.maxRaySteps = settingsSnapshot.maxRaySteps
         frameBreakdown.snapshotAgeMs = max(0, CACurrentMediaTime() - evaluatedFrame.timestamp) * 1000
         frameBreakdown.settingsUpdateMs = (CACurrentMediaTime() - settingsUpdateStart) * 1000.0
 
@@ -1256,7 +1259,6 @@ actor Renderer {
                     gpuMs: gpuMs,
                     iterationsAvg: iterationsAvg,
                     frameBreakdown: frameBreakdownSnapshot,
-                    settingsSnapshot: settingsSnapshot,
                     viewCount: viewCount,
                     drawableWidth: drawableWidth,
                     drawableHeight: drawableHeight

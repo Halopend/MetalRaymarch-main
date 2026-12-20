@@ -92,12 +92,23 @@ final class CustomFilterPipelines: @unchecked Sendable {
         }
     }
 
-    /// The source asks for the scene's depth with a `// @sky` line.
+    /// The source asks for the scene's depth with a `// @sky` line. Remembered
+    /// per source: a frame asks several times for every custom layer.
     static func readsSceneDepth(_ effect: EmbeddedFormula) -> Bool {
-        effect.metalSource.split(separator: "\n").contains {
+        let hash = effect.sourceHash
+        if let known = skySources.withLock({ $0[hash] }) { return known }
+        let reads = effect.metalSource.split(separator: "\n").contains {
             $0.trimmingCharacters(in: .whitespaces).split(separator: " ").prefix(2) == ["//", "@sky"]
         }
+        skySources.withLock { cache in
+            // Studio drafts each have their own hash; do not keep them all.
+            if cache.count >= 64 { cache.removeAll(keepingCapacity: true) }
+            cache[hash] = reads
+        }
+        return reads
     }
+
+    private static let skySources = Mutex<[String: Bool]>([:])
 
     private let placeholder = Mutex<MTLTexture?>(nil)
 
