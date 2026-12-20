@@ -1655,6 +1655,19 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
 }
 
 extension Array where Element == PostFilterLayer {
+    /// The stack with layer `id` moved into `targetID`'s place: after it when
+    /// moving down, before it when moving up. nil when either is missing or
+    /// they are the same layer.
+    func movingLayer(_ id: UUID, onto targetID: UUID) -> [PostFilterLayer]? {
+        guard id != targetID,
+              let source = firstIndex(where: { $0.id == id }),
+              let target = firstIndex(where: { $0.id == targetID }) else { return nil }
+        var layers = self
+        let moving = layers.remove(at: source)
+        layers.insert(moving, at: target)
+        return layers
+    }
+
     /// The layers that change the image, in order.
     var activeLayers: [PostFilterLayer] { filter(\.isActive) }
 

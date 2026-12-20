@@ -71,6 +71,16 @@ struct EffectLayersTests {
         #expect(lighting.filterLayers.count == 2)
     }
 
+    @Test func dragReorderMovesOneLayerIntoTheTargetsPlace() throws {
+        let layers = (0..<4).map { _ in PostFilterLayer(filter: .custom(CustomFilterSettings(effect: BundledFilterEffects.posterize))) }
+        let ids = layers.map(\.id)
+        // Down: lands after the target. Up: lands before it.
+        #expect(try #require(layers.movingLayer(ids[0], onto: ids[2])).map(\.id) == [ids[1], ids[2], ids[0], ids[3]])
+        #expect(try #require(layers.movingLayer(ids[3], onto: ids[1])).map(\.id) == [ids[0], ids[3], ids[1], ids[2]])
+        #expect(layers.movingLayer(ids[1], onto: ids[1]) == nil)
+        #expect(layers.movingLayer(UUID(), onto: ids[1]) == nil)
+    }
+
     @Test func emptyStackIsNotWritten() throws {
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(LightingConfig())) as! [String: Any]
         #expect(json["filterLayers"] == nil)
