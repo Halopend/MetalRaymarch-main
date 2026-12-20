@@ -104,9 +104,6 @@ struct ToggleImmersiveSpaceButton: View {
 
 /// Layout for the Passthrough switch and the launch window that hosts it.
 enum PassthroughToggleMetrics {
-    /// Bottom-bar presentation inside the immersive workspace.
-    static let bottomBarWidth: CGFloat = 200
-
     /// Launch-window presentation: the switch row plus its caption.
     static let launchWindowToggleWidth: CGFloat = 320
 

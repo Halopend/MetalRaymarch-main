@@ -330,12 +330,6 @@ struct ContentView: View {
         QualityGoalPreference(rawValue: qualityGoalPreferenceRaw) ?? .simplified
     }
 
-    var effectiveDirectBudgetLabel: String { String(localized: "Detail Budget") }
-
-#if DEBUG
-    @State var isBenchmarking = false
-#endif
-
     var body: some View {
         @Bindable var appModel = appModel
 

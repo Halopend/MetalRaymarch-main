@@ -79,11 +79,6 @@ struct LibraryIndexItem: Identifiable, Equatable, Sendable {
     var fileName: String { url.lastPathComponent }
     var displayName: String { url.deletingPathExtension().lastPathComponent }
 
-    /// Human-readable breadcrumb for the item's folder.
-    var categoryLabel: String {
-        categoryPath.isEmpty ? kind.displayName : categoryPath.joined(separator: " / ")
-    }
-
     /// True when the file sits exactly in `categoryPath`.
     func isDirectlyIn(_ path: [String]) -> Bool { categoryPath == path }
 

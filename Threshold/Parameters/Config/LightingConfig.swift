@@ -220,7 +220,7 @@ extension LightingConfig {
         set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 4, newValue) }
     }
     var godRaysIntensity: Float {
-        get { bundledFilterValue(id: Self.godRaysEffectID, 0, default: 0.8) }
+        get { bundledFilterValue(id: Self.godRaysEffectID, 0, default: 1.2) }
         set { setBundledFilterValue(id: Self.godRaysEffectID, 0, newValue) }
     }
     var godRaysDecay: Float {

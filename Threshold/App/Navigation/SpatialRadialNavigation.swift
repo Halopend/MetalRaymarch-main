@@ -503,12 +503,7 @@ enum SpatialRadialGeometry {
   static let maximumFanTilt: Float = .pi / 12
   static let railLength: Float = maximumReach
   static let hubPosition = SIMD3<Float>(0, 0, 0.012)
-  static let handRelativeOffset = SIMD3<Float>.zero
-
-  static let anchorToFacingOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
-
   static let ringItemHalfSize = SIMD2<Float>(0.055, 0.030)
-  static let headerHalfSize = SIMD2<Float>(0.145, 0.050)
 
   /// Where to plant the menu frame for an activation at `handPosition`: the
   /// hand itself when it is already comfortably far away, otherwise the same
