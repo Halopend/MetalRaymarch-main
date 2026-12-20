@@ -42,8 +42,10 @@ struct FramePhaseBreakdown {
     /// at a given Render Quality is no longer what the governor measured.
     var upscaleCostModelReset = false
 
-    /// What the frame-budget governor's `transient:` takes.
-    var governorTransient: Bool { fallbackPipeline || upscaleTransient }
+    /// What the frame-budget governor's `transient:` takes. A bake-judge trial
+    /// frame may be the slow variant under test (up to twice the steady cost),
+    /// so it is not steady-state cost either.
+    var governorTransient: Bool { fallbackPipeline || upscaleTransient || warpStackTrial != nil }
 
     /// For the slow-frame log: "Direct", or the path and its input size.
     var upscaleDescription: String {
