@@ -11,6 +11,9 @@
 //     draw({ width, height, targetWidth, targetHeight }),   // one frame from sceneUniforms
 //     finish(),                          // wait for the GPU (sync or a promise), for timings
 //     compile() }                        // optional: build programs before the first frame
+// The backend also gets `xr`, an object core.js fills in once it is running, for a
+// backend that draws its own frames (webxr.js): advance(dt), eye(view, w, h) sets the
+// uniforms for one XRView and returns its size, enter()/exit(), and model input.
 //
 // Query parameters: ?still (start paused), ?scale=0.5 (render scale), ?dpr=1,
 // ?embed (canvas only, for iframes and captures), ?panel=closed,
@@ -100,9 +103,10 @@ export async function run(createBackend) {
   // Infinite zoom (config.zoom): the leading Scale Repeat's phase, a fraction of one octave.
   if (config.zoom) sceneUniforms.uZoomPhase = { value: config.zoom.phase };
 
+  const xr = { presenting: false };
   let gfx;
   try {
-    gfx = await createBackend({ $, fail, config, sceneUniforms });
+    gfx = await createBackend({ $, fail, config, sceneUniforms, xr });
   } catch (error) {
     if (!window.__error) fail(String(error && error.stack || error));
     return;
@@ -246,14 +250,31 @@ export async function run(createBackend) {
   const applyBase = () => applyLive({ fp: base.fp, bubble: base.bubble, grad: base.grad, cox: base.cox });
   let liveBubble = applyBase();
 
-  function updateUniforms(width, height) {
+  // `eye` (WebXR only): { position, orientation, projection } of one XRView in the
+  // 'local' reference space, metres. Its origin is the app's camera, (0, 0, 3), and
+  // one metre is xrUnits model-view units.
+  function updateUniforms(width, height, eye) {
     const effectiveScale = view.scale * view.detailScale;
     const inverse = view.rotation.clone().invert();
-    sceneUniforms.uCamPos.value.set(0, 0, 3).sub(view.position).applyQuaternion(inverse).divideScalar(effectiveScale);
-    const x = new THREE.Vector3(TAN_HALF_FOV * width / height, 0, 0).applyQuaternion(inverse);
-    const y = new THREE.Vector3(0, TAN_HALF_FOV, 0).applyQuaternion(inverse);
-    const z = new THREE.Vector3(0, 0, -1).applyQuaternion(inverse);
-    sceneUniforms.uRayBasis.value.set(x.x, y.x, z.x, x.y, y.y, z.y, x.z, y.z, z.z);
+    const camera = new THREE.Vector3(0, 0, 3);
+    let tanHalfY = TAN_HALF_FOV;
+    if (eye) {
+      camera.add(new THREE.Vector3(eye.position.x, eye.position.y, eye.position.z).multiplyScalar(xrUnits));
+      // Eye-space ray for an NDC point of an off-axis projection: ((ndc + P8) / P0, (ndc + P9) / P5, -1).
+      const P = eye.projection, look = new THREE.Quaternion(eye.orientation.x, eye.orientation.y, eye.orientation.z, eye.orientation.w);
+      const toModel = inverse.clone().multiply(look);
+      const x = new THREE.Vector3(1 / P[0], 0, 0).applyQuaternion(toModel);
+      const y = new THREE.Vector3(0, 1 / P[5], 0).applyQuaternion(toModel);
+      const z = new THREE.Vector3(P[8] / P[0], P[9] / P[5], -1).applyQuaternion(toModel);
+      sceneUniforms.uRayBasis.value.set(x.x, y.x, z.x, x.y, y.y, z.y, x.z, y.z, z.z);
+      tanHalfY = 1 / P[5];
+    } else {
+      const x = new THREE.Vector3(TAN_HALF_FOV * width / height, 0, 0).applyQuaternion(inverse);
+      const y = new THREE.Vector3(0, TAN_HALF_FOV, 0).applyQuaternion(inverse);
+      const z = new THREE.Vector3(0, 0, -1).applyQuaternion(inverse);
+      sceneUniforms.uRayBasis.value.set(x.x, y.x, z.x, x.y, y.y, z.y, x.z, y.z, z.z);
+    }
+    sceneUniforms.uCamPos.value.copy(camera).sub(view.position).applyQuaternion(inverse).divideScalar(effectiveScale);
 
     // assembleUniforms / makeUniforms derived values.
     sceneUniforms.uEpsScale.value = (1 / Math.max(effectiveScale, 1)) * Math.max(1, 0.15 / Math.max(effectiveScale, 1e-4));
@@ -263,12 +284,12 @@ export async function run(createBackend) {
     const floor = kleinian ? 0.02 : 0.15, cap = kleinian ? 420 : 80, far = kleinian ? 24 : 12;
     let maxDist = Math.min(cap, far / Math.max(Math.min(effectiveScale, view.scale), floor));
     if (effectiveScale < floor) {
-      const cameraDistance = new THREE.Vector3(0, 0, 3).sub(view.position).length();
+      const cameraDistance = camera.clone().sub(view.position).length();
       maxDist = Math.max(maxDist, Math.min(880, (cameraDistance + far) / Math.max(effectiveScale, 1e-4)));
     }
     sceneUniforms.uMaxDist.value = Math.max(4, Math.min(Math.max(cap, 880), maxDist));
     // Cone marching is sized from the full-resolution height, as in the app.
-    sceneUniforms.uConeScale.value = (2 * TAN_HALF_FOV / height) * config.coneStrength * 6;
+    sceneUniforms.uConeScale.value = (2 * tanHalfY / height) * config.coneStrength * 6;
   }
 
   function draw() {
@@ -295,22 +316,24 @@ export async function run(createBackend) {
   }
   Object.assign(window, { __measure: measure, __view: view, __uniforms: sceneUniforms, __levels: levels,
     __redraw: () => { dirty = true; }, __setScale: (v) => { renderScale = v; dirty = true; },
-    __setPlaying: (v) => { playing = v; dirty = true; } });
+    __setPlaying: (v) => { playing = v; dirty = true; }, __xr: xr });
 
   // ── Frame loop ───────────────────────────────────────────────────────────
   let last = performance.now(), smoothedMs = 16, frames = 0, lastSize = null;
   const hud = $('hud');
+  function advance(dt) {
+    liveBubble = applyLive(stepMusic(dt));
+    if (spinOn && !pointers.size && !xr.holding) spin(spinSpeed * dt);
+    if (zoomCfg && zoomOn) stepZoom(dt);
+  }
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     if (playing) smoothedMs += ((now - last) - smoothedMs) * 0.1;
     last = now;
-    if (!visible) return;
-    if (playing) {
-      liveBubble = applyLive(stepMusic(dt));
-      if (spinOn && !pointers.size) spin(spinSpeed * dt);
-      if (zoomCfg && zoomOn) stepZoom(dt);
-    } else if (!dirty) return;                  // a still view costs nothing
+    if (!visible || xr.presenting) return;     // in a headset the XR session draws
+    if (playing) advance(dt);
+    else if (!dirty) return;                    // a still view costs nothing
     dirty = false;
     lastSize = draw();
     if (playing && $('auto').checked && ++frames % 30 === 0) {
@@ -464,6 +487,32 @@ export async function run(createBackend) {
       analyser = null;
       $('source').textContent = 'Could not play that file; using the built-in beat.';
     }
+  });
+
+  // ── WebXR hooks (webxr.js) ─────────────────────────────────────────────
+  // Units: how many model-view units one metre is in the headset (?units=, default 1:
+  // the camera's 3 units to the model become 3 m in front of you).
+  const xrUnits = Number(query.get('units')) || 1;
+  Object.assign(xr, {
+    advance(dt) { if (playing) advance(dt); },
+    eye(xrView, width, height) {
+      const p = xrView.transform.position, q = xrView.transform.orientation;
+      updateUniforms(width, height, { position: p, orientation: q, projection: xrView.projectionMatrix });
+      const size = { width, height, targetWidth: Math.max(1, Math.round(width * xr.renderScale)),
+                     targetHeight: Math.max(1, Math.round(height * xr.renderScale)) };
+      sceneUniforms.uTargetSize.value.set(size.targetWidth, size.targetHeight);
+      return size;
+    },
+    // Turn the model about its own centre (a grab), yaw then pitch, in radians.
+    rotate(yaw, pitch) {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+      view.rotation.premultiply(q).normalize();
+    },
+    zoom,
+    reset() { $('reset').click(); },
+    togglePlay() { $('play').click(); },
+    enter() { xr.presenting = true; document.body.classList.add('xr'); },
+    exit() { xr.presenting = false; document.body.classList.remove('xr'); last = performance.now(); dirty = true; },
   });
 
   try {

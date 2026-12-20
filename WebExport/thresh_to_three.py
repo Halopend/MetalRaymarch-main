@@ -43,6 +43,14 @@ def config_json(config):
     return json.dumps(config).replace('</', '<\\/')
 
 
+def xr_variant(html):
+    """The same page on the WebXR backend (out/viewer/webxr.js): an Enter VR
+    button that draws the scene once per eye in a headset."""
+    assert html.count('@@VIEWER@@webgl.js') == 1
+    return (html.replace('@@VIEWER@@webgl.js', '@@VIEWER@@webxr.js')
+                .replace(' · Threshold</title>', ' (VR) · Threshold</title>', 1))
+
+
 def write_page(html, out):
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     html = html.replace('@@VIEWER@@', viewer_href(out))
@@ -553,10 +561,14 @@ if __name__ == '__main__':
                     help='scale on the scene\'s music amount (default 0.4; 1 = as authored, 0 = still)')
     ap.add_argument('--spin', type=float, default=0.0,
                     help='auto-rotate on load at this many radians a second (default 0 = off; the panel can still turn it on)')
+    ap.add_argument('--xr', action='store_true',
+                    help='write the WebXR variant (an Enter VR button; default out/xr/Scene.html)')
     a = ap.parse_args()
     scene = load_scene(a.scene)
     html, config = build(scene, a.music, a.spin)
-    out = a.out or os.path.join(SITE, config['name'].replace(' ', '_') + '.html')
+    if a.xr:
+        html = xr_variant(html)
+    out = a.out or os.path.join(SITE, 'xr' if a.xr else '', config['name'].replace(' ', '_') + '.html')
     html = write_page(html, out)
     print('Wrote %s (%d bytes)' % (out, len(html)))
     for note in config['ignored']:
