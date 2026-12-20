@@ -61,6 +61,19 @@ struct LightingConfig: Codable, Equatable, Sendable {
         }
     }
 
+    /// What the single-filter render path draws: the primary layer of each
+    /// kind only while it is visible. The editing views above return a hidden
+    /// layer too (so its settings stay editable), which drew hidden layers.
+    var renderedEdgeDetectionEffect: EdgeDetectionEffect {
+        guard let index = filterLayers.primaryIndex(of: .edgeDetection), filterLayers[index].isVisible else { return .off }
+        return filterLayers[index].edgeDetection ?? .off
+    }
+
+    var renderedConvolutionEffect: ConvolutionEffect {
+        guard let index = filterLayers.primaryIndex(of: .convolution), filterLayers[index].isVisible else { return .off }
+        return filterLayers[index].convolution ?? .off
+    }
+
     enum CodingKeys: String, CodingKey {
         case lightingPreset, lightVariationRate, hueRotationEffect, pulseEffect, glowEffect, bloomEffect, edgeDetectionEffect, convolutionEffect, fogEffect
         case gradientCycleEffect, linearRailEffect, beatFlashEffect, polarRotationEffect, juliaDriftEffect

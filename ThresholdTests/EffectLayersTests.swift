@@ -81,6 +81,36 @@ struct EffectLayersTests {
         #expect(layers.movingLayer(UUID(), onto: ids[1]) == nil)
     }
 
+    @Test func hiddenSingleLayersDrawNothing() {
+        let settings = RenderSettings()
+        var convolution = ConvolutionEffect.off
+        convolution.setStrength(0.8)
+        settings.withPersistenceSuppressed {
+            settings.filterLayers = [PostFilterLayer(filter: .edgeDetection(.outline)),
+                                     PostFilterLayer(filter: .convolution(convolution))]
+            settings.filterLayers[1].isVisible = false
+        }
+        // One visible layer: the single-filter path draws it, not the hidden one.
+        var frame = settings.snapshot()
+        #expect(frame.colorSchemeParams.edgeDetectionEnabled == 1)
+        #expect(!frame.convolutionEffect.isActive)
+        #expect(frame.filterLayers.count == 1)
+
+        settings.withPersistenceSuppressed {
+            var layers = settings.filterLayers
+            layers[0].isVisible = false
+            settings.filterLayers = layers
+        }
+        frame = settings.snapshot()
+        #expect(frame.colorSchemeParams.edgeDetectionEnabled == 0)
+        #expect(!frame.edgeDetectionEffect.isActive)
+        #expect(!frame.convolutionEffect.isActive)
+        #expect(frame.filterLayers.isEmpty)
+        // The hidden layers keep their settings for the editor.
+        #expect(settings.edgeDetectionEffect.isActive)
+        #expect(settings.convolutionEffect.isActive)
+    }
+
     @Test func emptyStackIsNotWritten() throws {
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(LightingConfig())) as! [String: Any]
         #expect(json["filterLayers"] == nil)
