@@ -9,6 +9,7 @@
 
 import Foundation
 import simd
+import Synchronization
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // MARK: - Effect Tags (Fractal-Effect Association)
@@ -442,9 +443,29 @@ struct ConvolutionEffect: LightingEffect {
     }
     var entryDimension: Int { Self.entryDimension(size: kernelSize, symmetric: symmetric) }
 
+    /// Remembered per text, size and symmetry: `isActive` asks on every frame
+    /// (several times, from the settings snapshot) and the text only changes
+    /// while someone is typing a kernel.
     var parsedKernel: ParsedKernel {
-        Self.parse(kernelText, size: kernelSize, symmetric: symmetric)
+        let key = ParsedKernelKey(text: kernelText, size: kernelSize, symmetric: symmetric)
+        if let parsed = Self.parsedKernels.withLock({ $0[key] }) { return parsed }
+        let parsed = Self.parse(kernelText, size: kernelSize, symmetric: symmetric)
+        Self.parsedKernels.withLock { cache in
+            // A scene holds at most a handful of kernels; typing one leaves a
+            // trail of drafts behind, dropped here.
+            if cache.count >= 16 { cache.removeAll(keepingCapacity: true) }
+            cache[key] = parsed
+        }
+        return parsed
     }
+
+    private struct ParsedKernelKey: Hashable {
+        let text: String
+        let size: Int
+        let symmetric: Bool
+    }
+
+    private static let parsedKernels = Mutex<[ParsedKernelKey: ParsedKernel]>([:])
 
     var isActive: Bool {
         enabled && strength > Self.activationEpsilon && (mode == .differenceOfGaussians || parsedKernel.isValid)

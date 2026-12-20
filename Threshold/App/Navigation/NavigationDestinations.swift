@@ -23,16 +23,6 @@ enum ExploreRailSection: String, CaseIterable, Codable, Hashable, Sendable {
         case .customScenes: return "chevron.left.forwardslash.chevron.right"
         }
     }
-
-    var browseTab: FractalBrowseTab {
-        switch self {
-        case .jumpingOff: return .jumpingOff
-        case .musicReactive: return .musicReactive
-        case .animated: return .animated
-        case .mixed: return .mixed
-        case .customScenes: return .customScenes
-        }
-    }
 }
 
 enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {

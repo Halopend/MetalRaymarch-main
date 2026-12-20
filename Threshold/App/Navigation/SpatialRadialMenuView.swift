@@ -36,12 +36,6 @@
         : navigation.visibleNodes(in: hierarchy)
     }
 
-    var currentTitle: String {
-      if isShowingQuickControls { return AppRoute.quickToggles.title }
-      if isShowingGestureMap { return String(localized: "Gesture Map") }
-      return navigation.currentBranch(in: hierarchy)?.title ?? String(localized: "Spatial Controls")
-    }
-
     var canGoBack: Bool {
       isShowingQuickControls || isShowingGestureMap || navigation.canGoBack
     }

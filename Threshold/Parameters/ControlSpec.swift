@@ -237,7 +237,7 @@ enum ControlCatalog {
         name: "God Rays Intensity",
         icon: "sun.max.fill",
         range: 0.0...3.0,
-        defaultValue: 0.8)
+        defaultValue: 1.2)
 
     static let godRaysDecay = ControlSpec(
         id: ParameterTargetID.Effect.godRaysDecay,

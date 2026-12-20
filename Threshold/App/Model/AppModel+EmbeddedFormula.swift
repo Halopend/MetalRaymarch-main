@@ -58,7 +58,6 @@ enum EmbeddedFormulaInstallResult: Equatable {
 @MainActor
 extension AppModel {
     /// Custom-scenes support is part of the core app workflow.
-    static let allowCustomScenesUserDefaultsKey = "allowCustomScenes"
     static var allowCustomScenes: Bool {
         true
     }

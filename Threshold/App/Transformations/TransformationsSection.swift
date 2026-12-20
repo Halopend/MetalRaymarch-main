@@ -75,8 +75,6 @@ struct TransformationsSection: View {
     /// platform drag source's begin / end callbacks (see `ReorderDragSource`).
     @State private var isReorderDragActive = false
     private var isReorderFocused: Bool { isReorderDragActive }
-    @SceneStorage("Transformations.educationEquationDrafts.v2")
-    private var equationDraftsRaw = ""
     @SceneStorage("Transformations.focusedEquationLessonID.v2")
     private var focusedEquationLessonIDRaw = ""
     @State private var pendingNextEquationID: TransformationLessonID?
