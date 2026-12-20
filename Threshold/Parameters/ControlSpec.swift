@@ -253,6 +253,14 @@ enum ControlCatalog {
         range: 0.1...1.0,
         defaultValue: 0.85)
 
+    /// The Iteration Glow atmosphere's Intensity (no-op with another atmosphere).
+    static let iterationGlowIntensity = ControlSpec(
+        id: ParameterTargetID.Effect.iterationGlowIntensity,
+        name: "Iteration Glow",
+        icon: "sun.haze",
+        range: 0.0...4.0,
+        defaultValue: 1.5)
+
     // MARK: Space transforms
     //
     // Cross-fractal sphere-projection blend + radius. Canonical (in `allSpecs`) so
@@ -611,7 +619,7 @@ enum ControlCatalog {
         glow, fog, bloom, hueSpeed, saturation, safetyBubbleRadius, gradientOffset,
         foldSeamIntensity, foldSeamSharpness,
         kaleidoscopeSegments, kaleidoscopeRotation, kaleidoscopeSpin, kaleidoscopeCentreX, kaleidoscopeCentreY,
-        godRaysIntensity, godRaysDecay, godRaysLength,
+        godRaysIntensity, godRaysDecay, godRaysLength, iterationGlowIntensity,
         sphereProjectionBlend, sphereProjectionRadius,
         spaceWarpStrength, spaceWarpOriginX, spaceWarpOriginY, spaceWarpOriginZ
     ]

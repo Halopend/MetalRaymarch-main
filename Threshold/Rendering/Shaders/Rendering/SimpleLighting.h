@@ -70,6 +70,9 @@ struct AtmosphereInput {
     float time;
     float3 fogColor;
     float fogIntensity;
+    /// The march's distance evaluations over its step budget, 0...1: high
+    /// where a ray crept along a surface or grazed one and went on.
+    float steps;
 };
 
 // __CUSTOM_ATMOSPHERE_EFFECT__

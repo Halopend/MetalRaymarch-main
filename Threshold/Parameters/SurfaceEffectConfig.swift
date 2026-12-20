@@ -227,5 +227,44 @@ enum BundledAtmosphereEffects {
             FormulaParamDescriptor(index: 3, name: "Amount", default: 0.35, min: 0, max: 1, step: 0.01),
         ])
 
-    static let all = [heightFog, depthTint]
+    /// Iteration-count glow: a soft halo where rays took many steps (near and
+    /// along surfaces) and a warm tint that grows with (steps / budget)².
+    static let iterationGlow = EmbeddedFormula(
+        schemaVersion: 2, kind: .atmosphere, id: iterationGlowID, name: "Iteration Glow",
+        category: "Atmospheres",
+        formulaDescription: "Glows where rays took many steps: a soft halo hugging edges and grazed surfaces, warming as the step count climbs.",
+        functionStem: "IterationGlow",
+        metalSource: """
+        // @param 0 "Intensity" default=1.5 min=0 max=4 step=0.01
+        // @param 1 "Falloff" default=1.5 min=0.5 max=8 step=0.05
+        // @param 2 "Halo Red" default=0.45 min=0 max=1 step=0.01
+        // @param 3 "Halo Green" default=0.75 min=0 max=1 step=0.01
+        // @param 4 "Halo Blue" default=1 min=0 max=1 step=0.01
+        // @param 5 "Warm Red" default=1 min=0 max=1 step=0.01
+        // @param 6 "Warm Green" default=0.55 min=0 max=1 step=0.01
+        // @param 7 "Warm Blue" default=0.2 min=0 max=1 step=0.01
+        float3 Atmosphere_IterationGlow(AtmosphereInput input, FormulaParams fp) {
+            float s = saturate(input.steps);
+            // Halo: rises steeply only where the march crept (Falloff sharpens it).
+            float halo = pow(s, fp.params[1]);
+            // Warm tint: the classic (steps / maxSteps)².
+            float warm = s * s;
+            float3 haloColor = float3(fp.params[2], fp.params[3], fp.params[4]);
+            float3 warmColor = float3(fp.params[5], fp.params[6], fp.params[7]);
+            return input.color + fp.params[0] * (haloColor * halo + warmColor * warm * 0.6f);
+        }
+        """,
+        params: [
+            FormulaParamDescriptor(index: 0, name: "Intensity", default: 1.5, min: 0, max: 4, step: 0.01),
+            FormulaParamDescriptor(index: 1, name: "Falloff", default: 1.5, min: 0.5, max: 8, step: 0.05),
+            FormulaParamDescriptor(index: 2, name: "Halo Red", default: 0.45, min: 0, max: 1, step: 0.01),
+            FormulaParamDescriptor(index: 3, name: "Halo Green", default: 0.75, min: 0, max: 1, step: 0.01),
+            FormulaParamDescriptor(index: 4, name: "Halo Blue", default: 1, min: 0, max: 1, step: 0.01),
+            FormulaParamDescriptor(index: 5, name: "Warm Red", default: 1, min: 0, max: 1, step: 0.01),
+            FormulaParamDescriptor(index: 6, name: "Warm Green", default: 0.55, min: 0, max: 1, step: 0.01),
+            FormulaParamDescriptor(index: 7, name: "Warm Blue", default: 0.2, min: 0, max: 1, step: 0.01),
+        ])
+    static let iterationGlowID = "threshold.atmosphere.iterationGlow"
+
+    static let all = [heightFog, depthTint, iterationGlow]
 }

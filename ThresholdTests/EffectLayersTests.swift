@@ -280,7 +280,7 @@ struct AtmosphereEffectTests {
                 fractal: fractal, spaceWarp: nil, surface: BundledSurfaceEffects.simple, atmosphere: atmosphere) + """
 
             kernel void checkAtmosphere(device float4* output [[buffer(0)]], uint index [[thread_position_in_grid]]) {
-                AtmosphereInput input = { float3(0.5), float3(0, 1, -3), float3(0, -0.2, 1), 2.0f, true, 0, 0, float3(0.2), 0.3f };
+                AtmosphereInput input = { float3(0.5), float3(0, 1, -3), float3(0, -0.2, 1), 2.0f, true, 0, 0, float3(0.2), 0.3f, 0.6f };
                 FormulaParams fp = {};
                 fp.params[0] = 0.1; fp.params[1] = 1.5; fp.params[2] = 0.6; fp.params[3] = 0.35;
                 output[index] = float4(customAtmosphereEffect(input, fp), 1);

@@ -100,13 +100,17 @@ struct ParameterCatalogTests {
     }
 
     /// Routed parameters of a bundled filter act on its first layer in the
-    /// stack, so settings that exercise them carry one of each.
+    /// stack, and Iteration Glow on the scene's atmosphere, so settings that
+    /// exercise them carry one of each.
     static func settingsWithBundledLayers() -> RenderSettings {
         let settings = RenderSettings()
         settings.withPersistenceSuppressed {
             settings.filterLayers = BundledFilterEffects.routedEffects.map {
                 PostFilterLayer(filter: .custom(CustomFilterSettings(effect: $0)))
             }
+            var surface = settings.surfaceEffect
+            surface.setAtmosphere(BundledAtmosphereEffects.iterationGlow)
+            settings.surfaceEffect = surface
         }
         return settings
     }

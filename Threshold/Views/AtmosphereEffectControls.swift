@@ -66,7 +66,13 @@ struct AtmosphereEffectControls: View {
                         value: Binding(get: { config.atmosphereValue(at: parameter.index) },
                                        set: { value in update { $0.setAtmosphereValue(value, at: parameter.index) } }),
                         range: parameter.min...parameter.max, enabled: .constant(true),
-                        onChanged: {}, showToggle: false, allowsRangeOverride: false,
+                        onChanged: {
+                            // Re-anchor music on a routed parameter, as other sliders do.
+                            if current.id == BundledAtmosphereEffects.iterationGlowID, parameter.index == 0 {
+                                appModel.controlStateStore.pushEffectParam(ParameterTargetID.Effect.iterationGlowIntensity,
+                                                                           value: config.atmosphereValue(at: 0))
+                            }
+                        }, showToggle: false, allowsRangeOverride: false,
                         step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil)
                 }
             } else {

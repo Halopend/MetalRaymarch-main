@@ -1327,6 +1327,26 @@ final class RenderSettings: @unchecked Sendable {
         withLock { authored.lighting[keyPath: keyPath] = spec.clamp(value) }
     }
 
+    /// The Iteration Glow atmosphere's parameter `index`, when it is the
+    /// scene's atmosphere (else `fallback`).
+    func iterationGlowValue(_ index: Int, default fallback: Float) -> Float {
+        withLock {
+            let effect = authored.display.resolvedSurfaceEffect
+            return effect.atmosphere?.id == BundledAtmosphereEffects.iterationGlowID ? effect.atmosphereValue(at: index) : fallback
+        }
+    }
+
+    /// Modulate an Iteration Glow parameter. A uniform: no shader reselection,
+    /// no persistence, like the other `audioModulate*` setters.
+    func audioModulateIterationGlow(_ index: Int, spec: ControlSpec, _ value: Float) {
+        withLock {
+            var effect = authored.display.resolvedSurfaceEffect
+            guard effect.atmosphere?.id == BundledAtmosphereEffects.iterationGlowID else { return }
+            effect.setAtmosphereValue(spec.clamp(value), at: index)
+            authored.display.surfaceEffect = effect
+        }
+    }
+
     /// Modulate the safety-bubble inner radius. Writes the private backing value
     /// directly (no persistence) so the audio layer can drive it every frame
     /// without spamming disk, mirroring the other `audioModulate*` effects.

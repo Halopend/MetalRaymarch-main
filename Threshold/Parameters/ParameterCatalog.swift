@@ -380,6 +380,15 @@ enum ParameterCatalog {
             ui: UIBinding.cached({ \.lighting.godRaysLength },
                 commit: { $0.commitFilterLayers() })),
 
+        routedDescriptor(
+            ControlCatalog.iterationGlowIntensity,
+            placement: .presented(route: .look(.atmosphere), section: "Atmosphere", order: 10, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding(
+                read: { $0.renderSettings?.iterationGlowValue(0, default: ControlCatalog.iterationGlowIntensity.defaultValue) ?? ControlCatalog.iterationGlowIntensity.defaultValue },
+                write: { cache, value in cache.setIterationGlowIntensity(value) },
+                persists: true)),
+
         // MARK: Space transforms (cross-fractal)
 
         routedDescriptor(

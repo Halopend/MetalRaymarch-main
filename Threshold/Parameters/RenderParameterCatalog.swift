@@ -239,6 +239,13 @@ enum RenderParameterCatalog {
                 sceneValue: \SceneState.lighting.godRaysLength)),
 
         RenderParameterDescriptor(
+            spec: ControlCatalog.iterationGlowIntensity,
+            music: MusicFacet(category: .light, defaultSource: .beat, defaultResponseCurve: .pulse, hasFlashingRisk: true),
+            settings: SettingsBinding(
+                read: { $0.iterationGlowValue(0, default: ControlCatalog.iterationGlowIntensity.defaultValue) },
+                write: { settings, value in settings.audioModulateIterationGlow(0, spec: ControlCatalog.iterationGlowIntensity, value) })),
+
+        RenderParameterDescriptor(
             spec: ControlCatalog.sphereProjectionBlend,
             music: MusicFacet(category: .geometry, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(

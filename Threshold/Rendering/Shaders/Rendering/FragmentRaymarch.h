@@ -313,7 +313,8 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         AtmosphereInput atmosphere = {
             float3(col), marchOrigin, marchDir, edgeAA ? sceneResult.edgeT : ret.x,
             ret.x < kRayMissThreshold || edgeAA, float(glow), uniforms.time,
-            fogParams.color.xyz, fogParams.fog.x };
+            fogParams.color.xyz, fogParams.fog.x,
+            saturate(float(max(sceneResult.steps, 0)) / float(max(maxSteps, 1))) };
         col = half3(max(customAtmosphereEffect(atmosphere, SCENE_PARAM(uniforms, atmosphereEffect).parameters), float3(0.0f)));
     }
     col = clampColor(col);

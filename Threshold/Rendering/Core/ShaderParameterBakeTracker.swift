@@ -262,6 +262,7 @@ private extension ShaderParameterDrivers {
             case ParameterTargetID.Effect.gradientOffset: exclude(\.colorScheme.gradientOffset)
             case ParameterTargetID.Effect.foldSeamIntensity: exclude(\.foldSeams.intensity)
             case ParameterTargetID.Effect.foldSeamSharpness: exclude(\.foldSeams.sharpness)
+            case ParameterTargetID.Effect.iterationGlowIntensity: exclude(\.atmosphereEffect.parameters.params.0)
             case ParameterTargetID.Space.sphereProjectionBlend: exclude(\.sphereProjectionBlend)
             case ParameterTargetID.Space.sphereProjectionRadius: exclude(\.sphereProjectionRadius)
             case ParameterTargetID.Space.spaceWarpStrength: exclude(\.spaceWarpStrength)

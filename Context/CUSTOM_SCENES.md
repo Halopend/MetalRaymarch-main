@@ -467,7 +467,9 @@ float3 Atmosphere_Haze(AtmosphereInput input, FormulaParams fp) {
 `AtmosphereInput` holds the pixel's `color` (after fog and glow), the ray's
 `rayOrigin` and `rayDirection` in model space, `distance` to the hit (or the
 miss distance), `hit`, the march's `glow`, `time`, and the scene's
-`fogColor` and `fogIntensity`. It compiles into the scene's shader beside the
+`fogColor` and `fogIntensity`, and `steps`, the march's distance
+evaluations over its step budget (0...1, high where rays crept along or
+grazed a surface). It compiles into the scene's shader beside the
 surface effect (`SurfaceEffectConfig.atmosphere`), with its own sixteen
 parameter slots (`Uniforms.atmosphereEffect`); parameter edits need no
 recompile. Scene functions drawn by the tiled raymarcher don't run it.

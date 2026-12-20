@@ -886,6 +886,17 @@ final class ControlStateStore {
         }
     }
 
+    /// The Iteration Glow atmosphere's Intensity (a uniform; no recompile).
+    func setIterationGlowIntensity(_ value: Float) {
+        guard let settings else { return }
+        var effect = settings.surfaceEffect
+        guard effect.atmosphere?.id == BundledAtmosphereEffects.iterationGlowID else { return }
+        effect.setAtmosphereValue(ControlCatalog.iterationGlowIntensity.clamp(value), at: 0)
+        settings.surfaceEffect = effect
+        display.surfaceEffect = effect
+        pushEffectParam(ParameterTargetID.Effect.iterationGlowIntensity, value: effect.atmosphereValue(at: 0))
+    }
+
     func commitFoldSeamEffect() {
         lighting.foldSeamEffect.normalize()
         push(\.foldSeamEffect, value: lighting.foldSeamEffect)

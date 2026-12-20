@@ -25,6 +25,7 @@ enum ParameterTargetID {
         static let godRaysIntensity = "effect.godRaysIntensity"
         static let godRaysDecay = "effect.godRaysDecay"
         static let godRaysLength = "effect.godRaysLength"
+        static let iterationGlowIntensity = "effect.iterationGlowIntensity"
     }
 
     /// Space-transform scalars (cross-fractal). Routed like core/effect params so
