@@ -10,7 +10,7 @@
 //  Found: https://github.com/buddhi1980/mandelbulber2/blob/master/mandelbulber2/formula/definition/fractal_pseudo_kleinian.cpp
 //
 //  params[0-2]=Mins.xyz, [3]=SphFold, [4-6]=Maxs.xyz, [7]=CrossR,
-//  params[8]=ColorOfs, [9]=ColorScale
+//  params[8]=ColorOfs, [9]=ColorScale (legacy), [14]=Hole Guard (0/1)
 //
 //
 //  Optimizations:
@@ -46,8 +46,16 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
     // With reversed limits the fold can jump between separated centres.
     // The terminal cylinder alone then overstates clearance near an earlier
     // inversion. Track its approach in input units, before applying k.
-    const bool guardFolds = any(mins > maxs) && sphFold > 0.0f;
-    float nearestFold = 1e20f;
+    // The closest approach is min over folds of |q| / w. It is kept squared,
+    // as r2 · (1/w)², with 1/w updated by 1/k = min(r2 / sphFold, 1), so each
+    // fold costs multiplies only; one sqrt at the end (same value as taking
+    // sqrt(r2) / w per fold; 1/w stays finite as long as w does).
+    // Per scene (Hole Guard, params[14]): off unless a scene turns it on, so
+    // the baked pipeline of every other scene drops the guard entirely.
+    const bool guardFolds = fp.params[14] > 0.5f && any(mins > maxs) && sphFold > 0.0f;
+    const float invSphFold = guardFolds ? 1.0f / sphFold : 0.0f;
+    float invW = 1.0f;
+    float nearestFold2 = 1e20f;
 
     float trap = 1e20f;
     int trapIter = 0;
@@ -64,7 +72,10 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
 
             // Sphere fold
             float r2 = dot(q.xyz, q.xyz);
-            if (guardFolds) nearestFold = min(nearestFold, sqrt(r2) / q.w);
+            if (guardFolds) {
+                nearestFold2 = min(nearestFold2, (r2 * invW) * invW);
+                invW *= min(max(r2, 1e-6f) * invSphFold, 1.0f);
+            }
             float k = max(sphFold / max(r2, 1e-6f), 1.0f);
             q *= k;
 
@@ -83,7 +94,10 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
             q.xyz = fma(clamp(q.xyz, mins, maxs), float3(2.0f), -q.xyz);
 
             float r2 = dot(q.xyz, q.xyz);
-            if (guardFolds) nearestFold = min(nearestFold, sqrt(r2) / q.w);
+            if (guardFolds) {
+                nearestFold2 = min(nearestFold2, (r2 * invW) * invW);
+                invW *= min(max(r2, 1e-6f) * invSphFold, 1.0f);
+            }
             float k = max(sphFold / max(r2, 1e-6f), 1.0f);
             q *= k;
 
@@ -111,7 +125,7 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
     orbit.finalP = q.xyz;
     orbit.iterationsUsed = i;
 
-    return guardFolds ? min(de, kKleinianFoldStepFactor * nearestFold) : de;
+    return guardFolds ? min(de, kKleinianFoldStepFactor * sqrt(nearestFold2)) : de;
 }
 
 // ---------------------------------------------------------------------------
@@ -128,15 +142,26 @@ FORCE_INLINE float DE_Kleinian_Dist(float3 pos, FormulaParams fp, float3x3 rot, 
     // With reversed limits the fold can jump between separated centres.
     // The terminal cylinder alone then overstates clearance near an earlier
     // inversion. Track its approach in input units, before applying k.
-    const bool guardFolds = any(mins > maxs) && sphFold > 0.0f;
-    float nearestFold = 1e20f;
+    // The closest approach is min over folds of |q| / w. It is kept squared,
+    // as r2 · (1/w)², with 1/w updated by 1/k = min(r2 / sphFold, 1), so each
+    // fold costs multiplies only; one sqrt at the end (same value as taking
+    // sqrt(r2) / w per fold; 1/w stays finite as long as w does).
+    // Per scene (Hole Guard, params[14]): off unless a scene turns it on, so
+    // the baked pipeline of every other scene drops the guard entirely.
+    const bool guardFolds = fp.params[14] > 0.5f && any(mins > maxs) && sphFold > 0.0f;
+    const float invSphFold = guardFolds ? 1.0f / sphFold : 0.0f;
+    float invW = 1.0f;
+    float nearestFold2 = 1e20f;
 
     if (hasRotation) {
         for (int i = 0; i < iterations; ++i) {
             q.xyz = rot * q.xyz;
             q.xyz = fma(clamp(q.xyz, mins, maxs), float3(2.0f), -q.xyz);
             float r2 = dot(q.xyz, q.xyz);
-            if (guardFolds) nearestFold = min(nearestFold, sqrt(r2) / q.w);
+            if (guardFolds) {
+                nearestFold2 = min(nearestFold2, (r2 * invW) * invW);
+                invW *= min(max(r2, 1e-6f) * invSphFold, 1.0f);
+            }
             float k = max(sphFold / max(r2, 1e-6f), 1.0f);
             q *= k;
         }
@@ -144,7 +169,10 @@ FORCE_INLINE float DE_Kleinian_Dist(float3 pos, FormulaParams fp, float3x3 rot, 
         for (int i = 0; i < iterations; ++i) {
             q.xyz = fma(clamp(q.xyz, mins, maxs), float3(2.0f), -q.xyz);
             float r2 = dot(q.xyz, q.xyz);
-            if (guardFolds) nearestFold = min(nearestFold, sqrt(r2) / q.w);
+            if (guardFolds) {
+                nearestFold2 = min(nearestFold2, (r2 * invW) * invW);
+                invW *= min(max(r2, 1e-6f) * invSphFold, 1.0f);
+            }
             float k = max(sphFold / max(r2, 1e-6f), 1.0f);
             q *= k;
         }
@@ -155,7 +183,7 @@ FORCE_INLINE float DE_Kleinian_Dist(float3 pos, FormulaParams fp, float3x3 rot, 
     float invLen = rsqrt(max(fma(q.z, q.z, rxy2), 1e-12f));
     float invScale = 1.0f / max(q.w, 1e-6f);
     float de = 0.7f * max(rxy - crossR, rxy * q.z * invLen) * invScale;
-    return guardFolds ? min(de, kKleinianFoldStepFactor * nearestFold) : de;
+    return guardFolds ? min(de, kKleinianFoldStepFactor * sqrt(nearestFold2)) : de;
 }
 
 #endif /* DE_Kleinian_h */

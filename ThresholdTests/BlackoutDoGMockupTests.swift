@@ -228,9 +228,14 @@ struct BlackoutDoGMockupTests {
             output.getBytes($0.baseAddress!, bytesPerRow: image.width * 8,
                             from: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0)
         }
-        return Image(width: image.width, height: image.height, pixels: (0..<image.pixels.count).map {
-            SIMD3(Float(readback[$0 * 4]), Float(readback[$0 * 4 + 1]), Float(readback[$0 * 4 + 2]))
-        })
+        let pixels: [SIMD3<Float>] = (0..<image.pixels.count).map { (index: Int) -> SIMD3<Float> in
+            let offset = index * 4
+            let r = Float(readback[offset])
+            let g = Float(readback[offset + 1])
+            let b = Float(readback[offset + 2])
+            return SIMD3<Float>(r, g, b)
+        }
+        return Image(width: image.width, height: image.height, pixels: pixels)
     }
 
     // MARK: - Output

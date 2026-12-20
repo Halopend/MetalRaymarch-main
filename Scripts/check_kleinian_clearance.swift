@@ -16,6 +16,7 @@ kernel void sampleRing(device float2 *out [[buffer(0)]], uint i [[thread_positio
     FormulaParams fp = {{-0.039576516f, -0.06265694f, -0.20706588f, 0.69f,
                          -1.0201464f, -0.95993775f, 1.0054224f, 0.84f}};
     // An identity matrix exercises the rotation branch at the same two points.
+    fp.params[14] = 1.0f;  // Hole Guard on, as in A Space Ring Odyssey
     fp.params[15] = float(i / 2);
     float3 p = float3(-2.619661f + float(i % 2)*0.7f, -1.7233387f, -0.39739055f);
     OrbitData orbit;

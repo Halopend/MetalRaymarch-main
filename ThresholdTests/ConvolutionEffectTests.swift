@@ -119,17 +119,20 @@ struct ConvolutionEffectTests {
         #expect(MemoryLayout<ConvolutionTapParams>.stride == 44)
     }
 
-    @Test("Scenes saved before the new fields load with Smoothing at its maximum, and unused fields are not written")
+    @Test("Scenes saved before the new fields keep Smoothing at 0, and unused fields are not written")
     func codable() throws {
         let old = #"{"enabled":true,"kernelSize":3,"kernelText":"0 -1 0\n-1 5 -1\n0 -1 0","strength":0.8}"#
         let decoded = try JSONDecoder().decode(ConvolutionEffect.self, from: Data(old.utf8))
-        var expected = ConvolutionEffect.sharpen
-        expected.smoothing = ConvolutionEffect.defaultSmoothing
-        #expect(decoded == expected && decoded.smoothing == 1)
+        #expect(decoded == ConvolutionEffect.sharpen && decoded.smoothing == 0)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let written = String(decoding: try encoder.encode(decoded), as: UTF8.self)
-        #expect(written.contains(#""smoothing":1"#))
+        #expect(written.contains(#""smoothing":0"#))
+        // A saved Smoothing is kept.
+        let saved = #"{"enabled":true,"kernelSize":3,"kernelText":"0 -1 0\n-1 5 -1\n0 -1 0","strength":0.8,"smoothing":1}"#
+        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(saved.utf8)).smoothing == 1)
+        // A new effect still starts at the maximum.
+        #expect(ConvolutionEffect.off.smoothing == ConvolutionEffect.defaultSmoothing)
         #expect(!written.contains("symmetric") && !written.contains("combine") && !written.contains("dogSize"))
         // A Smoothing of 0 is written, so it is not read back as the maximum.
         var none = decoded
@@ -595,13 +598,11 @@ extension ConvolutionEffectTests {
         let untouched = #"{"enabled":false,"kernelSize":3,"kernelText":"0 -1 0\n-1 5 -1\n0 -1 0","strength":0}"#
         #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(untouched.utf8)) == .off)
         let used = #"{"enabled":true,"kernelSize":3,"kernelText":"0 -1 0\n-1 5 -1\n0 -1 0","strength":0.8}"#
-        var usedExpected = ConvolutionEffect.sharpen
-        usedExpected.smoothing = ConvolutionEffect.defaultSmoothing
-        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(used.utf8)) == usedExpected)
+        #expect(try JSONDecoder().decode(ConvolutionEffect.self, from: Data(used.utf8)) == ConvolutionEffect.sharpen)
         let edited = #"{"enabled":false,"kernelSize":3,"kernelText":"0 1 0\n1 1 1\n0 1 0","strength":0}"#
         let kept = try JSONDecoder().decode(ConvolutionEffect.self, from: Data(edited.utf8))
-        // No saved Smoothing: the maximum.
-        #expect(kept.kernelSize == 3 && kept.smoothing == 1 && kept.antiAliasing == 0)
+        // No saved Smoothing: 0, as it was saved.
+        #expect(kept.kernelSize == 3 && kept.smoothing == 0 && kept.antiAliasing == 0)
     }
 
     @Test("A preset keeps its shape when the size changes")

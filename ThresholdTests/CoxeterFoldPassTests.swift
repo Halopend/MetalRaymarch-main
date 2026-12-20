@@ -39,7 +39,11 @@ struct CoxeterFoldPassTests {
 
     private var sphericalGroups: [(Int, Int)] {
         (2...8).flatMap { p in (2...8).map { q in (p, q) } }
-            .filter { 1 / Float($0.0) + 1 / Float($0.1) > 0.5 + 1e-4 }
+            .filter { (group: (Int, Int)) -> Bool in
+                let inverseP: Float = 1 / Float(group.0)
+                let inverseQ: Float = 1 / Float(group.1)
+                return inverseP + inverseQ > 0.5 + 1e-4
+            }
     }
 
     @Test func fixedCountReachesTheChamberForEveryGroup() {
