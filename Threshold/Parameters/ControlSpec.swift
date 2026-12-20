@@ -232,6 +232,27 @@ enum ControlCatalog {
         range: 0.0...1.0,
         defaultValue: 0.5)
 
+    static let godRaysIntensity = ControlSpec(
+        id: ParameterTargetID.Effect.godRaysIntensity,
+        name: "God Rays Intensity",
+        icon: "sun.max.fill",
+        range: 0.0...3.0,
+        defaultValue: 0.8)
+
+    static let godRaysDecay = ControlSpec(
+        id: ParameterTargetID.Effect.godRaysDecay,
+        name: "God Rays Decay",
+        icon: "chart.line.downtrend.xyaxis",
+        range: 0.85...1.0,
+        defaultValue: 0.95)
+
+    static let godRaysLength = ControlSpec(
+        id: ParameterTargetID.Effect.godRaysLength,
+        name: "God Rays Length",
+        icon: "line.diagonal.arrow",
+        range: 0.1...1.0,
+        defaultValue: 0.85)
+
     // MARK: Space transforms
     //
     // Cross-fractal sphere-projection blend + radius. Canonical (in `allSpecs`) so
@@ -590,6 +611,7 @@ enum ControlCatalog {
         glow, fog, bloom, hueSpeed, saturation, safetyBubbleRadius, gradientOffset,
         foldSeamIntensity, foldSeamSharpness,
         kaleidoscopeSegments, kaleidoscopeRotation, kaleidoscopeSpin, kaleidoscopeCentreX, kaleidoscopeCentreY,
+        godRaysIntensity, godRaysDecay, godRaysLength,
         sphereProjectionBlend, sphereProjectionRadius,
         spaceWarpStrength, spaceWarpOriginX, spaceWarpOriginY, spaceWarpOriginZ
     ]

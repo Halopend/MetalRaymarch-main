@@ -879,6 +879,11 @@ final class ControlStateStore {
             pushEffectParam(ParameterTargetID.Effect.kaleidoscopeCentreX, value: lighting.kaleidoscopeCentreX)
             pushEffectParam(ParameterTargetID.Effect.kaleidoscopeCentreY, value: lighting.kaleidoscopeCentreY)
         }
+        if lighting.bundledFilterLayerIndex(id: LightingConfig.godRaysEffectID) != nil {
+            pushEffectParam(ParameterTargetID.Effect.godRaysIntensity, value: lighting.godRaysIntensity)
+            pushEffectParam(ParameterTargetID.Effect.godRaysDecay, value: lighting.godRaysDecay)
+            pushEffectParam(ParameterTargetID.Effect.godRaysLength, value: lighting.godRaysLength)
+        }
     }
 
     func commitFoldSeamEffect() {

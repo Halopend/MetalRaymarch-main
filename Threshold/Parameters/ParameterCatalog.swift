@@ -359,6 +359,27 @@ enum ParameterCatalog {
             ui: UIBinding.cached({ \.lighting.kaleidoscopeCentreY },
                 commit: { $0.commitFilterLayers() })),
 
+        routedDescriptor(
+            ControlCatalog.godRaysIntensity,
+            placement: .presented(route: .look(.grading), section: "God Rays", order: 0, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.godRaysIntensity },
+                commit: { $0.commitFilterLayers() })),
+
+        routedDescriptor(
+            ControlCatalog.godRaysDecay,
+            placement: .presented(route: .look(.grading), section: "God Rays", order: 1, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.godRaysDecay },
+                commit: { $0.commitFilterLayers() })),
+
+        routedDescriptor(
+            ControlCatalog.godRaysLength,
+            placement: .presented(route: .look(.grading), section: "God Rays", order: 2, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.godRaysLength },
+                commit: { $0.commitFilterLayers() })),
+
         // MARK: Space transforms (cross-fractal)
 
         routedDescriptor(

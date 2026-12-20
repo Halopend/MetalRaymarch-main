@@ -215,6 +215,30 @@ enum RenderParameterCatalog {
                 sceneValue: \SceneState.lighting.kaleidoscopeCentreY)),
 
         RenderParameterDescriptor(
+            spec: ControlCatalog.godRaysIntensity,
+            music: MusicFacet(category: .light, defaultSource: .beat, defaultResponseCurve: .pulse, hasFlashingRisk: true),
+            settings: SettingsBinding(
+                read: { $0.godRaysIntensity },
+                write: { settings, value in settings.audioModulateLighting(\.godRaysIntensity, spec: ControlCatalog.godRaysIntensity, value) },
+                sceneValue: \SceneState.lighting.godRaysIntensity)),
+
+        RenderParameterDescriptor(
+            spec: ControlCatalog.godRaysDecay,
+            music: MusicFacet(category: .light, defaultSource: .mid, defaultResponseCurve: .drift, hasFlashingRisk: false),
+            settings: SettingsBinding(
+                read: { $0.godRaysDecay },
+                write: { settings, value in settings.audioModulateLighting(\.godRaysDecay, spec: ControlCatalog.godRaysDecay, value) },
+                sceneValue: \SceneState.lighting.godRaysDecay)),
+
+        RenderParameterDescriptor(
+            spec: ControlCatalog.godRaysLength,
+            music: MusicFacet(category: .light, defaultSource: .bass, defaultResponseCurve: .drift, hasFlashingRisk: false),
+            settings: SettingsBinding(
+                read: { $0.godRaysLength },
+                write: { settings, value in settings.audioModulateLighting(\.godRaysLength, spec: ControlCatalog.godRaysLength, value) },
+                sceneValue: \SceneState.lighting.godRaysLength)),
+
+        RenderParameterDescriptor(
             spec: ControlCatalog.sphereProjectionBlend,
             music: MusicFacet(category: .geometry, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(

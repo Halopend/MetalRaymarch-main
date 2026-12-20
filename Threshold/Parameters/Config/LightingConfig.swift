@@ -167,6 +167,7 @@ struct LightingConfig: Codable, Equatable, Sendable {
 /// so Quick Look (which has no filter pipelines) compiles this too.
 extension LightingConfig {
     static let kaleidoscopeEffectID = "threshold.filter.kaleidoscope"
+    static let godRaysEffectID = "threshold.filter.godRays"
     /// Centre X and Centre Y, which Reset Centre puts back to the middle.
     static let kaleidoscopeCentreIndices = [3, 4]
 
@@ -204,5 +205,17 @@ extension LightingConfig {
     var kaleidoscopeCentreY: Float {
         get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 4, default: 0.5) }
         set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 4, newValue) }
+    }
+    var godRaysIntensity: Float {
+        get { bundledFilterValue(id: Self.godRaysEffectID, 0, default: 0.8) }
+        set { setBundledFilterValue(id: Self.godRaysEffectID, 0, newValue) }
+    }
+    var godRaysDecay: Float {
+        get { bundledFilterValue(id: Self.godRaysEffectID, 1, default: 0.95) }
+        set { setBundledFilterValue(id: Self.godRaysEffectID, 1, newValue) }
+    }
+    var godRaysLength: Float {
+        get { bundledFilterValue(id: Self.godRaysEffectID, 2, default: 0.85) }
+        set { setBundledFilterValue(id: Self.godRaysEffectID, 2, newValue) }
     }
 }

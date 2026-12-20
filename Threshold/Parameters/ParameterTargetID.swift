@@ -22,6 +22,9 @@ enum ParameterTargetID {
         static let kaleidoscopeSpin = "effect.kaleidoscopeSpin"
         static let kaleidoscopeCentreX = "effect.kaleidoscopeCentreX"
         static let kaleidoscopeCentreY = "effect.kaleidoscopeCentreY"
+        static let godRaysIntensity = "effect.godRaysIntensity"
+        static let godRaysDecay = "effect.godRaysDecay"
+        static let godRaysLength = "effect.godRaysLength"
     }
 
     /// Space-transform scalars (cross-fractal). Routed like core/effect params so

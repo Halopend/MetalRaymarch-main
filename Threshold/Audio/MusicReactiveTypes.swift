@@ -195,11 +195,15 @@ enum MusicReactiveTarget: String, CaseIterable, Codable, Sendable {
     case kaleidoscopeSpin
     case kaleidoscopeCentreX
     case kaleidoscopeCentreY
+    case godRaysIntensity
+    case godRaysDecay
+    case godRaysLength
 
     static let effectLayerCases: [MusicReactiveTarget] = [
         .foldSeamIntensity, .foldSeamSharpness,
         .kaleidoscopeSegments, .kaleidoscopeRotation, .kaleidoscopeSpin,
         .kaleidoscopeCentreX, .kaleidoscopeCentreY,
+        .godRaysIntensity, .godRaysDecay, .godRaysLength,
     ]
 
     // Universal space-transform params — cross-fractal sphere projection.
@@ -460,6 +464,9 @@ enum MusicReactiveTarget: String, CaseIterable, Codable, Sendable {
         case .kaleidoscopeSpin: return ParameterTargetID.Effect.kaleidoscopeSpin
         case .kaleidoscopeCentreX: return ParameterTargetID.Effect.kaleidoscopeCentreX
         case .kaleidoscopeCentreY: return ParameterTargetID.Effect.kaleidoscopeCentreY
+        case .godRaysIntensity: return ParameterTargetID.Effect.godRaysIntensity
+        case .godRaysDecay: return ParameterTargetID.Effect.godRaysDecay
+        case .godRaysLength: return ParameterTargetID.Effect.godRaysLength
         case .sphereProjectionBlend: return ParameterTargetID.Space.sphereProjectionBlend
         case .sphereProjectionRadius: return ParameterTargetID.Space.sphereProjectionRadius
         case .formulaParam0, .formulaParam1, .formulaParam2, .formulaParam3,

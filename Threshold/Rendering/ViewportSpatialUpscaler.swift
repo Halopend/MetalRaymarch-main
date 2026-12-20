@@ -277,7 +277,8 @@ final class ViewportSpatialUpscaler: @unchecked Sendable {
                                     label: "Mac Upscale Input"),
             let depth = makeTexture(width: key.inW, height: key.inH,
                                     format: depthFormat,
-                                    usage: [.renderTarget],
+                                    // Readable for a God Rays layer's sky mask.
+                                    usage: [.renderTarget, .shaderRead],
                                     label: "Mac Upscale Depth"),
             let output = makeTexture(width: key.outW, height: key.outH,
                                      format: colorFormat,
