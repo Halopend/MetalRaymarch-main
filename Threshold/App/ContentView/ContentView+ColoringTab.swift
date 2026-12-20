@@ -262,7 +262,62 @@ extension ContentView {
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(0.06)))
+
+            foldSeamControls
         }
+    }
+
+    /// Glowing fold seams: the switch picks the shader variant; the sliders
+    /// are uniforms, so dragging them never recompiles.
+    private var foldSeamControls: some View {
+        let seams = cache.lighting.foldSeamEffect
+        return VStack(spacing: 4) {
+            EffectSliderRow(
+                icon: "sparkles", label: "Fold Seams",
+                value: foldSeamBinding(\.intensity),
+                range: FoldSeamEffect.intensityRange,
+                enabled: Binding(get: { cache.lighting.foldSeamEffect.enabled },
+                                 set: { cache.lighting.foldSeamEffect.enabled = $0 }),
+                onChanged: { cache.commitFoldSeamEffect() },
+                pairedColor: Binding(get: { cache.lighting.foldSeamEffect.color },
+                                     set: { cache.lighting.foldSeamEffect.color = $0 }),
+                allowsRangeOverride: false
+            )
+            .help("Glow along the creases the first fold iterations leave in the surface.")
+            if seams.enabled {
+                Divider().padding(.leading, 159)
+                EffectSliderRow(
+                    icon: "scope", label: "Seam Sharpness",
+                    value: foldSeamBinding(\.sharpness),
+                    range: FoldSeamEffect.sharpnessRange,
+                    enabled: .constant(true),
+                    onChanged: { cache.commitFoldSeamEffect() },
+                    showToggle: false,
+                    valueFormat: { String(Int($0.rounded())) },
+                    allowsRangeOverride: false
+                )
+                Divider().padding(.leading, 159)
+                EffectSliderRow(
+                    icon: "square.stack.3d.down.right", label: "Seam Depth",
+                    value: Binding(get: { Float(cache.lighting.foldSeamEffect.depth) },
+                                   set: { cache.lighting.foldSeamEffect.depth = Int($0.rounded()) }),
+                    range: Float(FoldSeamEffect.depthRange.lowerBound)...Float(FoldSeamEffect.depthRange.upperBound),
+                    enabled: .constant(true),
+                    onChanged: { cache.commitFoldSeamEffect() },
+                    showToggle: false,
+                    valueFormat: { String(Int($0.rounded())) },
+                    allowsRangeOverride: false, step: 1
+                )
+                .help("How many fold iterations leave a seam. Deeper iterations add finer seams.")
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.06)))
+    }
+
+    private func foldSeamBinding(_ key: WritableKeyPath<FoldSeamEffect, Float>) -> Binding<Float> {
+        Binding(get: { cache.lighting.foldSeamEffect[keyPath: key] },
+                set: { cache.lighting.foldSeamEffect[keyPath: key] = $0 })
     }
 
     private func mappingModeIcon(_ mode: ColorMappingMode) -> String {
@@ -354,6 +409,7 @@ extension ContentView {
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(Array(layers.enumerated()), id: \.element.id) { index, layer in
                 filterLayerCard(layer, index: index, count: layers.count)
+                    .modifier(filterLayerReorderSlot(key: layer.id))
             }
         }
         .environment(\.sliderSensitivityEnabled, false)
@@ -485,6 +541,15 @@ extension ContentView {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .accessibilityLabel("Layer Actions")
+                // Order number over the drag handle, on the trailing edge,
+                // as on the transformation stack's cards.
+                VStack(spacing: 2) {
+                    Text("\(index + 1)")
+                        .font(.caption2.monospacedDigit().weight(.bold))
+                        .foregroundStyle(.secondary)
+                    filterLayerReorderHandle(layer)
+                }
+                .padding(.leading, 4)
             }
             if expanded {
                 Group {
@@ -507,6 +572,96 @@ extension ContentView {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(layer.isActive ? 0.10 : 0.04)))
         .opacity(layer.isVisible ? 1 : 0.6)
+    }
+
+    // MARK: Drag to reorder (the same drag source, gap and drop delegate as the
+    // transformation stack). Move Up / Move Down stay in the layer menu.
+
+    private var filterLayerReorderAnimation: Animation {
+        .spring(response: 0.3, dampingFraction: 0.86)
+    }
+
+    private func filterLayerReorderHandle(_ layer: PostFilterLayer) -> some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            #if os(macOS)
+            .frame(minWidth: 22, minHeight: 22)
+            #else
+            .frame(minWidth: 44, minHeight: 44)
+            #endif
+            .contentShape(Rectangle())
+            .overlay {
+                ReorderDragSource(
+                    payload: FilterLayerReorderState.payload(for: layer.id),
+                    preview: ReorderDragPreview(subject: layer.displayName),
+                    onBegin: { filterLayerReorder.dragged = layer.id },
+                    onEnd: {
+                        withAnimation(filterLayerReorderAnimation) {
+                            filterLayerReorder.hoverOwner = nil
+                            filterLayerReorder.gap = nil
+                        }
+                    })
+            }
+            .help("Drag to reorder")
+            // Move Up / Move Down in the layer menu stay reachable by keyboard and VoiceOver.
+            .accessibilityHidden(true)
+    }
+
+    private func filterLayerGap(dragging id: UUID, over key: UUID) -> ReorderGap? {
+        let layers = cache.lighting.filterLayers
+        guard layers.movingLayer(id, onto: key) != nil,
+              let source = layers.firstIndex(where: { $0.id == id }),
+              let target = layers.firstIndex(where: { $0.id == key }) else { return nil }
+        return ReorderGap(key: key, edge: source < target ? .bottom : .top)
+    }
+
+    private func filterLayerReorderSlot(key: UUID) -> ReorderSlot {
+        let state = filterLayerReorder
+        return ReorderSlot(
+            key: key,
+            gap: state.gap,
+            gapHeight: state.gapHeight,
+            isDragSource: state.dragged == key && state.gap != nil,
+            onHeight: { height in
+                if abs((filterLayerReorder.heights[key] ?? 0) - height) > 0.5 {
+                    filterLayerReorder.heights[key] = height
+                }
+            },
+            delegate: ReorderDropDelegate(
+                isValid: {
+                    guard let dragged = filterLayerReorder.dragged else { return false }
+                    return filterLayerGap(dragging: dragged, over: key) != nil
+                },
+                onEnter: {
+                    guard let dragged = filterLayerReorder.dragged else { return }
+                    let gap = filterLayerGap(dragging: dragged, over: key)
+                    let height = filterLayerReorder.heights[dragged] ?? 56
+                    withAnimation(filterLayerReorderAnimation) {
+                        filterLayerReorder.hoverOwner = key
+                        filterLayerReorder.gapHeight = min(max(height, 40), 140)
+                        filterLayerReorder.gap = gap
+                    }
+                },
+                onExit: {
+                    guard filterLayerReorder.hoverOwner == key else { return }
+                    withAnimation(filterLayerReorderAnimation) {
+                        filterLayerReorder.hoverOwner = nil
+                        filterLayerReorder.gap = nil
+                    }
+                },
+                onPerform: {
+                    guard let dragged = filterLayerReorder.dragged,
+                          let moved = cache.lighting.filterLayers.movingLayer(dragged, onto: key) else { return false }
+                    // The moved card takes the gap's place in the same frame.
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        editFilterLayers { $0 = moved }
+                        filterLayerReorder = FilterLayerReorderState()
+                    }
+                    return true
+                }))
     }
 
     private func filterLayerSummary(_ layer: PostFilterLayer) -> String {
@@ -575,6 +730,15 @@ extension ContentView {
                     step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil
                 )
             }
+        }
+        if settings.effect.id == LightingConfig.kaleidoscopeEffectID {
+            Button("Reset Centre", systemImage: "scope") {
+                stageCustomFilter(id) { $0.resetValues(at: LightingConfig.kaleidoscopeCentreIndices) }
+                cache.commitFilterLayers()
+            }
+            .controlSize(.small)
+            .disabled(settings.isAtDefault(LightingConfig.kaleidoscopeCentreIndices))
+            .help("Move the kaleidoscope's centre back to the middle of the image.")
         }
         #if os(macOS) || os(iOS)
         Button("Edit in Studio…", systemImage: "pencil") { openFilterStudio(settings.effect) }
@@ -938,4 +1102,17 @@ private struct ConvolutionKernelPreview: View {
             }
         }
     }
+}
+
+/// Where a Post Processing layer drag stands: the dragged layer, the gap it
+/// would land in, which card reported the hover, and card heights to size the gap.
+struct FilterLayerReorderState {
+    var dragged: UUID?
+    var gap: ReorderGap?
+    var hoverOwner: UUID?
+    var gapHeight: CGFloat = 56
+    var heights: [UUID: CGFloat] = [:]
+
+    private static let prefix = "threshold.filter.layer:"
+    static func payload(for id: UUID) -> String { prefix + id.uuidString }
 }

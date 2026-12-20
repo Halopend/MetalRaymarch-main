@@ -1319,6 +1319,34 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
+    /// Modulate a routed lighting scalar (fold seams, a bundled filter layer's
+    /// parameter). Writes the backing value directly (no persistence), like the
+    /// other `audioModulate*` setters.
+    func audioModulateLighting(_ keyPath: WritableKeyPath<LightingConfig, Float> & Sendable,
+                               spec: ControlSpec, _ value: Float) {
+        withLock { authored.lighting[keyPath: keyPath] = spec.clamp(value) }
+    }
+
+    /// The Iteration Glow atmosphere's parameter `index`, when it is the
+    /// scene's atmosphere (else `fallback`).
+    func iterationGlowValue(_ index: Int, default fallback: Float) -> Float {
+        withLock {
+            let effect = authored.display.resolvedSurfaceEffect
+            return effect.atmosphere?.id == BundledAtmosphereEffects.iterationGlowID ? effect.atmosphereValue(at: index) : fallback
+        }
+    }
+
+    /// Modulate an Iteration Glow parameter. A uniform: no shader reselection,
+    /// no persistence, like the other `audioModulate*` setters.
+    func audioModulateIterationGlow(_ index: Int, spec: ControlSpec, _ value: Float) {
+        withLock {
+            var effect = authored.display.resolvedSurfaceEffect
+            guard effect.atmosphere?.id == BundledAtmosphereEffects.iterationGlowID else { return }
+            effect.setAtmosphereValue(spec.clamp(value), at: index)
+            authored.display.surfaceEffect = effect
+        }
+    }
+
     /// Modulate the safety-bubble inner radius. Writes the private backing value
     /// directly (no persistence) so the audio layer can drive it every frame
     /// without spamming disk, mirroring the other `audioModulate*` effects.
@@ -2776,11 +2804,11 @@ final class RenderSettings: @unchecked Sendable {
             glowIntensity: modulatedLocked(.glow, authored.lighting.glowEffect.intensity),
             bloomEnabled: authored.lighting.bloomEffect.enabled ? 1 : 0,
             bloomStrength: modulatedLocked(.bloom, authored.lighting.bloomEffect.strength),
-            edgeDetectionEnabled: authored.lighting.edgeDetectionEffect.isActive ? 1 : 0,
-            edgeDetectionStrength: authored.lighting.edgeDetectionEffect.strength,
-            edgeDetectionThreshold: authored.lighting.edgeDetectionEffect.threshold,
-            edgeDetectionSoftness: authored.lighting.edgeDetectionEffect.softness,
-            edgeDetectionWindowRadius: Int32(max(1, min(3, authored.lighting.edgeDetectionEffect.windowRadius))),
+            edgeDetectionEnabled: authored.lighting.renderedEdgeDetectionEffect.isActive ? 1 : 0,
+            edgeDetectionStrength: authored.lighting.renderedEdgeDetectionEffect.strength,
+            edgeDetectionThreshold: authored.lighting.renderedEdgeDetectionEffect.threshold,
+            edgeDetectionSoftness: authored.lighting.renderedEdgeDetectionEffect.softness,
+            edgeDetectionWindowRadius: Int32(max(1, min(3, authored.lighting.renderedEdgeDetectionEffect.windowRadius))),
             beatFlashEnabled: authored.lighting.beatFlashEffect.enabled ? 1 : 0,
             beatFlashIntensity: authored.lighting.beatFlashEffect.intensity * animationActivity,
             // Display state, not artistic: 1 = SDR. The interactive renderer
@@ -2897,9 +2925,11 @@ final class RenderSettings: @unchecked Sendable {
                 linearRailWorldOffset: railOffset,
                 fractalIterations: _fractalIterations,
                 maxRaySteps: _maxRaySteps,
-                edgeDetectionEffect: authored.lighting.edgeDetectionEffect,
-                convolutionEffect: authored.lighting.convolutionEffect,
+                // Hidden layers draw nothing (the editing views include them).
+                edgeDetectionEffect: authored.lighting.renderedEdgeDetectionEffect,
+                convolutionEffect: authored.lighting.renderedConvolutionEffect,
                 filterLayers: authored.lighting.filterLayers.activeLayers,
+                foldSeams: authored.lighting.foldSeamEffect,
                 spaceWarpStack: packedWarps,
                 spaceWarpTypeMask: _authoredWarpTypeMask,
                 audioLevel: dynamics.audioLevel,

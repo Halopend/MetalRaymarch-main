@@ -228,6 +228,17 @@ inline FragmentOutput fragmentMain(ColorInOut in,
                                 SCENE_PARAM(uniforms, colorScheme), fractalParams,
                                 lodIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), roomAmb);
         }
+        // Glowing fold seams: emission along the creases the first folds
+        // leave, measured against the hit distance so a seam keeps its
+        // on-screen width at any zoom. Compiled in only by the seam toggle.
+        if (FC_FOLD_SEAMS_ON) {
+            FoldSeamUniforms seams = SCENE_PARAM(uniforms, foldSeams);
+            if (seams.intensity > 0.0f) {
+                float seam = foldSeamDistance(p, fractalType, fractalParams, seams.depth);
+                float glow = exp(-seams.sharpness * seam / max(hitDist, 1e-6f));
+                col += half3(seams.color * (seams.intensity * glow));
+            }
+        }
         // Depth already written at start of this block via clipPos
         }
 
@@ -302,8 +313,16 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         AtmosphereInput atmosphere = {
             float3(col), marchOrigin, marchDir, edgeAA ? sceneResult.edgeT : ret.x,
             ret.x < kRayMissThreshold || edgeAA, float(glow), uniforms.time,
-            fogParams.color.xyz, fogParams.fog.x };
-        col = half3(max(customAtmosphereEffect(atmosphere, SCENE_PARAM(uniforms, atmosphereEffect).parameters), float3(0.0f)));
+            fogParams.color.xyz, fogParams.fog.x,
+            // Dithered by half a step so a glow built on it shows no contour rings.
+            saturate((float(max(sceneResult.steps, 0))
+                      + fract(sin(dot(fragCoord, float2(12.9898f, 78.233f))) * 43758.5453f) - 0.5f)
+                     / float(max(maxSteps, 1))) };
+        FormulaParams atmosphereParams = SCENE_PARAM(uniforms, atmosphereEffect).parameters;
+        float3 atmosphereColor = SCENE_PARAM(uniforms, atmosphereEffect).mode == 1
+            ? BundledAtmosphere_IterationGlow(atmosphere, atmosphereParams)
+            : customAtmosphereEffect(atmosphere, atmosphereParams);
+        col = half3(max(atmosphereColor, float3(0.0f)));
     }
     col = clampColor(col);
 

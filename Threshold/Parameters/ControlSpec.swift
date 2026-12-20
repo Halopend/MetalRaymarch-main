@@ -177,6 +177,90 @@ enum ControlCatalog {
         range: 0.0...1.0,
         defaultValue: 0.0)
 
+    // MARK: Fold seams and the Kaleidoscope layer
+    //
+    // Routed so music and gestures can drive them. The Kaleidoscope specs act on
+    // the first Kaleidoscope layer in the Post Processing stack (none: no-op);
+    // their ranges match the bundled filter's `// @param` lines.
+
+    static let foldSeamIntensity = ControlSpec(
+        id: ParameterTargetID.Effect.foldSeamIntensity,
+        name: "Seam Intensity",
+        icon: "sparkles",
+        range: FoldSeamEffect.intensityRange,
+        defaultValue: FoldSeamEffect().intensity)
+
+    static let foldSeamSharpness = ControlSpec(
+        id: ParameterTargetID.Effect.foldSeamSharpness,
+        name: "Seam Sharpness",
+        icon: "scope",
+        range: FoldSeamEffect.sharpnessRange,
+        defaultValue: FoldSeamEffect().sharpness)
+
+    static let kaleidoscopeSegments = ControlSpec(
+        id: ParameterTargetID.Effect.kaleidoscopeSegments,
+        name: "Kaleidoscope Segments",
+        icon: "seal",
+        range: 3.0...12.0,
+        defaultValue: 6.0)
+
+    static let kaleidoscopeRotation = ControlSpec(
+        id: ParameterTargetID.Effect.kaleidoscopeRotation,
+        name: "Kaleidoscope Rotation",
+        icon: "rotate.right",
+        range: 0.0...360.0,
+        defaultValue: 0.0)
+
+    static let kaleidoscopeSpin = ControlSpec(
+        id: ParameterTargetID.Effect.kaleidoscopeSpin,
+        name: "Kaleidoscope Spin",
+        icon: "arrow.clockwise",
+        range: -90.0...90.0,
+        defaultValue: 0.0)
+
+    static let kaleidoscopeCentreX = ControlSpec(
+        id: ParameterTargetID.Effect.kaleidoscopeCentreX,
+        name: "Kaleidoscope Centre X",
+        icon: "arrow.left.and.right",
+        range: 0.0...1.0,
+        defaultValue: 0.5)
+
+    static let kaleidoscopeCentreY = ControlSpec(
+        id: ParameterTargetID.Effect.kaleidoscopeCentreY,
+        name: "Kaleidoscope Centre Y",
+        icon: "arrow.up.and.down",
+        range: 0.0...1.0,
+        defaultValue: 0.5)
+
+    static let godRaysIntensity = ControlSpec(
+        id: ParameterTargetID.Effect.godRaysIntensity,
+        name: "God Rays Intensity",
+        icon: "sun.max.fill",
+        range: 0.0...3.0,
+        defaultValue: 0.8)
+
+    static let godRaysDecay = ControlSpec(
+        id: ParameterTargetID.Effect.godRaysDecay,
+        name: "God Rays Decay",
+        icon: "chart.line.downtrend.xyaxis",
+        range: 0.85...1.0,
+        defaultValue: 0.95)
+
+    static let godRaysLength = ControlSpec(
+        id: ParameterTargetID.Effect.godRaysLength,
+        name: "God Rays Length",
+        icon: "line.diagonal.arrow",
+        range: 0.1...1.0,
+        defaultValue: 0.85)
+
+    /// The Iteration Glow atmosphere's Intensity (no-op with another atmosphere).
+    static let iterationGlowIntensity = ControlSpec(
+        id: ParameterTargetID.Effect.iterationGlowIntensity,
+        name: "Iteration Glow",
+        icon: "sun.haze",
+        range: 0.0...4.0,
+        defaultValue: 1.5)
+
     // MARK: Space transforms
     //
     // Cross-fractal sphere-projection blend + radius. Canonical (in `allSpecs`) so
@@ -533,6 +617,9 @@ enum ControlCatalog {
     static let allSpecs: [ControlSpec] = [
         fractalScale, colorMix, iterations,
         glow, fog, bloom, hueSpeed, saturation, safetyBubbleRadius, gradientOffset,
+        foldSeamIntensity, foldSeamSharpness,
+        kaleidoscopeSegments, kaleidoscopeRotation, kaleidoscopeSpin, kaleidoscopeCentreX, kaleidoscopeCentreY,
+        godRaysIntensity, godRaysDecay, godRaysLength, iterationGlowIntensity,
         sphereProjectionBlend, sphereProjectionRadius,
         spaceWarpStrength, spaceWarpOriginX, spaceWarpOriginY, spaceWarpOriginZ
     ]

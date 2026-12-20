@@ -26,6 +26,8 @@ struct LightingConfig: Codable, Equatable, Sendable {
     var beatFlashEffect: BeatFlashEffect = BeatFlashEffect()
     var polarRotationEffect: PolarRotationEffect = PolarRotationEffect()
     var juliaDriftEffect: JuliaDriftEffect = JuliaDriftEffect()
+    /// Glowing fold seams (Coloring > Mapping).
+    var foldSeamEffect: FoldSeamEffect = FoldSeamEffect()
     /// Time modulators on effect amounts (the cycle buttons on Glow, Bloom
     /// and Fog). At most one per target; see `EffectModulator`.
     var modulators: [EffectModulator] = []
@@ -59,10 +61,23 @@ struct LightingConfig: Codable, Equatable, Sendable {
         }
     }
 
+    /// What the single-filter render path draws: the primary layer of each
+    /// kind only while it is visible. The editing views above return a hidden
+    /// layer too (so its settings stay editable), which drew hidden layers.
+    var renderedEdgeDetectionEffect: EdgeDetectionEffect {
+        guard let index = filterLayers.primaryIndex(of: .edgeDetection), filterLayers[index].isVisible else { return .off }
+        return filterLayers[index].edgeDetection ?? .off
+    }
+
+    var renderedConvolutionEffect: ConvolutionEffect {
+        guard let index = filterLayers.primaryIndex(of: .convolution), filterLayers[index].isVisible else { return .off }
+        return filterLayers[index].convolution ?? .off
+    }
+
     enum CodingKeys: String, CodingKey {
         case lightingPreset, lightVariationRate, hueRotationEffect, pulseEffect, glowEffect, bloomEffect, edgeDetectionEffect, convolutionEffect, fogEffect
         case gradientCycleEffect, linearRailEffect, beatFlashEffect, polarRotationEffect, juliaDriftEffect
-        case modulators, filterLayers
+        case modulators, filterLayers, foldSeamEffect
     }
 
     init(from decoder: Decoder) throws {
@@ -89,6 +104,7 @@ struct LightingConfig: Codable, Equatable, Sendable {
         polarRotationEffect = try container.decodeIfPresent(PolarRotationEffect.self, forKey: .polarRotationEffect) ?? PolarRotationEffect()
         juliaDriftEffect = try container.decodeIfPresent(JuliaDriftEffect.self, forKey: .juliaDriftEffect) ?? JuliaDriftEffect()
         modulators = try container.decodeIfPresent([EffectModulator].self, forKey: .modulators) ?? []
+        foldSeamEffect = try container.decodeIfPresent(FoldSeamEffect.self, forKey: .foldSeamEffect) ?? FoldSeamEffect()
         clamp()
     }
 
@@ -128,6 +144,7 @@ struct LightingConfig: Codable, Equatable, Sendable {
         filterLayers = Array(filterLayers.prefix(PostFilterLayer.maximumCount))
         for index in filterLayers.indices { filterLayers[index].normalize() }
         modulators = modulators.normalized()
+        foldSeamEffect.normalize()
     }
 
     func encode(to encoder: Encoder) throws {
@@ -149,6 +166,69 @@ struct LightingConfig: Codable, Equatable, Sendable {
         try c.encode(juliaDriftEffect, forKey: .juliaDriftEffect)
         if !modulators.isEmpty { try c.encode(modulators, forKey: .modulators) }
         if !filterLayers.isEmpty { try c.encode(filterLayers, forKey: .filterLayers) }
+        if foldSeamEffect != FoldSeamEffect() { try c.encode(foldSeamEffect, forKey: .foldSeamEffect) }
     }
 
+}
+
+// MARK: - Bundled filter parameters
+
+/// One parameter of the first layer in the stack that runs a given bundled
+/// filter, by the effect's id (BundledFilterEffects). Music, gestures and the
+/// control finder drive these through the routed specs; with no such layer
+/// reads give the spec's default and writes do nothing. Ids, not the effects,
+/// so Quick Look (which has no filter pipelines) compiles this too.
+extension LightingConfig {
+    static let kaleidoscopeEffectID = "threshold.filter.kaleidoscope"
+    static let godRaysEffectID = "threshold.filter.godRays"
+    /// Centre X and Centre Y, which Reset Centre puts back to the middle.
+    static let kaleidoscopeCentreIndices = [3, 4]
+
+    func bundledFilterLayerIndex(id: String) -> Int? {
+        filterLayers.firstIndex { $0.custom?.effect.id == id }
+    }
+
+    func bundledFilterValue(id: String, _ index: Int, default fallback: Float) -> Float {
+        guard let layer = bundledFilterLayerIndex(id: id), let custom = filterLayers[layer].custom else { return fallback }
+        return custom.value(at: index)
+    }
+
+    mutating func setBundledFilterValue(id: String, _ index: Int, _ value: Float) {
+        guard let layer = bundledFilterLayerIndex(id: id), var custom = filterLayers[layer].custom else { return }
+        custom.setValue(value, at: index)
+        filterLayers[layer].filter = .custom(custom)
+    }
+
+    var kaleidoscopeSegments: Float {
+        get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 0, default: 6) }
+        set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 0, newValue) }
+    }
+    var kaleidoscopeRotation: Float {
+        get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 1, default: 0) }
+        set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 1, newValue) }
+    }
+    var kaleidoscopeSpin: Float {
+        get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 2, default: 0) }
+        set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 2, newValue) }
+    }
+    var kaleidoscopeCentreX: Float {
+        get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 3, default: 0.5) }
+        set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 3, newValue) }
+    }
+    var kaleidoscopeCentreY: Float {
+        get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 4, default: 0.5) }
+        set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 4, newValue) }
+    }
+    var godRaysIntensity: Float {
+        get { bundledFilterValue(id: Self.godRaysEffectID, 0, default: 0.8) }
+        set { setBundledFilterValue(id: Self.godRaysEffectID, 0, newValue) }
+    }
+    var godRaysDecay: Float {
+        get { bundledFilterValue(id: Self.godRaysEffectID, 1, default: 0.95) }
+        set { setBundledFilterValue(id: Self.godRaysEffectID, 1, newValue) }
+    }
+    var godRaysLength: Float {
+        get { bundledFilterValue(id: Self.godRaysEffectID, 2, default: 0.85) }
+        set { setBundledFilterValue(id: Self.godRaysEffectID, 2, newValue) }
+    }
 }

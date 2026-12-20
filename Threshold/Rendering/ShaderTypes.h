@@ -83,6 +83,7 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     FCIndexSmartAdvance        = 22, // bool: Bake the smart-advance march toggle
     FCIndexConeCoverageAA      = 23, // bool: Bake the cone-coverage silhouette AA toggle
     FCIndexMarchGuide          = 24, // bool: Entry point takes the frame-to-frame march guide buffers
+    FCIndexFoldSeams           = 25, // bool: Compile in the glowing fold seams (Coloring > Mapping toggle)
 };
 
 // Fractal type selection
@@ -275,9 +276,20 @@ typedef struct {
 // after fog and glow, with the ray and its hit distance (SimpleLighting.h).
 typedef struct {
     FormulaParams parameters;
-    int mode; // 0: none, 2: external atmosphere shader
+    int mode; // 0: none, 1: bundled Iteration Glow (static), 2: external atmosphere shader
     int _atmospherePad[3];
 } AtmosphereEffectUniforms;
+
+// Glowing fold seams (Coloring > Mapping): emission along the creases the
+// first `depth` fold iterations leave in the surface. The code is compiled in
+// only when FC_SEAMS is baked true (a toggle, never a slider value).
+typedef struct {
+    vector_float3 color;          // linear rgb
+    float intensity;              // 0 = off
+    float sharpness;              // falloff: exp(-sharpness * distance / hit distance)
+    int depth;                    // fold iterations measured, 1...8
+    int _foldSeamPad;
+} FoldSeamUniforms;
 
 typedef struct
 {
@@ -499,6 +511,8 @@ typedef struct
     vector_float3 boundingShapeCenter;
 
     AtmosphereEffectUniforms atmosphereEffect;
+
+    FoldSeamUniforms foldSeams;
 } Uniforms;
 
 typedef struct
@@ -649,7 +663,8 @@ static inline float3 foveatedUpscaleDecodeColor(float3 stored, uint encoding)
 // 2026-11-26: -48 B — DistanceCacheParams removed with the distance cache.
 // 2026-11-27: -32 B — the never-shown spring blob overlay's fields removed.
 // 2026-12-19: +192 B — custom atmosphere effect parameter bank and mode.
-static_assert(sizeof(Uniforms) <= 2528,
+// 2026-12-19: +32 B — glowing fold seams (colour, intensity, sharpness, depth).
+static_assert(sizeof(Uniforms) <= 2560,
               "Uniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
 static_assert(sizeof(FormulaParams) <= 176,
               "FormulaParams grew — bump this bound consciously (TECH_DEBT.md #8d)");

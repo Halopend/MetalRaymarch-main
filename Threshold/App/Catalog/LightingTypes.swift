@@ -1285,6 +1285,66 @@ struct BeatFlashEffect: LightingEffect {
     }
 }
 
+/// Glowing fold seams: emission along the creases the first fold iterations
+/// leave in the surface (Coloring > Mapping). `enabled` alone picks the shader
+/// variant (FC_FOLD_SEAMS); the sliders are uniforms and never recompile.
+struct FoldSeamEffect: Codable, Equatable, Sendable {
+    var enabled: Bool = false
+    /// Linear RGB.
+    var color: SIMD3<Float> = SIMD3(1.0, 0.62, 0.25)
+    /// Emission strength; 0 draws nothing.
+    var intensity: Float = 1.0
+    /// How tightly the glow hugs a seam. The falloff is measured in angle
+    /// from the camera, so a seam keeps its on-screen width at any zoom.
+    var sharpness: Float = 1500
+    /// Fold iterations measured (repeat-group passes, then the Mandelbox
+    /// formula's own folds). Deeper iterations add finer seams.
+    var depth: Int = 2
+
+    static let intensityRange: ClosedRange<Float> = 0...4
+    static let sharpnessRange: ClosedRange<Float> = 100...6000
+    static let depthRange: ClosedRange<Int> = 1...8
+
+    static var off: FoldSeamEffect { FoldSeamEffect() }
+
+    var isActive: Bool { enabled && intensity > 0.0001 }
+
+    mutating func normalize() {
+        if !intensity.isFinite { intensity = 0 }
+        intensity = min(max(intensity, Self.intensityRange.lowerBound), Self.intensityRange.upperBound)
+        if !sharpness.isFinite { sharpness = 1500 }
+        sharpness = min(max(sharpness, Self.sharpnessRange.lowerBound), Self.sharpnessRange.upperBound)
+        depth = min(max(depth, Self.depthRange.lowerBound), Self.depthRange.upperBound)
+        color = SIMD3(color.x.isFinite ? max(color.x, 0) : 1,
+                      color.y.isFinite ? max(color.y, 0) : 1,
+                      color.z.isFinite ? max(color.z, 0) : 1)
+    }
+
+    enum CodingKeys: String, CodingKey { case enabled, color, intensity, sharpness, depth }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        color = try c.decodeIfPresent(SIMD3<Float>.self, forKey: .color) ?? SIMD3(1.0, 0.62, 0.25)
+        intensity = try c.decodeIfPresent(Float.self, forKey: .intensity) ?? 1.0
+        sharpness = try c.decodeIfPresent(Float.self, forKey: .sharpness) ?? 1500
+        depth = try c.decodeIfPresent(Int.self, forKey: .depth) ?? 2
+        normalize()
+    }
+
+    /// The shader's parameter block; zero intensity when off.
+    var uniforms: FoldSeamUniforms {
+        var value = FoldSeamUniforms()
+        value.color = color
+        value.intensity = isActive ? intensity : 0
+        value.sharpness = sharpness
+        value.depth = Int32(depth)
+        return value
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // MARK: - Lighting Presets
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1595,6 +1655,19 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
 }
 
 extension Array where Element == PostFilterLayer {
+    /// The stack with layer `id` moved into `targetID`'s place: after it when
+    /// moving down, before it when moving up. nil when either is missing or
+    /// they are the same layer.
+    func movingLayer(_ id: UUID, onto targetID: UUID) -> [PostFilterLayer]? {
+        guard id != targetID,
+              let source = firstIndex(where: { $0.id == id }),
+              let target = firstIndex(where: { $0.id == targetID }) else { return nil }
+        var layers = self
+        let moving = layers.remove(at: source)
+        layers.insert(moving, at: target)
+        return layers
+    }
+
     /// The layers that change the image, in order.
     var activeLayers: [PostFilterLayer] { filter(\.isActive) }
 
@@ -1652,6 +1725,17 @@ struct CustomFilterSettings: Codable, Equatable, Sendable {
     mutating func setValue(_ value: Float, at index: Int) {
         guard values.indices.contains(index), value.isFinite else { return }
         values[index] = value
+    }
+
+    /// Puts the given parameters back to the effect's defaults.
+    mutating func resetValues(at indices: [Int]) {
+        let defaults = Self.defaults(for: effect)
+        for index in indices where values.indices.contains(index) { values[index] = defaults[index] }
+    }
+
+    func isAtDefault(_ indices: [Int]) -> Bool {
+        let defaults = Self.defaults(for: effect)
+        return indices.allSatisfy { !values.indices.contains($0) || values[$0] == defaults[$0] }
     }
 
     /// Swaps in an edited definition, keeping values of parameters that remain.

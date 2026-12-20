@@ -871,6 +871,37 @@ final class ControlStateStore {
         for index in lighting.filterLayers.indices { lighting.filterLayers[index].normalize() }
         lighting.lightingPreset = .custom
         push(\.filterLayers, value: lighting.filterLayers)
+        // Re-anchor music on the bundled layers' routed parameters, as a slider does.
+        if lighting.bundledFilterLayerIndex(id: LightingConfig.kaleidoscopeEffectID) != nil {
+            pushEffectParam(ParameterTargetID.Effect.kaleidoscopeSegments, value: lighting.kaleidoscopeSegments)
+            pushEffectParam(ParameterTargetID.Effect.kaleidoscopeRotation, value: lighting.kaleidoscopeRotation)
+            pushEffectParam(ParameterTargetID.Effect.kaleidoscopeSpin, value: lighting.kaleidoscopeSpin)
+            pushEffectParam(ParameterTargetID.Effect.kaleidoscopeCentreX, value: lighting.kaleidoscopeCentreX)
+            pushEffectParam(ParameterTargetID.Effect.kaleidoscopeCentreY, value: lighting.kaleidoscopeCentreY)
+        }
+        if lighting.bundledFilterLayerIndex(id: LightingConfig.godRaysEffectID) != nil {
+            pushEffectParam(ParameterTargetID.Effect.godRaysIntensity, value: lighting.godRaysIntensity)
+            pushEffectParam(ParameterTargetID.Effect.godRaysDecay, value: lighting.godRaysDecay)
+            pushEffectParam(ParameterTargetID.Effect.godRaysLength, value: lighting.godRaysLength)
+        }
+    }
+
+    /// The Iteration Glow atmosphere's Intensity (a uniform; no recompile).
+    func setIterationGlowIntensity(_ value: Float) {
+        guard let settings else { return }
+        var effect = settings.surfaceEffect
+        guard effect.atmosphere?.id == BundledAtmosphereEffects.iterationGlowID else { return }
+        effect.setAtmosphereValue(ControlCatalog.iterationGlowIntensity.clamp(value), at: 0)
+        settings.surfaceEffect = effect
+        display.surfaceEffect = effect
+        pushEffectParam(ParameterTargetID.Effect.iterationGlowIntensity, value: effect.atmosphereValue(at: 0))
+    }
+
+    func commitFoldSeamEffect() {
+        lighting.foldSeamEffect.normalize()
+        push(\.foldSeamEffect, value: lighting.foldSeamEffect)
+        pushEffectParam(ParameterTargetID.Effect.foldSeamIntensity, value: lighting.foldSeamEffect.intensity)
+        pushEffectParam(ParameterTargetID.Effect.foldSeamSharpness, value: lighting.foldSeamEffect.sharpness)
     }
 
     func commitModulators() {

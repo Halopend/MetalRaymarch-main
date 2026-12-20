@@ -233,5 +233,6 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     modelToBoundSpaceMatrix: platform.boundSpaceWorldToLocalMatrix * platform.modelToWorldMatrix,
                     sceneFields: packedSceneFields(primitives: settings.scenePrimitives),
                     boundingShapeCenter: platform.boundingShapeCenter,
-                    atmosphereEffect: settings.surfaceEffect.atmosphereUniforms)
+                    atmosphereEffect: settings.surfaceEffect.atmosphereUniforms,
+                    foldSeams: settings.foldSeams.uniforms)
 }

@@ -60,7 +60,7 @@ struct TransformationsSection: View {
     /// reported the hover, so an exit from one card can't close a gap another
     /// card has just opened. Card heights size the gap like the dragged card.
     @State private var activeReorderPayload: TransformReorderPayload?
-    @State private var reorderGap: TransformReorderGap?
+    @State private var reorderGap: ReorderGap?
     @State private var reorderHoverOwner: UUID?
     @State private var reorderGapHeight: CGFloat = 56
     @State private var reorderCardHeights: [UUID: CGFloat] = [:]
@@ -72,7 +72,7 @@ struct TransformationsSection: View {
     /// True from the moment a reorder drag lifts until it is let go — dropped
     /// anywhere or cancelled — so the rest of the controls stay faded for the
     /// whole drag, not just while a stack card is hovered. Driven by the
-    /// platform drag source's begin / end callbacks (see `TransformReorderDragSource`).
+    /// platform drag source's begin / end callbacks (see `ReorderDragSource`).
     @State private var isReorderDragActive = false
     private var isReorderFocused: Bool { isReorderDragActive }
     @SceneStorage("Transformations.educationEquationDrafts.v2")
@@ -1669,9 +1669,9 @@ struct TransformationsSection: View {
             .transformationActionHitTarget()
             .contentShape(Rectangle())
             .overlay {
-                TransformReorderDragSource(
+                ReorderDragSource(
                     payload: payload.encoded,
-                    preview: TransformReorderDragPreview(subject: subject),
+                    preview: ReorderDragPreview(subject: subject),
                     onBegin: { beginReorderDrag(payload) },
                     onEnd: { endReorderDrag() }
                 )
@@ -1700,13 +1700,13 @@ struct TransformationsSection: View {
     /// Where the dragged unit would land if dropped on `targetID`'s card, without
     /// mutating. The gap opens on the landing unit: the target step, or the whole
     /// group when the drop lands beside a group. nil = the drop would be rejected.
-    private func reorderGap(for payload: TransformReorderPayload, over targetID: UUID) -> TransformReorderGap? {
+    private func reorderGap(for payload: TransformReorderPayload, over targetID: UUID) -> ReorderGap? {
         reorderPlan(payload, onto: targetID)?.gap
     }
 
     private struct ReorderPlan {
         let stack: [SpaceWarpOpValue]
-        let gap: TransformReorderGap
+        let gap: ReorderGap
     }
 
     /// One rule set for the drop and for the gap that previews it.
@@ -1748,7 +1748,7 @@ struct TransformationsSection: View {
                 // after it when moving down and before it when moving up.
                 arr.insert(moving, at: targetIndex)
                 return ReorderPlan(stack: arr,
-                                   gap: TransformReorderGap(key: targetID,
+                                   gap: ReorderGap(key: targetID,
                                                             edge: index < targetIndex ? .bottom : .top))
             }
             source = index..<(index + 1)
@@ -1764,7 +1764,7 @@ struct TransformationsSection: View {
               source.allSatisfy({ isOpRevealed(arr[$0]) }),
               target.allSatisfy({ isOpRevealed(arr[$0]) }) else { return nil }
         let first = arr[target.lowerBound]
-        let gap = TransformReorderGap(key: first.groupID ?? first.id,
+        let gap = ReorderGap(key: first.groupID ?? first.id,
                                       edge: source.lowerBound < target.lowerBound ? .bottom : .top)
 
         var moving = Array(arr[source])
@@ -1810,10 +1810,10 @@ struct TransformationsSection: View {
     }
 
     /// Drop target + animated gap for one card. `key` is the op's UUID, or the
-    /// group's UUID for a group card (the same key `TransformReorderGap` uses).
-    private func reorderSlot(key: UUID) -> TransformReorderSlot {
+    /// group's UUID for a group card (the same key `ReorderGap` uses).
+    private func reorderSlot(key: UUID) -> ReorderSlot {
         let isSource = activeReorderPayload?.id == key
-        return TransformReorderSlot(
+        return ReorderSlot(
             key: key,
             gap: reorderGap,
             gapHeight: reorderGapHeight,
@@ -1825,7 +1825,7 @@ struct TransformationsSection: View {
                     reorderCardHeights[key] = height
                 }
             },
-            delegate: TransformReorderDropDelegate(
+            delegate: ReorderDropDelegate(
                 isValid: {
                     guard let payload = activeReorderPayload else { return false }
                     return reorderGap(for: payload, over: key) != nil
@@ -2001,257 +2001,6 @@ private enum TransformReorderPayload {
     }
 }
 
-/// Where a reorder drag would land: a gap before (`.top`) or after (`.bottom`)
-/// the card keyed `key` (an op's UUID, or a group's UUID).
-private struct TransformReorderGap: Equatable {
-    let key: UUID
-    let edge: VerticalEdge
-}
-
-/// Wraps a stack card with its drop target and the two collapsible gap slots.
-/// The gap grows from zero height inside the state change's animation, so the
-/// cards around it slide apart instead of the space appearing at once.
-private struct TransformReorderSlot: ViewModifier {
-    let key: UUID
-    let gap: TransformReorderGap?
-    let gapHeight: CGFloat
-    let isDragSource: Bool
-    let onHeight: (CGFloat) -> Void
-    let delegate: TransformReorderDropDelegate
-
-    /// Matches the stack's LazyVStack spacing so an open gap reads as one card slot.
-    private let spacing: CGFloat = 10
-
-    func body(content: Content) -> some View {
-        VStack(spacing: 0) {
-            gapSlot(edge: .top)
-            content
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
-                .opacity(isDragSource ? 0.35 : 1)
-            gapSlot(edge: .bottom)
-        }
-        // The open gap belongs to this card's drop area. When a card is dragged
-        // UP, the gap opens above the hovered card and pushes it down, so the
-        // finger ends up over the gap; if the gap weren't part of the target
-        // the hover would end, the gap close, the card slide back under the
-        // finger and the gap reopen — a flicker loop.
-        .contentShape(Rectangle())
-        .onDrop(of: [UTType.text], delegate: delegate)
-    }
-
-    private func gapSlot(edge: VerticalEdge) -> some View {
-        let isOpen = gap?.key == key && gap?.edge == edge
-        return RoundedRectangle(cornerRadius: 10)
-            .fill(Color.accentColor.opacity(0.08))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(Color.accentColor.opacity(0.55),
-                                  style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-            )
-            .frame(height: gapHeight)
-            .padding(edge == .top ? .bottom : .top, spacing)
-            // Collapsed to zero height when closed; anchored to the card so the
-            // slot unfolds away from it.
-            .frame(height: isOpen ? gapHeight + spacing : 0,
-                   alignment: edge == .top ? .bottom : .top)
-            .clipped()
-            .opacity(isOpen ? 1 : 0)
-            .accessibilityHidden(true)
-    }
-}
-
-/// The floating chip shown under the finger / pointer during a reorder drag.
-private struct TransformReorderDragPreview: View {
-    let subject: String
-
-    var body: some View {
-        Label(subject, systemImage: "line.3.horizontal")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(Color.mint.opacity(0.35)))
-            .overlay(Capsule().strokeBorder(Color.mint.opacity(0.7), lineWidth: 1))
-    }
-}
-
-#if canImport(UIKit)
-/// Starts reorder drags through `UIDragInteraction` rather than SwiftUI's
-/// `onDrag`, because only the UIKit delegate reports when a drag ends on
-/// iOS / visionOS 26 (`didEndWith` fires for a drop, a cancel, or a release
-/// outside every target). That end edge is what keeps the controls faded for
-/// the full drag. Drops still land on the SwiftUI `DropDelegate`s.
-private struct TransformReorderDragSource: UIViewRepresentable {
-    let payload: String
-    let preview: TransformReorderDragPreview
-    let onBegin: () -> Void
-    let onEnd: () -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(source: self) }
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.backgroundColor = .clear
-        let interaction = UIDragInteraction(delegate: context.coordinator)
-        interaction.isEnabled = true   // off by default on iPhone
-        view.addInteraction(interaction)
-        return view
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) {
-        context.coordinator.source = self
-        context.coordinator.colorScheme = context.environment.colorScheme
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, UIDragInteractionDelegate {
-        var source: TransformReorderDragSource
-        var colorScheme: SwiftUI.ColorScheme = .dark
-        private var isDragging = false
-
-        init(source: TransformReorderDragSource) { self.source = source }
-
-        func dragInteraction(_ interaction: UIDragInteraction,
-                             itemsForBeginning session: UIDragSession) -> [UIDragItem] {
-            [UIDragItem(itemProvider: NSItemProvider(object: source.payload as NSString))]
-        }
-
-        func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {
-            isDragging = true
-            source.onBegin()
-        }
-
-        func dragInteraction(_ interaction: UIDragInteraction, session: UIDragSession,
-                             didEndWith operation: UIDropOperation) {
-            guard isDragging else { return }
-            isDragging = false
-            source.onEnd()
-        }
-
-        func dragInteraction(_ interaction: UIDragInteraction,
-                             sessionIsRestrictedToDraggingApplication session: UIDragSession) -> Bool {
-            true
-        }
-
-        func dragInteraction(_ interaction: UIDragInteraction,
-                             sessionAllowsMoveOperation session: UIDragSession) -> Bool {
-            true
-        }
-
-        func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem,
-                             session: UIDragSession) -> UITargetedDragPreview? {
-            guard let view = interaction.view, view.window != nil else { return nil }
-            let renderer = ImageRenderer(content: source.preview
-                .environment(\.colorScheme, colorScheme))
-            renderer.scale = view.traitCollection.displayScale
-            guard let image = renderer.uiImage else { return nil }
-            let imageView = UIImageView(image: image)
-            imageView.frame = CGRect(origin: .zero, size: image.size)
-            let parameters = UIDragPreviewParameters()
-            parameters.backgroundColor = .clear
-            parameters.visiblePath = UIBezierPath(roundedRect: imageView.bounds,
-                                                  cornerRadius: image.size.height / 2)
-            let target = UIDragPreviewTarget(container: view,
-                                             center: CGPoint(x: view.bounds.midX, y: view.bounds.midY))
-            return UITargetedDragPreview(view: imageView, parameters: parameters, target: target)
-        }
-    }
-}
-#elseif canImport(AppKit)
-/// Mac counterpart: an AppKit dragging session, whose `endedAt` callback
-/// reports the end of every drag (drop, cancel, or release outside a target).
-private struct TransformReorderDragSource: NSViewRepresentable {
-    let payload: String
-    let preview: TransformReorderDragPreview
-    let onBegin: () -> Void
-    let onEnd: () -> Void
-
-    func makeNSView(context: Context) -> DragSourceView {
-        let view = DragSourceView()
-        view.source = self
-        view.colorScheme = context.environment.colorScheme
-        return view
-    }
-
-    func updateNSView(_ nsView: DragSourceView, context: Context) {
-        nsView.source = self
-        nsView.colorScheme = context.environment.colorScheme
-    }
-
-    final class DragSourceView: NSView, NSDraggingSource {
-        var source: TransformReorderDragSource?
-        var colorScheme: SwiftUI.ColorScheme = .dark
-        private var mouseDownLocation: NSPoint?
-        private var isDragging = false
-
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-        override func mouseDown(with event: NSEvent) {
-            mouseDownLocation = convert(event.locationInWindow, from: nil)
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            mouseDownLocation = nil
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard !isDragging, let start = mouseDownLocation, let source else { return }
-            let point = convert(event.locationInWindow, from: nil)
-            guard hypot(point.x - start.x, point.y - start.y) > 3 else { return }
-            mouseDownLocation = nil
-
-            let item = NSDraggingItem(pasteboardWriter: source.payload as NSString)
-            let renderer = ImageRenderer(content: source.preview
-                .environment(\.colorScheme, colorScheme))
-            renderer.scale = window?.backingScaleFactor ?? 2
-            if let image = renderer.nsImage {
-                let frame = NSRect(x: point.x - image.size.width / 2,
-                                   y: point.y - image.size.height / 2,
-                                   width: image.size.width, height: image.size.height)
-                item.setDraggingFrame(frame, contents: image)
-            } else {
-                item.setDraggingFrame(bounds, contents: nil)
-            }
-            isDragging = true
-            source.onBegin()
-            beginDraggingSession(with: [item], event: event, source: self)
-        }
-
-        func draggingSession(_ session: NSDraggingSession,
-                             sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-            context == .withinApplication ? [.move, .generic] : []
-        }
-
-        func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
-                             operation: NSDragOperation) {
-            guard isDragging else { return }
-            isDragging = false
-            source?.onEnd()
-        }
-    }
-}
-#endif
-
-private struct TransformReorderDropDelegate: DropDelegate {
-    let isValid: () -> Bool
-    let onEnter: () -> Void
-    let onExit: () -> Void
-    let onPerform: () -> Bool
-
-    func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [UTType.text])
-    }
-
-    func dropEntered(info: DropInfo) { onEnter() }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: isValid() ? .move : .forbidden)
-    }
-
-    func dropExited(info: DropInfo) { onExit() }
-
-    func performDrop(info: DropInfo) -> Bool { onPerform() }
-}
 
 private extension View {
     @ViewBuilder

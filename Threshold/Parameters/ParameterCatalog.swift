@@ -308,6 +308,87 @@ enum ParameterCatalog {
             ui: UIBinding.cached({ \.color.gradientState.gradient.offset },
                 commit: { $0.commitGradientOffset() })),
 
+        // Fold seams and the first Kaleidoscope layer: music- and finder-reachable;
+        // their sliders live in Mapping and in the layer's card.
+        routedDescriptor(
+            ControlCatalog.foldSeamIntensity,
+            placement: .presented(route: .look(.mapping), section: "Fold Seams", order: 0, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.foldSeamEffect.intensity },
+                commit: { $0.commitFoldSeamEffect() })),
+
+        routedDescriptor(
+            ControlCatalog.foldSeamSharpness,
+            placement: .presented(route: .look(.mapping), section: "Fold Seams", order: 1, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.foldSeamEffect.sharpness },
+                commit: { $0.commitFoldSeamEffect() })),
+
+        routedDescriptor(
+            ControlCatalog.kaleidoscopeSegments,
+            placement: .presented(route: .look(.grading), section: "Kaleidoscope", order: 0, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.kaleidoscopeSegments },
+                commit: { $0.commitFilterLayers() })),
+
+        routedDescriptor(
+            ControlCatalog.kaleidoscopeRotation,
+            placement: .presented(route: .look(.grading), section: "Kaleidoscope", order: 1, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.kaleidoscopeRotation },
+                commit: { $0.commitFilterLayers() })),
+
+        routedDescriptor(
+            ControlCatalog.kaleidoscopeSpin,
+            placement: .presented(route: .look(.grading), section: "Kaleidoscope", order: 2, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.kaleidoscopeSpin },
+                commit: { $0.commitFilterLayers() })),
+
+        routedDescriptor(
+            ControlCatalog.kaleidoscopeCentreX,
+            placement: .presented(route: .look(.grading), section: "Kaleidoscope", order: 3, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.kaleidoscopeCentreX },
+                commit: { $0.commitFilterLayers() })),
+
+        routedDescriptor(
+            ControlCatalog.kaleidoscopeCentreY,
+            placement: .presented(route: .look(.grading), section: "Kaleidoscope", order: 4, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.kaleidoscopeCentreY },
+                commit: { $0.commitFilterLayers() })),
+
+        routedDescriptor(
+            ControlCatalog.godRaysIntensity,
+            placement: .presented(route: .look(.grading), section: "God Rays", order: 0, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.godRaysIntensity },
+                commit: { $0.commitFilterLayers() })),
+
+        routedDescriptor(
+            ControlCatalog.godRaysDecay,
+            placement: .presented(route: .look(.grading), section: "God Rays", order: 1, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.godRaysDecay },
+                commit: { $0.commitFilterLayers() })),
+
+        routedDescriptor(
+            ControlCatalog.godRaysLength,
+            placement: .presented(route: .look(.grading), section: "God Rays", order: 2, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding.cached({ \.lighting.godRaysLength },
+                commit: { $0.commitFilterLayers() })),
+
+        routedDescriptor(
+            ControlCatalog.iterationGlowIntensity,
+            placement: .presented(route: .look(.atmosphere), section: "Atmosphere", order: 10, presentations: [.fullControls, .controlFinder, .gestureBinding, .musicMapping]),
+            gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
+            ui: UIBinding(
+                read: { $0.renderSettings?.iterationGlowValue(0, default: ControlCatalog.iterationGlowIntensity.defaultValue) ?? ControlCatalog.iterationGlowIntensity.defaultValue },
+                write: { cache, value in cache.setIterationGlowIntensity(value) },
+                persists: true)),
+
         // MARK: Space transforms (cross-fractal)
 
         routedDescriptor(

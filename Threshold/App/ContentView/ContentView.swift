@@ -87,6 +87,8 @@ struct ContentView: View {
     @State var showStopsPopover = false
     /// Post Processing layers whose controls are open.
     @State var expandedFilterLayerIDs: Set<UUID> = []
+    /// Drag-to-reorder of the Post Processing layers (see `ReorderDrag.swift`).
+    @State var filterLayerReorder = FilterLayerReorderState()
     /// The Post Processing "Import .threshfx…" file picker.
     @State var isImportingFilter = false
     @State private var newSceneDraft: FractalPreset?

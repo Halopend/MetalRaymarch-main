@@ -711,6 +711,7 @@ final class ViewportRenderer {
         var bubbleSphere: Bool
         var smartAdvance: Bool?
         var coneCoverageAA: Bool?
+        var foldSeams: Bool
         var deviceQualityMode: Int32?
         var deviceShadowIterations: Int32?
     }
@@ -1466,6 +1467,8 @@ final class ViewportRenderer {
             && (!filterStack.isEmpty || resolved(convolutionEffect).isActive
                 || sceneFrame.settings.colorSchemeParams.edgeDetectionEnabled != 0)
         let blitDestination = drawable.texture
+        // A `// @sky` layer (God Rays) reads the scene's depth after the scene pass.
+        let stackReadsDepth = filterStack.contains { $0.custom.map { CustomFilterPipelines.readsSceneDepth($0.effect) } ?? false }
 
         // The direct (native-resolution) path renders straight into the drawable
         // and needs the drawable-sized depth target.
@@ -1718,7 +1721,8 @@ final class ViewportRenderer {
             // 4. Blit the upscaled output to the drawable.
             guard encodeResolve(commandBuffer: commandBuffer, source: temporalPass.output, destination: blitDestination,
                                 selected: selectedBlit, params: &blitParams, taps: tapConvolution,
-                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor) else {
+                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor,
+                                filterFrame: filterFrame(uniformBuffer, depth: temporalPass.depth, stack: filterStack)) else {
                 commandBuffer.commit()
                 return
             }
@@ -1727,7 +1731,8 @@ final class ViewportRenderer {
         } else if let spatialPass, let selectedBlit {
             // 1. Raymarch into the low-resolution offscreen target.
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: preUpscale?.sceneColor ?? spatialPass.color,
-                                                                        depth: spatialPass.depth)
+                                                                        depth: spatialPass.depth,
+                                                                        storeDepth: stackReadsDepth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
                                      uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
                   encodePreUpscale(preUpscale, commandBuffer: commandBuffer,
@@ -1744,7 +1749,8 @@ final class ViewportRenderer {
             // 3. Blit the upscaled output to the drawable.
             guard encodeResolve(commandBuffer: commandBuffer, source: spatialPass.output, destination: blitDestination,
                                 selected: selectedBlit, params: &blitParams, taps: tapConvolution,
-                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor) else {
+                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor,
+                                filterFrame: filterFrame(uniformBuffer, depth: spatialPass.depth, stack: filterStack)) else {
                 commandBuffer.commit()
                 return
             }
@@ -1752,8 +1758,10 @@ final class ViewportRenderer {
             wasTemporalActive = false
         } else if needsOutputFilter, let selectedBlit,
                   let sourceTexture = ensureNativePostProcessTexture(for: drawable),
-                  let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height) {
-            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: sourceTexture, depth: depth)
+                  let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height,
+                                           readable: stackReadsDepth) {
+            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: sourceTexture, depth: depth,
+                                                                        storeDepth: stackReadsDepth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
                                      uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
                 commandBuffer.commit()
@@ -1763,7 +1771,8 @@ final class ViewportRenderer {
             // Blit the raymarch output through the output filters to the drawable.
             guard encodeResolve(commandBuffer: commandBuffer, source: sourceTexture, destination: blitDestination,
                                 selected: selectedBlit, params: &blitParams, taps: tapConvolution,
-                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor) else {
+                                filterStack: filterStack, upscaleFactor: outputUpscaleFactor,
+                                filterFrame: filterFrame(uniformBuffer, depth: depth, stack: filterStack)) else {
                 commandBuffer.commit()
                 return
             }
@@ -1945,6 +1954,8 @@ final class ViewportRenderer {
         // (124 of 2M pixels on the Bulatov capture), so it stays a benchmark
         // opt-in (THRESHOLD_BENCHMARK_FC_BAKE=coneCoverageAA) until signed off.
         let coneCoverageAA: Bool? = Self.benchBakesConeCoverageAA ? settings.coneCoverageAAEnabled : nil
+        // The seam toggle alone, never its sliders: dragging one must not recompile.
+        let foldSeams = settings.foldSeams.enabled
         let deviceTier: (shadowIterations: Int32, qualityMode: Int32)? = Self.benchDeviceParity
             ? (reducedSecondaryIterationsForShader(iterations: geomIterations,
                                                    fractalType: settings.fractalType, forShadow: true),
@@ -1958,7 +1969,7 @@ final class ViewportRenderer {
             sphereProjectionEnabled: sphereProjectionEnabled, hasSpaceWarp: hasSpaceWarp,
             hasHandField: hasHandField, warpTypeMask: warpTypeMask,
             hasScenePrimitives: hasScenePrimitives, bubbleSphere: bubbleSphere,
-            smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA,
+            smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA, foldSeams: foldSeams,
             deviceQualityMode: deviceTier?.qualityMode, deviceShadowIterations: deviceTier?.shadowIterations)
         let key: String
         if let cached = cachedPipelineKey, cached.inputs == keyInputs {
@@ -1972,6 +1983,7 @@ final class ViewportRenderer {
                 + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
                 + (hasScenePrimitives.map { "_PR\($0 ? 1 : 0)" } ?? "") + (bubbleSphere ? "_BS1" : "")
                 + (smartAdvance.map { "_SA\($0 ? 1 : 0)" } ?? "") + (coneCoverageAA.map { "_CA\($0 ? 1 : 0)" } ?? "")
+                + (foldSeams ? "_FS1" : "")
                 + (deviceTier.map { "_Q\($0.qualityMode)_SI\($0.shadowIterations)" } ?? "")
             cachedPipelineKey = (keyInputs, key)
         }
@@ -2052,8 +2064,8 @@ final class ViewportRenderer {
                         sphereProjectionEnabled: sphereProjectionEnabled, hasSpaceWarp: hasSpaceWarp,
                         hasHandField: hasHandField, warpTypeMask: warpTypeMask,
                         hasScenePrimitives: hasScenePrimitives, bubbleSphere: bubbleSphere,
-                        smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA, deviceTier: deviceTier,
-                        customLibrary: custom.library, bakePlan: buildPlan)
+                        smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA, foldSeams: foldSeams,
+                        deviceTier: deviceTier, customLibrary: custom.library, bakePlan: buildPlan)
                 }
                 return drawn
             }
@@ -2077,6 +2089,7 @@ final class ViewportRenderer {
                 bubbleSphere: bubbleSphere,
                 smartAdvance: smartAdvance,
                 coneCoverageAA: coneCoverageAA,
+                foldSeams: foldSeams,
                 deviceTier: deviceTier,
                 customLibrary: custom.library,
                 bakePlan: buildPlan
@@ -2110,6 +2123,7 @@ final class ViewportRenderer {
                                           bubbleSphere: Bool,
                                           smartAdvance: Bool?,
                                           coneCoverageAA: Bool?,
+                                          foldSeams: Bool,
                                           deviceTier: (shadowIterations: Int32, qualityMode: Int32)?,
                                           customLibrary: MTLLibrary?,
                                           bakePlan: ShaderParameterBakePlan?) {
@@ -2128,6 +2142,7 @@ final class ViewportRenderer {
             bubbleSphere: bubbleSphere,
             smartAdvance: smartAdvance,
             coneCoverageAA: coneCoverageAA,
+            foldSeams: foldSeams,
             deviceShadowIterations: deviceTier?.shadowIterations,
             deviceQualityMode: deviceTier?.qualityMode,
             customLibrary: customLibrary,
@@ -2246,8 +2261,9 @@ final class ViewportRenderer {
         return descriptor
     }
 
-    private func depthTexture(width: Int, height: Int) -> MTLTexture? {
-        if let depthTexture, depthTexture.width == width, depthTexture.height == height {
+    private func depthTexture(width: Int, height: Int, readable: Bool = false) -> MTLTexture? {
+        if let depthTexture, depthTexture.width == width, depthTexture.height == height,
+           depthTexture.usage.contains(.shaderRead) == readable {
             return depthTexture
         }
 
@@ -2255,9 +2271,10 @@ final class ViewportRenderer {
                                                                   width: max(width, 1),
                                                                   height: max(height, 1),
                                                                   mipmapped: false)
-        descriptor.usage = .renderTarget
+        descriptor.usage = readable ? [.renderTarget, .shaderRead] : .renderTarget
         #if os(iOS)
-        descriptor.storageMode = .memoryless
+        // Tile memory unless a filter layer reads it after the pass.
+        descriptor.storageMode = readable ? .private : .memoryless
         #else
         descriptor.storageMode = .private
         #endif
@@ -2374,7 +2391,8 @@ final class ViewportRenderer {
                                params: inout ViewportBlitParams,
                                taps: ConvolutionTapFilter.Prepared?,
                                filterStack: [PostFilterLayer],
-                               upscaleFactor: Float) -> Bool {
+                               upscaleFactor: Float,
+                               filterFrame: CustomFilterPipelines.Frame = .none) -> Bool {
         func pass(to target: MTLTexture, _ bind: (MTLRenderCommandEncoder) -> Void) -> Bool {
             let descriptor = MTLRenderPassDescriptor()
             descriptor.colorAttachments[0].texture = target
@@ -2412,7 +2430,9 @@ final class ViewportRenderer {
                let pipeline = customFilters.pipeline(for: custom.effect, device: device, format: destination.pixelFormat) {
                 guard pass(to: target, { encoder in
                     encoder.setFragmentTexture(layerInput, index: 0)
-                    CustomFilterPipelines.bind(pipeline, settings: custom, time: time, to: encoder)
+                    CustomFilterPipelines.bind(pipeline, settings: custom, time: time, frame: filterFrame,
+                                               placeholderDepth: customFilters.placeholderDepth(device: device),
+                                               to: encoder)
                 }) else { return false }
                 input = target
                 continue
@@ -2427,6 +2447,23 @@ final class ViewportRenderer {
             input = target
         }
         return true
+    }
+
+    /// What this frame's filter layers know of the scene: the spot light on
+    /// screen and, for a `// @sky` layer, the scene's depth.
+    private func filterFrame(_ uniformBuffer: MTLBuffer, depth: MTLTexture?,
+                             stack: [PostFilterLayer]) -> CustomFilterPipelines.Frame {
+        guard !stack.isEmpty else { return .none }
+        let uniforms = uniformBuffer.contents().assumingMemoryBound(to: UniformsArray.self).pointee.uniforms.0
+        var frame = CustomFilterPipelines.Frame()
+        frame.light = CustomFilterPipelines.Frame.light(
+            uniforms.precomputedLighting.spotLightPosition,
+            viewProjection: uniforms.projectionMatrix * uniforms.modelViewMatrix)
+        frame.depth = depth.flatMap { $0.usage.contains(.shaderRead) && $0.storageMode != .memoryless ? $0 : nil }
+        // fragmentShaderMono writes misses at the forward far value (1 - 1e-6);
+        // only the compositor's entry point uses reversed depth.
+        frame.reversedDepth = false
+        return frame
     }
 
     /// Two drawable-sized targets the layer stack alternates between.

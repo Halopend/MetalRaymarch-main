@@ -165,6 +165,8 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         let bubbleSphere: Bool
         let smartAdvance: Bool?
         let coneCoverageAA: Bool?
+        /// FC_FOLD_SEAMS, baked only when true.
+        var foldSeams = false
         /// Benchmark device-parity anchor only (nil in every shipped launch).
         var deviceShadowIterations: Int32? = nil
         var deviceQualityMode: Int32? = nil
@@ -335,6 +337,10 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         if request.bubbleSphere {
             var bubbleSphere = true
             constants.setConstantValue(&bubbleSphere, type: .bool, index: FunctionConstantIndex.bubbleSphere.rawValue)
+        }
+        if request.foldSeams {
+            var foldSeams = true
+            constants.setConstantValue(&foldSeams, type: .bool, index: FunctionConstantIndex.foldSeams.rawValue)
         }
         if var smartAdvance = request.smartAdvance {
             constants.setConstantValue(&smartAdvance, type: .bool, index: FunctionConstantIndex.smartAdvance.rawValue)

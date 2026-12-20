@@ -348,6 +348,188 @@ FORCE_INLINE bool spaceWarpStackOrbitIterations(float3 p, FractalParams params, 
 #endif
 }
 
+// =============================================================================
+// GLOWING FOLD SEAMS
+// =============================================================================
+// Distance from a hit point to the nearest crease a fold left in the surface:
+// each fold op measures how far its input lies from the fold's boundary (the
+// mirror plane, the box wall, the sphere shell) before it folds, divided by the
+// transform's running DE divisor so the result is in model units. The first
+// `depth` passes of the stack (each repeat-group iteration is one pass; ops
+// outside groups count with the pass they precede) and then the Mandelbox
+// formula's own folds are measured. Runs once per shaded pixel, only in
+// pipelines that bake FC_FOLD_SEAMS true; the march never sees it.
+FORCE_INLINE float foldSeamBoundary(float3 p, SpaceWarpOp op, int opType) {
+    const float far = 1e9f;
+    switch (opType) {
+        case 2: {   // Mirror: the coordinate planes it folds across.
+            float3 share = float3(op.axisX, op.axisY, op.axisZ);
+            float3 d = select(float3(far), abs(p), share > 0.0f);
+            return min(d.x, min(d.y, d.z));
+        }
+        case 3: {   // Box Fold: the box walls; Hall of Mirrors: the nearest cell wall.
+            float3 L = float3(op.axisX, op.axisY, op.axisZ);
+            float3 d;
+            if (op.p2 > 0.5f) {
+                d = L - abs(float3(hallMirrorAxis(p.x, L.x), hallMirrorAxis(p.y, L.y), hallMirrorAxis(p.z, L.z)));
+            } else {
+                d = abs(abs(p) - L);
+            }
+            return min(d.x, min(d.y, d.z));
+        }
+        case 4: case 8: {   // Sphere Fold / Tube Fold: the inner and outer shells.
+            float3 rel = p;
+            if (opType == 8) {
+                float3 n = float3(op.axisX, op.axisY, op.axisZ);
+                rel = p - n * dot(p, n);
+            }
+            float r = length(rel);
+            return min(abs(r - sqrt(max(op.p1, 0.0f))), abs(r - sqrt(max(op.p2, 0.0f))));
+        }
+        case 6: {   // Kaleidoscope: the nearest wedge mirror.
+            float seg = op.p1;
+            float3 n = float3(op.axisX, op.axisY, op.axisZ);
+            float3 q = n.y < 0.999999f ? warpAlignAxisToY(p, n, false) : p;
+            float ang = warpAzimuth(q.xz) - op.p2;
+            ang -= 2.0f * M_PI_F * round(ang / (2.0f * M_PI_F));
+            float phase = fmod(fabs(ang) + seg, 4.0f * seg);
+            float local = seg - fabs(phase - 2.0f * seg);
+            float apart = min(seg - fabs(local), 0.5f * M_PI_F);
+            return length(q.xz) * sin(apart);
+        }
+        case 11: case 18: {   // Coxeter: the walls of the chamber the point folds into.
+            float unusedScale;
+            float3 q = warpCoxeterFold(p, op, unusedScale);
+            if (fabs(op.axisZ) > 1e-6f) {
+                float c; float s = sincos(op.axisZ, c);
+                q = float3(c * q.x - s * q.z, q.y, s * q.x + c * q.z);
+            }
+            float d = abs(q.x);
+            if (op.p2 < 0.0f) {
+                float3 n1 = float3(op.p1, sqrt(max(1.0f - op.p1 * op.p1, 0.0f)), 0.0f);
+                float3 n2 = float3(0.0f, op.p2, sqrt(max(1.0f - op.p2 * op.p2, 0.0f)));
+                d = min(d, min(abs(dot(q, n1)), abs(dot(q, n2))));
+                d = min(d, op.axisY > 0.0f ? abs(length(q - float3(0.0f, 0.0f, op.axisX)) - op.axisY)
+                                           : abs(q.z - op.axisX));
+            } else {
+                d = min(d, abs(dot(q, float3(op.p1, op.p2, 0.0f))));
+                if (op.axisY > 0.0f) {
+                    d = min(d, abs(dot(q, float3(0.0f, op.axisX, op.axisY))));
+                } else if (op.axisY == 0.0f) {
+                    d = min(d, abs(q.y - op.axisX));
+                } else {
+                    d = min(d, abs(length(q - float3(0.0f, op.axisX, 0.0f)) + op.axisY));
+                }
+            }
+            return d;
+        }
+        case 12:    // Plane Fold: its plane.
+            return abs(dot(p, warpAxisNorm(op)) - op.p1);
+        case 13: {  // Menger Fold: the coordinate planes and the sorting diagonals.
+            float3 a = abs(p);
+            float d = min(a.x, min(a.y, a.z));
+            float3 diagonals = abs(float3(a.x - a.y, a.y - a.z, a.x - a.z)) * 0.70710678f;
+            return min(d, min(diagonals.x, min(diagonals.y, diagonals.z)));
+        }
+        case 16: {  // Offset Fold: the shifted coordinate planes.
+            float3 a = abs(p + float3(op.axisX, op.axisY, op.axisZ));
+            return min(a.x, min(a.y, a.z));
+        }
+        case 17: {  // Mandelbox Step: its box walls, then its inner and fixed shells.
+            float3 L = float3(op.p1);
+            float3 box = abs(abs(p) - L);
+            float3 folded = fma(clamp(p, -L, L), float3(2.0f), -p);
+            float r = length(folded);
+            float shells = min(abs(r - sqrt(max(op.p2, 0.0f))), abs(r - sqrt(max(op.axisX, 0.0f))));
+            return min(min(box.x, min(box.y, box.z)), shells);
+        }
+        default:
+            return far;
+    }
+}
+
+FORCE_INLINE float foldSeamDistance(float3 pos, int fractalType, FractalParams params, int depth) {
+    float seam = 1e9f;
+    if (!FC_FOLD_SEAMS_ON) { return seam; }
+    int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
+    depth = clamp(depth, 1, 8);
+    float3 p = pos;
+    float deScale = 1.0f;
+    if (!formulaUsesContext(type) && FC_SPHERE_PROJECTION_ON) {
+        SpaceTransform sp = sphereProjectionTransform(pos, params.sphereProjBlend, params.sphereProjRadius);
+        p = sp.point;
+        deScale = sp.deScale;
+    }
+    int passes = 0;
+#ifndef THRESHOLD_CUSTOM_SPACE_WARP
+    if (FC_HAS_SPACEWARP_ON) {
+        float3 stackOrigin = p;
+        int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
+        for (int i = 0; i < n && passes < depth; ) {
+            SpaceWarpOp first = bakedWarpOp(params.spaceWarpOps, i);
+            int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
+            int iterations = min(
+                (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask,
+                kMaxSpaceWarpGroupIterations);
+            bool addOriginFeedback = (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
+            if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
+                groupLength = min(groupLength, n - i);
+                float3 groupOrigin = p;
+                float groupOriginScale = deScale;
+                for (int iteration = 0; iteration < iterations && passes < depth; ++iteration) {
+                    for (int j = 0; j < groupLength; ++j) {
+                        SpaceWarpOp op = bakedWarpOp(params.spaceWarpOps, i + j);
+                        if (op.strength > 0.0f) {
+                            seam = min(seam, foldSeamBoundary(p, op, warpOpType(op)) / deScale);
+                        }
+                        SpaceTransform r = transformWarpOp(SpaceTransform{p, deScale}, groupOrigin, groupOriginScale, op);
+                        p = r.point;
+                        deScale = r.deScale;
+                    }
+                    if (addOriginFeedback) {
+                        p += groupOrigin;
+                        deScale += groupOriginScale;
+                    }
+                    ++passes;
+                }
+                i += groupLength;
+            } else {
+                if (first.strength > 0.0f) {
+                    seam = min(seam, foldSeamBoundary(p, first, warpOpType(first)) / deScale);
+                }
+                SpaceTransform r = transformWarpOp(SpaceTransform{p, deScale}, stackOrigin, 1.0f, first);
+                p = r.point;
+                deScale = r.deScale;
+                ++i;
+            }
+        }
+    }
+#endif
+    if (type == FractalTypeMandelbox) {
+        // The formula's own box and sphere folds (MandelboxOrbit without the
+        // trap and the Jacobian), for the passes the stack left over.
+        FormulaEvaluationContext context = formulaContext(params);
+        float L = context.foldingLimit;
+        float minRadius = sqrt(max(context.sphereRadiusSq, 0.0f));
+        float invSphereRadiusSq = 1.0f / context.sphereRadiusSq;
+        float4 z = float4(p, 1.0f);
+        float4 z0 = z;
+        int remaining = depth - passes;
+        for (int i = 0; i < remaining; ++i) {
+            float scale = deScale * z.w;
+            float3 box = abs(abs(z.xyz) - L);
+            seam = min(seam, min(box.x, min(box.y, box.z)) / scale);
+            z.xyz = fma(clamp(z.xyz, -L, L), float3(2.0f), -z.xyz);
+            float r2 = dot(z.xyz, z.xyz);
+            float r = sqrt(r2);
+            seam = min(seam, min(abs(r - minRadius), abs(r - 1.0f)) / scale);
+            z *= clamp(1.0f / max(r2, context.sphereRadiusSq), 1.0f, invSphereRadiusSq);
+            z = fma(z, context.scale, z0);
+        }
+    }
+    return seam;
+}
+
 // Unified orbit-tracking dispatch: Mandelbox uses MapWithOrbitCache (with Jacobian),
 // non-Mandelbox uses FractalDE_WithOrbit and populates the OrbitCache from OrbitData.
 FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,

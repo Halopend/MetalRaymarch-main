@@ -99,6 +99,22 @@ struct ParameterCatalogTests {
                 "Catalog/spec id set mismatch — extra: \(descriptorIDs.subtracting(specIDs)), missing: \(specIDs.subtracting(descriptorIDs))")
     }
 
+    /// Routed parameters of a bundled filter act on its first layer in the
+    /// stack, and Iteration Glow on the scene's atmosphere, so settings that
+    /// exercise them carry one of each.
+    static func settingsWithBundledLayers() -> RenderSettings {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.filterLayers = BundledFilterEffects.routedEffects.map {
+                PostFilterLayer(filter: .custom(CustomFilterSettings(effect: $0)))
+            }
+            var surface = settings.surfaceEffect
+            surface.setAtmosphere(BundledAtmosphereEffects.iterationGlow)
+            settings.surfaceEffect = surface
+        }
+        return settings
+    }
+
     @Test("Every static scalar has complete metadata and explicit placement")
     func completeScalarMetadataAndPlacement() {
         #expect(Set(ParameterCatalog.allDescriptors.map(\.controlID)) == Set(ControlCatalog.everySpec.map(\.controlID)))
@@ -124,8 +140,8 @@ struct ParameterCatalogTests {
     @MainActor
     func presentationWritesMatchEngine(_ id: String) throws {
         let descriptor = try #require(ParameterCatalog.allByID[id])
-        let actual = RenderSettings()
-        let expected = RenderSettings()
+        let actual = Self.settingsWithBundledLayers()
+        let expected = Self.settingsWithBundledLayers()
         let cache = ControlStateStore(renderSettings: actual)
         for fraction: Float in [0.25, 0.75] {
             let range = descriptor.spec.range
@@ -179,14 +195,14 @@ struct ParameterCatalogTests {
             let hi = descriptor.spec.range.upperBound
 
             let highInput = hi + overshoot
-            let sHigh = RenderSettings()
+            let sHigh = Self.settingsWithBundledLayers()
             descriptor.settings.write(sHigh, highInput)
             let readHigh = descriptor.settings.read(sHigh)
             #expect(readHigh == hi || readHigh == highInput,
                     "\(descriptor.id): write(\(highInput)) stored \(readHigh) — neither spec max \(hi) nor raw input (divergent-range clamp?)")
 
             let lowInput = lo - overshoot
-            let sLow = RenderSettings()
+            let sLow = Self.settingsWithBundledLayers()
             descriptor.settings.write(sLow, lowInput)
             let readLow = descriptor.settings.read(sLow)
             #expect(readLow == lo || readLow == lowInput,
@@ -203,12 +219,12 @@ struct ParameterCatalogTests {
             let lo = descriptor.spec.range.lowerBound
             let hi = descriptor.spec.range.upperBound
 
-            let sHigh = RenderSettings()
+            let sHigh = Self.settingsWithBundledLayers()
             sHigh.audioModulate(targetID: descriptor.id, value: hi + 1000)
             #expect(descriptor.settings.read(sHigh) == hi,
                     "\(descriptor.id): generic audioModulate did not clamp to spec max \(hi)")
 
-            let sLow = RenderSettings()
+            let sLow = Self.settingsWithBundledLayers()
             sLow.audioModulate(targetID: descriptor.id, value: lo - 1000)
             #expect(descriptor.settings.read(sLow) == lo,
                     "\(descriptor.id): generic audioModulate did not clamp to spec min \(lo)")
