@@ -66,6 +66,19 @@ struct FoldSeamTests {
         #expect(settings.snapshot().filterLayers.first?.custom?.value(at: 0) == layer.value(at: 0))
     }
 
+    @Test("Reset Centre puts the Kaleidoscope's centre back and leaves the rest")
+    func kaleidoscopeResetCentre() {
+        var settings = CustomFilterSettings(effect: BundledFilterEffects.kaleidoscope)
+        #expect(settings.isAtDefault(LightingConfig.kaleidoscopeCentreIndices))
+        settings.setValue(0.1, at: 3)
+        settings.setValue(0.9, at: 4)
+        settings.setValue(9, at: 0)
+        #expect(!settings.isAtDefault(LightingConfig.kaleidoscopeCentreIndices))
+        settings.resetValues(at: LightingConfig.kaleidoscopeCentreIndices)
+        #expect(settings.value(at: 3) == 0.5 && settings.value(at: 4) == 0.5)
+        #expect(settings.value(at: 0) == 9)
+    }
+
     @Test("Seams survive a save and a reload")
     func roundTrip() throws {
         var lighting = LightingConfig()

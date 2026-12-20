@@ -167,6 +167,8 @@ struct LightingConfig: Codable, Equatable, Sendable {
 /// so Quick Look (which has no filter pipelines) compiles this too.
 extension LightingConfig {
     static let kaleidoscopeEffectID = "threshold.filter.kaleidoscope"
+    /// Centre X and Centre Y, which Reset Centre puts back to the middle.
+    static let kaleidoscopeCentreIndices = [3, 4]
 
     func bundledFilterLayerIndex(id: String) -> Int? {
         filterLayers.firstIndex { $0.custom?.effect.id == id }

@@ -631,6 +631,15 @@ extension ContentView {
                 )
             }
         }
+        if settings.effect.id == LightingConfig.kaleidoscopeEffectID {
+            Button("Reset Centre", systemImage: "scope") {
+                stageCustomFilter(id) { $0.resetValues(at: LightingConfig.kaleidoscopeCentreIndices) }
+                cache.commitFilterLayers()
+            }
+            .controlSize(.small)
+            .disabled(settings.isAtDefault(LightingConfig.kaleidoscopeCentreIndices))
+            .help("Move the kaleidoscope's centre back to the middle of the image.")
+        }
         #if os(macOS) || os(iOS)
         Button("Edit in Studio…", systemImage: "pencil") { openFilterStudio(settings.effect) }
             .controlSize(.small)

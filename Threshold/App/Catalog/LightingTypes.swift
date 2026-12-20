@@ -1714,6 +1714,17 @@ struct CustomFilterSettings: Codable, Equatable, Sendable {
         values[index] = value
     }
 
+    /// Puts the given parameters back to the effect's defaults.
+    mutating func resetValues(at indices: [Int]) {
+        let defaults = Self.defaults(for: effect)
+        for index in indices where values.indices.contains(index) { values[index] = defaults[index] }
+    }
+
+    func isAtDefault(_ indices: [Int]) -> Bool {
+        let defaults = Self.defaults(for: effect)
+        return indices.allSatisfy { !values.indices.contains($0) || values[$0] == defaults[$0] }
+    }
+
     /// Swaps in an edited definition, keeping values of parameters that remain.
     mutating func replaceEffect(_ next: EmbeddedFormula) {
         let kept = values
