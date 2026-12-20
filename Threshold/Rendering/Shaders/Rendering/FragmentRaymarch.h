@@ -314,7 +314,10 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             float3(col), marchOrigin, marchDir, edgeAA ? sceneResult.edgeT : ret.x,
             ret.x < kRayMissThreshold || edgeAA, float(glow), uniforms.time,
             fogParams.color.xyz, fogParams.fog.x,
-            saturate(float(max(sceneResult.steps, 0)) / float(max(maxSteps, 1))) };
+            // Dithered by half a step so a glow built on it shows no contour rings.
+            saturate((float(max(sceneResult.steps, 0))
+                      + fract(sin(dot(fragCoord, float2(12.9898f, 78.233f))) * 43758.5453f) - 0.5f)
+                     / float(max(maxSteps, 1))) };
         FormulaParams atmosphereParams = SCENE_PARAM(uniforms, atmosphereEffect).parameters;
         float3 atmosphereColor = SCENE_PARAM(uniforms, atmosphereEffect).mode == 1
             ? BundledAtmosphere_IterationGlow(atmosphere, atmosphereParams)
