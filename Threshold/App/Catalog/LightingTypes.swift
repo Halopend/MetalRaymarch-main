@@ -1337,7 +1337,8 @@ struct FoldSeamEffect: Codable, Equatable, Sendable {
     /// The shader's parameter block; zero intensity when off.
     var uniforms: FoldSeamUniforms {
         var value = FoldSeamUniforms()
-        value.colorIntensity = SIMD4(color, isActive ? intensity : 0)
+        value.color = color
+        value.intensity = isActive ? intensity : 0
         value.sharpness = sharpness
         value.depth = Int32(depth)
         return value

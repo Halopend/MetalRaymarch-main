@@ -42,6 +42,30 @@ struct FoldSeamTests {
         #expect(FragmentPipelineIdentity(settings: settings.snapshot(), iterations: 10, neon: false) == on)
     }
 
+    @Test("Music drives the seams and the first Kaleidoscope layer")
+    func musicReachesSeamsAndKaleidoscope() throws {
+        let targets = MusicReactiveTarget.availableCases.compactMap(\.parameterTargetID)
+        for id in [ParameterTargetID.Effect.foldSeamIntensity, ParameterTargetID.Effect.foldSeamSharpness,
+                   ParameterTargetID.Effect.kaleidoscopeSegments, ParameterTargetID.Effect.kaleidoscopeSpin,
+                   ParameterTargetID.Effect.kaleidoscopeCentreX] {
+            #expect(targets.contains(id))
+        }
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.filterLayers = [PostFilterLayer(filter: .custom(CustomFilterSettings(effect: BundledFilterEffects.kaleidoscope)))]
+        }
+        let pipeline = ParameterPipeline()
+        pipeline.dispatchAudio([
+            ParameterOperation(targetID: ParameterTargetID.Effect.kaleidoscopeSegments, source: .audio, value: 2, frameIndex: 1),
+            ParameterOperation(targetID: ParameterTargetID.Effect.foldSeamIntensity, source: .audio, value: 0.5, frameIndex: 1),
+        ], settings: settings)
+        let layer = try #require(settings.filterLayers.first?.custom)
+        #expect(layer.value(at: 0) > 6, "Audio should push the segments above the base of 6")
+        #expect(settings.foldSeamEffect.intensity > FoldSeamEffect().intensity)
+        // The snapshot the renderers draw carries the modulated value.
+        #expect(settings.snapshot().filterLayers.first?.custom?.value(at: 0) == layer.value(at: 0))
+    }
+
     @Test("Seams survive a save and a reload")
     func roundTrip() throws {
         var lighting = LightingConfig()
@@ -90,7 +114,7 @@ struct FoldSeamTests {
         var plain = identity
         plain.foldSeams = nil
         var uniforms = Self.uniforms(frame)
-        #expect(uniforms.foldSeams.colorIntensity.w == 2)
+        #expect(uniforms.foldSeams.intensity == 2)
 
         func render(_ identity: FragmentPipelineIdentity, _ uniforms: Uniforms) async throws -> (color: [SIMD4<Float>], depth: [Float]) {
             var pair = UniformsArray(uniforms: (uniforms, uniforms))
@@ -106,7 +130,7 @@ struct FoldSeamTests {
         #expect(glow.allSatisfy { $0 >= -1e-3 })
         #expect(glow.reduce(0, +) > 0.5, "Seams should add emission somewhere on the surface")
         #expect(withSeams.depth == without.depth)
-        uniforms.foldSeams.colorIntensity.w = 0
+        uniforms.foldSeams.intensity = 0
         let dark = try await render(identity, uniforms)
         #expect(dark.color == without.color, "Zero intensity draws exactly the plain image")
     }

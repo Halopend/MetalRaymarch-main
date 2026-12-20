@@ -871,11 +871,21 @@ final class ControlStateStore {
         for index in lighting.filterLayers.indices { lighting.filterLayers[index].normalize() }
         lighting.lightingPreset = .custom
         push(\.filterLayers, value: lighting.filterLayers)
+        // Re-anchor music on the bundled layers' routed parameters, as a slider does.
+        if lighting.bundledFilterLayerIndex(id: LightingConfig.kaleidoscopeEffectID) != nil {
+            pushEffectParam(ParameterTargetID.Effect.kaleidoscopeSegments, value: lighting.kaleidoscopeSegments)
+            pushEffectParam(ParameterTargetID.Effect.kaleidoscopeRotation, value: lighting.kaleidoscopeRotation)
+            pushEffectParam(ParameterTargetID.Effect.kaleidoscopeSpin, value: lighting.kaleidoscopeSpin)
+            pushEffectParam(ParameterTargetID.Effect.kaleidoscopeCentreX, value: lighting.kaleidoscopeCentreX)
+            pushEffectParam(ParameterTargetID.Effect.kaleidoscopeCentreY, value: lighting.kaleidoscopeCentreY)
+        }
     }
 
     func commitFoldSeamEffect() {
         lighting.foldSeamEffect.normalize()
         push(\.foldSeamEffect, value: lighting.foldSeamEffect)
+        pushEffectParam(ParameterTargetID.Effect.foldSeamIntensity, value: lighting.foldSeamEffect.intensity)
+        pushEffectParam(ParameterTargetID.Effect.foldSeamSharpness, value: lighting.foldSeamEffect.sharpness)
     }
 
     func commitModulators() {

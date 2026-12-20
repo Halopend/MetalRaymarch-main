@@ -157,3 +157,50 @@ struct LightingConfig: Codable, Equatable, Sendable {
     }
 
 }
+
+// MARK: - Bundled filter parameters
+
+/// One parameter of the first layer in the stack that runs a given bundled
+/// filter, by the effect's id (BundledFilterEffects). Music, gestures and the
+/// control finder drive these through the routed specs; with no such layer
+/// reads give the spec's default and writes do nothing. Ids, not the effects,
+/// so Quick Look (which has no filter pipelines) compiles this too.
+extension LightingConfig {
+    static let kaleidoscopeEffectID = "threshold.filter.kaleidoscope"
+
+    func bundledFilterLayerIndex(id: String) -> Int? {
+        filterLayers.firstIndex { $0.custom?.effect.id == id }
+    }
+
+    func bundledFilterValue(id: String, _ index: Int, default fallback: Float) -> Float {
+        guard let layer = bundledFilterLayerIndex(id: id), let custom = filterLayers[layer].custom else { return fallback }
+        return custom.value(at: index)
+    }
+
+    mutating func setBundledFilterValue(id: String, _ index: Int, _ value: Float) {
+        guard let layer = bundledFilterLayerIndex(id: id), var custom = filterLayers[layer].custom else { return }
+        custom.setValue(value, at: index)
+        filterLayers[layer].filter = .custom(custom)
+    }
+
+    var kaleidoscopeSegments: Float {
+        get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 0, default: 6) }
+        set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 0, newValue) }
+    }
+    var kaleidoscopeRotation: Float {
+        get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 1, default: 0) }
+        set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 1, newValue) }
+    }
+    var kaleidoscopeSpin: Float {
+        get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 2, default: 0) }
+        set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 2, newValue) }
+    }
+    var kaleidoscopeCentreX: Float {
+        get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 3, default: 0.5) }
+        set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 3, newValue) }
+    }
+    var kaleidoscopeCentreY: Float {
+        get { bundledFilterValue(id: Self.kaleidoscopeEffectID, 4, default: 0.5) }
+        set { setBundledFilterValue(id: Self.kaleidoscopeEffectID, 4, newValue) }
+    }
+}

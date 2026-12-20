@@ -233,10 +233,10 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         // on-screen width at any zoom. Compiled in only by the seam toggle.
         if (FC_FOLD_SEAMS_ON) {
             FoldSeamUniforms seams = SCENE_PARAM(uniforms, foldSeams);
-            if (seams.colorIntensity.w > 0.0f) {
+            if (seams.intensity > 0.0f) {
                 float seam = foldSeamDistance(p, fractalType, fractalParams, seams.depth);
                 float glow = exp(-seams.sharpness * seam / max(hitDist, 1e-6f));
-                col += half3(seams.colorIntensity.rgb * (seams.colorIntensity.w * glow));
+                col += half3(seams.color * (seams.intensity * glow));
             }
         }
         // Depth already written at start of this block via clipPos

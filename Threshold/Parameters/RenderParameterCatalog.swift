@@ -159,6 +159,62 @@ enum RenderParameterCatalog {
                 sceneValue: \SceneState.color.gradientState.gradient.offset)),
 
         RenderParameterDescriptor(
+            spec: ControlCatalog.foldSeamIntensity,
+            music: MusicFacet(category: .light, defaultSource: .beat, defaultResponseCurve: .pulse, hasFlashingRisk: true),
+            settings: SettingsBinding(
+                read: { $0.foldSeamEffect.intensity },
+                write: { settings, value in settings.audioModulateLighting(\.foldSeamEffect.intensity, spec: ControlCatalog.foldSeamIntensity, value) },
+                sceneValue: \SceneState.lighting.foldSeamEffect.intensity)),
+
+        RenderParameterDescriptor(
+            spec: ControlCatalog.foldSeamSharpness,
+            music: MusicFacet(category: .light, defaultSource: .mid, defaultResponseCurve: .drift, hasFlashingRisk: false),
+            settings: SettingsBinding(
+                read: { $0.foldSeamEffect.sharpness },
+                write: { settings, value in settings.audioModulateLighting(\.foldSeamEffect.sharpness, spec: ControlCatalog.foldSeamSharpness, value) },
+                sceneValue: \SceneState.lighting.foldSeamEffect.sharpness)),
+
+        RenderParameterDescriptor(
+            spec: ControlCatalog.kaleidoscopeSegments,
+            music: MusicFacet(category: .light, defaultSource: .bass, defaultResponseCurve: .drift, hasFlashingRisk: false),
+            settings: SettingsBinding(
+                read: { $0.kaleidoscopeSegments },
+                write: { settings, value in settings.audioModulateLighting(\.kaleidoscopeSegments, spec: ControlCatalog.kaleidoscopeSegments, value) },
+                sceneValue: \SceneState.lighting.kaleidoscopeSegments)),
+
+        RenderParameterDescriptor(
+            spec: ControlCatalog.kaleidoscopeRotation,
+            music: MusicFacet(category: .light, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
+            settings: SettingsBinding(
+                read: { $0.kaleidoscopeRotation },
+                write: { settings, value in settings.audioModulateLighting(\.kaleidoscopeRotation, spec: ControlCatalog.kaleidoscopeRotation, value) },
+                sceneValue: \SceneState.lighting.kaleidoscopeRotation)),
+
+        RenderParameterDescriptor(
+            spec: ControlCatalog.kaleidoscopeSpin,
+            music: MusicFacet(category: .light, defaultSource: .treble, defaultResponseCurve: .drift, hasFlashingRisk: false),
+            settings: SettingsBinding(
+                read: { $0.kaleidoscopeSpin },
+                write: { settings, value in settings.audioModulateLighting(\.kaleidoscopeSpin, spec: ControlCatalog.kaleidoscopeSpin, value) },
+                sceneValue: \SceneState.lighting.kaleidoscopeSpin)),
+
+        RenderParameterDescriptor(
+            spec: ControlCatalog.kaleidoscopeCentreX,
+            music: MusicFacet(category: .light, defaultSource: .mid, defaultResponseCurve: .drift, hasFlashingRisk: false),
+            settings: SettingsBinding(
+                read: { $0.kaleidoscopeCentreX },
+                write: { settings, value in settings.audioModulateLighting(\.kaleidoscopeCentreX, spec: ControlCatalog.kaleidoscopeCentreX, value) },
+                sceneValue: \SceneState.lighting.kaleidoscopeCentreX)),
+
+        RenderParameterDescriptor(
+            spec: ControlCatalog.kaleidoscopeCentreY,
+            music: MusicFacet(category: .light, defaultSource: .treble, defaultResponseCurve: .drift, hasFlashingRisk: false),
+            settings: SettingsBinding(
+                read: { $0.kaleidoscopeCentreY },
+                write: { settings, value in settings.audioModulateLighting(\.kaleidoscopeCentreY, spec: ControlCatalog.kaleidoscopeCentreY, value) },
+                sceneValue: \SceneState.lighting.kaleidoscopeCentreY)),
+
+        RenderParameterDescriptor(
             spec: ControlCatalog.sphereProjectionBlend,
             music: MusicFacet(category: .geometry, defaultSource: .composite, defaultResponseCurve: .drift, hasFlashingRisk: false),
             settings: SettingsBinding(

@@ -1319,6 +1319,14 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
+    /// Modulate a routed lighting scalar (fold seams, a bundled filter layer's
+    /// parameter). Writes the backing value directly (no persistence), like the
+    /// other `audioModulate*` setters.
+    func audioModulateLighting(_ keyPath: WritableKeyPath<LightingConfig, Float> & Sendable,
+                               spec: ControlSpec, _ value: Float) {
+        withLock { authored.lighting[keyPath: keyPath] = spec.clamp(value) }
+    }
+
     /// Modulate the safety-bubble inner radius. Writes the private backing value
     /// directly (no persistence) so the audio layer can drive it every frame
     /// without spamming disk, mirroring the other `audioModulate*` effects.

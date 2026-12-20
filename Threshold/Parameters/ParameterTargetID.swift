@@ -15,6 +15,13 @@ enum ParameterTargetID {
         static let saturation = "effect.saturation"
         static let safetyBubbleRadius = "effect.safetyBubbleRadius"
         static let gradientOffset = "effect.gradientOffset"
+        static let foldSeamIntensity = "effect.foldSeamIntensity"
+        static let foldSeamSharpness = "effect.foldSeamSharpness"
+        static let kaleidoscopeSegments = "effect.kaleidoscopeSegments"
+        static let kaleidoscopeRotation = "effect.kaleidoscopeRotation"
+        static let kaleidoscopeSpin = "effect.kaleidoscopeSpin"
+        static let kaleidoscopeCentreX = "effect.kaleidoscopeCentreX"
+        static let kaleidoscopeCentreY = "effect.kaleidoscopeCentreY"
     }
 
     /// Space-transform scalars (cross-fractal). Routed like core/effect params so

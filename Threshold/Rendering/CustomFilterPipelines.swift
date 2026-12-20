@@ -274,7 +274,7 @@ enum BundledFilterEffects {
         params: [FormulaParamDescriptor(index: 0, name: "Strength", default: 0.08, min: 0, max: 0.5, step: 0.005)])
 
     static let kaleidoscope = EmbeddedFormula(
-        schemaVersion: 2, kind: .filter, id: "threshold.filter.kaleidoscope", name: "Kaleidoscope",
+        schemaVersion: 2, kind: .filter, id: LightingConfig.kaleidoscopeEffectID, name: "Kaleidoscope",
         category: "Filters",
         formulaDescription: "Folds the image into mirrored wedges around a centre, like a kaleidoscope. Put it first in the stack so the layers after it see the folded image.",
         functionStem: "Kaleidoscope",
@@ -313,4 +313,6 @@ enum BundledFilterEffects {
         ])
 
     static let all = [posterize, chromaticAberration, filmGrain, kaleidoscope]
+    /// Filters whose parameters are routed controls (music, gestures, finder).
+    static let routedEffects = [kaleidoscope]
 }

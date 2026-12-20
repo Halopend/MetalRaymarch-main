@@ -187,6 +187,21 @@ enum MusicReactiveTarget: String, CaseIterable, Codable, Sendable {
     // Universal color parameter — gradient phase offset ("Color Offset").
     case gradientOffset
 
+    // Glowing fold seams and the first Kaleidoscope layer of Post Processing.
+    case foldSeamIntensity
+    case foldSeamSharpness
+    case kaleidoscopeSegments
+    case kaleidoscopeRotation
+    case kaleidoscopeSpin
+    case kaleidoscopeCentreX
+    case kaleidoscopeCentreY
+
+    static let effectLayerCases: [MusicReactiveTarget] = [
+        .foldSeamIntensity, .foldSeamSharpness,
+        .kaleidoscopeSegments, .kaleidoscopeRotation, .kaleidoscopeSpin,
+        .kaleidoscopeCentreX, .kaleidoscopeCentreY,
+    ]
+
     // Universal space-transform params — cross-fractal sphere projection.
     case sphereProjectionBlend
     case sphereProjectionRadius
@@ -259,7 +274,7 @@ enum MusicReactiveTarget: String, CaseIterable, Codable, Sendable {
     static var availableCases: [MusicReactiveTarget] {
         [.fractalScale, .iterations,
          .glow, .fog, .bloom, .saturation, .safetyBubbleRadius, .gradientOffset,
-         .sphereProjectionBlend, .sphereProjectionRadius]
+         .sphereProjectionBlend, .sphereProjectionRadius] + effectLayerCases
     }
 
     /// Returns the full list of available targets for a given fractal type,
@@ -269,7 +284,7 @@ enum MusicReactiveTarget: String, CaseIterable, Codable, Sendable {
         let formulaSlots = Array(allFormulaParamCases.prefix(formulaCount))
         return [.fractalScale, .iterations,
                 .glow, .fog, .bloom, .saturation, .safetyBubbleRadius, .gradientOffset,
-                .sphereProjectionBlend, .sphereProjectionRadius] + formulaSlots
+                .sphereProjectionBlend, .sphereProjectionRadius] + effectLayerCases + formulaSlots
     }
 
     /// Whether this target is a dynamic formula parameter slot.
@@ -438,6 +453,13 @@ enum MusicReactiveTarget: String, CaseIterable, Codable, Sendable {
         case .saturation: return ParameterTargetID.Effect.saturation
         case .safetyBubbleRadius: return ParameterTargetID.Effect.safetyBubbleRadius
         case .gradientOffset: return ParameterTargetID.Effect.gradientOffset
+        case .foldSeamIntensity: return ParameterTargetID.Effect.foldSeamIntensity
+        case .foldSeamSharpness: return ParameterTargetID.Effect.foldSeamSharpness
+        case .kaleidoscopeSegments: return ParameterTargetID.Effect.kaleidoscopeSegments
+        case .kaleidoscopeRotation: return ParameterTargetID.Effect.kaleidoscopeRotation
+        case .kaleidoscopeSpin: return ParameterTargetID.Effect.kaleidoscopeSpin
+        case .kaleidoscopeCentreX: return ParameterTargetID.Effect.kaleidoscopeCentreX
+        case .kaleidoscopeCentreY: return ParameterTargetID.Effect.kaleidoscopeCentreY
         case .sphereProjectionBlend: return ParameterTargetID.Space.sphereProjectionBlend
         case .sphereProjectionRadius: return ParameterTargetID.Space.sphereProjectionRadius
         case .formulaParam0, .formulaParam1, .formulaParam2, .formulaParam3,

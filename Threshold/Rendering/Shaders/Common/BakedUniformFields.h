@@ -177,10 +177,11 @@ static_assert(__builtin_offsetof(ScenePrimitiveGPU, dimensionsKind) == 16, "Rege
 static_assert(__builtin_offsetof(AtmosphereEffectUniforms, parameters) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(AtmosphereEffectUniforms, mode) == 176, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(AtmosphereEffectUniforms, _atmospherePad) == 180, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(FoldSeamUniforms, colorIntensity) == 0, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(FoldSeamUniforms, sharpness) == 16, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(FoldSeamUniforms, depth) == 20, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(FoldSeamUniforms, _foldSeamPad) == 24, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(FoldSeamUniforms, color) == 0, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(FoldSeamUniforms, intensity) == 16, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(FoldSeamUniforms, sharpness) == 20, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(FoldSeamUniforms, depth) == 24, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(FoldSeamUniforms, _foldSeamPad) == 28, "Regenerate baked Uniforms layout");
 
 constant uint FC_UNIFORM_WORD_177 [[function_constant(177)]]; // minDistance
 constant uint FC_UNIFORM_WORD_178 [[function_constant(178)]]; // fractalScale
@@ -589,12 +590,12 @@ constant uint FC_UNIFORM_WORD_689 [[function_constant(689)]]; // atmosphereEffec
 constant uint FC_UNIFORM_WORD_690 [[function_constant(690)]]; // atmosphereEffect.parameters.rotMatrix2[2].z
 constant uint FC_UNIFORM_WORD_692 [[function_constant(692)]]; // atmosphereEffect.parameters.rotationFlags
 constant uint FC_UNIFORM_WORD_696 [[function_constant(696)]]; // atmosphereEffect.mode
-constant uint FC_UNIFORM_WORD_700 [[function_constant(700)]]; // foldSeams.colorIntensity.x
-constant uint FC_UNIFORM_WORD_701 [[function_constant(701)]]; // foldSeams.colorIntensity.y
-constant uint FC_UNIFORM_WORD_702 [[function_constant(702)]]; // foldSeams.colorIntensity.z
-constant uint FC_UNIFORM_WORD_703 [[function_constant(703)]]; // foldSeams.colorIntensity.w
-constant uint FC_UNIFORM_WORD_704 [[function_constant(704)]]; // foldSeams.sharpness
-constant uint FC_UNIFORM_WORD_705 [[function_constant(705)]]; // foldSeams.depth
+constant uint FC_UNIFORM_WORD_700 [[function_constant(700)]]; // foldSeams.color.x
+constant uint FC_UNIFORM_WORD_701 [[function_constant(701)]]; // foldSeams.color.y
+constant uint FC_UNIFORM_WORD_702 [[function_constant(702)]]; // foldSeams.color.z
+constant uint FC_UNIFORM_WORD_704 [[function_constant(704)]]; // foldSeams.intensity
+constant uint FC_UNIFORM_WORD_705 [[function_constant(705)]]; // foldSeams.sharpness
+constant uint FC_UNIFORM_WORD_706 [[function_constant(706)]]; // foldSeams.depth
 
 #define BAKE_WORD(value, type, index) if (is_function_constant_defined(FC_UNIFORM_WORD_##index)) value = as_type<type>(FC_UNIFORM_WORD_##index)
 
@@ -1523,12 +1524,12 @@ FORCE_INLINE AtmosphereEffectUniforms bakedUniform_atmosphereEffect(AtmosphereEf
 }
 
 FORCE_INLINE FoldSeamUniforms bakedUniform_foldSeams(FoldSeamUniforms value) {
-    BAKE_WORD(value.colorIntensity.x, float, 700);
-    BAKE_WORD(value.colorIntensity.y, float, 701);
-    BAKE_WORD(value.colorIntensity.z, float, 702);
-    BAKE_WORD(value.colorIntensity.w, float, 703);
-    BAKE_WORD(value.sharpness, float, 704);
-    BAKE_WORD(value.depth, int, 705);
+    BAKE_WORD(value.color.x, float, 700);
+    BAKE_WORD(value.color.y, float, 701);
+    BAKE_WORD(value.color.z, float, 702);
+    BAKE_WORD(value.intensity, float, 704);
+    BAKE_WORD(value.sharpness, float, 705);
+    BAKE_WORD(value.depth, int, 706);
     return value;
 }
 

@@ -284,10 +284,11 @@ typedef struct {
 // first `depth` fold iterations leave in the surface. The code is compiled in
 // only when FC_SEAMS is baked true (a toggle, never a slider value).
 typedef struct {
-    vector_float4 colorIntensity; // linear rgb, w = intensity (0 = off)
-    float sharpness;              // falloff: exp(-distance * sharpness)
+    vector_float3 color;          // linear rgb
+    float intensity;              // 0 = off
+    float sharpness;              // falloff: exp(-sharpness * distance / hit distance)
     int depth;                    // fold iterations measured, 1...8
-    int _foldSeamPad[2];
+    int _foldSeamPad;
 } FoldSeamUniforms;
 
 typedef struct
