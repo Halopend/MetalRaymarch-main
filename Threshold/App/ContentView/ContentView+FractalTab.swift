@@ -1531,13 +1531,13 @@ extension ContentView {
 }
 
 
-/// Active MetalFX path (Temporal / Spatial / Direct), isolated from the
+/// Active MetalFX path (Temporal / Spatial / Direct) and edge pass, isolated from the
 /// page's body like `LiveRenderQualityText`.
 private struct LiveUpscalerPathText: View {
     @Environment(AppModel.self) private var appModel
 
     var body: some View {
-        Text(appModel.renderMetrics.upscalerPath.localizedDisplay)
+        Text(appModel.renderMetrics.upscalerReadout)
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             .help("What the renderer is using right now.")
