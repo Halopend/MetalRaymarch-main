@@ -12,7 +12,8 @@ struct PresetCatalogVisibilityTests {
     func screenOnlyScenesAreExcludedFromVisionCatalog() {
         var screenOnly = makePreset(id: environmentID, name: "Overwhelming")
         screenOnly.platformVisibility = .flat
-        let ordinary = makePreset(id: ordinaryID, name: "Ordinary")
+        var ordinary = makePreset(id: ordinaryID, name: "Ordinary")
+        ordinary.platformVisibility = .all
 
         let visionResult = PresetManager.filterSceneCatalogPresets(
             [screenOnly, ordinary],
@@ -36,9 +37,10 @@ struct PresetCatalogVisibilityTests {
         // CURRENT classification can unlock an untouched copy.
         var bundledNowMarked = makePreset(id: environmentID, name: "CLOWNING AROUND")
         bundledNowMarked.platformVisibility = .all
-        var staleSeededCopy = makePreset(id: environmentID, name: "CLOWNING AROUND")
+        var staleSeededCopy = bundledNowMarked // A seeded copy keeps the file's dates.
         staleSeededCopy.platformVisibility = .flat
-        let ordinary = makePreset(id: ordinaryID, name: "Ordinary")
+        var ordinary = makePreset(id: ordinaryID, name: "Ordinary")
+        ordinary.platformVisibility = .all
 
         let visionResult = PresetManager.filterSceneCatalogPresets(
             [staleSeededCopy, ordinary],
@@ -49,13 +51,15 @@ struct PresetCatalogVisibilityTests {
         #expect(visionResult.map(\.id) == [environmentID, ordinaryID])
     }
 
-    @Test("Vision Pro offers built-in scenes only when marked, and personal scenes unless opted out")
-    func visionCatalogIsOptInForBundledScenes() {
+    @Test("Vision Pro offers only marked scenes, built in or personal")
+    func visionCatalogIsOptIn() {
         var marked = makePreset(id: environmentID, name: "Marked")
         marked.platformVisibility = .all
         let unmarked = makePreset(id: ordinaryID, name: "Unmarked")
         let personal = makePreset(id: userEnvironmentID, name: "Personal")
-        let scenes = [marked, unmarked, personal]
+        var markedPersonal = makePreset(id: UUID(), name: "Marked personal")
+        markedPersonal.platformVisibility = .all
+        let scenes = [marked, unmarked, personal, markedPersonal]
 
         let vision = PresetManager.filterSceneCatalogPresets(
             scenes, bundledPresets: [marked, unmarked],
@@ -64,7 +68,7 @@ struct PresetCatalogVisibilityTests {
             scenes, bundledPresets: [marked, unmarked],
             includesScreenOnlyScenes: true)
 
-        #expect(vision.map(\.id) == [environmentID, userEnvironmentID])
+        #expect(vision.map(\.id) == [environmentID, markedPersonal.id])
         #expect(phone.map(\.id) == scenes.map(\.id))
     }
 

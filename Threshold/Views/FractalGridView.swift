@@ -394,9 +394,11 @@ struct FractalGridView: View {
     /// The draft gets its own identity and stays out of the library until saved.
     static func newScenePreset(from settings: RenderSettings, pipeline: ParameterPipeline,
                                embeddedFormula: EmbeddedFormula?) -> FractalPreset {
-        FractalPreset.fromState(pipeline.settledSceneState(in: settings),
-                                name: "",
-                                embeddedFormula: embeddedFormula)
+        var preset = FractalPreset.fromState(pipeline.settledSceneState(in: settings),
+                                             name: "",
+                                             embeddedFormula: embeddedFormula)
+        preset.platformVisibility = .forNewScene
+        return preset
     }
 
     private func newSceneCard(action: @escaping () -> Void) -> some View {
@@ -1573,7 +1575,7 @@ struct StaticSceneSettingsView: View {
                         visibility: $preset.platformVisibility,
                         isAvailable: presetManager.isAvailableOnVisionPro(afterSaving: preset))
 
-                    Text("Turn on for scenes that look good and run smoothly on the headset. Built-in scenes stay out of the Vision Pro library until this is on.")
+                    Text("Turn on for scenes that look good and run smoothly on the headset. Scenes stay out of the Vision Pro library until this is on.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 

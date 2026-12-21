@@ -492,10 +492,8 @@ class PresetManager {
             $0.mixedModeScene == true ? $0.id : nil
         })
         return presets.filter {
-            let bundled = bundledByID[$0.id]
             guard PlatformVisibility.isVisible(
-                platformVisibility(of: $0, bundled: bundled),
-                isBundled: bundled != nil,
+                platformVisibility(of: $0, bundled: bundledByID[$0.id]),
                 includesScreenOnly: includesScreenOnlyScenes
             ) else {
                 return false
@@ -532,7 +530,7 @@ class PresetManager {
         var preset = draft
         preset.updatedAt = .distantFuture
         return PlatformVisibility.isAvailableOnVisionPro(
-            Self.platformVisibility(of: preset, bundled: bundled), isBundled: bundled != nil)
+            Self.platformVisibility(of: preset, bundled: bundled))
     }
 
     // MARK: - Folder store: scan / migrate / seed
@@ -1041,7 +1039,8 @@ class PresetManager {
     @discardableResult
     func savePreset(name: String, settings: RenderSettings,
                     embeddedFormula: EmbeddedFormula? = nil) -> PresetSaveResult {
-        let preset = FractalPreset.fromSettings(settings, name: name, embeddedFormula: embeddedFormula)
+        var preset = FractalPreset.fromSettings(settings, name: name, embeddedFormula: embeddedFormula)
+        preset.platformVisibility = .forNewScene
         presets.insert(preset, at: 0) // Add to beginning (newest first)
         let result = persist(preset)
         if case .failed = result {

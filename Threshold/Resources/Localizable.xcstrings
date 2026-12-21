@@ -26932,12 +26932,12 @@
         }
       }
     },
-    "Turn on for scenes that look good and run smoothly on the headset. Built-in scenes stay out of the Vision Pro library until this is on." : {
+    "Turn on for scenes that look good and run smoothly on the headset. Scenes stay out of the Vision Pro library until this is on." : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "À activer pour les scènes qui sont belles et fluides sur le casque. Les scènes intégrées restent hors de la bibliothèque Vision Pro tant que cette option est désactivée."
+            "value" : "À activer pour les scènes qui sont belles et fluides sur le casque. Les scènes restent hors de la bibliothèque Vision Pro tant que cette option est désactivée."
           }
         }
       }

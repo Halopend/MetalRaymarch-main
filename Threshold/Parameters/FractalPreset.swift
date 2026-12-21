@@ -171,8 +171,7 @@ struct SceneState: Codable, Equatable {
 /// so files stay readable by builds that predate it.
 ///
 /// Vision Pro is opt-in: an explicit `.all` marks a scene as working well on the
-/// headset. An absent field means nobody has decided; see
-/// `isAvailableOnVisionPro(_:isBundled:)` for what that resolves to.
+/// headset. An absent field means nobody has decided, which hides the scene there.
 ///
 /// Defined here rather than in the app-only `SceneTags.swift` because the Quick
 /// Look targets compile `FractalPreset` without the scene-tagging UI.
@@ -225,24 +224,24 @@ enum PlatformVisibility: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Whether a scene is offered on Vision Pro. Built-in scenes must be marked;
-    /// a personal or imported scene that says nothing stays available, so nobody
-    /// loses their own work on the headset.
-    static func isAvailableOnVisionPro(_ value: PlatformVisibility?, isBundled: Bool) -> Bool {
-        switch value {
-        case .all: return true
-        case .flat: return false
-        case nil: return !isBundled
-        }
+    /// Whether a scene is offered on Vision Pro: only when marked, whether it is
+    /// built in, personal or imported.
+    static func isAvailableOnVisionPro(_ value: PlatformVisibility?) -> Bool { value == .all }
+
+    /// What a scene created on this device starts with. One made on the headset
+    /// is marked, or it would vanish from the library as soon as it is saved.
+    static var forNewScene: PlatformVisibility? {
+#if os(visionOS)
+        .all
+#else
+        nil
+#endif
     }
 
     /// Whether a document appears on a host. Only Vision Pro excludes
     /// screen-only content, so that flag also selects the opt-in rule.
-    static func isVisible(
-        _ value: PlatformVisibility?, isBundled: Bool,
-        includesScreenOnly: Bool
-    ) -> Bool {
-        includesScreenOnly || isAvailableOnVisionPro(value, isBundled: isBundled)
+    static func isVisible(_ value: PlatformVisibility?, includesScreenOnly: Bool) -> Bool {
+        includesScreenOnly || isAvailableOnVisionPro(value)
     }
 }
 

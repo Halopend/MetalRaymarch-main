@@ -244,7 +244,6 @@ final class AnimationManager {
         scenes = result.filter {
             PlatformVisibility.isVisible(
                 platformVisibility(of: $0),
-                isBundled: isDefaultScene($0),
                 includesScreenOnly: Self.includesScreenOnlyScenes
             )
                 // Mixed-reality scenes are authored for Vision Pro Mixed
@@ -262,8 +261,7 @@ final class AnimationManager {
 
     /// Whether the Vision Pro library offers `scene`.
     func isAvailableOnVisionPro(_ scene: AnimationScene) -> Bool {
-        PlatformVisibility.isAvailableOnVisionPro(
-            platformVisibility(of: scene), isBundled: isDefaultScene(scene))
+        PlatformVisibility.isAvailableOnVisionPro(platformVisibility(of: scene))
     }
 
     private static var includesScreenOnlyScenes: Bool {
@@ -1129,7 +1127,8 @@ final class AnimationManager {
     /// Create a new scene and add current settings as first keyframe
     func createScene(name: String) -> AnimationScene {
         guard let settings = renderSettings else {
-            let scene = AnimationScene(name: name)
+            var scene = AnimationScene(name: name)
+            scene.platformVisibility = .forNewScene
             userScenes.append(scene)
             saveScenes()
             return scene
@@ -1143,6 +1142,7 @@ final class AnimationManager {
         scene.baseline = baseline
         scene.embeddedFormula = AppModel.shared?.activeEmbeddedFormula
         populateLegacySceneFields(&scene, from: baseline)
+        scene.platformVisibility = .forNewScene
         userScenes.append(scene)
         saveScenes()
         
@@ -1940,6 +1940,7 @@ final class AnimationManager {
             scene.gradientSmoothing = settings.gradientSmoothing
         }
         
+        scene.platformVisibility = .forNewScene
         userScenes.append(scene)
         saveScenes()
         currentScene = scene
