@@ -64,7 +64,15 @@ final class MarchGuide {
     private let eyeCapacity: Int
     /// Compiled off the render thread; reads stay off until it lands.
     private let reducePipelineSlot = OSAllocatedUnfairLock<MTLComputePipelineState?>(uncheckedState: nil)
+    private let clearPipelineSlot = OSAllocatedUnfairLock<MTLComputePipelineState?>(uncheckedState: nil)
     private var buffers: [MTLBuffer] = []
+    /// Bumped by every `allocate`, so a stale `preCleared` can never match new buffers.
+    private var bufferGeneration = 0
+    /// The last `encodeReduce` also reset this buffer's first `eyes` pyramids
+    /// (in the same command buffer, after this frame read it). `encodeClear`
+    /// then skips its blit encoder, whose driver setup was a measurable share
+    /// of the main thread's frame. Nil = the next `encodeClear` must blit.
+    private var preCleared: (generation: Int, index: Int, eyes: Int)?
     private var writeIndex = 0
     private var sideX = 0
     private var sideY = 0
@@ -85,11 +93,17 @@ final class MarchGuide {
         self.device = device
         supportsNonUniformThreadgroups = device.supportsFamily(.apple4) || device.supportsFamily(.mac2)
         self.eyeCapacity = max(1, eyeCount)
-        DispatchQueue.global(qos: .utility).async { [reducePipelineSlot] in
-            guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
-                  let function = library.makeFunction(name: "marchGuideReduce"),
-                  let pipeline = try? device.makeComputePipelineState(function: function) else { return }
-            reducePipelineSlot.withLockUnchecked { $0 = pipeline }
+        DispatchQueue.global(qos: .utility).async { [reducePipelineSlot, clearPipelineSlot] in
+            guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device) else { return }
+            if let function = library.makeFunction(name: "marchGuideReduce"),
+               let pipeline = try? device.makeComputePipelineState(function: function) {
+                reducePipelineSlot.withLockUnchecked { $0 = pipeline }
+            }
+            // Optional: without it every frame clears with a blit, as before.
+            if let function = library.makeFunction(name: "marchGuideClear"),
+               let pipeline = try? device.makeComputePipelineState(function: function) {
+                clearPipelineSlot.withLockUnchecked { $0 = pipeline }
+            }
         }
     }
 
@@ -274,6 +288,12 @@ final class MarchGuide {
     /// Resets level 0, the camera clearance and the overflow flag of every
     /// pyramid this frame writes to "no data".
     func encodeClear(commandBuffer: MTLCommandBuffer) {
+        let cleared = preCleared
+        preCleared = nil
+        if let cleared, cleared.generation == bufferGeneration, cleared.index == writeIndex,
+           cleared.eyes >= activeEyes, !buffers.isEmpty {
+            return
+        }
         guard !buffers.isEmpty, let blit = commandBuffer.makeBlitCommandEncoder() else { return }
         blit.label = "March Guide Clear"
         let word = MemoryLayout<UInt32>.stride
@@ -299,6 +319,7 @@ final class MarchGuide {
               !buffers.isEmpty, let pending,
               let compute = commandBuffer.makeComputeCommandEncoder() else {
             written = nil
+            preCleared = nil
             return
         }
         compute.label = "March Guide Reduce"
@@ -331,15 +352,47 @@ final class MarchGuide {
                 }
             }
         }
+        // Clear the buffer this frame read, which the next frame writes, with
+        // the same ranges and value as `encodeClear`'s blit. Encoded after this
+        // command buffer's draw read it; the queue and hazard tracking order it
+        // before the next frame's draw writes it.
+        preCleared = nil
+        let readIndex = 1 - writeIndex
+        if let clearPipeline = clearPipelineSlot.withLockUnchecked({ $0 }) {
+            compute.setComputePipelineState(clearPipeline)
+            compute.setBuffer(buffers[readIndex], offset: 0, index: 0)
+            let width = clearPipeline.threadExecutionWidth
+            func clear(from offset: Int, count: Int) {
+                var range = SIMD2<UInt32>(UInt32(offset), UInt32(count))
+                compute.setBytes(&range, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 1)
+                let group = MTLSize(width: width, height: 1, depth: 1)
+                if supportsNonUniformThreadgroups {
+                    compute.dispatchThreads(MTLSize(width: count, height: 1, depth: 1), threadsPerThreadgroup: group)
+                } else {
+                    // The kernel skips threads past the range.
+                    compute.dispatchThreadgroups(MTLSize(width: (count + width - 1) / width, height: 1, depth: 1),
+                                                 threadsPerThreadgroup: group)
+                }
+            }
+            for eye in 0..<activeEyes {
+                let base = eye * eyeWords
+                clear(from: base, count: sideX * sideY)
+                clear(from: base + pyramidWords, count: Self.trailingWords)
+            }
+            preCleared = (bufferGeneration, readIndex, activeEyes)
+        }
         compute.endEncoding()
         written = pending
         self.pending = nil
         writeIndex = 1 - writeIndex
     }
 
-    /// Forget the previous frame (the next frame starts every ray cold).
+    /// Forget the previous frame (the next frame starts every ray cold). Also
+    /// forgets the pre-clear: the command buffer that encoded it may be dropped
+    /// or have failed, so the next frame clears with its own blit.
     func invalidate() {
         written = nil
+        preCleared = nil
     }
 
     private func baseParams(extentCells: SIMD2<Float>) -> MarchGuideParams {
@@ -385,6 +438,8 @@ final class MarchGuide {
         }
         guard allocated.count == 2 else { return false }
         buffers = allocated
+        bufferGeneration &+= 1
+        preCleared = nil
         sideX = newSideX
         sideY = newSideY
         levelCount = levels

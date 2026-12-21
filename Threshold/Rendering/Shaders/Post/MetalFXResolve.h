@@ -320,6 +320,10 @@ struct ConvolutionTapParams {
     // 0 = weighted sum, 1 = brightest weighted tap, 2 = darkest tap,
     // 3 = folded sum, two taps per texel (one weight per AA subsample),
     // 4 = Difference of Gaussians.
+    // 5-7 are only used when the kernel centre is a texel centre of the
+    // source (ConvolutionTapFilter.bind, `aligned`): 5 = folded sum of
+    // whole-texel taps read exactly instead of filtered; 7 = weighted sum of
+    // bilinear reads at the taps' offsets. (6 is unused.)
     uint combine;
     float sampleSpacing;
     float smoothing;
@@ -356,6 +360,17 @@ inline float3 convolutionRead(texture2d<float> source, uint eye, float2 p, float
 inline float3 convolutionRead(texture2d_array<float> source, uint eye, float2 p, float2 lo, float2 hi) {
     constexpr sampler linearFilter(coord::pixel, filter::linear, address::clamp_to_edge);
     return source.sample(linearFilter, clamp(p, lo, hi), eye).rgb;
+}
+
+// The texel whose centre is `p` (a half-integer position), clamped to the
+// readable region as clamp_to_edge would: the value convolutionRead filters
+// to there, without the sampler's filtering cost.
+inline float3 convolutionTexel(texture2d<float> source, uint eye, float2 p, float2 lo, float2 hi) {
+    return source.read(uint2(clamp(p, lo, hi))).rgb;
+}
+
+inline float3 convolutionTexel(texture2d_array<float> source, uint eye, float2 p, float2 lo, float2 hi) {
+    return source.read(uint2(clamp(p, lo, hi)), eye).rgb;
 }
 
 template<typename Source>
@@ -422,6 +437,28 @@ inline float3 convolutionResult(Source source, uint eye, float2 center, float2 l
         return 0.25f * (max(r0, float3(0.0f)) + max(r1, float3(0.0f))
                       + max(r2, float3(0.0f)) + max(r3, float3(0.0f)));
     }
+    // A plain weighted sum at a texel-centred kernel: 5 = folded whole-texel
+    // taps read exactly (the sum combine 0 makes of them, without filtering),
+    // 7 = Smoothing's bilinear reads, each position read once
+    // (ConvolutionTapProgram.mergedReads).
+    // Separate loops: a per-tap select between the two reads cost time in
+    // the measured anti-aliased variant of this loop.
+    if (params.combine == 5u) {
+        float3 result = 0.0f;
+        for (uint i = 0; i < params.count; ++i) {
+            ConvolutionTap tap = taps[i];
+            result = result + convolutionTexel(source, eye, center + tap.xy, lo, hi) * tap.z;
+        }
+        return max(result, float3(0.0f));
+    }
+    if (params.combine == 7u) {
+        float3 result = 0.0f;
+        for (uint i = 0; i < params.count; ++i) {
+            ConvolutionTap tap = taps[i];
+            result = result + convolutionRead(source, eye, center + tap.xy, lo, hi) * tap.z;
+        }
+        return max(result, float3(0.0f));
+    }
     // Smoothing filters each input tap. AA integrates the finished kernel,
     // including its nonlinear min/max and negative-value clipping.
     float3 total = 0.0f;
@@ -472,11 +509,16 @@ fragment float4 macTapConvolutionFragment(MacBlitVertexOut in [[stage_in]],
                                           constant ConvolutionTapParams& params [[buffer(0)]],
                                           const device ConvolutionTap* taps [[buffer(3)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
-    float3 center = source.sample(s, in.texCoord).rgb;
-    if (params.count == 0u && params.combine != 0u) return float4(center, 1.0f);
+    if (params.count == 0u && params.combine != 0u) return float4(source.sample(s, in.texCoord).rgb, 1.0f);
     float2 size = float2(source.get_width(), source.get_height());
-    float3 filtered = convolutionResult(source, 0u, in.texCoord * size, float2(0.5f),
+    // Combines 5-7 are bound only when the source is the size of the target,
+    // so this pixel's centre is exactly the centre of the texel under it.
+    float2 kernelCenter = params.combine >= 5u ? floor(in.position.xy) + 0.5f : in.texCoord * size;
+    float3 filtered = convolutionResult(source, 0u, kernelCenter, float2(0.5f),
                                         size - 0.5f, params, taps);
+    // At full Amount the picture itself does not show: skip reading it.
+    if (params.blend == 1.0f) return float4(filtered, 1.0f);
+    float3 center = source.sample(s, in.texCoord).rgb;
     return float4(mix(center, filtered, params.blend), 1.0f);
 }
 

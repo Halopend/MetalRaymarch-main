@@ -117,7 +117,9 @@ final class StereoConvolutionFilter {
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.label = "Convolution Eye \(sourceSlice)"
         if let taps = effect.taps {
-            ConvolutionTapFilter.bind(taps, to: encoder)
+            // stereoTapConvolutionFragment centres the kernel on the texel
+            // under each pixel.
+            ConvolutionTapFilter.bind(taps, to: encoder, aligned: true)
         } else {
             encoder.setRenderPipelineState(pipeline)
         }

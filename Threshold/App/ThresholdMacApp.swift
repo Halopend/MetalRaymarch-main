@@ -45,10 +45,13 @@ struct ThresholdMacApp: App {
     /// materialize runs a second renderer on the same settings (target
     /// smoothing, orbit, pointer input), which made launches measure and
     /// capture different scene states.
-    private var isHeadlessTestHost: Bool {
+    /// Launch-constant (the environment and BenchmarkMode.isActive are fixed
+    /// for the process), so it is computed once instead of rebuilding the
+    /// environment dictionary on each of the body's reads.
+    private static let isHeadlessTestHost: Bool =
         ProcessInfo.processInfo.environment["THRESHOLD_HEADLESS_TEST_HOST"] == "1"
             || BenchmarkMode.isActive
-    }
+    private var isHeadlessTestHost: Bool { Self.isHeadlessTestHost }
 
     var body: some Scene {
         Window("Threshold", id: appModel.menuWindowID) {
@@ -69,6 +72,7 @@ struct ThresholdMacApp: App {
                 to: newPhase,
                 appModel: appModel,
                 keepActiveInBackground: BenchmarkMode.isActive
+                    || BenchmarkMode.keepsLiveRenderInBackground
             )
         }
         // Breakout controls window — the same control panel that slides over
@@ -398,6 +402,12 @@ private struct ImportantSceneShortcutMonitor: NSViewRepresentable {
     }
 }
 
+/// Mutable timestamp box for the viewport HUD idle fade. Deliberately not
+/// @Observable: nothing renders from it, so writes must not invalidate views.
+private final class ViewportHUDActivityClock {
+    var last: TimeInterval = ProcessInfo.processInfo.systemUptime
+}
+
 private struct ThresholdMacRootView: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -418,7 +428,10 @@ private struct ThresholdMacRootView: View {
     @State private var pendingAutoHide: DispatchWorkItem?
     @State private var pendingRadialReveal: DispatchWorkItem?
     @State private var isViewportHUDVisible = true
-    @State private var lastViewportHUDActivity = ProcessInfo.processInfo.systemUptime
+    /// Last pointer-activity time, held in a plain (non-observable) box so the
+    /// per-mouse-move write does not invalidate this root view; only the hide
+    /// work item reads it.
+    @State private var viewportHUDActivity = ViewportHUDActivityClock()
     @State private var pendingViewportHUDHide: DispatchWorkItem?
     @State private var isControlFinderPresented = false
     @State private var radialRestoreAnchor: CGPoint?
@@ -847,7 +860,7 @@ private struct ThresholdMacRootView: View {
     /// One pending work item re-checks the latest activity time instead of
     /// cancelling and allocating a new item for every high-frequency mouse event.
     private func noteViewportHUDActivity() {
-        lastViewportHUDActivity = ProcessInfo.processInfo.systemUptime
+        viewportHUDActivity.last = ProcessInfo.processInfo.systemUptime
         if !isViewportHUDVisible {
             withAnimation(viewportHUDAnimation) {
                 isViewportHUDVisible = true
@@ -861,7 +874,7 @@ private struct ThresholdMacRootView: View {
 
         let workItem = DispatchWorkItem {
             pendingViewportHUDHide = nil
-            let idleTime = ProcessInfo.processInfo.systemUptime - lastViewportHUDActivity
+            let idleTime = ProcessInfo.processInfo.systemUptime - viewportHUDActivity.last
             guard idleTime >= viewportHUDIdleDelay else {
                 scheduleViewportHUDHideIfNeeded(after: viewportHUDIdleDelay - idleTime)
                 return
