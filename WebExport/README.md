@@ -37,8 +37,10 @@ gallery scene (not linked from the gallery).
 
 WebXR only runs in a secure context: open the page over https (the Pages site), not a
 LAN http address. Page options, besides the ones above: `?units=1` (model units per
-metre), `?xrscale=0.5` (fixed per-eye render scale; by default it adapts to hold the
-headset's frame rate, up to 0.6), `?xrfb=1` (XR framebuffer scale factor).
+metre), `?xrscale=0.3` (fixed per-eye render scale; by default it starts at 0.3 and adapts to
+hold the headset's frame rate, up to 0.6), `?xrfb=1` (XR framebuffer scale factor),
+`?xrtest` (no fractal: left eye red, right eye green, to check drawing reaches the headset).
+After a session the page shows a short report (frames, poses, layer and viewports, errors).
 
 ## The GitHub Pages site
 

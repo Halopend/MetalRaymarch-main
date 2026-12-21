@@ -2,9 +2,17 @@
 // browser window) and webxr.js (the same page, plus a headset session).
 import * as THREE from 'three';
 
-export async function createWebGL({ $, fail, sceneUniforms }) {
-  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, depth: false, stencil: false,
-                                             powerPreference: 'high-performance' });
+// options.xrCompatible: create the context ready for a WebXR layer, so entering VR
+// does not have to convert it (webxr.js).
+export async function createWebGL({ $, fail, sceneUniforms }, options = {}) {
+  const attributes = { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' };
+  let context;
+  if (options.xrCompatible) {
+    const canvas = document.createElement('canvas');
+    context = canvas.getContext('webgl2', { ...attributes, xrCompatible: true }) || undefined;
+    if (context) attributes.canvas = canvas;
+  }
+  const renderer = new THREE.WebGLRenderer({ ...attributes, context });
   const gl = renderer.getContext();
   renderer.debug.onShaderError = (gl, program, vs, fs) => {
     fail('Shader failed to build.\n\n' + gl.getProgramInfoLog(program) + '\n' + gl.getShaderInfoLog(vs) + '\n' + gl.getShaderInfoLog(fs));
