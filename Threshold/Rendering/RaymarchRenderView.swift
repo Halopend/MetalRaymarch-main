@@ -507,6 +507,40 @@ final class ViewportRenderer {
             )
         }
 
+        /// Same formula, iteration budget and on/off switches: the history can
+        /// carry across a change of the continuous values alone.
+        func sameStructure(as other: Self) -> Bool {
+            fractalType == other.fractalType && fractalIterations == other.fractalIterations
+                && maxRaySteps == other.maxRaySteps
+                && sphericalInversionMode == other.sphericalInversionMode
+                && sphereProjectionEnabled == other.sphereProjectionEnabled
+                && safetyBubbleEnabled == other.safetyBubbleEnabled
+                && safetyBubbleFadeEnabled == other.safetyBubbleFadeEnabled
+        }
+
+        /// The largest change of any continuous value from `other`, relative to
+        /// that value's size (and to 1 for values smaller than 1).
+        func drift(from other: Self) -> Float {
+            var continuous: [(Int32, Int32)] = [
+                (minDistance, other.minDistance), (fractalScale, other.fractalScale),
+                (foldingLimit, other.foldingLimit), (sphereRadius, other.sphereRadius),
+                (colorIterations, other.colorIterations),
+                (sphericalInversionRadius, other.sphericalInversionRadius),
+                (sphereProjectionBlend, other.sphereProjectionBlend),
+                (sphereProjectionRadius, other.sphereProjectionRadius),
+                (safetyBubbleRadius, other.safetyBubbleRadius), (safetyBubbleShape, other.safetyBubbleShape),
+                (safetyBubbleFadeWidth, other.safetyBubbleFadeWidth),
+                (safetyBubbleStrength, other.safetyBubbleStrength),
+            ]
+            for i in 0..<16 { continuous.append((formulaParams[i], other.formulaParams[i])) }
+            var largest: Float = 0
+            for (now, then) in continuous where now != then {
+                let change = Float(abs(Int64(now) - Int64(then)))
+                largest = max(largest, change / max(Float(abs(then)), 1_000))
+            }
+            return largest
+        }
+
         // 1000x (0.001 precision) matches `RenderSettings.geometrySettleThreshold`
         // — the app's own definition of "close enough to be visually stable".
         // The previous 10_000x (0.0001) was 10x finer than that, so a value
@@ -771,6 +805,8 @@ final class ViewportRenderer {
     /// Last value published to the UI; avoids scheduling a MainActor task every
     /// frame when the presentation path is unchanged.
     private var publishedUpscalerPath: String?
+    /// The shape the temporal history was started on (see
+    /// updateTemporalInvalidationState).
     private var temporalInvalidationKey: TemporalInvalidationKey?
 
     // Shared music-reactive engine — same type used by the visionOS `Renderer`,
@@ -2632,16 +2668,31 @@ final class ViewportRenderer {
         return blitParams
     }
 
+    /// How far the shape may drift from the one the temporal history started
+    /// on before the history is dropped: 2% of any continuous value (of 1 for
+    /// smaller values). Below that, MetalFX's own rejection of stale history
+    /// follows the change. Resetting on every change flickered whenever music
+    /// moved the shape: the image fell back to one low-resolution frame on a
+    /// third of the frames. THRESHOLD_TEMPORAL_DRIFT overrides it for tuning.
+    static let temporalHistoryDriftLimit: Float =
+        ProcessInfo.processInfo.environment["THRESHOLD_TEMPORAL_DRIFT"].flatMap(Float.init) ?? 0.02
+
     private func updateTemporalInvalidationState(settings: RenderSettingsSnapshot) {
         let newKey = TemporalInvalidationKey(settings: settings)
-        if let oldKey = temporalInvalidationKey, oldKey != newKey {
-            temporalUpscaler.requestReset()
-            motionProjection.reset()
+        if let anchor = temporalInvalidationKey {
+            if !newKey.sameStructure(as: anchor) || newKey.drift(from: anchor) > Self.temporalHistoryDriftLimit {
+                temporalUpscaler.requestReset()
+                motionProjection.reset()
+                temporalInvalidationKey = newKey
+            }
+        } else {
+            temporalInvalidationKey = newKey
         }
-        temporalInvalidationKey = newKey
 
-        if settings.geometryState != .stable || settings.isGeometryGestureActive {
+        // A hand on the shape: its edits are large and the user watches them.
+        if settings.isGeometryGestureActive {
             temporalUpscaler.requestReset()
+            temporalInvalidationKey = newKey
         }
     }
 
