@@ -188,8 +188,7 @@ FORCE_INLINE bool smartStepUpdate(float h,
 // surface. A ray that warm-starts next frame lies within two footprints of a
 // ray that recorded, so at any point it skips the field is at least the band
 // less two footprints. What is left has to cover:
-//  - the glow band while glow is on (the floor, or kGlowFootprintThresholds
-//    hit thresholds where wider): a skipped sample then never carried glow
+//  - the glow floor while glow is on: a skipped sample then never carried glow
 //    (with glow off no sample carries any, and the floor is zero);
 //  - kMarchGuideThresholdMargin hit thresholds: the warm start does not open
 //    on a surface. The threshold already contains the cone-march term, so that
@@ -224,12 +223,9 @@ FORCE_INLINE float marchStepClearance(float h, float threshold, float previousDi
 FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, float epsilonScale,
                                    float coneMarchScale, float footprintPerDist, float glowIntensity)
 {
-    // With glow on, the glow band is kGlowFootprintThresholds thresholds wide.
-    const float margin = glowIntensity > 0.0f ? max(kMarchGuideThresholdMargin, kGlowFootprintThresholds)
-                                              : kMarchGuideThresholdMargin;
     return float2(max(marchGuideGlowFloor(glowIntensity),
-                      margin * deHitThresholdScale * fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale)),
-                  margin * max(0.0008f * deHitThresholdScale, coneMarchScale)
+                      kMarchGuideThresholdMargin * deHitThresholdScale * fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale)),
+                  kMarchGuideThresholdMargin * max(0.0008f * deHitThresholdScale, coneMarchScale)
                       + 2.0f * footprintPerDist);
 }
 
@@ -427,9 +423,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
             // A rejected overstep has not verified the gap behind it. Keep
             // the previous guide distance until the retreat is evaluated.
-            // With glow on, the band covers the glow band too (see glowBandAt).
-            const float glowBand = glowFloor > 0.0f ? max(glowFloor, kGlowFootprintThresholds * threshold) : 0.0f;
-            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowBand, guideFootprint));
+            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
             openT = (sorFail || inBand) ? openT : t;
 
             if(UNLIKELY(h < threshold) && !sorFail)
@@ -444,7 +438,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
             if (UNLIKELY(t > maxRayDistance)) { missEvals = j + 1; break; }
 
-            glow = accumulateGlow(glow, modelH, glowIntensity, glowBandAt(threshold, modelUnit));
+            glow = accumulateGlow(glow, modelH, glowIntensity);
             previousDistance = h;
             advanceMarch(rO, rD, repeatParams, modelUnit, crossing, t, stepLen, prevClearance);
         }
@@ -506,9 +500,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
             // A rejected overstep has not verified the gap behind it. Keep
             // the previous guide distance until the retreat is evaluated.
-            // With glow on, the band covers the glow band too (see glowBandAt).
-            const float glowBand = glowFloor > 0.0f ? max(glowFloor, kGlowFootprintThresholds * threshold) : 0.0f;
-            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowBand, guideFootprint));
+            inBand = inBand || (h < marchGuideBandAt(t, threshold, glowFloor, guideFootprint));
             openT = (sorFail || inBand) ? openT : t;
 
             if(UNLIKELY(h < threshold) && !sorFail)
@@ -532,7 +524,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
             if (UNLIKELY(t > maxRayDistance)) { missEvals = j + 1; break; }
 
-            glow = accumulateGlow(glow, modelH, glowIntensity, glowBandAt(threshold, modelUnit));
+            glow = accumulateGlow(glow, modelH, glowIntensity);
             previousDistance = h;
             advanceMarch(rO, rD, repeatParams, modelUnit, crossing, t, stepLen, prevClearance);
         }
