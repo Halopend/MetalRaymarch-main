@@ -8,8 +8,10 @@
 // it: your head at the start of the session is the app's camera, (0, 0, 3), and
 // one metre is ?units= model-view units (default 1, so the model is about 3 m away).
 //
-// In the headset: pinch and drag to turn the model; pinch with both hands and pull
-// apart / together to move into / out of it. Auto-rotate pauses while you hold it.
+// In the headset: a panel at your lower left mirrors the page's controls (xr-panel.js);
+// look at a control and pinch. Pinch anywhere else and drag to turn the model; pinch
+// with both hands and pull apart / together to move into / out of it. Auto-rotate
+// pauses while you hold the model.
 //
 // Query parameters, besides core.js's: ?units=1, ?xrscale=0.3 (render scale per eye,
 // adapted to hold the headset's frame rate unless ?xrscale is given), ?xrfb=1
@@ -21,7 +23,9 @@
 //
 // WebXR needs a secure context: open the page over https (or localhost).
 import { run } from './core.js';
+import * as THREE from 'three';
 import { createWebGL } from './webgl-backend.js';
+import { createXRPanel } from './xr-panel.js';
 
 run(async (ctx) => {
   const backend = await createWebGL(ctx, { xrCompatible: true });
@@ -35,6 +39,8 @@ run(async (ctx) => {
   xr.renderScale = fixedScale || 0.3;
   const framebufferScale = Number(query.get('xrfb')) || 1;
   const testPattern = query.has('xrtest');
+  const panel = createXRPanel({ renderer, title: ctx.config.name, onExit: () => { if (session) session.end(); } });
+  window.__xrPanel = panel;
 
   // ── Diagnostics, shown on the page after a session ──────────────────────
   let diag = null;
@@ -58,6 +64,7 @@ run(async (ctx) => {
       `space ${d.space}, layer ${d.layer}, viewports ${d.viewports}\n` +
       `render scale ${xr.renderScale.toFixed(2)}, avg frame ${d.ms.toFixed(1)} ms, frameRate ${d.frameRate}\n` +
       `GL errors ${d.glErrors.join(', ') || 'none'}\n` +
+      `inputs ${[...d.inputs].join(', ') || 'none'}; pinches ${d.pinches}, on the panel ${d.panelPinches}\n` +
       (d.notes.length ? d.notes.join('\n') : 'no errors');
     report.style.display = 'block';
     window.__xrReport = report.textContent;
@@ -115,7 +122,7 @@ run(async (ctx) => {
 
   async function enter() {
     diag = { frames: 0, posed: 0, views: 0, drawn: 0, space: '-', layer: '-', viewports: '-', ms: 0,
-             frameRate: '-', glErrors: [], notes: [] };
+             frameRate: '-', glErrors: [], notes: [], inputs: new Set(), pinches: 0, panelPinches: 0 };
     report.style.display = 'none';
     const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local'] });
     try {
@@ -130,6 +137,7 @@ run(async (ctx) => {
       try { space = await s.requestReferenceSpace('local'); diag.space = 'local'; }
       catch (error) { note("'local' space refused, using 'viewer'"); space = await s.requestReferenceSpace('viewer'); diag.space = 'viewer'; }
       session = s;
+      xrSpace = space;
       button.textContent = 'Exit VR';
       xr.enter();
       startLoop(s, layer, space);
@@ -138,43 +146,84 @@ run(async (ctx) => {
       throw error;
     }
     s.addEventListener('end', () => {
-      session = null; holds.clear(); lastSpread = 0;
+      session = null; holds.clear(); lastSpread = 0; spreadKind = '';
       xr.holding = false;
       button.textContent = 'Enter VR';
       renderer.resetState();
       xr.exit();
       showReport();
     });
-    // Pinch (visionOS transient-pointer) or a controller trigger: grab the model.
-    s.addEventListener('selectstart', (e) => holds.set(e.inputSource, null));
+    // Pinch (visionOS transient-pointer) or a controller trigger: a control on the
+    // panel if the ray lands on it, else a grab of the model.
+    s.addEventListener('selectstart', (e) => {
+      const source = e.inputSource;
+      diag.pinches++;
+      diag.inputs.add(source.targetRayMode + (source.gripSpace ? '+grip' : '') + (source.handedness ? ' ' + source.handedness : ''));
+      let ui = null;
+      try {
+        const ray = rayOf(e.frame, source);
+        if (ray) ui = panel.press(ray.origin, ray.direction);
+      } catch (error) { note('Panel pinch failed: ' + (error && error.message || error)); }
+      if (ui) diag.panelPinches++;
+      holds.set(source, { ui, grip: null, dir: null });
+    });
     s.addEventListener('selectend', (e) => holds.delete(e.inputSource));
     s.addEventListener('inputsourceschange', (e) => { for (const source of e.removed) holds.delete(source); });
   }
 
-  // inputSource → its last position in the reference space (null until the first pose).
+  // inputSource → { ui: a panel grab or null, grip: last hand position, dir: last ray direction }.
   const holds = new Map();
-  let lastSpread = 0;
+  let lastSpread = 0, spreadKind = '', xrSpace = null;
+  // The target ray of an input in the reference space: origin and unit direction.
+  function rayOf(frame, source) {
+    const pose = frame.getPose(source.targetRaySpace, xrSpace);
+    if (!pose) return null;
+    const m = new THREE.Matrix4().fromArray(pose.transform.matrix);
+    const origin = new THREE.Vector3().setFromMatrixPosition(m);
+    const direction = new THREE.Vector3(0, 0, -1).transformDirection(m);
+    return { origin, direction };
+  }
   function handleInput(frame, space) {
     const now = [];
-    for (const [source, previous] of holds) {
-      const pose = frame.getPose(source.gripSpace || source.targetRaySpace, space);
-      if (!pose) continue;
-      const p = pose.transform.position;
-      now.push({ source, previous, p: { x: p.x, y: p.y, z: p.z } });
+    for (const [source, hold] of holds) {
+      const ray = rayOf(frame, source);
+      if (hold.ui) { if (ray) panel.move(hold.ui, ray.origin, ray.direction); continue; }
+      const gripPose = source.gripSpace ? frame.getPose(source.gripSpace, space) : null;
+      const grip = gripPose ? new THREE.Vector3().copy(gripPose.transform.position) : null;
+      now.push({ source, hold, grip, dir: ray ? ray.direction : null });
     }
-    xr.holding = holds.size > 0;
+    xr.holding = now.length > 0;
     if (now.length === 1) {
-      const { previous, p } = now[0];
-      // Drag sideways to turn it about its vertical axis, up/down to tip it; ~3 rad a metre.
-      if (previous) xr.rotate((p.x - previous.x) * 3, -(p.y - previous.y) * 3);
+      // Drag sideways to turn the model about its vertical axis, up/down to tip it.
+      // Follow whichever moved more this frame: the hand (about 3 rad a metre) or the
+      // pointing ray (about 2 rad a radian); visionOS moves both with the pinching hand.
+      const { hold, grip, dir } = now[0];
+      let yaw = 0, pitch = 0;
+      if (grip && hold.grip) { yaw = (grip.x - hold.grip.x) * 3; pitch = -(grip.y - hold.grip.y) * 3; }
+      if (dir && hold.dir) {
+        const rayYaw = (Math.atan2(dir.x, -dir.z) - Math.atan2(hold.dir.x, -hold.dir.z)) * 2;
+        const rayPitch = -(Math.asin(dir.y) - Math.asin(hold.dir.y)) * 2;
+        if (Math.hypot(rayYaw, rayPitch) > Math.hypot(yaw, pitch) && Math.abs(rayYaw) < 1) { yaw = rayYaw; pitch = rayPitch; }
+      }
+      if (yaw || pitch) xr.rotate(yaw, pitch);
       lastSpread = 0;
     } else if (now.length >= 2) {
+      // Two hands: the distance between them, or failing hand positions, the angle between
+      // the rays. A change of measure restarts the gesture, and it waits for the hands (or
+      // rays: on visionOS both start along your gaze) to be apart before it zooms.
       const [a, b] = now;
-      const spread = Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y, a.p.z - b.p.z);
-      if (lastSpread > 0 && spread > 0) xr.zoom(spread / lastSpread);
-      lastSpread = spread;
+      const kind = a.grip && b.grip ? 'metres' : a.dir && b.dir ? 'angle' : '';
+      const spread = kind === 'metres' ? a.grip.distanceTo(b.grip) : kind === 'angle' ? a.dir.angleTo(b.dir) : 0;
+      const minimum = kind === 'metres' ? 0.04 : 0.06;
+      if (kind !== spreadKind) lastSpread = 0;
+      spreadKind = kind;
+      if (spread < minimum) lastSpread = 0;
+      else {
+        if (lastSpread > 0) xr.zoom(Math.min(1.25, Math.max(0.8, spread / lastSpread)));
+        lastSpread = spread;
+      }
     } else lastSpread = 0;
-    for (const { source, p } of now) holds.set(source, p);
+    for (const { hold, grip, dir } of now) { hold.grip = grip; hold.dir = dir; }
   }
 
   function startLoop(s, layer, space) {
@@ -193,7 +242,7 @@ run(async (ctx) => {
       if (!pose) return;
       diag.posed++;
       diag.views = pose.views.length;
-      try { handleInput(frame, space); xr.advance(dt); }
+      try { handleInput(frame, space); xr.advance(dt); panel.update(); }
       catch (error) { note('Animation step failed: ' + (error && error.message || error)); }
 
       // One clear of the whole layer (colour and depth) a frame; the eyes then draw
@@ -236,6 +285,8 @@ run(async (ctx) => {
       gl.viewport(vp.x, vp.y, vp.width, vp.height);
       renderer.autoClear = false;
       renderer.render(postPass, camera);
+      try { panel.draw(view); }
+      catch (error) { note('Drawing the panel failed: ' + (error && error.message || error)); }
       renderer.autoClear = true;
       renderer.resetState();
     }

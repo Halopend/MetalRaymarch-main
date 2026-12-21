@@ -31,8 +31,11 @@ The same page on `out/viewer/webxr.js`: an **Enter VR** button opens an `immersi
 session and raymarches the scene once per eye, from that eye's pose and off-axis
 projection, into a reduced-size target that the post pass upscales into the XR layer.
 Your head at the start of the session is the app's camera (0, 0, 3), so the model sits
-about 3 m in front of you. Pinch and drag to turn it; pinch with both hands and pull
-apart / together to move into / out of it. `build_site.py` writes an XR page for every
+about 3 m in front of you. The page is hidden in a headset, so a panel at your lower left
+(`out/viewer/xr-panel.js`) mirrors its controls: Play/Pause, Reset, Exit VR, music amount,
+auto-rotate, infinite zoom and the formula sliders. Look at a control and pinch; on a
+slider, the value follows your hand until you let go. Pinch anywhere else and drag to turn
+the model; pinch with both hands and pull apart / together to move into / out of it. `build_site.py` writes an XR page for every
 gallery scene (not linked from the gallery).
 
 WebXR only runs in a secure context: open the page over https (the Pages site), not a
