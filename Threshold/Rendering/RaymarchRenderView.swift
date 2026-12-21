@@ -1394,14 +1394,12 @@ final class ViewportRenderer {
         var temporalPass: (color: MTLTexture, depth: MTLTexture, motion: MTLTexture, output: MTLTexture)?
         var spatialPass: (color: MTLTexture, depth: MTLTexture, output: MTLTexture)?
         var usesBasicUpscale = false
-        let metalFXMode = MetalFXModeSetting.renderMode
-        // Temporal at full scale runs the temporal scaler 1:1: native-resolution
-        // temporal antialiasing, the jittered history resolving each edge to
-        // its coverage. Below its limits it falls back to a direct frame
-        // (antialiased below), not to an upscale that has nothing to scale.
-        let nativeTemporal = metalFXMode == .temporal && resolutionScale >= 0.985
-        if sceneFunction == nil, metalFXMode != .off, resolutionScale < 0.985 || nativeTemporal,
-           blitPipelineState != nil {
+        // A Convolution effect runs after the scaler, on the image Temporal
+        // has already softened: its thin outlines came out about half as
+        // bright. Those scenes take the single-frame path with Edge AA.
+        let metalFXMode: MetalFXModeSetting.Mode = MetalFXModeSetting.renderMode == .temporal
+            && resolved(sceneFrame.settings.convolutionEffect).isActive ? .spatial : MetalFXModeSetting.renderMode
+        if sceneFunction == nil, metalFXMode != .off, resolutionScale < 0.985, blitPipelineState != nil {
             // Definition is a manual, exact render scale. It must not silently
             // collapse below the value shown in the UI: doing so made a displayed
             // 75% setting render at 34%, while lowering the slider could produce no
@@ -1440,8 +1438,7 @@ final class ViewportRenderer {
                let motion = temporalUpscaler.motionTexture,
                let output = temporalUpscaler.outputTexture {
                 temporalPass = (color, depth, motion, output)
-            } else if !nativeTemporal,
-                      spatialUpscaler.prepare(inputWidth: inputWidth,
+            } else if spatialUpscaler.prepare(inputWidth: inputWidth,
                                               inputHeight: inputHeight,
                                               outputWidth: drawableWidth,
                                               outputHeight: drawableHeight),
@@ -1450,7 +1447,7 @@ final class ViewportRenderer {
                       let output = spatialUpscaler.outputTexture {
                 spatialPass = (color, depth, output)
             }
-            if temporalPass == nil, spatialPass == nil, !nativeTemporal,
+            if temporalPass == nil, spatialPass == nil,
                basicUpscaleTarget.prepare(device: device, width: inputWidth, height: inputHeight,
                                           colorFormat: colorPixelFormat, depthFormat: depthPixelFormat),
                let color = basicUpscaleTarget.color, let depth = basicUpscaleTarget.depth {
@@ -2377,9 +2374,10 @@ final class ViewportRenderer {
     }
 
     /// Antialias the rendered image before a single-frame upscale, and a
-    /// native-resolution frame on its way to the drawable (the Antialiasing
-    /// setting). Temporal upscaling antialiases through its jitter and
-    /// measured slightly worse with this pass in front of it.
+    /// native-resolution frame on its way to the drawable (Anti-aliasing
+    /// Edge AA, and Temporal where it takes those paths). Temporal
+    /// upscaling antialiases through its jitter and measured slightly worse
+    /// with this pass in front of it.
     static var antialiasesUpscale: Bool { benchForcedAntialias ?? MetalFXModeSetting.antialiasesUpscale }
     /// Pins the pass for harness A/Bs (THRESHOLD_BENCHMARK_PREAA=0|1, or a
     /// plan job's `preAA`). Always nil outside the harness.

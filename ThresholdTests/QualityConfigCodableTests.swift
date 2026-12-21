@@ -113,16 +113,17 @@ struct QualityConfigCodableTests {
         #expect(try JSONDecoder().decode(QualityConfig.self, from: encoded) == config)
     }
 
-    @Test("default resolution matches the platform's Low preset")
+    @Test("fresh-install resolution: 50% on the Mac (Temporal's best quality per GPU ms), the Low preset on iOS")
     func resolutionDefaults() {
 #if os(iOS)
         #expect(QualityConfig().resolutionScale == 0.25)
         #expect(ControlCatalog.resolutionScale.defaultValue == 0.25)
         #expect(QualityConfig.minimumResolutionScale == 0.10)
 #else
-        #expect(QualityConfig().resolutionScale == 0.33)
-        #expect(ControlCatalog.resolutionScale.defaultValue == 0.33)
+        #expect(QualityConfig().resolutionScale == 0.50)
+        #expect(ControlCatalog.resolutionScale.defaultValue == 0.50)
         #expect(QualityConfig.minimumResolutionScale == 0.33)
+        #expect(DetailBudgetPreset.low.scale == 0.33)
 #endif
 
         #if os(macOS) || os(iOS)

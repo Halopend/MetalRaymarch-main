@@ -767,11 +767,6 @@ extension ContentView {
                             valueIsOff: cache.quality.coneMarchStrength < 0.01
                         )
                     }
-                    accelToggleCompact("Edge Coverage AA",
-                                isOn: cache.quality.coneCoverageAAEnabled,
-                                help: "Blends partial coverage at silhouette edges using the pixel footprint. Softens outer edges; adds shading work at edges.") { v in
-                        cache.quality.coneCoverageAAEnabled = v; cache.push(\.coneCoverageAAEnabled, value: v)
-                    }
                 }
                 .disabled(!coneOn)
                 .opacity(coneOn ? 1 : 0.45)
@@ -1331,14 +1326,14 @@ extension ContentView {
     private func performanceQualityControls(explained: Bool) -> some View {
         // Every slider here runs from faster (left) to sharper (right).
         #if os(macOS) || os(iOS)
-        // ── MetalFX (Mac/iOS): pick the path, then how many pixels to render. ──
-        let mode = MetalFXModeSetting.shared.mode
+        // ── Anti-aliasing (Mac/iOS): pick the method, then how many pixels to render. ──
+        let method = MetalFXModeSetting.shared.method
         VStack(alignment: .leading, spacing: 8) {
             // Label, path picker and what the renderer is actually using, on
             // one line when they fit.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    Label("MetalFX", systemImage: "wand.and.rays")
+                    Label("Anti-Aliasing", systemImage: "wand.and.rays")
                         .lineLimit(1)
                         .fixedSize()
                     metalFXModePicker
@@ -1347,7 +1342,7 @@ extension ContentView {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Label("MetalFX", systemImage: "wand.and.rays")
+                        Label("Anti-Aliasing", systemImage: "wand.and.rays")
                         Spacer()
                         LiveUpscalerPathText()
                     }
@@ -1356,25 +1351,7 @@ extension ContentView {
             }
 
             if explained {
-                Text(mode.help)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Toggle(isOn: Binding(
-                get: { MetalFXModeSetting.shared.antialiases },
-                set: { MetalFXModeSetting.shared.antialiases = $0 }
-            )) {
-                Text("Antialiasing").font(.caption)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .tint(.cyan)
-            if explained {
-                Text(mode == .temporal
-                     ? "Smooths stair-stepped edges of single-frame renders. Temporal smooths edges itself, at 100% Render Scale too, so this applies only while it falls back to a single-frame path."
-                     : "Smooths stair-stepped edges and softens single-pixel specks in the rendered image, before it is upscaled or, at 100% Render Scale, before it is shown.")
+                Text(method.help)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1400,8 +1377,6 @@ extension ContentView {
                    dragSnap: QualityConfig.snapResolutionDrag)
                 .accessibilityLabel(Text("Render Scale"))
             }
-            .disabled(mode == .off)
-            .opacity(mode == .off ? 0.45 : 1)
         }
         #endif
 
@@ -1524,11 +1499,11 @@ extension ContentView {
 
     #if os(macOS) || os(iOS)
     private var metalFXModePicker: some View {
-        Picker("MetalFX", selection: Binding(
-            get: { MetalFXModeSetting.shared.mode },
-            set: { MetalFXModeSetting.shared.mode = $0 }
+        Picker("Anti-Aliasing", selection: Binding(
+            get: { MetalFXModeSetting.shared.method },
+            set: { MetalFXModeSetting.shared.method = $0 }
         )) {
-            ForEach(MetalFXModeSetting.Mode.available) { m in
+            ForEach(MetalFXModeSetting.Method.available) { m in
                 Text(m.title).tag(m)
             }
         }
