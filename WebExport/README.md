@@ -23,6 +23,29 @@ Edit those files and reload any scene page: no re-export needed. A page written 
 `out/` gets a copy of the viewer beside it. Page options: `?embed` (canvas only),
 `?still`, `?scale=0.5`, `?spin=0.3` / `?spin=0`, `?zoom=0`, `?panel=closed`.
 
+## WebXR variant (Vision Pro, Quest), experimental
+
+    python3 thresh_to_three.py SCENE.thresh --xr          # -> out/xr/Scene.html
+
+The same page on `out/viewer/webxr.js`: an **Enter VR** button opens an `immersive-vr`
+session and raymarches the scene once per eye, from that eye's pose and off-axis
+projection, into a reduced-size target that the post pass upscales into the XR layer.
+Your head at the start of the session is the app's camera (0, 0, 3), so the model sits
+about 3 m in front of you. The page is hidden in a headset, so a panel just left of where you look
+(`out/viewer/xr-panel.js`) mirrors its controls: Play/Pause, Reset, Exit VR, music amount,
+auto-rotate, infinite zoom and the formula sliders, plus VR resolution; Recenter brings it
+back in front of you. Look at a control and pinch; on a
+slider, the value follows your hand until you let go. Pinch anywhere else and drag to turn
+the model; pinch with both hands and pull apart / together to move into / out of it. `build_site.py` writes an XR page for every
+gallery scene (not linked from the gallery).
+
+WebXR only runs in a secure context: open the page over https (the Pages site), not a
+LAN http address. Page options, besides the ones above: `?units=1` (model units per
+metre), `?xrscale=0.5` (fixed per-eye render scale; by default it starts at 0.5 and adapts to
+hold the headset's frame rate, up to 1; the panel's Quality section sets it in the headset), `?xrfb=1` (XR framebuffer scale factor),
+`?xrtest` (no fractal: left eye red, right eye green, to check drawing reaches the headset).
+After a session the page shows a short report (frames, poses, layer and viewports, errors).
+
 ## The GitHub Pages site
 
 `out/` is published by `.github/workflows/web-export-pages.yml` on every push to `main`.

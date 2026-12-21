@@ -23,6 +23,7 @@ def export(entry):
     spin, music = entry.get('spin', 0.0), entry.get('music', 0.4)
     page, config = three.build(scene, music, spin)
     three.write_page(page, os.path.join(three.SITE, entry['slug'] + '.html'))
+    three.write_page(three.xr_variant(page), os.path.join(three.SITE, 'xr', entry['slug'] + '.html'))
     ops = three.prepare(scene, music, spin)['ops']
     tags = [config['family'].capitalize()] + [WARP_LABELS[o['type']] for _, o in ops]
     if config['audio']['mappings']:
