@@ -242,11 +242,11 @@ final class AnimationManager {
         }
         result.append(contentsOf: userScenes)
         scenes = result.filter {
-            PlatformVisibility.resolved($0.platformVisibility)
-                .isVisible(
-                    includesScreenOnly: Self.includesScreenOnlyScenes,
-                    includesMacOnly: Self.includesMacOnlyScenes
-                )
+            PlatformVisibility.isVisible(
+                platformVisibility(of: $0),
+                isBundled: isDefaultScene($0),
+                includesScreenOnly: Self.includesScreenOnlyScenes
+            )
                 // Mixed-reality scenes are authored for Vision Pro Mixed
                 // immersion; flat-display hosts hide them from the scene
                 // list unless the user opts in via Settings → Display.
@@ -254,19 +254,23 @@ final class AnimationManager {
         }
     }
 
+    /// An edited built-in scene that says nothing follows the shipped one, so
+    /// edits saved before a scene was classified still pick up its mark.
+    private func platformVisibility(of scene: AnimationScene) -> PlatformVisibility? {
+        scene.platformVisibility ?? bundledScenes.first { $0.id == scene.id }?.platformVisibility
+    }
+
+    /// Whether the Vision Pro library offers `scene`.
+    func isAvailableOnVisionPro(_ scene: AnimationScene) -> Bool {
+        PlatformVisibility.isAvailableOnVisionPro(
+            platformVisibility(of: scene), isBundled: isDefaultScene(scene))
+    }
+
     private static var includesScreenOnlyScenes: Bool {
 #if os(visionOS)
         false
 #else
         true
-#endif
-    }
-
-    private static var includesMacOnlyScenes: Bool {
-#if os(macOS)
-        true
-#else
-        false
 #endif
     }
 

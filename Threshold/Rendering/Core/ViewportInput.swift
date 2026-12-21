@@ -337,6 +337,12 @@ final class ThresholdMacInteractiveView: MTKView {
         updatePauseForVisibility()
     }
 
+    /// Mirrors `BenchmarkMode.keepsLiveRenderInBackground` (THRESHOLD_PROFILE_LIVE=1)
+    /// for targets that don't compile Analytics: a live profiling run keeps the
+    /// display link going while the window is covered. Measurement-only.
+    private static let keepsRenderingWhenOccluded: Bool =
+        ProcessInfo.processInfo.environment["THRESHOLD_PROFILE_LIVE"] == "1"
+
     private func updatePauseForVisibility() {
         guard let window else {
             // Not in a window hierarchy; the system isn't driving the display
@@ -345,7 +351,7 @@ final class ThresholdMacInteractiveView: MTKView {
         }
         let isSingleScreen = NSScreen.screens.count <= 1
         let isVisible = window.occlusionState.contains(.visible)
-        let shouldPause = isSingleScreen && !isVisible
+        let shouldPause = isSingleScreen && !isVisible && !Self.keepsRenderingWhenOccluded
         if isPaused != shouldPause {
             isPaused = shouldPause
         }

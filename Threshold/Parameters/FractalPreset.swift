@@ -170,15 +170,31 @@ struct SceneState: Codable, Equatable {
 /// `AnimationScene`) and still *written* alongside this field for one release,
 /// so files stay readable by builds that predate it.
 ///
+/// Vision Pro is opt-in: an explicit `.all` marks a scene as working well on the
+/// headset. An absent field means nobody has decided; see
+/// `isAvailableOnVisionPro(_:isBundled:)` for what that resolves to.
+///
 /// Defined here rather than in the app-only `SceneTags.swift` because the Quick
 /// Look targets compile `FractalPreset` without the scene-tagging UI.
 enum PlatformVisibility: String, Codable, CaseIterable, Sendable {
-    /// Every platform.
+    /// Every platform, including Vision Pro. Written explicitly, this is the
+    /// "available on Vision Pro" mark. Builds that predate the mark already
+    /// decode it, which a new case would not allow.
     case all
     /// Flat displays — macOS, iPadOS, iOS. Hidden from visionOS.
     case flat
-    /// macOS only. Hidden from visionOS and iPadOS/iOS.
-    case mac
+
+    /// Older builds also wrote `"mac"` for a Mac-only scene. That distinction is
+    /// gone; such a file reads as "not on Vision Pro".
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let value = raw == "mac" ? .flat : PlatformVisibility(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container, debugDescription: "Unknown platform visibility \"\(raw)\"")
+        }
+        self = value
+    }
 
     /// Legacy reserved tag strings. The single source of truth for both the
     /// decode shim here and `SceneTagging`.
@@ -195,9 +211,7 @@ enum PlatformVisibility: String, Codable, CaseIterable, Sendable {
     /// Resolve visibility from a legacy reserved-tag list, if present.
     static func fromLegacyTags(_ tags: [String]) -> PlatformVisibility? {
         for tag in tags {
-            let lowered = tag.lowercased()
-            if lowered == macLegacyTag.lowercased() { return .mac }
-            if lowered == flatLegacyTag.lowercased() { return .flat }
+            if isReservedTag(tag) { return .flat }
         }
         return nil
     }
@@ -208,21 +222,27 @@ enum PlatformVisibility: String, Codable, CaseIterable, Sendable {
         switch self {
         case .all: return nil
         case .flat: return Self.flatLegacyTag
-        case .mac: return Self.macLegacyTag
         }
     }
 
-    /// Resolve an optional field, treating "absent" as unrestricted.
-    static func resolved(_ value: PlatformVisibility?) -> PlatformVisibility { value ?? .all }
-
-    /// Whether a document with this visibility appears on a host that does or
-    /// does not include flat-only and Mac-only content.
-    func isVisible(includesScreenOnly: Bool, includesMacOnly: Bool) -> Bool {
-        switch self {
+    /// Whether a scene is offered on Vision Pro. Built-in scenes must be marked;
+    /// a personal or imported scene that says nothing stays available, so nobody
+    /// loses their own work on the headset.
+    static func isAvailableOnVisionPro(_ value: PlatformVisibility?, isBundled: Bool) -> Bool {
+        switch value {
         case .all: return true
-        case .flat: return includesScreenOnly
-        case .mac: return includesMacOnly
+        case .flat: return false
+        case nil: return !isBundled
         }
+    }
+
+    /// Whether a document appears on a host. Only Vision Pro excludes
+    /// screen-only content, so that flag also selects the opt-in rule.
+    static func isVisible(
+        _ value: PlatformVisibility?, isBundled: Bool,
+        includesScreenOnly: Bool
+    ) -> Bool {
+        includesScreenOnly || isAvailableOnVisionPro(value, isBundled: isBundled)
     }
 }
 
@@ -234,8 +254,9 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var name: String
     /// User-authored labels used to build flexible collections in Explore.
     /// Empty for scenes written before tagging was introduced.
-    var tags: [String] = [] /// Platform gate. Optional so files written before the field existed decode
-    /// to `nil` (unrestricted) after the legacy-tag shim runs.
+    var tags: [String] = []
+    /// Platform gate. Optional so files written before the field existed decode
+    /// to `nil` (undecided) after the legacy-tag shim runs.
     var platformVisibility: PlatformVisibility?
     /// Folder category this file was last saved into, relative to its kind root
     /// (`["Caverns", "Ice Caves"]`). A portability hint for sharing; the on-disk

@@ -19,4 +19,11 @@ enum BenchmarkMode {
     /// Read once at launch — the environment does not change during a run.
     static let isActive: Bool =
         ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK"] == "1"
+
+    /// THRESHOLD_PROFILE_LIVE=1: keep the normal window and render loop, but keep
+    /// drawing while the app is not frontmost, so an xctrace/Instruments
+    /// recording of the live (display-linked) path does not capture an idle app
+    /// when the launched window opens behind another one. Measurement-only.
+    static let keepsLiveRenderInBackground: Bool =
+        ProcessInfo.processInfo.environment["THRESHOLD_PROFILE_LIVE"] == "1"
 }

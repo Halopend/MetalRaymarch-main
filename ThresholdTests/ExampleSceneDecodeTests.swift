@@ -84,28 +84,6 @@ struct ExampleSceneDecodeTests {
         }
     }
 
-    /// Music Presets that ship on every platform. Tuned, Tunnel and Klienian were
-    /// plain `.thresh` files before the examples moved off `.threshmp`, so this
-    /// check never covered them; they are listed to keep their current
-    /// classification.
-    private static let unrestrictedMusicPresets: Set<String> = [
-        "CLOWNING_AROUND.thresh", "Tuned.thresh", "Tunnel.thresh", "Klienian_3EB56755.thresh",
-    ]
-
-    @Test("Every bundled music preset except the unrestricted ones is explicitly Mac-only")
-    func bundledMusicPresetsAreMacOnly() throws {
-        let decoder = Self.iso8601Decoder()
-        let files = Self.files(withExtension: "thresh", in: "Music Presets")
-            .filter { !Self.unrestrictedMusicPresets.contains($0.lastPathComponent) }
-        for url in files {
-            let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)
-            #expect(
-                PlatformVisibility.resolved(preset.platformVisibility) == .mac,
-                "\(url.lastPathComponent) must be classified Mac-only"
-            )
-        }
-    }
-
     @MainActor
     @Test("Menger Sponge loads as a Sphere with an editable six-pass fold")
     func mengerSpongeFromSphere() throws {
@@ -143,16 +121,16 @@ struct ExampleSceneDecodeTests {
         return try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: Self.iso8601Decoder())
     }
 
-    @Test("CLOWNING AROUND carries no Mac requirement — it ships on every platform")
-    func clowningAroundIsUnrestricted() throws {
+    @Test("CLOWNING AROUND is marked for Vision Pro")
+    func clowningAroundIsMarkedForVisionPro() throws {
         let preset = try clowningAround()
         #expect(
-            PlatformVisibility.resolved(preset.platformVisibility) == .all,
-            "CLOWNING AROUND must not be classified Mac-only"
+            preset.platformVisibility == .all,
+            "CLOWNING AROUND must stay available on Vision Pro"
         )
         #expect(
             !preset.tags.contains(where: SceneTagging.isReserved),
-            "the legacy Mac-only tag must not ride along as a user tag"
+            "the legacy visibility tag must not ride along as a user tag"
         )
     }
 

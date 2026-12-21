@@ -58,15 +58,25 @@ struct FractalPresetPersistenceTests {
 
         // The field round-trips, and the reserved tag is still written for
         // one-release backward compatibility.
-        var preset = FractalPreset(name: "Mac Only Thing")
-        preset.platformVisibility = .mac
+        var preset = FractalPreset(name: "Screen Only Thing")
+        preset.platformVisibility = .flat
         let data = try JSONEncoder().encode(preset)
         let decoded = try JSONDecoder().decode(FractalPreset.self, from: data)
-        #expect(decoded.platformVisibility == .mac)
+        #expect(decoded.platformVisibility == .flat)
         #expect(decoded.tags.isEmpty)
         let raw = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect((raw["tags"] as? [String])?.contains(SceneTagging.macOnlyTag) == true)
-        #expect(raw["platformVisibility"] as? String == "mac")
+        #expect((raw["tags"] as? [String])?.contains(SceneTagging.screenOnlyTag) == true)
+        #expect(raw["platformVisibility"] as? String == "flat")
+
+        // Mac-only files from older builds, by field or by tag alone, read as
+        // screen-only.
+        var macFile = raw
+        macFile["platformVisibility"] = "mac"
+        macFile["tags"] = [SceneTagging.macOnlyTag]
+        #expect(try decodeObject(macFile).platformVisibility == .flat)
+        macFile.removeValue(forKey: "platformVisibility")
+        #expect(try decodeObject(macFile).platformVisibility == .flat)
+        #expect(try decodeObject(macFile).tags.isEmpty)
 
         // Reserved tags are still recognised in raw tag lists (the decode shim
         // reads them), but there is no tag-writing path any more.
@@ -76,6 +86,10 @@ struct FractalPresetPersistenceTests {
         #expect(!SceneTagging.isReserved("Favorites"))
         #expect(SceneTagging.screenOnlyTag == PlatformVisibility.flatLegacyTag)
         #expect(SceneTagging.macOnlyTag == PlatformVisibility.macLegacyTag)
+    }
+
+    private func decodeObject(_ object: [String: Any]) throws -> FractalPreset {
+        try JSONDecoder().decode(FractalPreset.self, from: JSONSerialization.data(withJSONObject: object))
     }
 
     @Test("Jumping Off classification follows the content trait, not a name list")

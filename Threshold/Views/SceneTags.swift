@@ -41,7 +41,7 @@ enum SceneTagging {
     /// encoding* of `PlatformVisibility.flat`: the model strips it on decode and
     /// re-emits it on encode for one release so older builds keep working.
     static let screenOnlyTag = PlatformVisibility.flatLegacyTag
-    /// Legacy wire encoding of `PlatformVisibility.mac`.
+    /// Mac-only is no longer a classification; old files read as screen-only.
     static let macOnlyTag = PlatformVisibility.macLegacyTag
 
     /// True for a tag that only ever encoded platform visibility. The tag UI
@@ -200,25 +200,20 @@ struct SceneFormulaMenuToggle: View {
 
 /// Platform gate editor. Binds `platformVisibility` rather than overloading the
 /// user's tag list with a reserved tag.
-struct ScreenOnlySceneToggle: View {
+struct VisionProAvailabilityToggle: View {
     @Binding var visibility: PlatformVisibility?
+    /// Whether the Vision Pro library offers the scene as it stands, including
+    /// what an undecided scene defaults to.
+    let isAvailable: Bool
 
     var body: some View {
-        Toggle("Screen only", isOn: Binding(
-            get: {
-                switch PlatformVisibility.resolved(visibility) {
-                case .flat, .mac: return true
-                case .all: return false
-                }
-            },
-            set: { isOn in
-                // Off clears both gates; on selects the flat-display gate.
-                // Mac-only is an authoring classification set in the file.
-                visibility = isOn ? .flat : nil
-            }
+        Toggle("Available on Vision Pro", isOn: Binding(
+            get: { isAvailable },
+            // Always an explicit choice. Off is the flat-display gate, which
+            // builds that predate this toggle also hide on Vision Pro.
+            set: { visibility = $0 ? .all : .flat }
         ))
-        .help("Best viewed on a screen; hide this scene from the Vision Pro library.")
-        .accessibilityHint("When enabled, this scene is excluded from Vision Pro because it is intended for a flat display.")
+        .help("List this scene in the Vision Pro library. Turn on for scenes that look good and run smoothly on the headset.")
     }
 }
 

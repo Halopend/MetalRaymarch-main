@@ -69,6 +69,7 @@ struct ThresholdMacApp: App {
                 to: newPhase,
                 appModel: appModel,
                 keepActiveInBackground: BenchmarkMode.isActive
+                    || BenchmarkMode.keepsLiveRenderInBackground
             )
         }
         // Breakout controls window — the same control panel that slides over

@@ -439,7 +439,6 @@ class PresetManager {
             // catalog. A UI read must never decode every bundled asset.
             bundledPresets: Self.bundledPresetsCache ?? [],
             includesScreenOnlyScenes: Self.includesScreenOnlyScenesInSceneCatalog,
-            includesMacOnlyScenes: Self.includesMacOnlyScenesInSceneCatalog,
             includesMixedRealityScenes: Self.includesMixedRealityScenesInSceneCatalog
         )
     }
@@ -470,14 +469,6 @@ class PresetManager {
 #endif
     }
 
-    private static var includesMacOnlyScenesInSceneCatalog: Bool {
-#if os(macOS)
-        true
-#else
-        false
-#endif
-    }
-
     /// Mixed-reality scenes are authored for Vision Pro Mixed immersion.
     /// Flat-display hosts hide them from the catalog unless the user opts in
     /// via Settings → Display; the read is live so toggling updates the
@@ -490,22 +481,9 @@ class PresetManager {
         _ presets: [FractalPreset],
         bundledPresets: [FractalPreset],
         includesScreenOnlyScenes: Bool = true,
-        includesMacOnlyScenes: Bool = true,
         includesMixedRealityScenes: Bool = true
     ) -> [FractalPreset] {
-        // Platform classification travels inside the bundled file and is
-        // authoritative for every copy carrying that identity — including
-        // copies seeded into the store by an older release, whose re-encoded
-        // `platformVisibility` field can be stale in EITHER direction: a
-        // preset tightened to Mac-only must hide on non-Mac hosts, and one
-        // loosened to unrestricted must resurface there. The seed marker
-        // prevents re-writing those copies, so the bundled file's CURRENT
-        // classification is the only thing that can reclassify them.
-        // User-authored scenes (unique ids) keep their own field.
-        let bundledVisibilityByID: [UUID: PlatformVisibility] = Dictionary(
-            bundledPresets.map { ($0.id, PlatformVisibility.resolved($0.platformVisibility)) },
-            uniquingKeysWith: { first, _ in first }
-        )
+        let bundledByID = Dictionary(bundledPresets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // Mixed-immersion classification travels inside the scene file
         // (`mixedModeScene`), so a stored copy usually classifies itself; the
         // bundled-ID cross-reference also catches copies seeded before the
@@ -514,12 +492,12 @@ class PresetManager {
             $0.mixedModeScene == true ? $0.id : nil
         })
         return presets.filter {
-            let visibility = bundledVisibilityByID[$0.id]
-                ?? PlatformVisibility.resolved($0.platformVisibility)
-            guard includesMacOnlyScenes || visibility != .mac else {
-                return false
-            }
-            guard includesScreenOnlyScenes || (visibility != .flat && visibility != .mac) else {
+            let bundled = bundledByID[$0.id]
+            guard PlatformVisibility.isVisible(
+                platformVisibility(of: $0, bundled: bundled),
+                isBundled: bundled != nil,
+                includesScreenOnly: includesScreenOnlyScenes
+            ) else {
                 return false
             }
             guard includesMixedRealityScenes
@@ -528,6 +506,33 @@ class PresetManager {
             }
             return true
         }
+    }
+
+    /// The platform gate that applies to `preset`.
+    ///
+    /// The bundled file is authoritative for untouched copies carrying its
+    /// identity. Copies are seeded once and never rewritten, so their own field
+    /// can be stale in either direction, and only the bundled file's current
+    /// value can reclassify them. A choice in a copy saved after the
+    /// bundled file was wins, so the scene editor can override it.
+    /// Personal scenes (`bundled == nil`) use their own field.
+    nonisolated static func platformVisibility(
+        of preset: FractalPreset, bundled: FractalPreset?
+    ) -> PlatformVisibility? {
+        guard let bundled else { return preset.platformVisibility }
+        if let chosen = preset.platformVisibility, preset.updatedAt > bundled.updatedAt {
+            return chosen
+        }
+        return bundled.platformVisibility
+    }
+
+    /// Whether the Vision Pro library will offer `draft` once it is saved.
+    func isAvailableOnVisionPro(afterSaving draft: FractalPreset) -> Bool {
+        let bundled = Self.bundledPresetsCache?.first { $0.id == draft.id }
+        var preset = draft
+        preset.updatedAt = .distantFuture
+        return PlatformVisibility.isAvailableOnVisionPro(
+            Self.platformVisibility(of: preset, bundled: bundled), isBundled: bundled != nil)
     }
 
     // MARK: - Folder store: scan / migrate / seed

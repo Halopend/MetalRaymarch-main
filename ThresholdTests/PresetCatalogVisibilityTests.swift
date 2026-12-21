@@ -29,52 +29,85 @@ struct PresetCatalogVisibilityTests {
         #expect(screenResult.map(\.id) == [environmentID, ordinaryID])
     }
 
-    @Test("Mac-only bundled identities stay hidden from non-Mac catalogs")
-    func macOnlyBundledScenesAreExcludedFromNonMacCatalogs() {
-        var bundledMacOnly = makePreset(id: environmentID, name: "Mountain")
-        bundledMacOnly.platformVisibility = .mac
-        // Simulate a copy seeded before the bundled scene gained its tag.
-        let previouslySeededCopy = makePreset(id: environmentID, name: "Mountain")
-        let ordinary = makePreset(id: ordinaryID, name: "Ordinary")
-
-        let nonMacResult = PresetManager.filterSceneCatalogPresets(
-            [previouslySeededCopy, ordinary],
-            bundledPresets: [bundledMacOnly],
-            includesScreenOnlyScenes: true,
-            includesMacOnlyScenes: false
-        )
-        let macResult = PresetManager.filterSceneCatalogPresets(
-            [previouslySeededCopy, ordinary],
-            bundledPresets: [bundledMacOnly],
-            includesScreenOnlyScenes: true,
-            includesMacOnlyScenes: true
-        )
-
-        #expect(nonMacResult.map(\.id) == [ordinaryID])
-        #expect(macResult.map(\.id) == [environmentID, ordinaryID])
-    }
-
-    @Test("A seeded copy resurfaces when its bundled source drops Mac-only")
+    @Test("A seeded copy resurfaces when its bundled source is marked for Vision Pro")
     func seededCopyFollowsLoosenedBundledClassification() {
-        // CLOWNING AROUND scenario: installs seeded the preset back when the
-        // bundled file carried the Mac-only tag. The seeded copy re-encoded the
-        // explicit `.mac` classification into its own field (the encoder
-        // re-emits the legacy tag) and the seed marker prevents a re-write, so
-        // only the bundled file's CURRENT classification can unlock it again.
-        var bundledNowUnrestricted = makePreset(id: environmentID, name: "CLOWNING AROUND")
-        bundledNowUnrestricted.platformVisibility = nil
+        // Installs seeded the preset while the bundled file was restricted, and
+        // the seed marker prevents a re-write, so only the bundled file's
+        // CURRENT classification can unlock an untouched copy.
+        var bundledNowMarked = makePreset(id: environmentID, name: "CLOWNING AROUND")
+        bundledNowMarked.platformVisibility = .all
         var staleSeededCopy = makePreset(id: environmentID, name: "CLOWNING AROUND")
-        staleSeededCopy.platformVisibility = .mac
+        staleSeededCopy.platformVisibility = .flat
         let ordinary = makePreset(id: ordinaryID, name: "Ordinary")
 
         let visionResult = PresetManager.filterSceneCatalogPresets(
             [staleSeededCopy, ordinary],
-            bundledPresets: [bundledNowUnrestricted],
-            includesScreenOnlyScenes: false,
-            includesMacOnlyScenes: false
+            bundledPresets: [bundledNowMarked],
+            includesScreenOnlyScenes: false
         )
 
         #expect(visionResult.map(\.id) == [environmentID, ordinaryID])
+    }
+
+    @Test("Vision Pro offers built-in scenes only when marked, and personal scenes unless opted out")
+    func visionCatalogIsOptInForBundledScenes() {
+        var marked = makePreset(id: environmentID, name: "Marked")
+        marked.platformVisibility = .all
+        let unmarked = makePreset(id: ordinaryID, name: "Unmarked")
+        let personal = makePreset(id: userEnvironmentID, name: "Personal")
+        let scenes = [marked, unmarked, personal]
+
+        let vision = PresetManager.filterSceneCatalogPresets(
+            scenes, bundledPresets: [marked, unmarked],
+            includesScreenOnlyScenes: false)
+        let phone = PresetManager.filterSceneCatalogPresets(
+            scenes, bundledPresets: [marked, unmarked],
+            includesScreenOnlyScenes: true)
+
+        #expect(vision.map(\.id) == [environmentID, userEnvironmentID])
+        #expect(phone.map(\.id) == scenes.map(\.id))
+    }
+
+    @Test("A saved Vision Pro choice on a built-in scene wins; an untouched copy follows the bundle")
+    func editedCopyOverridesBundledVisionMark() {
+        func visionOffers(_ copy: FractalPreset, bundled: FractalPreset) -> Bool {
+            !PresetManager.filterSceneCatalogPresets(
+                [copy], bundledPresets: [bundled],
+                includesScreenOnlyScenes: false).isEmpty
+        }
+        let unmarked = makePreset(id: environmentID, name: "Scene")
+        var marked = unmarked
+        marked.platformVisibility = .all
+        var optedOut = unmarked
+        optedOut.platformVisibility = .flat
+
+        // Same `updatedAt` as the bundled file: seeded, never saved here.
+        #expect(!visionOffers(marked, bundled: unmarked))
+        #expect(visionOffers(optedOut, bundled: marked))
+        #expect(visionOffers(unmarked, bundled: marked))
+
+        for index in [0, 1, 2] {
+            var copy = [marked, optedOut, unmarked][index]
+            copy.updatedAt = unmarked.updatedAt.addingTimeInterval(60)
+            // An edit that never touched the choice keeps following the bundle.
+            #expect(visionOffers(copy, bundled: unmarked) == (index == 0))
+            #expect(visionOffers(copy, bundled: marked) == (index != 1))
+        }
+    }
+
+    @Test("The Vision Pro mark round-trips, and files without it stay undecided")
+    func visionMarkRoundTrips() throws {
+        var preset = makePreset(id: environmentID, name: "Scene")
+        let undecided = try JSONEncoder().encode(preset)
+        #expect(try JSONDecoder().decode(FractalPreset.self, from: undecided).platformVisibility == nil)
+
+        preset.platformVisibility = .all
+        let data = try JSONEncoder().encode(preset)
+        let decoded = try JSONDecoder().decode(FractalPreset.self, from: data)
+        let raw = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(decoded.platformVisibility == .all)
+        #expect(decoded.tags.isEmpty)
+        #expect(raw["platformVisibility"] as? String == "all")
     }
 
     @Test("Flat-display catalogs hide Mixed-reality scenes until opted in")

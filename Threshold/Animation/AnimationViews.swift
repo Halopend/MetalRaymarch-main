@@ -714,7 +714,9 @@ struct SceneEditorView: View {
                         .font(.subheadline.weight(.semibold))
                     SceneTagEditor(tags: $scene.tags)
                 }
-                ScreenOnlySceneToggle(visibility: $scene.platformVisibility)
+                VisionProAvailabilityToggle(
+                    visibility: $scene.platformVisibility,
+                    isAvailable: animationManager.isAvailableOnVisionPro(scene))
                 if scene.embeddedFormula?.canAppearInFractalMenu == true {
                     SceneFormulaMenuToggle(isOn: Binding(
                         get: { scene.showFormulaInFractalMenu == true },

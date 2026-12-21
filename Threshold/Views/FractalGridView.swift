@@ -1569,9 +1569,11 @@ struct StaticSceneSettingsView: View {
                 }
 
                 Section("Presentation") {
-                    ScreenOnlySceneToggle(visibility: $preset.platformVisibility)
+                    VisionProAvailabilityToggle(
+                        visibility: $preset.platformVisibility,
+                        isAvailable: presetManager.isAvailableOnVisionPro(afterSaving: preset))
 
-                    Text("Screen-only scenes are best viewed on a flat display and are hidden from the Vision Pro scene library.")
+                    Text("Turn on for scenes that look good and run smoothly on the headset. Built-in scenes stay out of the Vision Pro library until this is on.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
