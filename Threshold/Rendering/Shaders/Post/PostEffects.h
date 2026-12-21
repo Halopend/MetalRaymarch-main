@@ -10,7 +10,8 @@ FORCE_INLINE half3 unpackRGB10(uint packed)
     return half3(channels);
 }
 
-half3 PostEffectsWithScheme(half3 rgb, half2 xy, ColorSchemeParams scheme, PrecomputedAudio audio, half limitFlash = 0.0h, half rayGlow = 0.0h)
+half3 PostEffectsWithScheme(half3 rgb, half2 xy, ColorSchemeParams scheme, PrecomputedAudio audio, half limitFlash = 0.0h, half rayGlow = 0.0h,
+                            bool rayHit = true)
 {
     // Pre-baked audio bands/energy (CPU computed) for reuse
     half bass = half(audio.bands.x);
@@ -91,7 +92,14 @@ half3 PostEffectsWithScheme(half3 rgb, half2 xy, ColorSchemeParams scheme, Preco
         half threshold = mix(0.52h, 0.22h, strength);
         half knee = 0.18h;
         half brightPass = smoothstep(threshold - knee, threshold + knee, lumaNow);
-        half glowAssist = smoothstep(0.04h, 0.35h, rayGlow) * (0.25h + 0.95h * strength);
+        // Only rays that reached a surface lend their glow to bloom. A ray that
+        // grazes past an edge piles up glow in a band thinner than a pixel, so
+        // along a near-horizontal edge one row of misses lit up, fading in
+        // over each stair and stopping at the next: a stepped fringe no
+        // antialiasing could smooth (Blooming blue). The Glow effect above
+        // still draws the halo of misses.
+        half glowAssist = rayHit
+            ? smoothstep(0.04h, 0.35h, rayGlow) * (0.25h + 0.95h * strength) : 0.0h;
         half bloomAmount = brightPass * (0.18h + 1.25h * strength) + glowAssist;
         half3 bloomTint = mix(unpackRGB10(scheme.bloomColorRGB10), saturate(rgb + 0.08h), 0.35h);
         rgb = rgb + bloomTint * bloomAmount;

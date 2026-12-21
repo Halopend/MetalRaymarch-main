@@ -338,7 +338,8 @@ inline FragmentOutput fragmentMain(ColorInOut in,
                                   uniforms.projectionMatrix[1][1] * viewDir.y) / max(viewW, 1e-6f);
     float2 screenUV = saturate(fma(screenTangent, float2(0.5f), float2(0.5f)));
 
-    col = PostEffectsWithScheme(col, half2(screenUV), SCENE_PARAM(uniforms, colorScheme), uniforms.precomputedAudio, half(uniforms.limitFlash), glow);
+    col = PostEffectsWithScheme(col, half2(screenUV), SCENE_PARAM(uniforms, colorScheme), uniforms.precomputedAudio, half(uniforms.limitFlash), glow,
+                                ret.x < kRayMissThreshold || edgeAA);
 
     // Bounding Fog: applied before the floor circle composite so
     // that overlay stays at full strength. Fades to black in Full immersion;
