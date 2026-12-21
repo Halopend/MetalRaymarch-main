@@ -13,8 +13,8 @@
 // with both hands and pull apart / together to move into / out of it. Auto-rotate
 // pauses while you hold the model.
 //
-// Query parameters, besides core.js's: ?units=1, ?xrscale=0.3 (render scale per eye,
-// adapted to hold the headset's frame rate unless ?xrscale is given), ?xrfb=1
+// Query parameters, besides core.js's: ?units=1, ?xrscale=0.5 (fixed render scale per
+// eye; by default it starts at 0.5 and adapts to hold the headset's frame rate, up to 1), ?xrfb=1
 // (XR framebuffer scale factor; below 1 is cheaper still), ?xrtest (no fractal: paint
 // the left eye red and the right eye green, to check that drawing reaches the headset).
 //
@@ -33,13 +33,23 @@ run(async (ctx) => {
   const { xr } = ctx;
   const query = new URLSearchParams(location.search);
   const fixedScale = Number(query.get('xrscale')) || 0;
-  const maxScale = fixedScale || 0.6;
-  // Start low: a headset eye is several times a window's pixels, and the scale climbs
-  // once frames come in on time.
-  xr.renderScale = fixedScale || 0.3;
+  // Auto resolution climbs as far as full resolution while frames come in on time.
+  const maxScale = 1;
+  xr.autoScale = !fixedScale;
+  // Start at half resolution per eye; auto resolution then moves it to hold the
+  // headset's frame rate, and the panel's Quality slider sets it by hand.
+  xr.renderScale = fixedScale || 0.5;
   const framebufferScale = Number(query.get('xrfb')) || 1;
   const testPattern = query.has('xrtest');
-  const panel = createXRPanel({ renderer, title: ctx.config.name, onExit: () => { if (session) session.end(); } });
+  let headPose = null;                  // the latest viewer pose, for Recenter
+  const panel = createXRPanel({ renderer, title: ctx.config.name,
+    onExit: () => { if (session) session.end(); },
+    onRecenter: () => headPose,
+    quality: {
+      scale: { min: 0.2, max: 1, get: () => xr.renderScale,
+               set: (v) => { xr.renderScale = Math.round(v * 100) / 100; xr.autoScale = false; } },
+      auto: { get: () => xr.autoScale, set: (on) => { xr.autoScale = on; } },
+    } });
   window.__xrPanel = panel;
 
   // ── Diagnostics, shown on the page after a session ──────────────────────
@@ -227,6 +237,7 @@ run(async (ctx) => {
   }
 
   function startLoop(s, layer, space) {
+    let placed = false;
     let last = 0, smoothedMs = 1000 / 90, frames = 0;
     const onFrame = (time, frame) => {
       if (session !== s) return;
@@ -241,6 +252,8 @@ run(async (ctx) => {
       last = time;
       if (!pose) return;
       diag.posed++;
+      headPose = pose.transform;
+      if (!placed) { panel.place(pose.transform); placed = true; }  // the panel starts by where you look
       diag.views = pose.views.length;
       try { handleInput(frame, space); xr.advance(dt); panel.update(); }
       catch (error) { note('Animation step failed: ' + (error && error.message || error)); }
@@ -292,11 +305,12 @@ run(async (ctx) => {
     }
     function afterFrame() {
       // Hold the headset's frame rate by trading render scale.
-      if (!fixedScale && ++frames % 30 === 0 && frames > 60) {
+      ++frames;
+      if (xr.autoScale && frames % 30 === 0 && frames > 60) {
         // The display period: the session's frame rate where the browser reports it, else 90 Hz (Vision Pro).
         const period = 1000 / (s.frameRate || 90);
         if (smoothedMs > period * 1.2 && xr.renderScale > 0.2) xr.renderScale = Math.max(0.2, xr.renderScale - 0.04);
-        else if (smoothedMs < period * 1.05 && xr.renderScale < maxScale) xr.renderScale = Math.min(maxScale, xr.renderScale + 0.02);
+        else if (smoothedMs < period * 1.05 && xr.renderScale < maxScale) xr.renderScale = Math.min(maxScale, xr.renderScale + 0.03);
       }
     }
     s.requestAnimationFrame(onFrame);

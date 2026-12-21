@@ -11,11 +11,15 @@ import * as THREE from 'three';
 
 const W = 1024;                    // canvas width in pixels
 const ROW = 76, HEAD = 92, SECTION = 52, PAD = 28;
-const WIDTH_M = 0.52;              // panel width in metres
-// Where it floats in the session's reference space (your head at the start is the origin).
-const PLACE = new THREE.Vector3(-0.5, -0.22, -0.85);
+const WIDTH_M = 0.44;              // panel width in metres
+// Where it floats relative to your head when placed (at the start, and on Recenter):
+// a little left of where you look, a little below eye level, at arm's length.
+const OFFSET = new THREE.Vector3(-0.24, -0.1, -0.62);
 
-export function createXRPanel({ renderer, title, onExit }) {
+// quality (optional): headset-only controls that have no page input, as
+//   { scale: { get(), set(v), min, max }, auto: { get(), set(on) } }.
+// onRecenter() returns the current head pose { position, orientation } or null.
+export function createXRPanel({ renderer, title, onExit, onRecenter, quality }) {
   const $ = (id) => document.getElementById(id);
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = 256;
@@ -31,9 +35,20 @@ export function createXRPanel({ renderer, title, onExit }) {
   let texture = makeTexture();
   const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
-  mesh.position.copy(PLACE);
-  mesh.lookAt(0, 0, 0);
   mesh.renderOrder = 1;
+  // Put the panel in front of a head pose, turned by the head's heading only (so
+  // looking down when you press Recenter does not bury it in the floor), facing you.
+  function place(pose) {
+    const p = pose ? pose.position : { x: 0, y: 0, z: 0 };
+    const q = pose ? pose.orientation : { x: 0, y: 0, z: 0, w: 1 };
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
+    const heading = Math.atan2(-forward.x, -forward.z);
+    const head = new THREE.Vector3(p.x, p.y, p.z);
+    mesh.position.copy(OFFSET).applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(head);
+    mesh.lookAt(head);
+    mesh.updateMatrixWorld();
+  }
+  place(null);
   const scene = new THREE.Scene();
   scene.add(mesh);
   const camera = new THREE.PerspectiveCamera();
@@ -46,10 +61,17 @@ export function createXRPanel({ renderer, title, onExit }) {
   // The controls to mirror, read from the page each time: skip the ones that make no
   // sense in a headset (audio file picker, render scale, benchmark, folding the page panel).
   const visible = (el) => el && !el.closest('[hidden]');
+  // Every control as { kind, label, get(), set(value), min, max }: page inputs get and
+  // set through the input element and its events, headset-only ones through `quality`.
+  const fromSlider = (el, label) => ({ kind: 'slider', label, min: Number(el.min), max: Number(el.max),
+    get: () => Number(el.value),
+    set: (v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); } });
+  const fromCheck = (el, label) => ({ kind: 'check', label, get: () => el.checked,
+    set: (on) => { el.checked = on; el.dispatchEvent(new Event('change', { bubbles: true })); } });
   function items() {
     const list = [];
-    const slider = (id, label) => { const el = $(id); if (visible(el)) list.push({ kind: 'slider', el, label }); };
-    const check = (id, label) => { const el = $(id); if (visible(el)) list.push({ kind: 'check', el, label }); };
+    const slider = (id, label) => { const el = $(id); if (visible(el)) list.push(fromSlider(el, label)); };
+    const check = (id, label) => { const el = $(id); if (visible(el)) list.push(fromCheck(el, label)); };
     list.push({ kind: 'section', label: 'Music' });
     slider('amount', 'Music');
     list.push({ kind: 'section', label: 'View' });
@@ -61,12 +83,18 @@ export function createXRPanel({ renderer, title, onExit }) {
     if (formula.length) list.push({ kind: 'section', label: 'Formula' });
     for (const el of formula) {
       const label = el.parentElement.querySelector('label');
-      list.push({ kind: 'slider', el, label: label ? label.textContent : el.id });
+      list.push(fromSlider(el, label ? label.textContent : el.id));
+    }
+    if (quality) {
+      list.push({ kind: 'section', label: 'Quality' });
+      list.push({ kind: 'check', label: 'Auto resolution (holds the frame rate)', get: quality.auto.get, set: quality.auto.set });
+      list.push({ kind: 'slider', label: 'Resolution', min: quality.scale.min, max: quality.scale.max,
+                  get: quality.scale.get, set: quality.scale.set });
     }
     return list;
   }
   const sig = () => collapsed + '|' + ($('play') ? $('play').textContent : '') + '|' +
-    (collapsed ? '' : items().map((i) => i.el ? (i.kind === 'check' ? i.el.checked : i.el.value) : i.label).join(','));
+    (collapsed ? '' : items().map((i) => i.get ? (i.kind === 'check' ? i.get() : i.get().toFixed(2)) : i.label).join(','));
 
   function roundRect(x, y, w, h, r) {
     g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h);
@@ -99,12 +127,13 @@ export function createXRPanel({ renderer, title, onExit }) {
     // Header: title and the main buttons.
     g.fillStyle = '#fff'; g.font = '700 30px -apple-system, system-ui, sans-serif';
     g.textAlign = 'left'; g.textBaseline = 'middle';
-    g.fillText(title, PAD, HEAD / 2 + 2, 250);
+    g.fillText(title, PAD, HEAD / 2 + 2, 170);
     const playing = $('play') && $('play').textContent === 'Pause';
-    let x = 290;
-    button(x, 16, 150, playing ? 'Pause' : 'Play', () => $('play').click(), !playing); x += 162;
-    button(x, 16, 150, 'Reset', () => $('reset').click()); x += 162;
-    button(x, 16, 190, collapsed ? 'Controls' : 'Hide', () => { collapsed = !collapsed; }); x += 202;
+    let x = 210;
+    button(x, 16, 128, playing ? 'Pause' : 'Play', () => $('play').click(), !playing); x += 138;
+    button(x, 16, 128, 'Reset', () => $('reset').click()); x += 138;
+    button(x, 16, 164, 'Recenter', () => { if (onRecenter) place(onRecenter()); }); x += 174;
+    button(x, 16, 164, collapsed ? 'Controls' : 'Hide', () => { collapsed = !collapsed; }); x += 174;
     button(x, 16, W - PAD - x, 'Exit VR', onExit);
 
     let y = HEAD;
@@ -119,7 +148,7 @@ export function createXRPanel({ renderer, title, onExit }) {
       g.fillStyle = '#eee'; g.font = '500 28px -apple-system, system-ui, sans-serif';
       g.textAlign = 'left'; g.textBaseline = 'middle';
       if (item.kind === 'check') {
-        const on = item.el.checked;
+        const on = item.get();
         roundRect(PAD, mid - 20, 40, 40, 10);
         g.fillStyle = on ? 'rgba(232, 99, 140, 0.95)' : 'rgba(255, 255, 255, 0.14)'; g.fill();
         if (on) {
@@ -127,10 +156,9 @@ export function createXRPanel({ renderer, title, onExit }) {
           g.moveTo(PAD + 9, mid); g.lineTo(PAD + 17, mid + 9); g.lineTo(PAD + 32, mid - 10); g.stroke();
         }
         g.fillStyle = '#eee'; g.fillText(item.label, PAD + 60, mid + 1);
-        const el = item.el;
-        rects.push({ x: 0, y, w: W, h: ROW, action: () => { el.checked = !el.checked; el.dispatchEvent(new Event('change', { bubbles: true })); } });
+        rects.push({ x: 0, y, w: W, h: ROW, action: () => item.set(!item.get()) });
       } else {
-        const el = item.el, min = Number(el.min), max = Number(el.max), value = Number(el.value);
+        const { min, max } = item, value = item.get();
         const x0 = 270, x1 = W - 150;
         g.fillText(item.label, PAD, mid + 1, x0 - PAD - 16);
         const t = max > min ? (value - min) / (max - min) : 0;
@@ -140,8 +168,7 @@ export function createXRPanel({ renderer, title, onExit }) {
         g.textAlign = 'right'; g.fillStyle = '#ccc'; g.fillText(value.toFixed(2), W - PAD, mid + 1);
         const set = (px) => {
           const u = Math.min(1, Math.max(0, (px - x0) / (x1 - x0)));
-          el.value = String(min + u * (max - min));
-          el.dispatchEvent(new Event('input', { bubbles: true }));
+          item.set(min + u * (max - min));
         };
         // Only the track (and the knob past its ends) takes a pinch: a pinch on the
         // label or the number leaves the value alone, as a click there does on the page.
@@ -204,6 +231,7 @@ export function createXRPanel({ renderer, title, onExit }) {
       const p = pixelOnPlane(origin, direction);
       if (p) { grab.drag(p.x); signature = ''; }
     },
+    place,
     get mesh() { return mesh; },
   };
 }
