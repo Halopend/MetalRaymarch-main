@@ -419,6 +419,31 @@ struct ConvolutionEffectTests {
         // Each four-pixel step has pixels partly covered on both sides of it.
         #expect(graded >= 12, "only \(graded) graded pixels")
     }
+
+    @Test("Edge antialiasing ramps the whole of a near-horizontal edge's 64-pixel steps")
+    func edgeAntialiasRampsLongSteps() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let size = 256
+        // One row per 64 pixels: steps longer than the search used to reach.
+        func lit(_ x: Int, _ y: Int) -> Bool { y > x / 64 + 100 }
+        let source = try PostPassHarness.texture(device: device, size: size) { x, y in lit(x, y) ? 1 : 0 }
+        let pipeline = try PostPassPipeline.build(device: device, format: .rgba16Float, fragment: "edgeAntialiasFragment")
+        var params = EdgeAntialiasParams()
+        let drawn = try await PostPassHarness.render(device: device, source: source, size: size) {
+            $0.setRenderPipelineState(pipeline)
+            $0.setFragmentBytes(&params, length: MemoryLayout<EdgeAntialiasParams>.stride, index: 0)
+        }
+        var graded = 0
+        for y in 96..<108 {
+            for x in 8..<size - 8 {
+                let value = drawn[y * size + x]
+                if value > 0.15 && value < 0.85 { graded += 1 }
+            }
+        }
+        // A CPU model of the pass grades 141 of these pixels with the
+        // 51.5-pixel search and 69 with the earlier 23.5-pixel one.
+        #expect(graded >= 110, "only \(graded) graded pixels")
+    }
     @Test("Difference of Gaussians is its own mode: active without a kernel, drawn from its taps, saved only when changed")
     func differenceOfGaussiansMode() throws {
         var effect = ConvolutionEffect.off

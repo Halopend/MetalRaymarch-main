@@ -606,7 +606,10 @@ final class RenderSettings: @unchecked Sendable {
         value.coneMarchStrength = ControlCatalog.coneMarchStrength.clamp(
             loadFloat("coneMarchStrength", default: QualityConfig.defaultConeMarchStrength)
         )  // 0 = off; defaults to 84%, with an extended range up to 200%
-        value.coneCoverageAAEnabled = loadBool("coneCoverageAAEnabled", default: false)
+        // Edge Coverage AA left the controls (Dec 2026): it changed 0.2% of
+        // the picture or less for up to 1.4 ms and only with Cone Marching on.
+        // A stored "on" is ignored; the benchmark harness can still enable it.
+        value.coneCoverageAAEnabled = false
         value.overRelaxationMax = loadFloat("overRelaxationMax", default: 1.4)
         value.distanceLODStrength = 0
         value.shadowsEnabled = loadBool("shadowsEnabled", default: true)

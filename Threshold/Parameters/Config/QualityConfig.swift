@@ -113,7 +113,7 @@ enum DetailBudgetPreset: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .minimum: return QualityConfig.minimumResolutionScale
         case .veryLow: return ceiling * 0.4
-        case .low: return QualityConfig.defaultResolutionScale
+        case .low: return QualityConfig.lowPresetResolutionScale
         case .medium:
             #if os(iOS)
             return ceiling * (2.0 / 3.0)
@@ -138,9 +138,22 @@ enum DetailBudgetPreset: String, CaseIterable, Identifiable, Sendable {
 
 @dynamicMemberLookup
 struct QualityConfig: Codable, Equatable, Sendable {
-    /// Fresh-install input scale used by the Mac/iOS low-detail preset. The
-    /// iOS renderer allows a smaller budget and starts at 25%.
+    /// Fresh-install input scale. The Mac starts at 50%: with Temporal
+    /// anti-aliasing that had the lowest error for its GPU time (Dec 2026,
+    /// against a 4x supersampled frame), and at 33% near-horizontal edges
+    /// stepped while the camera turned. The iOS renderer allows a smaller
+    /// budget and starts at 25%.
     static var defaultResolutionScale: Float {
+        #if os(iOS)
+        0.25
+        #else
+        0.50
+        #endif
+    }
+
+    /// The low-detail preset's input scale (the fresh-install scale before
+    /// the Mac moved to 50%).
+    static var lowPresetResolutionScale: Float {
         #if os(iOS)
         0.25
         #else
