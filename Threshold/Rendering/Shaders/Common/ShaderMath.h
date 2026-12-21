@@ -26,6 +26,12 @@ constant half3 kGlowColor = half3(0.07h, 0.11h, 0.20h);
 // scaled down by kGlowAccumScale before being stored in SceneResult.
 constant float kGlowNearMissFloor = 0.04f;
 constant float kGlowAccumScale = 0.25f;
+// Where the floor is narrower than the pixel, glow collects within this many
+// hit thresholds (about a pixel each) instead: a band thinner than a pixel
+// lights only the one row of rays that graze an edge, and along a
+// near-horizontal edge that row fades in over each stair and stops at the
+// next, a stepped fringe no antialiasing can smooth (bloom amplifies it).
+constant float kGlowFootprintThresholds = 2.0f;
 
 // March guide: "no near sample yet" for a ray's open stretch (see SceneResult.clearT).
 constant float kMarchGuideOpen = 1.0e30f;
@@ -75,8 +81,21 @@ FORCE_INLINE half3 applyGlow(half3 col, half glow) {
 // Per-step inner ray-glow accumulation, shared by SceneWithCache and
 // the scene march. Glow builds up as the march grazes near-misses
 // (small DE values just above the hit threshold) — see kGlowNearMissFloor.
-FORCE_INLINE float accumulateGlow(float glow, float h, float glowIntensity) {
-    return fma(saturate(kGlowNearMissFloor - h), glowIntensity, glow);
+// `band` is the distance within which a sample collects glow, at least
+// kGlowNearMissFloor. A wider band spreads the same total (the integral over
+// h of the floor's ramp) over more distance, so it blurs the glow across the
+// pixels near an edge without brightening it; at the floor this is
+// saturate(kGlowNearMissFloor - h).
+FORCE_INLINE float accumulateGlow(float glow, float h, float glowIntensity,
+                                  float band = kGlowNearMissFloor) {
+    float peak = kGlowNearMissFloor * kGlowNearMissFloor / band;
+    return fma(saturate(1.0f - h / band) * peak, glowIntensity, glow);
+}
+
+// The glow band in model units for a sample whose hit threshold (local
+// units, about a pixel) is `threshold`; `modelUnit` converts local to model.
+FORCE_INLINE float glowBandAt(float threshold, float modelUnit) {
+    return max(kGlowNearMissFloor, kGlowFootprintThresholds * threshold * modelUnit);
 }
 
 // Finalizes the glow accumulator into the SceneResult's stored (normalized) form.
