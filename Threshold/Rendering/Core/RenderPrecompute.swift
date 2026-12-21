@@ -349,16 +349,11 @@ final class MetalFXModeSetting {
             #if os(iOS)
             [.spatial, .off]
             #else
-            [.temporal, .spatial, .off]
+            [.spatial, .temporal, .off]
             #endif
         }
-        static var platformDefault: Mode {
-            #if os(iOS)
-            .spatial
-            #else
-            .temporal
-            #endif
-        }
+        /// Spatial costs less per frame than Temporal, which stays a choice.
+        static let defaultMode: Mode = .spatial
     }
 
     static let defaultsKey = "metalFXMode"
@@ -366,7 +361,7 @@ final class MetalFXModeSetting {
 
     nonisolated(unsafe) static var renderMode: Mode = {
         let stored = UserDefaults.standard.string(forKey: defaultsKey).flatMap(Mode.init(rawValue:))
-        guard let stored, Mode.available.contains(stored) else { return Mode.platformDefault }
+        guard let stored, Mode.available.contains(stored) else { return Mode.defaultMode }
         return stored
     }()
 

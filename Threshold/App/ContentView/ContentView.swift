@@ -1499,24 +1499,51 @@ struct ContentView: View {
             Spacer(minLength: 10)
 
             ForEach(roots.filter(isQuality)) { node in
-                workspaceRootPill(node, compact: true)
+                qualityDockButton(node)
             }
 
             Button(action: presentControlFinder) {
                 Image(systemName: AppIcons.magnifyingglass)
                     .font(.system(size: 13, weight: .semibold))
                     .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.secondary.opacity(0.08)))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.secondary.opacity(0.16), lineWidth: 1))
-                    .contentShape(Rectangle())
+                    .modifier(MacDockButtonPlate())
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .help("Find any control or setting (⌘K)")
             .accessibilityLabel("Find controls")
             .padding(.trailing, 6)
+        }
+    }
+
+    /// The Detail page's button, drawn like the Find button beside it.
+    @ViewBuilder
+    private func qualityDockButton(_ node: NavigationHierarchy.Node) -> some View {
+        if case .workspace(let root) = node.target {
+            let isActive = activeWorkspaceRoot == root && isPrimaryWorkspaceSelection
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    activateNavigationNode(node)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: node.systemImage)
+                            .font(.system(size: 13, weight: .semibold))
+                        topDockBadge(for: root)
+                    }
+                    Text(node.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .modifier(MacDockButtonPlate(isActive: isActive))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(isActive ? .primary : .secondary)
+            .navigationActivityBadge(for: node.target)
+            .accessibilityAddTraits(isActive ? .isSelected : [])
         }
     }
 
@@ -1615,8 +1642,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func workspaceRootPill(_ node: NavigationHierarchy.Node, fillsGridCell: Bool = false,
-                                   compact: Bool = false) -> some View {
+    private func workspaceRootPill(_ node: NavigationHierarchy.Node, fillsGridCell: Bool = false) -> some View {
         if case .workspace(let root) = node.target {
             let isActive = activeWorkspaceRoot == root && isPrimaryWorkspaceSelection
             Button {
@@ -1634,8 +1660,8 @@ struct ContentView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                 }
-                .padding(.horizontal, compact ? 12 : 14)
-                .padding(.vertical, compact ? 6 : 10)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
                 .frame(maxWidth: fillsGridCell ? .infinity : nil)
                 .background(
                     Capsule()
@@ -2364,5 +2390,20 @@ struct ContentView: View {
 #else
 #Preview {
     ContentView().environment(AppModel())
+}
+#endif
+
+#if os(macOS)
+/// The plate shared by the standalone buttons at the right of the Mac top bar.
+private struct MacDockButtonPlate: ViewModifier {
+    var isActive = false
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        content
+            .background(shape.fill(isActive ? Color.blue.opacity(0.18) : Color.secondary.opacity(0.08)))
+            .overlay(shape.strokeBorder(isActive ? Color.blue.opacity(0.22) : Color.secondary.opacity(0.16), lineWidth: 1))
+            .contentShape(Rectangle())
+    }
 }
 #endif
