@@ -478,5 +478,13 @@ struct ICloudStoreDeletionTests {
         await manager.loadPresetsNow()
         #expect(!presetFileExists(id: newPreset.id, in: root),
                 "an automatically discovered preset must not resurrect after deletion")
+
+        // It stays gone until asked for, but Settings lists it and brings it back.
+        #expect(manager.hiddenBundledPresets.contains { $0.id == newPreset.id })
+        manager.restoreBundledPreset(id: newPreset.id)
+        #expect(manager.presets.filter { $0.id == newPreset.id }.count == 1)
+        await manager.loadPresetsNow()
+        #expect(presetFileExists(id: newPreset.id, in: root))
+        #expect(!manager.hiddenBundledPresets.contains { $0.id == newPreset.id })
     }
 }

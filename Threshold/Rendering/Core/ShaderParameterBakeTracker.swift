@@ -80,6 +80,26 @@ struct ShaderParameterBakeTracker {
     static let planHistoryLimit = 8
     private static let maxBreaks: UInt8 = 6
 
+    /// Words the view scale feeds: march range and tolerance, and world-sized
+    /// lengths expressed in model units. Zooming by hand moves them whether or
+    /// not an animation does, so baking them recompiled the scene after every
+    /// zoom. Rotating and moving change only matrices, which are never baked.
+    static let viewScaleWords: IndexSet = {
+        var words = IndexSet()
+        func add<T>(_ field: KeyPath<Uniforms, T>) {
+            let start = MemoryLayout<Uniforms>.offset(of: field)! / 4
+            words.insert(integersIn: start..<(start + MemoryLayout<T>.size / 4))
+        }
+        add(\.marchEpsilonScale)
+        add(\.maxViewDistance)
+        add(\.safetyBubbleRadius)
+        add(\.safetyBubbleFadeWidth)
+        add(\.handField.radius)
+        add(\.floorCenterRadius)
+        add(\.precomputedFog.fog)
+        return words
+    }()
+
     private let settleTime: TimeInterval
     private let rebuildInterval: TimeInterval
     private let calmTime: TimeInterval
@@ -135,6 +155,8 @@ struct ShaderParameterBakeTracker {
         }
         ShaderParameterLayout.capture(first, second: second, into: &capture)
         for index in dynamicWords { capture[index] = nil }
+        // Zero is scaled by nothing: an absent fog or bubble stays a literal.
+        for index in Self.viewScaleWords where capture[index] != 0 { capture[index] = nil }
         let result = update(capture, at: time)
         // Live operands may become static, so periodically reconsider them even
         // when every existing literal matched. Reads of baked operands are exact on every draw.
@@ -388,15 +410,6 @@ private extension ShaderParameterDrivers {
         if animatesSpotlight {
             exclude(\.precomputedLighting.spotLightPosition)
             exclude(\.precomputedLighting.lightIntensity)
-        }
-        if animatesZoom {
-            exclude(\.marchEpsilonScale)
-            exclude(\.maxViewDistance)
-            exclude(\.safetyBubbleRadius)
-            exclude(\.safetyBubbleFadeWidth)
-            exclude(\.handField.radius)
-            exclude(\.floorCenterRadius)
-            exclude(\.precomputedFog.fog)
         }
         if animatesRail { exclude(\.boundingShapeCenter) }
         if let polarRotation {

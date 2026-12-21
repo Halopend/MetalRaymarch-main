@@ -2902,7 +2902,6 @@ final class RenderSettings: @unchecked Sendable {
                     animatesFogColor: authored.lighting.fogEffect.hueRotateEnabled,
                     animatesPalette: authored.color.colorSchemeAutoTransition || dynamics.colorSchemeTransitionProgress < 1,
                     animatesSpotlight: authored.display.lightingMode != .staticLight && authored.display.lightingMode != .simple,
-                    animatesZoom: authored.motion.infiniteZoomEnabled || playback.isAnimationPlaying,
                     animatesRail: LinearRailEffect.isSupportedOnThisPlatform && authored.lighting.linearRailEffect.enabled,
                     polarRotation: authored.lighting.polarRotationEffect.enabled ? frameDescriptor.polarRotation : nil,
                     juliaDrift: authored.lighting.juliaDriftEffect.enabled && frameDescriptor.supportedEffectTags.contains(.juliaDrift),

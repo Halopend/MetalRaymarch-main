@@ -31,7 +31,6 @@ struct ShaderParameterDrivers: Equatable, Sendable {
     var animatesFogColor = false
     var animatesPalette = false
     var animatesSpotlight = false
-    var animatesZoom = false
     var animatesRail = false
     var polarRotation: FormulaPolarRotation?
     var juliaDrift = false

@@ -117,8 +117,23 @@ struct ExampleSceneDecodeTests {
     }
 
     private func clowningAround() throws -> FractalPreset {
-        let url = Self.examplesDir.appendingPathComponent("Music Presets/CLOWNING_AROUND.thresh")
+        let url = Self.examplesDir.appendingPathComponent("Scenes/Clowning_Around_066CA100.thresh")
         return try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: Self.iso8601Decoder())
+    }
+
+    @Test("No two bundled scenes share an ID; the app would keep only one")
+    func bundledSceneIDsAreUnique() throws {
+        let files = FileManager.default.enumerator(at: Self.examplesDir, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "thresh" } ?? []
+        #expect(files.count > 50)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var owners: [UUID: String] = [:]
+        for file in files {
+            let id = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: file), decoder: decoder).id
+            #expect(owners[id] == nil, "\(file.lastPathComponent) shares its ID with \(owners[id] ?? "")")
+            owners[id] = file.lastPathComponent
+        }
     }
 
     @Test("CLOWNING AROUND is marked for Vision Pro")

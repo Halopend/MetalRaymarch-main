@@ -385,9 +385,22 @@ class PresetManager {
         }
     }
 
+    /// Built-in scenes whose file left the store outside the app. Each is
+    /// copied in only once, so without a way back they would be gone for good.
+    /// Empty until the store has loaded, when nothing is known to be missing.
+    private var missingBundledSceneIDs: Set<UUID> {
+        guard let root = storeRoot, loadedLibraryRoot == root else { return [] }
+        return Self.bundledPresetIDs
+            .subtracting(presets.map(\.id))
+            .subtracting(bundledPlaceholderFallbacks.map(\.id))
+    }
+
+    /// Built-in scenes the library leaves out: hidden here, or missing.
     var hiddenBundledPresets: [FractalPreset] {
         _ = bundledCatalogLoaded
-        return (Self.bundledPresetsCache ?? []).filter { hiddenBundledSceneIDs.contains($0.id) }
+        let missing = missingBundledSceneIDs
+        return (Self.bundledPresetsCache ?? [])
+            .filter { hiddenBundledSceneIDs.contains($0.id) || missing.contains($0.id) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -398,12 +411,21 @@ class PresetManager {
     }
 
     func restoreBundledPreset(id: UUID) {
-        hiddenBundledSceneIDs.remove(id)
-        persistHiddenBundledSceneIDs()
+        restoreBundledPresets([id])
     }
 
     func restoreAllBundledPresets() {
-        hiddenBundledSceneIDs.removeAll()
+        restoreBundledPresets(hiddenBundledSceneIDs.union(missingBundledSceneIDs))
+    }
+
+    private func restoreBundledPresets(_ ids: Set<UUID>) {
+        let missing = missingBundledSceneIDs.intersection(ids)
+        for preset in Self.bundledPresetsCache ?? [] where missing.contains(preset.id) {
+            if case .failed = persist(preset) { continue }
+            presets.append(preset)
+        }
+        if !missing.isEmpty { presets.sort { $0.createdAt > $1.createdAt } }
+        hiddenBundledSceneIDs.subtract(ids)
         persistHiddenBundledSceneIDs()
     }
 
