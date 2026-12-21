@@ -787,9 +787,9 @@ extension ContentView {
         Divider().padding(.leading, 159)
         edgeSlider(id, "Smoothing", spec: ControlCatalog.edgeSmoothing, key: \.smoothing)
             .help("Average neighboring pixels along the outline. At 0.5 the filter uses standard Sobel weights.")
-        Divider().padding(.leading, 159)
-        edgeSlider(id, "Edge Anti-Aliasing", spec: ControlCatalog.edgeAntiAliasing, key: \.antiAliasing)
-            .help("Blend in four subpixel samples to smooth outline stair steps. Set to zero to skip the extra samples.")
+        // The outline's own anti-aliasing slider left with the other AA
+        // controls (Dec 2026): it changed the image very little with any
+        // Anti-Aliasing method. Saved values still apply.
         #endif
     }
 
@@ -934,8 +934,8 @@ extension ContentView {
             .help("Set the distance between kernel samples in source pixels.")
         convolutionSlider(id, "Smoothing", icon: "waveform", key: \.smoothing)
             .help("Soften each sample before combining the kernel.")
-        convolutionSlider(id, "Anti-Aliasing", icon: "circle.dotted", key: \.antiAliasing)
-            .help("Average four subpixel results. Higher values spread the samples farther apart. Zero skips the extra work.")
+        // Its anti-aliasing slider left with the other AA controls (Dec 2026);
+        // saved values still apply.
 
         HStack {
             Text("Kernel Size")

@@ -321,12 +321,17 @@ final class ConeMarchingSwitch {
 }
 
 
-/// Mac/iOS MetalFX path. Temporal (Mac only) reuses frame history, Spatial
-/// scales the current frame, Off renders every pixel at native resolution
-/// and ignores Render Scale. Persisted and observable; the viewport renderer
-/// reads the `renderMode` mirror.
+/// Mac/iOS anti-aliasing: one choice of method, which also picks the
+/// scaler for Render Scales below 100%. Off and Edge AA upscale each
+/// frame on its own (MetalFX Spatial); Edge AA first smooths the
+/// rendered image's stair steps (edgeAntialias), at 100% too. Temporal
+/// rebuilds edges from jittered earlier frames (MetalFX Temporal) below 100%
+/// and smooths edges like Edge AA at 100%, where temporal cost more
+/// than a full-resolution frame and did not look better. Persisted and
+/// observable; the viewport renderer reads the static mirrors.
 @Observable
 final class MetalFXModeSetting {
+    /// The scaler the renderer runs (and the benchmark harness names).
     enum Mode: String, CaseIterable, Identifiable, Sendable {
         case temporal, spatial, off
         var id: String { rawValue }
@@ -337,52 +342,65 @@ final class MetalFXModeSetting {
             case .off: String(localized: "Off")
             }
         }
+    }
+
+    /// The method the person picks.
+    enum Method: String, CaseIterable, Identifiable, Sendable {
+        case off, edge, temporal
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .off: String(localized: "Off")
+            case .edge: String(localized: "Edge AA")
+            case .temporal: String(localized: "Temporal")
+            }
+        }
         var help: String {
             switch self {
-            case .temporal: String(localized: "Rebuilds detail from previous frames. Sharpest upscale; can smear fast motion.")
-            case .spatial: String(localized: "Upscales each frame on its own. No smearing; a little softer.")
-            case .off: String(localized: "Renders every pixel. Sharpest and slowest.")
+            case .off: String(localized: "No anti-aliasing: edges show their stair steps. Cheapest.")
+            case .edge: String(localized: "Smooths stair-stepped edges of each frame on its own. About 0.1 ms; never smears. Thin lines can still break up.")
+            case .temporal: String(localized: "Builds smoother, truer edges from earlier frames, the best look below 100% Render Scale. Fast shape changes can soften fine detail for a moment. Scenes with a Convolution effect use Edge AA instead.")
             }
         }
         /// Temporal needs more memory than iPad/iPhone reliably grant.
-        static var available: [Mode] {
+        static var available: [Method] {
             #if os(iOS)
-            [.spatial, .off]
+            [.off, .edge]
             #else
-            [.spatial, .temporal, .off]
+            [.off, .edge, .temporal]
             #endif
         }
-        /// Spatial costs less per frame than Temporal, which stays a choice.
-        static let defaultMode: Mode = .spatial
+        /// Temporal at 50% had the lowest error for its GPU time on the
+        /// owner's M1 Pro (Dec 2026 comparison against a 4x supersampled frame).
+        static var defaultMethod: Method {
+            #if os(iOS)
+            .edge
+            #else
+            .temporal
+            #endif
+        }
     }
 
-    static let defaultsKey = "metalFXMode"
+    static let defaultsKey = "antialiasingMethod"
     @MainActor static let shared = MetalFXModeSetting()
 
-    nonisolated(unsafe) static var renderMode: Mode = {
-        let stored = UserDefaults.standard.string(forKey: defaultsKey).flatMap(Mode.init(rawValue:))
-        guard let stored, Mode.available.contains(stored) else { return Mode.defaultMode }
+    /// Render-thread mirror; written only from the main thread.
+    nonisolated(unsafe) static var renderMethod: Method = {
+        let stored = UserDefaults.standard.string(forKey: defaultsKey).flatMap(Method.init(rawValue:))
+        guard let stored, Method.available.contains(stored) else { return Method.defaultMethod }
         return stored
     }()
 
-    static let antialiasDefaultsKey = "metalFXAntialias"
+    /// The scaler for Render Scales below 100%.
+    static var renderMode: Mode { renderMethod == .temporal ? .temporal : .spatial }
 
-    /// Edge antialiasing of the rendered image before a single-frame upscale
-    /// (Spatial, and the basic fallback). On unless turned off.
-    nonisolated(unsafe) static var antialiasesUpscale: Bool =
-        UserDefaults.standard.object(forKey: antialiasDefaultsKey) as? Bool ?? true
+    /// Whether single-frame paths smooth the rendered image's edges.
+    static var antialiasesUpscale: Bool { renderMethod != .off }
 
-    var antialiases: Bool = MetalFXModeSetting.antialiasesUpscale {
+    var method: Method = MetalFXModeSetting.renderMethod {
         didSet {
-            Self.antialiasesUpscale = antialiases
-            UserDefaults.standard.set(antialiases, forKey: Self.antialiasDefaultsKey)
-        }
-    }
-
-    var mode: Mode = MetalFXModeSetting.renderMode {
-        didSet {
-            Self.renderMode = mode
-            UserDefaults.standard.set(mode.rawValue, forKey: Self.defaultsKey)
+            Self.renderMethod = method
+            UserDefaults.standard.set(method.rawValue, forKey: Self.defaultsKey)
         }
     }
 }

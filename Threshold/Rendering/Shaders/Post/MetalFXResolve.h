@@ -547,11 +547,17 @@ inline float4 edgeAntialias(texture2d<float> source, float2 uv, EdgeAntialiasPar
     if (horizontal) onEdge.y += 0.5f * step; else onEdge.x += 0.5f * step;
     float2 along = horizontal ? float2(texel.x, 0.0f) : float2(0.0f, texel.y);
     float2 across = horizontal ? float2(0.0f, 0.5f * step) : float2(0.5f * step, 0.0f);
-    const float strides[10] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.5f, 2.0f, 2.0f, 2.0f, 4.0f, 8.0f };
+    // Reaches 51.5 pixels each way. A near-horizontal edge is a run of steps
+    // 50-100 pixels long, and a search that stops short of a step's ends
+    // ramps only part of it, leaving the stair visible: on a CPU model of
+    // this pass the two wide strides at the end cut the coverage error of
+    // 48-96 pixel steps by 40-60% and leave shorter steps as they were.
+    // Only pixels on such long steps take them.
+    const float strides[12] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.5f, 2.0f, 2.0f, 2.0f, 4.0f, 8.0f, 12.0f, 16.0f };
     float2 back = onEdge, forward = onEdge;
     float backDelta = 0.0f, forwardDelta = 0.0f;
     bool backDone = false, forwardDone = false;
-    for (int i = 0; i < 10 && !(backDone && forwardDone); ++i) {
+    for (int i = 0; i < 12 && !(backDone && forwardDone); ++i) {
         if (!backDone) {
             back -= along * strides[i];
             backDelta = 0.5f * (edgeAntialiasLuma(source.sample(s, back - across, level(0.0f)).rgb)

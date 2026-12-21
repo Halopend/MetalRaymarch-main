@@ -507,6 +507,40 @@ final class ViewportRenderer {
             )
         }
 
+        /// Same formula, iteration budget and on/off switches: the history can
+        /// carry across a change of the continuous values alone.
+        func sameStructure(as other: Self) -> Bool {
+            fractalType == other.fractalType && fractalIterations == other.fractalIterations
+                && maxRaySteps == other.maxRaySteps
+                && sphericalInversionMode == other.sphericalInversionMode
+                && sphereProjectionEnabled == other.sphereProjectionEnabled
+                && safetyBubbleEnabled == other.safetyBubbleEnabled
+                && safetyBubbleFadeEnabled == other.safetyBubbleFadeEnabled
+        }
+
+        /// The largest change of any continuous value from `other`, relative to
+        /// that value's size (and to 1 for values smaller than 1).
+        func drift(from other: Self) -> Float {
+            var continuous: [(Int32, Int32)] = [
+                (minDistance, other.minDistance), (fractalScale, other.fractalScale),
+                (foldingLimit, other.foldingLimit), (sphereRadius, other.sphereRadius),
+                (colorIterations, other.colorIterations),
+                (sphericalInversionRadius, other.sphericalInversionRadius),
+                (sphereProjectionBlend, other.sphereProjectionBlend),
+                (sphereProjectionRadius, other.sphereProjectionRadius),
+                (safetyBubbleRadius, other.safetyBubbleRadius), (safetyBubbleShape, other.safetyBubbleShape),
+                (safetyBubbleFadeWidth, other.safetyBubbleFadeWidth),
+                (safetyBubbleStrength, other.safetyBubbleStrength),
+            ]
+            for i in 0..<16 { continuous.append((formulaParams[i], other.formulaParams[i])) }
+            var largest: Float = 0
+            for (now, then) in continuous where now != then {
+                let change = Float(abs(Int64(now) - Int64(then)))
+                largest = max(largest, change / max(Float(abs(then)), 1_000))
+            }
+            return largest
+        }
+
         // 1000x (0.001 precision) matches `RenderSettings.geometrySettleThreshold`
         // — the app's own definition of "close enough to be visually stable".
         // The previous 10_000x (0.0001) was 10x finer than that, so a value
@@ -771,6 +805,8 @@ final class ViewportRenderer {
     /// Last value published to the UI; avoids scheduling a MainActor task every
     /// frame when the presentation path is unchanged.
     private var publishedUpscalerPath: String?
+    /// The shape the temporal history was started on (see
+    /// updateTemporalInvalidationState).
     private var temporalInvalidationKey: TemporalInvalidationKey?
 
     // Shared music-reactive engine — same type used by the visionOS `Renderer`,
@@ -1000,7 +1036,9 @@ final class ViewportRenderer {
                                      throughResolve: Bool = false)
         -> (gpuMs: Double, path: String, inputWidth: Int, inputHeight: Int)? {
         guard width > 0, height > 0, let blitPipelineState else { return nil }
-        let direct = mode == .off || scale >= 0.985
+        // Temporal at full scale is native-resolution temporal antialiasing,
+        // not a direct frame.
+        let direct = mode == .off || (scale >= 0.985 && mode != .temporal)
         if direct, capture == nil, !throughResolve {
             return renderBenchmarkFrame(appModel: appModel, width: width, height: height)
                 .map { ($0.gpuMs, "Direct", width, height) }
@@ -1070,8 +1108,10 @@ final class ViewportRenderer {
             usleep(20_000)
         } while CACurrentMediaTime() < tapDeadline
         // Captures wait for the antialiasing pipeline; timing runs take what is ready.
+        // A full-resolution frame is antialiased on its way to the resolve,
+        // as draw(appModel:) does with no scaler.
         var preUpscale: PreUpscalePlan?
-        if let spatial, !direct {
+        if let spatial {
             let deadline = passWaitDeadline ?? 0
             repeat {
                 preUpscale = planPreUpscale(scalerInput: spatial.color)
@@ -1083,7 +1123,7 @@ final class ViewportRenderer {
         // for it (or reports that it measured without it).
         var reportedPath = path
         if resolved(convolutionEffect).usesTaps, tapConvolution == nil { reportedPath += " (no tap convolution)" }
-        if spatial != nil, !direct, Self.antialiasesUpscale, preUpscale == nil {
+        if spatial != nil, Self.antialiasesUpscale, preUpscale == nil {
             reportedPath += " (no antialias)"
         }
         let jitterPixels = temporal != nil ? nextTemporalJitter() : .zero
@@ -1354,7 +1394,11 @@ final class ViewportRenderer {
         var temporalPass: (color: MTLTexture, depth: MTLTexture, motion: MTLTexture, output: MTLTexture)?
         var spatialPass: (color: MTLTexture, depth: MTLTexture, output: MTLTexture)?
         var usesBasicUpscale = false
-        let metalFXMode = MetalFXModeSetting.renderMode
+        // A Convolution effect runs after the scaler, on the image Temporal
+        // has already softened: its thin outlines came out about half as
+        // bright. Those scenes take the single-frame path with Edge AA.
+        let metalFXMode: MetalFXModeSetting.Mode = MetalFXModeSetting.renderMode == .temporal
+            && resolved(sceneFrame.settings.convolutionEffect).isActive ? .spatial : MetalFXModeSetting.renderMode
         if sceneFunction == nil, metalFXMode != .off, resolutionScale < 0.985, blitPipelineState != nil {
             // Definition is a manual, exact render scale. It must not silently
             // collapse below the value shown in the UI: doing so made a displayed
@@ -1469,10 +1513,19 @@ final class ViewportRenderer {
         // A `// @sky` layer (God Rays) reads the scene's depth after the scene pass.
         let stackReadsDepth = filterStack.contains { $0.custom.map { CustomFilterPipelines.readsSceneDepth($0.effect) } ?? false }
 
+        // With no scaler the scene is one point-sampled ray per pixel, so every
+        // edge is a stair-step. Unless Antialiasing is off it is drawn into a
+        // side target and antialiased on its way to the drawable (or to the
+        // output filters): the pass the single-frame upscales already run.
+        let nativeAntialias = temporalPass == nil && spatialPass == nil && sceneFunction == nil
+            ? planEdgeAntialias(width: drawableWidth, height: drawableHeight,
+                                format: blitDestination.pixelFormat)
+            : nil
+
         // The direct (native-resolution) path renders straight into the drawable
         // and needs the drawable-sized depth target.
         let directPassDescriptor: MTLRenderPassDescriptor?
-        if temporalPass == nil, spatialPass == nil, !needsOutputFilter {
+        if temporalPass == nil, spatialPass == nil, !needsOutputFilter, nativeAntialias == nil {
             guard let descriptor = makeRenderPassDescriptor(drawable: drawable) else {
                 inFlightSemaphore.signal()
                 return
@@ -1580,7 +1633,7 @@ final class ViewportRenderer {
             let rendered = temporalPass?.color ?? spatialPass?.color
             let sample = (
                 path: "viewport-" + (temporalPass != nil ? "temporal" : (usesBasicUpscale ? "basic"
-                    : (spatialPass != nil ? "spatial" : "direct"))) + (preUpscale != nil ? "+aa" : ""),
+                    : (spatialPass != nil ? "spatial" : "direct"))) + (preUpscale != nil || nativeAntialias != nil ? "+aa" : ""),
                 renderWidth: rendered?.width ?? drawableWidth,
                 renderHeight: rendered?.height ?? drawableHeight,
                 // Up to here: the scene frame, uniforms and pass selection.
@@ -1759,10 +1812,12 @@ final class ViewportRenderer {
                   let sourceTexture = ensureNativePostProcessTexture(for: drawable),
                   let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height,
                                            readable: stackReadsDepth) {
-            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: sourceTexture, depth: depth,
+            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: nativeAntialias?.sceneColor ?? sourceTexture,
+                                                                        depth: depth,
                                                                         storeDepth: stackReadsDepth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
-                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
+                  encodePreUpscale(nativeAntialias, commandBuffer: commandBuffer, scalerInput: sourceTexture) else {
                 commandBuffer.commit()
                 return
             }
@@ -1772,6 +1827,19 @@ final class ViewportRenderer {
                                 selected: selectedBlit, params: &blitParams, taps: tapConvolution,
                                 filterStack: filterStack, upscaleFactor: outputUpscaleFactor,
                                 filterFrame: filterFrame(uniformBuffer, depth: depth, stack: filterStack)) else {
+                commandBuffer.commit()
+                return
+            }
+
+            wasTemporalActive = false
+        } else if let nativeAntialias,
+                  let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height,
+                                           readable: false) {
+            // Native resolution, antialiased straight into the drawable.
+            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: nativeAntialias.sceneColor, depth: depth)
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
+                  encodePreUpscale(nativeAntialias, commandBuffer: commandBuffer, scalerInput: blitDestination) else {
                 commandBuffer.commit()
                 return
             }
@@ -2305,9 +2373,11 @@ final class ViewportRenderer {
         return nativePostProcessTexture
     }
 
-    /// Antialias the rendered image before a single-frame upscale (the
-    /// Antialiasing setting). Temporal upscaling antialiases through its
-    /// jitter and measured slightly worse with this pass in front of it.
+    /// Antialias the rendered image before a single-frame upscale, and a
+    /// native-resolution frame on its way to the drawable (Anti-aliasing
+    /// Edge AA, and Temporal where it takes those paths). Temporal
+    /// upscaling antialiases through its jitter and measured slightly worse
+    /// with this pass in front of it.
     static var antialiasesUpscale: Bool { benchForcedAntialias ?? MetalFXModeSetting.antialiasesUpscale }
     /// Pins the pass for harness A/Bs (THRESHOLD_BENCHMARK_PREAA=0|1, or a
     /// plan job's `preAA`). Always nil outside the harness.
@@ -2345,10 +2415,16 @@ final class ViewportRenderer {
     /// The antialiasing pipeline compiles in the background; frames before it
     /// is ready skip that pass.
     private func planPreUpscale(scalerInput: MTLTexture) -> PreUpscalePlan? {
+        planEdgeAntialias(width: scalerInput.width, height: scalerInput.height, format: scalerInput.pixelFormat)
+    }
+
+    /// The same pass for any image of this size and format: a scaler's input,
+    /// or a native-resolution frame on its way to the drawable.
+    private func planEdgeAntialias(width: Int, height: Int, format: MTLPixelFormat) -> PreUpscalePlan? {
         guard Self.antialiasesUpscale,
-              let antialias = edgeAntialiasPipeline.pipeline(device: device, format: scalerInput.pixelFormat),
-              preUpscaleTarget.prepare(device: device, width: scalerInput.width, height: scalerInput.height,
-                                       colorFormat: scalerInput.pixelFormat, depthFormat: depthPixelFormat),
+              let antialias = edgeAntialiasPipeline.pipeline(device: device, format: format),
+              preUpscaleTarget.prepare(device: device, width: width, height: height,
+                                       colorFormat: format, depthFormat: depthPixelFormat),
               let sceneColor = preUpscaleTarget.color else { return nil }
         return PreUpscalePlan(sceneColor: sceneColor, antialias: antialias)
     }
@@ -2590,16 +2666,31 @@ final class ViewportRenderer {
         return blitParams
     }
 
+    /// How far the shape may drift from the one the temporal history started
+    /// on before the history is dropped: 2% of any continuous value (of 1 for
+    /// smaller values). Below that, MetalFX's own rejection of stale history
+    /// follows the change. Resetting on every change flickered whenever music
+    /// moved the shape: the image fell back to one low-resolution frame on a
+    /// third of the frames. THRESHOLD_TEMPORAL_DRIFT overrides it for tuning.
+    static let temporalHistoryDriftLimit: Float =
+        ProcessInfo.processInfo.environment["THRESHOLD_TEMPORAL_DRIFT"].flatMap(Float.init) ?? 0.02
+
     private func updateTemporalInvalidationState(settings: RenderSettingsSnapshot) {
         let newKey = TemporalInvalidationKey(settings: settings)
-        if let oldKey = temporalInvalidationKey, oldKey != newKey {
-            temporalUpscaler.requestReset()
-            motionProjection.reset()
+        if let anchor = temporalInvalidationKey {
+            if !newKey.sameStructure(as: anchor) || newKey.drift(from: anchor) > Self.temporalHistoryDriftLimit {
+                temporalUpscaler.requestReset()
+                motionProjection.reset()
+                temporalInvalidationKey = newKey
+            }
+        } else {
+            temporalInvalidationKey = newKey
         }
-        temporalInvalidationKey = newKey
 
-        if settings.geometryState != .stable || settings.isGeometryGestureActive {
+        // A hand on the shape: its edits are large and the user watches them.
+        if settings.isGeometryGestureActive {
             temporalUpscaler.requestReset()
+            temporalInvalidationKey = newKey
         }
     }
 

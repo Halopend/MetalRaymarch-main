@@ -25,6 +25,8 @@
 //      frames(120) warmup(40) size("1920x1080") settleSeconds(2.5) shadows(bool)
 //      png(bool) qc({key:val}) params({"8":17}) ablate(int >=10)
 //      upscale(["spatial@0.5","temporal@0.5","resolve@1"]) preAA(bool)
+//      (temporal@1 runs the temporal scaler 1:1, native temporal AA; preAA
+//      also covers the edge antialiasing of resolve@1 and full-scale captures)
 //      convolution({ConvolutionEffect}) orbitDeg(float) waitLiterals(bool)
 //    The last five default to the THRESHOLD_BENCHMARK_* variables of the same
 //    purpose, so one launch can A/B them job against job.
@@ -1008,7 +1010,8 @@ enum MacBenchmarkHarness {
                 log("  WARN bad upscale spec '\(spec)' (want temporal|spatial|off|resolve@scale)")
                 continue
             }
-            let wanted = mode == .off || scale >= 0.985 ? "Direct" : mode.title
+            // temporal@1 is native-resolution temporal antialiasing.
+            let wanted = mode == .off || (scale >= 0.985 && mode != .temporal) ? "Direct" : mode.title
             func frame() -> (gpuMs: Double, path: String, inputWidth: Int, inputHeight: Int)? {
                 renderer.renderUpscaleBenchmarkFrame(appModel: appModel, width: job.width, height: job.height,
                                                      mode: mode, scale: scale, throughResolve: throughResolve)
