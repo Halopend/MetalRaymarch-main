@@ -513,8 +513,8 @@
           "step": 0.01
         },
         {
-          "index": 14,
-          "name": "Hole Guard",
+          "index": 13,
+          "name": "Skip Hole Guard",
           "default": 0,
           "min": 0,
           "max": 1,

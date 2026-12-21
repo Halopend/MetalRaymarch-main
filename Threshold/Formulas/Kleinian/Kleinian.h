@@ -10,7 +10,8 @@
 //  Found: https://github.com/buddhi1980/mandelbulber2/blob/master/mandelbulber2/formula/definition/fractal_pseudo_kleinian.cpp
 //
 //  params[0-2]=Mins.xyz, [3]=SphFold, [4-6]=Maxs.xyz, [7]=CrossR,
-//  params[8]=ColorOfs, [9]=ColorScale (legacy), [14]=Hole Guard (0/1)
+//  params[8]=ColorOfs, [9]=ColorScale (legacy), [13]=Skip Hole Guard (0/1),
+//  [14]=retired per-scene guard switch (ignored)
 //
 //
 //  Optimizations:
@@ -50,9 +51,11 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
     // as r2 · (1/w)², with 1/w updated by 1/k = min(r2 / sphFold, 1), so each
     // fold costs multiplies only; one sqrt at the end (same value as taking
     // sqrt(r2) / w per fold; 1/w stays finite as long as w does).
-    // Per scene (Hole Guard, params[14]): off unless a scene turns it on, so
-    // the baked pipeline of every other scene drops the guard entirely.
-    const bool guardFolds = fp.params[14] > 0.5f && any(mins > maxs) && sphFold > 0.0f;
+    // On for every scene with reversed limits, so older files, personal copies
+    // and new scenes are all covered. A scene checked to look right without it
+    // can opt out (Skip Hole Guard, params[13]); the slot is baked, so its
+    // pipeline then drops the guard entirely.
+    const bool guardFolds = fp.params[13] < 0.5f && any(mins > maxs) && sphFold > 0.0f;
     const float invSphFold = guardFolds ? 1.0f / sphFold : 0.0f;
     float invW = 1.0f;
     float nearestFold2 = 1e20f;
@@ -146,9 +149,11 @@ FORCE_INLINE float DE_Kleinian_Dist(float3 pos, FormulaParams fp, float3x3 rot, 
     // as r2 · (1/w)², with 1/w updated by 1/k = min(r2 / sphFold, 1), so each
     // fold costs multiplies only; one sqrt at the end (same value as taking
     // sqrt(r2) / w per fold; 1/w stays finite as long as w does).
-    // Per scene (Hole Guard, params[14]): off unless a scene turns it on, so
-    // the baked pipeline of every other scene drops the guard entirely.
-    const bool guardFolds = fp.params[14] > 0.5f && any(mins > maxs) && sphFold > 0.0f;
+    // On for every scene with reversed limits, so older files, personal copies
+    // and new scenes are all covered. A scene checked to look right without it
+    // can opt out (Skip Hole Guard, params[13]); the slot is baked, so its
+    // pipeline then drops the guard entirely.
+    const bool guardFolds = fp.params[13] < 0.5f && any(mins > maxs) && sphFold > 0.0f;
     const float invSphFold = guardFolds ? 1.0f / sphFold : 0.0f;
     float invW = 1.0f;
     float nearestFold2 = 1e20f;

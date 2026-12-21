@@ -2,31 +2,32 @@ import Foundation
 import Testing
 @testable import Threshold
 
+/// The guard that keeps rings from dropping out runs by itself on reversed box
+/// limits. Scenes can only opt out, so a file that never heard of it is safe.
 @Suite("Kleinian Hole Guard")
 struct KleinianHoleGuardTests {
-    static let slot = 14
+    static let skipSlot = 13
 
-    @Test("The Hole Guard is a Kleinian toggle in slot 14, off by default")
-    func catalogEntryIsOffByDefault() throws {
+    @Test("Skip Hole Guard is a Kleinian toggle in slot 13, off by default")
+    func catalogEntryKeepsTheGuardByDefault() throws {
         let descriptor = try #require(FormulaCatalog.shared.descriptor(for: .kleinian))
-        let guardParam = try #require(descriptor.params.first { $0.index == Self.slot })
-        #expect(guardParam.name == "Hole Guard")
-        #expect(guardParam.isBool == true && guardParam.default == 0)
+        let skip = try #require(descriptor.params.first { $0.index == Self.skipSlot })
+        #expect(skip.name == "Skip Hole Guard")
+        #expect(skip.isBool == true && skip.default == 0)
+        #expect(!descriptor.params.contains { $0.index == 14 })
         let params = FormulaCatalog.shared.buildParams(for: .kleinian)
-        #expect(FormulaCatalog.getParam(params, index: Self.slot) == 0)
+        #expect(FormulaCatalog.getParam(params, index: Self.skipSlot) == 0)
     }
 
-    @Test("A scene's Hole Guard survives a save and load; a missing value is off")
-    func roundTrip() throws {
-        // Scenes store the formula slots as an array; older ones end at a zero.
-        let older: [Float] = [2, 2, -0.75, 3, -2, -0.17, 2, 4, 0, 0, 0, 0, 0, 0, 0, 0]
-        #expect(older[Self.slot] == 0)
-        var on = older
-        on[Self.slot] = 1
-        let decoded = try JSONDecoder().decode([Float].self, from: JSONEncoder().encode(on))
-        #expect(decoded[Self.slot] == 1)
-        var params = FormulaCatalog.shared.buildParams(for: .kleinian)
-        FormulaCatalog.setParam(&params, index: Self.slot, value: decoded[Self.slot])
-        #expect(FormulaCatalog.getParam(params, index: Self.slot) == 1)
+    @Test("The shader turns the guard on from the limits, not from a scene flag")
+    func shaderGuardIsAutomatic() throws {
+        let header = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Threshold/Formulas/Kleinian/Kleinian.h")
+        let source = try String(contentsOf: header, encoding: .utf8)
+        let rule = "guardFolds = fp.params[13] < 0.5f && any(mins > maxs) && sphFold > 0.0f;"
+        // Once in the coloring version, once in the distance-only one.
+        #expect(source.components(separatedBy: rule).count - 1 == 2)
+        #expect(!source.contains("fp.params[14]"))
     }
 }

@@ -82,7 +82,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Threshold uses the microphone for real-time audio-reactive fractal visualization."
+            "value" : "Threshold analyzes live audio input to create music-reactive fractal visualizations."
           }
         },
         "fr-CA" : {
