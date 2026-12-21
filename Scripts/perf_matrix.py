@@ -16,7 +16,7 @@ The two "builds" may be one app launched two ways: give the same path under two
 labels and set a harness switch for one of them with --app-env cand:KEY=VALUE.
 
 A plan is a MacBenchmarkHarness plan (see that file) plus one driver-only key:
-    "stage": ["Threshold/Examples/Scenes/Start.thresh", ...]
+    "stage": ["Threshold/Examples/Scenes/Start_E8203424.thresh", ...]
 the scene files copied into the hermetic store the launches read.
 
 Verdict rule for a two-build run, per job and variant, on the fastest frame of

@@ -15,7 +15,7 @@
     {
       "slug": "Teaser",
       "title": "Teaser",
-      "scene": "../Threshold/Examples/Scenes/Teaser_42826DA5.thresh",
+      "scene": "../Threshold/Examples/Scenes/tesr_42826DA5.thresh",
       "blurb": "A dense crown of Kleinian buds around a quiet centre, pulsing with the beat."
     },
     {
@@ -25,7 +25,7 @@
     },
     {
       "slug": "Crash_Course",
-      "scene": "../Threshold/Examples/Scenes/Crash_Course.thresh",
+      "scene": "../Threshold/Examples/Scenes/Crash_Course_AF781006.thresh",
       "blurb": "Up close to a Kleinian limit-set wall. The first scene tried in the web exporter."
     }
   ]
