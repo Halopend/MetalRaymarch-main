@@ -1000,7 +1000,9 @@ final class ViewportRenderer {
                                      throughResolve: Bool = false)
         -> (gpuMs: Double, path: String, inputWidth: Int, inputHeight: Int)? {
         guard width > 0, height > 0, let blitPipelineState else { return nil }
-        let direct = mode == .off || scale >= 0.985
+        // Temporal at full scale is native-resolution temporal antialiasing,
+        // not a direct frame.
+        let direct = mode == .off || (scale >= 0.985 && mode != .temporal)
         if direct, capture == nil, !throughResolve {
             return renderBenchmarkFrame(appModel: appModel, width: width, height: height)
                 .map { ($0.gpuMs, "Direct", width, height) }
@@ -1070,8 +1072,10 @@ final class ViewportRenderer {
             usleep(20_000)
         } while CACurrentMediaTime() < tapDeadline
         // Captures wait for the antialiasing pipeline; timing runs take what is ready.
+        // A full-resolution frame is antialiased on its way to the resolve,
+        // as draw(appModel:) does with no scaler.
         var preUpscale: PreUpscalePlan?
-        if let spatial, !direct {
+        if let spatial {
             let deadline = passWaitDeadline ?? 0
             repeat {
                 preUpscale = planPreUpscale(scalerInput: spatial.color)
@@ -1083,7 +1087,7 @@ final class ViewportRenderer {
         // for it (or reports that it measured without it).
         var reportedPath = path
         if resolved(convolutionEffect).usesTaps, tapConvolution == nil { reportedPath += " (no tap convolution)" }
-        if spatial != nil, !direct, Self.antialiasesUpscale, preUpscale == nil {
+        if spatial != nil, Self.antialiasesUpscale, preUpscale == nil {
             reportedPath += " (no antialias)"
         }
         let jitterPixels = temporal != nil ? nextTemporalJitter() : .zero
@@ -1355,7 +1359,13 @@ final class ViewportRenderer {
         var spatialPass: (color: MTLTexture, depth: MTLTexture, output: MTLTexture)?
         var usesBasicUpscale = false
         let metalFXMode = MetalFXModeSetting.renderMode
-        if sceneFunction == nil, metalFXMode != .off, resolutionScale < 0.985, blitPipelineState != nil {
+        // Temporal at full scale runs the temporal scaler 1:1: native-resolution
+        // temporal antialiasing, the jittered history resolving each edge to
+        // its coverage. Below its limits it falls back to a direct frame
+        // (antialiased below), not to an upscale that has nothing to scale.
+        let nativeTemporal = metalFXMode == .temporal && resolutionScale >= 0.985
+        if sceneFunction == nil, metalFXMode != .off, resolutionScale < 0.985 || nativeTemporal,
+           blitPipelineState != nil {
             // Definition is a manual, exact render scale. It must not silently
             // collapse below the value shown in the UI: doing so made a displayed
             // 75% setting render at 34%, while lowering the slider could produce no
@@ -1394,7 +1404,8 @@ final class ViewportRenderer {
                let motion = temporalUpscaler.motionTexture,
                let output = temporalUpscaler.outputTexture {
                 temporalPass = (color, depth, motion, output)
-            } else if spatialUpscaler.prepare(inputWidth: inputWidth,
+            } else if !nativeTemporal,
+                      spatialUpscaler.prepare(inputWidth: inputWidth,
                                               inputHeight: inputHeight,
                                               outputWidth: drawableWidth,
                                               outputHeight: drawableHeight),
@@ -1403,7 +1414,7 @@ final class ViewportRenderer {
                       let output = spatialUpscaler.outputTexture {
                 spatialPass = (color, depth, output)
             }
-            if temporalPass == nil, spatialPass == nil,
+            if temporalPass == nil, spatialPass == nil, !nativeTemporal,
                basicUpscaleTarget.prepare(device: device, width: inputWidth, height: inputHeight,
                                           colorFormat: colorPixelFormat, depthFormat: depthPixelFormat),
                let color = basicUpscaleTarget.color, let depth = basicUpscaleTarget.depth {
@@ -1469,10 +1480,19 @@ final class ViewportRenderer {
         // A `// @sky` layer (God Rays) reads the scene's depth after the scene pass.
         let stackReadsDepth = filterStack.contains { $0.custom.map { CustomFilterPipelines.readsSceneDepth($0.effect) } ?? false }
 
+        // With no scaler the scene is one point-sampled ray per pixel, so every
+        // edge is a stair-step. Unless Antialiasing is off it is drawn into a
+        // side target and antialiased on its way to the drawable (or to the
+        // output filters): the pass the single-frame upscales already run.
+        let nativeAntialias = temporalPass == nil && spatialPass == nil && sceneFunction == nil
+            ? planEdgeAntialias(width: drawableWidth, height: drawableHeight,
+                                format: blitDestination.pixelFormat)
+            : nil
+
         // The direct (native-resolution) path renders straight into the drawable
         // and needs the drawable-sized depth target.
         let directPassDescriptor: MTLRenderPassDescriptor?
-        if temporalPass == nil, spatialPass == nil, !needsOutputFilter {
+        if temporalPass == nil, spatialPass == nil, !needsOutputFilter, nativeAntialias == nil {
             guard let descriptor = makeRenderPassDescriptor(drawable: drawable) else {
                 inFlightSemaphore.signal()
                 return
@@ -1580,7 +1600,7 @@ final class ViewportRenderer {
             let rendered = temporalPass?.color ?? spatialPass?.color
             let sample = (
                 path: "viewport-" + (temporalPass != nil ? "temporal" : (usesBasicUpscale ? "basic"
-                    : (spatialPass != nil ? "spatial" : "direct"))) + (preUpscale != nil ? "+aa" : ""),
+                    : (spatialPass != nil ? "spatial" : "direct"))) + (preUpscale != nil || nativeAntialias != nil ? "+aa" : ""),
                 renderWidth: rendered?.width ?? drawableWidth,
                 renderHeight: rendered?.height ?? drawableHeight,
                 // Up to here: the scene frame, uniforms and pass selection.
@@ -1759,10 +1779,12 @@ final class ViewportRenderer {
                   let sourceTexture = ensureNativePostProcessTexture(for: drawable),
                   let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height,
                                            readable: stackReadsDepth) {
-            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: sourceTexture, depth: depth,
+            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: nativeAntialias?.sceneColor ?? sourceTexture,
+                                                                        depth: depth,
                                                                         storeDepth: stackReadsDepth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
-                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer) else {
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
+                  encodePreUpscale(nativeAntialias, commandBuffer: commandBuffer, scalerInput: sourceTexture) else {
                 commandBuffer.commit()
                 return
             }
@@ -1772,6 +1794,19 @@ final class ViewportRenderer {
                                 selected: selectedBlit, params: &blitParams, taps: tapConvolution,
                                 filterStack: filterStack, upscaleFactor: outputUpscaleFactor,
                                 filterFrame: filterFrame(uniformBuffer, depth: depth, stack: filterStack)) else {
+                commandBuffer.commit()
+                return
+            }
+
+            wasTemporalActive = false
+        } else if let nativeAntialias,
+                  let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height,
+                                           readable: false) {
+            // Native resolution, antialiased straight into the drawable.
+            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: nativeAntialias.sceneColor, depth: depth)
+            guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
+                                     uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
+                  encodePreUpscale(nativeAntialias, commandBuffer: commandBuffer, scalerInput: blitDestination) else {
                 commandBuffer.commit()
                 return
             }
@@ -2305,9 +2340,10 @@ final class ViewportRenderer {
         return nativePostProcessTexture
     }
 
-    /// Antialias the rendered image before a single-frame upscale (the
-    /// Antialiasing setting). Temporal upscaling antialiases through its
-    /// jitter and measured slightly worse with this pass in front of it.
+    /// Antialias the rendered image before a single-frame upscale, and a
+    /// native-resolution frame on its way to the drawable (the Antialiasing
+    /// setting). Temporal upscaling antialiases through its jitter and
+    /// measured slightly worse with this pass in front of it.
     static var antialiasesUpscale: Bool { benchForcedAntialias ?? MetalFXModeSetting.antialiasesUpscale }
     /// Pins the pass for harness A/Bs (THRESHOLD_BENCHMARK_PREAA=0|1, or a
     /// plan job's `preAA`). Always nil outside the harness.
@@ -2345,10 +2381,16 @@ final class ViewportRenderer {
     /// The antialiasing pipeline compiles in the background; frames before it
     /// is ready skip that pass.
     private func planPreUpscale(scalerInput: MTLTexture) -> PreUpscalePlan? {
+        planEdgeAntialias(width: scalerInput.width, height: scalerInput.height, format: scalerInput.pixelFormat)
+    }
+
+    /// The same pass for any image of this size and format: a scaler's input,
+    /// or a native-resolution frame on its way to the drawable.
+    private func planEdgeAntialias(width: Int, height: Int, format: MTLPixelFormat) -> PreUpscalePlan? {
         guard Self.antialiasesUpscale,
-              let antialias = edgeAntialiasPipeline.pipeline(device: device, format: scalerInput.pixelFormat),
-              preUpscaleTarget.prepare(device: device, width: scalerInput.width, height: scalerInput.height,
-                                       colorFormat: scalerInput.pixelFormat, depthFormat: depthPixelFormat),
+              let antialias = edgeAntialiasPipeline.pipeline(device: device, format: format),
+              preUpscaleTarget.prepare(device: device, width: width, height: height,
+                                       colorFormat: format, depthFormat: depthPixelFormat),
               let sceneColor = preUpscaleTarget.color else { return nil }
         return PreUpscalePlan(sceneColor: sceneColor, antialias: antialias)
     }

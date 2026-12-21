@@ -23502,22 +23502,22 @@
         }
       }
     },
-    "Smooths stair-stepped edges and softens single-pixel specks in the rendered image before it is upscaled." : {
+    "Smooths stair-stepped edges and softens single-pixel specks in the rendered image, before it is upscaled or, at 100% Render Scale, before it is shown." : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adoucit les bords en escalier et atténue les points d’un pixel dans l’image rendue avant sa mise à l’échelle."
+            "value" : "Adoucit les bords en escalier et atténue les points d’un pixel dans l’image rendue, avant sa mise à l’échelle ou, à une échelle de rendu de 100 %, avant son affichage."
           }
         }
       }
     },
-    "Smooths stair-stepped edges before a Spatial upscale. Temporal smooths edges itself, so this applies only while it falls back to a single-frame upscale." : {
+    "Smooths stair-stepped edges of single-frame renders. Temporal smooths edges itself, at 100% Render Scale too, so this applies only while it falls back to a single-frame path." : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adoucit les bords en escalier avant une mise à l’échelle spatiale. La mise à l’échelle temporelle lisse elle-même les bords, donc ceci ne s’applique que lorsqu’elle se rabat sur une mise à l’échelle d’une seule image."
+            "value" : "Adoucit les bords en escalier des rendus d’une seule image. Le mode temporel lisse lui-même les bords, aussi à une échelle de rendu de 100 %, donc ceci ne s’applique que lorsqu’il se rabat sur un rendu d’une seule image."
           }
         }
       }

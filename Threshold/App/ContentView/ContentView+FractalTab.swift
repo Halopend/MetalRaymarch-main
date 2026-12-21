@@ -1362,24 +1362,22 @@ extension ContentView {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if mode != .off {
-                Toggle(isOn: Binding(
-                    get: { MetalFXModeSetting.shared.antialiases },
-                    set: { MetalFXModeSetting.shared.antialiases = $0 }
-                )) {
-                    Text("Antialiasing").font(.caption)
-                }
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .tint(.cyan)
-                if explained {
-                    Text(mode == .temporal
-                         ? "Smooths stair-stepped edges before a Spatial upscale. Temporal smooths edges itself, so this applies only while it falls back to a single-frame upscale."
-                         : "Smooths stair-stepped edges and softens single-pixel specks in the rendered image before it is upscaled.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            Toggle(isOn: Binding(
+                get: { MetalFXModeSetting.shared.antialiases },
+                set: { MetalFXModeSetting.shared.antialiases = $0 }
+            )) {
+                Text("Antialiasing").font(.caption)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .tint(.cyan)
+            if explained {
+                Text(mode == .temporal
+                     ? "Smooths stair-stepped edges of single-frame renders. Temporal smooths edges itself, at 100% Render Scale too, so this applies only while it falls back to a single-frame path."
+                     : "Smooths stair-stepped edges and softens single-pixel specks in the rendered image, before it is upscaled or, at 100% Render Scale, before it is shown.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             // The slider shows its own value, so the label shares its row.
