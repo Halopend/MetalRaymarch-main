@@ -34,46 +34,6 @@
         }
       }
     },
-    "Builds smoother, truer edges from earlier frames, the best look below 100% Render Scale. Fast shape changes can soften fine detail for a moment. Scenes with a Convolution effect use Edge AA instead." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Construit des bords plus lisses et plus fidèles à partir des images précédentes, le meilleur rendu sous une échelle de rendu de 100 %. Les changements de forme rapides peuvent adoucir un instant les fins détails. Les scènes avec un effet de convolution utilisent plutôt l’AA des bords."
-          }
-        }
-      }
-    },
-    "Edge AA" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AA des bords"
-          }
-        }
-      }
-    },
-    "No anti-aliasing: edges show their stair steps. Cheapest." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun anticrénelage : les bords montrent leurs marches d’escalier. Le moins coûteux."
-          }
-        }
-      }
-    },
-    "Smooths stair-stepped edges of each frame on its own. About 0.1 ms; never smears. Thin lines can still break up." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adoucit les bords en escalier de chaque image séparément. Environ 0,1 ms; ne laisse jamais de traînée. Les lignes fines peuvent encore se fragmenter."
-          }
-        }
-      }
-    },
     "—" : {
 
     },
@@ -5036,6 +4996,16 @@
         }
       }
     },
+    "Builds smoother, truer edges from earlier frames, the best look below 100% Render Scale. Fast shape changes can soften fine detail for a moment. Scenes with a Convolution effect use Edge AA instead." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Construit des bords plus lisses et plus fidèles à partir des images précédentes, le meilleur rendu sous une échelle de rendu de 100 %. Les changements de forme rapides peuvent adoucir un instant les fins détails. Les scènes avec un effet de convolution utilisent plutôt l’AA des bords."
+          }
+        }
+      }
+    },
     "Built-in" : {
       "localizations" : {
         "fr-CA" : {
@@ -8957,6 +8927,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Courbe d’accélération"
+          }
+        }
+      }
+    },
+    "Edge AA" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AA des bords"
           }
         }
       }
@@ -15175,6 +15155,7 @@
       }
     },
     "MetalFX" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
@@ -16516,6 +16497,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucune scène animée"
+          }
+        }
+      }
+    },
+    "No anti-aliasing: edges show their stair steps. Cheapest." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun anticrénelage : les bords montrent leurs marches d’escalier. Le moins coûteux."
           }
         }
       }
@@ -23464,6 +23455,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lissage"
+          }
+        }
+      }
+    },
+    "Smooths stair-stepped edges of each frame on its own. About 0.1 ms; never smears. Thin lines can still break up." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adoucit les bords en escalier de chaque image séparément. Environ 0,1 ms; ne laisse jamais de traînée. Les lignes fines peuvent encore se fragmenter."
           }
         }
       }
