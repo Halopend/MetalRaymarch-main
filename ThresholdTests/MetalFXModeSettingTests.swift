@@ -25,4 +25,19 @@ struct MetalFXModeSettingTests {
         MetalFXModeSetting.renderMethod = .temporal
         #expect(MetalFXModeSetting.renderMode == .temporal && MetalFXModeSetting.antialiasesUpscale)
     }
+
+    @Test("The live readout tells Off, Edge AA and Temporal apart")
+    @MainActor
+    func readoutFollowsMethod() {
+        let metrics = RenderMetrics()
+        metrics.upscalerPath = "Spatial"
+        let off = metrics.upscalerReadout
+        metrics.smoothsEdges = true
+        let edge = metrics.upscalerReadout
+        metrics.upscalerPath = "Temporal"
+        metrics.smoothsEdges = false
+        #expect(off == "Spatial".localizedDisplay)
+        #expect(edge == "\(off) + \(String(localized: "Edge AA"))")
+        #expect(metrics.upscalerReadout == "Temporal".localizedDisplay)
+    }
 }
