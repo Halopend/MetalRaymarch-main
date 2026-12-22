@@ -235,19 +235,19 @@ struct FractalPresetPersistenceTests {
         let normalizedOff = settings.edgeDetectionEffect
         #expect(normalizedOff.enabled == false)
         #expect(normalizedOff.strength == 0)
-        // Continuous settings retain typed values beyond the starting slider
-        // range. Window radius is a hard-limited GPU loop count.
-        #expect(normalizedOff.threshold == 9)
-        #expect(normalizedOff.softness == -2)
+        // Every edge control is hard-limited: values stay inside the
+        // built-in range, however far outside it they were typed or saved.
+        #expect(normalizedOff.threshold == ControlCatalog.edgeThreshold.range.upperBound)
+        #expect(normalizedOff.softness == ControlCatalog.edgeSoftness.range.lowerBound)
         #expect(normalizedOff.windowRadius == Int(ControlCatalog.edgeWindowRadius.range.upperBound))
         #expect(settings.snapshot().colorSchemeParams.edgeDetectionEnabled == 0)
 
         let ceiling = Float(ParameterRangeOverrides.extendedMagnitude)
-        edge.threshold = 2 * ceiling
-        edge.softness = -2 * ceiling
+        edge.threshold = -2 * ceiling
+        edge.softness = 2 * ceiling
         settings.edgeDetectionEffect = edge
-        #expect(settings.edgeDetectionEffect.threshold == ceiling)
-        #expect(settings.edgeDetectionEffect.softness == -ceiling)
+        #expect(settings.edgeDetectionEffect.threshold == ControlCatalog.edgeThreshold.range.lowerBound)
+        #expect(settings.edgeDetectionEffect.softness == ControlCatalog.edgeSoftness.range.upperBound)
 
         edge = normalizedOff
         edge.setStrength(0.6)
