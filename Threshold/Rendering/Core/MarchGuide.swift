@@ -64,6 +64,11 @@ final class MarchGuide {
     private let eyeCapacity: Int
     /// Compiled off the render thread; reads stay off until it lands.
     private let reducePipelineSlot = OSAllocatedUnfairLock<MTLComputePipelineState?>(uncheckedState: nil)
+    /// Clears the next frame's write pyramid inside the reduce's encoder.
+    private let clearPipelineSlot = OSAllocatedUnfairLock<MTLComputePipelineState?>(uncheckedState: nil)
+    /// True when the command buffer that carried the last reduce also cleared
+    /// every pyramid of `buffers[writeIndex]`, so `encodeClear` has nothing to do.
+    private var writeBufferCleared = false
     private var buffers: [MTLBuffer] = []
     private var writeIndex = 0
     private var sideX = 0
@@ -85,11 +90,15 @@ final class MarchGuide {
         self.device = device
         supportsNonUniformThreadgroups = device.supportsFamily(.apple4) || device.supportsFamily(.mac2)
         self.eyeCapacity = max(1, eyeCount)
-        DispatchQueue.global(qos: .utility).async { [reducePipelineSlot] in
+        DispatchQueue.global(qos: .utility).async { [reducePipelineSlot, clearPipelineSlot] in
             guard let library = MetalLibraryCache.bundledDefaultLibrary(device: device),
                   let function = library.makeFunction(name: "marchGuideReduce"),
                   let pipeline = try? device.makeComputePipelineState(function: function) else { return }
             reducePipelineSlot.withLockUnchecked { $0 = pipeline }
+            if let clearFunction = library.makeFunction(name: "marchGuideClear"),
+               let clearPipeline = try? device.makeComputePipelineState(function: clearFunction) {
+                clearPipelineSlot.withLockUnchecked { $0 = clearPipeline }
+            }
         }
     }
 
@@ -273,7 +282,16 @@ final class MarchGuide {
 
     /// Resets level 0, the camera clearance and the overflow flag of every
     /// pyramid this frame writes to "no data".
+    ///
+    /// Usually a no-op: the previous frame's reduce encoder already cleared this
+    /// buffer (a blit encoder per frame for two fills cost 0.08 ms of CPU). The
+    /// blit remains for the first frame and after `invalidate` or a resize.
     func encodeClear(commandBuffer: MTLCommandBuffer) {
+        if writeBufferCleared {
+            // The draw that follows dirties it again.
+            writeBufferCleared = false
+            return
+        }
         guard !buffers.isEmpty, let blit = commandBuffer.makeBlitCommandEncoder() else { return }
         blit.label = "March Guide Clear"
         let word = MemoryLayout<UInt32>.stride
@@ -331,15 +349,48 @@ final class MarchGuide {
                 }
             }
         }
+        // The buffer this frame read becomes the next frame's write buffer; its
+        // draw has been encoded, so it can be reset here. Every pyramid is
+        // reset: the next frame may write more eyes than this one did.
+        var clearedNext = false
+        if let clearPipeline = clearPipelineSlot.withLockUnchecked({ $0 }) {
+            compute.setComputePipelineState(clearPipeline)
+            compute.setBuffer(buffers[1 - writeIndex], offset: 0, index: 0)
+            let clearGroupWidth = clearPipeline.threadExecutionWidth
+            let clearGroupHeight = max(1, clearPipeline.maxTotalThreadsPerThreadgroup / clearGroupWidth)
+            let group = MTLSize(width: clearGroupWidth, height: clearGroupHeight, depth: 1)
+            for eye in 0..<eyeCapacity {
+                let base = eye * eyeWords
+                var clear = MarchGuideReduceParams()
+                clear.sourceOffset = UInt32(base + pyramidWords)
+                clear.destinationOffset = UInt32(base)
+                clear.destinationSideX = UInt32(sideX)
+                clear.destinationSideY = UInt32(sideY)
+                compute.setBytes(&clear, length: MemoryLayout<MarchGuideReduceParams>.stride, index: 1)
+                if supportsNonUniformThreadgroups {
+                    compute.dispatchThreads(MTLSize(width: sideX, height: sideY, depth: 1),
+                                            threadsPerThreadgroup: group)
+                } else {
+                    compute.dispatchThreadgroups(MTLSize(width: (sideX + clearGroupWidth - 1) / clearGroupWidth,
+                                                         height: (sideY + clearGroupHeight - 1) / clearGroupHeight,
+                                                         depth: 1),
+                                                 threadsPerThreadgroup: group)
+                }
+            }
+            clearedNext = true
+        }
         compute.endEncoding()
         written = pending
         self.pending = nil
         writeIndex = 1 - writeIndex
+        writeBufferCleared = clearedNext
     }
 
     /// Forget the previous frame (the next frame starts every ray cold).
     func invalidate() {
         written = nil
+        // A dropped command buffer never ran the clear it carried.
+        writeBufferCleared = false
     }
 
     private func baseParams(extentCells: SIMD2<Float>) -> MarchGuideParams {
@@ -390,6 +441,7 @@ final class MarchGuide {
         levelCount = levels
         pyramidWords = words
         writeIndex = 0
+        writeBufferCleared = false
         return true
     }
 

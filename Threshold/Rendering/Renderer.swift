@@ -1072,7 +1072,8 @@ actor Renderer {
         // What the scene draw binds whichever target it renders into: the
         // direct pass below and the upscale's low-resolution pass share the
         // pipeline, uniforms, bench counters and proxy mesh.
-        let bakedPipeline = literalFragmentPipeline(settings: settingsSnapshot, eyeCount: drawable.views.count)
+        let bakedPipeline = literalFragmentPipeline(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration,
+                                                    eyeCount: drawable.views.count)
         frameBreakdown.warpStackTrial = bakedPipeline == nil ? nil : warpStackTrialTag
         var scenePipeline = bakedPipeline ?? prepared.pipeline
         // Fallback-pipeline frames are not steady-state cost for the governor.

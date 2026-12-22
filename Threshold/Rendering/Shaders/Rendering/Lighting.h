@@ -36,7 +36,8 @@ FORCE_INLINE float Shadow(float3 ro, float3 rd, float quality, FractalParams par
     // Shadows beyond ~2.5 units have minimal visual impact and waste iterations.
     const float shadowRange = (qualityMode >= 1) ? 2.5f : 4.0f;
 
-    for (int i = 0; i < steps && t <= shadowRange && res >= 0.02f; i++)
+    // The result is clamped to 0.2 below, so nothing changes once res is there.
+    for (int i = 0; i < steps && t <= shadowRange && res > 0.2f; i++)
     {
         float3 p = fma(rd, float3(t), ro);
         // GEOMETRY-ONLY DE (GMT-fractals technique): MapDistOnly strips all

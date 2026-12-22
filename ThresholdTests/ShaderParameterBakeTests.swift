@@ -160,6 +160,43 @@ struct ShaderParameterBakeTests {
         #expect(forgivenReturn == [4, 7])
     }
 
+    @Test("A scene load is not scored as edits: every word settles together into one plan, after one settle time")
+    func sceneLoadStartsOver() throws {
+        var frame = RenderSettings().snapshot()
+        frame.shaderParameterDrivers = ShaderParameterDrivers()
+        let mix = try #require(MemoryLayout<Uniforms>.offset(of: \.colorMix)) / 4
+        let fold = try #require(MemoryLayout<Uniforms>.offset(of: \.foldingLimit)) / 4
+        func scene(_ value: Float) -> Uniforms {
+            var uniforms = Uniforms()
+            uniforms.colorMix = value
+            uniforms.foldingLimit = 0.75
+            return uniforms
+        }
+        var tracker = ShaderParameterBakeTracker(settleTime: 0.5, rebuildInterval: 0, calmTime: 60)
+        var time = 0.0
+        var generation: UInt64 = 1
+        _ = tracker.observe(scene(0), settings: frame, sceneGeneration: generation, at: time)
+        // Several scenes in a row, each differing in one word. Without the
+        // reset the word's wait doubled with every load.
+        for value in 1...5 {
+            generation += 1
+            time += 2
+            let loaded = scene(Float(value))
+            // No plan of the words both scenes share on the load itself.
+            #expect(tracker.observe(loaded, settings: frame, sceneGeneration: generation, at: time) == nil)
+            #expect(tracker.observe(loaded, settings: frame, sceneGeneration: generation, at: time + 0.4) == nil)
+            let result = tracker.observe(loaded, settings: frame, sceneGeneration: generation, at: time + 0.7)
+            let plan = try #require(result)
+            #expect(plan.words[mix] == loaded.colorMix.bitPattern)
+            #expect(plan.words[fold] == loaded.foldingLimit.bitPattern)
+        }
+        // The previous scene's plan is still offered when its values return.
+        #expect(tracker.standIns(scene(4)).isEmpty == false)
+        // Draws without a generation (prewarm) do not reset anything.
+        let kept = tracker.observe(scene(5), settings: frame, at: time + 0.8)
+        #expect(kept != nil)
+    }
+
     @Test("Earlier plans whose literals all still hold are offered as stand-ins, most literals first")
     func standInPlans() throws {
         var frame = RenderSettings().snapshot()

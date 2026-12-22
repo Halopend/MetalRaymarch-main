@@ -2061,6 +2061,7 @@ final class ViewportRenderer {
         let plan = shouldBake ? uniformBuffer.flatMap { buffer in
             let uniforms = buffer.contents().assumingMemoryBound(to: UniformsArray.self)
             return parameterBakeTracker.observe(uniforms.pointee.uniforms.0, settings: settings,
+                                                sceneGeneration: evaluatedFrame?.sceneGeneration,
                                                 at: CACurrentMediaTime())
         } : nil
         // A prewarm call draws nothing, so it leaves the reported state alone.

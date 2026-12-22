@@ -379,4 +379,19 @@ kernel void marchGuideReduce(device uint* cells [[buffer(0)]],
     if (params.holesPoison != 0u && max(max(v00, v10), max(v01, v11)) == kMarchGuideNoData) value = kMarchGuideNoData;
     cells[params.destinationOffset + gid.y * params.destinationSideX + gid.x] = value;
 }
+
+// Resets one pyramid's level 0 (destinationOffset, destinationSideX × Y) and its
+// two trailing words (at sourceOffset) to "no data", ready for the next frame
+// that writes it. Runs in the reduce's encoder, so no pass is opened for it.
+kernel void marchGuideClear(device uint* cells [[buffer(0)]],
+                            constant MarchGuideReduceParams& params [[buffer(1)]],
+                            uint2 gid [[thread_position_in_grid]])
+{
+    if (gid.x >= params.destinationSideX || gid.y >= params.destinationSideY) return;
+    cells[params.destinationOffset + gid.y * params.destinationSideX + gid.x] = kMarchGuideNoData;
+    if (gid.x == 0u && gid.y == 0u) {
+        cells[params.sourceOffset] = kMarchGuideNoData;
+        cells[params.sourceOffset + 1u] = kMarchGuideNoData;
+    }
+}
 #endif

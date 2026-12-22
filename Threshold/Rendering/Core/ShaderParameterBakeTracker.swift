@@ -119,6 +119,8 @@ struct ShaderParameterBakeTracker {
     private var breaks: [UInt8] = []
     /// Newest last. Their pipelines may still be compiled.
     private var history: [ShaderParameterBakePlan] = []
+    /// Scene load the last observed draw belonged to.
+    private var sceneGeneration: UInt64?
 
     init(settleTime: TimeInterval = 0.75, rebuildInterval: TimeInterval = 1,
          calmTime: TimeInterval = 60) {
@@ -142,8 +144,32 @@ struct ShaderParameterBakeTracker {
         settleTime * Double(1 << max(0, Int(breaks[index]) - 1))
     }
 
+    /// Starts over for a newly loaded scene. A load replaces many words at
+    /// once: scored like edits, each counted as a break (after a few scenes a
+    /// word had to hold still for up to 24 s), and the words both scenes
+    /// shared were baked at once into a plan the next one replaced, with its
+    /// compile holding up the queue. Now every word settles together and the
+    /// scene gets one plan. Earlier plans stay available as stand-ins.
+    mutating func sceneLoaded(at time: TimeInterval) {
+        guard time.isFinite, !previous.isEmpty else { return }
+        plan = nil
+        for index in breaks.indices { breaks[index] = 0 }
+        for index in unchangedSince.indices { unchangedSince[index] = time }
+        // One observation more than the settle time, so words that only change
+        // on the draw after this one are in the same plan.
+        nextBuild = time + settleTime + min(0.125, settleTime)
+        nextObservation = 0
+    }
+
+    /// `sceneGeneration`: the scene load these uniforms were evaluated from
+    /// (`EvaluatedSceneFrame.sceneGeneration`); a change calls `sceneLoaded`.
     mutating func observe(_ first: Uniforms, second: Uniforms? = nil,
-                          settings: RenderSettingsSnapshot, at time: TimeInterval) -> ShaderParameterBakePlan? {
+                          settings: RenderSettingsSnapshot, sceneGeneration: UInt64? = nil,
+                          at time: TimeInterval) -> ShaderParameterBakePlan? {
+        if let sceneGeneration, sceneGeneration != self.sceneGeneration {
+            if self.sceneGeneration != nil { sceneLoaded(at: time) }
+            self.sceneGeneration = sceneGeneration
+        }
         if drivers != settings.shaderParameterDrivers {
             drivers = settings.shaderParameterDrivers
             dynamicWords = settings.shaderParameterDrivers.excludedWords()

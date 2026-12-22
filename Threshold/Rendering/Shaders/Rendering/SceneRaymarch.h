@@ -392,6 +392,10 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // * deHitThresholdScale, split into its per-ray constant slope and floor.
     const float thresholdSlope = 0.0008f * deHitThresholdScale;
     const float thresholdFloor = fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale) * deHitThresholdScale * localUnits;
+    // Past this t the safety bubble cannot change a sample (see
+    // safetyBubbleReach); a sample deeper inside a surface than the margin is
+    // a hit with or without it.
+    const float bubbleExitT = safetyBubbleReach(rO, params) * localUnits + 4.0f * thresholdFloor;
     if (coneCoverageAA == 0)
     {
         for(int j = 0; j < maxSteps; j++)
@@ -411,7 +415,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
             float3 p = fma(localRay, float3(t), rO);
             // Use unified dispatch for the march loop (no Jacobian overhead)
-            float modelH = MapUnified(p, params, iterations, type, fp);
+            float modelH = MapUnified(p, params, iterations, type, fp, t < bubbleExitT);
             float h = modelH * localUnits;
 
             const float incomingStep = stepLen;
@@ -488,7 +492,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
             float3 p = fma(localRay, float3(t), rO);
             // Use unified dispatch for the march loop (no Jacobian overhead)
-            float modelH = MapUnified(p, params, iterations, type, fp);
+            float modelH = MapUnified(p, params, iterations, type, fp, t < bubbleExitT);
             float h = modelH * localUnits;
 
             const float incomingStep = stepLen;

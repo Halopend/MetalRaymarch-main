@@ -209,8 +209,27 @@ FORCE_INLINE float3 warpKaleido(float3 p, SpaceWarpOp op) {     // 6
     float3 n = float3(op.axisX, op.axisY, op.axisZ);
     bool tilted = n.y < 0.999999f;
     float3 q = tilted ? warpAlignAxisToY(p, n, false) : p;
-    float ang = warpAzimuth(q.xz);
     float rotation = op.p2;
+    // Up to 9 segments with no spin: fold by mirroring across the wedge's two
+    // edges in turn. It is the same map as the angle form below (each mirror
+    // lowers |angle| by 2·seg) without atan2, fmod and a per-sample sincos,
+    // which ran on every distance evaluation. Above 9 the mirrors cost more.
+    int mirrors = int(ceil(0.5f * (M_PI_F / seg - 1.0f) - 1e-4f));
+    if (rotation == 0.0f && mirrors <= 4) {
+        float cs; float sn = sincos(seg, cs);
+        float2 v = float2(q.x, fabs(q.z));
+        float2 edgeHi = float2(-sn, cs);    // normal of the edge at +seg
+        float2 edgeLo = float2(-sn, -cs);   // normal of the edge at -seg
+        for (int i = 0; i < 4; ++i) {
+            if (i >= mirrors) break;
+            float2 edge = (i & 1) ? edgeLo : edgeHi;
+            v -= 2.0f * max(dot(v, edge), 0.0f) * edge;
+        }
+        float3 mirrored = float3(v.x, q.y, v.y);
+        if (tilted) mirrored = warpAlignAxisToY(mirrored, n, true);
+        return mix(p, mirrored, t);
+    }
+    float ang = warpAzimuth(q.xz);
     if (rotation != 0.0f) {
         // Measure the angle from the rotated wedge, wrapped back into ±π so the
         // mirror seam turns with it.
@@ -1944,18 +1963,39 @@ FORCE_INLINE SpaceTransform applySpaceTransforms(float3 pos, int type, FractalPa
     return r;
 }
 
+// Distance along a ray from `origin` (model units) past which the safety
+// bubble can no longer change a distance sample: there its own field exceeds
+// the fade width, so applySafetyBubble returns its input unchanged. The march
+// loops stop composing it from there on (MapUnified's applyBubble). The
+// sphere/cube morph is bounded through max|p_i| >= |p| / sqrt(3); the discrete
+// solids (shape > 1) are never skipped.
+FORCE_INLINE float safetyBubbleReach(float3 origin, FractalParams params) {
+    if (!(params.bubbleShape <= 1.0f)) return 3.4e38f;
+    float fade = (params.bubbleFadeEnabled != 0 && params.bubbleFadeWidth > 0.001f) ? params.bubbleFadeWidth : 0.0f;
+    float reach = (params.bubbleRadius + fade) / (1.0f - clamp(params.bubbleShape, 0.0f, 1.0f) * 0.42265f);
+    return reach * 1.05f + length(origin - params.bubbleCenter);
+}
+
+// applySafetyBubble without the bubble: what remains of it past the reach.
+FORCE_INLINE float applyWorldFields(float d, float3 pos, FractalParams params, bool applyBubble) {
+    if (applyBubble) return applySafetyBubble(d, pos, params);
+    if (FC_HAS_SCENE_PRIMITIVES_ON) d = applyScenePrimitives(d, pos, params);
+    return d;
+}
+
 FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
-                               int iterations, int fractalType, FormulaParams fp) {
+                               int iterations, int fractalType, FormulaParams fp,
+                               bool applyBubble = true) {
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
         float d = Map(w.point, params, iterations, false) / w.deScale;
-        d = applySafetyBubble(d, pos, params);
+        d = applyWorldFields(d, pos, params, applyBubble);
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
     float d = FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)) / w.deScale;
-    d = applySafetyBubble(d, pos, params);
+    d = applyWorldFields(d, pos, params, applyBubble);
     return applyHandAttraction(d, pos, params);
 }
 
