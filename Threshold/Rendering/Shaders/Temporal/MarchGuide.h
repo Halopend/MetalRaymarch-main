@@ -379,4 +379,15 @@ kernel void marchGuideReduce(device uint* cells [[buffer(0)]],
     if (params.holesPoison != 0u && max(max(v00, v10), max(v01, v11)) == kMarchGuideNoData) value = kMarchGuideNoData;
     cells[params.destinationOffset + gid.y * params.destinationSideX + gid.x] = value;
 }
+
+// Resets `range.y` words from `range.x` to kMarchGuideNoData: the same bytes a
+// 0xff blit fill writes. Runs in the reduce encoder on the buffer the next frame
+// writes, so the frame needs no blit encoder of its own (MarchGuide.swift).
+kernel void marchGuideClear(device uint* cells [[buffer(0)]],
+                            constant uint2& range [[buffer(1)]],
+                            uint gid [[thread_position_in_grid]])
+{
+    if (gid >= range.y) return;
+    cells[range.x + gid] = kMarchGuideNoData;
+}
 #endif

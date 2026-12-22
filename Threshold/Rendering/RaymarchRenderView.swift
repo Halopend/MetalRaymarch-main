@@ -1177,7 +1177,7 @@ final class ViewportRenderer {
         blitDescriptor.colorAttachments[0].loadAction = .dontCare
         blitDescriptor.colorAttachments[0].storeAction = .store
         guard let blitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: blitDescriptor) else { return nil }
-        bindResolve(blitEncoder, source: source,
+        bindResolve(blitEncoder, source: source, target: destination,
                     selected: BlitParameterSpecializer.Selection(pipeline: blitPipelineState, readsParameters: true),
                     params: &blitParams, taps: tapConvolution)
         blitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -2474,7 +2474,8 @@ final class ViewportRenderer {
         guard !filterStack.isEmpty, let generic = blitPipelineState,
               let temporaries = filterStackTextures(matching: destination) else {
             return pass(to: destination) { encoder in
-                bindResolve(encoder, source: source, selected: selected, params: &params, taps: taps)
+                bindResolve(encoder, source: source, target: destination, selected: selected,
+                            params: &params, taps: taps)
             }
         }
         while stackTapFilters.count < filterStack.count { stackTapFilters.append(ConvolutionTapFilter(.mono)) }
@@ -2507,7 +2508,7 @@ final class ViewportRenderer {
             // A custom filter still compiling (or that failed to) passes the
             // image through: its blit parameters are empty.
             guard pass(to: target, { encoder in
-                bindResolve(encoder, source: layerInput,
+                bindResolve(encoder, source: layerInput, target: target,
                             selected: .init(pipeline: generic, readsParameters: true),
                             params: &layerParams, taps: layerTaps)
             }) else { return false }
@@ -2559,13 +2560,16 @@ final class ViewportRenderer {
     /// Binds the resolve that lands `source` in the drawable: the tap-list
     /// convolution when the kernel needs it, otherwise the blit and its
     /// parameters.
-    private func bindResolve(_ encoder: MTLRenderCommandEncoder, source: MTLTexture,
+    private func bindResolve(_ encoder: MTLRenderCommandEncoder, source: MTLTexture, target: MTLTexture,
                              selected: BlitParameterSpecializer.Selection,
                              params: inout ViewportBlitParams,
                              taps: ConvolutionTapFilter.Prepared?) {
         encoder.setFragmentTexture(source, index: 0)
         if let taps {
-            ConvolutionTapFilter.bind(taps, to: encoder)
+            // Same size (native, or after a MetalFX scaler): each target
+            // pixel sits on a source texel. Not under the Basic upscale.
+            let aligned = source.width == target.width && source.height == target.height
+            ConvolutionTapFilter.bind(taps, to: encoder, aligned: aligned)
             return
         }
         encoder.setRenderPipelineState(selected.pipeline)
