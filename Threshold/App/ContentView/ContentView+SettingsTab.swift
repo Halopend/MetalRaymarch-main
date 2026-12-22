@@ -1191,15 +1191,31 @@ struct SettingsMasonryLayout: Layout {
     var spacing: CGFloat
     var rowSpacing: CGFloat
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    /// Placement memoized per container width. sizeThatFits and placeSubviews
+    /// both need the same placement, and each one measures every card; without
+    /// this the cards are measured at least twice per layout pass. SwiftUI calls
+    /// updateCache whenever this layout's properties or any subview changes, so
+    /// a card that grows or shrinks (a picker revealing rows) clears it.
+    struct Cache {
+        var width: CGFloat?
+        var placement: (origins: [CGPoint], heights: [CGFloat]) = ([], [])
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache = Cache()
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? 640
-        let heights = place(subviews, width: width).heights
+        let heights = placement(subviews, width: width, cache: &cache).heights
         return CGSize(width: width, height: heights.max() ?? 0)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         let columnWidth = self.columnWidth(for: bounds.width)
-        for (index, origin) in place(subviews, width: bounds.width).origins.enumerated() {
+        for (index, origin) in placement(subviews, width: bounds.width, cache: &cache).origins.enumerated() {
             subviews[index].place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
                                   proposal: ProposedViewSize(width: columnWidth, height: nil))
         }
@@ -1208,6 +1224,16 @@ struct SettingsMasonryLayout: Layout {
     private func columnWidth(for width: CGFloat) -> CGFloat {
         let count = CGFloat(max(columns, 1))
         return max((width - spacing * (count - 1)) / count, 0)
+    }
+
+    private func placement(
+        _ subviews: Subviews, width: CGFloat, cache: inout Cache
+    ) -> (origins: [CGPoint], heights: [CGFloat]) {
+        if cache.width == width { return cache.placement }
+        let result = place(subviews, width: width)
+        cache.width = width
+        cache.placement = result
+        return result
     }
 
     private func place(_ subviews: Subviews, width: CGFloat) -> (origins: [CGPoint], heights: [CGFloat]) {

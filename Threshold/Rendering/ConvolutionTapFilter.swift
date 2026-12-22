@@ -9,6 +9,7 @@ struct ConvolutionTapParams: Equatable {
     /// 0 = weighted sum, 1 = brightest weighted tap, 2 = darkest tap,
     /// 3 = folded sum with four anti-aliasing subsamples (see
     /// `ConvolutionTapProgram.foldedSum`), 4 = Difference of Gaussians.
+    /// 5-7: `ConvolutionTapProgram.aligned` only (see the shader).
     var combine: UInt32 = 0
     var sampleSpacing: Float = 1
     /// Difference of Gaussians: how much of the narrow blur is blended in
@@ -42,6 +43,27 @@ struct ConvolutionTapProgram {
     /// anti-aliasing (combine 3) holds two entries per texel:
     /// (x, y, w0, w1) then (w2, w3, 0, 0), one weight per subsample.
     var taps: [SIMD4<Float>]
+    /// The same kernel for a pass whose kernel centre is a texel centre of
+    /// its source (Vision Pro's physical pixels; the Mac when the source is
+    /// the size of the target): the folded taps then each land on a texel
+    /// centre, so they are read exactly rather than filtered (combine 5;
+    /// the same values, without the sampler's cost), or Smoothing's merged
+    /// reads (`AlignedFetch.merged`, combine 7). `taps` nil: the same list as
+    /// `taps`. Nil when there is no such form.
+    var aligned: (params: ConvolutionTapParams, taps: [SIMD4<Float>]?)?
+
+    /// How a texel-centred pass reads a summed kernel with Smoothing, for
+    /// A/B measurement (THRESHOLD_CONVOLUTION_TAP_FETCH): `exact` (default)
+    /// reads the folded texels without filtering; `merged` reads Smoothing's
+    /// bilinear positions once each when there are fewer of them (combine 7:
+    /// a rounding-level difference, as the sums are formed in another order
+    /// and partly in the sampler); `filtered` keeps the folded bilinear reads
+    /// every pass used before.
+    enum AlignedFetch: String {
+        case exact, merged, filtered
+        static let current = ProcessInfo.processInfo.environment["THRESHOLD_CONVOLUTION_TAP_FETCH"]
+            .flatMap(AlignedFetch.init(rawValue:)) ?? .exact
+    }
 
     /// - Parameter upscaleFactor: display pixels per rendered pixel of the
     ///   image the pass reads (1 when nothing upscaled it). Only Difference
@@ -59,10 +81,25 @@ struct ConvolutionTapProgram {
                                           style: effect.dogStyle == .blackout ? 1 : 0)
             return
         }
+        let fetch = AlignedFetch.current
+        let merged = effect.combine == .sum && fetch == .merged ? Self.mergedReads(effect.taps, effect: effect) : nil
         if effect.combine == .sum, let folded = Self.foldedSum(effect.taps, effect: effect) {
             taps = folded.taps
             params = ConvolutionTapParams(blend: effect.strength, count: folded.texels,
                                           combine: folded.subsamples > 1 ? 3 : 0)
+            if let merged, merged.count < folded.texels {
+                aligned = (ConvolutionTapParams(blend: effect.strength, count: UInt32(merged.count), combine: 7),
+                           merged)
+            } else if fetch != .filtered, folded.subsamples == 1 {
+                // Exact reads only for the plain folded sum (combine 5). With
+                // Anti-Aliasing (combine 3 → 6) the per-subsample loop measured
+                // slower with exact reads than with the filtered ones
+                // (M1 Pro, 3024x1840, 5x5 Outline AA 0.5: resolve 4.59 → 5.10 ms),
+                // so that form keeps the filtered reads.
+                var exact = params
+                exact.combine = 5
+                aligned = (exact, nil)
+            }
             return
         }
         taps = effect.taps.map { SIMD4(Float($0.x), Float($0.y), $0.weight, 0) }
@@ -74,6 +111,38 @@ struct ConvolutionTapProgram {
         params = ConvolutionTapParams(blend: effect.strength, count: UInt32(taps.count), combine: combine,
                                       sampleSpacing: effect.sampleSpacing, smoothing: effect.smoothing,
                                       antiAliasing: effect.antiAliasing)
+        if combine == 0, let merged, merged.count < taps.count * 4 {
+            aligned = (ConvolutionTapParams(blend: effect.strength, count: UInt32(merged.count), combine: 7),
+                       merged)
+        }
+    }
+
+    /// A summed kernel with Smoothing and no Anti-Aliasing as the shader
+    /// reads it (four bilinear reads per tap, each a quarter of its weight),
+    /// with reads at the same position merged: at Smoothing 1 and a whole
+    /// Sample Spacing, neighbouring taps share corners, so the 5×5 Outline
+    /// reads 24 positions instead of 52 (or the 37 texels foldedSum reads).
+    /// Offsets are relative to the kernel centre; the shader reads them
+    /// bilinearly (combine 7). Nil without Smoothing or with Anti-Aliasing.
+    static func mergedReads(_ kernel: [ConvolutionEffect.Tap], effect: ConvolutionEffect) -> [SIMD4<Float>]? {
+        guard !kernel.isEmpty, effect.smoothing > 0, effect.antiAliasing == 0 else { return nil }
+        // The offsets convolutionResult (Post/MetalFXResolve.h) samples at,
+        // in Float as the shader forms them.
+        let a = 0.5 * effect.smoothing
+        let smoothing: [SIMD2<Float>] = [SIMD2(-a, -a), SIMD2(a, a), SIMD2(-a, a), SIMD2(a, -a)]
+        var weights: [SIMD2<Float>: Double] = [:]
+        for tap in kernel {
+            let p = SIMD2(Float(tap.x), Float(tap.y)) * effect.sampleSpacing
+            for offset in smoothing {
+                weights[p + offset, default: 0] += Double(tap.weight) / Double(smoothing.count)
+            }
+        }
+        let largest = weights.values.map { abs($0) }.max() ?? 0
+        let kept = weights
+            .filter { abs($0.value) > largest * 1e-6 }
+            .sorted { ($0.key.y, $0.key.x) < ($1.key.y, $1.key.x) }
+        guard !kept.isEmpty else { return nil }
+        return kept.map { SIMD4($0.key.x, $0.key.y, Float($0.value), 0) }
     }
 
     /// The two Gaussians of Difference of Gaussians on a unit grid, out to
@@ -243,6 +312,8 @@ final class ConvolutionTapFilter: @unchecked Sendable {
         let params: ConvolutionTapParams
         let taps: MTLBuffer
         let pipeline: MTLRenderPipelineState
+        /// `ConvolutionTapProgram.aligned`, for `bind(_:to:aligned:)`.
+        var aligned: (params: ConvolutionTapParams, taps: MTLBuffer)?
     }
 
     private let pipelines: PostPassPipeline
@@ -250,6 +321,7 @@ final class ConvolutionTapFilter: @unchecked Sendable {
     private var lastUpscaleFactor: Float = 1
     private var lastProgram: ConvolutionTapProgram?
     private var lastBuffer: MTLBuffer?
+    private var lastAligned: (params: ConvolutionTapParams, taps: MTLBuffer)?
 
     init(_ layout: Layout) { pipelines = PostPassPipeline(fragment: layout.rawValue) }
 
@@ -277,26 +349,43 @@ final class ConvolutionTapFilter: @unchecked Sendable {
             lastUpscaleFactor = upscaleFactor
             lastProgram = ConvolutionTapProgram(effect, upscaleFactor: upscaleFactor)
             lastBuffer = nil
-            if let taps = lastProgram?.taps {
+            lastAligned = nil
+            func makeBuffer(_ taps: [SIMD4<Float>]) -> MTLBuffer? {
                 // Never empty: the shader's argument must be bound.
                 let contents = taps.isEmpty ? [SIMD4<Float>.zero] : taps
-                lastBuffer = contents.withUnsafeBytes {
+                let buffer = contents.withUnsafeBytes {
                     device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
                 }
-                lastBuffer?.label = "Convolution Taps"
+                buffer?.label = "Convolution Taps"
+                return buffer
+            }
+            if let program = lastProgram {
+                lastBuffer = makeBuffer(program.taps)
+                // A list of its own that fails to allocate leaves the pass on
+                // the general form, never these parameters with other taps.
+                if let aligned = program.aligned {
+                    let buffer = if let own = aligned.taps { makeBuffer(own) } else { lastBuffer }
+                    if let buffer { lastAligned = (aligned.params, buffer) }
+                }
             }
         }
         guard let program = lastProgram, let buffer = lastBuffer,
               let pipeline = pipeline(device: device, format: format, archive: archive) else { return nil }
-        return Prepared(params: program.params, taps: buffer, pipeline: pipeline)
+        return Prepared(params: program.params, taps: buffer, pipeline: pipeline, aligned: lastAligned)
     }
 
     /// Binds what both tap fragments read; the caller binds the source texture
     /// (and, for the stereo fragment, the region and eye) and draws.
-    static func bind(_ prepared: Prepared, to encoder: MTLRenderCommandEncoder) {
-        var params = prepared.params
+    /// `aligned`: each pixel the pass draws is centred on a texel of its
+    /// source (always for the stereo fragment; for the mono one, when the
+    /// source is the size of the target), which lets the kernel read whole
+    /// texels exactly (`ConvolutionTapProgram.aligned`).
+    static func bind(_ prepared: Prepared, to encoder: MTLRenderCommandEncoder, aligned: Bool = false) {
+        var chosen = (params: prepared.params, taps: prepared.taps)
+        if aligned, let alignedForm = prepared.aligned { chosen = alignedForm }
+        var params = chosen.params
         encoder.setRenderPipelineState(prepared.pipeline)
         encoder.setFragmentBytes(&params, length: MemoryLayout<ConvolutionTapParams>.stride, index: 0)
-        encoder.setFragmentBuffer(prepared.taps, offset: 0, index: 3)
+        encoder.setFragmentBuffer(chosen.taps, offset: 0, index: 3)
     }
 }

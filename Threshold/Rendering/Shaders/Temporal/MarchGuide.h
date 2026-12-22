@@ -380,18 +380,14 @@ kernel void marchGuideReduce(device uint* cells [[buffer(0)]],
     cells[params.destinationOffset + gid.y * params.destinationSideX + gid.x] = value;
 }
 
-// Resets one pyramid's level 0 (destinationOffset, destinationSideX × Y) and its
-// two trailing words (at sourceOffset) to "no data", ready for the next frame
-// that writes it. Runs in the reduce's encoder, so no pass is opened for it.
+// Resets `range.y` words from `range.x` to kMarchGuideNoData: the same bytes a
+// 0xff blit fill writes. Runs in the reduce encoder on the buffer the next frame
+// writes, so the frame needs no blit encoder of its own (MarchGuide.swift).
 kernel void marchGuideClear(device uint* cells [[buffer(0)]],
-                            constant MarchGuideReduceParams& params [[buffer(1)]],
-                            uint2 gid [[thread_position_in_grid]])
+                            constant uint2& range [[buffer(1)]],
+                            uint gid [[thread_position_in_grid]])
 {
-    if (gid.x >= params.destinationSideX || gid.y >= params.destinationSideY) return;
-    cells[params.destinationOffset + gid.y * params.destinationSideX + gid.x] = kMarchGuideNoData;
-    if (gid.x == 0u && gid.y == 0u) {
-        cells[params.sourceOffset] = kMarchGuideNoData;
-        cells[params.sourceOffset + 1u] = kMarchGuideNoData;
-    }
+    if (gid >= range.y) return;
+    cells[range.x + gid] = kMarchGuideNoData;
 }
 #endif

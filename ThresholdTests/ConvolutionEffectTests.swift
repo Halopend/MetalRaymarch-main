@@ -749,4 +749,47 @@ extension ConvolutionEffectTests {
         brightest.combine = .brightest
         #expect(try #require(ConvolutionTapProgram(brightest)).params.combine == 1)
     }
+
+    @Test("A texel-centred pass reads the folded taps exactly, or Smoothing's merged reads")
+    func alignedFormsMatchUnfolded() throws {
+        var outline = ConvolutionEffect.off
+        outline.setStrength(1)
+        // Folded with anti-aliasing keeps the filtered reads (no aligned form):
+        // exact reads measured slower for the per-subsample loop.
+        let program = try #require(ConvolutionTapProgram(outline))
+        #expect(program.params.combine == 3)
+        if ConvolutionTapProgram.AlignedFetch.current == .exact {
+            #expect(program.aligned == nil)
+            // Without anti-aliasing: the same list, read exactly (combine 5).
+            var plain = outline
+            plain.antiAliasing = 0
+            let plainProgram = try #require(ConvolutionTapProgram(plain))
+            let aligned = try #require(plainProgram.aligned)
+            #expect(plainProgram.params.combine == 0)
+            #expect(aligned.params.combine == 5 && aligned.params.count == plainProgram.params.count)
+            #expect(aligned.taps == nil)
+        }
+
+        // Smoothing 1 without anti-aliasing: Smoothing's 52 bilinear reads
+        // of the 5×5 Outline land on 24 positions.
+        outline.antiAliasing = 0
+        let merged = try #require(ConvolutionTapProgram.mergedReads(outline.taps, effect: outline))
+        #expect(merged.count == 24)
+        let size = 24
+        let image = (0..<size * size).map { Double((($0 % size) * 7 + ($0 / size) * 3) % 11) / 8 }
+        var worst = 0.0
+        for y in 6..<18 {
+            for x in 6..<18 {
+                let cx = Double(x) + 0.5, cy = Double(y) + 0.5
+                let sum = merged.reduce(0.0) {
+                    $0 + Self.bilinear(image, size, cx + Double($1.x), cy + Double($1.y)) * Double($1.z)
+                }
+                worst = max(worst, abs(Self.unfolded(outline, image, size, cx, cy) - max(sum, 0)))
+            }
+        }
+        #expect(worst < 1e-4)
+        // Anti-aliasing has no merged form.
+        outline.antiAliasing = 0.5
+        #expect(ConvolutionTapProgram.mergedReads(outline.taps, effect: outline) == nil)
+    }
 }

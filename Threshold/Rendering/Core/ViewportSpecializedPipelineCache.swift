@@ -185,7 +185,10 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
     private let vertexDescriptor: MTLVertexDescriptor
     private let cache: ViewportSpecializedPipelineCache
     let literalCache = ViewportSpecializedPipelineCache(capacity: ShaderParameterBakeTracker.planHistoryLimit)
-    private let archive: PipelineBinaryArchive?
+    /// Confined to `buildQueue`: set by the first block enqueued in `init`,
+    /// read only by later blocks on the same serial queue (FIFO), so every
+    /// build sees the loaded archive and none races the assignment.
+    private var archive: PipelineBinaryArchive?
     private let state = Mutex(State())
     private let buildQueue = DispatchQueue(
         label: "com.polinate.threshold.viewport-specialized-pipeline",
@@ -204,7 +207,16 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         self.depthPixelFormat = depthPixelFormat
         self.vertexDescriptor = vertexDescriptor.copy() as! MTLVertexDescriptor
         self.cache = cache
-        self.archive = PipelineBinaryArchive(device: device, purpose: "viewport-render")
+        // Opening the ~15 MB archive parses it and makes Metal record usage
+        // with an F_FULLFSYNC (~21 ms). Do it on the build queue rather than
+        // in ViewportRenderer.init on the main thread: only this queue's
+        // builds use the archive (the generic launch pipeline does not), and
+        // being first in FIFO order means no build can run before it lands.
+        buildQueue.async { [self, device] in
+            let load = RenderTrace.begin("Pipeline Archive Load")
+            archive = PipelineBinaryArchive(device: device, purpose: "viewport-render")
+            RenderTrace.end("Pipeline Archive Load", load)
+        }
     }
 
     /// Prepare the correctness fallback before publishing a custom library.
