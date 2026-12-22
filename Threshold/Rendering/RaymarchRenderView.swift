@@ -25,7 +25,7 @@ private func configureViewport(_ view: MTKView, appModel: AppModel,
           let metalLayer = view.layer as? CAMetalLayer else { return }
     metalLayer.device = device
     metalLayer.pixelFormat = view.colorPixelFormat
-    metalLayer.framebufferOnly = true
+    metalLayer.framebufferOnly = !ViewportRenderer.metalFXDirectOutput
     if view.drawableSize.width > 1, view.drawableSize.height > 1 {
         metalLayer.drawableSize = view.drawableSize
     }
@@ -140,7 +140,7 @@ struct ThresholdMacRenderView: NSViewRepresentable {
         view.preferredFramesPerSecond = 120  // allow ProMotion; also gives finer vsync steps under load instead of the 60→30 cliff
         view.enableSetNeedsDisplay = false
         view.isPaused = false
-        view.framebufferOnly = true
+        view.framebufferOnly = !ViewportRenderer.metalFXDirectOutput
         view.autoResizeDrawable = true
         view.inputSink = context.coordinator.inputAccumulator
         view.shouldAcceptViewportInput = { [weak appModel] in
@@ -620,6 +620,17 @@ final class ViewportRenderer {
     /// and preserves the requested render scale, so iPad stays on that path.
     /// macOS retains temporal reconstruction where the larger pooled history is
     /// supported and already performance-tested.
+    /// Experiment (`THRESHOLD_MFX_DIRECT=1`, macOS): the temporal scaler writes
+    /// the drawable itself when nothing filters the image afterwards, saving
+    /// the full-resolution copy. Needs a drawable that is not framebuffer-only.
+    static let metalFXDirectOutput: Bool = {
+        #if os(macOS)
+        ProcessInfo.processInfo.environment["THRESHOLD_MFX_DIRECT"] == "1"
+        #else
+        false
+        #endif
+    }()
+    private var loggedMetalFXDirect: Bool?
     private static let temporalUpscalingEnabled: Bool = {
         #if os(iOS)
         false
@@ -1766,12 +1777,18 @@ final class ViewportRenderer {
 
             // 3. MetalFX temporal upscale → full-resolution output. Reset history
             //    when temporal scaling has just (re)engaged.
-            temporalUpscaler.encode(commandBuffer: commandBuffer,
-                                    jitterPixels: jitterPixels,
-                                    forceReset: !wasTemporalActive)
+            let wantsDirect = Self.metalFXDirectOutput && !needsOutputFilter && tapConvolution == nil
+            let wroteDrawable = temporalUpscaler.encode(commandBuffer: commandBuffer,
+                                                        jitterPixels: jitterPixels,
+                                                        forceReset: !wasTemporalActive,
+                                                        outputOverride: wantsDirect ? blitDestination : nil)
+            if Self.metalFXDirectOutput, loggedMetalFXDirect != wroteDrawable {
+                loggedMetalFXDirect = wroteDrawable
+                print("🧪 MetalFX direct output: \(wroteDrawable ? "on" : "off") wanted=\(wantsDirect) drawableUsage=\(blitDestination.usage.rawValue) format=\(blitDestination.pixelFormat.rawValue)")
+            }
 
             // 4. Blit the upscaled output to the drawable.
-            guard encodeResolve(commandBuffer: commandBuffer, source: temporalPass.output, destination: blitDestination,
+            guard wroteDrawable || encodeResolve(commandBuffer: commandBuffer, source: temporalPass.output, destination: blitDestination,
                                 selected: selectedBlit, params: &blitParams, taps: tapConvolution,
                                 filterStack: filterStack, upscaleFactor: outputUpscaleFactor,
                                 filterFrame: filterFrame(uniformBuffer, depth: temporalPass.depth, stack: filterStack)) else {

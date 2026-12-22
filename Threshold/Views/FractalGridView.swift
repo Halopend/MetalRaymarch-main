@@ -211,17 +211,37 @@ struct FractalGridView: View {
         )
     }
 
+    /// What one update of the view reads from the library, read once.
+    /// `PresetManager.sceneCatalogPresets` rebuilds and sorts the whole catalog
+    /// on every read, and the tag bar, the grid, the folder label and the two
+    /// `onChange` checks below each used to read it for themselves.
+    /// Actions (tagging, deleting) do not use this: they read the catalog as
+    /// it is when they run.
+    private struct LibraryPass {
+        let catalog: [FractalPreset]
+        let availableTags: [String]
+        let sidebarSection: LibrarySidebarSection
+    }
+
+    private var libraryPass: LibraryPass {
+        let catalog = allStaticPresets()
+        return LibraryPass(catalog: catalog,
+                           availableTags: availableTags(in: catalog),
+                           sidebarSection: sidebarSection(catalog: catalog))
+    }
+
     var body: some View {
+        let pass = libraryPass
         VStack(spacing: 10) {
-            tagFilterBar
+            tagFilterBar(pass)
 
             ScrollView(.vertical, showsIndicators: true) {
                 LazyVStack(alignment: .leading, spacing: usesListLayout ? 10 : (usesCompactCards ? 12 : 18)) {
                     switch currentKind {
                     case .scene:
-                        libraryScenesGrid(animationManager)
+                        libraryScenesGrid(animationManager, pass: pass)
                     case .animation:
-                        animatedScenesGrid(animationManager)
+                        animatedScenesGrid(animationManager, pass: pass)
                     case .effect:
                         EmptyView()
                     }
@@ -245,12 +265,12 @@ struct FractalGridView: View {
             // leave this side's grid empty.
             dropFiltersThatHideEverything()
         }
-        .onChange(of: availableTags) { _, tags in
+        .onChange(of: pass.availableTags) { _, tags in
             if let selectedTag, !tags.contains(where: { $0.caseInsensitiveCompare(selectedTag) == .orderedSame }) {
                 self.selectedTag = nil
             }
         }
-        .onChange(of: sidebarSection.rows.map(\.id)) { _, rowIDs in
+        .onChange(of: pass.sidebarSection.rows.map(\.id)) { _, rowIDs in
             // Drop a selection whose folder disappeared, or that belongs to the
             // kind we just switched away from.
             guard let selected = selectedCategoryPath else { return }
@@ -304,9 +324,11 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func libraryScenesGrid(_ animationManager: AnimationManager?) -> some View {
-        let presets = filteredStaticPresets()
+    private func libraryScenesGrid(_ animationManager: AnimationManager?, pass: LibraryPass) -> some View {
+        let presets = filteredStaticPresets(in: pass.catalog)
         let storedFileURLs = presetManager?.storedFileURLsByID ?? [:]
+        // Once per pass: every card's context menu lists these (see sceneCard).
+        let tagChoices = pass.availableTags
         let activeSelection = currentSceneSelection(
             currentScene: animationManager?.currentScene,
             visibleAnimationScenes: [],
@@ -315,7 +337,7 @@ struct FractalGridView: View {
 
         VStack(alignment: .leading, spacing: 10) {
             browserHeader(
-                title: libraryScopeLabel,
+                title: libraryScopeLabel(pass),
                 systemImage: selectedCategoryPath == nil ? "square.grid.2x2" : "folder",
                 description: String(localized: "Scenes stored in this folder and its subfolders."),
                 current: currentSceneSelectionLabel(
@@ -360,6 +382,7 @@ struct FractalGridView: View {
                         },
                         revealURL: storedFileURLs[preset.id],
                         tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
+                        tagChoices: tagChoices,
                         hasPendingEdits: (sceneEditMode || !SceneEditMode.isSetting)
                             && appModel.pendingSceneEdits.entry(for: preset.id) != nil
                     ) {
@@ -428,12 +451,14 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func animatedScenesGrid(_ animationManager: AnimationManager?) -> some View {
+    private func animatedScenesGrid(_ animationManager: AnimationManager?, pass: LibraryPass) -> some View {
         // Explicit self: the local binding shadows the method inside its own
         // initializer on release-toolchain Swift (CI) even though the beta
         // toolchain resolves it — "cannot call value of non-function type".
         let animatedScenes = animationManager.map { self.animatedScenes(in: $0) } ?? []
-        let staticScenePresets = filteredStaticPresets()
+        let staticScenePresets = filteredStaticPresets(in: pass.catalog)
+        // Once per pass: every card's context menu lists these (see sceneCard).
+        let tagChoices = pass.availableTags
         let activeSelection = currentSceneSelection(
             currentScene: animationManager?.currentScene,
             visibleAnimationScenes: animatedScenes,
@@ -442,7 +467,7 @@ struct FractalGridView: View {
 
         VStack(alignment: .leading, spacing: 10) {
             browserHeader(
-                title: libraryScopeLabel,
+                title: libraryScopeLabel(pass),
                 systemImage: AppIcons.sparklesRectangleStack,
                 description: String(localized: "Keyframed motion studies in this folder and its subfolders."),
                 current: currentSceneSelectionLabel(
@@ -496,7 +521,8 @@ struct FractalGridView: View {
                                 let cleanCopy = shared
                                 shareScene { AnimationManager.exportSceneFile(cleanCopy) }
                             },
-                            tagTarget: animationManager == nil ? nil : .animation(scene.id)
+                            tagTarget: animationManager == nil ? nil : .animation(scene.id),
+                            tagChoices: tagChoices
                         ) {
                             if let animationManager {
                                 selectScene(scene, using: animationManager)
@@ -518,12 +544,16 @@ struct FractalGridView: View {
     }
 
     private func filteredStaticPresets() -> [FractalPreset] {
+        filteredStaticPresets(in: allStaticPresets())
+    }
+
+    private func filteredStaticPresets(in catalog: [FractalPreset]) -> [FractalPreset] {
         // A scene matches when its folder is the selected category or any folder
         // beneath it, so picking "Caverns" also shows "Caverns/Ice Caves". The
         // folder map is O(files) to build, so it is read once per pass.
         let selectedCategory = currentKind == .scene ? selectedCategoryPath : nil
         let categoryPaths = selectedCategory == nil ? nil : presetManager?.categoryPathsByPresetID
-        return allStaticPresets().filter { preset in
+        return catalog.filter { preset in
             matchesSelectedTag(preset.tags)
                 && matchesSidebarTag(preset.tags)
                 && (selectedCategory.map { categoryPaths?[preset.id]?.starts(with: $0) ?? false } ?? true)
@@ -646,8 +676,8 @@ struct FractalGridView: View {
         }
     }
 
-    private var availableTags: [String] {
-        let staticTags = allStaticPresets().flatMap(\.tags)
+    private func availableTags(in catalog: [FractalPreset]) -> [String] {
+        let staticTags = catalog.flatMap(\.tags)
         let animationTags = (animationManager?.scenes ?? []).flatMap(\.tags)
         let customTags = SceneTagging.knownTags(customRaw: customTagsRaw)
         let sidebarTags = SceneTagging.decodeSidebarTags(sidebarTagsRaw)
@@ -769,20 +799,16 @@ struct FractalGridView: View {
         deletedBuiltInTagsRaw = UserDefaults.standard.string(forKey: SceneTagging.deletedBuiltInTagsDefaultsKey) ?? ""
     }
 
-    private var sidebarTagCategories: [LibraryTagCategory] {
-        Self.tagCategories(
-            kind: currentKind,
-            sidebarTagsRaw: sidebarTagsRaw,
-            presetManager: presetManager,
-            animationManager: animationManager
-        )
-    }
 
     /// Scenes the grid can show under "All Scenes" (bundled and the user's),
     /// so the All row's count matches the grid. nil for other kinds, which
     /// keep the library index count.
-    static func catalogItemCount(kind: LibraryItemKind, presetManager: PresetManager?) -> Int? {
+    /// `catalog`: the scene catalog without utility entries, when the caller
+    /// has already read it (here and in `tagCategories`).
+    static func catalogItemCount(kind: LibraryItemKind, presetManager: PresetManager?,
+                                 catalog: [FractalPreset]? = nil) -> Int? {
         guard kind == .scene, let presetManager else { return nil }
+        if let catalog { return catalog.count }
         return presetManager.sceneCatalogPresets.filter { $0.name != "__lastState__" }.count
     }
 
@@ -792,15 +818,16 @@ struct FractalGridView: View {
         kind: LibraryItemKind,
         sidebarTagsRaw: String,
         presetManager: PresetManager?,
-        animationManager: AnimationManager?
+        animationManager: AnimationManager?,
+        catalog: [FractalPreset]? = nil
     ) -> [LibraryTagCategory] {
         let tags = SceneTagging.decodeSidebarTags(sidebarTagsRaw)
         guard !tags.isEmpty else { return [] }
         let tagLists: [[String]]
         switch kind {
         case .scene:
-            tagLists = (presetManager?.sceneCatalogPresets ?? [])
-                .filter { $0.name != "__lastState__" }
+            tagLists = (catalog ?? (presetManager?.sceneCatalogPresets ?? [])
+                .filter { $0.name != "__lastState__" })
                 .map(\.tags)
         case .animation:
             tagLists = (animationManager?.scenes ?? [])
@@ -846,12 +873,18 @@ struct FractalGridView: View {
     }
 
     /// Folder-derived rows for the current kind (All + every category).
-    private var sidebarSection: LibrarySidebarSection {
+    private func sidebarSection(catalog: [FractalPreset]) -> LibrarySidebarSection {
         LibrarySidebarCatalog.section(
             kind: currentKind,
             index: libraryStore?.index ?? .empty,
-            allItemCount: Self.catalogItemCount(kind: currentKind, presetManager: presetManager),
-            tagCategories: sidebarTagCategories
+            allItemCount: Self.catalogItemCount(kind: currentKind, presetManager: presetManager, catalog: catalog),
+            tagCategories: Self.tagCategories(
+                kind: currentKind,
+                sidebarTagsRaw: sidebarTagsRaw,
+                presetManager: presetManager,
+                animationManager: animationManager,
+                catalog: catalog
+            )
         )
     }
 
@@ -859,25 +892,25 @@ struct FractalGridView: View {
         effectiveLibrarySelection.wrappedValue = row.selection
     }
 
-    private var libraryScopeLabel: String {
+    private func libraryScopeLabel(_ pass: LibraryPass) -> String {
         if let path = selectedCategoryPath, !path.isEmpty {
             return path.joined(separator: " / ")
         }
         if let tag = effectiveLibrarySelection.wrappedValue.sidebarTag {
             return tag
         }
-        return sidebarSection.rows.first?.title ?? String(localized: "All \(currentKind.displayName)")
+        return pass.sidebarSection.rows.first?.title ?? String(localized: "All \(currentKind.displayName)")
     }
 
     @ViewBuilder
-    private var tagFilterBar: some View {
+    private func tagFilterBar(_ pass: LibraryPass) -> some View {
         if currentKind == .scene || currentKind == .animation {
             VStack(alignment: .leading, spacing: 8) {
                 if showsLibraryScopeMenu {
-                    libraryScopeMenuButton
+                    libraryScopeMenuButton(catalog: pass.catalog)
                 }
 
-                tagFilterStrip
+                tagFilterStrip(tags: pass.availableTags)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -925,7 +958,7 @@ struct FractalGridView: View {
 
     /// Tags wrap onto at most two rows, scrolling sideways only if two rows
     /// can't hold them.
-    private var tagFilterStrip: some View {
+    private func tagFilterStrip(tags: [String]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             TwoRowWrapLayout(wrapWidth: tagAreaWidth, spacing: 6, rowSpacing: 6) {
                 Label("Tags", systemImage: "tag.fill")
@@ -946,7 +979,7 @@ struct FractalGridView: View {
                 }
                 .buttonStyle(.plain)
 
-                ForEach(availableTags, id: \.self) { tag in
+                ForEach(tags, id: \.self) { tag in
                     Button {
                         selectedTag = tag
                     } label: {
@@ -990,7 +1023,7 @@ struct FractalGridView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tagAreaWidth = $0 }
     }
 
-    private var libraryScopeMenuButton: some View {
+    private func libraryScopeMenuButton(catalog: [FractalPreset]) -> some View {
         Menu {
             let index = libraryStore?.index ?? .empty
             ForEach([LibraryItemKind.scene, .animation], id: \.rawValue) { kind in
@@ -998,12 +1031,13 @@ struct FractalGridView: View {
                     ForEach(LibrarySidebarCatalog.section(
                         kind: kind,
                         index: index,
-                        allItemCount: Self.catalogItemCount(kind: kind, presetManager: presetManager),
+                        allItemCount: Self.catalogItemCount(kind: kind, presetManager: presetManager, catalog: catalog),
                         tagCategories: Self.tagCategories(
                             kind: kind,
                             sidebarTagsRaw: sidebarTagsRaw,
                             presetManager: presetManager,
-                            animationManager: animationManager
+                            animationManager: animationManager,
+                            catalog: catalog
                         )
                     ).rows) { row in
                         Button {
@@ -1171,7 +1205,7 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, hasPendingEdits: Bool = false, action: @escaping () -> Void) -> some View {
+    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, tagChoices: [String] = [], hasPendingEdits: Bool = false, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
                 if usesListLayout {
@@ -1281,7 +1315,7 @@ struct FractalGridView: View {
                         Button("Edit Scene…", systemImage: "slider.horizontal.3", action: onEdit)
                     }
                     if let tagTarget {
-                        sceneTagsMenu(tags: tags, target: tagTarget)
+                        sceneTagsMenu(tags: tags, choices: tagChoices, target: tagTarget)
                     }
                     if let onShare {
                         Button("Share…", systemImage: "square.and.arrow.up", action: onShare)
@@ -1382,11 +1416,15 @@ struct FractalGridView: View {
     // MARK: - Quick tagging (scene card context menu)
 
     /// Tags ▸ submenu: one checkmark toggle per known tag, plus New Tag….
+    /// `choices` is `availableTags`, read once by the grid and handed to every
+    /// card: SwiftUI builds each card's menu with the card, and that list
+    /// rebuilds and sorts the whole scene catalog, so reading it here cost
+    /// two catalog sorts per card on every grid update.
     @ViewBuilder
-    private func sceneTagsMenu(tags: [String], target: SceneTagTarget) -> some View {
+    private func sceneTagsMenu(tags: [String], choices: [String], target: SceneTagTarget) -> some View {
         let isFull = SceneTagging.normalized(tags).count >= SceneTagging.maximumTagCount
         Menu {
-            ForEach(availableTags, id: \.self) { tag in
+            ForEach(choices, id: \.self) { tag in
                 let isOn = SceneTagging.contains(tags, tag: tag)
                 Toggle(tag, isOn: Binding(
                     get: { isOn },
@@ -1394,7 +1432,7 @@ struct FractalGridView: View {
                 ))
                 .disabled(!isOn && isFull)
             }
-            if !availableTags.isEmpty { Divider() }
+            if !choices.isEmpty { Divider() }
             Button("New Tag…", systemImage: "plus") {
                 promptForNewTag(target: target)
             }

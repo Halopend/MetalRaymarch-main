@@ -383,9 +383,16 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     /// (render thread, same frame). `jitterPixels` is the sub-pixel offset that
     /// was applied to the projection this frame (input-pixel units);
     /// `forceReset` discards history (camera cut / view reset).
+    ///
+    /// `outputOverride` (the drawable) receives the upscaled image in place of
+    /// the pooled output when the scaler can write it: same size and format,
+    /// and every usage the scaler asks of its output. Returns whether it did;
+    /// false means the image is in `outputTexture` as usual.
+    @discardableResult
     func encode(commandBuffer: MTLCommandBuffer,
                 jitterPixels: SIMD2<Float>,
-                forceReset: Bool) {
+                forceReset: Bool,
+                outputOverride: MTLTexture? = nil) -> Bool {
         let ready: (Pass, Bool)? = state.withLock { s in
             guard let key = s.activeKey, var entry = s.entries[key] else {
                 return nil
@@ -396,7 +403,12 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
             s.entries[key] = entry
             return (entry.pass, reset)
         }
-        guard let (pass, reset) = ready else { return }
+        guard let (pass, reset) = ready else { return false }
+        let direct = outputOverride.flatMap { target -> MTLTexture? in
+            target.width == pass.outputTexture.width && target.height == pass.outputTexture.height
+                && target.pixelFormat == pass.outputTexture.pixelFormat
+                && target.usage.isSuperset(of: pass.scaler.outputTextureUsage) ? target : nil
+        }
 
         // Set reset BEFORE textures: newer MetalFX SDK versions clear tracked
         // texture state when reset=true, so textures must be (re-)assigned after.
@@ -405,7 +417,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         pass.scaler.colorTexture = pass.colorTexture
         pass.scaler.depthTexture = pass.depthTexture
         pass.scaler.motionTexture = pass.motionTexture
-        pass.scaler.outputTexture = pass.outputTexture
+        pass.scaler.outputTexture = direct ?? pass.outputTexture
         pass.scaler.inputContentWidth = pass.colorTexture.width
         pass.scaler.inputContentHeight = pass.colorTexture.height
         // MetalFX expects the jitter offset that shifts samples relative to the
@@ -417,6 +429,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
         pass.scaler.motionVectorScaleY = Float(pass.colorTexture.height)
 
         pass.scaler.encode(commandBuffer: commandBuffer)
+        return direct != nil
     }
 
     private func makeTexture(width: Int,
