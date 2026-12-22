@@ -183,7 +183,7 @@ struct AudioHubTests {
         #expect(snapshot.mixed.isFinite)
     }
 
-    @Test("System-output capture requires an approved app allowlist on macOS")
+    @Test("System-output capture is blocked by default and for per-app allowlists")
     func systemOutputCapabilityPolicyMatrix() {
         let blockedMacOS = AudioCapabilityRegistry.descriptors(
             for: AudioCapabilityContext(
@@ -217,8 +217,9 @@ struct AudioHubTests {
         #expect(blockedMacSystemOutput.availability == .policyBlocked("System audio capture is disabled until a policy-approved application allowlist is configured."))
         #expect(!blockedMacSystemOutput.canStart)
 
-        #expect(approvedMacSystemOutput.availability == .available)
-        #expect(approvedMacSystemOutput.canStart)
+        // Only the whole-system tap ships; a per-app allowlist is not startable.
+        #expect(approvedMacSystemOutput.availability == .policyBlocked(AudioCapabilityRegistry.perApplicationCaptureUnavailableReason))
+        #expect(!approvedMacSystemOutput.canStart)
         #expect(approvedMacSystemOutput.capabilities.contains(.pcmFrames))
         #expect(approvedMacSystemOutput.capabilities.contains(.captureLifecycle))
         #expect(approvedMacSystemOutput.capabilities.contains(.systemOutput))
@@ -231,6 +232,108 @@ struct AudioHubTests {
         #expect(iPadOS.contains { $0.id == .appleMusic })
         #expect(!iPadOS.contains { $0.id == .spotify })
     }
+
+    @Test("Whole-system capture is offered on macOS only")
+    func wholeSystemCapturePolicy() {
+        let macOS = AudioCapabilityRegistry.descriptors(
+            for: AudioCapabilityContext(
+                platform: .macOS,
+                systemAudioPermission: .granted,
+                systemOutputCapturePolicy: .wholeSystem
+            )
+        )
+        let visionOS = AudioCapabilityRegistry.descriptors(
+            for: AudioCapabilityContext(
+                platform: .visionOS,
+                systemAudioPermission: .granted,
+                systemOutputCapturePolicy: .wholeSystem
+            )
+        )
+
+        #expect(descriptor(.systemOutput, in: macOS).availability == .available)
+        #expect(descriptor(.systemOutput, in: macOS).canStart)
+        #expect(!descriptor(.systemOutput, in: visionOS).canStart)
+        #expect(AudioHubConfiguration().systemOutputCapturePolicy == .wholeSystem)
+        #expect(SystemOutputCapturePolicy.wholeSystem.blockReason == nil)
+        #expect(SystemOutputCapturePolicy.wholeSystem.approvedApplicationBundleIDs.isEmpty)
+    }
+
+    #if os(macOS)
+    @Test("Silence watchdog: an idle output device is not a fault")
+    func watchdogIgnoresIdleDevice() {
+        var watchdog = SystemAudioSilenceWatchdog(startedAt: 0)
+        // No callbacks at all for a long time: nothing is playing.
+        for second in 1...30 {
+            #expect(watchdog.evaluate(callbackCount: 0, signalTime: 0, now: TimeInterval(second)) == .none)
+        }
+    }
+
+    @Test("Silence watchdog: zero-filled callbacks trigger two rebuilds, then a permission hint")
+    func watchdogEscalatesWhenNeverHeard() {
+        var watchdog = SystemAudioSilenceWatchdog(startedAt: 0)
+        var callbacks: UInt64 = 0
+        var actions: [SystemAudioSilenceWatchdog.Action] = []
+        for second in 1...20 {
+            callbacks += 100
+            let now = TimeInterval(second)
+            let action = watchdog.evaluate(callbackCount: callbacks, signalTime: 0, now: now)
+            if action == .rebuild { watchdog.didRebuild(at: now) }
+            if action != .none, actions.last != action || action == .rebuild { actions.append(action) }
+        }
+        #expect(actions == [.rebuild, .rebuild, .showPermissionHint])
+    }
+
+    @Test("Silence watchdog: skipped rebuilds never escalate to the permission hint")
+    func watchdogDoesNotCountSkippedRebuilds() {
+        var watchdog = SystemAudioSilenceWatchdog(startedAt: 0)
+        var callbacks: UInt64 = 0
+        for second in 1...60 {
+            callbacks += 100
+            let now = TimeInterval(second)
+            let action = watchdog.evaluate(callbackCount: callbacks, signalTime: 0, now: now)
+            #expect(action == .none || action == .rebuild)
+            if action == .rebuild { watchdog.didSkipRebuild(at: now) }
+        }
+        #expect(watchdog.rebuildsThisSilence == 0)
+    }
+
+    @Test("System audio launch preference is opt-in")
+    func systemAudioLaunchPreferenceIsOptIn() {
+        let suiteName = "AudioHubTests.systemAudioLaunchPreference.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            Issue.record("Could not create isolated UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(!AudioInputLaunchPreference.systemAudioStartsAtLaunch(in: defaults))
+        defaults.set(true, forKey: AudioInputLaunchPreference.systemAudioStartsAtLaunchDefaultsKey)
+        #expect(AudioInputLaunchPreference.systemAudioStartsAtLaunch(in: defaults))
+    }
+
+    @Test("Silence watchdog: silence after audio was heard never shows the permission hint")
+    func watchdogTreatsLaterSilenceAsSilence() {
+        var watchdog = SystemAudioSilenceWatchdog(startedAt: 0)
+        #expect(watchdog.evaluate(callbackCount: 100, signalTime: 0.9, now: 1) == .clearHint)
+        #expect(watchdog.hasHeardSignal)
+
+        var callbacks: UInt64 = 100
+        var sawHint = false
+        for second in 2...40 {
+            callbacks += 100
+            let now = TimeInterval(second)
+            let action = watchdog.evaluate(callbackCount: callbacks, signalTime: 0.9, now: now)
+            if action == .rebuild { watchdog.didRebuild(at: now) }
+            if action == .showPermissionHint { sawHint = true }
+        }
+        #expect(!sawHint)
+        #expect(watchdog.rebuildsThisSilence == SystemAudioSilenceWatchdog.maxRebuildsPerSilence)
+
+        // Sound returns: the rebuild budget resets for the next silence.
+        #expect(watchdog.evaluate(callbackCount: callbacks + 100, signalTime: 41, now: 41.5) == .clearHint)
+        #expect(watchdog.rebuildsThisSilence == 0)
+    }
+    #endif
 
     @Test("Source transition gate rejects a duplicate start until the first finishes")
     func transitionGateSerializesStarts() {

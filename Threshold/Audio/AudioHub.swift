@@ -20,6 +20,14 @@ enum AudioInputLaunchPreference {
     static func microphoneStartsAtLaunch(in defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: microphoneStartsAtLaunchDefaultsKey)
     }
+
+    /// macOS only. The user can only switch this on after turning System Audio
+    /// on once, so starting it at launch never produces a surprise prompt.
+    static let systemAudioStartsAtLaunchDefaultsKey = "audio.systemOutput.startsAtLaunch"
+
+    static func systemAudioStartsAtLaunch(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: systemAudioStartsAtLaunchDefaultsKey)
+    }
 }
 
 private final class AudioFeatureStore: @unchecked Sendable {
@@ -43,6 +51,9 @@ private final class AudioFeatureStore: @unchecked Sendable {
 final class AudioHub {
     private let microphone: MicrophoneCaptureSource
     private let appleMusic: AppleMusicMetadataFeatureSource
+    #if os(macOS)
+    private let systemAudio: SystemAudioTapCaptureSource
+    #endif
     private let configuration: AudioHubConfiguration
 
     /// An explicit capture source wins over automatic fallback selection. When
@@ -73,22 +84,33 @@ final class AudioHub {
         let microphone = MicrophoneCaptureSource(analyzer: microphoneAnalyzer)
         self.microphone = microphone
         self.appleMusic = AppleMusicMetadataFeatureSource(manager: appleMusicManager)
+        #if os(macOS)
+        let systemAudio = SystemAudioTapCaptureSource(policy: configuration.systemOutputCapturePolicy)
+        self.systemAudio = systemAudio
+        self.captureSources = [microphone, systemAudio]
+        #else
         self.captureSources = [microphone]
+        #endif
         self.featureStore = AudioFeatureStore(initialValue: .empty(at: ProcessInfo.processInfo.systemUptime))
     }
 
-    /// Applies the user's microphone launch preference once per app-model
+    /// Applies the user's launch-source preferences once per app-model
     /// lifetime. A remounted root view must not restart input that the user
     /// explicitly stopped during the current session.
     func startMicrophoneAtLaunchIfEnabled() async {
         guard !didHandleMicrophoneLaunchPreference else { return }
         didHandleMicrophoneLaunchPreference = true
 
-        guard !SettingsPersistence.benchmarkHermetic,
-              AudioInputLaunchPreference.microphoneStartsAtLaunch() else {
+        guard !SettingsPersistence.benchmarkHermetic else { return }
+
+        // Sources are exclusive. System audio wins when both are enabled: it
+        // hears the same music without room noise.
+        #if os(macOS)
+        if AudioInputLaunchPreference.systemAudioStartsAtLaunch(), await start(.systemOutput) {
             return
         }
-
+        #endif
+        guard AudioInputLaunchPreference.microphoneStartsAtLaunch() else { return }
         _ = await start(.microphone)
     }
 
@@ -100,6 +122,9 @@ final class AudioHub {
 
     var sourceDescriptors: [AudioSourceDescriptor] {
         var descriptors: [AudioSourceDescriptor] = [microphone.descriptor]
+        #if os(macOS)
+        descriptors.append(systemAudio.descriptor)
+        #endif
         descriptors.append(appleMusic.descriptor)
         #if !os(iOS)
         descriptors.append(spotifyDescriptor)
@@ -188,7 +213,10 @@ final class AudioHub {
     /// ones (60 Hz render + 20 Hz timer → jittery deltaTime).
     @ObservationIgnored private var lastUpdateFrameTime: TimeInterval = 0
 
-    /// Stops capture sources that must not survive an inactive app lifecycle.
+    /// Called when the app becomes inactive. No current source is transient:
+    /// the microphone and system audio deliberately keep running so the
+    /// visuals keep reacting on a second display or behind another window.
+    /// macOS shows its own recording indicator for both while they are live.
     func stopTransientSources() async {
         refreshFeatureSnapshot()
     }
@@ -198,12 +226,29 @@ final class AudioHub {
             microphone.openSettings()
             return
         }
-
+        #if os(macOS)
+        if sourceID == .systemOutput {
+            systemAudio.openSettings()
+        }
+        #endif
     }
 
     func canOpenSettings(for sourceID: AudioSourceID) -> Bool {
         if sourceID == .microphone { return true }
+        #if os(macOS)
+        if sourceID == .systemOutput { return true }
+        #endif
         return false
+    }
+
+    /// True while a running source has not received any sound yet.
+    func isWaitingForSignal(_ sourceID: AudioSourceID) -> Bool {
+        captureSource(for: sourceID)?.isWaitingForSignal == true
+    }
+
+    /// A running source's "something looks wrong" hint, if it has one.
+    func statusNote(for sourceID: AudioSourceID) -> String? {
+        captureSource(for: sourceID)?.statusNote
     }
 
     // MARK: - Fallback refresh

@@ -28621,6 +28621,39 @@
           }
         }
       }
+    },
+    "Audio sources" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sources audio"
+          }
+        }
+      }
+    },
+    "Tap a source to turn it on. Every source is optional, and you can change these later in the Music controls." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Touchez une source pour l’activer. Chaque source est facultative, et vous pourrez les modifier plus tard dans les commandes Musique."
+          }
+        }
+      }
+    },
+    "Choose where your scenes are stored and whether to share anonymous analytics." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisissez où vos scènes sont stockées et si vous souhaitez partager des données d’analyse anonymes."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

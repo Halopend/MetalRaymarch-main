@@ -104,12 +104,16 @@ enum AudioPermissionState: String, Codable, Hashable, Sendable {
     case denied
 }
 
-/// Product-policy boundary for ScreenCaptureKit audio. An application-level
-/// allowlist is required because a whole-system tap cannot reliably identify a
-/// streaming provider (for example, music playing inside a web browser).
+/// Product-policy boundary for system audio capture on macOS.
+///
+/// `wholeSystem` is the shipping mode: one Core Audio tap on everything the
+/// Mac is playing except Threshold itself. It is deliberately service-neutral.
+/// A per-application allowlist cannot identify a streaming provider anyway:
+/// music playing in a browser belongs to a shared web-content helper process.
 enum SystemOutputCapturePolicy: Equatable, Sendable {
     case blocked(reason: String)
     case approvedApplicationBundleIDs(Set<String>)
+    case wholeSystem
 
     static let requiresExplicitApproval = SystemOutputCapturePolicy.blocked(
         reason: String(localized: "System audio capture is disabled until a policy-approved application allowlist is configured.")
@@ -127,13 +131,12 @@ enum SystemOutputCapturePolicy: Equatable, Sendable {
 }
 
 /// Runtime configuration for policy decisions that must be made before a
-/// capture backend is started. The shipping default is intentionally
-/// conservative; a product-approved integration can supply a narrow,
-/// non-browser application allowlist at composition time.
+/// capture backend is started. The shipping default is the whole-system tap,
+/// which only exists on macOS; other platforms never register the source.
 struct AudioHubConfiguration: Sendable {
     var systemOutputCapturePolicy: SystemOutputCapturePolicy
 
-    init(systemOutputCapturePolicy: SystemOutputCapturePolicy = .requiresExplicitApproval) {
+    init(systemOutputCapturePolicy: SystemOutputCapturePolicy = .wholeSystem) {
         self.systemOutputCapturePolicy = systemOutputCapturePolicy
     }
 }
@@ -209,6 +212,10 @@ enum AudioCapabilityRegistry {
         )
     }
 
+    static var perApplicationCaptureUnavailableReason: String {
+        String(localized: "Per-application system audio capture is not included in this release.")
+    }
+
     private static func systemOutputDescriptor(platform: AudioPlatform,
                                                permission: AudioPermissionState,
                                                policy: SystemOutputCapturePolicy) -> AudioSourceDescriptor {
@@ -217,14 +224,16 @@ enum AudioCapabilityRegistry {
             availability = .unavailable(String(localized: "System-output capture is not offered on this platform."))
         } else if let reason = policy.blockReason {
             availability = .policyBlocked(reason)
+        } else if policy != .wholeSystem {
+            availability = .policyBlocked(perApplicationCaptureUnavailableReason)
         } else {
             switch permission {
             case .granted:
                 availability = .available
             case .undetermined:
-                availability = .permissionRequired(String(localized: "System-output capture is not included in this release."))
+                availability = .permissionRequired(String(localized: "macOS asks for System Audio Recording permission when you start this source."))
             case .denied:
-                availability = .unavailable(String(localized: "System-output capture is not included in this release."))
+                availability = .unavailable(String(localized: "System audio access is denied. Enable Threshold in System Settings → Privacy & Security → Screen & System Audio Recording."))
             }
         }
 

@@ -54,6 +54,8 @@ struct MusicTabContent: View {
     private var mappedLessonIDsRaw = ""
     @AppStorage(AudioInputLaunchPreference.microphoneStartsAtLaunchDefaultsKey)
     private var microphoneStartsAtLaunch = false
+    @AppStorage(AudioInputLaunchPreference.systemAudioStartsAtLaunchDefaultsKey)
+    private var systemAudioStartsAtLaunch = false
     @State private var isShowingVisualizationAddPopover = false
     @State private var isHoldingVisualizationAddAdjustment = false
     /// The mapping currently being pressed for a temporary isolation preview.
@@ -327,7 +329,7 @@ struct MusicTabContent: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Audio Input Visualizer")
                         .font(.headline)
-                    Text("Use the Mac microphone or a policy-approved application source for reactive visuals.")
+                    Text("Use the Mac microphone, or system audio to react to whatever is playing on this Mac.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -961,6 +963,12 @@ struct MusicTabContent: View {
                     .help("Automatically start microphone input when Threshold opens.")
             }
 
+            if source.id == .systemOutput, source.isActive || systemAudioStartsAtLaunch {
+                Toggle("Start system audio at launch", isOn: $systemAudioStartsAtLaunch)
+                    .font(.caption)
+                    .help("Automatically start listening to system audio when Threshold opens.")
+            }
+
             if let message = source.availability.detail {
                 Text(message)
                     .font(.caption2)
@@ -973,8 +981,27 @@ struct MusicTabContent: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
+            } else if let note = audioHub.statusNote(for: source.id) {
+                Text(note)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                if audioHub.canOpenSettings(for: source.id) {
+                    Button("Open Settings") {
+                        audioHub.openSettings(for: source.id)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            } else if audioHub.isWaitingForSignal(source.id) {
+                Text("Waiting for sound. Play something on this Mac to check it is working.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Uses microphone permission. Select a system or virtual audio input in device settings when needed.")
+                Text(source.id == .systemOutput
+                     ? "Reacts to whatever is playing on this Mac, in any app. macOS asks for permission the first time. Nothing is recorded."
+                     : "Uses microphone permission. Select a system or virtual audio input in device settings when needed.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

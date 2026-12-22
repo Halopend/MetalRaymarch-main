@@ -245,23 +245,26 @@ class AudioAnalyzer {
 
     // MARK: - Public Properties
 
-    /// Current audio level (0-1), smoothed for visual appeal.
-    /// @ObservationIgnored keeps frame-rate writes from invalidating SwiftUI;
+    /// Smoothed 0–1 levels for visual effects. The state lives in a plain
+    /// struct (not observed) so frame-rate writes never invalidate SwiftUI;
     /// writes (tickEnvelopes) and reads (featureContribution) are MainActor.
-    @ObservationIgnored private(set) var level: Float = 0.0
+    @ObservationIgnored private var envelope = AudioEnvelopeFollower()
+
+    /// Current audio level (0-1), smoothed for visual appeal.
+    var level: Float { envelope.level }
 
     /// Bass level (low frequencies 20-250Hz) - good for deep pulses
-    @ObservationIgnored private(set) var bassLevel: Float = 0.0
+    var bassLevel: Float { envelope.bassLevel }
 
     /// Mid level (250Hz-2kHz) - vocals and instruments
-    @ObservationIgnored private(set) var midLevel: Float = 0.0
+    var midLevel: Float { envelope.midLevel }
 
     /// Treble level (high frequencies 2k-8kHz) - good for sparkles
-    @ObservationIgnored private(set) var trebleLevel: Float = 0.0
+    var trebleLevel: Float { envelope.trebleLevel }
 
     /// Onset / "Drop" strength (0–1) from spectral flux. Near-zero most of the
     /// time, spikes hard on a transient or a big musical punctuation (the drop).
-    @ObservationIgnored private(set) var onsetLevel: Float = 0.0
+    var onsetLevel: Float { envelope.onsetLevel }
 
     /// Whether any audio capture source is active.
     @ObservationIgnored nonisolated(unsafe) private(set) var isCapturing: Bool = false
@@ -302,15 +305,6 @@ class AudioAnalyzer {
     /// Invalidates an activation that completes after Stop or a newer restart.
     @ObservationIgnored private var captureTransitionGeneration: UInt64 = 0
     private static let restartDebounce: Duration = .milliseconds(500)
-
-    // Envelope smoothing state (MainActor only; applied in tickEnvelopes).
-    @ObservationIgnored private var lastTickTime: TimeInterval = 0
-    // Time constants (seconds): fast attack so hits land, slower decay so the
-    // fall reads smooth at display rate.
-    private let attackTau: Float = 0.03
-    private let bandDecayTau: Float = 0.15
-    private let overallDecayTau: Float = 0.25
-    private let onsetDecaySpeed: Float = 6.0   // linear fall per second — reads as a discrete hit
 
     // MARK: - Public Methods
 
@@ -373,54 +367,7 @@ class AudioAnalyzer {
     /// consumed on read (max-accumulated in the core), so a transient that
     /// lands between ticks is never dropped.
     func tickEnvelopes(at now: TimeInterval) {
-        // Idle fast path: once capture is inactive and every envelope has
-        // decayed below audibility, snap to zero and skip the core lock and
-        // exp() smoothing entirely. The exponential decay never quite reaches
-        // zero on its own, so the snap is also what terminates it. An idle
-        // (never-started) source pays nothing here beyond these comparisons.
-        if !isCapturing,
-           level < 1e-4, bassLevel < 1e-4, midLevel < 1e-4,
-           trebleLevel < 1e-4, onsetLevel < 1e-4 {
-            if level != 0 || bassLevel != 0 || midLevel != 0
-                || trebleLevel != 0 || onsetLevel != 0 {
-                level = 0
-                bassLevel = 0
-                midLevel = 0
-                trebleLevel = 0
-                onsetLevel = 0
-            }
-            lastTickTime = now
-            return
-        }
-
-        let deltaTime = lastTickTime > 0 ? Float(now - lastTickTime) : Float(1.0 / 60.0)
-        lastTickTime = now
-        let dt = max(0.001, min(0.1, deltaTime))
-
-        let targets = core.consumeTargets(now: now) ?? AudioAnalysisCore.Targets()
-
-        let attackFactor = 1.0 - exp(-dt / attackTau)
-        let overallDecayFactor = 1.0 - exp(-dt / overallDecayTau)
-        let bandDecayFactor = 1.0 - exp(-dt / bandDecayTau)
-
-        smooth(&level, target: targets.overall, attack: attackFactor, decay: overallDecayFactor)
-        smooth(&bassLevel, target: targets.bass, attack: attackFactor, decay: bandDecayFactor)
-        smooth(&midLevel, target: targets.mid, attack: attackFactor, decay: bandDecayFactor)
-        smooth(&trebleLevel, target: targets.treble, attack: attackFactor, decay: bandDecayFactor)
-
-        // Onset/"Drop": instant attack (snap to the spike), fast linear decay so
-        // it reads as a discrete hit rather than a sustained level.
-        if targets.onset > onsetLevel {
-            onsetLevel = targets.onset
-        } else {
-            onsetLevel = max(0, onsetLevel - onsetDecaySpeed * dt)
-        }
-    }
-
-    private func smooth(_ current: inout Float, target: Float, attack: Float, decay: Float) {
-        guard target.isFinite else { return }
-        if !current.isFinite { current = 0 }
-        current += (target - current) * (target > current ? attack : decay)
+        envelope.tick(core: core, isCapturing: isCapturing, at: now)
     }
 
     // MARK: - Private Methods
@@ -638,12 +585,7 @@ class AudioAnalyzer {
     }
 
     private func resetLevels() {
-        level = 0
-        bassLevel = 0
-        midLevel = 0
-        trebleLevel = 0
-        onsetLevel = 0
-        lastTickTime = 0
+        envelope.reset()
     }
 }
 

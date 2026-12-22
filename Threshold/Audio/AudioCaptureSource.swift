@@ -21,6 +21,11 @@ protocol AudioCaptureSource: AnyObject {
     var sourceID: AudioSourceID { get }
     var descriptor: AudioSourceDescriptor { get }
     var isActive: Bool { get }
+    /// A hint shown under the source while it is running but something looks
+    /// wrong (for example, capture is live and nothing is arriving).
+    var statusNote: String? { get }
+    /// True while the source is running but has not received any sound yet.
+    var isWaitingForSignal: Bool { get }
 
     func refreshAvailability() async
     func startCapture() async -> Bool
@@ -29,6 +34,11 @@ protocol AudioCaptureSource: AnyObject {
     /// targets. Called once per `AudioHub.updateFrame()` tick.
     func advanceFrame(at timestamp: TimeInterval)
     func featureContribution(at timestamp: TimeInterval) -> AudioSourceContribution?
+}
+
+extension AudioCaptureSource {
+    var statusNote: String? { nil }
+    var isWaitingForSignal: Bool { false }
 }
 
 @MainActor

@@ -5,11 +5,12 @@ import MediaPlayer
 import UIKit
 #endif
 
-/// Four-page welcome flow:
+/// Five-page welcome flow:
 ///   0. Welcome (what Threshold is, what the app does)
 ///   1. Safety (photosensitive-epilepsy warning, must acknowledge)
 ///   2. Controls (movement + gestures on visionOS; navigation + creation elsewhere)
-///   3. Setup (storage, audio connections, and anonymous analytics)
+///   3. Audio sources (one card per source; each asks for its permission on tap)
+///   4. Setup (storage and anonymous analytics)
 ///
 /// Each page uses one centered reading column and scrolls independently;
 /// a shared footer pins Back/Next and the page indicator to the bottom so
@@ -35,7 +36,7 @@ struct FirstLaunchWindowView: View {
     @State private var microphoneStartsAtLaunch = AudioInputLaunchPreference.microphoneStartsAtLaunch()
     @State private var activeFormatPopover: String?
 
-    private let pageCount = 4
+    private let pageCount = 5
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,6 +46,7 @@ struct FirstLaunchWindowView: View {
                     case 0: welcomePage
                     case 1: safetyPage
                     case 2: controlsPage
+                    case 3: FirstLaunchAudioSourcesPage(microphoneStartsAtLaunch: $microphoneStartsAtLaunch)
                     default: storagePage
                     }
                 }
@@ -151,6 +153,7 @@ struct FirstLaunchWindowView: View {
         case 0: String(localized: "Overview")
         case 1: String(localized: "Safety")
         case 2: String(localized: "Controls")
+        case 3: String(localized: "Audio")
         default: String(localized: "Setup")
         }
     }
@@ -222,13 +225,13 @@ struct FirstLaunchWindowView: View {
         FirstLaunchWelcomePage()
     }
 
-    // MARK: - Page 3: Storage + Audio + Analytics
+    // MARK: - Page 4: Storage + Analytics
 
     private var storagePage: some View {
         OnboardingPageShell(
             icon: "externaldrive.badge.icloud",
             title: "Finish setup",
-            subtitle: "Choose storage, live audio, and anonymous analytics preferences in one place.",
+            subtitle: "Choose where your scenes are stored and whether to share anonymous analytics.",
             accent: .cyan
         ) {
             VStack(alignment: .leading, spacing: 10) {
@@ -238,7 +241,7 @@ struct FirstLaunchWindowView: View {
             }
         } detail: {
             VStack(alignment: .leading, spacing: 12) {
-                Label("Launch preferences", systemImage: "switch.2")
+                Label("Storage and privacy", systemImage: "switch.2")
                     .font(.headline)
 
                 Text("Storage can be changed later and both locations are merged. A local safety backup is always kept.")
@@ -247,40 +250,6 @@ struct FirstLaunchWindowView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 Divider()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        Image(systemName: microphoneStartsAtLaunch ? "mic.fill" : "mic")
-                            .font(.title3)
-                            .foregroundStyle(microphoneStartsAtLaunch ? .cyan : .secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Live audio input")
-                                .font(.headline)
-                            Text("Optional microphone input for audio-reactive visuals.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Toggle("Start microphone at launch", isOn: $microphoneStartsAtLaunch)
-                        .tint(.cyan)
-                        .help("Automatically start microphone input when Threshold opens.")
-
-                    Text(microphoneStartsAtLaunch
-                         ? "When you tap Start, Threshold will request microphone access if needed. You can turn this off anytime in the Music controls."
-                         : "Explore, edit, save, and export scenes without microphone access. Enable this only if you want microphone-reactive visuals.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Divider()
-
-                #if os(iOS)
-                OnboardingAppleMusicConnection(manager: appModel.appleMusicManager)
-
-                Divider()
-                #endif
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 10) {
@@ -655,10 +624,14 @@ struct FirstLaunchWindowView: View {
             microphoneStartsAtLaunch,
             forKey: AudioInputLaunchPreference.microphoneStartsAtLaunchDefaultsKey
         )
-        if microphoneStartsAtLaunch {
+        let anotherSourceIsLive = appModel.audioHub.sourceDescriptors.contains {
+            $0.kind == .capture && $0.isActive
+        }
+        if microphoneStartsAtLaunch, !anotherSourceIsLive {
             // The normal launch hook has already run by the time first-launch
             // onboarding completes, so begin capture now as well as persisting
-            // the preference for subsequent launches.
+            // the preference for subsequent launches. A source the user just
+            // turned on in the Audio page (system audio) is left running.
             Task { @MainActor in
                 _ = await appModel.audioHub.start(.microphone)
             }
@@ -833,72 +806,6 @@ private struct OnboardingTutorialVideoView: View {
     }
 }
 
-#if os(iOS)
-private struct OnboardingAppleMusicConnection: View {
-    let manager: AppleMusicManager
-    @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Apple Music", systemImage: "apple.logo")
-                .font(.headline)
-                .foregroundStyle(.pink)
-
-            Text("Connect your library to choose songs and playlists in the Music controls.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            switch AppleMusicServiceAdapter(manager: manager).connectionStatus {
-            case .connected:
-                Label("Connected", systemImage: "checkmark.circle.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(.green)
-            case .connecting:
-                ProgressView("Connecting to Apple Music…")
-                    .font(.caption)
-            case .disconnected:
-                connectButton
-            case .error(let message):
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if manager.authorizationStatus == .denied {
-                    Button("Open Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            openURL(url)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                } else if manager.authorizationStatus != .restricted {
-                    connectButton
-                }
-            }
-
-            Text("Optional. You can also connect later in the Music controls.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .onAppear { manager.refreshAuthorizationStatus() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                manager.refreshAuthorizationStatus()
-            }
-        }
-    }
-
-    private var connectButton: some View {
-        Button("Connect to Apple Music") {
-            manager.requestAuthorization()
-        }
-        .buttonStyle(.bordered)
-        .tint(.pink)
-    }
-}
-#endif
 
 @MainActor
 private final class OnboardingTutorialVideoController: ObservableObject {

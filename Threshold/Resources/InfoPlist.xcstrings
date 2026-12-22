@@ -75,6 +75,24 @@
         }
       }
     },
+    "NSAudioCaptureUsageDescription" : {
+      "comment" : "Permission prompt for system audio capture (macOS)",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Threshold listens to the audio playing on this Mac so the visuals can react to it. Nothing is recorded or saved."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Threshold écoute le son joué sur ce Mac pour que les visuels y réagissent. Rien n’est enregistré ni conservé."
+          }
+        }
+      }
+    },
     "NSMicrophoneUsageDescription" : {
       "comment" : "Permission prompt for microphone access",
       "extractionState" : "extracted_with_value",
