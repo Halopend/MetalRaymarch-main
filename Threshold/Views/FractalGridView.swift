@@ -120,7 +120,7 @@ struct FractalGridView: View {
     /// Scene that receives the tag created from a card's Tags ▸ New Tag… item.
     @State private var newTagTarget: SceneTagTarget?
     @SceneStorage("FractalGridView.libraryKind") private var storedLibraryKindRaw = LibraryItemKind.scene.rawValue
-    /// Held here so toggling Settings ▸ Display re-renders every browse tab
+    /// Held here so toggling Settings ▸ Advanced re-renders every browse tab
     /// live: `sceneCatalogPresets` re-filters with the current opt-in.
     @AppStorage(MixedRealitySceneCatalogSettings.defaultsKey)
     private var includesMixedRealityScenes = false
@@ -1699,7 +1699,7 @@ struct StaticSceneSettingsView: View {
                     // the catalog until the Settings → Display opt-in.
 #if !os(visionOS)
                     if preset.mixedModeScene == true {
-                        Text("Mixed scenes are authored for Vision Pro and stay hidden from this library unless \"Vision Pro Mixed Scenes\" is enabled in Settings ▸ Display.")
+                        Text("Mixed scenes are authored for Vision Pro and stay hidden from this library unless \"Vision Pro Mixed Scenes\" is enabled in Settings ▸ Advanced.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

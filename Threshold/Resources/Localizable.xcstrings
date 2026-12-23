@@ -5785,13 +5785,13 @@
         }
       }
     },
-    "Choose the panel background, control alignment, text size, and touch feedback." : {
+    "Choose the panel background, control alignment, scene list layout, and text size." : {
       "extractionState" : "manual",
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choisissez l’arrière-plan du panneau, l’alignement des commandes, la taille du texte et la rétroaction tactile."
+            "value" : "Choisissez l’arrière-plan du panneau, l’alignement des commandes, la disposition de la liste des scènes et la taille du texte."
           }
         }
       }
@@ -15655,12 +15655,12 @@
         }
       }
     },
-    "Mixed scenes are authored for Vision Pro and stay hidden from this library unless \"Vision Pro Mixed Scenes\" is enabled in Settings ▸ Display." : {
+    "Mixed scenes are authored for Vision Pro and stay hidden from this library unless \"Vision Pro Mixed Scenes\" is enabled in Settings ▸ Advanced." : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les scènes mixtes sont conçues pour Vision Pro et restent masquées dans cette bibliothèque à moins que « Scènes mixtes Vision Pro » soit activé dans Réglages ▸ Affichage."
+            "value" : "Les scènes mixtes sont conçues pour Vision Pro et restent masquées dans cette bibliothèque à moins que « Scènes mixtes Vision Pro » soit activé dans Réglages ▸ Avancé."
           }
         }
       }
@@ -17760,13 +17760,13 @@
         }
       }
     },
-    "Open render diagnostics, advanced acceleration, and benchmark tools." : {
+    "Open touch indicators, Vision Pro mixed scenes, render diagnostics, and benchmark tools." : {
       "extractionState" : "manual",
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrez les diagnostics de rendu, l’accélération avancée et les outils d’évaluation."
+            "value" : "Ouvrez les indicateurs tactiles, les scènes mixtes Vision Pro, les diagnostics de rendu et les outils d’évaluation."
           }
         }
       }

@@ -363,12 +363,6 @@ extension ContentView {
             sliderWindowFadeSection
 #endif
 
-            // Touch indicators — only meaningful where fingers touch the
-            // render view directly.
-#if os(iOS)
-            touchIndicatorsSection
-#endif
-
 #if os(iOS) || os(macOS)
             radialMenuBetaSection
 #endif
@@ -377,13 +371,6 @@ extension ContentView {
             macLauncherSection
             sceneNavigationFeedbackSection
             macPerformanceDisplaySection
-#endif
-
-            // Mixed-reality scenes are authored for Vision Pro Mixed
-            // immersion. visionOS composites them over passthrough, so the
-            // opt-in is only meaningful on flat-display hosts.
-#if !os(visionOS)
-            mixedRealityScenesSection
 #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1078,6 +1065,19 @@ extension ContentView {
     private func settingsAdvancedContent(wide: Bool) -> some View {
         @Bindable var appModel = appModel
         return settingsSections(wide: wide, spacing: 16) {
+            // Touch indicators — only meaningful where fingers touch the
+            // render view directly.
+#if os(iOS)
+            touchIndicatorsSection
+#endif
+
+            // Mixed-reality scenes are authored for Vision Pro Mixed
+            // immersion. visionOS composites them over passthrough, so the
+            // opt-in is only meaningful on flat-display hosts.
+#if !os(visionOS)
+            mixedRealityScenesSection
+#endif
+
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label("Hidden Built-in Scenes", systemImage: "eye.slash")

@@ -267,8 +267,8 @@ struct ControlFinderDestination: Identifiable {
         // Settings
         settingsDestination(
             .display,
-            description: String(localized: "Choose the panel background, control alignment, text size, and touch feedback."),
-            keywords: ["appearance", "panel background", "background color", "background colour", "theme", "handedness", "control alignment", "left", "right", "side", "text size", "touch indicators", "launcher", "custom scenes", "panel transparency", "scene list", "compact", "expanded"]
+            description: String(localized: "Choose the panel background, control alignment, scene list layout, and text size."),
+            keywords: ["appearance", "panel background", "background color", "background colour", "theme", "handedness", "control alignment", "left", "right", "side", "text size", "launcher", "panel transparency", "scene list", "compact", "expanded"]
         ),
         settingsDestination(
             .sharing,
@@ -282,8 +282,8 @@ struct ControlFinderDestination: Identifiable {
         ),
         settingsDestination(
             .advanced,
-            description: String(localized: "Open render diagnostics, advanced acceleration, and benchmark tools."),
-            keywords: ["developer", "diagnostics", "raymarcher", "benchmark", "foveation", "smart advance", "advanced"]
+            description: String(localized: "Open touch indicators, Vision Pro mixed scenes, render diagnostics, and benchmark tools."),
+            keywords: ["developer", "diagnostics", "raymarcher", "benchmark", "foveation", "advanced", "touch indicators", "touch feedback", "mixed scenes", "mixed reality", "custom scenes"]
         ),
         ControlFinderDestination(
             title: "Gesture Controls",

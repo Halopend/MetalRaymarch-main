@@ -77,7 +77,7 @@ struct ContentView: View {
     @AppStorage("ContentView.showFPSInHUD") var showFPSInHUD: Bool = false
     @AppStorage("ContentView.showFrameGapsInHUD") var showFrameGapsInHUD = false
     /// Vision Pro Mixed-reality scenes are hidden from the scene catalog on
-    /// flat-display hosts unless the user opts in (Settings ▸ Display). Held
+    /// flat-display hosts unless the user opts in (Settings ▸ Advanced). Held
     /// here so flipping the toggle re-renders the navigation rail and scene
     /// browser live; the same key drives `MixedRealitySceneCatalogSettings`.
     @AppStorage(MixedRealitySceneCatalogSettings.defaultsKey)

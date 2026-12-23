@@ -112,6 +112,15 @@ struct ControlFinderDestinationTests {
         }
     }
 
+    @Test("Touch indicators and mixed scenes are found on the Advanced settings page")
+    func movedSettings() {
+        for term in ["touch indicators", "mixed scenes"] {
+            let results = ControlFinderDestination.results(matching: term, on: .iPadOS)
+            #expect(results.contains { $0.target == .route(.settings(.advanced)) })
+            #expect(!results.contains { $0.target == .route(.settings(.display)) })
+        }
+    }
+
     @Test("Search uses titles, descriptions, paths, and synonyms")
     func keywordSearch() {
         for term in ["infinite zoom", "recursive zoom", "spiral repeat", "scale repeat"] {
