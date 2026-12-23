@@ -80,6 +80,7 @@ struct FractalGridView: View {
     #if os(macOS)
     @State private var isHoldingSceneEditorAdjustment = false
     @State private var isHoldingSceneDeletionAdjustment = false
+    @State private var isHoldingTagPopoverAdjustment = false
     #endif
     let animationManager: AnimationManager?
     let presetManager: PresetManager?
@@ -109,16 +110,16 @@ struct FractalGridView: View {
     @AppStorage(SceneTagging.sidebarTagsDefaultsKey) private var sidebarTagsRaw = ""
     /// Observed so deleting a built-in tag re-renders the strip.
     @AppStorage(SceneTagging.deletedBuiltInTagsDefaultsKey) private var deletedBuiltInTagsRaw = ""
-    /// Tag awaiting confirmation from the tag strip's Delete Tag… item.
+    /// Tag awaiting confirmation from the tag popover's delete button.
     @State private var pendingTagDeletion: String?
     /// Sidebar tag row when no outer selection binding drives the grid.
     @SceneStorage("FractalGridView.sidebarTag") private var storedSidebarTag: String?
     @State private var isNewTagPromptPresented = false
     @State private var newTagName = ""
-    /// Visible width of the tag area, so the tags wrap at it.
-    @State private var tagAreaWidth: CGFloat = 0
-    /// Scene that receives the tag created from a card's Tags ▸ New Tag… item;
-    /// nil when the prompt came from the filter bar (the tag only gets selected).
+    @State private var isTagPopoverPresented = false
+    /// Text of the tag popover's New Tag field.
+    @State private var newTagDraft = ""
+    /// Scene that receives the tag created from a card's Tags ▸ New Tag… item.
     @State private var newTagTarget: SceneTagTarget?
     @SceneStorage("FractalGridView.libraryKind") private var storedLibraryKindRaw = LibraryItemKind.scene.rawValue
     /// Held here so toggling Settings ▸ Display re-renders every browse tab
@@ -243,7 +244,10 @@ struct FractalGridView: View {
     var body: some View {
         let pass = libraryPass
         VStack(spacing: 10) {
-            tagFilterBar(pass)
+            if showsLibraryScopeMenu, currentKind == .scene || currentKind == .animation {
+                libraryScopeMenuButton(catalog: pass.catalog)
+                    .padding(.horizontal, usesListLayout ? 8 : 12)
+            }
 
             ScrollView(.vertical, showsIndicators: true) {
                 LazyVStack(alignment: .leading, spacing: usesListLayout ? 10 : (usesCompactCards ? 12 : 18)) {
@@ -262,6 +266,16 @@ struct FractalGridView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(.bottom, 8)
+        .alert("New Tag", isPresented: $isNewTagPromptPresented) {
+            TextField("Tag name", text: $newTagName)
+            Button("Add") {
+                guard let newTagTarget, let tag = SceneTagging.registerCustomTag(newTagName) else { return }
+                setTag(tag, enabled: true, on: newTagTarget)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The new tag is added to this scene.")
+        }
         .onAppear {
             dropFiltersThatHideEverything()
             presetManager?.refreshBundledPresets()
@@ -294,6 +308,9 @@ struct FractalGridView: View {
             releaseSceneEditorAdjustment()
             releaseSceneShareAdjustment()
             finishSceneDeletion()
+            #if os(macOS)
+            releaseTagPopoverAdjustment()
+            #endif
         }
         .sheet(item: $selectedStaticSceneForEdit, onDismiss: releaseSceneEditorAdjustment) { preset in
             if let presetManager {
@@ -347,9 +364,9 @@ struct FractalGridView: View {
 
         VStack(alignment: .leading, spacing: 10) {
             browserHeader(
+                pass: pass,
                 title: libraryScopeLabel(pass),
                 systemImage: selectedCategoryPath == nil ? "square.grid.2x2" : "folder",
-                description: String(localized: "Scenes stored in this folder and its subfolders."),
                 current: currentSceneSelectionLabel(
                     selection: activeSelection,
                     visibleAnimationScenes: [],
@@ -477,9 +494,9 @@ struct FractalGridView: View {
 
         VStack(alignment: .leading, spacing: 10) {
             browserHeader(
+                pass: pass,
                 title: libraryScopeLabel(pass),
                 systemImage: AppIcons.sparklesRectangleStack,
-                description: String(localized: "Keyframed motion studies in this folder and its subfolders."),
                 current: currentSceneSelectionLabel(
                     selection: activeSelection,
                     visibleAnimationScenes: animatedScenes,
@@ -912,126 +929,183 @@ struct FractalGridView: View {
         return pass.sidebarSection.rows.first?.title ?? String(localized: "All \(currentKind.displayName)")
     }
 
-    @ViewBuilder
-    private func tagFilterBar(_ pass: LibraryPass) -> some View {
-        if currentKind == .scene || currentKind == .animation {
-            VStack(alignment: .leading, spacing: 8) {
-                if showsLibraryScopeMenu {
-                    libraryScopeMenuButton(catalog: pass.catalog)
-                }
-
-                tagFilterStrip(tags: pass.availableTags)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.06)))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Filter the selected folder")
-            .alert("New Tag", isPresented: $isNewTagPromptPresented) {
-                TextField("Tag name", text: $newTagName)
-                Button("Add") {
-                    guard let tag = SceneTagging.registerCustomTag(newTagName) else { return }
-                    if let newTagTarget {
-                        setTag(tag, enabled: true, on: newTagTarget)
-                    } else {
-                        selectedTag = tag
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(newTagTarget == nil
-                     ? "Then tag scenes from a scene's context menu: Tags."
-                     : "The new tag is added to this scene.")
-            }
-            .confirmationDialog(
-                "Delete Tag?",
-                isPresented: Binding(
-                    get: { pendingTagDeletion != nil },
-                    set: { if !$0 { pendingTagDeletion = nil } }
-                ),
-                presenting: pendingTagDeletion
-            ) { tag in
-                Button("Delete \u{201C}\(SceneTagging.displayName(tag))\u{201D}", role: .destructive) {
-                    deleteTag(tag)
-                    pendingTagDeletion = nil
-                }
-                Button("Cancel", role: .cancel) { pendingTagDeletion = nil }
-            } message: { tag in
-                let count = itemCount(taggedWith: tag)
-                let tagName = SceneTagging.displayName(tag)
-                Text(count == 0
-                     ? String(localized: "\(tagName) isn't on any scenes. It will be removed from your tags.")
-                     : String(localized: "\(tagName) will be removed from \(count) scenes. The scenes themselves are kept."))
-            }
+    /// Opens the tag popover; tinted while a tag filters the library.
+    private func tagButton(_ pass: LibraryPass) -> some View {
+        let active = selectedTag ?? effectiveLibrarySelection.wrappedValue.sidebarTag
+        return Button {
+            isTagPopoverPresented = true
+        } label: {
+            Image(systemName: active == nil ? "tag" : "tag.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(active == nil ? Color.secondary : Color.white)
+                .frame(width: 36, height: 32)
+                .background(Capsule().fill(active == nil ? Color.secondary.opacity(0.15) : Color.accentColor))
+                .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
+        .help("Filter by tag and manage tags")
+        .accessibilityLabel("Tags")
+        .accessibilityValue(active.map { Text(verbatim: SceneTagging.displayName($0)) } ?? Text("All"))
+        .popover(isPresented: $isTagPopoverPresented) {
+            tagPopover(pass)
+                .presentationCompactAdaptation(.popover)
+        }
+        #if os(macOS)
+        // Keeps the auto-hiding panel open under the popover.
+        .onChange(of: isTagPopoverPresented) { _, isPresented in
+            if isPresented { holdForTagPopover() } else { releaseTagPopoverAdjustment() }
+        }
+        #endif
     }
 
-    /// Tags wrap onto at most two rows, scrolling sideways only if two rows
-    /// can't hold them.
-    private func tagFilterStrip(tags: [String]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            TwoRowWrapLayout(wrapWidth: tagAreaWidth, spacing: 6, rowSpacing: 6) {
-                Label("Tags", systemImage: "tag.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                Button {
-                    selectedTag = nil
-                } label: {
-                    Text("All")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(selectedTag == nil ? Color.white : Color.secondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule().fill(selectedTag == nil ? Color.accentColor : Color.secondary.opacity(0.12))
-                        )
-                }
-                .buttonStyle(.plain)
-
-                ForEach(tags, id: \.self) { tag in
-                    Button {
-                        selectedTag = tag
-                    } label: {
-                        SceneTagPill(
-                            tag: tag,
-                            isSelected: selectedTag?.caseInsensitiveCompare(tag) == .orderedSame
-                        )
+    /// Every tag, to filter by, pin to the menu or delete, and a field to add one.
+    private func tagPopover(_ pass: LibraryPass) -> some View {
+        let pinned = SceneTagging.decodeSidebarTags(sidebarTagsRaw)
+        let tags = (pass.availableTags + pinned)
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let sidebarTag = effectiveLibrarySelection.wrappedValue.sidebarTag
+        return VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    tagPopoverRow(title: Text("All"), isSelected: selectedTag == nil && sidebarTag == nil) {
+                        selectedTag = nil
+                        if sidebarTag != nil { effectiveLibrarySelection.wrappedValue = .all(currentKind) }
                     }
-                    .buttonStyle(.plain)
-                    // Long-hold, or right-click, manages the tag.
-                    .contextMenu {
-                        Button {
-                            pinTagToSidebar(tag)
-                        } label: {
-                            Label("Pin to Menu", systemImage: "pin")
+                    ForEach(tags, id: \.self) { tag in
+                        let isPinned = SceneTagging.contains(pinned, tag: tag)
+                        let isSelected = [selectedTag, sidebarTag].contains {
+                            $0?.caseInsensitiveCompare(tag) == .orderedSame
                         }
-                        Divider()
-                        Button(role: .destructive) {
-                            pendingTagDeletion = tag
-                        } label: {
-                            Label("Delete Tag…", systemImage: "trash")
+                        HStack(spacing: 0) {
+                            tagPopoverRow(title: Text(verbatim: SceneTagging.displayName(tag)), isSelected: isSelected) {
+                                if isPinned {
+                                    selectedTag = nil
+                                    effectiveLibrarySelection.wrappedValue = .tag(currentKind, tag)
+                                } else {
+                                    if sidebarTag != nil { effectiveLibrarySelection.wrappedValue = .all(currentKind) }
+                                    selectedTag = tag
+                                }
+                            }
+                            tagPopoverIcon(isPinned ? "pin.fill" : "pin",
+                                           label: isPinned ? "Remove from Menu" : "Pin to Menu",
+                                           tint: isPinned ? .accentColor : .secondary) {
+                                if isPinned { removeTagFromSidebar(tag) } else { pinTagToSidebar(tag) }
+                            }
+                            tagPopoverIcon("trash", label: "Delete Tag…", tint: .secondary) {
+                                pendingTagDeletion = tag
+                            }
                         }
                     }
                 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(CGFloat(tags.count + 1) * Self.tagRowHeight, 300))
+            .padding(.horizontal, 8)
 
-                Button {
-                    promptForNewTag(target: nil)
-                } label: {
-                    Label("New Tag", systemImage: "plus")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(Capsule().strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1))
+            // A capsule, so its ends follow the popover's rounded corners.
+            HStack(spacing: 0) {
+                TextField("New Tag", text: $newTagDraft)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                    .onSubmit(addTagFromPopover)
+                Button(action: addTagFromPopover) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title3)
+                        .frame(width: 42, height: Self.tagRowHeight)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Create a new tag")
+                .foregroundStyle(.tint)
+                .disabled(SceneTagging.normalized(newTagDraft) == nil)
+                .accessibilityLabel("Add")
             }
+            .padding(.leading, 16)
+            .background(Capsule().fill(Color.secondary.opacity(0.15)))
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tagAreaWidth = $0 }
+        .padding(.vertical, 16)
+        .frame(width: 300)
+        .confirmationDialog(
+            "Delete Tag?",
+            isPresented: Binding(
+                get: { pendingTagDeletion != nil },
+                set: { if !$0 { pendingTagDeletion = nil } }
+            ),
+            presenting: pendingTagDeletion
+        ) { tag in
+            Button("Delete \u{201C}\(SceneTagging.displayName(tag))\u{201D}", role: .destructive) {
+                deleteTag(tag)
+                pendingTagDeletion = nil
+            }
+            Button("Cancel", role: .cancel) { pendingTagDeletion = nil }
+        } message: { tag in
+            let count = itemCount(taggedWith: tag)
+            let tagName = SceneTagging.displayName(tag)
+            Text(count == 0
+                 ? String(localized: "\(tagName) isn't on any scenes. It will be removed from your tags.")
+                 : String(localized: "\(tagName) will be removed from \(count) scenes. The scenes themselves are kept."))
+        }
     }
+
+    private static let tagRowHeight: CGFloat = 44
+
+    /// Filters by one tag, then closes the popover.
+    private func tagPopoverRow(title: Text, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            isTagPopoverPresented = false
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.tint)
+                    .opacity(isSelected ? 1 : 0)
+                    .accessibilityHidden(true)
+                title.font(.callout).lineLimit(1)
+                Spacer(minLength: 4)
+            }
+            .padding(.leading, 16)
+            .frame(maxWidth: .infinity, minHeight: Self.tagRowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func tagPopoverIcon(_ systemImage: String, label: LocalizedStringKey, tint: Color,
+                                action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.callout)
+                .foregroundStyle(tint)
+                .frame(width: 42, height: Self.tagRowHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    /// The new tag joins the list; scenes get it from their own Tags menu.
+    private func addTagFromPopover() {
+        guard SceneTagging.registerCustomTag(newTagDraft) != nil else { return }
+        newTagDraft = ""
+    }
+
+    #if os(macOS)
+    private func holdForTagPopover() {
+        guard !isHoldingTagPopoverAdjustment else { return }
+        isHoldingTagPopoverAdjustment = true
+        appModel.beginMenuAdjustment()
+    }
+
+    private func releaseTagPopoverAdjustment() {
+        guard isHoldingTagPopoverAdjustment else { return }
+        isHoldingTagPopoverAdjustment = false
+        appModel.endMenuAdjustment()
+    }
+    #endif
 
     private func libraryScopeMenuButton(catalog: [FractalPreset]) -> some View {
         Menu {
@@ -1158,59 +1232,27 @@ struct FractalGridView: View {
         return origin + " · " + detail
     }
 
-    /// `showsPendingEdits` puts the "N edited" chip in the header's free
-    /// leading corner (beside the Current pill in the list layout) so it never
-    /// takes a row of its own above the grid.
-    private func browserHeader(title: String, systemImage: String, description: String, current: String, accentColor: Color,
+    /// Title and current scene on the leading side, tags in the trailing corner,
+    /// so the header costs the scene list little height.
+    private func browserHeader(pass: LibraryPass, title: String, systemImage: String, current: String, accentColor: Color,
                                showsPendingEdits: Bool = false) -> some View {
-        // The title block is centred in the full width, so overlaying the
-        // "Current:" pill on top of it only reads correctly while the column is
-        // wide enough that the two never meet. In the iPad inspector they do —
-        // the pill printed straight through the section title. The list layout
-        // therefore stacks them instead of overlaying.
-        let titleBlock = VStack(spacing: 4) {
-            Label(title.localizedDisplay, systemImage: systemImage)
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                // The icon goes before the title is cut short.
+                ViewThatFits(in: .horizontal) {
+                    Label(title.localizedDisplay, systemImage: systemImage)
+                    Text(title.localizedDisplay)
+                }
                 .font(.headline)
-                .lineLimit(1)
-
-            Text(description)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-
-        let currentPill = Text("Current: \(current)")
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(accentColor)
-            .lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(accentColor.opacity(0.12))
-            )
-
-        return Group {
-            if usesListLayout {
-                VStack(spacing: 6) {
-                    titleBlock
-                    HStack(spacing: 6) {
-                        if showsPendingEdits { PendingSceneEditsChip() }
-                        currentPill
-                    }
-                }
-            } else {
-                ZStack(alignment: .top) {
-                    titleBlock
-                    HStack(spacing: 6) {
-                        if showsPendingEdits { PendingSceneEditsChip() }
-                        Spacer(minLength: 0)
-                        currentPill
-                    }
-                }
+                Text("Current: \(current)")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(accentColor)
             }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if showsPendingEdits { PendingSceneEditsChip().fixedSize() }
+            tagButton(pass)
         }
     }
 
@@ -1452,7 +1494,7 @@ struct FractalGridView: View {
         }
     }
 
-    private func promptForNewTag(target: SceneTagTarget?) {
+    private func promptForNewTag(target: SceneTagTarget) {
         newTagName = ""
         newTagTarget = target
         isNewTagPromptPresented = true
@@ -2179,85 +2221,5 @@ struct FractalCustomFormulaCell: View {
         } else {
             cell
         }
-    }
-}
-
-/// Lays its children out in reading order, wrapping at `wrapWidth` onto at most
-/// `maxRows` rows. When the children need more rows than that, each row grows
-/// past `wrapWidth` (to the narrowest width that fits `maxRows`), so a
-/// surrounding horizontal scroll view can reveal the rest.
-private struct TwoRowWrapLayout: Layout {
-    var wrapWidth: CGFloat
-    var maxRows = 2
-    var spacing: CGFloat = 6
-    var rowSpacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        let rows = arrange(sizes)
-        let width = rows.map { rowWidth($0, sizes) }.max() ?? 0
-        let height = rows.map { rowHeight($0, sizes) }.reduce(0, +)
-            + rowSpacing * CGFloat(max(rows.count - 1, 0))
-        return CGSize(width: width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        var y = bounds.minY
-        for row in arrange(sizes) {
-            let height = rowHeight(row, sizes)
-            var x = bounds.minX
-            for index in row {
-                subviews[index].place(
-                    at: CGPoint(x: x, y: y + height / 2),
-                    anchor: .leading,
-                    proposal: ProposedViewSize(sizes[index])
-                )
-                x += sizes[index].width + spacing
-            }
-            y += height + rowSpacing
-        }
-    }
-
-    /// Greedy rows at `wrapWidth`; if that takes more than `maxRows`, the
-    /// narrowest wider limit that fits in `maxRows`.
-    private func arrange(_ sizes: [CGSize]) -> [[Int]] {
-        guard !sizes.isEmpty else { return [] }
-        let rows = greedyRows(sizes, limit: wrapWidth)
-        guard rows.count > maxRows else { return rows }
-        var low = max(wrapWidth, sizes.map(\.width).max() ?? 0)
-        var high = sizes.map(\.width).reduce(0, +) + spacing * CGFloat(sizes.count - 1)
-        while high - low > 1 {
-            let mid = (low + high) / 2
-            if greedyRows(sizes, limit: mid).count > maxRows { low = mid } else { high = mid }
-        }
-        return greedyRows(sizes, limit: high)
-    }
-
-    private func greedyRows(_ sizes: [CGSize], limit: CGFloat) -> [[Int]] {
-        var rows: [[Int]] = []
-        var current: [Int] = []
-        var width: CGFloat = 0
-        for (index, size) in sizes.enumerated() {
-            let needed = current.isEmpty ? size.width : width + spacing + size.width
-            if needed > limit, !current.isEmpty {
-                rows.append(current)
-                current = [index]
-                width = size.width
-            } else {
-                current.append(index)
-                width = needed
-            }
-        }
-        if !current.isEmpty { rows.append(current) }
-        return rows
-    }
-
-    private func rowWidth(_ row: [Int], _ sizes: [CGSize]) -> CGFloat {
-        row.map { sizes[$0].width }.reduce(0, +) + spacing * CGFloat(max(row.count - 1, 0))
-    }
-
-    private func rowHeight(_ row: [Int], _ sizes: [CGSize]) -> CGFloat {
-        row.map { sizes[$0].height }.max() ?? 0
     }
 }
