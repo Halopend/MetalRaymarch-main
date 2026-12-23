@@ -665,7 +665,7 @@ extension ContentView {
     // section (Shape → Transform) as active "SPACE" cards, add-able from its ✚ menu.
     // See `TransformationsSection.sphericalInversionCard` / `sphereProjectionCard`.
 
-    // ── Acceleration panel: the gamut of march speedup techniques ──
+    // ── Advanced page: the gamut of march speedup techniques ──
     // Each control trades a little quality for frame rate in a different way.
     // Bindings write the live RenderSettings (via cache.push) and the UI cache.
     // Defaults reproduce the renderer's prior behavior, so an untouched panel is
@@ -717,7 +717,7 @@ extension ContentView {
           VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Image(systemName: AppIcons.boltFill).foregroundStyle(.cyan)
-                Text("Acceleration").font(.headline)
+                Text("Advanced").font(.headline)
                 Spacer(minLength: 0)
                 ExplanationsToggle(isOn: explained)
             }
@@ -1066,17 +1066,28 @@ extension ContentView {
 
     @ViewBuilder
     var performanceTabContent: some View {
-        performanceTuningContent
+        switch currentRoute {
+        case .quality(.advanced):
+            fractalAccelerationSection
+        case .quality(.metrics):
+            VStack(spacing: 12) {
+                PerformanceMetricsView(cache: cache)
+                #if os(macOS)
+                performanceReportCard
+                #endif
+            }
+        default:
+            performanceTuningContent
+        }
     }
 
-    /// On iPhone the header drops the FPS headline; the live metrics card at
-    /// the end of the page leads with it instead. iPad and Mac keep it in the
-    /// section header.
+    /// On iPhone the Budget header drops the FPS headline, which is on the
+    /// Metrics page. iPad and Mac keep it in the section header.
     private var usesPhonePerformanceOrdering: Bool {
         usesPhoneWorkspaceLayout
     }
 
-    /// Standard Performance-tab card chrome — matches the Acceleration section so
+    /// Standard Performance-tab card chrome — matches the Advanced page so
     /// every Tuning group reads as the same kind of panel.
     @ViewBuilder
     private func perfCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -1127,11 +1138,9 @@ extension ContentView {
     }
     #endif
 
-    /// Every performance control and diagnostic in one place: live metrics, shader
-    /// recompilation, iteration/ray-step budget, render quality, and acceleration.
+    /// The iteration and ray-step budget, and render resolution.
     private var performanceTuningContent: some View {
         // Two masonry columns once the panel is wide enough for two cards;
-        // controls (Budget, Resolution, Acceleration) still come first.
         // Keep the large card trees out of one deeply nested SwiftUI type;
         // runtime metadata decoding otherwise overflows while opening Tuning.
         SettingsMasonryLayout(columns: qualityPageWidth >= 688 ? 2 : 1, spacing: 12, rowSpacing: 12) {
@@ -1147,12 +1156,6 @@ extension ContentView {
                     performanceQualityControls(explained: explained.wrappedValue)
                 }
             })
-            AnyView(fractalAccelerationSection)
-            // The live dashboard leads with its own FPS figure.
-            AnyView(PerformanceMetricsView(cache: cache))
-            #if os(macOS)
-            AnyView(performanceReportCard)
-            #endif
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { qualityPageWidth = $0 }
     }
@@ -1171,8 +1174,8 @@ extension ContentView {
                 Image(systemName: "chart.bar.fill").foregroundStyle(.cyan)
                 Text("Budget").font(.headline)
                 Spacer(minLength: 4)
-                // The live FPS badge rides along when it fits; the metrics
-                // card carries the full readout either way.
+                // The live FPS badge rides along when it fits; the Metrics
+                // page carries the full readout either way.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         budgetGoalPicker

@@ -714,7 +714,7 @@ enum ParameterCatalog {
         // withheld until specialized geometry and hit caches agree.
         staticDescriptor(
             ControlCatalog.coneMarchStrength,
-            route: .quality(.tuning), section: "Acceleration", order: 0,
+            route: .quality(.advanced), section: "Advanced", order: 0,
             ui: { \.quality.coneMarchStrength }, settings: \.coneMarchStrength
         ),
         staticDescriptor(
@@ -918,7 +918,7 @@ enum ParameterCatalog {
     static let bakeStableShaderParameters = ToggleDescriptor(
         controlID: ControlID("toggle.quality.bakeStableShaderParameters"),
         name: "Bake Stable Shader Parameters", icon: "cpu",
-        placement: .presented(route: .quality(.tuning), section: "Acceleration", order: 0,
+        placement: .presented(route: .quality(.advanced), section: "Advanced", order: 0,
                               presentations: [.fullControls, .controlFinder]),
         requiredPlatformCapabilities: [],
         read: { $0.quality.bakeStableShaderParameters },
@@ -963,7 +963,7 @@ enum ParameterCatalog {
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.quality.smartAdvance"), name: "Smart Advance", icon: "bolt",
-            placement: .presented(route: .quality(.tuning), section: "Performance", order: 0, presentations: [.fullControls, .quickToggles, .radial2D, .spatialRadial]),
+            placement: .presented(route: .quality(.advanced), section: "Performance", order: 0, presentations: [.fullControls, .quickToggles, .radial2D, .spatialRadial]),
             requiredPlatformCapabilities: [],
             read: { $0.quality.smartAdvanceEnabled },
             write: { cache, value in cache.quality.smartAdvanceEnabled = value; cache.push(\.smartAdvanceEnabled, value: value) }
@@ -978,7 +978,7 @@ enum ParameterCatalog {
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.quality.coneMarching"), name: "Cone Marching", icon: "triangle",
-            placement: .presented(route: .quality(.tuning), section: "Performance", order: 1, presentations: [.quickToggles, .radial2D, .spatialRadial]),
+            placement: .presented(route: .quality(.advanced), section: "Performance", order: 1, presentations: [.quickToggles, .radial2D, .spatialRadial]),
             requiredPlatformCapabilities: [],
             // Global switch, not scene state: applies to every scene.
             read: { _ in ConeMarchingSwitch.shared.enabled },
@@ -986,7 +986,7 @@ enum ParameterCatalog {
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.quality.selfShadows"), name: "Self-Shadows", icon: "moon",
-            placement: .presented(route: .quality(.tuning), section: "Performance", order: 2, presentations: [.fullControls, .quickToggles, .radial2D, .spatialRadial]),
+            placement: .presented(route: .quality(.advanced), section: "Performance", order: 2, presentations: [.fullControls, .quickToggles, .radial2D, .spatialRadial]),
             requiredPlatformCapabilities: [],
             read: { $0.quality.shadowsEnabled },
             write: { cache, value in cache.quality.shadowsEnabled = value; cache.push(\.shadowsEnabled, value: value) }

@@ -109,7 +109,7 @@ struct NavigationStoreTests {
         ])
     }
 
-    @Test("Detail opens on its sole Tuning section")
+    @Test("Detail opens on Tuning, with Advanced and Metrics beside it")
     func qualityDefaultsToTuning() {
         let (defaults, name) = isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: name) }
@@ -117,7 +117,13 @@ struct NavigationStoreTests {
 
         store.selectRoot(.quality)
         #expect(store.currentRoute == .quality(.tuning))
-        #expect(PerformanceRailSection.allCases == [.tuning])
+        #expect(PerformanceRailSection.allCases == [.tuning, .advanced, .metrics])
+    }
+
+    @Test("Detail sections survive saving", arguments: PerformanceRailSection.allCases)
+    func detailSectionsRoundTrip(section: PerformanceRailSection) throws {
+        let data = try JSONEncoder().encode(AppRoute.quality(section))
+        #expect(try JSONDecoder().decode(AppRoute.self, from: data) == .quality(section))
     }
 
     @Test("Saved Overview sections migrate to Tuning")

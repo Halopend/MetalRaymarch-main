@@ -73,9 +73,20 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
 }
 
 enum PerformanceRailSection: String, CaseIterable, Codable, Hashable, Sendable {
+    /// Iteration and ray-step budget, and resolution.
     case tuning = "Tuning"
+    /// Cone marching and the other march speedups.
+    case advanced = "Advanced"
+    /// The live performance dashboard.
+    case metrics = "Metrics"
 
-    var icon: String { "slider.horizontal.3" }
+    var icon: String {
+        switch self {
+        case .tuning: return "slider.horizontal.3"
+        case .advanced: return AppIcons.boltFill
+        case .metrics: return "waveform.path.ecg"
+        }
+    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -83,6 +94,10 @@ enum PerformanceRailSection: String, CaseIterable, Codable, Hashable, Sendable {
         switch value {
         case Self.tuning.rawValue, "Overview":
             self = .tuning
+        case Self.advanced.rawValue:
+            self = .advanced
+        case Self.metrics.rawValue:
+            self = .metrics
         default:
             throw DecodingError.dataCorruptedError(
                 in: container,

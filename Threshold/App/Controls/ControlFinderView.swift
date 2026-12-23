@@ -211,8 +211,18 @@ struct ControlFinderDestination: Identifiable {
         // Performance
         destination(
             PerformanceRailSection.tuning,
-            description: String(localized: "Inspect live metrics and balance renderer mode, iteration budget, resolution, and acceleration."),
-            keywords: ["quality", "performance", "metrics", "fps", "gpu", "hitch", "diagnostics", "benchmark", "renderer", "iterations", "ray steps", "metalfx", "adaptive compute", "speed"]
+            description: String(localized: "Balance renderer mode, iteration budget, and resolution."),
+            keywords: ["quality", "performance", "renderer", "iterations", "ray steps", "resolution", "metalfx", "adaptive compute", "speed"]
+        ),
+        destination(
+            PerformanceRailSection.advanced,
+            description: String(localized: "Trade a little quality for frame rate with cone marching and other speedups."),
+            keywords: ["acceleration", "performance", "speed", "cone marching", "smart advance", "self-shadows", "bake parameters"]
+        ),
+        destination(
+            PerformanceRailSection.metrics,
+            description: String(localized: "Inspect live frame rate, GPU time, and renderer diagnostics."),
+            keywords: ["performance", "metrics", "fps", "gpu", "hitch", "diagnostics", "benchmark", "recompile shaders"]
         ),
 
         // Input

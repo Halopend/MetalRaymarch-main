@@ -1120,10 +1120,10 @@ extension ContentView {
             .settingsCard()
 
             // Raymarcher acceleration controls were removed from here: they
-            // duplicated Performance → Acceleration through a second binding
+            // duplicated Detail → Advanced through a second binding
             // mechanism (direct RenderSettings writes that bypassed the UI
-            // cache), so the two surfaces could disagree. Performance →
-            // Acceleration is the single home for march knobs.
+            // cache), so the two surfaces could disagree. Detail →
+            // Advanced is the single home for march knobs.
 
             VStack(alignment: .leading, spacing: 8) {
                 RenderDiagnosticsView()
