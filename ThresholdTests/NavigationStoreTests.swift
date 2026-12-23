@@ -77,7 +77,7 @@ struct NavigationStoreTests {
         }
     }
 
-    @Test("Infinite Zoom opens the same View page as the Bounding workspace")
+    @Test("Infinite Zoom opens the Motion page of the View workspace")
     func infiniteZoomRoute() throws {
         for profile in PlatformProfile.all {
             let hierarchy = NavigationHierarchy.application(availability: .resolve(
@@ -90,7 +90,7 @@ struct NavigationStoreTests {
             defer { defaults.removePersistentDomain(forName: name) }
             let store = NavigationStore(profile: profile, defaults: defaults)
             _ = destination.activate(in: store)
-            #expect(store.currentRoute == .shape(.space))
+            #expect(store.currentRoute == .look(.motion))
             #expect(store.currentRoute.workspaceRoot == .bounding)
         }
     }

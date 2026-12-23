@@ -9,7 +9,7 @@ extension ContentView {
     }
 }
 
-/// The same scene controls are available from Bounding → View and the
+/// The same scene controls are available from View → Motion and the
 /// animation library. A repeat is part of the scene, independent of playback.
 struct InfiniteZoomControls: View {
     let cache: ControlStateStore

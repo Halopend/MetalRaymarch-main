@@ -193,8 +193,6 @@ struct NavigationHierarchy: Sendable {
             lookLeaf(.mapping),
             lookLeaf(.atmosphere),
             lookLeaf(.grading),
-            lookLeaf(.motion, systemImage: "arrow.triangle.2.circlepath"),
-            lookLeaf(.transition),
         ]
         let music = availability.musicSections.map { section in
             leaf(
@@ -203,8 +201,10 @@ struct NavigationHierarchy: Sendable {
                 route: .input(section)
             )
         }
-        // Bounding then View (camera movement and rotation): where the
-        // fractal sits, and how you look at it.
+        // The View tab: Bounding (where the fractal sits), View (camera
+        // movement and rotation), Motion (how the view moves by itself) and
+        // Transition (how one scene gives way to the next). The last two keep
+        // their `.look` routes so saved state still resolves.
         var bounding: [Node] = []
         if availability.shapeSections.contains(.bounding) {
             bounding.append(leaf(
@@ -220,6 +220,8 @@ struct NavigationHierarchy: Sendable {
                 route: .shape(.space)
             ))
         }
+        bounding.append(lookLeaf(.motion, systemImage: "arrow.triangle.2.circlepath"))
+        bounding.append(lookLeaf(.transition))
         let performance = PerformanceRailSection.allCases.map { section in
             leaf(
                 title: section.rawValue,

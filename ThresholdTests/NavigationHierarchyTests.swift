@@ -32,7 +32,7 @@ struct NavigationHierarchyTests {
             NavigationHierarchy.rootID(for: .quality)
         ])
         #expect(hierarchy.workspaceRoots.map(\.title) == [
-            "Explore", "Input", "Shape", "Bounding", "Look", "Detail"
+            "Explore", "Input", "Shape", "View", "Style", "Detail"
         ])
     }
 
@@ -52,11 +52,17 @@ struct NavigationHierarchyTests {
             "shape.\(ShapeRailSection.formula.rawValue)",
             "shape.\(ShapeRailSection.hands.rawValue)"
         ])
-        // Bounding is its own top-level category, with View beside it.
+        // The View tab holds Bounding, View, and Motion and Transition, which moved from Style.
         #expect(hierarchy.children(ofWorkspace: .bounding).map(\.id) == [
             "shape.\(ShapeRailSection.bounding.rawValue)",
-            "shape.\(ShapeRailSection.space.rawValue)"
+            "shape.\(ShapeRailSection.space.rawValue)",
+            "look.\(VisualizationsRailSection.motion.rawValue)",
+            "look.\(VisualizationsRailSection.transition.rawValue)"
         ])
+        for section in [VisualizationsRailSection.motion, .transition] {
+            #expect(AppRoute.look(section).workspaceRoot == .bounding)
+            #expect(!hierarchy.children(ofWorkspace: .look).contains { $0.target == .route(.look(section)) })
+        }
         #expect(hierarchy.children(ofWorkspace: .input).map(\.id) == [
             "input.\(MusicRailSection.playback.rawValue)",
             "input.\(MusicRailSection.songs.rawValue)"
@@ -79,7 +85,7 @@ struct NavigationHierarchyTests {
         #expect(hierarchy.children(ofWorkspace: .shape).contains { $0.target == .route(.shape(.transformations)) })
     }
 
-    @Test("iPad Input menu presents Parameters, Reactivity, Sources; View is under Bounding")
+    @Test("iPad Input menu presents Parameters, Reactivity, Sources; the View tab ends with View, Motion and Transition")
     func iPadInputOrder() {
         let availability = NavigationAvailability.resolve(
             profile: .iPadOS,
@@ -98,7 +104,7 @@ struct NavigationHierarchyTests {
         ])
         let bounding = NavigationHierarchy.application(availability: availability)
             .children(ofWorkspace: .bounding)
-        #expect(bounding.map(\.target).last == .route(.shape(.space)))
+        #expect(bounding.map(\.target).suffix(3) == [.route(.shape(.space)), .route(.look(.motion)), .route(.look(.transition))])
         #expect(AppRoute.shape(.space).workspaceRoot == .bounding)
     }
 

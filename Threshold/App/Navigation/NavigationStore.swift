@@ -14,8 +14,10 @@ enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
         case .explore: return String(localized: "Explore")
         case .input: return String(localized: "Input")
         case .shape: return String(localized: "Shape")
-        case .bounding: return String(localized: "Bounding")
-        case .look: return String(localized: "Look")
+        // The case keeps its name for saved state; the tab is called View.
+        case .bounding: return String(localized: "View")
+        // Likewise: the tab is called Style.
+        case .look: return String(localized: "Style")
         case .quality: return String(localized: "Detail")
         }
     }
@@ -25,7 +27,7 @@ enum WorkspaceRoot: String, CaseIterable, Codable, Hashable, Sendable {
         case .explore: return "sparkles.rectangle.stack"
         case .input: return "waveform"
         case .shape: return "cube.transparent"
-        case .bounding: return "circle.dashed"
+        case .bounding: return "eye"
         case .look: return "paintbrush.pointed.fill"
         case .quality: return "speedometer"
         }
@@ -62,6 +64,7 @@ enum AppRoute: Codable, Hashable, Sendable {
         // Route values are kept for saved state; only their top-bar home moved.
         case .shape(.bounding): return .bounding
         case .shape(.space): return .bounding
+        case .look(.motion), .look(.transition): return .bounding
         case .shape: return .shape
         case .look: return .look
         case .quality: return .quality

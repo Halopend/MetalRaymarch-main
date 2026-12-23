@@ -14,7 +14,7 @@ import SwiftUI
 enum ControlFinderCategory: String, CaseIterable, Identifiable, Sendable {
     case explore = "Explore"
     case shape = "Shape"
-    case look = "Look"
+    case look = "Style"
     case quality = "Detail"
     case input = "Input"
     case settings = "Settings"
@@ -131,11 +131,11 @@ struct ControlFinderDestination: Identifiable {
             id: "view.infiniteZoom",
             title: "Infinite Zoom",
             category: .shape,
-            pathComponents: [WorkspaceRoot.bounding.displayName, ShapeRailSection.space.title, "Infinite Zoom"],
+            pathComponents: [WorkspaceRoot.bounding.displayName, VisualizationsRailSection.motion.title, "Infinite Zoom"],
             description: String(localized: "Start a recursive zoom, reverse direction, or adjust the speed of a camera zoom."),
             icon: "infinity",
             searchKeywords: ["loop", "scale repeat", "spiral repeat", "recursive", "automatic", "auto zoom"],
-            target: .route(.shape(.space))
+            target: .route(.look(.motion))
         ),
         destination(
             ShapeRailSection.transformations,
@@ -463,7 +463,7 @@ struct ControlFinderDestination: Identifiable {
         ControlFinderDestination(
             title: section.title,
             category: .look,
-            pathComponents: [WorkspaceRoot.look.displayName, section.title],
+            pathComponents: [(AppRoute.look(section).workspaceRoot ?? .look).displayName, section.title],
             description: description,
             icon: section.icon,
             searchKeywords: keywords,

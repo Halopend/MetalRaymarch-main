@@ -89,7 +89,7 @@ struct ControlFinderDestinationTests {
         #expect(iPadOptedIn.count == iPad.count)
     }
 
-    @Test("Lighting controls open Look › Colour › Lighting while image filters stay in Post Processing")
+    @Test("Lighting controls open Style › Colour › Lighting while image filters stay in Post Processing")
     func lightingControlRoutes() throws {
         let lighting = [
             ControlCatalog.colorSchemeContrast, ControlCatalog.colorSchemeGamma, ControlCatalog.colorSchemeCurve,
@@ -117,8 +117,8 @@ struct ControlFinderDestinationTests {
         for term in ["infinite zoom", "recursive zoom", "spiral repeat", "scale repeat"] {
             let result = ControlFinderDestination.results(matching: term, on: .macOS).first
             #expect(result?.title == "Infinite Zoom")
-            #expect(result?.target == .route(.shape(.space)))
-            #expect(result?.pathComponents == ["Bounding", "View", "Infinite Zoom"])
+            #expect(result?.target == .route(.look(.motion)))
+            #expect(result?.pathComponents == ["View", "Motion", "Infinite Zoom"])
         }
 
         for term in ["shortcut", "quick toggles"] {

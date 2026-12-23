@@ -21,7 +21,9 @@ extension ContentView {
                     case .look(.atmosphere), .look(.surface), .look(.colorCycling):
                         effectsPageContent
                     case .look(.motion):
-                        dynamicPresetDisclosure
+                        // A zoom that runs by itself is motion, so it sits
+                        // here with rotation and the rail, not on View.
+                        infiniteZoomControls
                         cyclingMotionContent
                     default: EmptyView()
                     }
