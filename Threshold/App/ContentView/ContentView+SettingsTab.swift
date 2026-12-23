@@ -353,6 +353,7 @@ extension ContentView {
 
             ControlPanelBackgroundSection()
             handednessSection
+            sceneListSection
 
             // Text size — Dynamic Type for the menu. visionOS only: Mac/iPad
             // already honor the system text-size setting, so an in-app knob would
@@ -421,6 +422,26 @@ extension ContentView {
         .settingsCard()
     }
 #endif
+
+    /// Card size in the Explore scene list.
+    private var sceneListSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Scene List", systemImage: "rectangle.grid.1x2")
+                .font(.headline)
+            Picker("Scene list layout", selection: $sceneListDensity) {
+                Text("Compact").tag(SceneListDensity.compact)
+                Text("Expanded").tag(SceneListDensity.expanded)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Text("Compact fits more scenes on screen in Explore. Expanded gives each scene a taller card.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsCard()
+    }
 
 #if !os(macOS)
     /// Edit Mode: scene changes are always kept, but only offered for saving

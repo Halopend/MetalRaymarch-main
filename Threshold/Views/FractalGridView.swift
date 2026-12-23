@@ -61,6 +61,19 @@ private enum FractalSceneSelection: Equatable {
     case staticPreset(UUID)
 }
 
+/// How much each scene shows in the Explore list (Settings ▸ Display).
+enum SceneListDensity: String, CaseIterable {
+    case compact, expanded
+
+    static let defaultsKey = "FractalGridView.sceneListDensity"
+
+    #if os(iOS)
+    static let platformDefault = SceneListDensity.compact
+    #else
+    static let platformDefault = SceneListDensity.expanded
+    #endif
+}
+
 struct FractalGridView: View {
     @Environment(\.usesPhoneLayout) private var usesPhoneLayout
     @Environment(AppModel.self) private var appModel
@@ -126,18 +139,15 @@ struct FractalGridView: View {
     @State private var sceneDeletionPresentationTask: Task<Void, Never>?
     private let sceneColumns = [GridItem(.adaptive(minimum: 170, maximum: 280), spacing: 12)]
 
-    /// iPhone and iPad grid: three short lines per card with the rating
-    /// inside, so more scenes fit on screen. The Mac keeps the taller card.
-    private var usesCompactCards: Bool {
-        #if os(iOS)
-        !usesListLayout
-        #else
-        false
-        #endif
-    }
+    /// Settings ▸ Display ▸ Scene List.
+    @AppStorage(SceneListDensity.defaultsKey) private var sceneListDensity = SceneListDensity.platformDefault
 
-    private var sceneCardMinHeight: CGFloat { usesListLayout ? 88 : (usesCompactCards ? 0 : 116) }
-    private var sceneCardPadding: CGFloat { usesListLayout ? 8 : (usesCompactCards ? 10 : 12) }
+    /// Compact: three short lines per card with the rating inside, so more
+    /// scenes fit on screen. Expanded: the taller card.
+    private var usesCompactCards: Bool { sceneListDensity == .compact }
+
+    private var sceneCardMinHeight: CGFloat { usesCompactCards ? 0 : (usesListLayout ? 88 : 116) }
+    private var sceneCardPadding: CGFloat { usesCompactCards ? 10 : (usesListLayout ? 8 : 12) }
 
     init(
         animationManager: AnimationManager?,
@@ -1208,7 +1218,14 @@ struct FractalGridView: View {
     private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, tagChoices: [String] = [], hasPendingEdits: Bool = false, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
-                if usesListLayout {
+                if usesCompactCards {
+                    compactCardContent(title: title, subtitle: subtitle, detail: detail,
+                                       systemImage: systemImage, tags: tags,
+                                       showsFlashingWarning: showsFlashingWarning,
+                                       hasCustomDistanceEstimator: hasCustomDistanceEstimator,
+                                       reservesRating: rating != nil && onRate != nil,
+                                       isSelected: isSelected)
+                } else if usesListLayout {
                     HStack(alignment: .top, spacing: 10) {
                         sceneCardIcon(systemImage: systemImage)
                         VStack(alignment: .leading, spacing: 3) {
@@ -1227,13 +1244,6 @@ struct FractalGridView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                } else if usesCompactCards {
-                    compactCardContent(title: title, subtitle: subtitle, detail: detail,
-                                       systemImage: systemImage, tags: tags,
-                                       showsFlashingWarning: showsFlashingWarning,
-                                       hasCustomDistanceEstimator: hasCustomDistanceEstimator,
-                                       reservesRating: rating != nil && onRate != nil,
-                                       isSelected: isSelected)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 8) {

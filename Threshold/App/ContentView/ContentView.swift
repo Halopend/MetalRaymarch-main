@@ -73,6 +73,7 @@ struct ContentView: View {
     @State var qualityPageWidth: CGFloat = 0
     @AppStorage("RadialMenu.enabled") var radialMenuEnabled = false
     @AppStorage(SceneEditMode.defaultsKey) var sceneEditMode = false
+    @AppStorage(SceneListDensity.defaultsKey) var sceneListDensity = SceneListDensity.platformDefault
     @AppStorage("ContentView.showPerformanceInMenu") var showPerformanceInMenu: Bool = false
     @AppStorage("ContentView.showFPSInHUD") var showFPSInHUD: Bool = false
     @AppStorage("ContentView.showFrameGapsInHUD") var showFrameGapsInHUD = false
