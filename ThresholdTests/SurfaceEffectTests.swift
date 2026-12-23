@@ -73,6 +73,29 @@ struct SurfaceEffectTests {
         model.invalidate()
     }
 
+    /// Every example surface effect opens, validates and compiles into the scene shader.
+    @Test func exampleSurfaceEffectsCompile() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Threshold/Examples/Formulas")
+        let surfaces = try FileManager.default.contentsOfDirectory(at: examples, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "threshfx" }
+            .map { try EmbeddedFormulaContainer.decode(fromContainerAt: $0).formula }
+            .filter { $0.effectKind == .surface }
+        // The example file is the built-in Metallic effect, parameters included.
+        let metallic = try #require(surfaces.first { $0.id == BundledSurfaceEffects.metallic.id })
+        #expect(metallic.sourceHash == BundledSurfaceEffects.metallic.sourceHash)
+        #expect(metallic.params.map(\.name) == BundledSurfaceEffects.metallic.params.map(\.name))
+        #expect(BundledSurfaceEffects.metallic.params.count == 7)
+        try BundledSurfaceEffects.metallic.validate()
+        for surface in surfaces {
+            try surface.validate()
+            let source = try CustomShaderCompiler.synthesizeSource(
+                fractal: FractalPrimitiveKind.sphere.formula, spaceWarp: nil, surface: surface)
+            _ = try await device.makeLibrary(source: source, options: nil)
+        }
+    }
+
     @Test func synthesizedEffectsCompileTogetherAndSimpleMatchesOriginal() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let fractal = FractalPrimitiveKind.sphere.formula

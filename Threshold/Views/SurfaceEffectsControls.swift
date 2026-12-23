@@ -120,8 +120,11 @@ struct SurfaceEffectsControls: View {
         let library = appModel.formulaLibrary.entries.map(\.formula).filter {
             $0.effectKind == .surface && $0.id != BundledSurfaceEffects.simple.id
         }
+        // Built-in effects first; a library copy with the same id is not repeated.
+        var seen = Set<String>()
+        let effects = (BundledSurfaceEffects.listed + library).filter { seen.insert($0.id).inserted }
         return [Choice(kind: .standard), Choice(kind: .simple)]
-            + library.map { Choice(kind: .library($0)) }
+            + effects.map { Choice(kind: .library($0)) }
     }
 
     private var current: Choice {

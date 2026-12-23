@@ -173,6 +173,81 @@ enum BundledSurfaceEffects {
         return sqrt(max(color * (ambient + diffuse * (1.0f - ambient)), float3(0.0f)));
     }
     """
+
+    /// Polished metal. Unlike Simple it is not precompiled into the scene
+    /// shader: choosing it compiles like a library effect.
+    static let metallic = EmbeddedFormula(
+        schemaVersion: 2, kind: .surface, id: "threshold.surface.metallic", name: "Metallic",
+        category: "Surface Effects",
+        formulaDescription: "Polished metal: sharp highlights from the spotlight and sun, and a studio reflection that sharpens as Roughness drops. Use Scene Colors tints the metal with the scene's palette.",
+        functionStem: "Metallic", metalSource: metallicSource,
+        params: FormulaPragmaParser.parse(metallicSource).params)
+
+    /// Built-in effects listed after Standard and Simple, before the library's.
+    static let listed = [metallic]
+
+    static let metallicSource = """
+    // Polished metal: the spotlight and sun as tight highlights, plus a studio
+    // reflection (bright overhead, warm horizon, dark floor) so the surface has
+    // something to mirror. Roughness spreads the highlights and blurs the room.
+    // @shadows
+    // @param 0 "Metalness" default=1 min=0 max=1 step=0.01
+    // @param 1 "Roughness" default=0.3 min=0.05 max=1 step=0.01
+    // @param 2 "Reflection" default=1 min=0 max=2 step=0.01
+    // @param 3 "Ambient Fill" default=0.08 min=0 max=1 step=0.01
+    // @param 4 "Tint Red" default=0.82 min=0 max=1 step=0.01 group=tint
+    // @param 5 "Tint Green" default=0.84 min=0 max=1 step=0.01 group=tint
+    // @param 6 "Tint Blue" default=0.88 min=0 max=1 step=0.01 group=tint
+    FORCE_INLINE float3 Surface_Metallic_Room(float3 direction, float roughness) {
+        float up = direction.y;
+        float blur = mix(0.04f, 0.6f, roughness);
+        float3 ceiling = mix(float3(0.55f, 0.62f, 0.75f), float3(1.0f), saturate(up));
+        float3 room = mix(float3(0.06f, 0.055f, 0.05f), ceiling, smoothstep(-blur, blur, up));
+        float band = exp(-up * up / max(blur * blur * 0.5f, 1e-3f)) * (1.0f - roughness);
+        return room + float3(1.0f, 0.9f, 0.75f) * band * 0.6f;
+    }
+
+    // One light's diffuse and specular (GGX, Schlick Fresnel), before shadowing.
+    FORCE_INLINE float3 Surface_Metallic_Light(float3 normal, float3 view, float3 light,
+                                              float3 diffuse, float3 f0, float alpha) {
+        float nl = max(dot(normal, light), 0.0f);
+        if (nl <= 0.0f) return float3(0.0f);
+        float3 halfway = normalize(view + light);
+        float nh = max(dot(normal, halfway), 0.0f);
+        float nv = max(dot(normal, view), 1e-4f);
+        float a2 = alpha * alpha;
+        float d = nh * nh * (a2 - 1.0f) + 1.0f;
+        // Capped so a mirror-smooth surface does not turn the highlight into a single white pixel.
+        float distribution = min(a2 / (3.14159265f * d * d), 24.0f);
+        float k = alpha * 0.5f;
+        float visibility = 0.25f / (mix(nl, 1.0f, k) * mix(nv, 1.0f, k));
+        float3 fresnel = f0 + (1.0f - f0) * powr(1.0f - max(dot(view, halfway), 0.0f), 5.0f);
+        return (diffuse + fresnel * distribution * visibility) * nl;
+    }
+
+    FORCE_INLINE float3 Surface_Metallic(SurfaceInput input, FormulaParams fp) {
+        float metalness = saturate(fp.params[0]);
+        float roughness = clamp(fp.params[1], 0.05f, 1.0f);
+        float alpha = roughness * roughness;
+        float3 tint = saturate(float3(fp.params[4], fp.params[5], fp.params[6]));
+        float3 albedo = input.useSceneColors ? input.baseColor : tint;
+        float3 f0 = mix(float3(0.04f), albedo, metalness);
+        float3 diffuse = albedo * (1.0f - metalness);
+
+        float3 normal = input.normal;
+        float3 view = input.viewDirection;
+        float spot = input.lighting.lightIntensity * 0.25f / max(input.spotAttenuation, 1e-6f) * input.spotShadow;
+        float3 color = Surface_Metallic_Light(normal, view, input.spotDirection, diffuse, f0, alpha) * spot;
+        color += Surface_Metallic_Light(normal, view, input.sunDirection, diffuse, f0, alpha) * 0.6f * input.sunShadow;
+
+        // The room, seen in the surface: stronger at grazing angles, dimmer when rough.
+        float nv = max(dot(normal, view), 0.0f);
+        float3 grazing = f0 + (max(float3(1.0f - roughness), f0) - f0) * powr(1.0f - nv, 5.0f);
+        color += Surface_Metallic_Room(reflect(-view, normal), roughness) * grazing * max(fp.params[2], 0.0f);
+        color += diffuse * saturate(fp.params[3]);
+        return max(color, float3(0.0f));
+    }
+    """
 }
 
 /// Starting points for a custom atmosphere.
