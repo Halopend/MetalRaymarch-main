@@ -14,6 +14,10 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
     /// after fog and glow.
     var atmosphere: EmbeddedFormula?
     var atmosphereValues: [Float] = []
+    /// Count every step for an atmosphere that reads them (Iteration Glow), by
+    /// not letting rays skip space the last frame found open. Slower; off, the
+    /// glow is missing or patchy in empty space.
+    var fullStepGlow = false
 
     static let standard = SurfaceEffectConfig()
     static func simple(ambient: Float = 0.16) -> Self {
@@ -26,7 +30,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         self.useSceneColors = useSceneColors
     }
 
-    enum CodingKeys: String, CodingKey { case effect, parameterValues, useSceneColors, atmosphere, atmosphereValues }
+    enum CodingKeys: String, CodingKey { case effect, parameterValues, useSceneColors, atmosphere, atmosphereValues, fullStepGlow }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         effect = try c.decodeIfPresent(EmbeddedFormula.self, forKey: .effect)
@@ -46,6 +50,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
             try atmosphere.validate()
         }
         atmosphereValues = Array((try c.decodeIfPresent([Float].self, forKey: .atmosphereValues) ?? []).prefix(16))
+        fullStepGlow = try c.decodeIfPresent(Bool.self, forKey: .fullStepGlow) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -55,6 +60,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         try c.encode(useSceneColors, forKey: .useSceneColors)
         try c.encodeIfPresent(atmosphere, forKey: .atmosphere)
         if atmosphere != nil { try c.encode(atmosphereValues, forKey: .atmosphereValues) }
+        if fullStepGlow { try c.encode(true, forKey: .fullStepGlow) }
     }
 
     /// Only byte-identical bundled source uses the static shader fast path.
@@ -68,6 +74,8 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         guard let atmosphere, atmosphere.sourceHash != BundledAtmosphereEffects.iterationGlow.sourceHash else { return nil }
         return atmosphere
     }
+    /// The atmosphere's source uses `AtmosphereInput.steps`.
+    var atmosphereReadsSteps: Bool { atmosphere?.metalSource.contains(".steps") == true }
     /// Something here has to be compiled into the scene's shader.
     var needsCustomLibrary: Bool { customEffect != nil || customAtmosphere != nil }
     var shaderKey: String {
@@ -101,6 +109,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         var uniforms = AtmosphereEffectUniforms()
         uniforms.parameters = fp
         uniforms.mode = atmosphere == nil ? 0 : (customAtmosphere == nil ? 1 : 2)
+        uniforms.fullSteps = fullStepGlow && atmosphereReadsSteps ? 1 : 0
         return uniforms
     }
     func value(at index: Int) -> Float {

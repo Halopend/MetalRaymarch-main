@@ -18,10 +18,13 @@ enum ThresholdPreviewRender {
 
     /// Best-effort CGImage for `url`, sized to fit within `pixelSize` (device
     /// pixels). Never throws — returns an image or nil.
-    static func image(for url: URL, pixelSize: CGSize) -> CGImage? {
+    ///
+    /// `compileBudget`: seconds to wait for a scene's custom shader to compile
+    /// before falling back to the info card (nil waits for the compile).
+    static func image(for url: URL, pixelSize: CGSize, compileBudget: TimeInterval? = nil) -> CGImage? {
         switch DocumentKind(url: url) {
         case .scene, .musicPreset:
-            return renderScene(url: url, pixelSize: pixelSize)
+            return renderScene(url: url, pixelSize: pixelSize, compileBudget: compileBudget)
         case .animation, .musicAnimation:
             return animationCard(url: url, pixelSize: pixelSize)
         case .formula:
@@ -34,17 +37,18 @@ enum ThresholdPreviewRender {
 
     // MARK: - Scene / music preset (FractalPreset, live render)
 
-    private static func renderScene(url: URL, pixelSize: CGSize) -> CGImage? {
+    private static func renderScene(url: URL, pixelSize: CGSize, compileBudget: TimeInterval?) -> CGImage? {
         guard let data = try? Data(contentsOf: url),
               let preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder) else {
             return infoCard(title: url.deletingPathExtension().lastPathComponent,
                             subtitle: "Threshold Scene", pixelSize: pixelSize)
         }
-        if let cg = HeadlessRenderer.shared?.render(preset: preset, pixelSize: pixelSize) {
+        if let cg = HeadlessRenderer.shared?.render(preset: preset, pixelSize: pixelSize,
+                                                    compileBudget: compileBudget) {
             return cg
         }
-        // Custom-formula scenes (embedded Metal, M3) & any render miss fall back
-        // to a card.
+        // A render miss, or a custom shader still compiling when the budget
+        // ran out, falls back to a card.
         let name = preset.name.isEmpty ? url.deletingPathExtension().lastPathComponent : preset.name
         return infoCard(title: name, subtitle: "Threshold Scene", pixelSize: pixelSize)
     }

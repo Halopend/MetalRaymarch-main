@@ -90,8 +90,9 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
         /// main thread, even when awaited from this @MainActor controller.
         nonisolated static func build(for url: URL) async -> PreviewPayload {
             if let scene = Self.interactiveScene(for: url) {
-                // Custom-DE pipeline compile ("can take a second or two").
-                _ = HeadlessRenderer.shared?.prewarm(formula: scene.formula)
+                // Custom pipeline compile (can take tens of seconds), for the
+                // same formula + surface effect the view's first frame draws.
+                HeadlessRenderer.shared?.prewarm(snapshot: scene.settings.snapshot(), formula: scene.formula)
                 return PreviewPayload(scene: scene, staticImage: nil)
             }
             let cg = ThresholdPreviewRender.image(for: url, pixelSize: CGSize(width: 1024, height: 1024))

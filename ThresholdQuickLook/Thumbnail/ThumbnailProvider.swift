@@ -6,13 +6,21 @@ import CoreGraphics
 /// aspect-fit into the requested thumbnail context.
 final class ThumbnailProvider: QLThumbnailProvider {
 
+    /// Longest a thumbnail waits for a scene's custom shader to compile. A cold
+    /// compile can take tens of seconds, far longer than a thumbnail request
+    /// should hold a Quick Look worker, so past this the reply is the info
+    /// card. The compile keeps running in this process and is cached, so a
+    /// later request for the scene renders it.
+    static let customShaderCompileBudget: TimeInterval = 5
+
     override func provideThumbnail(for request: QLFileThumbnailRequest,
                                    _ handler: @escaping (QLThumbnailReply?, Error?) -> Void) {
         let contextSize = request.maximumSize          // points
         let pixelSize = CGSize(width: contextSize.width * request.scale,
                                height: contextSize.height * request.scale)
 
-        guard let image = ThresholdPreviewRender.image(for: request.fileURL, pixelSize: pixelSize) else {
+        guard let image = ThresholdPreviewRender.image(for: request.fileURL, pixelSize: pixelSize,
+                                                       compileBudget: Self.customShaderCompileBudget) else {
             handler(nil, nil)
             return
         }

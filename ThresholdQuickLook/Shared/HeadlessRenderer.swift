@@ -201,6 +201,17 @@ final class HeadlessRenderer: @unchecked Sendable {
     /// never recompiles per frame.
     private let cacheLock = NSLock()
     private var customPipelines: [String: MTLRenderPipelineState] = [:]
+    /// Compiles in flight, by the same key, so concurrent requests for one
+    /// scene (Finder asks for several thumbnail sizes at once) share a compile.
+    private var pendingCompiles: [String: PendingCompile] = [:]
+    private let compileQueue = DispatchQueue(label: "com.polinate.threshold.ql-custom-compile",
+                                             qos: .userInitiated, attributes: .concurrent)
+
+    private final class PendingCompile: @unchecked Sendable {
+        let finished = DispatchGroup()
+        /// Written once before `finished` is left; read only after waiting on it.
+        var pipeline: MTLRenderPipelineState?
+    }
 
     /// Exposed so an interactive MTKView can share the same device.
     var metalDevice: MTLDevice { device }
@@ -289,17 +300,25 @@ final class HeadlessRenderer: @unchecked Sendable {
     /// Render a scene / music-preset. Live-renders built-in fractals AND scenes
     /// with an embedded distance estimator (the DE Metal source is compiled at
     /// runtime and cached). Returns nil only when a scene claims `.custom` but
-    /// carries no formula, or on GPU failure. Never throws.
-    func render(preset: FractalPreset, pixelSize: CGSize) -> CGImage? {
+    /// carries no formula, on GPU failure, or when `compileBudget` runs out.
+    /// Never throws.
+    ///
+    /// `compileBudget` bounds how long the caller waits for a scene's custom
+    /// shader to compile (nil waits for it). A compile that outlives the budget
+    /// keeps running and is cached, so a later request for the scene is served.
+    func render(preset: FractalPreset, pixelSize: CGSize, compileBudget: TimeInterval? = nil) -> CGImage? {
         if preset.fractalType == .custom && preset.embeddedFormula == nil { return nil }
         let settings = RenderSettings()
         preset.apply(to: settings)
-        return render(snapshot: settings.snapshot(), pixelSize: pixelSize, formula: preset.embeddedFormula)
+        return render(snapshot: settings.snapshot(), pixelSize: pixelSize, formula: preset.embeddedFormula,
+                      compileBudget: compileBudget)
     }
 
     func render(snapshot: RenderSettingsSnapshot, pixelSize: CGSize, formula: EmbeddedFormula? = nil,
+                compileBudget: TimeInterval? = nil,
                 onGPUDuration: ((Double) -> Void)? = nil) -> CGImage? {
-        guard let pipeline = resolvePipeline(for: formula, surface: snapshot.surfaceEffect.customEffect) else { return nil }
+        guard let pipeline = resolvePipeline(for: formula, surface: snapshot.surfaceEffect.customEffect,
+                                             compileBudget: compileBudget) else { return nil }
         let requested = Int(max(pixelSize.width, pixelSize.height).rounded())
         let side = max(minSide, min(maxSide, requested == 0 ? 512 : requested))
         let uniforms = packUniforms(
@@ -474,31 +493,65 @@ final class HeadlessRenderer: @unchecked Sendable {
         return interactiveTargets
     }
 
-    /// Whether a scene at `url` needs (and can get) a compiled custom pipeline —
-    /// used to pre-warm the compile before the interactive view's first frame.
+    /// Compiles the pipeline the interactive view's first frame will ask for,
+    /// so that frame finds it cached. Pass the snapshot the view will draw: the
+    /// cache key covers the scene's custom surface effect as well as its
+    /// formula, and a prewarm without the surface compiles a library the draw
+    /// never uses.
     @discardableResult
-    func prewarm(formula: EmbeddedFormula?) -> Bool { resolvePipeline(for: formula) != nil }
+    func prewarm(snapshot: RenderSettingsSnapshot, formula: EmbeddedFormula?) -> Bool {
+        resolvePipeline(for: formula, surface: snapshot.surfaceEffect.customEffect) != nil
+    }
 
     // MARK: Pipeline resolution (built-in vs embedded-DE)
 
-    private func resolvePipeline(for formula: EmbeddedFormula?, surface: EmbeddedFormula? = nil) -> MTLRenderPipelineState? {
+    /// `compileBudget`: seconds to wait for a compile that is not cached yet;
+    /// nil waits until it finishes. Returns nil when the budget runs out (the
+    /// compile carries on and lands in the cache) or the compile fails.
+    private func resolvePipeline(for formula: EmbeddedFormula?, surface: EmbeddedFormula? = nil,
+                                 compileBudget: TimeInterval? = nil) -> MTLRenderPipelineState? {
+        // As in the app (AppModel+EmbeddedFormula, RaymarchRenderView): a
+        // trusted built-in primitive renders through the precompiled
+        // `.constructionPrimitive` type, which decoding the scene has already
+        // selected, so its embedded source is never compiled.
+        let formula = formula?.isBundledConstructionPrimitive == true ? nil : formula
         guard formula != nil || surface != nil else { return pipelineState }
         let key = (formula?.sourceHash ?? "0") + ":" + (surface?.sourceHash ?? "0")
         cacheLock.lock()
-        let cached = customPipelines[key]
+        if let cached = customPipelines[key] {
+            cacheLock.unlock()
+            return cached
+        }
+        let pending: PendingCompile
+        if let running = pendingCompiles[key] {
+            pending = running
+        } else {
+            pending = PendingCompile()
+            pending.finished.enter()
+            pendingCompiles[key] = pending
+            compileQueue.async { [self] in
+                let built = compileCustomPipeline(formula, surface: surface)
+                cacheLock.lock()
+                if let built { customPipelines[key] = built }
+                pendingCompiles[key] = nil
+                pending.pipeline = built
+                cacheLock.unlock()
+                pending.finished.leave()
+            }
+        }
         cacheLock.unlock()
-        if let cached { return cached }
-        guard let built = compileCustomPipeline(formula, surface: surface) else { return nil }
-        cacheLock.lock()
-        customPipelines[key] = built
-        cacheLock.unlock()
-        return built
+        if let compileBudget {
+            guard pending.finished.wait(timeout: .now() + compileBudget) == .success else { return nil }
+        } else {
+            pending.finished.wait()
+        }
+        return pending.pipeline
     }
 
     /// Synthesize the self-contained Metal source (base shaders + the scene's DE
     /// spliced in, via the app's `CustomShaderCompiler`), compile it, and build a
-    /// pipeline on the same entry points. Compilation can take a second or two;
-    /// callers cache the result.
+    /// pipeline on the same entry points. Compilation can take tens of seconds;
+    /// `resolvePipeline` caches the result.
     private func compileCustomPipeline(_ formula: EmbeddedFormula?, surface: EmbeddedFormula?) -> MTLRenderPipelineState? {
         guard let diagnosticFormula = formula ?? surface else { return nil }
         let isWarp = formula?.effectKind == .spaceWarp

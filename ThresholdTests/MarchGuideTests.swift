@@ -75,6 +75,30 @@ struct MarchGuideTests {
         #expect(!MarchGuide.bandCovers(recorded: off, reading: on))
     }
 
+    @Test("Glow in Empty Space stops the skip only for an atmosphere that reads the step count")
+    func fullStepGlowStopsSkip() throws {
+        func allowed(_ atmosphere: EmbeddedFormula?, full: Bool) -> Bool {
+            var config = SurfaceEffectConfig.standard
+            config.setAtmosphere(atmosphere)
+            config.fullStepGlow = full
+            var uniforms = Uniforms()
+            uniforms.atmosphereEffect = config.atmosphereUniforms
+            return MarchGuide.allowsSkip(uniforms)
+        }
+        #expect(!allowed(BundledAtmosphereEffects.iterationGlow, full: true))
+        #expect(allowed(BundledAtmosphereEffects.iterationGlow, full: false))
+        #expect(allowed(BundledAtmosphereEffects.heightFog, full: true))
+        #expect(allowed(nil, full: true))
+
+        var config = SurfaceEffectConfig.standard
+        config.setAtmosphere(BundledAtmosphereEffects.iterationGlow)
+        config.fullStepGlow = true
+        let saved = try JSONEncoder().encode(config)
+        #expect(try JSONDecoder().decode(SurfaceEffectConfig.self, from: saved).fullStepGlow)
+        // Scenes saved before the switch existed keep it off.
+        #expect(try !JSONDecoder().decode(SurfaceEffectConfig.self, from: Data("{}".utf8)).fullStepGlow)
+    }
+
     @Test("The compositor comparison leaves the hand field to the shader")
     func handsIgnoredForCompositor() {
         var base = Uniforms()

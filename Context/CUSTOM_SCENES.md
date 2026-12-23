@@ -526,7 +526,9 @@ float3 Atmosphere_Haze(AtmosphereInput input, FormulaParams fp) {
 miss distance), `hit`, the march's `glow`, `time`, and the scene's
 `fogColor` and `fogIntensity`, and `steps`, the march's distance
 evaluations over its step budget (0...1, high where rays crept along or
-grazed a surface). It compiles into the scene's shader beside the
+grazed a surface; steps skipped over space the last frame found open are
+left out unless **Glow in Empty Space** is on, a switch shown for
+atmospheres whose source reads `.steps`). It compiles into the scene's shader beside the
 surface effect (`SurfaceEffectConfig.atmosphere`), with its own sixteen
 parameter slots (`Uniforms.atmosphereEffect`); parameter edits need no
 recompile.

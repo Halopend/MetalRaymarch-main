@@ -146,6 +146,7 @@ struct SurfaceEffectsControls: View {
         var next = choice
         next.atmosphere = config.atmosphere
         next.atmosphereValues = config.atmosphereValues
+        next.fullStepGlow = config.fullStepGlow
         selectionTask?.cancel()
         selectionTask = Task { @MainActor in
             isCompiling = true

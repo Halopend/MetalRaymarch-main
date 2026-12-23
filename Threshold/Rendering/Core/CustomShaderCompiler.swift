@@ -320,8 +320,16 @@ actor CustomShaderCompiler {
         if profile == .fragment { pieces.append("#define THRESHOLD_FRAGMENT_ONLY 1") }
         pieces.append(suffix)
 
-        return pieces.joined(separator: "\n\n")
+        let source = pieces.joined(separator: "\n\n")
+        return softInlineExperiment ? source.replacingOccurrences(of: forcedInlineDefine, with: "#define FORCE_INLINE inline") : source
     }
+
+    /// Experiment (THRESHOLD_SHADER_SOFT_INLINE=1): compile runtime shaders with
+    /// plain `inline` helpers and leave inlining to Metal's optimizer. Forced
+    /// inlining is most of the source-compile time; this measures what it buys
+    /// in frame time. Off unless the variable is set.
+    private static let forcedInlineDefine = "#define FORCE_INLINE inline __attribute__((always_inline))"
+    private static let softInlineExperiment = ProcessInfo.processInfo.environment["THRESHOLD_SHADER_SOFT_INLINE"] == "1"
 
     /// Every synthesized piece that precedes the embedded fractal source, in
     /// exact emission order. `synthesizeSource` consumes this directly;

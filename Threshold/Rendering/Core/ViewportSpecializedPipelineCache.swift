@@ -214,7 +214,21 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         // being first in FIFO order means no build can run before it lands.
         buildQueue.async { [self, device] in
             let load = RenderTrace.begin("Pipeline Archive Load")
-            archive = PipelineBinaryArchive(device: device, purpose: "viewport-render")
+            // One archive per process, not one per builder: a viewport that
+            // is torn down and rebuilt makes a new builder, two archive
+            // instances on one file drop each other's captures when they
+            // serialize, and Metal leaves a `gpuarchiver-*` working folder in
+            // the app's cache for every archive object that captures a new
+            // pipeline (never removed, not even on a clean quit).
+            let purpose = "viewport-render"
+            let shared = PipelineBinaryArchive.shared(device: device, purpose: purpose)
+            // Binaries belong to one MTLDevice object; see
+            // Renderer.pipelineArchiveTask for the same takeover.
+            if let shared, shared.device !== device {
+                archive = PipelineBinaryArchive.replaceShared(device: device, purpose: purpose)
+            } else {
+                archive = shared
+            }
             RenderTrace.end("Pipeline Archive Load", load)
         }
     }

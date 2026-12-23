@@ -176,7 +176,8 @@ static_assert(__builtin_offsetof(ScenePrimitiveGPU, positionScale) == 0, "Regene
 static_assert(__builtin_offsetof(ScenePrimitiveGPU, dimensionsKind) == 16, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(AtmosphereEffectUniforms, parameters) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(AtmosphereEffectUniforms, mode) == 176, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(AtmosphereEffectUniforms, _atmospherePad) == 180, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(AtmosphereEffectUniforms, fullSteps) == 180, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(AtmosphereEffectUniforms, _atmospherePad) == 184, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(FoldSeamUniforms, color) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(FoldSeamUniforms, intensity) == 16, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(FoldSeamUniforms, sharpness) == 20, "Regenerate baked Uniforms layout");
@@ -590,6 +591,7 @@ constant uint FC_UNIFORM_WORD_689 [[function_constant(689)]]; // atmosphereEffec
 constant uint FC_UNIFORM_WORD_690 [[function_constant(690)]]; // atmosphereEffect.parameters.rotMatrix2[2].z
 constant uint FC_UNIFORM_WORD_692 [[function_constant(692)]]; // atmosphereEffect.parameters.rotationFlags
 constant uint FC_UNIFORM_WORD_696 [[function_constant(696)]]; // atmosphereEffect.mode
+constant uint FC_UNIFORM_WORD_697 [[function_constant(697)]]; // atmosphereEffect.fullSteps
 constant uint FC_UNIFORM_WORD_700 [[function_constant(700)]]; // foldSeams.color.x
 constant uint FC_UNIFORM_WORD_701 [[function_constant(701)]]; // foldSeams.color.y
 constant uint FC_UNIFORM_WORD_702 [[function_constant(702)]]; // foldSeams.color.z
@@ -1520,6 +1522,7 @@ FORCE_INLINE AtmosphereEffectUniforms bakedUniform_atmosphereEffect(AtmosphereEf
     BAKE_WORD(value.parameters.rotMatrix2[2].z, float, 690);
     BAKE_WORD(value.parameters.rotationFlags, uint, 692);
     BAKE_WORD(value.mode, int, 696);
+    BAKE_WORD(value.fullSteps, int, 697);
     return value;
 }
 

@@ -40,6 +40,7 @@ SHARED_SOURCES = [
   "Threshold/Parameters/GradientColorSystem.swift",
   "Threshold/Parameters/QualityPreset.swift",
   "Threshold/Formulas/EmbeddedFormula.swift",
+  "Threshold/Formulas/FormulaSourcePragmas.swift",
   "Threshold/Parameters/Config/AudioReactiveConfig.swift",
   "Threshold/Parameters/Config/ColorConfig.swift",
   "Threshold/Parameters/Config/DisplayConfig.swift",

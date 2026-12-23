@@ -126,6 +126,17 @@ struct AtmosphereEffectParameters: View {
                     }, showToggle: false, allowsRangeOverride: false,
                     step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil)
             }
+            if config.atmosphereReadsSteps {
+                Toggle("Glow in Empty Space", isOn: Binding(get: { config.fullStepGlow }, set: { value in
+                    var next = config
+                    next.fullStepGlow = value
+                    appModel.renderSettings.surfaceEffect = next
+                    appModel.controlStateStore.display.surfaceEffect = next
+                }))
+                Text("Fills the open space around shapes with an even glow. Renders slower, most of all in scenes with a lot of empty space.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

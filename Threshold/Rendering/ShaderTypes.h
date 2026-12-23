@@ -277,7 +277,8 @@ typedef struct {
 typedef struct {
     FormulaParams parameters;
     int mode; // 0: none, 1: bundled Iteration Glow (static), 2: external atmosphere shader
-    int _atmospherePad[3];
+    int fullSteps; // 1: every ray starts cold, so its step count covers the open space too (MarchGuide)
+    int _atmospherePad[2];
 } AtmosphereEffectUniforms;
 
 // Glowing fold seams (Coloring > Mapping): emission along the creases the

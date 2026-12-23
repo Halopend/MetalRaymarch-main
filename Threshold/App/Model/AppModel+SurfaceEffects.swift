@@ -60,10 +60,11 @@ extension AppModel {
         var config = renderSettings.surfaceEffect
         if config.effect?.id != draft.id {
             // A new surface keeps the scene's custom atmosphere.
-            let (atmosphere, atmosphereValues) = (config.atmosphere, config.atmosphereValues)
+            let (atmosphere, atmosphereValues, fullStepGlow) = (config.atmosphere, config.atmosphereValues, config.fullStepGlow)
             config = SurfaceEffectConfig(effect: draft, useSceneColors: draft.id != BundledSurfaceEffects.simple.id)
             config.atmosphere = atmosphere
             config.atmosphereValues = atmosphereValues
+            config.fullStepGlow = fullStepGlow
         } else { config.effect = draft }
         return await selectSurfaceEffect(config)
     }
