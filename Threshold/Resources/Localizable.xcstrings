@@ -34193,6 +34193,94 @@
           }
         }
       }
+    },
+    "Overhead Light" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lumière du plafond"
+          }
+        }
+      }
+    },
+    "Key Light" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lumière principale"
+          }
+        }
+      }
+    },
+    "Rim Light" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lumière de contour"
+          }
+        }
+      }
+    },
+    "Horizon Light" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lumière d’horizon"
+          }
+        }
+      }
+    },
+    "Studio Rotation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rotation du studio"
+          }
+        }
+      }
+    },
+    "Light Warmth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaleur de la lumière"
+          }
+        }
+      }
+    },
+    "Studio Contrast" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contraste du studio"
+          }
+        }
+      }
+    },
+    "Spot and Sun" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projecteur et soleil"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

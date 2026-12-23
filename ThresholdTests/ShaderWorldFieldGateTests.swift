@@ -217,7 +217,7 @@ struct ShaderWorldFieldGateTests {
         let penetration: Float = 0.03
 
         let shapes: [Float] = [0, 0.5, 1, 2, 3, 4, 5, 6]
-        let radii: [Float] = [0.5, 1.8, 2.5]          // ControlSpec.safetyBubbleRadius range
+        let radii: [Float] = [0.05, 0.5, 1.8, 2.5]    // ControlSpec.safetyBubbleRadius range
         let fadeWidths: [Float] = [0, 0.1, 1.0]       // SafetyBubbleConfig.clamp range
 
         // Deterministic LCG — no random in tests (repeatability).

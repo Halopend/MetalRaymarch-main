@@ -822,7 +822,7 @@ struct SceneEditorView: View {
                                     get: { scene.safetyBubbleRadius ?? 0.5 },
                                     set: { scene.safetyBubbleRadius = $0 }
                                 ),
-                                range: 0.1...2.0,
+                                range: 0.0...2.0,
                                 step: 0.05,
                                 format: "%.2f"
                             )

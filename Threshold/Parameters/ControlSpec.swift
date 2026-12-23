@@ -165,7 +165,8 @@ enum ControlCatalog {
         id: ParameterTargetID.Effect.safetyBubbleRadius,
         name: "Safety Bubble Radius",
         icon: "circle.dashed",
-        range: 0.5...2.5,
+        // 0 = no bubble (see assembleUniforms).
+        range: 0.0...2.5,
         defaultValue: 1.8)
 
     /// Gradient phase offset (rotates colors through the gradient). Wraps 0…1;

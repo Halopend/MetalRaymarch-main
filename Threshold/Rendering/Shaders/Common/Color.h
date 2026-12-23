@@ -629,6 +629,27 @@ FORCE_INLINE int NormalProbeIterations(int iterations, int type)
 //      where J = dF/dp0 accumulated during MapWithOrbitCache iteration
 //   2. Three finite-difference probes. Reuse the cached center when its
 //      distance matches the field and iteration depth of the probes.
+//
+// The safety bubble's cut wall is where the carve's smooth maximum just touches
+// zero inside solid fractal. Neither field has a slope there, so probes return
+// almost nothing and the wall would shade black. The slope that is missing comes
+// from the wall itself: its normal faces back into the bubble.
+FORCE_INLINE float3 bubbleWallNormal(float3 gradient, float3 pos, float e, FractalParams params) {
+    const bool bubbleEnabled = is_function_constant_defined(FC_SAFETY_BUBBLE_ENABLED)
+        ? FC_SAFETY_BUBBLE_ENABLED : (params.bubbleEnabled != 0);
+    if (!bubbleEnabled || params.bubbleStrength < 0.001f) return float3(0.0f);
+    float fade = (params.bubbleFadeEnabled != 0 && params.bubbleFadeWidth > 0.001f) ? params.bubbleFadeWidth : 0.0f;
+    float b0 = safetyBubbleFieldDistance(pos, params);
+    // 1 on the wall and inside it, 0 where the carve ends, so surfaces outside keep their normals.
+    float onWall = saturate((fade - b0) / max(0.2f * fade, 4.0f * e));
+    float missing = 1.0f - saturate(length(gradient));
+    if (onWall * missing <= 0.0f) return float3(0.0f);
+    float3 inward = b0 - float3(safetyBubbleFieldDistance(pos + float3(e, 0, 0), params),
+                                safetyBubbleFieldDistance(pos + float3(0, e, 0), params),
+                                safetyBubbleFieldDistance(pos + float3(0, 0, e), params));
+    return inward * rsqrt(dot(inward, inward) + 1e-20f) * (onWall * missing);
+}
+
 FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, int iterations,
                               int fractalType, FormulaParams fp, OrbitCache cache,
                               float pixelFootprintPerDist = 0.0f, float nearScale = 1.0f)
@@ -682,6 +703,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
                               normalIters, type, fp);
 
         float3 gradient = float3(dx - d0, dy - d0, dz - d0);
+        if (worldFieldsActive) gradient += e * bubbleWallNormal(gradient / e, pos, e, params);
         return gradient * rsqrt(dot(gradient, gradient) + gradientGuard);
     } else {
         // Non-Mandelbox with cached center distance: 3 lean _Dist calls
@@ -729,6 +751,10 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             );
             // Normalize a derivative in model units, independent of probe size.
             if (useSurfaceGradient) gradient /= e;
+            if (worldFieldsActive) {
+                float unit = useSurfaceGradient ? 1.0f : e;
+                gradient += unit * bubbleWallNormal(gradient / unit, pos, e, params);
+            }
             return gradient * rsqrt(dot(gradient, gradient) + (useSurfaceGradient ? kPowEpsilon : gradientGuard));
         }
 #ifdef THRESHOLD_CUSTOM_NORMAL_GRADIENT

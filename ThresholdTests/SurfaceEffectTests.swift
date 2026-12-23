@@ -55,6 +55,30 @@ struct SurfaceEffectTests {
         #expect(restored.surfaceEffect == .standard)
     }
 
+    /// A scene saved with the first Metallic opens with the current one and its
+    /// newer sliders, keeping the values it had; an edited copy is left alone.
+    @Test func earlierBuiltInMetallicIsUpdatedOnLoad() throws {
+        var old = BundledSurfaceEffects.metallic
+        old.metalSource = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/metallic-surface-v1.txt"), encoding: .utf8)
+        old.params = FormulaPragmaParser.parse(old.metalSource).params
+        #expect(old.params.count == 7)
+        func reload(_ effect: EmbeddedFormula) throws -> SurfaceEffectConfig {
+            let saved = SurfaceEffectConfig(effect: effect, parameterValues: [1, 0.55], useSceneColors: false)
+            return try JSONDecoder().decode(SurfaceEffectConfig.self, from: JSONEncoder().encode(saved))
+        }
+        let updated = try reload(old)
+        #expect(updated.effect?.sourceHash == BundledSurfaceEffects.metallic.sourceHash)
+        #expect(updated.effect?.params.count == 15)
+        #expect(updated.value(at: 1) == 0.55)
+        #expect(updated.value(at: 13) == 0.85)
+        #expect(!updated.useSceneColors)
+
+        var edited = old
+        edited.metalSource += "\n// My version"
+        #expect(try reload(edited).effect?.sourceHash == edited.sourceHash)
+    }
+
     @Test @MainActor func editorKeepsSurfaceKindAndParametersIndependent() async throws {
         let model = FormulaEditorModel(compileHandler: { draft in
             #expect(draft.effectKind == .surface)
@@ -86,7 +110,7 @@ struct SurfaceEffectTests {
         let metallic = try #require(surfaces.first { $0.id == BundledSurfaceEffects.metallic.id })
         #expect(metallic.sourceHash == BundledSurfaceEffects.metallic.sourceHash)
         #expect(metallic.params.map(\.name) == BundledSurfaceEffects.metallic.params.map(\.name))
-        #expect(BundledSurfaceEffects.metallic.params.count == 7)
+        #expect(BundledSurfaceEffects.metallic.params.count == 15)
         try BundledSurfaceEffects.metallic.validate()
         for surface in surfaces {
             try surface.validate()

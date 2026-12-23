@@ -39,6 +39,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
                 throw DecodingError.dataCorruptedError(forKey: .effect, in: c, debugDescription: "Expected a surface effect")
             }
             try effect.validate()
+            self.effect = BundledSurfaceEffects.current(for: effect)
         }
         parameterValues = Array((try c.decodeIfPresent([Float].self, forKey: .parameterValues) ?? []).prefix(16))
         useSceneColors = try c.decodeIfPresent(Bool.self, forKey: .useSceneColors) ?? true
@@ -195,25 +196,64 @@ enum BundledSurfaceEffects {
     /// Built-in effects listed after Standard and Simple, before the library's.
     static let listed = [metallic]
 
+    /// Scenes carry their effect's source, so one saved with an earlier
+    /// version of Metallic would never get its newer controls. Source hashes
+    /// of those versions; parameters keep their indices between versions.
+    private static let earlierMetallicHashes: Set<String> = [
+        "6fadeb279810c27eb6f98b0f3bf892b690fa52449da96ffc6415747946bfab28",
+    ]
+
+    /// The current version of an unedited built-in effect; anything else as it is.
+    static func current(for effect: EmbeddedFormula) -> EmbeddedFormula {
+        effect.id == metallic.id && earlierMetallicHashes.contains(effect.sourceHash) ? metallic : effect
+    }
+
     static let metallicSource = """
-    // Polished metal: the spotlight and sun as tight highlights, plus a studio
-    // reflection (bright overhead, warm horizon, dark floor) so the surface has
-    // something to mirror. Roughness spreads the highlights and blurs the room.
+    // Polished metal: the spotlight and sun as tight highlights, plus a dark
+    // studio to mirror: bright softboxes against near-black walls, a thin horizon
+    // light and a dim warm floor. The light and dark contrast is what reads as
+    // metal. Roughness spreads the highlights and blurs the studio.
     // @shadows
     // @param 0 "Metalness" default=1 min=0 max=1 step=0.01
-    // @param 1 "Roughness" default=0.3 min=0.05 max=1 step=0.01
+    // @param 1 "Roughness" default=0.22 min=0.05 max=1 step=0.01
     // @param 2 "Reflection" default=1 min=0 max=2 step=0.01
     // @param 3 "Ambient Fill" default=0.08 min=0 max=1 step=0.01
     // @param 4 "Tint Red" default=0.82 min=0 max=1 step=0.01 group=tint
     // @param 5 "Tint Green" default=0.84 min=0 max=1 step=0.01 group=tint
     // @param 6 "Tint Blue" default=0.88 min=0 max=1 step=0.01 group=tint
-    FORCE_INLINE float3 Surface_Metallic_Room(float3 direction, float roughness) {
+    // @param 7 "Overhead Light" default=1 min=0 max=2 step=0.01
+    // @param 8 "Key Light" default=1 min=0 max=2 step=0.01
+    // @param 9 "Rim Light" default=1 min=0 max=2 step=0.01
+    // @param 10 "Horizon Light" default=1 min=0 max=2 step=0.01
+    // @param 11 "Studio Rotation" default=0 min=-180 max=180 step=0.5
+    // @param 12 "Light Warmth" default=0 min=-1 max=1 step=0.01
+    // @param 13 "Studio Contrast" default=0.85 min=0 max=1 step=0.01
+    // @param 14 "Spot and Sun" default=1 min=0 max=2 step=0.01
+    FORCE_INLINE float3 Surface_Metallic_Room(float3 direction, float roughness, FormulaParams fp) {
+        // Studio Rotation turns the lights around the surface.
+        float angle = fp.params[11] * 0.01745329f;
+        float c = cos(angle), s = sin(angle);
+        direction = float3(c * direction.x - s * direction.z, direction.y, s * direction.x + c * direction.z);
         float up = direction.y;
-        float blur = mix(0.04f, 0.6f, roughness);
-        float3 ceiling = mix(float3(0.55f, 0.62f, 0.75f), float3(1.0f), saturate(up));
-        float3 room = mix(float3(0.06f, 0.055f, 0.05f), ceiling, smoothstep(-blur, blur, up));
-        float band = exp(-up * up / max(blur * blur * 0.5f, 1e-3f)) * (1.0f - roughness);
-        return room + float3(1.0f, 0.9f, 0.75f) * band * 0.6f;
+        float blur = mix(0.05f, 0.7f, roughness);
+        // Unlit walls: a dim warm floor under a cool ceiling. Contrast darkens them.
+        float3 walls = mix(float3(0.42f, 0.36f, 0.30f), mix(float3(0.30f, 0.33f, 0.38f),
+                           float3(0.80f, 0.86f, 0.95f), saturate(up)), smoothstep(-blur, blur, up));
+        walls *= mix(1.0f, 0.06f, saturate(fp.params[13]));
+        // Softboxes: overhead, a cool key on the left and a warm rim on the right.
+        // Blurring one dims its middle, as a rough surface would show it.
+        float dim = 1.0f / (1.0f + 1.5f * roughness);
+        float top = smoothstep(0.72f - blur, 0.72f + blur, up);
+        float key = smoothstep(0.80f - blur, 0.80f + blur, dot(direction, float3(-0.768f, 0.256f, 0.587f)));
+        float rim = smoothstep(0.88f - blur, 0.88f + blur, dot(direction, float3(0.873f, 0.218f, -0.436f)));
+        float3 lights = (float3(1.9f, 2.0f, 2.1f) * top * max(fp.params[7], 0.0f)
+                         + float3(1.5f, 1.6f, 1.75f) * key * max(fp.params[8], 0.0f)
+                         + float3(1.7f, 1.35f, 1.0f) * rim * max(fp.params[9], 0.0f)) * dim;
+        // The thin bright line that runs across polished metal.
+        float width = 0.05f + 0.35f * roughness;
+        lights += float3(1.0f, 0.92f, 0.8f) * (0.06f / width) * exp(-up * up / (width * width)) * max(fp.params[10], 0.0f);
+        float warmth = clamp(fp.params[12], -1.0f, 1.0f);
+        return walls + lights * (1.0f + warmth * float3(0.25f, 0.0f, -0.45f));
     }
 
     // One light's diffuse and specular (GGX, Schlick Fresnel), before shadowing.
@@ -248,12 +288,20 @@ enum BundledSurfaceEffects {
         float spot = input.lighting.lightIntensity * 0.25f / max(input.spotAttenuation, 1e-6f) * input.spotShadow;
         float3 color = Surface_Metallic_Light(normal, view, input.spotDirection, diffuse, f0, alpha) * spot;
         color += Surface_Metallic_Light(normal, view, input.sunDirection, diffuse, f0, alpha) * 0.6f * input.sunShadow;
+        color *= max(fp.params[14], 0.0f);
 
         // The room, seen in the surface: stronger at grazing angles, dimmer when rough.
         float nv = max(dot(normal, view), 0.0f);
         float3 grazing = f0 + (max(float3(1.0f - roughness), f0) - f0) * powr(1.0f - nv, 5.0f);
-        color += Surface_Metallic_Room(reflect(-view, normal), roughness) * grazing * max(fp.params[2], 0.0f);
+        color += Surface_Metallic_Room(reflect(-view, normal), roughness, fp) * grazing * max(fp.params[2], 0.0f);
         color += diffuse * saturate(fp.params[3]);
+
+        // Roll bright reflections off towards white instead of clipping each channel flat.
+        float peak = max(color.r, max(color.g, color.b));
+        if (peak > 0.7f) {
+            float rolled = 0.7f + 0.3f * (1.0f - exp(-(peak - 0.7f) / 0.3f));
+            color = mix(color * (rolled / peak), float3(rolled), 0.5f * (1.0f - rolled / peak));
+        }
         return max(color, float3(0.0f));
     }
     """

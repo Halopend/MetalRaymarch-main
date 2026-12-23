@@ -2025,7 +2025,7 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
-    /// Radius of the safety bubble in meters (0.05 - 2.5)
+    /// Radius of the safety bubble in meters (0 - 2.5); 0 carves nothing
     var safetyBubbleRadius: Float {
         get { withLock { authored.safetyBubble.radius } }
         set {
