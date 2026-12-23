@@ -35,6 +35,24 @@ struct SceneRatingSubmissionTests {
         #expect(SceneRatingSubmission.make(sceneID: id, rating: 6, isBundled: true) == nil)
     }
 
+    @Test("Ratings carry over only for people who had already agreed to share both",
+          arguments: [(true, true, true), (true, false, false), (false, true, false), (false, false, false)])
+    @MainActor
+    func migratesRatingSharing(analytics: Bool, ratings: Bool, expected: Bool) throws {
+        let name = "SceneRatingMigration-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(analytics, forKey: "AnalyticsEnabled")
+        defaults.set(ratings, forKey: "SceneRatingSharingEnabled")
+        defaults.set(Data([1]), forKey: "PendingSceneRatings")
+
+        #expect(UsageAnalytics.migrateRatingSharing(in: defaults) == expected)
+        #expect((defaults.data(forKey: "PendingSceneRatings") != nil) == expected)
+        #expect(defaults.object(forKey: "SceneRatingSharingEnabled") == nil)
+        // Later launches keep the answer.
+        #expect(UsageAnalytics.migrateRatingSharing(in: defaults) == expected)
+    }
+
     @Test("Queued events preserve their identity across retries")
     func queueRoundTrip() throws {
         let submission = try #require(SceneRatingSubmission.make(sceneID: UUID(), rating: 4, isBundled: true))

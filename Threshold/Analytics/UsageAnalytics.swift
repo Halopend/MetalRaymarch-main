@@ -288,29 +288,46 @@ final class UsageAnalytics {
     var analyticsEnabled: Bool {
         didSet {
             UserDefaults.standard.set(analyticsEnabled, forKey: Self.analyticsEnabledKey)
+            // The choice was just made from text that names scene ratings.
+            sharesRatings = analyticsEnabled
             if analyticsEnabled {
                 Task {
                     await uploadPendingSnapshots()
+                    await uploadPendingRatings()
                 }
             }
         }
     }
 
-    private let pendingRatingsKey = "PendingSceneRatings"
+    private static let sharesRatingsKey = "AnalyticsIncludesSceneRatings"
+    private static let pendingRatingsKey = "PendingSceneRatings"
     private var uploadingRatings = false
-    var ratingSharingEnabled: Bool = UserDefaults.standard.bool(forKey: "SceneRatingSharingEnabled") {
+    /// Built-in scene ratings are part of anonymous analytics. This is false
+    /// while analytics are on only for someone who opted in before that was so;
+    /// their ratings stay private until they turn sharing on again.
+    private(set) var sharesRatings: Bool {
         didSet {
-            UserDefaults.standard.set(ratingSharingEnabled, forKey: "SceneRatingSharingEnabled")
-            if ratingSharingEnabled {
-                Task { await uploadPendingRatings() }
-            } else {
-                UserDefaults.standard.removeObject(forKey: pendingRatingsKey)
-            }
+            UserDefaults.standard.set(sharesRatings, forKey: Self.sharesRatingsKey)
+            if !sharesRatings { UserDefaults.standard.removeObject(forKey: Self.pendingRatingsKey) }
         }
     }
 
+    /// Ratings used to have their own switch. Carries that choice over once:
+    /// they stay shared only for someone who had both switches on.
+    static func migrateRatingSharing(in defaults: UserDefaults) -> Bool {
+        let oldKey = "SceneRatingSharingEnabled"
+        if defaults.object(forKey: sharesRatingsKey) == nil {
+            defaults.set(defaults.bool(forKey: analyticsEnabledKey) && defaults.bool(forKey: oldKey),
+                         forKey: sharesRatingsKey)
+        }
+        defaults.removeObject(forKey: oldKey)
+        let shares = defaults.bool(forKey: sharesRatingsKey)
+        if !shares { defaults.removeObject(forKey: pendingRatingsKey) }
+        return shares
+    }
+
     func trackSceneRating(sceneID: UUID, rating: Int, isBundled: Bool) {
-        guard ratingSharingEnabled,
+        guard sharesRatings,
               let submission = SceneRatingSubmission.make(sceneID: sceneID, rating: rating, isBundled: isBundled) else { return }
         var pending = pendingRatings()
         pending.append(submission)
@@ -319,25 +336,25 @@ final class UsageAnalytics {
     }
 
     private func pendingRatings() -> [SceneRatingSubmission] {
-        guard let data = UserDefaults.standard.data(forKey: pendingRatingsKey) else { return [] }
+        guard let data = UserDefaults.standard.data(forKey: Self.pendingRatingsKey) else { return [] }
         return (try? JSONDecoder().decode([SceneRatingSubmission].self, from: data)) ?? []
     }
 
     private func savePendingRatings(_ ratings: [SceneRatingSubmission]) {
         if let data = try? JSONEncoder().encode(ratings) {
-            UserDefaults.standard.set(data, forKey: pendingRatingsKey)
+            UserDefaults.standard.set(data, forKey: Self.pendingRatingsKey)
         }
     }
 
     private func uploadPendingRatings() async {
-        guard ratingSharingEnabled, !uploadingRatings else { return }
+        guard sharesRatings, !uploadingRatings else { return }
         uploadingRatings = true
         defer { uploadingRatings = false }
         for rating in pendingRatings() {
-            guard ratingSharingEnabled else { return }
+            guard sharesRatings else { return }
             guard await cloudKitUploader.uploadRating(rating) else { return }
             // Re-read after suspension to preserve changes made during an upload.
-            guard ratingSharingEnabled else { return }
+            guard sharesRatings else { return }
             savePendingRatings(pendingRatings().filter { $0.id != rating.id })
         }
     }
@@ -345,7 +362,8 @@ final class UsageAnalytics {
     private init() {
         // Default to disabled; setup and Settings can explicitly enable it.
         self.analyticsEnabled = Self.persistedAnalyticsEnabled
-        if ratingSharingEnabled { Task { await uploadPendingRatings() } }
+        self.sharesRatings = Self.migrateRatingSharing(in: .standard)
+        if sharesRatings { Task { await uploadPendingRatings() } }
         // Display names are no longer part of sharing. Remove a value saved by
         // an older release instead of retaining an unused user identifier.
         UserDefaults.standard.removeObject(forKey: "CommunityDisplayName")

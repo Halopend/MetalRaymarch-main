@@ -1,6 +1,6 @@
 # Threshold Privacy Policy
 
-**Effective date: August 13, 2026**
+**Effective date: December 22, 2026**
 
 Threshold is a real-time fractal art application for macOS,
 iPadOS, and visionOS. This policy explains what Threshold processes and when
@@ -40,14 +40,15 @@ include render metrics, app and device information, and bounded
 operating-system MetricKit performance or diagnostic payloads. Reports may
 contain information supplied by Apple in diagnostic payloads.
 
-A separate “Share built-in scene ratings” switch in Settings is off by default.
-When enabled, future rating changes for shipped scenes send the built-in scene
-ID, star rating (0 for a cleared rating), and submission date to CloudKit's public
+Anonymous analytics include your ratings of built-in scenes. While the setting is
+on, future rating changes for shipped scenes send the built-in scene ID, star rating (0 for a cleared rating), and submission date to CloudKit's public
 database. Personal scene ratings and scene contents are excluded. Rating changes
 are events, so the same person may submit more than one change; these are not
-unique-user votes. Up to 100 pending events are kept locally for retry. Disabling
-rating sharing clears pending events; an upload already in progress may finish.
-This preference works independently of anonymous usage analytics.
+unique-user votes. Up to 100 pending events are kept locally for retry. Turning
+analytics off clears pending rating events; an upload already in progress may
+finish. If you turned analytics on in a version where ratings had their own
+switch and that switch was off, your ratings are not sent until you turn
+analytics off and on again.
 
 Apple operates CloudKit and may process information under Apple's terms and
 privacy policy. Threshold does not control Apple's retention, security, or

@@ -273,7 +273,7 @@ struct ControlFinderDestination: Identifiable {
         settingsDestination(
             .sharing,
             description: String(localized: "Choose local or iCloud storage and control anonymous analytics."),
-            keywords: ["storage", "icloud", "sync", "privacy", "analytics", "files"]
+            keywords: ["storage", "icloud", "sync", "privacy", "analytics", "ratings", "files"]
         ),
         settingsDestination(
             .export,

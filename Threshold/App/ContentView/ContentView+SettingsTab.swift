@@ -745,7 +745,7 @@ extension ContentView {
                           : "Anonymous analytics are off")
             }
 
-            Text("Optionally share anonymous feature, quality, and performance totals. Sharing stays off until you enable it.")
+            Text("Optionally share anonymous feature, quality, and performance totals, plus your ratings of built-in scenes. Sharing stays off until you enable it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -765,19 +765,18 @@ extension ContentView {
                 Label("What is shared:", systemImage: AppIcons.checkmarkCircle)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Text("• Aggregate feature use, render quality, and performance\n• App, operating-system, and device model\n• Never your user name, preset names, files, scene position, or custom distance estimator")
+                Text("• Aggregate feature use, render quality, and performance\n• Star ratings you give built-in scenes, with the date\n• App, operating-system, and device model\n• Never your user name, preset names, files, scene position, or custom distance estimator")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
 
-            Toggle("Share built-in scene ratings", isOn: Binding(
-                get: { UsageAnalytics.shared.ratingSharingEnabled },
-                set: { UsageAnalytics.shared.ratingSharingEnabled = $0 }
-            ))
-            .tint(.blue)
-            Text("Share future star-rating changes for built-in scenes to help improve the collection. Includes only the built-in scene ID, rating (0 means cleared), and date. Personal scenes are excluded. Works independently of analytics sharing.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            // Only for someone who opted in before ratings were included.
+            if UsageAnalytics.shared.analyticsEnabled, !UsageAnalytics.shared.sharesRatings {
+                Text("Scene ratings are now part of anonymous analytics. Yours stay private until you turn sharing off and on again.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Link("Privacy Policy", destination: URL(string: "https://github.com/Halopend/MetalRaymarch-main/blob/main/PRIVACY_POLICY.md")!)
                 .font(.caption)

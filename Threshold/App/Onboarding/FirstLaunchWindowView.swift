@@ -259,7 +259,7 @@ struct FirstLaunchWindowView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Help improve Threshold")
                                 .font(.headline)
-                            Text("Share anonymous feature, quality, and performance totals.")
+                            Text("Share anonymous feature, quality, and performance totals, plus your ratings of built-in scenes.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
