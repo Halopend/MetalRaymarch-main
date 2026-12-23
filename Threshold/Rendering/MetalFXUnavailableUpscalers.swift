@@ -50,6 +50,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
 
     func encode(commandBuffer: MTLCommandBuffer,
                 jitterPixels: SIMD2<Float>,
-                forceReset: Bool) {}
+                forceReset: Bool,
+                outputOverride: MTLTexture? = nil) -> Bool { false }
 }
 #endif
