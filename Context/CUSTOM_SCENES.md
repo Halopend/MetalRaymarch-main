@@ -456,7 +456,12 @@ supplies model-space `position`, `normal`, `viewDirection`, the mapped
 `baseColor`, `lighting` (`PrecomputedLighting`), `time`, and `useSceneColors`;
 the spotlight as `spotDirection` and `spotAttenuation`; `spotShadow`,
 `sunShadow` and `sunDirection`; and the orbit at the hit as `trap`,
-`orbitPoint` and the scene's `colorMix`. With **Use Scene Colors** enabled,
+`orbitPoint` and the scene's `colorMix`; and the camera's axes in model space
+as `cameraRight`, `cameraUp` and `cameraBack`. `lighting` also carries the
+scene's light settings: `spotSize` (0 to 1, how large to draw the spotlight's
+reflection), `spotWarmth` (-1 to 1) and `sunStrength`. `normal` and the scene's `sunDirection` can be shorter than 1
+(the normal about 0.7 on many formulas): normalise them before mirroring
+or taking a half vector. With **Use Scene Colors** enabled,
 `baseColor` comes from the scene's palette and Mapping Mode. When disabled,
 `baseColor` is zero and the shader should supply its own palette. The return
 value replaces surface shading; fog, glow, grading, and other downstream

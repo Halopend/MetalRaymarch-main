@@ -31,6 +31,8 @@ struct ShaderParameterDrivers: Equatable, Sendable {
     var animatesFogColor = false
     var animatesPalette = false
     var animatesSpotlight = false
+    /// The sun follows the camera, so its direction changes with every turn.
+    var animatesSun = false
     var animatesRail = false
     var polarRotation: FormulaPolarRotation?
     var juliaDrift = false

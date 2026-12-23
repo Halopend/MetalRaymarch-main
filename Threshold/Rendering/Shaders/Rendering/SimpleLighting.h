@@ -37,6 +37,11 @@ struct SurfaceInput {
     float trap;
     float3 orbitPoint;
     float colorMix;
+    // The camera's axes in model space: right, up, and back (towards the
+    // viewer). For an effect that keeps something fixed to the view.
+    float3 cameraRight;
+    float3 cameraUp;
+    float3 cameraBack;
 };
 
 // @param 0 "Ambient Fill" default=0.16 min=0 max=1 step=0.01
@@ -98,10 +103,11 @@ FORCE_INLINE half3 ShadeSurfaceEffect(float3 p, float3 normal, float3 viewDirect
     half3 baseColor, PrecomputedLighting lighting, float time, SurfaceEffectUniforms effect,
     float4 spotData = float4(0.0f, 0.0f, 1.0f, 1.0f), half spotShadow = 1.0h, half sunShadow = 1.0h,
     float3 sunDirection = float3(0.0f, 1.0f, 0.0f), float trap = 0.0f, float3 orbitPoint = float3(0.0f),
-    float colorMix = 0.0f) {
+    float colorMix = 0.0f, float3 cameraRight = float3(1.0f, 0.0f, 0.0f),
+    float3 cameraUp = float3(0.0f, 1.0f, 0.0f), float3 cameraBack = float3(0.0f, 0.0f, 1.0f)) {
     SurfaceInput input = {p, normal, viewDirection, float3(baseColor), lighting, time, effect.useSceneColors != 0,
                           spotData.xyz, spotData.w, float(spotShadow), float(sunShadow), sunDirection,
-                          trap, orbitPoint, colorMix};
+                          trap, orbitPoint, colorMix, cameraRight, cameraUp, cameraBack};
     return half3(effect.mode == 1 ? BundledSurface_Simple(input, effect.parameters)
                                  : customSurfaceEffect(input, effect.parameters));
 }

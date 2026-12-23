@@ -2925,7 +2925,9 @@ final class ViewportRenderer {
                                                                lightingSoftness: settings.lightingSoftness,
             spotlightBrightness: settings.spotlightBrightness,
             lightMotionSpeed: settings.lightMotionSpeed,
-            simpleAmbientFill: settings.simpleAmbientFill)
+            simpleAmbientFill: settings.simpleAmbientFill,
+            lights: settings.lights,
+            cameraToModel: RenderPrecompute.cameraRotation(inverseModelView: inverseModelView))
         let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settings)
         var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settings)
         // Honor the scene's choice of fog range when zooming out.

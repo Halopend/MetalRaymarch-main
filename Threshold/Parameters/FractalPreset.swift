@@ -348,6 +348,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     // Card-based lighting system with presets
     var spotlightBrightness: Float?
     var lightMotionSpeed: Float?
+    var lights: SceneLights?
     var surfaceEffect: SurfaceEffectConfig?
     var simpleAmbientFill: Float?
     var lightingMode: LightingMode?
@@ -459,6 +460,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         // v2.0 modular lighting effects
         case spotlightBrightness
         case lightMotionSpeed
+        case lights
         case surfaceEffect
         case simpleAmbientFill
         case lightingMode, lightingPreset, hueRotationEffect, pulseEffect, glowEffect, bloomEffect, edgeDetectionEffect, convolutionEffect, fogEffect, gradientCycleEffect, linearRailEffect
@@ -602,6 +604,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         LegacySceneField(optional: .deIterationMismatch, \.deIterationMismatch, canonical: \SceneState.display.deIterationMismatch, target: \RenderSettings.deIterationMismatch, absent: ControlCatalog.deIterationMismatch.defaultValue),
         LegacySceneField(optional: .spotlightBrightness, \.spotlightBrightness, canonical: \SceneState.display.spotlightBrightness, target: \RenderSettings.spotlightBrightness, absent: 1),
         LegacySceneField(optional: .lightMotionSpeed, \.lightMotionSpeed, canonical: \SceneState.display.lightMotionSpeed, target: \RenderSettings.lightMotionSpeed, absent: 1),
+        LegacySceneField(optional: .lights, \.lights, canonical: \SceneState.display.lights, target: \RenderSettings.sceneLights, absent: SceneLights()),
         LegacySceneField(optional: .surfaceEffect, \.surfaceEffect, canonical: \SceneState.display.resolvedSurfaceEffect),
         LegacySceneField(optional: .simpleAmbientFill, \.simpleAmbientFill, canonical: \SceneState.display.simpleAmbientFill, target: \RenderSettings.simpleAmbientFill, absent: 0.16),
         LegacySceneField(optional: .lightingMode, \.lightingMode, canonical: \SceneState.display.lightingMode, target: \RenderSettings.lightingMode, absent: .animated),

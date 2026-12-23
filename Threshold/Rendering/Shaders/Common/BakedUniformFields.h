@@ -113,6 +113,9 @@ static_assert(__builtin_offsetof(SurfaceEffectUniforms, shadows) == 184, "Regene
 static_assert(__builtin_offsetof(SurfaceEffectUniforms, sunDirection) == 192, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(PrecomputedLighting, spotLightPosition) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(PrecomputedLighting, lightIntensity) == 16, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(PrecomputedLighting, spotSize) == 20, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(PrecomputedLighting, spotWarmth) == 24, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(PrecomputedLighting, sunStrength) == 28, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(PrecomputedLighting, sunDir) == 32, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(PrecomputedLighting, sunDiffuseScale) == 48, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(PrecomputedLighting, specPower) == 52, "Regenerate baked Uniforms layout");
@@ -386,6 +389,9 @@ constant uint FC_UNIFORM_WORD_436 [[function_constant(436)]]; // precomputedLigh
 constant uint FC_UNIFORM_WORD_437 [[function_constant(437)]]; // precomputedLighting.spotLightPosition.y
 constant uint FC_UNIFORM_WORD_438 [[function_constant(438)]]; // precomputedLighting.spotLightPosition.z
 constant uint FC_UNIFORM_WORD_440 [[function_constant(440)]]; // precomputedLighting.lightIntensity
+constant uint FC_UNIFORM_WORD_441 [[function_constant(441)]]; // precomputedLighting.spotSize
+constant uint FC_UNIFORM_WORD_442 [[function_constant(442)]]; // precomputedLighting.spotWarmth
+constant uint FC_UNIFORM_WORD_443 [[function_constant(443)]]; // precomputedLighting.sunStrength
 constant uint FC_UNIFORM_WORD_444 [[function_constant(444)]]; // precomputedLighting.sunDir.x
 constant uint FC_UNIFORM_WORD_445 [[function_constant(445)]]; // precomputedLighting.sunDir.y
 constant uint FC_UNIFORM_WORD_446 [[function_constant(446)]]; // precomputedLighting.sunDir.z
@@ -1083,6 +1089,9 @@ FORCE_INLINE PrecomputedLighting bakedUniform_precomputedLighting(PrecomputedLig
     BAKE_WORD(value.spotLightPosition.y, float, 437);
     BAKE_WORD(value.spotLightPosition.z, float, 438);
     BAKE_WORD(value.lightIntensity, float, 440);
+    BAKE_WORD(value.spotSize, float, 441);
+    BAKE_WORD(value.spotWarmth, float, 442);
+    BAKE_WORD(value.sunStrength, float, 443);
     BAKE_WORD(value.sunDir.x, float, 444);
     BAKE_WORD(value.sunDir.y, float, 445);
     BAKE_WORD(value.sunDir.z, float, 446);

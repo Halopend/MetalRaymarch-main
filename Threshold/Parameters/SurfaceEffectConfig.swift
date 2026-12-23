@@ -249,6 +249,7 @@ enum BundledSurfaceEffects {
     /// of those versions; parameters keep their indices between versions.
     private static let earlierMetallicHashes: Set<String> = [
         "6fadeb279810c27eb6f98b0f3bf892b690fa52449da96ffc6415747946bfab28",
+        "174217b372ff161a04ca0fc131de6fe6902f741a0b97ffeecf8d5b7993d03be1",
     ]
 
     /// The current version of an unedited built-in effect; anything else as it is.
@@ -260,7 +261,8 @@ enum BundledSurfaceEffects {
     }
 
     static let metallicSource = """
-    // Polished metal: the spotlight and sun as tight highlights, plus a dark
+    // Polished metal: the scene's spotlight mirrored as a soft light, the sun as a
+    // tight highlight (Scene Lights place, size and tint both), plus a dark
     // studio to mirror: bright softboxes against near-black walls, a thin horizon
     // light and a dim warm floor. The light and dark contrast is what reads as
     // metal. Roughness spreads the highlights and blurs the studio.
@@ -280,6 +282,7 @@ enum BundledSurfaceEffects {
     // @param 12 "Light Warmth" default=0 min=-1 max=1 step=0.01
     // @param 13 "Studio Contrast" default=0.85 min=0 max=1 step=0.01
     // @param 14 "Spot and Sun" default=1 min=0 max=2 step=0.01
+    // @param 15 "Studio Follows Camera" default=0 min=0 max=1 step=1 bool
     FORCE_INLINE float3 Surface_Metallic_Room(float3 direction, float roughness, FormulaParams fp) {
         // Studio Rotation turns the lights around the surface.
         float angle = fp.params[11] * 0.01745329f;
@@ -334,17 +337,43 @@ enum BundledSurfaceEffects {
         float3 f0 = mix(float3(0.04f), albedo, metalness);
         float3 diffuse = albedo * (1.0f - metalness);
 
-        float3 normal = input.normal;
+        // The scene hands over a normal and a sun shorter than 1; a mirror needs both at full length.
+        float3 normal = input.normal * rsqrt(max(dot(input.normal, input.normal), 1e-30f));
+        float3 sun = input.sunDirection * rsqrt(max(dot(input.sunDirection, input.sunDirection), 1e-12f));
         float3 view = input.viewDirection;
-        float spot = input.lighting.lightIntensity * 0.25f / max(input.spotAttenuation, 1e-6f) * input.spotShadow;
-        float3 color = Surface_Metallic_Light(normal, view, input.spotDirection, diffuse, f0, alpha) * spot;
-        color += Surface_Metallic_Light(normal, view, input.sunDirection, diffuse, f0, alpha) * 0.6f * input.sunShadow;
-        color *= max(fp.params[14], 0.0f);
-
-        // The room, seen in the surface: stronger at grazing angles, dimmer when rough.
+        float3 mirrored = reflect(-view, normal);
         float nv = max(dot(normal, view), 0.0f);
         float3 grazing = f0 + (max(float3(1.0f - roughness), f0) - f0) * powr(1.0f - nv, 5.0f);
-        color += Surface_Metallic_Room(reflect(-view, normal), roughness, fp) * grazing * max(fp.params[2], 0.0f);
+
+        // The spotlight. Scene Lights give it a tint and a size: with a size it is
+        // mirrored as a soft disc as bright as a softbox, whatever its distance,
+        // so polished metal shows it; at size 0 it is the pinpoint it used to be.
+        float3 spotTint = 1.0f + clamp(input.lighting.spotWarmth, -1.0f, 1.0f) * float3(0.25f, 0.0f, -0.45f);
+        float spot = input.lighting.lightIntensity * 0.25f / max(input.spotAttenuation, 1e-6f) * input.spotShadow;
+        float spotSize = saturate(input.lighting.spotSize);
+        float3 color;
+        if (spotSize > 0.0f) {
+            float facing = max(dot(normal, input.spotDirection), 0.0f);
+            float edge = cos(0.04f + 0.5f * spotSize);
+            float soften = mix(0.004f, 0.16f, roughness);
+            float disc = smoothstep(edge - soften, edge + soften, dot(mirrored, input.spotDirection));
+            color = diffuse * facing * spot
+                  + grazing * disc * saturate(facing * 6.0f) * input.lighting.lightIntensity
+                    * input.spotShadow * (1.7f / (1.0f + 1.5f * roughness));
+        } else {
+            color = Surface_Metallic_Light(normal, view, input.spotDirection, diffuse, f0, alpha) * spot;
+        }
+        color *= spotTint;
+        color += Surface_Metallic_Light(normal, view, sun, diffuse, f0, alpha)
+                 * 0.6f * input.sunShadow * max(input.lighting.sunStrength, 0.0f);
+        color *= max(fp.params[14], 0.0f);
+
+        // The room, seen in the surface: stronger at grazing angles, dimmer when
+        // rough. Following the camera, it stays put as the view turns.
+        float3 roomDirection = fp.params[15] > 0.5f
+            ? float3(dot(mirrored, input.cameraRight), dot(mirrored, input.cameraUp), dot(mirrored, input.cameraBack))
+            : mirrored;
+        color += Surface_Metallic_Room(roomDirection, roughness, fp) * grazing * max(fp.params[2], 0.0f);
         color += diffuse * saturate(fp.params[3]);
 
         // Roll bright reflections off towards white instead of clipping each channel flat.

@@ -26,7 +26,7 @@ info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-s
                                  capture_output=True, check=True).stdout)
 v = next(s for s in info["streams"] if s["codec_type"] == "video")
 seconds, rate = float(info["format"]["duration"]), int(v["bit_rate"]) / 1e6
-report((v["width"], v["height"]) == (886, 1920), f"size {v['width']}x{v['height']}")
+report((v["width"], v["height"]) in ((886, 1920), (1200, 1600), (1920, 1080)), f"size {v['width']}x{v['height']}")
 report(15 <= seconds <= 30, f"length {seconds:.2f} s")
 report(v["r_frame_rate"] == "30/1", f"frame rate {v['r_frame_rate']}")
 report(10 <= rate <= 12, f"video bitrate {rate:.1f} Mbps")

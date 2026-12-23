@@ -109,7 +109,9 @@ func packUniforms(_ settings: RenderSettingsSnapshot,
                                                            lightingSoftness: settings.lightingSoftness,
                                                            spotlightBrightness: settings.spotlightBrightness,
                                                            lightMotionSpeed: settings.lightMotionSpeed,
-                                                           simpleAmbientFill: settings.simpleAmbientFill)
+                                                           simpleAmbientFill: settings.simpleAmbientFill,
+                                                           lights: settings.lights,
+                                                           cameraToModel: RenderPrecompute.cameraRotation(inverseModelView: inverseModelView))
     let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settings)
     var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settings)
     // Honor the same fog range as the viewport when zooming out.

@@ -321,7 +321,10 @@ extension Renderer {
             lightingSoftness: settingsSnapshot.lightingSoftness,
             spotlightBrightness: settingsSnapshot.spotlightBrightness,
             lightMotionSpeed: settingsSnapshot.lightMotionSpeed,
-            simpleAmbientFill: settingsSnapshot.simpleAmbientFill
+            simpleAmbientFill: settingsSnapshot.simpleAmbientFill,
+            lights: settingsSnapshot.lights,
+            // The head, not one eye: both eyes see the same lights.
+            cameraToModel: RenderPrecompute.cameraRotation(inverseModelView: modelMatrix.inverse * deviceTransform)
         )
         let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settingsSnapshot)
         var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settingsSnapshot)

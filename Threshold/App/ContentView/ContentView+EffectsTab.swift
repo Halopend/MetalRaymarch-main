@@ -47,6 +47,18 @@ extension ContentView {
             range: range, enabled: .constant(true), onChanged: {}, showToggle: false, allowsRangeOverride: false)
     }
 
+    private func surfaceLightingToggle(_ title: LocalizedStringKey, keyPath: WritableKeyPath<DisplayConfig, Bool>) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { cache.display[keyPath: keyPath] },
+            set: { value in
+                cache.display[keyPath: keyPath] = value
+                var config = appModel.renderSettings.displayConfig
+                config[keyPath: keyPath] = value
+                appModel.renderSettings.displayConfig = config
+            }))
+            .font(.subheadline)
+    }
+
     private var selectedLightAnimation: LightingMode {
         cache.display.lightingMode == .simple ? .staticLight : cache.display.lightingMode
     }
@@ -102,7 +114,26 @@ extension ContentView {
                 surfaceLightingSlider("Spotlight Brightness", keyPath: \.spotlightBrightness, range: 0...3)
                 if selectedLightAnimation != .staticLight {
                     surfaceLightingSlider("Movement Speed", keyPath: \.lightMotionSpeed, range: 0...3)
+                } else {
+                    surfaceLightingSlider("Spotlight Direction", keyPath: \.scene.lights.spotAzimuth, range: -180...180)
+                    surfaceLightingSlider("Spotlight Height", keyPath: \.scene.lights.spotElevation, range: -90...90)
                 }
+                surfaceLightingSlider("Spotlight Warmth", keyPath: \.scene.lights.spotWarmth, range: -1...1)
+                surfaceLightingSlider("Spotlight Size", keyPath: \.scene.lights.spotSize, range: 0...1)
+                Text("Size is how large shiny surface effects such as Metallic show the spotlight. Standard shading ignores it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                surfaceLightingToggle("Spotlight Follows Camera", keyPath: \.scene.lights.spotFollowsCamera)
+                Divider()
+                Label("Sun", systemImage: "sun.max")
+                    .font(.headline)
+                surfaceLightingSlider("Sun Direction", keyPath: \.scene.lights.sunAzimuth, range: -180...180)
+                surfaceLightingSlider("Sun Height", keyPath: \.scene.lights.sunElevation, range: -90...90)
+                surfaceLightingSlider("Sun Strength", keyPath: \.scene.lights.sunStrength, range: 0...3)
+                surfaceLightingToggle("Sun Follows Camera", keyPath: \.scene.lights.sunFollowsCamera)
+                Text("A light that follows the camera stays where it is on screen as you turn. Otherwise it stays with the scene.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if appModel.renderSettings.surfaceEffect.effect?.sourceHash == BundledSurfaceEffects.simple.sourceHash {
                     Text("Simple uses a fixed light. Choose Standard above to see moving and audio-reactive lights.")
                         .font(.caption).foregroundStyle(.secondary)

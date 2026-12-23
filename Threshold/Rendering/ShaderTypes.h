@@ -256,6 +256,10 @@ typedef struct
 {
     vector_float3 spotLightPosition;  // Precomputed spotlight world position
     float lightIntensity;             // BLENDED intensity (mode base × vibrance/softness scale)
+    // Scene Lights (these three fill what was padding; the layout is unchanged).
+    float spotSize;                   // 0…1: how large surface effects draw the spotlight's reflection
+    float spotWarmth;                 // -1 cool … 1 warm; 0 = white
+    float sunStrength;                // 1 = as before; already folded into sunDiffuseScale
     vector_float3 sunDir;             // Blended sun direction (soft ↔ sharp by vibrance/softness)
     float sunDiffuseScale;            // Blended sun diffuse scale
     float specPower;                  // mix(20, 110, saturate(1 - lightingSoftness))

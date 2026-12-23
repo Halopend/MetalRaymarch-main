@@ -187,7 +187,9 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             }
             col = ShadeSurfaceEffect(p, nor, -marchDir, baseColor,
                 SCENE_PARAM(uniforms, precomputedLighting), uniforms.time, effect,
-                spotData, shaSpot, shaSun, sunDirection, hitCache.trap, hitCache.p.xyz, SCENE_PARAM(uniforms, colorMix));
+                spotData, shaSpot, shaSun, sunDirection, hitCache.trap, hitCache.p.xyz, SCENE_PARAM(uniforms, colorMix),
+                normalize(uniforms.inverseModelViewMatrix[0].xyz), normalize(uniforms.inverseModelViewMatrix[1].xyz),
+                normalize(uniforms.inverseModelViewMatrix[2].xyz));
         } else {
             // Use precomputed spotlight position and intensity from CPU
             float4 spotData = computeSpotlight(p, SCENE_PARAM(uniforms, precomputedLighting).spotLightPosition);
@@ -226,7 +228,8 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             col = ShadeSurface(p, nor, V, spot, atten, sunDir, sunDiffuseScale, lightIntensity,
                                 SCENE_PARAM(uniforms, precomputedLighting).specPower, shaSpot, shaSun, col,
                                 SCENE_PARAM(uniforms, colorScheme), fractalParams,
-                                lodIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), roomAmb);
+                                lodIterations, fractalType, SCENE_PARAM(uniforms, formulaParams), roomAmb,
+                                SCENE_PARAM(uniforms, precomputedLighting).spotWarmth);
         }
         // Glowing fold seams: emission along the creases the first folds
         // leave, measured against the hit distance so a seam keeps its

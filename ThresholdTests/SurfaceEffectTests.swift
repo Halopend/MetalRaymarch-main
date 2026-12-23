@@ -69,7 +69,7 @@ struct SurfaceEffectTests {
         }
         let updated = try reload(old)
         #expect(updated.effect?.sourceHash == BundledSurfaceEffects.metallic.sourceHash)
-        #expect(updated.effect?.params.count == 15)
+        #expect(updated.effect?.params.count == 16)
         #expect(updated.value(at: 1) == 0.55)
         #expect(updated.value(at: 13) == 0.85)
         #expect(!updated.useSceneColors)
@@ -161,7 +161,7 @@ struct SurfaceEffectTests {
         let metallic = try #require(surfaces.first { $0.id == BundledSurfaceEffects.metallic.id })
         #expect(metallic.sourceHash == BundledSurfaceEffects.metallic.sourceHash)
         #expect(metallic.params.map(\.name) == BundledSurfaceEffects.metallic.params.map(\.name))
-        #expect(BundledSurfaceEffects.metallic.params.count == 15)
+        #expect(BundledSurfaceEffects.metallic.params.count == 16)
         #expect(metallic.presets == BundledSurfaceEffects.metallicPresets)
         try BundledSurfaceEffects.metallic.validate()
         for surface in surfaces {

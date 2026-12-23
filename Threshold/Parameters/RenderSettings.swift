@@ -910,6 +910,10 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { authored.display.spotlightBrightness } }
         set { withLock { authored.display.spotlightBrightness = newValue.isFinite ? max(0, min(3, newValue)) : 1 } }
     }
+    var sceneLights: SceneLights {
+        get { withLock { authored.display.lights } }
+        set { withLock { authored.display.lights = newValue.clamped } }
+    }
     var lightMotionSpeed: Float {
         get { withLock { authored.display.lightMotionSpeed } }
         set { withLock { authored.display.lightMotionSpeed = newValue.isFinite ? max(0, min(3, newValue)) : 1 } }
@@ -2904,7 +2908,9 @@ final class RenderSettings: @unchecked Sendable {
                     animatesGradient: authored.lighting.gradientCycleEffect.enabled,
                     animatesFogColor: authored.lighting.fogEffect.hueRotateEnabled,
                     animatesPalette: authored.color.colorSchemeAutoTransition || dynamics.colorSchemeTransitionProgress < 1,
-                    animatesSpotlight: authored.display.lightingMode != .staticLight && authored.display.lightingMode != .simple,
+                    animatesSpotlight: (authored.display.lightingMode != .staticLight && authored.display.lightingMode != .simple)
+                        || authored.display.lights.spotFollowsCamera,
+                    animatesSun: authored.display.lights.sunFollowsCamera,
                     animatesRail: LinearRailEffect.isSupportedOnThisPlatform && authored.lighting.linearRailEffect.enabled,
                     polarRotation: authored.lighting.polarRotationEffect.enabled ? frameDescriptor.polarRotation : nil,
                     juliaDrift: authored.lighting.juliaDriftEffect.enabled && frameDescriptor.supportedEffectTags.contains(.juliaDrift),
@@ -4576,6 +4582,7 @@ final class RenderSettings: @unchecked Sendable {
                 authored.display.lightingPlay = newValue.lightingPlay
                 spotlightBrightness = newValue.spotlightBrightness
                 lightMotionSpeed = newValue.lightMotionSpeed
+                authored.display.lights = newValue.lights.clamped
                 simpleAmbientFill = newValue.simpleAmbientFill
                 authored.display.lightingMode = newValue.lightingMode
                 authored.display.surfaceEffect = newValue.surfaceEffect

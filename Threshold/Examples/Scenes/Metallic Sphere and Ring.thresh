@@ -1,0 +1,402 @@
+{
+ "aoStrength": 0,
+ "bloomEffect": {
+  "colorBlue": 0.88,
+  "colorGreen": 0.96,
+  "colorRed": 1,
+  "enabled": false,
+  "strength": 0.2
+ },
+ "colorIterations": 1,
+ "colorMix": 0.58,
+ "colorScheme": "rainbow",
+ "colorSchemeContrast": 1,
+ "colorSchemeCurve": 0,
+ "colorSchemeGamma": 1,
+ "colorSchemeHighlights": 0,
+ "colorSchemeSaturation": 1,
+ "colorSchemeShadows": 0,
+ "colorSchemeVibrance": 0,
+ "createdAt": "2026-12-23T12:00:00Z",
+ "detailScale": 0.25,
+ "embeddedFormula": {
+  "category": "Primitives",
+  "defaultColorIterations": 1,
+  "defaultIterations": 1,
+  "description": "A sphere inside a tilted ring: smooth shapes for judging surface effects.",
+  "functionStem": "SphereAndRing",
+  "id": "threshold.example.sphere-and-ring",
+  "metalSource": "// @param 0 \"Sphere Radius\" default=0.45 min=0.05 max=1.5 step=0.01\n// @param 1 \"Ring Radius\" default=0.85 min=0.1 max=2 step=0.01\n// @param 2 \"Ring Thickness\" default=0.11 min=0.01 max=0.5 step=0.005\n// @param 3 \"Tilt\" default=0.3 min=-1.57 max=1.57 step=0.01\nFORCE_INLINE float DE_SphereAndRing(float3 pos, FormulaParams fp, float3x3 rot,\n                                    int iterations, int colorIterations,\n                                    thread OrbitData& orbit) {\n    float3 p = pos;\n    float tilt = fp.params[3];\n    float c = cos(tilt), s = sin(tilt);\n    p = float3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);\n    float sphere = length(p) - fp.params[0];\n    float2 q = float2(length(p.xz) - fp.params[1], p.y);\n    float ring = length(q) - fp.params[2];\n    float d = min(sphere, ring);\n    orbit.trap = sphere < ring ? 0.25f : 1.0f;\n    orbit.trapIteration = sphere < ring ? 0 : 1;\n    orbit.trapPosition = p;\n    orbit.finalP = p;\n    orbit.iterationsUsed = 1;\n    return d;\n}\n\nFORCE_INLINE float DE_SphereAndRing_Dist(float3 pos, FormulaParams fp, float3x3 rot, int iterations) {\n    float3 p = pos;\n    float tilt = fp.params[3];\n    float c = cos(tilt), s = sin(tilt);\n    p = float3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);\n    float sphere = length(p) - fp.params[0];\n    float2 q = float2(length(p.xz) - fp.params[1], p.y);\n    float ring = length(q) - fp.params[2];\n    return min(sphere, ring);\n}\n",
+  "name": "Sphere and Ring",
+  "params": [
+   {
+    "default": 0.45,
+    "index": 0,
+    "max": 1.5,
+    "min": 0.05,
+    "name": "Sphere Radius",
+    "step": 0.01
+   },
+   {
+    "default": 0.85,
+    "index": 1,
+    "max": 2.0,
+    "min": 0.1,
+    "name": "Ring Radius",
+    "step": 0.01
+   },
+   {
+    "default": 0.11,
+    "index": 2,
+    "max": 0.5,
+    "min": 0.01,
+    "name": "Ring Thickness",
+    "step": 0.005
+   },
+   {
+    "default": 0.3,
+    "index": 3,
+    "max": 1.57,
+    "min": -1.57,
+    "name": "Tilt",
+    "step": 0.01
+   }
+  ],
+  "schemaVersion": 1
+ },
+ "fogEffect": {
+  "colorBlue": 0.02,
+  "colorGreen": 0.015,
+  "colorRed": 0.01,
+  "enabled": false,
+  "hueRotateEnabled": false,
+  "hueRotateSpeed": 0.1,
+  "intensity": 0.16
+ },
+ "foldingLimit": 1,
+ "formulaParamValues": [
+  0.45,
+  0.85,
+  0.11,
+  0.3,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "fractalIterations": 1,
+ "fractalScale": 2.8,
+ "fractalType": "custom",
+ "glowEffect": {
+  "colorBlue": 1,
+  "colorGreen": 0.97,
+  "colorRed": 0.95,
+  "enabled": false,
+  "intensity": 0.12
+ },
+ "gradientCycleEffect": {
+  "enabled": false,
+  "mirrorLoop": false,
+  "speed": 0.05
+ },
+ "hueRotationEffect": {
+  "enabled": false,
+  "intensity": 1,
+  "speed": 0.05
+ },
+ "id": "5E7A11C0-0002-4D17-9D1D-4D4554414C32",
+ "lightingMode": "staticLight",
+ "lightingPreset": "Custom",
+ "lightingSoftness": 0.24,
+ "maxRaySteps": 120,
+ "minDistance": 0.18,
+ "name": "Metallic Sphere and Ring",
+ "position": [
+  0,
+  0,
+  -1.15
+ ],
+ "pulseEffect": {
+  "amount": 0,
+  "enabled": false,
+  "speed": 0
+ },
+ "rating": 0,
+ "resolutionScale": 1,
+ "safetyBubbleBlend": 0,
+ "safetyBubbleEnabled": false,
+ "safetyBubbleRadius": 0,
+ "safetyBubbleShape": 0.5,
+ "scale": 7,
+ "sphereRadius": 0.5,
+ "surfaceEffect": {
+  "effect": {
+   "category": "Surface Effects",
+   "description": "Polished metal: sharp highlights from the spotlight and sun, and a studio reflection that sharpens as Roughness drops. Use Scene Colors tints the metal with the scene's palette.",
+   "functionStem": "Metallic",
+   "id": "threshold.surface.metallic",
+   "kind": "surface",
+   "metalSource": "// Polished metal: the scene's spotlight mirrored as a soft light, the sun as a\n// tight highlight (Scene Lights place, size and tint both), plus a dark\n// studio to mirror: bright softboxes against near-black walls, a thin horizon\n// light and a dim warm floor. The light and dark contrast is what reads as\n// metal. Roughness spreads the highlights and blurs the studio.\n// @shadows\n// @param 0 \"Metalness\" default=1 min=0 max=1 step=0.01\n// @param 1 \"Roughness\" default=0.22 min=0.05 max=1 step=0.01\n// @param 2 \"Reflection\" default=1 min=0 max=2 step=0.01\n// @param 3 \"Ambient Fill\" default=0.08 min=0 max=1 step=0.01\n// @param 4 \"Tint Red\" default=0.82 min=0 max=1 step=0.01 group=tint\n// @param 5 \"Tint Green\" default=0.84 min=0 max=1 step=0.01 group=tint\n// @param 6 \"Tint Blue\" default=0.88 min=0 max=1 step=0.01 group=tint\n// @param 7 \"Overhead Light\" default=1 min=0 max=2 step=0.01\n// @param 8 \"Key Light\" default=1 min=0 max=2 step=0.01\n// @param 9 \"Rim Light\" default=1 min=0 max=2 step=0.01\n// @param 10 \"Horizon Light\" default=1 min=0 max=2 step=0.01\n// @param 11 \"Studio Rotation\" default=0 min=-180 max=180 step=0.5\n// @param 12 \"Light Warmth\" default=0 min=-1 max=1 step=0.01\n// @param 13 \"Studio Contrast\" default=0.85 min=0 max=1 step=0.01\n// @param 14 \"Spot and Sun\" default=1 min=0 max=2 step=0.01\n// @param 15 \"Studio Follows Camera\" default=0 min=0 max=1 step=1 bool\nFORCE_INLINE float3 Surface_Metallic_Room(float3 direction, float roughness, FormulaParams fp) {\n    // Studio Rotation turns the lights around the surface.\n    float angle = fp.params[11] * 0.01745329f;\n    float c = cos(angle), s = sin(angle);\n    direction = float3(c * direction.x - s * direction.z, direction.y, s * direction.x + c * direction.z);\n    float up = direction.y;\n    float blur = mix(0.05f, 0.7f, roughness);\n    // Unlit walls: a dim warm floor under a cool ceiling. Contrast darkens them.\n    float3 walls = mix(float3(0.42f, 0.36f, 0.30f), mix(float3(0.30f, 0.33f, 0.38f),\n                       float3(0.80f, 0.86f, 0.95f), saturate(up)), smoothstep(-blur, blur, up));\n    walls *= mix(1.0f, 0.06f, saturate(fp.params[13]));\n    // Softboxes: overhead, a cool key on the left and a warm rim on the right.\n    // Blurring one dims its middle, as a rough surface would show it.\n    float dim = 1.0f / (1.0f + 1.5f * roughness);\n    float top = smoothstep(0.72f - blur, 0.72f + blur, up);\n    float key = smoothstep(0.80f - blur, 0.80f + blur, dot(direction, float3(-0.768f, 0.256f, 0.587f)));\n    float rim = smoothstep(0.88f - blur, 0.88f + blur, dot(direction, float3(0.873f, 0.218f, -0.436f)));\n    float3 lights = (float3(1.9f, 2.0f, 2.1f) * top * max(fp.params[7], 0.0f)\n                     + float3(1.5f, 1.6f, 1.75f) * key * max(fp.params[8], 0.0f)\n                     + float3(1.7f, 1.35f, 1.0f) * rim * max(fp.params[9], 0.0f)) * dim;\n    // The thin bright line that runs across polished metal.\n    float width = 0.05f + 0.35f * roughness;\n    lights += float3(1.0f, 0.92f, 0.8f) * (0.06f / width) * exp(-up * up / (width * width)) * max(fp.params[10], 0.0f);\n    float warmth = clamp(fp.params[12], -1.0f, 1.0f);\n    return walls + lights * (1.0f + warmth * float3(0.25f, 0.0f, -0.45f));\n}\n\n// One light's diffuse and specular (GGX, Schlick Fresnel), before shadowing.\nFORCE_INLINE float3 Surface_Metallic_Light(float3 normal, float3 view, float3 light,\n                                          float3 diffuse, float3 f0, float alpha) {\n    float nl = max(dot(normal, light), 0.0f);\n    if (nl <= 0.0f) return float3(0.0f);\n    float3 halfway = normalize(view + light);\n    float nh = max(dot(normal, halfway), 0.0f);\n    float nv = max(dot(normal, view), 1e-4f);\n    float a2 = alpha * alpha;\n    float d = nh * nh * (a2 - 1.0f) + 1.0f;\n    // Capped so a mirror-smooth surface does not turn the highlight into a single white pixel.\n    float distribution = min(a2 / (3.14159265f * d * d), 24.0f);\n    float k = alpha * 0.5f;\n    float visibility = 0.25f / (mix(nl, 1.0f, k) * mix(nv, 1.0f, k));\n    float3 fresnel = f0 + (1.0f - f0) * powr(1.0f - max(dot(view, halfway), 0.0f), 5.0f);\n    return (diffuse + fresnel * distribution * visibility) * nl;\n}\n\nFORCE_INLINE float3 Surface_Metallic(SurfaceInput input, FormulaParams fp) {\n    float metalness = saturate(fp.params[0]);\n    float roughness = clamp(fp.params[1], 0.05f, 1.0f);\n    float alpha = roughness * roughness;\n    float3 tint = saturate(float3(fp.params[4], fp.params[5], fp.params[6]));\n    float3 albedo = input.useSceneColors ? input.baseColor : tint;\n    float3 f0 = mix(float3(0.04f), albedo, metalness);\n    float3 diffuse = albedo * (1.0f - metalness);\n\n    // The scene hands over a normal and a sun shorter than 1; a mirror needs both at full length.\n    float3 normal = input.normal * rsqrt(max(dot(input.normal, input.normal), 1e-30f));\n    float3 sun = input.sunDirection * rsqrt(max(dot(input.sunDirection, input.sunDirection), 1e-12f));\n    float3 view = input.viewDirection;\n    float3 mirrored = reflect(-view, normal);\n    float nv = max(dot(normal, view), 0.0f);\n    float3 grazing = f0 + (max(float3(1.0f - roughness), f0) - f0) * powr(1.0f - nv, 5.0f);\n\n    // The spotlight. Scene Lights give it a tint and a size: with a size it is\n    // mirrored as a soft disc as bright as a softbox, whatever its distance,\n    // so polished metal shows it; at size 0 it is the pinpoint it used to be.\n    float3 spotTint = 1.0f + clamp(input.lighting.spotWarmth, -1.0f, 1.0f) * float3(0.25f, 0.0f, -0.45f);\n    float spot = input.lighting.lightIntensity * 0.25f / max(input.spotAttenuation, 1e-6f) * input.spotShadow;\n    float spotSize = saturate(input.lighting.spotSize);\n    float3 color;\n    if (spotSize > 0.0f) {\n        float facing = max(dot(normal, input.spotDirection), 0.0f);\n        float edge = cos(0.04f + 0.5f * spotSize);\n        float soften = mix(0.004f, 0.16f, roughness);\n        float disc = smoothstep(edge - soften, edge + soften, dot(mirrored, input.spotDirection));\n        color = diffuse * facing * spot\n              + grazing * disc * saturate(facing * 6.0f) * input.lighting.lightIntensity\n                * input.spotShadow * (1.7f / (1.0f + 1.5f * roughness));\n    } else {\n        color = Surface_Metallic_Light(normal, view, input.spotDirection, diffuse, f0, alpha) * spot;\n    }\n    color *= spotTint;\n    color += Surface_Metallic_Light(normal, view, sun, diffuse, f0, alpha)\n             * 0.6f * input.sunShadow * max(input.lighting.sunStrength, 0.0f);\n    color *= max(fp.params[14], 0.0f);\n\n    // The room, seen in the surface: stronger at grazing angles, dimmer when\n    // rough. Following the camera, it stays put as the view turns.\n    float3 roomDirection = fp.params[15] > 0.5f\n        ? float3(dot(mirrored, input.cameraRight), dot(mirrored, input.cameraUp), dot(mirrored, input.cameraBack))\n        : mirrored;\n    color += Surface_Metallic_Room(roomDirection, roughness, fp) * grazing * max(fp.params[2], 0.0f);\n    color += diffuse * saturate(fp.params[3]);\n\n    // Roll bright reflections off towards white instead of clipping each channel flat.\n    float peak = max(color.r, max(color.g, color.b));\n    if (peak > 0.7f) {\n        float rolled = 0.7f + 0.3f * (1.0f - exp(-(peak - 0.7f) / 0.3f));\n        color = mix(color * (rolled / peak), float3(rolled), 0.5f * (1.0f - rolled / peak));\n    }\n    return max(color, float3(0.0f));\n}",
+   "name": "Metallic",
+   "params": [
+    {
+     "default": 1.0,
+     "index": 0,
+     "max": 1.0,
+     "min": 0.0,
+     "name": "Metalness",
+     "step": 0.01
+    },
+    {
+     "default": 0.22,
+     "index": 1,
+     "max": 1.0,
+     "min": 0.05,
+     "name": "Roughness",
+     "step": 0.01
+    },
+    {
+     "default": 1.0,
+     "index": 2,
+     "max": 2.0,
+     "min": 0.0,
+     "name": "Reflection",
+     "step": 0.01
+    },
+    {
+     "default": 0.08,
+     "index": 3,
+     "max": 1.0,
+     "min": 0.0,
+     "name": "Ambient Fill",
+     "step": 0.01
+    },
+    {
+     "default": 0.82,
+     "index": 4,
+     "max": 1.0,
+     "min": 0.0,
+     "name": "Tint Red",
+     "step": 0.01
+    },
+    {
+     "default": 0.84,
+     "index": 5,
+     "max": 1.0,
+     "min": 0.0,
+     "name": "Tint Green",
+     "step": 0.01
+    },
+    {
+     "default": 0.88,
+     "index": 6,
+     "max": 1.0,
+     "min": 0.0,
+     "name": "Tint Blue",
+     "step": 0.01
+    },
+    {
+     "default": 1.0,
+     "index": 7,
+     "max": 2.0,
+     "min": 0.0,
+     "name": "Overhead Light",
+     "step": 0.01
+    },
+    {
+     "default": 1.0,
+     "index": 8,
+     "max": 2.0,
+     "min": 0.0,
+     "name": "Key Light",
+     "step": 0.01
+    },
+    {
+     "default": 1.0,
+     "index": 9,
+     "max": 2.0,
+     "min": 0.0,
+     "name": "Rim Light",
+     "step": 0.01
+    },
+    {
+     "default": 1.0,
+     "index": 10,
+     "max": 2.0,
+     "min": 0.0,
+     "name": "Horizon Light",
+     "step": 0.01
+    },
+    {
+     "default": 0.0,
+     "index": 11,
+     "max": 180.0,
+     "min": -180.0,
+     "name": "Studio Rotation",
+     "step": 0.5
+    },
+    {
+     "default": 0.0,
+     "index": 12,
+     "max": 1.0,
+     "min": -1.0,
+     "name": "Light Warmth",
+     "step": 0.01
+    },
+    {
+     "default": 0.85,
+     "index": 13,
+     "max": 1.0,
+     "min": 0.0,
+     "name": "Studio Contrast",
+     "step": 0.01
+    },
+    {
+     "default": 1.0,
+     "index": 14,
+     "max": 2.0,
+     "min": 0.0,
+     "name": "Spot and Sun",
+     "step": 0.01
+    },
+    {
+     "default": 0.0,
+     "index": 15,
+     "isBool": true,
+     "max": 1.0,
+     "min": 0.0,
+     "name": "Studio Follows Camera",
+     "step": 1.0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Polished Steel",
+     "sceneColors": false,
+     "values": {}
+    },
+    {
+     "name": "Chrome",
+     "sceneColors": false,
+     "values": {
+      "Horizon Light": 1.3,
+      "Roughness": 0.08,
+      "Studio Contrast": 0.92,
+      "Tint Blue": 0.96,
+      "Tint Green": 0.95,
+      "Tint Red": 0.95
+     }
+    },
+    {
+     "name": "Brushed Steel",
+     "sceneColors": false,
+     "values": {
+      "Key Light": 1.3,
+      "Overhead Light": 1.3,
+      "Roughness": 0.5,
+      "Studio Contrast": 0.7,
+      "Tint Blue": 0.72,
+      "Tint Green": 0.68,
+      "Tint Red": 0.66
+     }
+    },
+    {
+     "name": "Gold",
+     "sceneColors": false,
+     "values": {
+      "Light Warmth": 0.35,
+      "Roughness": 0.18,
+      "Tint Blue": 0.27,
+      "Tint Green": 0.72,
+      "Tint Red": 1.0
+     }
+    },
+    {
+     "name": "Copper",
+     "sceneColors": false,
+     "values": {
+      "Light Warmth": 0.25,
+      "Rim Light": 1.3,
+      "Roughness": 0.26,
+      "Tint Blue": 0.34,
+      "Tint Green": 0.5,
+      "Tint Red": 0.95
+     }
+    },
+    {
+     "name": "Black Chrome",
+     "sceneColors": false,
+     "values": {
+      "Horizon Light": 1.6,
+      "Key Light": 1.4,
+      "Light Warmth": -0.3,
+      "Rim Light": 1.8,
+      "Roughness": 0.12,
+      "Studio Contrast": 1.0,
+      "Tint Blue": 0.24,
+      "Tint Green": 0.21,
+      "Tint Red": 0.2
+     }
+    },
+    {
+     "name": "Lacquer",
+     "sceneColors": false,
+     "values": {
+      "Ambient Fill": 0.18,
+      "Metalness": 0.0,
+      "Reflection": 1.4,
+      "Roughness": 0.1,
+      "Tint Blue": 0.05,
+      "Tint Green": 0.03,
+      "Tint Red": 0.62
+     }
+    },
+    {
+     "name": "Scene Colors",
+     "sceneColors": true,
+     "values": {
+      "Roughness": 0.2
+     }
+    }
+   ],
+   "schemaVersion": 2
+  },
+  "parameterValues": [
+   1.0,
+   0.22,
+   1.0,
+   0.08,
+   0.82,
+   0.84,
+   0.88,
+   1.0,
+   1.0,
+   1.0,
+   1.0,
+   0.0,
+   0.0,
+   0.85,
+   1.0,
+   0.0
+  ],
+  "useSceneColors": false
+ },
+ "tags": [
+  "Metallic"
+ ],
+ "tileSize": 0,
+ "tonemapStrength": 0,
+ "updatedAt": "2026-12-23T12:00:00Z",
+ "worldRotationW": 1,
+ "worldRotationX": 0,
+ "worldRotationY": 0,
+ "worldRotationZ": 0
+}

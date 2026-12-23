@@ -457,6 +457,7 @@ private extension ShaderParameterDrivers {
             exclude(\.precomputedLighting.spotLightPosition)
             exclude(\.precomputedLighting.lightIntensity)
         }
+        if animatesSun { exclude(\.precomputedLighting.sunDir) }
         if animatesRail { exclude(\.boundingShapeCenter) }
         if let polarRotation {
             for index in polarRotation.indices { formulaSlot(index) }
