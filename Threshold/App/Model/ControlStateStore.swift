@@ -288,7 +288,9 @@ final class ControlStateStore {
         }
         if quality != newQuality { quality = newQuality }
         let newDisplay = settings.displayConfig
-        if display != newDisplay { display = newDisplay }
+        // Presets are outside an effect's equality: a re-imported effect that only changed them still shows.
+        if display != newDisplay
+            || display.surfaceEffect?.effect?.presets != newDisplay.surfaceEffect?.effect?.presets { display = newDisplay }
 
         // ── Geometry (target values, not in any config struct) ──
         let (geo, formula) = settings.geometryForControls

@@ -34281,6 +34281,130 @@
           }
         }
       }
+    },
+    "Polished Steel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acier poli"
+          }
+        }
+      }
+    },
+    "Chrome" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome"
+          }
+        }
+      }
+    },
+    "Brushed Steel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acier brossé"
+          }
+        }
+      }
+    },
+    "Gold" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Or"
+          }
+        }
+      }
+    },
+    "Copper" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuivre"
+          }
+        }
+      }
+    },
+    "Black Chrome" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome noir"
+          }
+        }
+      }
+    },
+    "Lacquer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laque"
+          }
+        }
+      }
+    },
+    "Scene Colors" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couleurs de la scène"
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scene Colours"
+          }
+        }
+      }
+    },
+    "Bake" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Figer"
+          }
+        }
+      }
+    },
+    "Compiles the current values into the shader now, instead of waiting for them to hold still." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compile dès maintenant les valeurs actuelles dans le shader, sans attendre qu’elles se stabilisent."
+          }
+        }
+      }
+    },
+    "Preset “%@” needs a name of its own and finite values, and an effect holds at most %lld presets." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le préréglage « %@ » doit avoir un nom unique et des valeurs finies, et un effet contient au plus %lld préréglages."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

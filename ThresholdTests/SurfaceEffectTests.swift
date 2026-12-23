@@ -79,6 +79,57 @@ struct SurfaceEffectTests {
         #expect(try reload(edited).effect?.sourceHash == edited.sourceHash)
     }
 
+    /// Presets travel in the `.threshfx` and in a scene's copy of the effect,
+    /// name every value by a parameter the effect declares, and set the whole look.
+    @Test func presetsRoundTripAndApply() throws {
+        let metallic = BundledSurfaceEffects.metallic
+        let presets = try #require(metallic.presets)
+        #expect(presets.count == 8)
+        let names = Set(metallic.params.map(\.name))
+        for preset in presets {
+            #expect(Set(preset.values.keys).isSubset(of: names), "\(preset.name) names an unknown parameter")
+            for parameter in metallic.params {
+                #expect((parameter.min...parameter.max).contains(preset.value(for: parameter)))
+            }
+        }
+        // The file and the scene encodings both keep them; an effect without any writes no key.
+        let file = try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: EmbeddedFormulaContainer(formula: metallic).encode()).formula
+        #expect(file.presets == presets)
+        let inScene = try JSONDecoder().decode(SurfaceEffectConfig.self,
+                                               from: JSONEncoder().encode(SurfaceEffectConfig(effect: metallic)))
+        #expect(inScene.effect?.presets == presets)
+        let plain = try JSONSerialization.jsonObject(
+            with: EmbeddedFormulaContainer(formula: BundledSurfaceEffects.simple).encode()) as? [String: Any]
+        #expect((plain?["effect"] as? [String: Any])?["presets"] == nil)
+
+        var config = SurfaceEffectConfig(effect: metallic, useSceneColors: true)
+        config.setValue(0.9, at: 13)
+        #expect(config.currentPreset == nil)
+        let gold = try #require(presets.first { $0.name == "Gold" })
+        config.apply(gold)
+        #expect(config.currentPreset == gold)
+        #expect(!config.useSceneColors)
+        #expect(config.value(at: 1) == 0.18)
+        // A value the preset leaves out returns to its default.
+        #expect(config.value(at: 13) == 0.85)
+        config.setValue(0.5, at: 1)
+        #expect(config.currentPreset == nil)
+
+        // A scene saved before presets existed gets the built-in ones; an edited copy keeps its own.
+        var bare = metallic
+        bare.presets = nil
+        #expect(BundledSurfaceEffects.current(for: bare).presets == presets)
+        var edited = bare
+        edited.metalSource += "\n// My version"
+        #expect(BundledSurfaceEffects.current(for: edited).presets == nil)
+
+        var invalid = metallic
+        invalid.presets = [EffectPreset("Twice"), EffectPreset("Twice")]
+        #expect(throws: (any Error).self) { try invalid.validate() }
+        invalid.presets = [EffectPreset("Bad", ["Roughness": .nan])]
+        #expect(throws: (any Error).self) { try invalid.validate() }
+    }
+
     @Test @MainActor func editorKeepsSurfaceKindAndParametersIndependent() async throws {
         let model = FormulaEditorModel(compileHandler: { draft in
             #expect(draft.effectKind == .surface)
@@ -111,6 +162,7 @@ struct SurfaceEffectTests {
         #expect(metallic.sourceHash == BundledSurfaceEffects.metallic.sourceHash)
         #expect(metallic.params.map(\.name) == BundledSurfaceEffects.metallic.params.map(\.name))
         #expect(BundledSurfaceEffects.metallic.params.count == 15)
+        #expect(metallic.presets == BundledSurfaceEffects.metallicPresets)
         try BundledSurfaceEffects.metallic.validate()
         for surface in surfaces {
             try surface.validate()

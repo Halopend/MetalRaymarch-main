@@ -128,6 +128,14 @@ for the reader to infer:
   stem, part of the effect's identity, is stored as `stem`).
 - Parameters are written once. A source that declares them with `// @param`
   lines has no `params` array; a source without those lines keeps the array.
+- `presets` (optional) lists named looks the effect's controls offer as one
+  tap: `[{ "name": "Gold", "values": { "Roughness": 0.18, "Tint Red": 1 },
+  "sceneColors": false }]`. `values` maps a parameter's name to its value; a
+  parameter left out takes its default, and a name the source no longer
+  declares is ignored. `sceneColors` (surface effects, optional) sets Use
+  Scene Colors. Presets are not part of the source hash, so editing them
+  never recompiles; a scene embeds them with its effect. At most 64, each
+  with its own name. Older app versions open the file and drop them.
 - `abi` is the entry points' signature (1 or 2) and
   sits beside `dependencies`, `polarRotation`, `marchProfile` and
   `geometryBindings`. An `abi` of 3 (the removed scene-function contract,

@@ -123,6 +123,27 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         while parameterValues.count <= index { parameterValues.append(self.value(at: parameterValues.count)) }
         parameterValues[index] = value
     }
+    /// Sets every parameter to the preset's look: its value, or the
+    /// parameter's default where the preset names none.
+    mutating func apply(_ preset: EffectPreset) {
+        guard let effect else { return }
+        let count = (effect.params.map(\.index).max() ?? -1) + 1
+        parameterValues = (0..<min(count, 16)).map { index in
+            effect.params.first { $0.index == index }.map(preset.value(for:)) ?? 0
+        }
+        if let colors = preset.useSceneColors { useSceneColors = colors }
+    }
+    /// The controls show exactly this preset's look.
+    func matches(_ preset: EffectPreset) -> Bool {
+        guard let effect else { return false }
+        if let colors = preset.useSceneColors, colors != useSceneColors { return false }
+        return effect.params.allSatisfy { parameter in
+            let wanted = preset.value(for: parameter)
+            return abs(value(at: parameter.index) - wanted) <= 1e-4 * max(1, abs(wanted))
+        }
+    }
+    /// The first preset of the effect the controls show, if any.
+    var currentPreset: EffectPreset? { effect?.presets?.first(where: matches) }
     var uniforms: SurfaceEffectUniforms {
         var fp = FormulaParams()
         for index in 0..<16 { FormulaCatalog.setParam(&fp, index: index, value: value(at: index)) }
@@ -191,7 +212,34 @@ enum BundledSurfaceEffects {
         category: "Surface Effects",
         formulaDescription: "Polished metal: sharp highlights from the spotlight and sun, and a studio reflection that sharpens as Roughness drops. Use Scene Colors tints the metal with the scene's palette.",
         functionStem: "Metallic", metalSource: metallicSource,
-        params: FormulaPragmaParser.parse(metallicSource).params)
+        params: FormulaPragmaParser.parse(metallicSource).params,
+        presets: metallicPresets)
+
+    /// Metallic's looks, also written in its example `.threshfx`. A parameter
+    /// a preset leaves out is at its default.
+    static let metallicPresets: [EffectPreset] = [
+        EffectPreset("Polished Steel", useSceneColors: false),
+        EffectPreset("Chrome", [
+            "Roughness": 0.08, "Tint Red": 0.95, "Tint Green": 0.95, "Tint Blue": 0.96,
+            "Studio Contrast": 0.92, "Horizon Light": 1.3], useSceneColors: false),
+        EffectPreset("Brushed Steel", [
+            "Roughness": 0.5, "Tint Red": 0.66, "Tint Green": 0.68, "Tint Blue": 0.72,
+            "Studio Contrast": 0.7, "Overhead Light": 1.3, "Key Light": 1.3], useSceneColors: false),
+        EffectPreset("Gold", [
+            "Roughness": 0.18, "Tint Red": 1.0, "Tint Green": 0.72, "Tint Blue": 0.27,
+            "Light Warmth": 0.35], useSceneColors: false),
+        EffectPreset("Copper", [
+            "Roughness": 0.26, "Tint Red": 0.95, "Tint Green": 0.5, "Tint Blue": 0.34,
+            "Light Warmth": 0.25, "Rim Light": 1.3], useSceneColors: false),
+        EffectPreset("Black Chrome", [
+            "Roughness": 0.12, "Tint Red": 0.2, "Tint Green": 0.21, "Tint Blue": 0.24,
+            "Studio Contrast": 1.0, "Rim Light": 1.8, "Key Light": 1.4, "Horizon Light": 1.6,
+            "Light Warmth": -0.3], useSceneColors: false),
+        EffectPreset("Lacquer", [
+            "Metalness": 0.0, "Roughness": 0.1, "Ambient Fill": 0.18,
+            "Tint Red": 0.62, "Tint Green": 0.03, "Tint Blue": 0.05, "Reflection": 1.4], useSceneColors: false),
+        EffectPreset("Scene Colors", ["Roughness": 0.2], useSceneColors: true),
+    ]
 
     /// Built-in effects listed after Standard and Simple, before the library's.
     static let listed = [metallic]
@@ -204,8 +252,11 @@ enum BundledSurfaceEffects {
     ]
 
     /// The current version of an unedited built-in effect; anything else as it is.
+    /// So is a copy saved before the effect had presets.
     static func current(for effect: EmbeddedFormula) -> EmbeddedFormula {
-        effect.id == metallic.id && earlierMetallicHashes.contains(effect.sourceHash) ? metallic : effect
+        guard effect.id == metallic.id else { return effect }
+        if earlierMetallicHashes.contains(effect.sourceHash) { return metallic }
+        return effect.presets == nil && effect.sourceHash == metallic.sourceHash ? metallic : effect
     }
 
     static let metallicSource = """

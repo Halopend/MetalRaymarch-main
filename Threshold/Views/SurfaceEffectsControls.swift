@@ -171,6 +171,38 @@ struct SurfaceEffectParameters: View {
     }
     var body: some View {
         if let effect = config.effect {
+            if let presets = effect.presets, !presets.isEmpty {
+                let current = config.currentPreset
+                Text("Presets").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(presets) { preset in
+                            Button { update { $0.apply(preset) } } label: {
+                                Text(preset.name.localizedDisplay)
+                                    .font(.subheadline)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .frame(minHeight: 32)
+                                    .background(Capsule().fill(preset == current ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.12)))
+                                    .overlay(Capsule().strokeBorder(preset == current ? Color.accentColor : .clear, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(preset == current ? .isSelected : [])
+                        }
+                    }
+                    .padding(.vertical, 1)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Presets")
+            }
+            HStack(spacing: 8) {
+                Button { appModel.requestShaderBake() } label: { Label("Bake", systemImage: "oven") }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Compiles the current values into the shader now, instead of waiting for them to hold still.")
+                ShaderBakeStatusLabel(appModel: appModel)
+                Spacer(minLength: 0)
+            }
             Toggle("Use Scene Colors", isOn: Binding(get: { config.useSceneColors }, set: { value in
                 update { $0.useSceneColors = value }
             }))

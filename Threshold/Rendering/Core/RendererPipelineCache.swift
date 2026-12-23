@@ -1,3 +1,4 @@
+import Synchronization
 @preconcurrency import CompositorServices
 import Foundation
 import Metal
@@ -229,14 +230,26 @@ extension Renderer {
     /// Both eyes must agree on every literal in a vertex-amplified draw.
     func literalFragmentPipeline(settings: RenderSettingsSnapshot, sceneGeneration: UInt64? = nil,
                                  eyeCount: Int) -> MTLRenderPipelineState? {
-        guard settings.bakeStableShaderParameters else {
+        let bakeRequest = appModel.shaderBakeRequests.load(ordering: .relaxed)
+        if bakeRequest != seenBakeRequest {
+            // Presses from before this renderer existed are not for it.
+            if seenBakeRequest != nil {
+                parameterBakeTracker.bakeNow()
+                manualBake = true
+            }
+            seenBakeRequest = bakeRequest
+        }
+        guard settings.bakeStableShaderParameters || manualBake else {
             appModel.shaderBakeState = .off
             return nil
         }
         let plan = parameterBakeTracker.observe(uniforms.pointee.uniforms.0,
                                                 second: eyeCount > 1 ? uniforms.pointee.uniforms.1 : nil,
                                                 settings: settings, sceneGeneration: sceneGeneration,
+                                                automatic: settings.bakeStableShaderParameters,
                                                 at: CACurrentMediaTime())
+        // With Bake Parameters off, a pressed bake lasts until a value it holds changes.
+        if manualBake, plan == nil, !parameterBakeTracker.isBakeRequested { manualBake = false }
         appModel.shaderBakeState = plan == nil ? .settling : .compiling
         warpStackTrialTag = nil
         guard lastSelectedVariant == "exact", let identity = lastSelectedIdentity, let plan else { return nil }

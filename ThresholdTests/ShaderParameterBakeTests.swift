@@ -25,6 +25,36 @@ struct ShaderParameterBakeTests {
         #expect(!first.matches([3, 14, nil]))
     }
 
+    @Test("A requested bake skips the settle time and the rebuild cooldown; a later edit still breaks it")
+    func bakeOnRequest() throws {
+        var tracker = ShaderParameterBakeTracker(settleTime: 0.5, rebuildInterval: 1)
+        // Asked before anything was observed: built on the second observation.
+        tracker.bakeNow()
+        #expect(tracker.update([1, 10, nil], at: 0) == nil)
+        #expect(tracker.isBakeRequested)
+        let firstResult = tracker.update([1, 10, nil], at: 0.01)
+        #expect(try #require(firstResult).words == [1, 10, nil])
+        #expect(!tracker.isBakeRequested)
+        // An edit un-bakes at once and would wait out the settle time...
+        #expect(tracker.update([2, 10, nil], at: 0.02) == nil)
+        #expect(tracker.update([2, 10, nil], at: 0.03) == nil)
+        // ...unless asked again, inside the cooldown of the first plan.
+        tracker.bakeNow()
+        let secondResult = tracker.update([2, 10, nil], at: 0.04)
+        #expect(try #require(secondResult).words == [2, 10, nil])
+        // Nothing new to bake: the plan stands.
+        tracker.bakeNow()
+        #expect(tracker.update([2, 10, nil], at: 0.05)?.cacheKey == secondResult?.cacheKey)
+
+        // Bake Parameters off: the pressed bake holds, ends on the first edit
+        // however late, and nothing is baked again until asked.
+        #expect(tracker.update([2, 10, nil], automatic: false, at: 5) != nil)
+        #expect(tracker.update([2, 11, nil], automatic: false, at: 6) == nil)
+        #expect(tracker.update([2, 11, nil], automatic: false, at: 60) == nil)
+        tracker.bakeNow()
+        #expect(tracker.update([2, 11, nil], automatic: false, at: 61)?.words == [2, 11, nil])
+    }
+
     @Test("Identity distinguishes equal values in different slots and signed zero")
     func exactWordIdentity() throws {
         func key(_ words: [UInt32?]) throws -> String {

@@ -81,6 +81,45 @@ struct EmbeddedFormulaContainer: Codable, Equatable {
     }
 }
 
+/// A named look for an effect: a value for each of its parameters, stored with
+/// the effect (`presets` in a `.threshfx`) and offered beside its sliders.
+struct EffectPreset: Codable, Equatable, Sendable, Identifiable {
+    var name: String
+    /// Parameter name to value. A parameter the preset leaves out takes its
+    /// default, so a preset always gives the whole look. Names rather than
+    /// indices keep a hand-written file readable; a name the effect no longer
+    /// declares is ignored.
+    var values: [String: Float]
+    /// A surface effect's Use Scene Colors. Nil leaves the choice as it is.
+    var useSceneColors: Bool?
+
+    var id: String { name }
+
+    init(_ name: String, _ values: [String: Float] = [:], useSceneColors: Bool? = nil) {
+        self.name = name
+        self.values = values
+        self.useSceneColors = useSceneColors
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, values
+        case useSceneColors = "sceneColors"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        values = try c.decodeIfPresent([String: Float].self, forKey: .values) ?? [:]
+        useSceneColors = try c.decodeIfPresent(Bool.self, forKey: .useSceneColors)
+    }
+
+    /// The value this preset gives a parameter.
+    func value(for parameter: FormulaParamDescriptor) -> Float {
+        guard let value = values[parameter.name], value.isFinite else { return parameter.default }
+        return value
+    }
+}
+
 /// The `effect` object of a version-2 `.threshfx` file; see
 /// `EmbeddedFormulaContainer`. Converts to and from the in-memory
 /// `EmbeddedFormula` without loss, so the source hash of a formula is the
@@ -94,7 +133,7 @@ struct ThreshFXEffect: Codable {
         case kind, id, name, category, author, description
         case entry, stem, abi, implicitHelpers, dependencies
         case polarRotation, marchProfile, geometryBindings
-        case params, defaultIterations, defaultColorIterations, supportedEffectTags
+        case params, presets, defaultIterations, defaultColorIterations, supportedEffectTags
         case source
     }
 
@@ -168,7 +207,8 @@ struct ThreshFXEffect: Codable {
             defaultIterations: try c.decodeIfPresent(Int.self, forKey: .defaultIterations),
             defaultColorIterations: try c.decodeIfPresent(Int.self, forKey: .defaultColorIterations),
             supportedEffectTagsRaw: try c.decodeIfPresent([String].self, forKey: .supportedEffectTags),
-            shaderContract: contract)
+            shaderContract: contract,
+            presets: try c.decodeIfPresent([EffectPreset].self, forKey: .presets))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -198,6 +238,7 @@ struct ThreshFXEffect: Codable {
         if !(declared.hasPragmas && Self.sameParams(declared.params, formula.params)) {
             try c.encode(formula.params, forKey: .params)
         }
+        if let presets = formula.presets, !presets.isEmpty { try c.encode(presets, forKey: .presets) }
         try c.encodeIfPresent(formula.defaultIterations, forKey: .defaultIterations)
         try c.encodeIfPresent(formula.defaultColorIterations, forKey: .defaultColorIterations)
         try c.encodeIfPresent(formula.supportedEffectTagsRaw, forKey: .supportedEffectTags)
@@ -438,6 +479,11 @@ struct EmbeddedFormula: Codable, Equatable {
     /// Indexes must be in 0...15 and unique.
     var params: [FormulaParamDescriptor]
 
+    /// Named looks: parameter values the effect's controls offer as one tap.
+    /// Not part of `sourceHash` or `==`: changing them never recompiles.
+    var presets: [EffectPreset]?
+    static let maxPresets = 64
+
     /// Optional default iteration count for new keyframes/presets.
     var defaultIterations: Int?
 
@@ -544,6 +590,7 @@ struct EmbeddedFormula: Codable, Equatable {
         case metalSource
         case shaderContract
         case params
+        case presets
         case defaultIterations
         case defaultColorIterations
         case supportedEffectTagsRaw = "supportedEffectTags"
@@ -563,7 +610,8 @@ struct EmbeddedFormula: Codable, Equatable {
         defaultIterations: Int? = nil,
         defaultColorIterations: Int? = nil,
         supportedEffectTagsRaw: [String]? = nil,
-        shaderContract: FormulaShaderContract? = nil
+        shaderContract: FormulaShaderContract? = nil,
+        presets: [EffectPreset]? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.kind = kind
@@ -579,6 +627,7 @@ struct EmbeddedFormula: Codable, Equatable {
         self.defaultIterations = defaultIterations
         self.defaultColorIterations = defaultColorIterations
         self.supportedEffectTagsRaw = supportedEffectTagsRaw
+        self.presets = presets
     }
 }
 
@@ -1542,6 +1591,7 @@ extension EmbeddedFormula {
         case forbiddenToken(String)
         case missingFunctionDefinition(String)
         case invalidSurfaceParameter(String)
+        case invalidPreset(String)
         case duplicateParamIndex(Int)
         case paramIndexOutOfRange(Int)
 
@@ -1567,6 +1617,8 @@ extension EmbeddedFormula {
                 return String(localized: "Embedded formula contains forbidden token '\(tok)'.")
             case .invalidSurfaceParameter(let name):
                 return String(localized: "Surface parameter \(name) needs finite bounds and a positive step.")
+            case .invalidPreset(let name):
+                return String(localized: "Preset “\(name)” needs a name of its own and finite values, and an effect holds at most \(EmbeddedFormula.maxPresets) presets.")
             case .missingFunctionDefinition(let name):
                 return String(localized: "Embedded formula source does not appear to define '\(name)'.")
             case .duplicateParamIndex(let i):
@@ -1681,6 +1733,15 @@ extension EmbeddedFormula {
             for p in params where !p.default.isFinite || !p.min.isFinite || !p.max.isFinite
                 || !p.step.isFinite || p.min > p.max || p.step <= 0 {
                 throw ValidationError.invalidSurfaceParameter(p.name)
+            }
+        }
+        var presetNames = Set<String>()
+        for preset in presets ?? [] {
+            guard presetNames.count < Self.maxPresets,
+                  !preset.name.trimmingCharacters(in: .whitespaces).isEmpty,
+                  presetNames.insert(preset.name).inserted,
+                  preset.values.values.allSatisfy(\.isFinite) else {
+                throw ValidationError.invalidPreset(preset.name)
             }
         }
         // Parameter index bounds + uniqueness.

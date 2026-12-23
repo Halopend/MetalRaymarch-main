@@ -43,6 +43,10 @@ actor Renderer {
     /// Unified pipeline cache - all specialized pipelines keyed by function constant signature
     var pipelineCache = BoundedPipelineCache<MTLRenderPipelineState>()
     var parameterBakeTracker = ShaderParameterBakeTracker()
+    /// The last Bake press acted on (`AppModel.shaderBakeRequests`), and
+    /// whether its bake is held while Bake Parameters is off.
+    var seenBakeRequest: UInt64?
+    var manualBake = false
     /// Per structural pipeline: bake the transform stack or not (measured).
     var warpStackJudge = WarpStackBakeJudge()
     var warpStackLightPlan: (fullKey: String, plan: ShaderParameterBakePlan?)?

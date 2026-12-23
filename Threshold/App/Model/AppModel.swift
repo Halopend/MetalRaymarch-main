@@ -427,6 +427,11 @@ class AppModel {
 
     /// What Bake Parameters did for the last drawn frame. Shown on the Acceleration page.
     @ObservationIgnored nonisolated(unsafe) var shaderBakeState: ShaderBakeState = .off
+
+    /// Presses of an effect's Bake button. The render loop bakes the values
+    /// it is drawing when this changes, without waiting for them to settle.
+    nonisolated let shaderBakeRequests = Atomic<UInt64>(0)
+    nonisolated func requestShaderBake() { shaderBakeRequests.add(1, ordering: .relaxed) }
     
     nonisolated let renderSettings = RenderSettings()
     nonisolated let parameterPipeline = ParameterPipeline()

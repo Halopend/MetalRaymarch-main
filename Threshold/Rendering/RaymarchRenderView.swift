@@ -3,6 +3,7 @@
 @preconcurrency import MetalKit
 import ModelIO
 import QuartzCore
+import Synchronization
 import SwiftUI
 import simd
 import os
@@ -727,6 +728,10 @@ final class ViewportRenderer {
     private let preUpscaleTarget = ViewportScaledRenderTarget()
     private var resolvedConvolutionCache: ResolvedConvolution?
     private var parameterBakeTracker = ShaderParameterBakeTracker()
+    /// The last Bake press acted on (`AppModel.shaderBakeRequests`), and
+    /// whether its bake is held while Bake Parameters is off.
+    private var seenBakeRequest: UInt64?
+    private var manualBake = false
     private(set) var usingParameterLiterals = false
     /// Picks, per structural pipeline, whether the transform stack is baked
     /// (see WarpStackBakeJudge). The tag names what this frame drew while a
@@ -2035,13 +2040,26 @@ final class ViewportRenderer {
 
         // Compare the final bytes this draw binds, including platform overrides.
         // A prewarm call has no buffer and only prepares the structural pipeline.
-        let shouldBake = settings.bakeStableShaderParameters && !Self.benchSkipsConstant("parameterLiterals")
+        let bakeRequest = appModel.shaderBakeRequests.load(ordering: .relaxed)
+        if bakeRequest != seenBakeRequest, uniformBuffer != nil {
+            // Presses from before this renderer existed are not for it.
+            if seenBakeRequest != nil {
+                parameterBakeTracker.bakeNow()
+                manualBake = true
+            }
+            seenBakeRequest = bakeRequest
+        }
+        let shouldBake = (settings.bakeStableShaderParameters || manualBake)
+            && !Self.benchSkipsConstant("parameterLiterals")
         let plan = shouldBake ? uniformBuffer.flatMap { buffer in
             let uniforms = buffer.contents().assumingMemoryBound(to: UniformsArray.self)
             return parameterBakeTracker.observe(uniforms.pointee.uniforms.0, settings: settings,
                                                 sceneGeneration: evaluatedFrame?.sceneGeneration,
+                                                automatic: settings.bakeStableShaderParameters,
                                                 at: CACurrentMediaTime())
         } : nil
+        // With Bake Parameters off, a pressed bake lasts until a value it holds changes.
+        if manualBake, uniformBuffer != nil, plan == nil, !parameterBakeTracker.isBakeRequested { manualBake = false }
         // A prewarm call draws nothing, so it leaves the reported state alone.
         var bakeState: ShaderBakeState = !shouldBake ? .off : (plan == nil ? .settling : .compiling)
         defer { if uniformBuffer != nil { appModel.shaderBakeState = bakeState } }

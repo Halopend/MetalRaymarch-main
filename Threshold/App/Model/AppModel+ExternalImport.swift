@@ -527,7 +527,9 @@ extension AppModel {
         context.atmosphereName = surface.atmosphere?.name
         context.filterLayerCount = renderSettings.filterLayers.count
         if let existing = formulaLibrary.entries.first(where: { $0.formula.id == formula.id })?.formula {
+            // Same source with other presets still replaces the library's file.
             context.libraryMatch = existing.sourceHash == formula.sourceHash
+                && (formula.presets == nil || formula.presets == existing.presets)
                 ? .identical
                 : .differentSource(name: existing.name)
         }
@@ -538,7 +540,14 @@ extension AppModel {
     /// confirmed. The Metal is compiled first and the library file is written
     /// only once it builds, so a file that does not compile leaves nothing
     /// behind. Returns the message to show in the sheet, or nil on success.
-    private func importConfirmedEffect(_ formula: EmbeddedFormula) async -> String? {
+    private func importConfirmedEffect(_ imported: EmbeddedFormula) async -> String? {
+        var formula = imported
+        // A file without presets (an older export) keeps the ones the library holds for the same source.
+        if formula.presets == nil,
+           let existing = formulaLibrary.entries.first(where: { $0.formula.id == formula.id })?.formula,
+           existing.sourceHash == formula.sourceHash {
+            formula.presets = existing.presets
+        }
         do { try formula.validate() } catch { return error.localizedDescription }
 
         switch formula.effectKind {

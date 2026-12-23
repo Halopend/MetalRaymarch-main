@@ -121,6 +121,16 @@ struct ShaderParameterBakeTracker {
     private var history: [ShaderParameterBakePlan] = []
     /// Scene load the last observed draw belonged to.
     private var sceneGeneration: UInt64?
+    /// `bakeNow` was called and its plan is not built yet.
+    private(set) var isBakeRequested = false
+
+    /// Bakes on the next observation whatever is being drawn: no settle time,
+    /// no rebuild cooldown, earlier breaks forgiven. A word that is still
+    /// moving breaks the plan on the following draw, as any edit does.
+    mutating func bakeNow() {
+        isBakeRequested = true
+        nextObservation = 0
+    }
 
     init(settleTime: TimeInterval = 0.75, rebuildInterval: TimeInterval = 1,
          calmTime: TimeInterval = 60) {
@@ -165,6 +175,7 @@ struct ShaderParameterBakeTracker {
     /// (`EvaluatedSceneFrame.sceneGeneration`); a change calls `sceneLoaded`.
     mutating func observe(_ first: Uniforms, second: Uniforms? = nil,
                           settings: RenderSettingsSnapshot, sceneGeneration: UInt64? = nil,
+                          automatic: Bool = true,
                           at time: TimeInterval) -> ShaderParameterBakePlan? {
         if let sceneGeneration, sceneGeneration != self.sceneGeneration {
             if self.sceneGeneration != nil { sceneLoaded(at: time) }
@@ -183,7 +194,7 @@ struct ShaderParameterBakeTracker {
         for index in dynamicWords { capture[index] = nil }
         // Zero is scaled by nothing: an absent fog or bubble stays a literal.
         for index in Self.viewScaleWords where capture[index] != 0 { capture[index] = nil }
-        let result = update(capture, at: time)
+        let result = update(capture, automatic: automatic, at: time)
         // Live operands may become static, so periodically reconsider them even
         // when every existing literal matched. Reads of baked operands are exact on every draw.
         nextObservation = second == nil && result?.bakedCount == eligibleCount
@@ -191,7 +202,10 @@ struct ShaderParameterBakeTracker {
         return result
     }
 
-    mutating func update(_ words: [UInt32?], at time: TimeInterval) -> ShaderParameterBakePlan? {
+    /// `automatic` false (Bake Parameters off) builds a plan only for
+    /// `bakeNow`: once a value it holds changes, the plan is gone until asked again.
+    mutating func update(_ words: [UInt32?], automatic: Bool = true,
+                         at time: TimeInterval) -> ShaderParameterBakePlan? {
         guard time.isFinite else { return nil }
         if previous.count != words.count || time < (lastTime ?? .infinity) {
             // Own a separate buffer so the render loop can refill its capture in place.
@@ -205,7 +219,9 @@ struct ShaderParameterBakeTracker {
         }
         lastTime = time
 
-        let mayBuild = time >= nextBuild
+        let forced = isBakeRequested
+        isBakeRequested = false
+        let mayBuild = forced || (automatic && time >= nextBuild)
         var invalid = false
         var hasNewConstants = false
         eligibleCount = 0
@@ -217,6 +233,10 @@ struct ShaderParameterBakeTracker {
                 if time - unchangedSince[index] >= calmTime { breaks[index] = 0 }
                 previous[index] = current
                 unchangedSince[index] = time
+            }
+            if forced {
+                breaks[index] = 0
+                unchangedSince[index] = -.infinity
             }
             let baked = plan?.words[index]
             if baked != nil && baked != current {
